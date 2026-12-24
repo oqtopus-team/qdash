@@ -66,9 +66,11 @@ follow its files.
 
 2. **Write the tasks.** `CheckT1` in `tasks/one_qubit_coarse/check_t1.py` builds its
    `input_spec` and `output_spec` from the backend's own `ParameterDef` registry in
-   `tasks/params.py`. Its `run` builds the T1 experiment as an `ExperimentRequest` with
-   `t1_experiment(...)` and runs it through the session's generic `run(request)`, so a new task
-   adds its own request and no session method. It returns its plot as a `FigureArtifact` built from Plotly JSON, and saves
+   `tasks/params.py`. Its `build_request` validates the run parameters and inputs and builds
+   the T1 experiment as an `ExperimentRequest`; `prepare_run` calls it to reject an invalid run
+   before anything is measured. Its `run` runs that request through the session's generic
+   `run(request)`, which returns an `ExperimentResult`, so a new task adds its own request and no
+   session method. It returns its plot as a `FigureArtifact` built from Plotly JSON, and saves
    its measurement as `PreFitRawData` through the shared base task. `tasks/__init__.py`
    publishes every task as `TASK_CATALOG`, so the API lists the live classes instead of
    parsing the source:
@@ -86,13 +88,15 @@ follow its files.
            params.t1,
        )
 
+       def build_request(self, config: MinimalLabConfig, qid: str) -> ExperimentRequest:
+           delays = self.run_sweep("delays")
+           shots = self.run_int("shots")
+           frequency = self.input_float("qubit_frequency", unit=Unit.GHz)
+           ...  # raise ValueError for a sweep, shot count, or frequency that cannot run
+           return t1_experiment(qid, delays_us=delays, shots=shots, qubit_frequency_ghz=frequency)
+
        def run(self, backend: BaseBackend, qid: str) -> RunResult:
-           request = t1_experiment(
-               qid,
-               delays_us=self.run_sweep("delays"),
-               shots=self.run_int("shots"),
-               qubit_frequency_ghz=self.qubit_frequency_ghz(),
-           )
+           request = self.build_request(self.lab_backend(backend).config, qid)
            return RunResult(raw_result=self.session(backend).run(request))
    ```
 
@@ -179,7 +183,8 @@ with QDash, and runs offline against an in-memory mock controller.
   `mock://` controller and otherwise loads `backend/runtime.py`, the only module that imports
   the vendor SDK; without the package's `backend` extra it raises an `ImportError` that names
   the extra.
-- `tasks/` holds a base task whose `prepare_run` checks the run without connecting and whose
+- `tasks/` holds a base task whose `prepare_run` checks the run without connecting by calling
+  each task's `build_request`, and whose
   `extract_raw_data` saves each measurement as `PreFitRawData`, the backend's own `ParameterDef`
   registry in `params.py`, a `registry.py` that `tasks/__init__.py` publishes as the declared
   `TASK_CATALOG`, and `CheckT1`, which returns `accept` or `reject` with a figure and an `r2`

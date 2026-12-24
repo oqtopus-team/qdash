@@ -13,9 +13,9 @@ from qdash_minimal_lab.backend.config import (
     MinimalLabConfig,
 )
 from qdash_minimal_lab.backend.experiment import (
-    Acquisition,
     ControllerRunner,
     ExperimentRequest,
+    ExperimentResult,
     RunnerFactory,
 )
 from qdash_minimal_lab.backend.mock import MockController
@@ -27,9 +27,9 @@ from qdash_minimal_lab.backend.session import (
 )
 
 __all__ = [
-    "Acquisition",
     "ControllerRunner",
     "ExperimentRequest",
+    "ExperimentResult",
     "MockController",
     "RunnerFactory",
     "default_runner_factory",

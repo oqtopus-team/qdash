@@ -19,7 +19,10 @@ from qdash_minimal_lab.backend import (
 from qdash_minimal_lab.backend import (
     MinimalLabLease as Lease,
 )
-from qdash_minimal_lab.backend.experiment import Acquisition, ExperimentRequest
+from qdash_minimal_lab.backend.experiment import (
+    ExperimentRequest,
+    ExperimentResult,
+)
 from qdash_minimal_lab.plugin import BACKEND_NAME, MANIFEST, PLUGIN
 
 if TYPE_CHECKING:
@@ -56,8 +59,8 @@ def t1_request(*, delays_us: Sequence[float], shots: int) -> ExperimentRequest:
     )
 
 
-def t1_acquisition(signal: Sequence[float]) -> Acquisition:
-    return Acquisition(
+def t1_result(signal: Sequence[float]) -> ExperimentResult:
+    return ExperimentResult(
         qid="0",
         experiment="t1",
         axis="delay_us",
@@ -159,10 +162,10 @@ def test_an_experiment_request_keeps_a_read_only_copy_of_its_parameters() -> Non
 
 
 def test_raw_data_is_the_pre_fit_signal_and_its_sweep() -> None:
-    acquisition = t1_acquisition([0.9, 0.6, 0.4])
+    result = t1_result([0.9, 0.6, 0.4])
     with isolated_task_registry("qdash_minimal_lab.tasks"):
         task = importlib.import_module(CHECK_T1_MODULE).CheckT1()
-        [raw] = task.extract_raw_data(RunResult(raw_result=acquisition))
+        [raw] = task.extract_raw_data(RunResult(raw_result=result))
 
     assert isinstance(raw, PreFitRawData)
     assert raw.target == "0"
@@ -176,9 +179,7 @@ def test_check_t1_rejects_a_poor_fit() -> None:
     flat = [0.5 + (0.1 if index % 2 else -0.1) for index in range(10)]
     with isolated_task_registry("qdash_minimal_lab.tasks"):
         task = importlib.import_module(CHECK_T1_MODULE).CheckT1()
-        post = task.postprocess(
-            backend, "execution", RunResult(raw_result=t1_acquisition(flat)), "0"
-        )
+        post = task.postprocess(backend, "execution", RunResult(raw_result=t1_result(flat)), "0")
 
     assert post.validation_error is not None
     assert post.validation_error.startswith("T1 fit is poor")
@@ -224,9 +225,9 @@ def test_an_injected_runner_drives_a_real_controller_without_the_sdk() -> None:
     runner = FakeRunner()
     backend = Backend(HARDWARE, runner_factory=lambda config: runner)
 
-    acquisition = backend.get_instance().run(t1_request(delays_us=[0.0, 1.0], shots=8))
+    result = backend.get_instance().run(t1_request(delays_us=[0.0, 1.0], shots=8))
     backend.disconnect()
 
-    assert acquisition.signal == (0.5, 0.5)
-    assert acquisition.shots == 8
+    assert result.signal == (0.5, 0.5)
+    assert result.shots == 8
     assert runner.closed

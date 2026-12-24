@@ -12,15 +12,15 @@ your own control software.
 | `src/qdash_minimal_lab/manifest.py` | `BACKEND_NAME` and `MANIFEST`, what the QDash API reads about the backend, including where its flow templates are. |
 | `src/qdash_minimal_lab/backend/__init__.py` | Re-exports `MinimalLabBackend`, which the spec names as `qdash_minimal_lab.backend:MinimalLabBackend`, and `MinimalLabConfig`. |
 | `src/qdash_minimal_lab/backend/config.py` | `MinimalLabConfig`, the typed configuration read from the session config and its `backend_options`. |
-| `src/qdash_minimal_lab/backend/experiment.py` | `ExperimentRequest`, which a task builds for the experiment it measures; `ControllerRunner`, the generic `run(request)` interface every runner implements; and `Acquisition`, what a run returns. |
+| `src/qdash_minimal_lab/backend/experiment.py` | `ExperimentRequest`, which a task builds for the experiment it measures; `ControllerRunner`, the generic `run(request)` interface every runner implements; and `ExperimentResult`, what a run returns. |
 | `src/qdash_minimal_lab/backend/mock.py` | `MockController`, the in-memory controller a `mock://` address drives. |
 | `src/qdash_minimal_lab/backend/session.py` | `MinimalLabSession`, whose one `run(request)` drives the controller through a runner its `runner_factory` builds, and `MinimalLabLease`, which claims the controller for each measurement through `ResourceLease`. |
 | `src/qdash_minimal_lab/backend/runtime.py` | The only module that imports the vendor SDK, loaded only to open a real controller. Without the `backend` extra it raises an `ImportError` that names the extra. |
 | `src/qdash_minimal_lab/backend/adapter.py` | `MinimalLabBackend`, the `BaseBackend` QDash drives. |
-| `src/qdash_minimal_lab/tasks/base.py` | `MinimalLabTask`, the base class of the backend's tasks, which saves each measurement as `PreFitRawData` before the fit. |
+| `src/qdash_minimal_lab/tasks/base.py` | `MinimalLabTask`, the base class of the backend's tasks. `prepare_run` calls each task's `build_request` to reject an invalid run before anything is measured, and `extract_raw_data` saves each `ExperimentResult` as `PreFitRawData` before the fit. |
 | `src/qdash_minimal_lab/tasks/params.py` | The backend's own `ParameterDef` registry, which the tasks build their `input_spec` and `output_spec` from. |
 | `src/qdash_minimal_lab/tasks/registry.py` | `ALL_TASKS`, every task grouped by category; `tasks/__init__.py` publishes it as `TASK_CATALOG`. |
-| `src/qdash_minimal_lab/tasks/one_qubit_coarse/check_t1.py` | `CheckT1`, a complete measurement task, and `t1_experiment`, which builds its `ExperimentRequest`. |
+| `src/qdash_minimal_lab/tasks/one_qubit_coarse/check_t1.py` | `CheckT1`, a complete measurement task: `build_request` validates the run and builds its `ExperimentRequest` with `t1_experiment`, `run` runs that request through the session, and `postprocess` fits the `ExperimentResult`. |
 | `src/qdash_minimal_lab/templates/` | The Workflow Editor flow templates and their `templates.json` index. |
 | `tests/test_plugin_conformance.py` | The SDK conformance kit and the plugin's own tests. |
 
@@ -36,6 +36,14 @@ your own control software.
 
 Tests pass a `runner_factory` to `MinimalLabBackend` to drive a fake runner instead, so they need
 neither the SDK nor hardware.
+
+## Add a task
+
+A new task implements `build_request`, `run`, and `postprocess`, and joins its category's tuple
+in `tasks/registry.py`. Each task writes its `run` explicitly, so the path from request to
+session stays visible. Once the plugin has many tasks that each run one request the same way,
+you can move that `run` into `MinimalLabTask`, so each task implements only `build_request` and
+`postprocess`.
 
 ## Backend options
 

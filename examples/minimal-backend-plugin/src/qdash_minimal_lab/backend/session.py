@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Final, Self
 
 from qdash.plugin_sdk import ResourceBusyError, ResourceLease
 
-from qdash_minimal_lab.backend.experiment import Acquisition
+from qdash_minimal_lab.backend.experiment import ExperimentResult
 from qdash_minimal_lab.backend.mock import MockController
 
 if TYPE_CHECKING:
@@ -174,7 +174,7 @@ class MinimalLabSession:
             lock_dir=self.config.lock_dir,
         )
 
-    def run(self, request: ExperimentRequest) -> Acquisition:
+    def run(self, request: ExperimentRequest) -> ExperimentResult:
         """Run ``request`` on the controller while holding the controller lease.
 
         Raises:
@@ -186,7 +186,7 @@ class MinimalLabSession:
             raise RuntimeError("The session is not open; connect the backend first")
         with self.lease():
             signal = runner.run(request)
-        return Acquisition(
+        return ExperimentResult(
             qid=request.qid,
             experiment=request.experiment,
             axis=request.axis,

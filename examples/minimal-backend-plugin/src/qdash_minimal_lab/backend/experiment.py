@@ -2,7 +2,7 @@
 
 A task builds an :class:`ExperimentRequest` for the experiment it measures and runs it through
 :meth:`~qdash_minimal_lab.backend.session.MinimalLabSession.run`, which hands it to the session's
-:class:`ControllerRunner` and returns an :class:`Acquisition`. Every task uses the same
+:class:`ControllerRunner` and returns an :class:`ExperimentResult`. Every task uses the same
 generic ``run``, so a new task adds its own request builder and nothing to the session or the
 runner interface; the runner dispatches on :attr:`ExperimentRequest.experiment`.
 """
@@ -64,7 +64,7 @@ RunnerFactory: TypeAlias = Callable[[MinimalLabConfig], ControllerRunner]
 
 
 @dataclass(frozen=True)
-class Acquisition:
+class ExperimentResult:
     """One measurement's pre-fit signal and the sweep it was taken over.
 
     Attributes:

@@ -12,7 +12,7 @@ your own control software.
 | `src/{{pkg}}/manifest.py` | `BACKEND_NAME` and `MANIFEST`, what the QDash API reads about the backend, including where its flow templates are. |
 | `src/{{pkg}}/backend/__init__.py` | Re-exports `{{cls}}Backend`, which the spec names as `{{pkg}}.backend:{{cls}}Backend`, and `{{cls}}Config`. |
 | `src/{{pkg}}/backend/config.py` | `{{cls}}Config`, the typed configuration read from the session config and its `backend_options`. |
-| `src/{{pkg}}/backend/experiment.py` | `ExperimentRequest`, which a task builds for the experiment it measures; `ControllerRunner`, the generic `run(request)` interface every runner implements; and `Acquisition`, what a run returns. |
+| `src/{{pkg}}/backend/experiment.py` | `ExperimentRequest`, which a task builds for the experiment it measures; `ControllerRunner`, the generic `run(request)` interface every runner implements; and `ExperimentResult`, what a run returns. |
 | `src/{{pkg}}/backend/mock.py` | `MockController`, the in-memory controller a `mock://` address drives. |
 | `src/{{pkg}}/backend/session.py` | `{{cls}}Session`, whose one `run(request)` drives the controller through a runner its `runner_factory` builds, and `{{cls}}Lease`, which claims the controller for each measurement through `ResourceLease`. |
 | `src/{{pkg}}/backend/runtime.py` | The only module that imports the vendor SDK, loaded only to open a real controller. Without the `backend` extra it raises an `ImportError` that names the extra. |
@@ -22,10 +22,10 @@ your own control software.
 {{#calibration_note}}
 | `src/{{pkg}}/backend/adapter.py` | `{{cls}}Backend`, the `BaseBackend` QDash drives, and its calibration note capability. |
 {{/calibration_note}}
-| `src/{{pkg}}/tasks/base.py` | `{{cls}}Task`, the base class of the backend's tasks, which saves each measurement as `PreFitRawData` before the fit. |
+| `src/{{pkg}}/tasks/base.py` | `{{cls}}Task`, the base class of the backend's tasks. `prepare_run` calls each task's `build_request` to reject an invalid run before anything is measured, and `extract_raw_data` saves each `ExperimentResult` as `PreFitRawData` before the fit. |
 | `src/{{pkg}}/tasks/params.py` | The backend's own `ParameterDef` registry, which the tasks build their `input_spec` and `output_spec` from. |
 | `src/{{pkg}}/tasks/registry.py` | `ALL_TASKS`, every task grouped by category; `tasks/__init__.py` publishes it as `TASK_CATALOG`. |
-| `src/{{pkg}}/tasks/one_qubit_coarse/check_t1.py` | `CheckT1`, a complete measurement task, and `t1_experiment`, which builds its `ExperimentRequest`. |
+| `src/{{pkg}}/tasks/one_qubit_coarse/check_t1.py` | `CheckT1`, a complete measurement task: `build_request` validates the run and builds its `ExperimentRequest` with `t1_experiment`, `run` runs that request through the session, and `postprocess` fits the `ExperimentResult`. |
 | `src/{{pkg}}/templates/` | The Workflow Editor flow templates and their `templates.json` index. |
 | `tests/test_plugin_conformance.py` | The SDK conformance kit and the plugin's own tests. |
 
@@ -41,6 +41,14 @@ your own control software.
 
 Tests pass a `runner_factory` to `{{cls}}Backend` to drive a fake runner instead, so they need
 neither the SDK nor hardware.
+
+## Add a task
+
+A new task implements `build_request`, `run`, and `postprocess`, and joins its category's tuple
+in `tasks/registry.py`. Each task writes its `run` explicitly, so the path from request to
+session stays visible. Once the plugin has many tasks that each run one request the same way,
+you can move that `run` into `{{cls}}Task`, so each task implements only `build_request` and
+`postprocess`.
 
 ## Backend options
 

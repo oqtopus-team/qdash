@@ -13,9 +13,9 @@ from {{pkg}}.backend.config import (
     {{cls}}Config,
 )
 from {{pkg}}.backend.experiment import (
-    Acquisition,
     ControllerRunner,
     ExperimentRequest,
+    ExperimentResult,
     RunnerFactory,
 )
 from {{pkg}}.backend.mock import MockController
@@ -27,9 +27,9 @@ from {{pkg}}.backend.session import (
 )
 
 __all__ = [
-    "Acquisition",
     "ControllerRunner",
     "ExperimentRequest",
+    "ExperimentResult",
     "MockController",
     "RunnerFactory",
     "default_runner_factory",

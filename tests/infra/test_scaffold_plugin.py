@@ -303,12 +303,29 @@ def test_layout_and_entry_point(generated: Path) -> None:
     check_t1 = (generated / package / "tasks/one_qubit_coarse/check_t1.py").read_text()
     assert "RawDataFile" not in check_t1
     assert "from qdash_scaffold_lab.tasks import params" in check_t1
-    # Each task builds its own experiment request and runs it through the session's one `run`.
+    # Each task validates and builds its experiment request in `build_request`, and its own
+    # explicit `run` runs that request through the session's one generic `run`.
     assert "def t1_experiment(" in check_t1
+    build_request = (
+        "    def build_request(\n"
+        "        self,\n"
+        "        config: ScaffoldLabConfig,\n"
+        "        qid: str,\n"
+        "    ) -> ExperimentRequest:\n"
+    )
+    assert build_request in check_t1
+    assert build_request in base
+    assert "    def run(self, backend: BaseBackend, qid: str) -> RunResult:" in check_t1
     assert "self.session(backend).run(request)" in check_t1
+    assert "@abstractmethod" in base
+    assert "    def run(" not in base
     session = (generated / package / "backend/session.py").read_text()
-    assert "    def run(self, request: ExperimentRequest) -> Acquisition:" in session
+    assert "    def run(self, request: ExperimentRequest) -> ExperimentResult:" in session
     assert "measure_" not in session
+    for path in files:
+        source = (generated / path).read_text()
+        assert "Acquisition" not in source, path
+        assert "validate_run" not in source, path
     # The backend owns its parameter vocabulary; the SDK ships no parameter catalog.
     params = (generated / package / "tasks/params.py").read_text()
     assert 'qubit_frequency = ParameterDef(\n    name="qubit_frequency"' in params

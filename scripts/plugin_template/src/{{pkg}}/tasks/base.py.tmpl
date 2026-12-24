@@ -1,13 +1,17 @@
 """The base class of the ``{{backend}}`` backend's tasks.
 
-Every task's ``run`` returns the session's :class:`~{{pkg}}.backend.experiment.Acquisition` as its
-``raw_result``. The base class hands it to QDash as ``PreFitRawData`` in
-:meth:`{{cls}}Task.extract_raw_data`, before ``postprocess``, so the measured signal and its
-sweep are saved even when the fit is rejected or ``postprocess`` raises.
+A task validates its run and builds its experiment in one place,
+:meth:`{{cls}}Task.build_request`, which ``prepare_run`` calls before anything is measured.
+Its ``run`` builds the request again, runs it through the session, and returns the
+:class:`~{{pkg}}.backend.experiment.ExperimentResult` as its ``raw_result``. The base class
+hands that to QDash as ``PreFitRawData`` in :meth:`{{cls}}Task.extract_raw_data`, before
+``postprocess``, so the measured signal and its sweep are saved even when the fit is rejected
+or ``postprocess`` raises.
 """
 
 from __future__ import annotations
 
+from abc import abstractmethod
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -17,13 +21,14 @@ from typing_extensions import override
 from {{pkg}}.backend.adapter import (
     {{cls}}Backend,
 )
-from {{pkg}}.backend.experiment import Acquisition
+from {{pkg}}.backend.experiment import ExperimentResult
 from {{pkg}}.manifest import BACKEND_NAME
 
 if TYPE_CHECKING:
     from {{pkg}}.backend.config import (
         {{cls}}Config,
     )
+    from {{pkg}}.backend.experiment import ExperimentRequest
     from {{pkg}}.backend.session import (
         {{cls}}Session,
     )
@@ -33,8 +38,10 @@ class {{cls}}Task(BaseTask):
     """Base class of the ``{{backend}}`` tasks; registers no task itself.
 
     Tasks keep the SDK's default ``preprocess``, which resolves each ``input_spec``
-    declaration from the qubit's stored calibration. A subclass checks its resolved inputs
-    and run parameters in :meth:`validate_run`, which runs before anything is measured.
+    declaration from the qubit's stored calibration. A subclass implements
+    :meth:`build_request`, which checks its resolved inputs and run parameters and builds its
+    experiment, ``run``, which runs that request through :meth:`session`, and
+    ``postprocess``.
     """
 
     backend: str = BACKEND_NAME
@@ -57,42 +64,51 @@ class {{cls}}Task(BaseTask):
         return self.lab_backend(backend).get_instance()
 
     @staticmethod
-    def acquisition(run_result: RunResult) -> Acquisition:
+    def experiment_result(run_result: RunResult) -> ExperimentResult:
         """Return the measurement ``run`` returned.
 
         Raises:
-            TypeError: If ``run_result`` does not hold an ``Acquisition``.
+            TypeError: If ``run_result`` does not hold an ``ExperimentResult``.
         """
         result = run_result.raw_result
-        if not isinstance(result, Acquisition):
-            msg = f"Expected an Acquisition, got {type(result).__name__}"
+        if not isinstance(result, ExperimentResult):
+            msg = f"Expected an ExperimentResult, got {type(result).__name__}"
             raise TypeError(msg)
         return result
 
     @override
     def prepare_run(self, backend: BaseBackend, qid: str) -> None:
-        """Check the run against the backend configuration before it is measured.
+        """Check the run by building its request before anything is measured.
 
         It reads only the configuration: it never connects the backend or claims the
         controller, so an invalid run fails before it waits for hardware.
         """
-        self.validate_run(self.lab_backend(backend).config, qid)
+        self.build_request(self.lab_backend(backend).config, qid)
 
-    def validate_run(self, config: {{cls}}Config, qid: str) -> None:
-        """Raise ``ValueError`` if the resolved inputs and run parameters cannot run.
+    @abstractmethod
+    def build_request(
+        self,
+        config: {{cls}}Config,
+        qid: str,
+    ) -> ExperimentRequest:
+        """Check the resolved inputs and run parameters and build the experiment request.
 
-        The default accepts every run.
+        It only validates and builds: it never connects the backend or claims the
+        controller, because ``prepare_run`` calls it to fail an invalid run early.
+
+        Raises:
+            ValueError: If the resolved inputs or run parameters cannot run.
         """
 
     @override
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:
         """Save the measured signal and its sweep before the fit, so a rejected fit keeps them."""
-        acquisition = self.acquisition(run_result)
+        result = self.experiment_result(run_result)
         return [
             PreFitRawData(
-                target=acquisition.qid,
-                data=np.asarray(acquisition.signal),
-                axes={acquisition.axis: np.asarray(acquisition.sweep)},
-                source_type=f"{BACKEND_NAME}.{acquisition.experiment}",
+                target=result.qid,
+                data=np.asarray(result.signal),
+                axes={result.axis: np.asarray(result.sweep)},
+                source_type=f"{BACKEND_NAME}.{result.experiment}",
             )
         ]

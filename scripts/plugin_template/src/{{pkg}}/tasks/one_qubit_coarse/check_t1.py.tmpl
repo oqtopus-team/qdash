@@ -1,6 +1,7 @@
 """``CheckT1``: the energy relaxation time from an exponential decay.
 
-The task builds its experiment explicitly: :func:`t1_experiment` describes the T1 sweep as an
+The task builds its experiment explicitly: ``CheckT1.build_request`` checks the run and has
+:func:`t1_experiment` describe the T1 sweep as an
 :class:`~{{pkg}}.backend.experiment.ExperimentRequest`, and ``CheckT1.run`` runs it through the
 session's generic ``run``, as a new task does with its own request. It also shows the SDK
 {{sdk_api_version}} idioms: ``input_spec`` and ``output_spec`` built
@@ -195,7 +196,11 @@ class CheckT1({{cls}}Task):
     )
 
     @override
-    def validate_run(self, config: {{cls}}Config, qid: str) -> None:
+    def build_request(
+        self,
+        config: {{cls}}Config,
+        qid: str,
+    ) -> ExperimentRequest:
         delays = self.run_sweep("delays")
         if len(delays) < MIN_DELAY_POINTS:
             raise ValueError(
@@ -203,37 +208,25 @@ class CheckT1({{cls}}Task):
             )
         if min(delays) < 0 or any(b <= a for a, b in itertools.pairwise(delays)):
             raise ValueError(f"{self.name} delays must be non-negative and increasing")
-        if self.run_int("shots") <= 0:
+        shots = self.run_int("shots")
+        if shots <= 0:
             raise ValueError(f"{self.name} needs a positive number of shots")
-        self.qubit_frequency_ghz()
-
-    def qubit_frequency_ghz(self) -> float:
-        """The resolved qubit frequency in GHz.
-
-        Raises:
-            ValueError: If it is missing or not positive.
-        """
         frequency = self.input_float("qubit_frequency", unit=Unit.GHz)
         if frequency is None or frequency <= 0:
             raise ValueError(f"{self.name} needs a positive qubit_frequency, got {frequency!r}")
-        return frequency
+        return t1_experiment(qid, delays_us=delays, shots=shots, qubit_frequency_ghz=frequency)
 
     @override
     def run(self, backend: BaseBackend, qid: str) -> RunResult:
-        request = t1_experiment(
-            qid,
-            delays_us=self.run_sweep("delays"),
-            shots=self.run_int("shots"),
-            qubit_frequency_ghz=self.qubit_frequency_ghz(),
-        )
+        request = self.build_request(self.lab_backend(backend).config, qid)
         return RunResult(raw_result=self.session(backend).run(request))
 
     @override
     def postprocess(
         self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
-        acquisition = self.acquisition(run_result)
-        delays, signal = acquisition.sweep, acquisition.signal
+        result = self.experiment_result(run_result)
+        delays, signal = result.sweep, result.signal
         fit = fit_decay(delays, signal)
         figure = decay_figure(qid, delays, signal, fit)
         metrics = {"r2": fit.r2}
