@@ -9,7 +9,8 @@ from typing_extensions import override
 
 from qdash.plugin_sdk import (
     CalibrationNoteCapability,
-    ConfigPersistenceCapability,
+    ConfigSyncCapability,
+    ParameterExportCapability,
     SessionModeCapability,
     WiringCapability,
 )
@@ -67,15 +68,8 @@ class QubexSessionMode(SessionModeCapability):
 
 
 @dataclass(frozen=True)
-class QubexConfigPersistence(ConfigPersistenceCapability):
-    """The Qubex configuration directory, a checkout of the configuration repository.
-
-    Attributes:
-        backend: The backend whose parameter files :meth:`create_params_updater` writes;
-            ``None`` on the class-level capability, which describes only the sync.
-    """
-
-    backend: QubexBackend | None = None
+class QubexConfigSync(ConfigSyncCapability):
+    """The Qubex configuration directory, a checkout of the configuration repository."""
 
     @property
     @override
@@ -83,10 +77,21 @@ class QubexConfigPersistence(ConfigPersistenceCapability):
         """The resolved Qubex configuration directory."""
         return get_qubex_paths()
 
+
+@dataclass(frozen=True)
+class QubexParameterExport(ParameterExportCapability):
+    """Accepted outputs are written to the Qubex params directory of a backend.
+
+    Attributes:
+        backend: The backend whose parameter files :meth:`create_params_updater` writes.
+    """
+
+    backend: QubexBackend
+
     @override
-    def create_params_updater(self, chip_id: str | None = None) -> QubexParamsUpdater | None:
+    def create_params_updater(self, chip_id: str | None = None) -> QubexParamsUpdater:
         """The backend's writer for its real params directory, not the session overlay."""
-        return None if self.backend is None else self.backend.create_params_updater(chip_id)
+        return self.backend.create_params_updater(chip_id)
 
 
 @dataclass(frozen=True)

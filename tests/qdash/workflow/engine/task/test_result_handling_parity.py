@@ -25,8 +25,8 @@ from qdash.datamodel.quality_metrics import QUALITY_METRIC_R2
 from qdash.datamodel.task import BaseTaskResultModel, TaskStatusModel
 from qdash.plugin_sdk import (
     CalibrationNoteCapability,
-    ConfigPersistenceCapability,
     OutputParameterModel,
+    ParameterExportCapability,
     PostProcessResult,
     RunResult,
 )
@@ -238,7 +238,7 @@ class _ParamsSyncBackend:
         )
         self._capabilities: dict[type, object] = {
             CalibrationNoteCapability: notes,
-            ConfigPersistenceCapability: SimpleNamespace(
+            ParameterExportCapability: SimpleNamespace(
                 create_params_updater=lambda _chip_id=None: updater
             ),
         }

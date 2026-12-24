@@ -34,7 +34,6 @@ class QubexEmulatorBackend(BaseBackend):
     capabilities: ClassVar[tuple[BackendCapability, ...]] = (
         QubexEmulatorWiring(),
         QubexEmulatorSessionMode(),
-        QubexEmulatorParamsFiles(),
     )
 
     def __init__(self, config: Mapping[str, Any]) -> None:

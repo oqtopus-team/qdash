@@ -10,8 +10,10 @@ from qdash.plugin_sdk import (
     BaseBackend,
     BeforeTaskRunHook,
     CalibrationNoteCapability,
-    ConfigPersistenceCapability,
+    ConfigSyncCapability,
+    ParameterExportCapability,
     SessionModeCapability,
+    SharedResourceCapability,
     WiringCapability,
 )
 from qdash.repository.plugin_services import ensure_server_services
@@ -22,7 +24,7 @@ from qdash.workflow.backends.adapters import (
     resolve_backend_class_capability,
 )
 from qdash_qubex.backend import QubexBackend
-from qdash_qubex.backend.capabilities import QubexCalibrationNotes
+from qdash_qubex.backend.capabilities import QubexCalibrationNotes, QubexParameterExport
 from qdash_qubex.backend.params_updater import QubexParamsUpdater
 from qdash_qubex_emulator.backend import QubexEmulatorBackend
 
@@ -97,8 +99,10 @@ def test_a_minimal_backend_offers_no_capability() -> None:
 
     for capability_type in (
         CalibrationNoteCapability,
-        ConfigPersistenceCapability,
+        ConfigSyncCapability,
+        ParameterExportCapability,
         SessionModeCapability,
+        SharedResourceCapability,
         BeforeTaskRunHook,
         WiringCapability,
     ):
@@ -111,12 +115,16 @@ def test_qubex_backend_binds_notes_and_params_files_to_the_instance() -> None:
     backend = QubexBackend({"chip_id": "chip-1"})
 
     notes = resolve_backend_capability(backend, CalibrationNoteCapability)
-    config_persistence = resolve_backend_capability(backend, ConfigPersistenceCapability)
+    parameter_export = resolve_backend_capability(backend, ParameterExportCapability)
+    config_sync = resolve_backend_capability(backend, ConfigSyncCapability)
     assert notes is not None
-    assert config_persistence is not None
+    assert parameter_export is not None
+    assert config_sync is not None
     assert isinstance(notes, QubexCalibrationNotes)
     assert notes.backend is backend
-    assert config_persistence.synced_layout() is not None
+    assert isinstance(parameter_export, QubexParameterExport)
+    assert parameter_export.backend is backend
+    assert config_sync.synced_layout() is not None
     assert resolve_backend_capability(backend, BeforeTaskRunHook) is None
     # Notes need a connected instance, so the class offers none.
     assert resolve_backend_class_capability(QubexBackend, CalibrationNoteCapability) is None

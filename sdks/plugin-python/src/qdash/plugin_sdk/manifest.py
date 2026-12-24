@@ -87,7 +87,7 @@ class BackendCapability:
     Two families subclass it. The declarative ``*Spec`` capabilities in this module, such
     as :class:`ConfigTreeSpec`, describe a backend to the API without importing it and go
     in :attr:`BackendManifest.capabilities`. The runtime capabilities in
-    :mod:`qdash.plugin_sdk.capabilities`, such as ``ConfigPersistenceCapability`` and
+    :mod:`qdash.plugin_sdk.capabilities`, such as ``ParameterExportCapability`` and
     ``BeforeTaskRunHook``, add behavior to a running backend in the workflow and go in
     ``BaseBackend.capabilities`` or ``BaseBackend.get_capabilities()``.
 

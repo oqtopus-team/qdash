@@ -1454,49 +1454,6 @@
       "properties": {},
       "stability": "stable"
     },
-    "ConfigPersistenceCapability": {
-      "abstract_methods": [],
-      "bases": [
-        "BackendCapability"
-      ],
-      "class_attributes": {},
-      "fields": {
-        "supports_sync": {
-          "default_present": true,
-          "init": true,
-          "kw_only": true,
-          "required": false
-        }
-      },
-      "frozen": true,
-      "is_protocol": false,
-      "kind": "dataclass",
-      "kw_only": true,
-      "methods": {
-        "create_params_updater": {
-          "abstract": false,
-          "kind": "method",
-          "parameters": [
-            {
-              "kind": "positional_or_keyword",
-              "name": "chip_id",
-              "required": false
-            }
-          ]
-        },
-        "synced_layout": {
-          "abstract": false,
-          "kind": "method",
-          "parameters": []
-        }
-      },
-      "properties": {
-        "layout": {
-          "abstract": false
-        }
-      },
-      "stability": "stable"
-    },
     "ConfigPreset": {
       "abstract_methods": [],
       "bases": [],
@@ -1634,6 +1591,38 @@
       },
       "properties": {
         "config_base": {
+          "abstract": false
+        }
+      },
+      "stability": "stable"
+    },
+    "ConfigSyncCapability": {
+      "abstract_methods": [],
+      "bases": [
+        "BackendCapability"
+      ],
+      "class_attributes": {},
+      "fields": {
+        "supports_sync": {
+          "default_present": true,
+          "init": true,
+          "kw_only": true,
+          "required": false
+        }
+      },
+      "frozen": true,
+      "is_protocol": false,
+      "kind": "dataclass",
+      "kw_only": true,
+      "methods": {
+        "synced_layout": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": []
+        }
+      },
+      "properties": {
+        "layout": {
           "abstract": false
         }
       },
@@ -2373,6 +2362,15 @@
       "properties": {},
       "stability": "stable"
     },
+    "LockScope": {
+      "alias_of": "literal",
+      "kind": "type_alias",
+      "stability": "stable",
+      "values": [
+        "execution",
+        "session"
+      ]
+    },
     "MuxLayoutSpec": {
       "abstract_methods": [],
       "bases": [
@@ -2772,6 +2770,35 @@
     "ParameterEntry": {
       "alias_of": "union",
       "kind": "type_alias",
+      "stability": "stable"
+    },
+    "ParameterExportCapability": {
+      "abstract_methods": [
+        "create_params_updater"
+      ],
+      "bases": [
+        "BackendCapability"
+      ],
+      "class_attributes": {},
+      "fields": {},
+      "frozen": true,
+      "is_protocol": false,
+      "kind": "dataclass",
+      "kw_only": false,
+      "methods": {
+        "create_params_updater": {
+          "abstract": true,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "chip_id",
+              "required": false
+            }
+          ]
+        }
+      },
+      "properties": {},
       "stability": "stable"
     },
     "ParameterModel": {
@@ -4114,6 +4141,52 @@
       "is_protocol": false,
       "kind": "dataclass",
       "kw_only": false,
+      "methods": {},
+      "properties": {},
+      "stability": "stable"
+    },
+    "SharedResourceCapability": {
+      "abstract_methods": [],
+      "bases": [
+        "BackendCapability"
+      ],
+      "class_attributes": {},
+      "fields": {
+        "cross_process": {
+          "default_present": true,
+          "init": true,
+          "kw_only": true,
+          "required": false
+        },
+        "lock_scope": {
+          "default_present": true,
+          "init": true,
+          "kw_only": true,
+          "required": false
+        },
+        "lock_timeout_s": {
+          "default_present": true,
+          "init": true,
+          "kw_only": true,
+          "required": false
+        },
+        "mode": {
+          "default_present": true,
+          "init": true,
+          "kw_only": true,
+          "required": false
+        },
+        "resource_keys": {
+          "default_present": true,
+          "init": true,
+          "kw_only": true,
+          "required": false
+        }
+      },
+      "frozen": true,
+      "is_protocol": false,
+      "kind": "dataclass",
+      "kw_only": true,
       "methods": {},
       "properties": {},
       "stability": "stable"

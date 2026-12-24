@@ -15,7 +15,9 @@ from task_helpers import StoredCalibration, execute
 from qdash.plugin_sdk import (
     PLUGIN_SDK_API_VERSION,
     BeforeTaskRunHook,
-    ConfigPersistenceCapability,
+    ConfigSyncCapability,
+    ParameterExportCapability,
+    SharedResourceCapability,
     WiringCapability,
 )
 from qdash.plugin_sdk.compatibility import is_sdk_api_compatible
@@ -87,6 +89,7 @@ def test_capabilities_describe_coordination_and_preflight_but_no_export_by_defau
     backend = make_backend("hardware", lock_dir="/shared/locks", lock_scope="session")
     shared = backend.get_capability(SharedInstrumentCapability)
     assert shared == SharedInstrumentCapability(
+        resource_keys=("ip-192.0.2.10",),
         instrument_key="ip-192.0.2.10",
         mode="hardware",
         lock_scope="session",
@@ -95,18 +98,19 @@ def test_capabilities_describe_coordination_and_preflight_but_no_export_by_defau
         result_timeout_s=600.0,
         cross_process=True,
     )
+    assert backend.get_capability(SharedResourceCapability) == shared
     assert backend.get_capability(BeforeTaskRunHook) is not None
-    assert backend.get_capability(ConfigPersistenceCapability) is None
+    assert backend.get_capability(ParameterExportCapability) is None
+    assert backend.get_capability(ConfigSyncCapability) is None
     assert backend.get_capability(WiringCapability) is None
 
 
 def test_export_is_offered_only_when_configured(make_backend, tmp_path):
     target = tmp_path / "exported.json"
     backend = make_backend("dummy", quantum_device_export=str(target))
-    capability = backend.get_capability(ConfigPersistenceCapability)
+    capability = backend.get_capability(ParameterExportCapability)
     assert isinstance(capability, QuantumDeviceExportCapability)
-    assert capability.supports_sync is False
-    assert capability.synced_layout() is None
+    assert backend.get_capability(ConfigSyncCapability) is None
     updater = capability.create_params_updater("qblox-chip")
     assert isinstance(updater, QuantumDeviceExporter)
     assert updater.target == target

@@ -23,9 +23,13 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from typing_extensions import override
 
-from qdash.plugin_sdk import BackendCapability, BaseBackend, BeforeTaskRunHook
+from qdash.plugin_sdk import (
+    BackendCapability,
+    BaseBackend,
+    BeforeTaskRunHook,
+    SharedResourceCapability,
+)
 from qdash_qblox.backend.config import (
-    LockScope,
     Mode,
     NativeConfig,
     NativeConfigError,
@@ -51,28 +55,26 @@ RunnerFactory = Callable[[QbloxBackendOptions, NativeConfig], ScheduleRunner]
 
 
 @dataclass(frozen=True)
-class SharedInstrumentCapability(BackendCapability):
+class SharedInstrumentCapability(SharedResourceCapability):
     """The backend coordinates with other users of the Qblox Clusters it drives.
 
+    The shared-resource fields come from :class:`~qdash.plugin_sdk.SharedResourceCapability`:
+    ``resource_keys`` holds the lock key of each physical Cluster claimed, its address in
+    hardware mode (``ip-192.0.2.10``) and its name in dummy mode; ``mode`` is ``hardware``
+    or ``dummy``; ``lock_scope`` is ``execution`` (claim per schedule) or ``session`` (per
+    connection); ``lock_timeout_s`` is the longest wait for the instrument lock; and
+    ``cross_process`` says whether the claim is a shared lock file other processes honor.
+
     Attributes:
-        instrument_key: The lock key of each physical Cluster claimed, comma-separated: its
-            address in hardware mode (``ip-192.0.2.10``), its name in dummy mode.
-        mode: ``hardware`` or ``dummy``.
-        lock_scope: ``execution`` (claim per schedule) or ``session`` (per connection).
-        lock_timeout_s: Longest wait for the instrument lock.
+        instrument_key: ``resource_keys`` comma-separated, for diagnostics.
         connect_timeout_s: Longest wait for the Clusters to connect.
         result_timeout_s: Longest wait for a schedule's acquisitions.
-        cross_process: Whether the claim is a shared lock file other processes honor.
 
     """
 
     instrument_key: str = ""
-    mode: Mode = "dummy"
-    lock_scope: LockScope = "execution"
-    lock_timeout_s: float = 0.0
     connect_timeout_s: float = 0.0
     result_timeout_s: float = 0.0
-    cross_process: bool = False
 
 
 @dataclass(frozen=True)
@@ -262,11 +264,13 @@ class QbloxBackend(BaseBackend):
                 raise RuntimeError("The Qblox instrument session failed to open")
             return self._session
 
-    def _instrument_key(self) -> str:
+    def _resource_keys(self) -> tuple[str, ...]:
         try:
-            return ",".join(self.native_config.lock_keys(self.mode))
+            return tuple(self.native_config.lock_keys(self.mode))
         except NativeConfigError:
-            return "unreadable-hardware-config"
+            # Capabilities are listed even when the configuration is broken; preflight
+            # reports why.
+            return ()
 
     def _exporter(self) -> QuantumDeviceExporter:
         target = self.options.quantum_device_export
@@ -286,10 +290,12 @@ class QbloxBackend(BaseBackend):
         The export capability appears only when ``quantum_device_export`` is set, so by
         default QDash never writes a native file.
         """
+        resource_keys = self._resource_keys()
         capabilities: list[BackendCapability] = [
             *self.capabilities,
             SharedInstrumentCapability(
-                instrument_key=self._instrument_key(),
+                resource_keys=resource_keys,
+                instrument_key=",".join(resource_keys) or "unreadable-hardware-config",
                 mode=self.mode,
                 lock_scope=self.options.lock_scope,
                 lock_timeout_s=self.options.lock_timeout_s,

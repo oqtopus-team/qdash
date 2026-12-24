@@ -6,15 +6,16 @@ each one up by type and skips the behavior when the backend offers none, so a mi
 backend implements none of them.
 
 Subclass a capability and override its methods; a subclass may add dataclass fields, since
-the base fields are keyword-only. The defaults describe a backend without the behavior: no calibration note, no configuration repository or parameter files, no control
-layout, no pre-run check, and no MUX constraint or wiring file.
+the base fields are keyword-only. The defaults describe a backend without the behavior: no
+calibration note, no configuration repository, no parameter files, no control layout, no
+pre-run check, no MUX constraint or wiring file, and no shared lab resource.
 """
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from qdash.plugin_sdk.manifest import BackendCapability
 
@@ -28,8 +29,11 @@ if TYPE_CHECKING:
 __all__ = [
     "BeforeTaskRunHook",
     "CalibrationNoteCapability",
-    "ConfigPersistenceCapability",
+    "ConfigSyncCapability",
+    "LockScope",
+    "ParameterExportCapability",
     "SessionModeCapability",
+    "SharedResourceCapability",
     "WiringCapability",
 ]
 
@@ -65,8 +69,17 @@ class CalibrationNoteCapability(BackendCapability, ABC):
 
 
 @dataclass(frozen=True)
-class ConfigPersistenceCapability(BackendCapability):
-    """The backend keeps parameter files and may sync them with a configuration repository.
+class ParameterExportCapability(BackendCapability, ABC):
+    """The backend writes accepted calibration outputs back to its own parameter files."""
+
+    @abstractmethod
+    def create_params_updater(self, chip_id: str | None = None) -> ParamsUpdater | None:
+        """The writer for the backend's parameter files, or ``None`` if it has none."""
+
+
+@dataclass(frozen=True)
+class ConfigSyncCapability(BackendCapability):
+    """The backend syncs configuration files with the GitHub configuration repository.
 
     Attributes:
         supports_sync: Whether runs on the backend may pull and push the configuration
@@ -83,10 +96,6 @@ class ConfigPersistenceCapability(BackendCapability):
     def synced_layout(self) -> ConfigRepositoryLayout | None:
         """The layout GitHub pull and push use, or ``None`` when the backend does not sync."""
         return self.layout if self.supports_sync else None
-
-    def create_params_updater(self, chip_id: str | None = None) -> ParamsUpdater | None:
-        """The writer for the backend's parameter files, or ``None`` if it has none."""
-        return None
 
 
 @dataclass(frozen=True)
@@ -143,3 +152,33 @@ class WiringCapability(BackendCapability):
         because the API reserves the scope a run on it later claims.
         """
         return None
+
+
+LockScope = Literal["execution", "session"]
+"""How long a backend holds its shared-resource lease: one execution or a whole session."""
+
+
+@dataclass(frozen=True)
+class SharedResourceCapability(BackendCapability):
+    """The backend coordinates access to shared lab resources through a lease.
+
+    Core and operators read these fields to report which physical resources a backend
+    claims; the backend itself acquires and releases the lease. A subclass may add
+    diagnostic fields of its own.
+
+    Attributes:
+        resource_keys: Stable keys of the physical resources the backend leases, such as an
+            instrument address. Empty when the backend leases nothing.
+        mode: The backend's run mode, such as ``"hardware"``, or empty when it has one mode.
+        lock_scope: Whether the lease covers one execution or a whole backend session.
+        lock_timeout_s: Longest wait for the lease, in seconds; ``0.0`` when the backend
+            does not report one.
+        cross_process: Whether the lease excludes other processes on the host, not only
+            other threads in this one.
+    """
+
+    resource_keys: tuple[str, ...] = field(default=(), kw_only=True)
+    mode: str = field(default="", kw_only=True)
+    lock_scope: LockScope = field(default="execution", kw_only=True)
+    lock_timeout_s: float = field(default=0.0, kw_only=True)
+    cross_process: bool = field(default=False, kw_only=True)

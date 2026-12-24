@@ -314,7 +314,8 @@ strictly increasing and uniform with at least two points, delays multiples of 4 
 
 Measuring and applying are separate. A task only measures and stores its outputs in QDash.
 When the deployment sets `quantum_device_export`, the backend offers QDash a
-`ConfigPersistenceCapability` (`supports_sync: false`), and QDash's backend saver calls its
+`ParameterExportCapability` (it offers no `ConfigSyncCapability`, so the file is never synced
+with the configuration repository), and QDash's backend saver calls its
 updater only for outputs it accepted and stored. The export writes:
 
 | QDash parameter | Element field | Conversion |

@@ -25,7 +25,8 @@ from qdash.plugin_sdk import (
 from qdash.plugin_sdk.wiring import wiring_rows, wiring_rows_to_ir
 from qdash_qubex.backend.capabilities import (
     QubexCalibrationNotes,
-    QubexConfigPersistence,
+    QubexConfigSync,
+    QubexParameterExport,
     QubexSessionMode,
     QubexWiring,
 )
@@ -73,7 +74,7 @@ class QubexBackend(BaseBackend):
     capabilities: ClassVar[tuple[BackendCapability, ...]] = (
         QubexWiring(),
         QubexSessionMode(),
-        QubexConfigPersistence(),
+        QubexConfigSync(),
     )
 
     @override
@@ -103,7 +104,8 @@ class QubexBackend(BaseBackend):
         return (
             QubexWiring(),
             QubexSessionMode(),
-            QubexConfigPersistence(backend=self),
+            QubexConfigSync(),
+            QubexParameterExport(backend=self),
             QubexCalibrationNotes(backend=self),
         )
 

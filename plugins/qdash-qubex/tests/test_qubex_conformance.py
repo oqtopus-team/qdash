@@ -27,7 +27,8 @@ from qdash.plugin_sdk import (
     BackendCapability,
     BaseTask,
     CalibrationNoteCapability,
-    ConfigPersistenceCapability,
+    ConfigSyncCapability,
+    ParameterExportCapability,
     SessionModeCapability,
     WiringCapability,
 )
@@ -335,12 +336,15 @@ def test_backend_offers_the_capabilities_its_manifest_relies_on(
     for capability_type in (
         WiringCapability,
         SessionModeCapability,
-        ConfigPersistenceCapability,
+        ConfigSyncCapability,
+        ParameterExportCapability,
         CalibrationNoteCapability,
     ):
         assert backend.has_capability(capability_type)
     # Only an instance can write its parameter files and notes.
-    assert not any(isinstance(c, CalibrationNoteCapability) for c in type(backend).capabilities)
+    for instance_only in (CalibrationNoteCapability, ParameterExportCapability):
+        assert not any(isinstance(c, instance_only) for c in type(backend).capabilities)
+    assert any(isinstance(c, ConfigSyncCapability) for c in type(backend).capabilities)
     assert backend.supported_task_backends == ("qubex", "qubex_emulator")
 
 

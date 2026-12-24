@@ -10,7 +10,7 @@ from typing import IO, Any
 import pytest
 from helpers import qpu_document
 
-from qdash.plugin_sdk import ConfigPersistenceCapability, ParamsApplyRecord
+from qdash.plugin_sdk import ConfigSyncCapability, ParameterExportCapability, ParamsApplyRecord
 from qdash_laboneq.backend import LabOneQConfigError, LabOneQExportCapability, PreflightError
 from qdash_laboneq.backend.export import ExportError, QpuExporter
 from qdash_laboneq.backend.preflight import load_setup, provenance_path
@@ -37,15 +37,14 @@ def audit(target: QpuExporter) -> list[dict[str, Any]]:
 def test_the_backend_offers_export_only_with_an_export_dir(make_backend, tmp_path) -> None:
     without = make_backend()
     assert without.create_params_updater() is None
-    assert not any(isinstance(c, ConfigPersistenceCapability) for c in without.get_capabilities())
+    assert not any(isinstance(c, ParameterExportCapability) for c in without.get_capabilities())
 
     backend = make_backend(export_dir=str(tmp_path / "exports"))
     [capability] = [
-        c for c in backend.get_capabilities() if isinstance(c, ConfigPersistenceCapability)
+        c for c in backend.get_capabilities() if isinstance(c, ParameterExportCapability)
     ]
     assert isinstance(capability, LabOneQExportCapability)
-    assert capability.supports_sync is False
-    assert capability.synced_layout() is None
+    assert backend.get_capability(ConfigSyncCapability) is None
     assert isinstance(capability.create_params_updater("chip"), QpuExporter)
 
 

@@ -86,8 +86,8 @@ backend's dependencies need, installs the plugin into `/app/.venv`, and starts t
 | `qdash-tergite-emulator` | `qdash-worker-base-py313:latest` | the package with its `backend` extra (tergite-tuner needs Python 3.13) | `tergite-pool` |
 
 The Tergite image is `linux/amd64` only, and its `Dockerfile` selects that platform on any
-host: quantify-core requires PyQt5, which has no Linux arm64 wheels, and the Qblox dummy cluster
-runs an x86-64 assembler. A local base for it must be built with `--platform linux/amd64`.
+host: quantify-core requires PyQt5, which has no Linux arm64 wheels, and Tergite's emulator simulator
+relies on an x86-64 assembler. A local base for it must be built with `--platform linux/amd64`.
 
 Set the `QDASH_WORKER_BASE` build argument to pin a version tag or to use a local base:
 

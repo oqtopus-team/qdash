@@ -13,7 +13,12 @@ import pytest
 from fake_session import ConcurrencyTracker
 from isolation import imported_modules, loaded_modules
 
-from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, ConfigPersistenceCapability, WiringCapability
+from qdash.plugin_sdk import (
+    PLUGIN_SDK_API_VERSION,
+    ConfigSyncCapability,
+    ParameterExportCapability,
+    WiringCapability,
+)
 from qdash.plugin_sdk.compatibility import is_sdk_api_compatible
 from qdash_tergite_emulator.backend import (
     MISSING_TERGITE_MESSAGE,
@@ -45,7 +50,7 @@ def test_backend_passes_the_registry_contract():
 def test_backend_is_database_only():
     # No wiring file, MUX layout, or configuration repository: no capability declares one.
     assert not any(
-        isinstance(capability, (ConfigPersistenceCapability, WiringCapability))
+        isinstance(capability, (ParameterExportCapability, ConfigSyncCapability, WiringCapability))
         for capability in TergiteEmulatorBackend.capabilities
     )
 
