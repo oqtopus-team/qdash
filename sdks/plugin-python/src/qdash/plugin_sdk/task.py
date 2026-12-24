@@ -460,11 +460,16 @@ class BaseTask(ABC):
         return owner is not BaseTask and vars(owner)["batch_runner"] is not None
 
     def _run_model(self, key: str) -> RunParameterModel:
-        try:
-            return self.run_parameters[key]
-        except KeyError:
-            msg = f"{self.name or type(self).__name__} declares no run parameter {key!r}"
-            raise KeyError(msg) from None
+        # A re-execution replays a snapshot recorded before a run parameter was added to
+        # run_spec, so a declared key missing from run_parameters reads its default.
+        model = self.run_parameters.get(key)
+        if model is not None:
+            return model
+        declaration = type(self).run_spec.get(key)
+        if declaration is not None:
+            return declaration.create_model()
+        msg = f"{self.name or type(self).__name__} declares no run parameter {key!r}"
+        raise KeyError(msg)
 
     def _input_model(self, key: str) -> InputParameterModel:
         try:
@@ -517,6 +522,24 @@ class BaseTask(ABC):
         if not isinstance(value, str):
             raise TypeError(f"{self._describe('run', key)} must be a string: {value!r}")
         return value
+
+    def run_bool(self, key: str) -> bool:
+        """Return run parameter ``key`` as a bool.
+
+        A Python bool or a NumPy boolean scalar is accepted; an integer such as ``0`` or
+        ``1``, a string such as ``"true"``, ``None``, and a NumPy boolean array (even a 0-d
+        or one-element one) are rejected.
+
+        Raises:
+        ------
+            KeyError: The task declares no run parameter ``key``.
+            TypeError: The value is not a bool.
+
+        """
+        value = self._run_model(key).value
+        if not _is_scalar_bool(value):
+            raise TypeError(f"{self._describe('run', key)} must be a bool: {value!r}")
+        return bool(value)
 
     def run_sweep(self, key: str) -> tuple[float, ...]:
         """Return the points of sweep run parameter ``key`` as finite floats.
@@ -755,6 +778,17 @@ class BaseTask(ABC):
     def is_mux_task(self) -> bool:
         """Return True if the task is a MUX task."""
         return bool(self.task_type == TaskTypes.MUX)
+
+
+def _is_scalar_bool(value: object) -> bool:
+    """Whether ``value`` is a Python bool or a NumPy boolean scalar, never an array.
+
+    NumPy names its scalar ``bool_`` in 1.x and ``bool`` in 2.x; NumPy is never imported.
+    """
+    kind = type(value)
+    return isinstance(value, bool) or (
+        kind.__module__ == "numpy" and kind.__name__ in ("bool", "bool_")
+    )
 
 
 def _as_number(value: object, description: str) -> int | float:

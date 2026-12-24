@@ -72,6 +72,7 @@ class HelperTask(BaseTask):
         "shots": RunParameterSpec(value_type="int", default=1024),
         "detuning": RunParameterSpec(unit=Unit.MHz, default=0.5),
         "mode": RunParameterSpec(value_type="str", default="fast"),
+        "interleaved": RunParameterSpec(value_type="bool", default=True),
         "freq_range": RunParameterSpec(value_type="np.linspace", default=(0.0, 1.0, 5)),
     }
     output_spec: ClassVar = {
@@ -237,6 +238,61 @@ class TestRunAccessors:
     def test_an_undeclared_key_names_the_parameter(self) -> None:
         with pytest.raises(KeyError, match="no run parameter 'repetitions'"):
             HelperTask().run_int("repetitions")
+
+    @pytest.mark.parametrize("value", [True, False])
+    def test_bool(self, value: bool) -> None:
+        result = _task_with_run(interleaved=value).run_bool("interleaved")
+
+        assert result is value
+
+    @pytest.mark.parametrize("value", [0, 1, "true", None])
+    def test_non_bools_are_refused_by_run_bool(self, value: Any) -> None:
+        task = _task_with_run(interleaved=value)
+
+        with pytest.raises(TypeError, match="must be a bool"):
+            task.run_bool("interleaved")
+
+    def test_a_numpy_bool_is_a_bool(self) -> None:
+        np = pytest.importorskip("numpy")
+        task = HelperTask()
+        task.run_parameters["interleaved"] = task.run_parameters["interleaved"].model_construct(
+            value_type="bool", value=np.bool_(False)
+        )
+
+        assert task.run_bool("interleaved") is False
+
+    @pytest.mark.parametrize("shape", ["0-d", "one-element", "two-element"])
+    def test_numpy_bool_arrays_are_refused_by_run_bool(self, shape: str) -> None:
+        np = pytest.importorskip("numpy")
+        arrays = {
+            "0-d": np.array(True),
+            "one-element": np.array([True]),
+            "two-element": np.array([True, False]),
+        }
+        task = HelperTask()
+        task.run_parameters["interleaved"] = task.run_parameters["interleaved"].model_construct(
+            value_type="bool", value=arrays[shape]
+        )
+
+        with pytest.raises(TypeError, match="must be a bool"):
+            task.run_bool("interleaved")
+
+    def test_a_declared_key_missing_from_a_snapshot_reads_its_default(self) -> None:
+        task = HelperTask()
+        for key in ("shots", "detuning", "interleaved"):
+            del task.run_parameters[key]
+
+        assert task.run_int("shots") == 1024
+        assert task.run_float("detuning") == 0.5
+        assert task.run_bool("interleaved") is True
+        assert "shots" not in task.run_parameters
+
+    def test_an_undeclared_key_missing_from_the_snapshot_still_raises(self) -> None:
+        task = HelperTask()
+        del task.run_parameters["shots"]
+
+        with pytest.raises(KeyError, match="no run parameter 'repetitions'"):
+            task.run_bool("repetitions")
 
 
 class TestSweeps:

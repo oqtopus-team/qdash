@@ -300,7 +300,7 @@ class CheckAdaptiveChevron(QubexTask):
                 self.run_parameters[name] = self.run_spec[name].create_model()
         record_default_max_readout_span(
             self.run_parameters,
-            multiplexed=bool(self._run_value("multiplex_qubits")),
+            multiplexed=self.run_bool("multiplex_qubits"),
             get_exp=lambda: self.get_experiment(backend),
         )
 
@@ -369,7 +369,7 @@ class CheckAdaptiveChevron(QubexTask):
         units, qid_slots = measurement_units(
             backend,
             [qid for qid in qids if labels[qid] in inputs],
-            multiplex=bool(self._run_value("multiplex_qubits")),
+            multiplex=self.run_bool("multiplex_qubits"),
         )
         unit_labels = [[labels[qid] for qid in unit] for unit in units]
         slots = {labels[qid]: slot for qid, slot in qid_slots.items()}
@@ -445,7 +445,7 @@ class CheckAdaptiveChevron(QubexTask):
             for active in ([label for label in unit if label in amplitudes] for unit in units)
             if active
         ]
-        if self._run_value("multiplex_qubits"):
+        if self.run_bool("multiplex_qubits"):
             if active_units:
                 result = self._run_multiplexed(exp, active_units, inputs, amplitudes, slots)
                 merged["readout_groups"].extend(result["readout_groups"])
@@ -491,7 +491,7 @@ class CheckAdaptiveChevron(QubexTask):
                 max_readout_span_ghz=max_readout_span_ghz(
                     self._run_value("max_readout_span_ghz"), exp
                 ),
-                allow_adjacent=bool(self._run_value("allow_adjacent_multiplex")),
+                allow_adjacent=self.run_bool("allow_adjacent_multiplex"),
                 n_shots=self.run_parameters["shots"].get_value(),
                 shot_interval=self.run_parameters["interval"].get_value(),
                 plot=False,

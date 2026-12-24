@@ -917,6 +917,17 @@
             }
           ]
         },
+        "run_bool": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "key",
+              "required": true
+            }
+          ]
+        },
         "run_float": {
           "abstract": false,
           "kind": "method",

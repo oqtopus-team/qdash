@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
@@ -191,17 +190,18 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
         }
 
     def _has_drag_pi_calibration(self) -> bool:
-        """Return whether the optional QDash DRAG PI group is usable."""
-        amplitude = self._get_calibration_value("drag_pi_amplitude")
-        duration = self._get_calibration_value("drag_pi_duration")
-        beta = self._get_calibration_value("drag_pi_beta")
-        return (
-            math.isfinite(amplitude)
-            and amplitude > 0
-            and math.isfinite(duration)
-            and duration > 0
-            and math.isfinite(beta)
-        )
+        """Return whether the optional QDash DRAG PI group is usable.
+
+        A missing or non-finite DRAG value means the group is incomplete, so the
+        task falls back to the plain PI pulse instead of failing.
+        """
+        try:
+            amplitude = self._get_calibration_value("drag_pi_amplitude")
+            duration = self._get_calibration_value("drag_pi_duration")
+            self._get_calibration_value("drag_pi_beta")
+        except ValueError:
+            return False
+        return amplitude > 0 and duration > 0
 
     def _cpmg_pi_pulse(self, exp: Any, label: str) -> Any:
         """Return a Y-axis DRAG PI when available, otherwise a plain Y PI."""

@@ -95,7 +95,7 @@ class PairedIRBTask(QubexTask):
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         with self.session_overrides(
-            backend, readout_amplitude={label: self._get_readout_amplitude_value()}
+            backend, readout_amplitude={label: self._get_calibration_value("readout_amplitude")}
         ):
             hpi = exp.drag_hpi_pulse[label]
             return self._run_paired_irb(

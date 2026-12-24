@@ -361,7 +361,7 @@ class CheckControlAmplitude(QubexTask):
                 self.run_parameters[name] = self.run_spec[name].create_model()
         record_default_max_readout_span(
             self.run_parameters,
-            multiplexed=bool(self._run_value("multiplex_qubits")),
+            multiplexed=self.run_bool("multiplex_qubits"),
             get_exp=lambda: self.get_experiment(backend),
         )
 
@@ -384,7 +384,7 @@ class CheckControlAmplitude(QubexTask):
 
         control_frequency = float(control_frequency_param.value)
         readout_frequency = float(readout_freq_param.value)
-        readout_amplitude = self._get_readout_amplitude_value()
+        readout_amplitude = self._get_calibration_value("readout_amplitude")
         coarse_control_amplitude = float(seed_amp_param.value)
         frequency_range = self._build_frequency_range(control_frequency)
 
@@ -398,8 +398,8 @@ class CheckControlAmplitude(QubexTask):
             f"readout_amplitude={readout_amplitude:.6f}"
         )
 
-        target_rabi_rate = float(self._run_value("target_rabi_rate"))
-        min_r2 = float(self._run_value("min_r2"))
+        target_rabi_rate = self.run_float("target_rabi_rate")
+        min_r2 = self.run_float("min_r2")
         offsets = self._run_value("retry_power_offsets_db")
         amplitudes = retry_amplitudes(
             coarse_control_amplitude, [] if offsets is None else list(offsets)
@@ -481,7 +481,7 @@ class CheckControlAmplitude(QubexTask):
                 self._batch_input_errors[qid] = f"CheckControlAmplitude inputs for {label}: {error}"
                 run_logger(logger).error(self._batch_input_errors[qid])
 
-        if self._run_value("multiplex_qubits"):
+        if self.run_bool("multiplex_qubits"):
             results = self._run_multiplexed_batch(backend, labels)
         else:
             results = {}
@@ -514,8 +514,8 @@ class CheckControlAmplitude(QubexTask):
             label: self._build_frequency_range(values.control_frequency)
             for label, values in inputs.items()
         }
-        target_rabi_rate = float(self._run_value("target_rabi_rate"))
-        min_r2 = float(self._run_value("min_r2"))
+        target_rabi_rate = self.run_float("target_rabi_rate")
+        min_r2 = self.run_float("min_r2")
         offsets = self._run_value("retry_power_offsets_db")
         exp = self.get_experiment(backend)
         measure = MultiplexedResonance(
@@ -529,7 +529,7 @@ class CheckControlAmplitude(QubexTask):
             shots=int(self.run_parameters["shots"].get_value()),
             interval=float(self.run_parameters["interval"].get_value()),
             max_readout_span_ghz=max_readout_span_ghz(self._run_value("max_readout_span_ghz"), exp),
-            allow_adjacent=bool(self._run_value("allow_adjacent_multiplex")),
+            allow_adjacent=self.run_bool("allow_adjacent_multiplex"),
         )
 
         def evaluate(label: str, amplitude: float, measured: Mapping[str, Any]) -> AttemptFit:
