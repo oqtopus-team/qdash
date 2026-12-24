@@ -6,6 +6,7 @@ package and compares the published run parameters with the runtime ``run_spec``.
 
 import ast
 import importlib
+import json
 import textwrap
 from pathlib import Path
 from typing import Any
@@ -103,7 +104,6 @@ from qdash.plugin_sdk import (
     RunParameterSpec,
     TaskRunParams,
     Unit,
-    int_param,
     run_param,
     sweep_param,
 )
@@ -173,9 +173,17 @@ class ExtendsBinder(SharedTask):
     run_params = RunParams.bind()
 
 
+class FirstParams(TaskRunParams):
+    first: int = run_param(1)
+
+
+class LastParams(TaskRunParams):
+    last: int = run_param(4)
+
+
 class Mixed(LabTask):
     name = "Mixed"
-    first = int_param(default=1)
+    first_params = FirstParams.bind()
     run_spec = {
         "legacy": RunParameterSpec(value_type="int", default=2),
         "readout": legacy_readout(),
@@ -185,7 +193,7 @@ class Mixed(LabTask):
         shots: int = run_param(3)
 
     run_params = RunParams.bind()
-    last = int_param(default=4)
+    last_params = LastParams.bind()
 
 
 class InheritsMixed(Mixed):
@@ -372,35 +380,193 @@ def test_unreadable_fields_and_unresolved_binders_are_left_out(tmp_path: Path) -
     assert tasks["Unresolved"].run_parameters == {}
 
 
-def test_a_run_spec_helper_is_read_from_its_module() -> None:
-    source = """
-from qdash.plugin_sdk import BaseTask
-from qdash_qubex.tasks.base import readout_duration_run_parameter
+def test_an_unresolved_run_spec_helper_publishes_its_keywords_only(lab: Path) -> None:
+    path = _write(lab / PACKAGE / "tasks.py", _TASKS)
+    extraction = extract_tasks_from_source(
+        path.read_text(encoding="utf-8"), path.name, ConstantCollector(import_roots=()), path
+    )
+    [mixed] = [task for task in extraction.tasks if task.name == "Mixed"]
+
+    # Nothing is assumed about the helper when its module cannot be read.
+    assert mixed.run_parameters["readout"] == {}
 
 
-class Measure(BaseTask):
-    name = "Measure"
-    run_spec = {"readout_duration": readout_duration_run_parameter()}
+_HIERARCHY = """
+from qdash.plugin_sdk import RunParameterSpec, TaskRunParams, run_param
+
+from trp_lab.base import LabTask
+
+
+class BaseParams(TaskRunParams):
+    shots: int = run_param(10)
+    detuning: float = run_param(1.0, key="detuning_hz")
+
+
+class Base(LabTask):
+    name = ""
+    run_spec = {"legacy": RunParameterSpec(value_type="int", default=1)}
+    run_params = BaseParams.bind()
+
+
+class Child(Base):
+    name = "Child"
+
+    class RunParams(BaseParams):
+        shots: int = run_param(20)
+        extra: bool = run_param(False)
+
+    run_params = RunParams.bind()
+
+
+class Renamed(Base):
+    name = "Renamed"
+
+    class RunParams(TaskRunParams):
+        shots: int = run_param(10)
+        detuning: float = run_param(2.0, key="detuning_ghz")
+
+    run_params = RunParams.bind()
+
+
+class OwnDict(Base):
+    name = "OwnDict"
+    run_spec = {"own": RunParameterSpec(value_type="int", default=3)}
+
+
+class LegacyBase(LabTask):
+    run_spec = {"legacy": RunParameterSpec(value_type="int", default=1)}
+
+
+class LegacyChild(LegacyBase):
+    name = "LegacyChild"
+
+
+class RootParams(TaskRunParams):
+    shots: int = run_param(1)
+
+
+class RightParams(TaskRunParams):
+    shots: int = run_param(2)
+
+
+class Root(LabTask):
+    name = ""
+    run_params = RootParams.bind()
+    run_spec = {"legacy": RunParameterSpec(value_type="int", default=0)}
+
+
+class Left(Root):
+    name = ""
+
+
+class Right(Root):
+    name = ""
+    run_params = RightParams.bind()
+
+
+class Diamond(Left, Right):
+    name = "Diamond"
+
+
+class Swapped(Right, Left):
+    name = "Swapped"
+
+    class ExtraParams(TaskRunParams):
+        extra: int = run_param(3)
+
+    extra_params = ExtraParams.bind()
+
+
+class Reassigned(LabTask):
+    name = "Reassigned"
+    run_params = RootParams.bind()
+    run_params = None
+
+    class CountParams(TaskRunParams):
+        count: int = run_param(2)
+
+    count_params = CountParams.bind()
 """
-    from qdash_qubex.config.constants import DEFAULT_READOUT_DURATION
 
-    [resolved] = extract_tasks_from_source(
-        source, "measure.py", task_constant_collector(QUBEX_SRC)
-    ).tasks
-    [unresolved] = extract_tasks_from_source(
-        source, "measure.py", ConstantCollector(import_roots=())
-    ).tasks
 
-    assert resolved.run_parameters == {
-        "readout_duration": {
-            "unit": "ns",
-            "value_type": "float",
-            "value": DEFAULT_READOUT_DURATION,
-            "description": "Readout pulse duration shared by the Qubex calibration session.",
-        }
-    }
-    # Nothing Qubex-specific is assumed when the helper cannot be read.
-    assert unresolved.run_parameters == {"readout_duration": {}}
+def test_task_classes_merge_inherited_binders_in_c3_order(lab: Path) -> None:
+    path = _write(lab / PACKAGE / "hierarchy.py", _HIERARCHY)
+    tasks = {name: task.run_parameters for name, task in _extract(lab, path).items()}
+    with isolated_task_registry(PACKAGE):
+        runtime = _runtime(f"{PACKAGE}.hierarchy")
+
+    assert set(tasks) == set(runtime)
+    for name, cls in runtime.items():
+        if name != "LegacyChild":
+            _assert_parity(tasks[name], cls)
+    assert list(tasks["Child"]) == ["legacy", "shots", "detuning_hz", "extra"]
+    assert tasks["Child"]["shots"]["value"] == 20
+    assert list(tasks["Renamed"]) == ["legacy", "shots", "detuning_ghz"]
+    assert list(tasks["OwnDict"]) == ["shots", "detuning_hz", "own"]
+    # Without any binder a class publishes its own run_spec only, not the inherited one.
+    assert tasks["LegacyChild"] == {}
+    assert list(runtime["LegacyChild"].run_spec) == ["legacy"]
+    # Diamond's MRO is Diamond, Left, Right, Root: Right's binder is more specific.
+    assert list(tasks["Diamond"]) == ["legacy", "shots"]
+    assert tasks["Diamond"]["shots"]["value"] == 2
+    assert list(tasks["Swapped"]) == ["legacy", "shots", "extra"]
+    assert list(tasks["Reassigned"]) == ["count"]
+
+
+def test_unresolved_and_inconsistent_bases_are_not_followed(tmp_path: Path) -> None:
+    path = _write(
+        tmp_path / "tasks.py",
+        """
+        from qdash.plugin_sdk import BaseTask, RunParameterSpec, TaskRunParams, run_param
+
+
+        class OwnParams(TaskRunParams):
+            own: int = run_param(4)
+
+
+        class Root(BaseTask):
+            name = ""
+            run_spec = {"legacy": RunParameterSpec(value_type="int", default=0)}
+
+
+        class Left(Root):
+            name = ""
+
+
+        class ImportedBase(SomeTask):
+            name = "ImportedBase"
+            run_params = OwnParams.bind()
+
+
+        class Inconsistent(Root, Left):
+            name = "Inconsistent"
+            run_params = OwnParams.bind()
+        """,
+    )
+    tasks = _extract(tmp_path, path)
+
+    assert list(tasks["ImportedBase"].run_parameters) == ["own"]
+    # Python cannot linearize (Root, Left), so no base is followed.
+    assert list(tasks["Inconsistent"].run_parameters) == ["own"]
+
+
+def test_check_control_amplitude_publishes_its_runtime_run_spec() -> None:
+    from qdash_qubex.tasks.cw.check_control_amplitude import CheckControlAmplitude
+
+    source = QUBEX_SRC / "qdash_qubex/tasks/cw/check_control_amplitude.py"
+    [task] = extract_tasks_from_source(
+        source.read_text(encoding="utf-8"),
+        "cw/check_control_amplitude.py",
+        task_constant_collector(QUBEX_SRC),
+        source,
+    ).tasks
+    catalog = json.loads((QUBEX_SRC / "qdash_qubex/task_catalog.json").read_text(encoding="utf-8"))
+    [published] = [
+        entry for entry in catalog["backends"]["qubex"] if entry["name"] == "CheckControlAmplitude"
+    ]
+
+    assert json.loads(json.dumps(task.run_parameters)) == published["run_parameters"]
+    _assert_parity(task.run_parameters, CheckControlAmplitude)
 
 
 @pytest.mark.parametrize(

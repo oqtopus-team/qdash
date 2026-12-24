@@ -8,9 +8,8 @@ Only the forms below are understood; anything else is skipped:
 - ``"name": <Spec>.<factory>(...)`` applies the factory defaults in
   ``FACTORY_METADATA`` and then the literal keyword arguments in
   ``METADATA_KEYS``. ``default=`` is published as ``default_value``.
-- ``"name": helper()`` calls a function, such as Qubex's
-  ``readout_duration_run_parameter()``, that takes no arguments and only returns one of
-  these forms. The returned form is read with the constants of the helper's module, which
+- ``"name": helper()`` calls a function, such as a plugin's shared
+  ``readout_duration_spec()``, that takes no arguments and only returns one of these forms. The returned form is read with the constants of the helper's module, which
   ``HelperResolver`` locates (see ``symbols``). An unresolved helper publishes its keyword
   arguments only.
 - ``**required_rabi_normalization_inputs(prefix=..., qid_role=...)`` expands to
@@ -29,13 +28,6 @@ Only the forms below are understood; anything else is skipped:
   ``.with_description(...)`` replaces ``description``, and the keyword arguments of
   ``.required``, ``.optional``, and ``.or_default`` are read like spec keywords. An
   input with any other modifier, such as an output-only one, is skipped.
-
-A run parameter may also be a class attribute assigned a ``qdash.plugin_sdk`` factory
-call, such as ``count = int_param(default=1024, description="...")``; see
-``extract_run_param``. Its ``default``, ``unit``, and ``description`` keywords are read
-like spec keywords, ``sweep_param`` publishes its required ``value_type`` keyword (its
-``dtype`` only changes how a task reads the points, so it is not published), and a string
-literal ``name=`` replaces the attribute name.
 
 Keyword values are read with ``ast.literal_eval`` and, failing that, with the
 restricted evaluator in ``expressions`` against the module constants. A value
@@ -115,22 +107,6 @@ _INPUT_RESOLUTION_MODIFIERS: Final[dict[str, str]] = {
     "or_default": "database_or_default",
 }
 
-# The ``qdash.plugin_sdk.run_params`` factories, each with the metadata it declares before its
-# keyword arguments apply. ``unit`` and ``description`` default as in the factories.
-RUN_PARAM_FACTORIES: Final[dict[str, dict[str, object]]] = {
-    "int_param": {"value_type": "int"},
-    "float_param": {"value_type": "float"},
-    "optional_float_param": {"value_type": "float", "default_value": None},
-    "bool_param": {"value_type": "bool"},
-    "str_param": {"value_type": "str"},
-    # ``sweep_param`` has no default ``value_type``: the call must name its constructor.
-    "sweep_param": {},
-    "float_list_param": {"value_type": "list", "default_value": ()},
-}
-SWEEP_RUN_PARAM_FACTORY: Final = "sweep_param"
-_SWEEP_RUN_PARAM_VALUE_TYPES: Final = frozenset({"np.linspace", "np.logspace", "np.arange"})
-_RUN_PARAM_KEYWORDS: Final = frozenset({"default", "unit", "description"})
-
 FACTORY_METADATA: Final[dict[str, dict[str, object]]] = {
     "required_database": {
         "resolution": "database_required",
@@ -209,57 +185,6 @@ def extract_run_parameters(
         if "default_value" in metadata:
             metadata["value"] = metadata.pop("default_value")
     return parameters
-
-
-def extract_run_param(
-    node: ast.expr | None, constants: Mapping[str, object] | None = None
-) -> tuple[str | None, dict[str, object]] | None:
-    """Read a ``RunParam`` factory call, such as ``int_param(default=3, unit=Unit.ns)``.
-
-    Returns the ``name=`` the call passes (``None`` when the attribute name is used) and
-    the run parameter metadata, ``default`` published as ``value``, or ``None`` when
-    ``node`` is not a factory call taking keyword arguments only, or is a ``sweep_param``
-    call without a ``value_type`` that names a sweep constructor. A default that cannot be
-    read statically is omitted, as for a ``run_spec`` entry.
-    """
-    if not isinstance(node, ast.Call) or node.args:
-        return None
-    func = node.func
-    factory = func.id if isinstance(func, ast.Name) else getattr(func, "attr", None)
-    if factory not in RUN_PARAM_FACTORIES:
-        return None
-    namespace = constants or {}
-    metadata: dict[str, object] = {
-        "unit": Unit.none.value,
-        "description": "",
-        **RUN_PARAM_FACTORIES[factory],
-    }
-    name: str | None = None
-    for keyword in node.keywords:
-        if keyword.arg == "name":
-            value = keyword.value
-            if not isinstance(value, ast.Constant) or not isinstance(value.value, str):
-                return None
-            name = value.value
-        elif keyword.arg in _RUN_PARAM_KEYWORDS or (
-            keyword.arg == "value_type" and factory == SWEEP_RUN_PARAM_FACTORY
-        ):
-            if keyword.arg == "default":
-                metadata.pop("default_value", None)
-            apply_keyword(metadata, keyword, namespace)
-    if factory == SWEEP_RUN_PARAM_FACTORY:
-        value_type = metadata.get("value_type")
-        # The SDK refuses a sweep without a readable constructor, so it declares nothing. A
-        # non-string value, such as a list, is checked first because it is not hashable.
-        if not isinstance(value_type, str) or value_type not in _SWEEP_RUN_PARAM_VALUE_TYPES:
-            return None
-    default = metadata.get("default_value")
-    if factory == "float_list_param" and isinstance(default, list):
-        # The factory stores the sequence it is given as a tuple.
-        metadata["default_value"] = tuple(default)
-    if "default_value" in metadata:
-        metadata["value"] = metadata.pop("default_value")
-    return name, metadata
 
 
 def extract_parameter_metadata(

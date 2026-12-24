@@ -19,7 +19,6 @@ from qdash.plugin_sdk import (
     RunResult,
     TaskRunParams,
     Unit,
-    int_param,
     run_param,
     sweep_param,
 )
@@ -319,13 +318,6 @@ def test_a_field_needs_an_annotation_and_a_public_name() -> None:
             bind: int = run_param(1)  # ty: ignore[incompatible-attribute-override]
 
 
-def test_a_task_attribute_factory_is_not_a_field() -> None:
-    with pytest.raises(TypeError, match="not a RunParam factory"):
-
-        class Legacy(TaskRunParams):
-            shots = int_param(default=1)
-
-
 def test_a_field_outside_task_run_params_is_refused() -> None:
     with pytest.raises(TypeError, match="declares a field of a TaskRunParams class"):
 
@@ -416,28 +408,69 @@ def test_a_subclass_task_binds_a_subclass_of_the_inherited_params() -> None:
     assert Child().run_params.extra is False
 
 
-def test_params_combine_with_run_param_attributes_and_a_run_spec_dict() -> None:
+def test_params_combine_with_other_binders_and_a_run_spec_dict() -> None:
     class Mixed(_Task):
-        first = int_param(default=1)
+        class HeadParams(TaskRunParams):
+            first: int = run_param(1)
+
+        head_params = HeadParams.bind()
         run_spec = {"legacy": RunParameterSpec(value_type="int", default=2)}  # noqa: RUF012
 
         class RunParams(TaskRunParams):
             shots: int = run_param(3)
 
         run_params = RunParams.bind()
-        last = int_param(default=4)
 
     class Inherits(Mixed):
         pass
 
-    assert list(Mixed.run_spec) == ["first", "legacy", "shots", "last"]
-    assert list(Inherits.run_spec) == ["legacy", "first", "shots", "last"]
-    assert Mixed().first == 1
+    assert list(Mixed.run_spec) == ["first", "legacy", "shots"]
+    assert list(Inherits.run_spec) == ["legacy", "first", "shots"]
+    assert Mixed().head_params.first == 1
     assert Mixed().run_params.shots == 3
 
 
+def test_a_subclass_run_spec_dict_keeps_the_inherited_binder() -> None:
+    class Bound(_Task):
+        class RunParams(TaskRunParams):
+            shots: int = run_param(3)
+
+        run_params = RunParams.bind()
+
+    class OwnDict(Bound):
+        run_spec = {"own": RunParameterSpec(value_type="int", default=5)}  # noqa: RUF012
+
+    # A run_spec the subclass declares replaces the inherited dict, as in plain Python; the
+    # inherited binder stays declared because its fields are still readable.
+    assert list(OwnDict.run_spec) == ["shots", "own"]
+    assert OwnDict().run_params.shots == 3
+
+    with pytest.raises(TypeError, match="in both run_spec and a TaskRunParams binder"):
+
+        class InheritedBoth(Bound):
+            run_spec = {"shots": RunParameterSpec(value_type="int", default=1)}  # noqa: RUF012
+
+
+def test_a_rebound_subclass_drops_the_keys_it_no_longer_declares() -> None:
+    class Parent(_Task):
+        class RunParams(TaskRunParams):
+            detuning: float = run_param(1e6, key="detuning_hz")
+
+        run_params = RunParams.bind()
+
+    class Renamed(Parent):
+        class RunParams(Parent.RunParams):
+            detuning: float = run_param(2e6, key="detuning_frequency")
+
+        run_params = RunParams.bind()
+
+    assert list(Renamed.run_spec) == ["detuning_frequency"]
+    assert Renamed().run_params.detuning == 2e6
+    assert list(Parent.run_spec) == ["detuning_hz"]
+
+
 def test_params_and_run_spec_cannot_declare_the_same_name() -> None:
-    with pytest.raises(TypeError, match="'shots' in both run_spec and a RunParam"):
+    with pytest.raises(TypeError, match="'shots' in both run_spec and a TaskRunParams binder"):
 
         class Both(_Task):
             run_spec = {"shots": RunParameterSpec(value_type="int", default=1)}  # noqa: RUF012
@@ -447,10 +480,13 @@ def test_params_and_run_spec_cannot_declare_the_same_name() -> None:
 
             run_params = RunParams.bind()
 
-    with pytest.raises(TypeError, match="which another RunParam attribute already declares"):
+    with pytest.raises(TypeError, match="which another TaskRunParams binder already declares"):
 
         class Twice(_Task):
-            shots = int_param(default=1)
+            class HeadParams(TaskRunParams):
+                shots: int = run_param(1)
+
+            head_params = HeadParams.bind()
 
             class RunParams(TaskRunParams):
                 shots: int = run_param(3)

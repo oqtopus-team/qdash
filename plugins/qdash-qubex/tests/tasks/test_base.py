@@ -7,13 +7,13 @@ import pytest
 from typing_extensions import override
 
 from qdash.plugin_sdk import InputParameterModel as ParameterModel
-from qdash.plugin_sdk import InputParameterSpec, RunResult
+from qdash.plugin_sdk import InputParameterSpec, RunResult, TaskRunParams
 from qdash.plugin_sdk import ParameterModel as BaseParameterModel
 from qdash_qubex.tasks.base import (
     EF_RABI_CONTEXT_PARAMETERS,
     RABI_CONTEXT_PARAMETERS,
     QubexTask,
-    readout_duration_run_parameter,
+    readout_duration_param,
 )
 
 
@@ -34,7 +34,11 @@ class ConcreteQubexTask(QubexTask):
 
 class ReadoutDurationTask(ConcreteQubexTask):
     name: str = "ReadoutDurationTask"
-    run_spec: ClassVar = {"readout_duration": readout_duration_run_parameter()}
+
+    class RunParams(TaskRunParams):
+        readout_duration: float = readout_duration_param()
+
+    run_params = RunParams.bind()
 
 
 def test_all_qubex_tasks_have_no_timeout() -> None:

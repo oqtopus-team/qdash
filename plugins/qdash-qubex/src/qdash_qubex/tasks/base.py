@@ -10,7 +10,6 @@ from qdash.plugin_sdk import (
     InputParameterModel,
     InputParameterSpec,
     ParameterModel,
-    RunParameterSpec,
     RunResult,
     Unit,
     resolve_qid,
@@ -48,19 +47,8 @@ __all__ = [
     "RABI_CONTEXT_PARAMETERS",
     "QubexTask",
     "readout_duration_param",
-    "readout_duration_run_parameter",
     "required_rabi_normalization_inputs",
 ]
-
-
-def readout_duration_run_parameter() -> RunParameterSpec:
-    """Declare the shared Qubex readout duration for a measurement task."""
-    return RunParameterSpec(
-        unit=Unit.ns,
-        value_type="float",
-        default=DEFAULT_READOUT_DURATION,
-        description="Readout pulse duration shared by the Qubex calibration session.",
-    )
 
 
 def readout_duration_param() -> float:

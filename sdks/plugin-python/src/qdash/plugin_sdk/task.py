@@ -38,7 +38,7 @@ from qdash.plugin_sdk.parameters import (
 )
 from qdash.plugin_sdk.qubit import resolve_qid
 from qdash.plugin_sdk.results import PostProcessResult, RunResult, _is_finite_real
-from qdash.plugin_sdk.run_params import RunParam, TaskRunParams, _RunField, _RunParamsBinder
+from qdash.plugin_sdk.run_params import TaskRunParams, _RunField, _RunParamsBinder
 from qdash.plugin_sdk.units import Unit
 
 __all__ = ["BaseTask", "TaskInputs"]
@@ -912,29 +912,17 @@ def _output_values(
     return given
 
 
-_RunDeclaration = RunParam[Any] | _RunParamsBinder[Any]
-
-
-def _declared_run_specs(value: object) -> dict[str, RunParameterSpec] | None:
-    """Return the run parameters a class attribute declares, or ``None`` for another kind."""
-    if isinstance(value, RunParam):
-        return {value.key: value.spec}
-    if isinstance(value, _RunParamsBinder):
-        return value.specs()
-    return None
+_RunDeclaration = _RunParamsBinder[Any]
 
 
 def _describe_declaration(value: _RunDeclaration) -> str:
-    if isinstance(value, RunParam):
-        return f"run parameter {value.key!r}"
     return f"run parameters of {value.params.__qualname__}"
 
 
 def _merge_run_params(cls: type[BaseTask]) -> None:
     """Merge the run parameters ``cls`` and its bases declare as attributes into ``run_spec``.
 
-    The attributes are ``RunParam`` descriptors and ``TaskRunParams.bind()`` binders; a
-    binder declares every field of its ``TaskRunParams`` class, in field order. A class
+    The attributes are ``TaskRunParams.bind()`` binders; a binder declares every field of its ``TaskRunParams`` class, in field order. A class
     without any keeps its ``run_spec`` untouched. Otherwise ``cls.run_spec`` becomes a new
     dict and no base class's dict is changed. When the class declares ``run_spec`` itself,
     the dict holds the inherited declarations, then the class's own declarations and
@@ -948,7 +936,7 @@ def _merge_run_params(cls: type[BaseTask]) -> None:
             another kind of attribute replaces an inherited declaration, two run
             parameters (of declarations, or of a declaration and an entry of the
             ``run_spec`` the class itself declares) use the same name, a ``run_param`` or
-            positional ``sweep_param`` call is a task attribute instead of a
+            ``sweep_param`` call is a task attribute instead of a
             ``TaskRunParams`` field, or a ``TaskRunParams`` class of the task is not bound.
     """
     for attribute, value in vars(cls).items():
@@ -962,24 +950,21 @@ def _merge_run_params(cls: type[BaseTask]) -> None:
     plain: set[str] = set()
     for klass in reversed(cls.__mro__):
         for attribute, value in vars(klass).items():
-            specs = _declared_run_specs(value)
-            if specs is not None:
-                declaration = cast("_RunDeclaration", value)
+            if isinstance(value, _RunParamsBinder):
+                specs = value.specs()
                 if attribute in plain:
-                    rename = "pass name=" if isinstance(value, RunParam) else "pass key="
                     raise TypeError(
-                        f"{cls.__name__}.{attribute}: {_describe_declaration(declaration)} "
-                        f"replaces an attribute of a base class; rename the attribute and "
-                        f"{rename} to keep the run parameter name"
+                        f"{cls.__name__}.{attribute}: {_describe_declaration(value)} "
+                        "replaces an attribute of a base class; rename the attribute and "
+                        "pass key= to keep the run parameter name"
                     )
-                effective[attribute] = (declaration, specs)
+                effective[attribute] = (value, specs)
                 contributed.update(specs)
             elif attribute in effective:
                 inherited, _ = effective[attribute]
-                kind = "a RunParam" if isinstance(inherited, RunParam) else "a TaskRunParams binder"
                 raise TypeError(
                     f"{klass.__name__}.{attribute} replaces "
-                    f"{_describe_declaration(inherited)} inherited as {kind}"
+                    f"{_describe_declaration(inherited)} inherited as a TaskRunParams binder"
                 )
             else:
                 plain.add(attribute)
@@ -992,7 +977,7 @@ def _merge_run_params(cls: type[BaseTask]) -> None:
             if key in declared_specs:
                 raise TypeError(
                     f"{cls.__name__}.{attribute} declares run parameter {key!r}, "
-                    "which another RunParam attribute already declares"
+                    "which another TaskRunParams binder already declares"
                 )
             declared_specs[key] = spec
     own = vars(cls)
@@ -1005,7 +990,7 @@ def _merge_run_params(cls: type[BaseTask]) -> None:
     if duplicated:
         raise TypeError(
             f"{cls.__name__} declares run parameter "
-            f"{', '.join(repr(key) for key in duplicated)} in both run_spec and a RunParam"
+            f"{', '.join(repr(key) for key in duplicated)} in both run_spec and a TaskRunParams binder"
         )
     # Inherited declarations first, then the class's own declarations in the order written.
     merged = {
@@ -1031,11 +1016,7 @@ def _check_bound_run_params(
     Raises:
         TypeError: The class declares one, but no binder binds it or a subclass of it.
     """
-    bound = [
-        declaration.params
-        for declaration, _ in effective.values()
-        if isinstance(declaration, _RunParamsBinder)
-    ]
+    bound = [declaration.params for declaration, _ in effective.values()]
     for attribute, value in vars(cls).items():
         if (
             isinstance(value, type)

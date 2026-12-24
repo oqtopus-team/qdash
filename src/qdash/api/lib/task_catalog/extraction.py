@@ -8,10 +8,9 @@ or annotated assignments; the last assignment of an attribute wins. Parameter
 declarations may reference the shared definitions of registry modules the source
 imports (see ``registry``).
 
-A class attribute assigned a ``RunParam`` factory call (see ``extract_run_param``) is a
-run parameter too, and an attribute assigned ``<RunParams>.bind()`` declares the fields of
-that ``TaskRunParams`` class in order (see ``task_run_params``). A class that declares or
-inherits either publishes the run parameters ``BaseTask`` merges at run time: inherited
+A class attribute assigned ``<RunParams>.bind()`` declares the fields of that
+``TaskRunParams`` class in order as run parameters (see ``task_run_params``). A class that
+declares or inherits such a binder publishes the run parameters ``BaseTask`` merges at run time: inherited
 declarations, then its own declarations and ``run_spec`` entries in the order the class
 body first assigns them, or, without its own ``run_spec``, the inherited ``run_spec``
 followed by every declaration. Inheritance follows Python's C3 method resolution order, so
@@ -42,7 +41,6 @@ from qdash.api.lib.task_catalog.parameters import (
     ParameterMetadata,
     extract_parameter_metadata,
     extract_parameter_names,
-    extract_run_param,
     extract_run_parameters,
 )
 from qdash.api.lib.task_catalog.symbols import (
@@ -96,8 +94,8 @@ class _ClassDeclarations:
     output_parameters: list[str] = field(default_factory=list)
     # Attributes in the order the class body first assigns them, as in the class namespace.
     attribute_order: dict[str, None] = field(default_factory=dict)
-    # Run parameter declarations: a ``RunParam`` attribute or a ``TaskRunParams`` binder,
-    # mapped to the serialized keys and metadata it declares, in order.
+    # ``TaskRunParams`` binder attributes, mapped to the serialized keys and metadata each
+    # declares, in order.
     run_params: dict[str, list[_RunParam]] = field(default_factory=dict)
 
     def apply(
@@ -108,12 +106,8 @@ class _ClassDeclarations:
     ) -> None:
         self.attribute_order.setdefault(attribute, None)
         self.run_params.pop(attribute, None)
-        run_param = extract_run_param(value, context.constants)
         bound = context.bound
-        if run_param is not None:
-            key, metadata = run_param
-            self.run_params[attribute] = [(key or attribute, metadata)]
-        elif bound is not None:
+        if bound is not None:
             self.run_params[attribute] = bound
         elif attribute == "documentation":
             self.documentation = value

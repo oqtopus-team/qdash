@@ -370,16 +370,10 @@ tasks import. A class may keep `run_spec` entries next to the binder, but `BaseT
 `TypeError` when one name is declared twice or a `TaskRunParams` class in the task body is not
 bound.
 
-Tasks written before `TaskRunParams` declare each run parameter as a task attribute with a
-type-specific factory, such as `shots = int_param(default=1024)` read as `self.shots`. These
-factories (`int_param`, `float_param`, `optional_float_param`, `bool_param`, `str_param`,
-`float_list_param`, and `sweep_param` called with keywords) keep working and merge into
-`run_spec` the same way.
-
 A `run_spec` entry is read through a typed accessor instead of `run_parameters[...]`: `run_int`,
 `run_float`, `run_str`, and `run_bool` return one value, and `run_sweep` and `run_int_sweep`
 return the points of a sweep, with the same checks. When a re-execution replays a snapshot
-recorded before the task declared a run parameter, the attribute and the accessor return the
+recorded before the task declared a run parameter, the field and the accessor return the
 parameter's `run_spec` default.
 
 `self.inputs[definition]` returns the calibration input `input_spec` declares for a

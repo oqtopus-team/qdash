@@ -1,8 +1,8 @@
 """Resolve the classes and functions a task module names, without importing anything.
 
 A task class may inherit from a class another module defines, and a run parameter may be
-declared by a helper function another module defines, such as
-``readout_duration_run_parameter()``. ``SymbolResolver`` follows the names a module binds
+declared by a helper function another module defines, such as a shared
+``readout_duration_spec()``. ``SymbolResolver`` follows the names a module binds
 to the definitions they name:
 
 - A module-level ``class`` or ``def`` statement binds its name. When a module binds a
