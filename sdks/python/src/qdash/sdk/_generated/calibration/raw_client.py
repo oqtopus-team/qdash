@@ -18,6 +18,7 @@ from ..types.calibration_parameter_delete_response import CalibrationParameterDe
 from ..types.manual_correction_point import ManualCorrectionPoint
 from ..types.manual_edits_response import ManualEditsResponse
 from ..types.manual_parameter_update_response import ManualParameterUpdateResponse
+from ..types.seed_compare_response import SeedCompareResponse
 from ..types.seed_import_response import SeedImportResponse
 from ..types.seed_import_source import SeedImportSource
 from pydantic import ValidationError
@@ -167,11 +168,12 @@ class RawCalibrationClient:
         request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[SeedImportResponse]:
         """
-        Import initial calibration parameters from qubex params or manual input.
+        Import initial calibration parameters from the backend's parameter files or manual input.
 
-        This endpoint allows importing seed parameters that are typically loaded
-        from qubex's params directory (e.g., qubit_frequency, readout_amplitude)
-        into QDash's calibration database for tracking and provenance.
+        This endpoint imports seed parameters (e.g., qubit_frequency, readout_amplitude) from
+        the chip's parameter files in the deployment backend's configuration tree, or from the
+        request, into QDash's calibration database for tracking and provenance. The
+        ``backend_params`` source needs a backend whose manifest lists ``SeedImportSpec``.
 
         Parameters
         ----------
@@ -189,11 +191,11 @@ class RawCalibrationClient:
 
         Examples
         --------
-        Import from qubex params:
+        Import from the backend's parameter files:
         ```json
         {
             "chip_id": "64Qv3",
-            "source": "qubex_params",
+            "source": "backend_params",
             "parameters": ["qubit_frequency", "readout_amplitude"]
         }
         ```
@@ -284,7 +286,7 @@ class RawCalibrationClient:
         self, chip_id: str, *, request_options: typing.Optional[RequestOptions] = None
     ) -> HttpResponse[typing.List[str]]:
         """
-        Get list of available parameter files in qubex params directory.
+        List the parameters the chip's parameter files in the backend's tree hold.
 
         Parameters
         ----------
@@ -353,7 +355,7 @@ class RawCalibrationClient:
         *,
         parameters: typing.Optional[str] = None,
         request_options: typing.Optional[RequestOptions] = None,
-    ) -> HttpResponse[typing.Dict[str, typing.Any]]:
+    ) -> HttpResponse[SeedCompareResponse]:
         """
         Compare seed parameter values from YAML files with current QDash values.
 
@@ -402,7 +404,7 @@ class RawCalibrationClient:
 
         Returns
         -------
-        HttpResponse[typing.Dict[str, typing.Any]]
+        HttpResponse[SeedCompareResponse]
             Successful Response
         """
         _response = self._client_wrapper.httpx_client.request(
@@ -416,9 +418,9 @@ class RawCalibrationClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, typing.Any],
+                    SeedCompareResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, typing.Any],  # type: ignore
+                        type_=SeedCompareResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -591,7 +593,7 @@ class RawCalibrationClient:
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
     def get_manual_edits(
-        self, qid: str, *, request_options: typing.Optional[RequestOptions] = None
+        self, qid: str, *, chip_id: typing.Optional[str] = None, request_options: typing.Optional[RequestOptions] = None
     ) -> HttpResponse[ManualEditsResponse]:
         """
         Get the most recent manual edit for each parameter of a qid.
@@ -599,6 +601,9 @@ class RawCalibrationClient:
         Parameters
         ----------
         qid : str
+
+        chip_id : typing.Optional[str]
+            Only edits recorded on this chip; omit to include every chip
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -611,6 +616,9 @@ class RawCalibrationClient:
         _response = self._client_wrapper.httpx_client.request(
             f"calibrations/manual-edits/{quote_path_param(qid)}",
             method="GET",
+            params={
+                "chip_id": chip_id,
+            },
             request_options=request_options,
         )
         try:
@@ -785,11 +793,12 @@ class AsyncRawCalibrationClient:
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[SeedImportResponse]:
         """
-        Import initial calibration parameters from qubex params or manual input.
+        Import initial calibration parameters from the backend's parameter files or manual input.
 
-        This endpoint allows importing seed parameters that are typically loaded
-        from qubex's params directory (e.g., qubit_frequency, readout_amplitude)
-        into QDash's calibration database for tracking and provenance.
+        This endpoint imports seed parameters (e.g., qubit_frequency, readout_amplitude) from
+        the chip's parameter files in the deployment backend's configuration tree, or from the
+        request, into QDash's calibration database for tracking and provenance. The
+        ``backend_params`` source needs a backend whose manifest lists ``SeedImportSpec``.
 
         Parameters
         ----------
@@ -807,11 +816,11 @@ class AsyncRawCalibrationClient:
 
         Examples
         --------
-        Import from qubex params:
+        Import from the backend's parameter files:
         ```json
         {
             "chip_id": "64Qv3",
-            "source": "qubex_params",
+            "source": "backend_params",
             "parameters": ["qubit_frequency", "readout_amplitude"]
         }
         ```
@@ -902,7 +911,7 @@ class AsyncRawCalibrationClient:
         self, chip_id: str, *, request_options: typing.Optional[RequestOptions] = None
     ) -> AsyncHttpResponse[typing.List[str]]:
         """
-        Get list of available parameter files in qubex params directory.
+        List the parameters the chip's parameter files in the backend's tree hold.
 
         Parameters
         ----------
@@ -971,7 +980,7 @@ class AsyncRawCalibrationClient:
         *,
         parameters: typing.Optional[str] = None,
         request_options: typing.Optional[RequestOptions] = None,
-    ) -> AsyncHttpResponse[typing.Dict[str, typing.Any]]:
+    ) -> AsyncHttpResponse[SeedCompareResponse]:
         """
         Compare seed parameter values from YAML files with current QDash values.
 
@@ -1020,7 +1029,7 @@ class AsyncRawCalibrationClient:
 
         Returns
         -------
-        AsyncHttpResponse[typing.Dict[str, typing.Any]]
+        AsyncHttpResponse[SeedCompareResponse]
             Successful Response
         """
         _response = await self._client_wrapper.httpx_client.request(
@@ -1034,9 +1043,9 @@ class AsyncRawCalibrationClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, typing.Any],
+                    SeedCompareResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, typing.Any],  # type: ignore
+                        type_=SeedCompareResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -1209,7 +1218,7 @@ class AsyncRawCalibrationClient:
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
     async def get_manual_edits(
-        self, qid: str, *, request_options: typing.Optional[RequestOptions] = None
+        self, qid: str, *, chip_id: typing.Optional[str] = None, request_options: typing.Optional[RequestOptions] = None
     ) -> AsyncHttpResponse[ManualEditsResponse]:
         """
         Get the most recent manual edit for each parameter of a qid.
@@ -1217,6 +1226,9 @@ class AsyncRawCalibrationClient:
         Parameters
         ----------
         qid : str
+
+        chip_id : typing.Optional[str]
+            Only edits recorded on this chip; omit to include every chip
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -1229,6 +1241,9 @@ class AsyncRawCalibrationClient:
         _response = await self._client_wrapper.httpx_client.request(
             f"calibrations/manual-edits/{quote_path_param(qid)}",
             method="GET",
+            params={
+                "chip_id": chip_id,
+            },
             request_options=request_options,
         )
         try:

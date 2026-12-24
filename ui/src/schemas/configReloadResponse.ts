@@ -10,5 +10,10 @@
  * Response model for config cache reload.
  */
 export interface ConfigReloadResponse {
+  /** Configuration files whose cached contents the API reads again */
   cleared?: string[];
+  /** Configuration files a reload does not apply; restart the API and the workflow workers after changing them */
+  restart_required?: string[];
+  /** What the reload applied and what it did not */
+  message?: string;
 }

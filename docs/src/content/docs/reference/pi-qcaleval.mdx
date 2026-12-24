@@ -1,0 +1,156 @@
+---
+title: "pi-qcaleval"
+description: "Tools and inputs of the pi-qcaleval extension for evaluating calibration figures."
+---
+
+`@oqtopus-team/pi-qcaleval` evaluates calibration figures independently of QDash.
+For the QDash host integration, see [Calibration Evaluation](/developer-guide/agent/evaluation/).
+
+## Tool
+
+`qcal_evaluate` accepts calibration context and figures and returns a parsed diagnosis.
+
+| Input | Contract |
+| --- | --- |
+| `context` | Task, target, and sweep context; omit fitted results. |
+| `question` | Extra point for the significance question. |
+| `task_name` | Task name for a host to resolve knowledge. |
+| `knowledge` | Experiment background for questions Q2–Q6. |
+| `criteria` | `guidance`, `parameters`, `statuses`, and `range_format` for the question templates. |
+| `images` | Base64 figure blocks; the last figure is judged and earlier figures are references. |
+| `max_images` | Number of newest figures to include; default 1, maximum 4. |
+| `task_id` | Task result ID of a figure already fetched in the conversation; a non-blank string. A host supplies that figure instead of the newest one. |
+| `figure_index` | Index of the figure within that task result, as it was fetched; a non-negative integer, for example `0` for the first figure. |
+| `figure_indices` | Indices of several fetched figures of the `task_id` result, in the order they are sent; one to four distinct non-negative integers. Requires `task_id`; cannot be combined with `figure_index`. The last figure is judged and the earlier ones are shown as other views of the same measurement. |
+| `use_examples`, `examples` | Include labeled examples in Q3, Q5, and Q6; maximum six examples and six example figures. |
+| `questions` | Subset of the six questions to ask. |
+| `model` | Explicit evaluation model as `provider/modelId`. |
+| `dry_run` | Return prompt previews without a model call; figures can be omitted. |
+
+`qcal_evaluate` reads `task_id`, `figure_index`, and `figure_indices` only to refuse a
+malformed value and to word the prompt; it evaluates the `images` it receives. It refuses a
+malformed value before the host validates the call, so a float, string, or Boolean is never
+coerced into a figure index. A host that fills `images` from the conversation, such
+as pi-qdash or the QDash Agent Runtime, applies these rules:
+
+- With none of these inputs, the host supplies the newest figure of `task_name`.
+- With `task_id` or `figure_index`, the host supplies only a figure that a figure tool
+  recorded for that task result and, when set, that figure index. The recorded task name must
+  not differ from `task_name`.
+- With `task_id` and `figure_indices`, the host looks up each index separately, in the newest
+  figure tool result of that task result that recorded it. A result may hold one figure
+  (`qdash_get_task_figures`) or several (`qdash_build_qcal_evidence` with `maxFigures`). The
+  host supplies the figures in the order of `figure_indices`.
+- When a valid target matches no figure in the conversation, or any index of
+  `figure_indices` is missing, the host supplies no figure and `qcal_evaluate` reports a
+  missing plot that names the target and the indices to fetch. The host never substitutes
+  another figure or a partial set.
+- A malformed target is not a missing plot: `qcal_evaluate` refuses the call as invalid
+  arguments, with an error that names the field, before any figure is looked up. Malformed
+  targets are a blank `task_id`, a `figure_index` that is not a non-negative integer, and a
+  `figure_indices` that is empty, repeats an index, holds a value that is not a non-negative
+  integer, lacks `task_id`, or comes with `figure_index`. The host also supplies no figure for
+  such a target.
+- Valid image bytes the caller passes in `images` together with `task_id`, `figure_index`, or
+  `figure_indices` take precedence: the host keeps them and does not look up the conversation. Without
+  any of them, the host replaces caller bytes with the conversation's figure, because
+  copied base64 is often corrupt.
+
+### Raw and marked figures of 2D spectroscopy
+
+The marked figure (index `0`) of `CheckResonatorSpectroscopy` and `CheckQubitSpectroscopy`
+draws fit markers over the heatmap, which can hide a resonator punch-out or the f01 line. When
+the task result lists two figures, fetch both and pass `task_id` with `figure_indices: [1, 0]`:
+the model sees the raw figure first, unobstructed, and judges the marked figure last, including
+its marker placement.
+
+When the analysis fails before it draws the marked figure, the task result lists only the raw
+figure, at index `0`. Evaluate that sole figure with `task_id` and `figure_index: 0`; a
+`figure_indices: [1, 0]` request for it reports a missing plot, because index `1` does not
+exist.
+
+```json
+{
+  "context": "CheckQubitSpectroscopy on Q12",
+  "task_name": "CheckQubitSpectroscopy",
+  "task_id": "<task result ID>",
+  "figure_indices": [1, 0],
+  "use_examples": false
+}
+```
+
+## Parsed answers
+
+| Key | Question | Parsed answer |
+| --- | --- | --- |
+| `technical_description` | Q1 Describe the figure in JSON | `{plot_type, x_axis, y_axis, main_features}`, or the text when not JSON |
+| `experimental_conclusion` | Q2 Classify the outcome | `{classification: expected \| suboptimal \| anomalous \| apparatus, reason}` |
+| `experimental_significance` | Q3 What does this result imply | text |
+| `fit_reliability` | Q4 Is the fit reliable for extraction | `{assessment: reliable \| unreliable \| no_fit, reason}` |
+| `parameter_extraction` | Q5 Extract parameters in JSON | the object, or the text when not JSON |
+| `calibration_diagnosis` | Q6 Determine the status | `{status: CODE, suggested_range, notes}` |
+
+| Output | Contract |
+| --- | --- |
+| `success` | True for status `SUCCESS`, or for outcome `expected` when Q6 was not asked. |
+| `details.diagnosis` | Parsed answers keyed by question. |
+| `details.answers` | Answers exactly as returned by the model. |
+| `details.questions` | Questions asked. |
+| `details.prompt` | User turns sent to the model, with `[figure]` at image positions. |
+| `details.calls` | Per-question duration, stop reason, and token counts. |
+| `details.missing_keys` | Questions with no answer after one retry of a failed call. |
+| `details.prompts` | Per-question prompts from `dry_run`. |
+
+Without task-specific `criteria`, the status choices are `SUCCESS`, `SUBOPTIMAL`,
+`NO_SIGNAL`, and `ANOMALOUS`.
+
+## Labeled examples
+
+| Field | Use |
+| --- | --- |
+| `scenario`, `analysis` | Q3 significance examples. |
+| `parameters` | Q5 extraction example; the first example with values is used. |
+| `status`, `suggested_range` | Q6 diagnosis examples. |
+| Figures | Up to six example figures precede the query figure. |
+
+## Configuration
+
+For standalone pi, install `npm:@oqtopus-team/pi-qcaleval` with `pi install`. Declare an
+image-capable model in `~/.pi/agent/models.json` (or your custom pi agent directory):
+
+```json
+{
+  "providers": {
+    "vllm": {
+      "baseUrl": "https://llm.example/v1",
+      "api": "openai-completions",
+      "apiKey": "$EVALUATION_API_KEY",
+      "models": [{
+        "id": "your-image-model",
+        "contextWindow": 16384,
+        "maxTokens": 2048,
+        "input": ["text", "image"]
+      }]
+    }
+  }
+}
+```
+
+Replace the endpoint, model ID, and limits with your server's values. Set `EVALUATION_API_KEY`
+in pi's environment and `QCALEVAL_MODEL=vllm/your-image-model`, then restart pi. Ask for a
+`dry_run` evaluation to inspect prompts without a model call, then evaluate a figure and check
+`details.missing_keys` for unanswered questions. In QDash web Agent, use
+[AI Setup](/user-guide/setup/ai/) instead of editing pi's local configuration.
+
+
+| Priority | Model source |
+| --- | --- |
+| 1 | Call's `model` (`provider/modelId`), then `QCALEVAL_MODEL`. |
+| 2 | Configured model whose ID contains `Ising-Calibration`. |
+| 3 | Conversation model with image input; sets `details.fallback: true`. |
+
+| Setting | Limit |
+| --- | --- |
+| Output tokens | Model's `maxTokens`, capped at 4096 per answer. |
+| Temperature | Set to 0 for reproducible answers. |
+| Provider | Declare the model, base URL, and credential in pi's `models.json`. See the standalone example above. |

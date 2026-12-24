@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useMemo } from "react";
 import { useOptionalChatDock } from "@/contexts/ChatDockContext";
 import { recoverMessageImages } from "@/lib/chatAttachments";
@@ -8,9 +6,9 @@ import {
   useAgentChatSessionContext,
   type AgentChatSession,
 } from "@/contexts/AgentChatSessionContext";
-import { thinkingLevelForRequest } from "@/lib/chatThinking";
+import { thinkingLevelForRequest } from "@/lib/agentChat/chatThinking";
 import { useChatModelSelection, useChatThinkingSelection } from "@/hooks/useChatModelSelection";
-import { canResendSteer, isUnresolvedSteer, type PendingSteer } from "@/lib/agentSteer";
+import { canResendSteer, isUnresolvedSteer, type PendingSteer } from "@/lib/agentChat/agentSteer";
 
 export type AgentSession = AgentChatSession;
 
@@ -240,6 +238,8 @@ export function useAgentChat(sessionId?: string | null) {
     branchingIndex: branchingEntry
       ? messages.findIndex((m) => m.role === "assistant" && m.entryId === branchingEntry)
       : -1,
+    /** Open a new general chat titled `title` and make it the active one. */
+    startChat: (title: string) => ctx.createNewSession(null, { title }),
   };
 }
 

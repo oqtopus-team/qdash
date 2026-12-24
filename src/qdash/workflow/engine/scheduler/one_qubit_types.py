@@ -11,9 +11,24 @@ from typing import Any
 
 from typing_extensions import override
 
-# Box type constants
-BOX_A = "A"
-BOX_B = "B"
+from qdash.plugin_sdk.wiring import BOX_A, BOX_B
+
+__all__ = [
+    "BOX_A",
+    "BOX_B",
+    "BOX_MIXED",
+    "BOX_STANDALONE",
+    "MuxBatchScheduleResult",
+    "MuxBatchStepInfo",
+    "OneQubitRound",
+    "OneQubitRoundScheduleResult",
+    "OneQubitScheduleResult",
+    "OneQubitStageInfo",
+    "ParallelBatchChunk",
+    "ParallelBatchScheduleResult",
+    "ParallelBatchStage",
+]
+
 BOX_MIXED = "MIXED"  # Uses both A and B
 # Qubits outside every MUX. The wiring only maps MUXes to hardware, so their
 # physical resources are unknown and they run one at a time, after the MUX stages.
@@ -268,3 +283,52 @@ class MuxBatchScheduleResult:
             f"MuxBatchScheduleResult(qubits={total_qubits}, "
             f"batches={self.total_batches}, steps={len(self.steps)})"
         )
+
+
+@dataclass
+class ParallelBatchChunk:
+    """MUXes that one ``parallel_batch`` worker process runs together.
+
+    Attributes:
+        mux_ids: Sorted MUX IDs of the chunk; MUXes sharing a box are never split
+        boxes: Sorted physical boxes or modules the chunk's MUXes drive
+        parallel_groups: One qubit group per MUX, in ``mux_ids`` order
+    """
+
+    mux_ids: list[int]
+    boxes: list[str]
+    parallel_groups: list[list[str]]
+
+
+@dataclass
+class ParallelBatchStage:
+    """One ``parallel_batch`` stage: chunks that run at the same time.
+
+    The MUXes of a stage share no port (or module, for channels without a
+    port); the stages run one after another.
+    """
+
+    box_type: str
+    chunks: list[ParallelBatchChunk]
+
+    @property
+    def qids(self) -> list[str]:
+        """Every qubit of the stage, chunk by chunk."""
+        return [qid for chunk in self.chunks for group in chunk.parallel_groups for qid in group]
+
+
+@dataclass
+class ParallelBatchScheduleResult:
+    """Stages of box-atomic MUX chunks for ``parallel_batch``.
+
+    Attributes:
+        stages: Stages in execution order
+        max_workers: The worker cap the chunks were packed for
+        metadata: Statistics about the schedule
+        qid_to_mux: Mapping from qubit ID to MUX ID
+    """
+
+    stages: list[ParallelBatchStage]
+    max_workers: int
+    metadata: dict[str, Any]
+    qid_to_mux: dict[str, int]

@@ -1,5 +1,3 @@
-"use client";
-
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
 import type { ComponentPropsWithoutRef, ElementRef, ReactNode } from "react";
 import { createContext, forwardRef, useContext } from "react";
@@ -48,7 +46,7 @@ export const TooltipContent = forwardRef<
       sideOffset={sideOffset}
       collisionPadding={collisionPadding}
       className={twMerge(
-        "z-[1400] max-w-72 rounded-[var(--radius-field)] border border-base-content/10 bg-base-100 px-2.5 py-1.5 text-xs text-base-content shadow-lg",
+        "z-[1400] max-w-72 origin-[var(--radix-tooltip-content-transform-origin)] rounded-[var(--radius-field)] border border-base-content/10 bg-base-100 px-2.5 py-1.5 text-xs text-base-content shadow-lg data-[state=delayed-open]:animate-tooltip-in data-[state=instant-open]:animate-tooltip-in data-[state=closed]:animate-tooltip-out",
         className,
       )}
       {...props}

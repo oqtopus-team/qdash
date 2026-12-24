@@ -1,11 +1,36 @@
-import { useCallback, useState, useEffect } from "react";
+import { useCallback } from "react";
 
-import { useQueryState, parseAsString } from "nuqs";
+import { getRouteApi } from "@tanstack/react-router";
+import { z } from "zod";
 
+import { timeRangeSearchShape, useTimeRangeSearch } from "./timeRangeSearch";
 import { URL_DEFAULTS } from "./types";
-import { useRangeModeUrlState } from "./useRangeModeUrlState";
+
+/** The values the Chip page URL leaves out: the route strips them from every navigation. */
+export const CHIP_SEARCH_DEFAULTS = {
+  date: URL_DEFAULTS.DATE,
+  task: URL_DEFAULTS.TASK,
+  view: URL_DEFAULTS.VIEW,
+} as const;
+
+/**
+ * The Chip page's URL: the chip, a legacy day (`date`), the task, a cooldown, the `start` and
+ * `end` of the time range, and the grid view. Values are kept as written; a missing or repeated
+ * one reads as its default.
+ */
+export const chipSearchSchema = z.object({
+  chip: z.string().optional().catch(undefined),
+  date: z.string().catch(CHIP_SEARCH_DEFAULTS.date),
+  task: z.string().catch(CHIP_SEARCH_DEFAULTS.task),
+  cooldown: z.string().optional().catch(undefined),
+  view: z.string().catch(CHIP_SEARCH_DEFAULTS.view),
+  ...timeRangeSearchShape,
+});
+
+type ChipSearch = z.output<typeof chipSearchSchema>;
 
 interface UseChipUrlStateResult {
+  /** The URL's chip, or `""` when it names none. */
   selectedChip: string;
   selectedDate: string;
   selectedTask: string;
@@ -14,7 +39,6 @@ interface UseChipUrlStateResult {
   endDate: string;
   hasTimeRangeParams: boolean;
   viewMode: string;
-  qubitViewMode: string;
   setSelectedChip: (chip: string) => void;
   setSelectedDate: (date: string) => void;
   setSelectedTask: (task: string) => void;
@@ -23,97 +47,60 @@ interface UseChipUrlStateResult {
   setEndDate: (date: string) => void;
   setQuickRange: (days: number) => void;
   setViewMode: (mode: string) => void;
-  setQubitViewMode: (mode: string) => void;
-  isInitialized: boolean;
 }
 
+const chipRoute = getRouteApi("/_auth/chip/");
+
+/**
+ * Chip, task, time range and grid view of the Chip page, kept in the URL so reload and a shared
+ * link restore them. Each change replaces the current history entry, as it did under `nuqs`.
+ */
 export function useChipUrlState(): UseChipUrlStateResult {
-  const [isInitialized, setIsInitialized] = useState(false);
+  const { chip, date, task, cooldown, start, end, view } = chipRoute.useSearch();
+  const navigate = chipRoute.useNavigate();
 
-  // URL state management - don't use withDefault to preserve URL params
-  const [selectedChip, setSelectedChipState] = useQueryState("chip", parseAsString);
+  const update = useCallback(
+    (changes: Partial<ChipSearch>) => {
+      void navigate({
+        search: (prev) => ({ ...prev, ...changes }),
+        replace: true,
+        hash: true,
+        resetScroll: false,
+      });
+    },
+    [navigate],
+  );
 
-  const [selectedDate, setSelectedDateState] = useQueryState("date", parseAsString);
+  const range = useTimeRangeSearch({ start, end }, update);
 
-  const [selectedTask, setSelectedTaskState] = useQueryState("task", parseAsString);
-
-  const [selectedCooldownId, setSelectedCooldownIdState] = useQueryState("cooldown", parseAsString);
-
-  const { startDate, endDate, setStartDate, setEndDate, setQuickRange, hasRangeParams } =
-    useRangeModeUrlState();
-
-  const [viewMode, setViewModeState] = useQueryState("view", parseAsString);
-
-  const [qubitViewMode, setQubitViewModeState] = useQueryState("qview", parseAsString);
-
-  // Mark as initialized after first render
-  useEffect(() => {
-    setIsInitialized(true);
-  }, []);
-
-  // Wrapped setters to handle URL updates smoothly
   const setSelectedChip = useCallback(
-    (chip: string) => {
-      setSelectedChipState(chip || null); // null removes the parameter from URL
-    },
-    [setSelectedChipState],
+    (next: string) => update({ chip: next || undefined }),
+    [update],
   );
-
-  const setSelectedDate = useCallback(
-    (date: string) => {
-      setSelectedDateState(date === URL_DEFAULTS.DATE ? null : date); // Remove default from URL
-    },
-    [setSelectedDateState],
-  );
-
-  const setSelectedTask = useCallback(
-    (task: string) => {
-      setSelectedTaskState(task === URL_DEFAULTS.TASK ? null : task); // Remove default from URL
-    },
-    [setSelectedTaskState],
-  );
-
+  const setSelectedDate = useCallback((next: string) => update({ date: next }), [update]);
+  const setSelectedTask = useCallback((next: string) => update({ task: next }), [update]);
   const setSelectedCooldownId = useCallback(
-    (cooldownId: string | null) => {
-      setSelectedCooldownIdState(cooldownId || null);
-    },
-    [setSelectedCooldownIdState],
+    (next: string | null) => update({ cooldown: next || undefined }),
+    [update],
   );
-
-  const setViewMode = useCallback(
-    (mode: string) => {
-      setViewModeState(mode === URL_DEFAULTS.VIEW ? null : mode); // Remove default from URL
-    },
-    [setViewModeState],
-  );
-
-  const setQubitViewMode = useCallback(
-    (mode: string) => {
-      // Remove default qubit view mode from URL (e.g., if "dashboard" is default)
-      setQubitViewModeState(mode === "dashboard" ? null : mode);
-    },
-    [setQubitViewModeState],
-  );
+  const setViewMode = useCallback((next: string) => update({ view: next }), [update]);
 
   return {
-    selectedChip: selectedChip ?? "",
-    selectedDate: selectedDate ?? URL_DEFAULTS.DATE,
-    selectedTask: selectedTask ?? URL_DEFAULTS.TASK,
-    selectedCooldownId: selectedCooldownId ?? null,
-    startDate,
-    endDate,
-    hasTimeRangeParams: hasRangeParams,
-    viewMode: viewMode ?? URL_DEFAULTS.VIEW,
-    qubitViewMode: qubitViewMode ?? "dashboard",
+    selectedChip: chip ?? "",
+    selectedDate: date,
+    selectedTask: task,
+    selectedCooldownId: cooldown ?? null,
+    startDate: range.startDate,
+    endDate: range.endDate,
+    hasTimeRangeParams: range.hasRangeParams,
+    viewMode: view,
     setSelectedChip,
     setSelectedDate,
     setSelectedTask,
     setSelectedCooldownId,
-    setStartDate,
-    setEndDate,
-    setQuickRange,
+    setStartDate: range.setStartDate,
+    setEndDate: range.setEndDate,
+    setQuickRange: range.setQuickRange,
     setViewMode,
-    setQubitViewMode,
-    isInitialized,
   };
 }

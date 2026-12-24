@@ -1,7 +1,7 @@
 """Service layer for user-composed dashboards.
 
 A metric_script panel pins a script revision. The pins are stored on the script document
-(``MetricScriptDocument.pins``, keyed by dashboard ID), because only that document can be
+(``MetricScriptRecord.pins``, keyed by dashboard ID), because only that document can be
 updated atomically together with the script's revision history: every pin change increments
 the script's ``version``, and a script save is a compare-and-set on that version.
 
@@ -58,15 +58,14 @@ from qdash.datamodel.dashboard import (
     PanelConfig,
 )
 from qdash.datamodel.project import ProjectRole
-from qdash.dbmodel.dashboard import DashboardDocument
+from qdash.repository.dashboard import DashboardRecord
 
 if TYPE_CHECKING:
     from qdash.api.lib.project import ProjectContext
     from qdash.api.services.metric_script_service import MetricScriptService
     from qdash.datamodel.metric_script import MetricInfo
-    from qdash.dbmodel.metric_script import MetricScriptDocument
     from qdash.repository.dashboard import MongoDashboardRepository
-    from qdash.repository.metric_script import MongoMetricScriptRepository
+    from qdash.repository.metric_script import MetricScriptRecord, MongoMetricScriptRepository
 
 NOT_FOUND = "Dashboard not found"
 STALE = "Dashboard was changed by another save; reload it before saving"
@@ -83,7 +82,7 @@ def _panel_name(panel: DashboardPanelModel) -> str:
     return f"'{panel.title}' ({panel.panel_id})" if panel.title else f"'{panel.panel_id}'"
 
 
-def _format_validation_error(exc: ValidationError) -> str:
+def format_validation_error(exc: ValidationError) -> str:
     parts = []
     for error in exc.errors():
         location = ".".join(str(item) for item in error.get("loc", ()))
@@ -111,6 +110,49 @@ def script_pins(panels: list[DashboardPanelModel]) -> dict[str, list[int]]:
     return {script_id: sorted(revisions) for script_id, revisions in pins.items()}
 
 
+def check_metric_config(
+    config: MetricScriptPanelConfig, metrics: list[MetricInfo], source_label: str
+) -> list[str] | None:
+    """Check a metric_script panel config against the catalog of the revision it pins.
+
+    ``source_label`` names that catalog in messages, such as ``"revision 3"``. A view must
+    be able to show the metric's result kind: a series is never reduced to one value for a
+    map or table, and a scalar metric has no time axis to draw. Targets are checked against
+    the chip only when the panel is evaluated.
+
+    Returns:
+        The normalized target keys of a series metric, or None for a scalar metric.
+
+    Raises:
+        ValueError: With a message naming the first problem.
+    """
+    metric = next((m for m in metrics if m.id == config.metric_id), None)
+    if metric is None:
+        known = ", ".join(m.id for m in metrics)
+        raise ValueError(
+            f"unknown metric '{config.metric_id}' in {source_label}; expected one of: {known}"
+        )
+    check_params(metric, dict(config.params))
+    if metric.target == "pair" and not set(config.hops) <= set(metric.hops):
+        raise ValueError(f"hops {config.hops} are outside the metric's declared hops {metric.hops}")
+    if metric.result == "series":
+        if config.view != "timeseries":
+            raise ValueError(
+                f"metric '{metric.id}' returns a time series; set view to 'timeseries' "
+                "(map and table show one value per target)"
+            )
+        return normalize_targets(metric, list(config.targets))
+    if config.view == "timeseries":
+        raise ValueError(
+            f"metric '{metric.id}' returns one value per target; use view 'map' or 'table'"
+        )
+    if config.targets:
+        raise ValueError(
+            f"targets apply only to series metrics; '{metric.id}' covers the whole chip"
+        )
+    return None
+
+
 def validate_panel_configs(panels: list[DashboardPanelModel]) -> list[PanelConfig]:
     """Validate panel IDs and type-specific configs; return the parsed configs.
 
@@ -133,12 +175,12 @@ def validate_panel_configs(panels: list[DashboardPanelModel]) -> list[PanelConfi
             panel.config = {**panel.config, **config.model_dump(mode="json")}
             configs.append(config)
         except ValidationError as exc:
-            raise _invalid(panel, _format_validation_error(exc)) from exc
+            raise _invalid(panel, format_validation_error(exc)) from exc
     return configs
 
 
 class DashboardService:
-    """CRUD and sharing rules for DashboardDocument."""
+    """CRUD and sharing rules for dashboards."""
 
     def __init__(
         self,
@@ -151,23 +193,23 @@ class DashboardService:
         self._script_service = metric_script_service
 
     @staticmethod
-    def _is_owner(doc: DashboardDocument, ctx: ProjectContext) -> bool:
+    def _is_owner(doc: DashboardRecord, ctx: ProjectContext) -> bool:
         return doc.user_id is not None and doc.user_id == ctx.user.user_id
 
     @classmethod
-    def _can_view(cls, doc: DashboardDocument, ctx: ProjectContext) -> bool:
+    def _can_view(cls, doc: DashboardRecord, ctx: ProjectContext) -> bool:
         return doc.visibility == "project" or cls._is_owner(doc, ctx)
 
     @classmethod
-    def _can_edit(cls, doc: DashboardDocument, ctx: ProjectContext) -> bool:
+    def _can_edit(cls, doc: DashboardRecord, ctx: ProjectContext) -> bool:
         return cls._is_owner(doc, ctx) or ctx.role == ProjectRole.OWNER
 
     def _visible_script(
         self,
         ctx: ProjectContext,
         script_id: str,
-        cache: dict[str, MetricScriptDocument | None],
-    ) -> MetricScriptDocument | None:
+        cache: dict[str, MetricScriptRecord | None],
+    ) -> MetricScriptRecord | None:
         if script_id not in cache:
             cache[script_id] = self._script_service.find_visible(ctx, script_id)
         return cache[script_id]
@@ -184,7 +226,7 @@ class DashboardService:
             HTTPException: 422 naming the first invalid panel.
         """
         configs = validate_panel_configs(panels)
-        cache: dict[str, MetricScriptDocument | None] = {}
+        cache: dict[str, MetricScriptRecord | None] = {}
         for panel, config in zip(panels, configs, strict=True):
             if not isinstance(config, MetricScriptPanelConfig):
                 continue
@@ -206,63 +248,20 @@ class DashboardService:
                 raise _invalid(
                     panel, f"revision {config.script_revision} of '{script.name}' is invalid"
                 )
-            metric = next((m for m in revision.metrics if m.id == config.metric_id), None)
-            if metric is None:
-                known = ", ".join(m.id for m in revision.metrics)
-                raise _invalid(
-                    panel,
-                    f"unknown metric '{config.metric_id}' in revision "
-                    f"{config.script_revision}; expected one of: {known}",
-                )
             try:
-                check_params(metric, dict(config.params))
+                keys = check_metric_config(
+                    config, revision.metrics, f"revision {config.script_revision}"
+                )
             except ValueError as exc:
                 raise _invalid(panel, str(exc)) from exc
-            if metric.target == "pair" and not set(config.hops) <= set(metric.hops):
-                raise _invalid(
-                    panel,
-                    f"hops {config.hops} are outside the metric's declared hops {metric.hops}",
-                )
-            self._check_view(panel, config, metric)
-
-    @staticmethod
-    def _check_view(
-        panel: DashboardPanelModel, config: MetricScriptPanelConfig, metric: MetricInfo
-    ) -> None:
-        """Refuse a view that cannot show the metric's result kind, and check its targets.
-
-        A series is never reduced to one value for a map or table, and a scalar metric has no
-        time axis to draw. Targets are checked against the chip when the panel is evaluated.
-        """
-        if metric.result == "series":
-            if config.view != "timeseries":
-                raise _invalid(
-                    panel,
-                    f"metric '{metric.id}' returns a time series; set view to 'timeseries' "
-                    "(map and table show one value per target)",
-                )
-            try:
-                keys = normalize_targets(metric, list(config.targets))
-            except ValueError as exc:
-                raise _invalid(panel, str(exc)) from exc
-            panel.config = {**panel.config, "targets": keys}
-            return
-        if config.view == "timeseries":
-            raise _invalid(
-                panel,
-                f"metric '{metric.id}' returns one value per target; use view 'map' or 'table'",
-            )
-        if config.targets:
-            raise _invalid(
-                panel,
-                f"targets apply only to series metrics; '{metric.id}' covers the whole chip",
-            )
+            if keys is not None:
+                panel.config = {**panel.config, "targets": keys}
 
     def _to_response(
         self,
-        doc: DashboardDocument,
+        doc: DashboardRecord,
         ctx: ProjectContext,
-        cache: dict[str, MetricScriptDocument | None] | None = None,
+        cache: dict[str, MetricScriptRecord | None] | None = None,
     ) -> DashboardResponse:
         scripts = cache if cache is not None else {}
         panels = []
@@ -291,14 +290,14 @@ class DashboardService:
             updated_at=doc.system_info.updated_at,
         )
 
-    def _get_visible(self, ctx: ProjectContext, dashboard_id: str) -> DashboardDocument:
+    def visible_record(self, ctx: ProjectContext, dashboard_id: str) -> DashboardRecord:
         doc = self._repo.get(project_id=ctx.project_id, dashboard_id=dashboard_id)
         if doc is None or not self._can_view(doc, ctx):
             raise HTTPException(status_code=404, detail=NOT_FOUND)
         return doc
 
-    def _get_editable(self, ctx: ProjectContext, dashboard_id: str) -> DashboardDocument:
-        doc = self._get_visible(ctx, dashboard_id)
+    def editable_record(self, ctx: ProjectContext, dashboard_id: str) -> DashboardRecord:
+        doc = self.visible_record(ctx, dashboard_id)
         if not self._can_edit(doc, ctx):
             raise HTTPException(
                 status_code=403,
@@ -359,7 +358,7 @@ class DashboardService:
             if not added and revisions:
                 raise self._pin_conflict(ctx, script_id, revisions, shared)
 
-    def _insert(self, ctx: ProjectContext, doc: DashboardDocument) -> None:
+    def _insert(self, ctx: ProjectContext, doc: DashboardRecord) -> None:
         """Pin the scripts of a new dashboard, then insert it."""
         try:
             self._add_pins(
@@ -383,12 +382,12 @@ class DashboardService:
 
     def list_visible(self, ctx: ProjectContext) -> ListDashboardsResponse:
         docs = self._repo.list_visible(project_id=ctx.project_id, user_id=ctx.user.user_id)
-        cache: dict[str, MetricScriptDocument | None] = {}
+        cache: dict[str, MetricScriptRecord | None] = {}
         dashboards = [self._to_response(doc, ctx, cache) for doc in docs]
         return ListDashboardsResponse(dashboards=dashboards, total=len(dashboards))
 
     def get(self, ctx: ProjectContext, dashboard_id: str) -> DashboardResponse:
-        return self._to_response(self._get_visible(ctx, dashboard_id), ctx)
+        return self._to_response(self.visible_record(ctx, dashboard_id), ctx)
 
     @staticmethod
     def _template_response(template: DashboardTemplate) -> DashboardTemplateResponse:
@@ -418,7 +417,7 @@ class DashboardService:
             raise HTTPException(
                 status_code=404, detail=f"Unknown dashboard template '{template_id}'"
             )
-        found: dict[str, MetricScriptDocument] = {}
+        found: dict[str, MetricScriptRecord] = {}
         pins: dict[str, tuple[str, int]] = {}
         missing: list[str] = []
         for script_template, metrics in template.script_requirements().items():
@@ -480,7 +479,7 @@ class DashboardService:
                     scripts[script_template] = (script.script_id, script.active_revision)
                 panels = instantiate_panels(template, scripts)
         self.validate_panels(ctx, panels, body.visibility)
-        doc = DashboardDocument(
+        doc = DashboardRecord(
             project_id=ctx.project_id,
             user_id=ctx.user.user_id,
             username=ctx.user.username,
@@ -494,9 +493,20 @@ class DashboardService:
         return self._to_response(doc, ctx)
 
     def update(
-        self, ctx: ProjectContext, dashboard_id: str, body: DashboardUpdateRequest
+        self,
+        ctx: ProjectContext,
+        dashboard_id: str,
+        body: DashboardUpdateRequest,
+        *,
+        writer: str | None = None,
     ) -> DashboardResponse:
-        doc = self._get_editable(ctx, dashboard_id)
+        """Save a dashboard with the three-step pin protocol of this module.
+
+        ``writer`` is the token this save claims pins with (a new one when None). A caller
+        that cleans up after a refused save passes its own token, so it can tell its own pin
+        from one another write of the dashboard claimed.
+        """
+        doc = self.editable_record(ctx, dashboard_id)
         # The stored state this update replaces; the save below is a compare-and-set on it.
         # A caller's expected_version names the state it edited; reject before any pin write
         # when that state is gone, and the compare-and-set below covers the rest of the race.
@@ -525,7 +535,7 @@ class DashboardService:
         new_shared = doc.visibility == "project"
         # Metadata saves also update the shared flag and narrow surplus pins.
         repin = bool(old_pins or new_pins)
-        writer = uuid4().hex
+        writer = writer or uuid4().hex
         if repin:
             self._add_pins(
                 ctx,
@@ -554,14 +564,14 @@ class DashboardService:
         return self._to_response(doc, ctx)
 
     def delete(self, ctx: ProjectContext, dashboard_id: str) -> SuccessResponse:
-        doc = self._get_editable(ctx, dashboard_id)
+        doc = self.editable_record(ctx, dashboard_id)
         self._repo.delete(doc)
         self._scripts.clear_dashboard_pins(project_id=ctx.project_id, dashboard_id=dashboard_id)
         return SuccessResponse(message="Dashboard deleted")
 
     def duplicate(self, ctx: ProjectContext, dashboard_id: str) -> DashboardResponse:
-        source = self._get_visible(ctx, dashboard_id)
-        copy = DashboardDocument(
+        source = self.visible_record(ctx, dashboard_id)
+        copy = DashboardRecord(
             project_id=ctx.project_id,
             user_id=ctx.user.user_id,
             username=ctx.user.username,

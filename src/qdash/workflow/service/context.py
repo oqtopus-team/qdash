@@ -123,7 +123,7 @@ class CalibContextResolver:
         backend: str | None = None,
     ) -> CalibContext:
         """Return the checked context or raise :class:`CalibContextError`."""
-        from qdash.common.config.backend import get_available_backends, get_default_backend
+        from qdash.common.config.plugins import get_available_backends, get_default_backend
 
         backend_name = backend or get_default_backend()
         available = get_available_backends()
@@ -176,7 +176,7 @@ def resolve_calib_context(
         username: User the run is attributed to.
         chip_id: Chip to calibrate.
         project_id: Project of the run. Defaults to the user's default project.
-        backend: Backend to run on, such as ``"fake"``. Defaults to the
+        backend: Backend to run on, such as ``"qubex_emulator"``. Defaults to the
             configured default backend.
 
     Raises:

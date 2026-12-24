@@ -1,5 +1,3 @@
-"use client";
-
 import { Maximize, Minimize } from "lucide-react";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/Tooltip";

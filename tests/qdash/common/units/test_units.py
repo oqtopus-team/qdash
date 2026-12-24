@@ -5,20 +5,17 @@ import pytest
 from pydantic import ValidationError
 
 from qdash.common.config.metrics import CdfGroup, EvaluationConfig, MetricMetadata
-from qdash.common.units import (
-    FREQUENCY_UNITS,
-    TIME_UNITS,
+from qdash.common.units import convert_unit, pint_unit_name
+from qdash.plugin_sdk import (
+    OutputParameterSpec,
+    RunParameterSpec,
     Unit,
-    convert_param_value_for_yaml,
-    convert_unit,
     is_frequency_unit,
     is_time_unit,
     parse_unit,
-    pint_unit_name,
-    to_qubex_base,
     unit_family,
 )
-from qdash.datamodel.task import OutputParameterSpec, RunParameterSpec
+from qdash.plugin_sdk.units import FREQUENCY_UNITS, TIME_UNITS
 
 GREEK_MU_US = "μs"
 MICRO_SIGN_US = "µs"
@@ -67,7 +64,7 @@ def test_parse_unit_rejects_unknown_spellings(raw: str) -> None:
         ("Hz", "frequency"),
         (MICRO_SIGN_US, "time"),
         (Unit.ns, "time"),
-        (Unit.ndelay, None),
+        ("ndelay", None),
         (Unit.au, None),
         ("invalid", None),
     ],
@@ -107,7 +104,7 @@ def test_pint_unit_name(label: str, name: str) -> None:
         (1, Unit.ms, Unit.ns, 1_000_000.0),
         (50, Unit.percent, Unit.none, 0.5),
         (2.0, Unit.MHz_per_au, "kHz/a.u.", 2000.0),
-        (3, Unit.ndelay, Unit.ndelay, 3.0),
+        (3, "ndelay", "ndelay", 3.0),
     ],
 )
 def test_convert_unit_is_exact_for_decimal_ratios(
@@ -119,9 +116,11 @@ def test_convert_unit_is_exact_for_decimal_ratios(
 
 @pytest.mark.parametrize(
     ("source", "target"),
-    [(Unit.ns, Unit.GHz), (Unit.au, Unit.ns), (Unit.ndelay, Unit.ns), (Unit.word, Unit.ns)],
+    [(Unit.ns, Unit.GHz), (Unit.au, Unit.ns), ("ndelay", Unit.ns), ("word", Unit.ns)],
 )
-def test_convert_unit_rejects_incompatible_dimensions(source: Unit, target: Unit) -> None:
+def test_convert_unit_rejects_incompatible_dimensions(
+    source: Unit | str, target: Unit | str
+) -> None:
     with pytest.raises(ValueError, match="Cannot convert"):
         convert_unit(1.0, source, target)
 
@@ -149,66 +148,6 @@ def test_decibels_are_not_converted_linearly(source: Unit, target: Unit) -> None
 def test_conversions_reject_bool_and_non_finite_values(value: float) -> None:
     with pytest.raises(ValueError, match="finite number"):
         convert_unit(value, Unit.us, Unit.ns)
-    with pytest.raises(ValueError, match="finite number"):
-        to_qubex_base(value, Unit.GHz)
-    with pytest.raises(ValueError, match="finite number"):
-        convert_param_value_for_yaml(value, Unit.us, None)
-    with pytest.raises(ValueError, match="finite number"):
-        convert_param_value_for_yaml(value, Unit.au, None)
-    with pytest.raises(ValueError, match="finite number"):
-        convert_param_value_for_yaml(value, None, None)
-
-
-@pytest.mark.parametrize(
-    ("value", "unit", "expected"),
-    [
-        (5.0, Unit.MHz, 0.005),
-        (8e9, "Hz", 8.0),
-        (25.5, GREEK_MU_US, 25500.0),
-        (2.0, "mhz", 0.002),
-        (0.3, Unit.au, 0.3),
-        (4.0, Unit.ndelay, 4.0),
-    ],
-)
-def test_to_qubex_base(value: float, unit: Unit | str, expected: float) -> None:
-    assert to_qubex_base(value, unit) == expected
-
-
-@pytest.mark.parametrize(
-    ("param_unit", "file_unit", "expected"),
-    [
-        (GREEK_MU_US, None, 25500.0),
-        (GREEK_MU_US, "us", 25.5),
-        (GREEK_MU_US, MICRO_SIGN_US, 25.5),
-        (MICRO_SIGN_US, "ms", 0.0255),
-        ("us", "ns", 25500.0),
-        ("MHz", "", 0.0255),
-        ("mhz", "MHz", 25.5),
-        ("a.u.", "ns", 25.5),
-        ("", None, 25.5),
-    ],
-)
-def test_convert_param_value_for_yaml(
-    param_unit: str, file_unit: str | None, expected: float
-) -> None:
-    assert convert_param_value_for_yaml(25.5, param_unit, file_unit) == expected
-
-
-def test_convert_param_value_for_yaml_leaves_strings_and_unitless_values() -> None:
-    assert convert_param_value_for_yaml("label", GREEK_MU_US, None) == "label"
-    assert type(convert_param_value_for_yaml(3, None, "ns")) is int
-    assert convert_param_value_for_yaml(3, None, "ns") == 3
-
-
-def test_convert_param_value_for_yaml_rejects_greek_mu_file_unit() -> None:
-    with pytest.raises(ValueError, match="Qubex does not recognize"):
-        convert_param_value_for_yaml(25.5, GREEK_MU_US, GREEK_MU_US)
-
-
-@pytest.mark.parametrize("file_unit", ["GHz", "a.u.", "invalid"])
-def test_convert_param_value_for_yaml_rejects_incompatible_file_unit(file_unit: str) -> None:
-    with pytest.raises(ValueError, match="Cannot convert"):
-        convert_param_value_for_yaml(25.5, GREEK_MU_US, file_unit)
 
 
 def test_parameter_specs_validate_units_and_store_plain_strings() -> None:
@@ -217,13 +156,25 @@ def test_parameter_specs_validate_units_and_store_plain_strings() -> None:
     assert spec.unit is Unit.us
     assert type(spec.create_model().unit) is str
     assert OutputParameterSpec().unit is Unit.none
-    assert RunParameterSpec(unit=Unit.ndelay).model_dump(mode="json")["unit"] == "ndelay"
+    assert RunParameterSpec(unit="ndelay").model_dump(mode="json")["unit"] == "ndelay"
 
 
-@pytest.mark.parametrize("unit", ["KHz", "us", "8 ns"])
-def test_parameter_specs_reject_non_canonical_units(unit: str) -> None:
+@pytest.mark.parametrize("unit", ["KHz", "ghz", "NS", "m\nV"])
+def test_parameter_specs_reject_miscased_and_unprintable_units(unit: str) -> None:
     with pytest.raises(ValidationError):
         OutputParameterSpec(unit=unit)
+
+
+@pytest.mark.parametrize(
+    ("unit", "expected"),
+    [("us", Unit.us), ("8 ns", "8 ns"), ("dBm", "dBm"), ("ndelay", "ndelay"), ("word", "word")],
+)
+def test_parameter_specs_normalize_aliases_and_keep_custom_labels(
+    unit: str, expected: Unit | str
+) -> None:
+    spec_unit = OutputParameterSpec(unit=unit).unit
+    assert spec_unit == expected
+    assert isinstance(spec_unit, Unit) is isinstance(expected, Unit)
 
 
 def test_metrics_config_units_are_validated() -> None:

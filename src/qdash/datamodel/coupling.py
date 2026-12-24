@@ -1,6 +1,6 @@
-from typing import Any
-
 from pydantic import BaseModel, Field
+
+from qdash.datamodel.field_types import CalibrationData
 
 
 class CouplingModel(BaseModel):
@@ -20,4 +20,7 @@ class CouplingModel(BaseModel):
     qid: str = Field(..., description="The coupling ID")
     status: str = Field(default="pending", description="The status of the coupling")
     chip_id: str | None = Field(None, description="The chip ID")
-    data: dict[str, Any] = Field(..., description="The data of the coupling")
+    data: CalibrationData = Field(
+        ...,
+        description="The data of the coupling; non-finite stored floats read as missing",
+    )

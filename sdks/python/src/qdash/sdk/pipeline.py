@@ -1,10 +1,10 @@
-"""Calibration pipeline definitions that serialize to pipeline spec version 2.
+"""Calibration pipeline definitions that serialize to pipeline spec version 3.
 
-:class:`Pipeline` and the step models re-exported here (``OneQubitCheckStep`` and the others)
+:class:`Pipeline` and the step models re-exported here (``OneQubitStep`` and the others)
 are strict pipeline models generated from the API's OpenAPI document into
 ``qdash.sdk._generated._authoring`` (unknown fields, patterns, constants and defaults are
 enforced locally); :class:`Pipeline` fixes ``spec_version``. :class:`TaskCall`,
-:class:`QubitTargets`, :class:`MuxTargets` and :class:`CustomOneQubit` are the shared
+:class:`QubitTargets`, :class:`MuxTargets` and :class:`OneQubit` are the shared
 definitions of :mod:`qdash.calibration`. Building them checks only the structure
 the schema describes, such as required fields, ID patterns and literal values. Whether a
 pipeline can run, including task names, call ID uniqueness, step order and calibration data,
@@ -19,7 +19,7 @@ This module is the wire-level layer. Write calibrations with the shared definiti
 :class:`qdash.sdk.CalibrationSession`; :class:`Pipeline` accepts those definitions too.
 
 Any other step type can be passed as its generated model, re-exported here (for example
-``OneQubitCheckStep(type="OneQubitCheck")``), or as a plain dictionary in the spec's JSON form.
+``TwoQubitStep(type="TwoQubit", tasks=[...])``), or as a plain dictionary in the spec's JSON form.
 """
 
 from __future__ import annotations
@@ -31,9 +31,9 @@ from pydantic import model_validator
 
 from qdash.calibration import (
     CalibrationTargets,
-    CustomOneQubit,
     ExecutionStep,
     MuxTargets,
+    OneQubit,
     QubitTargets,
     TaskCall,
 )
@@ -43,16 +43,13 @@ from qdash.sdk._generated._authoring import (
     BringUpStep,
     CalibrationPipelineSpec,
     ConfigureAllStep,
-    CustomOneQubitStep,
-    CustomTwoQubitStep,
     FilterByMetricStep,
     FilterByStatusStep,
     GenerateCRScheduleStep,
-    OneQubitCheckStep,
-    OneQubitFineTuneStep,
+    OneQubitStep,
     PipelineTargets,
     TaskSettings,
-    TwoQubitCalibrationStep,
+    TwoQubitStep,
 )
 
 if TYPE_CHECKING:
@@ -62,17 +59,14 @@ __all__ = [
     "BringUpStep",
     "CalibrationPipelineSpec",
     "ConfigureAllStep",
-    "CustomOneQubit",
-    "CustomOneQubitStep",
-    "CustomTwoQubitStep",
     "FilterByMetricStep",
     "FilterByStatusStep",
     "GenerateCRScheduleStep",
     "MuxTargets",
     "OnFailure",
-    "OneQubitCheckStep",
+    "OneQubit",
     "OneQubitExecutionMode",
-    "OneQubitFineTuneStep",
+    "OneQubitStep",
     "Pipeline",
     "PipelineSpecInput",
     "PipelineTargets",
@@ -80,7 +74,7 @@ __all__ = [
     "Qubits",
     "TaskCall",
     "TaskSettings",
-    "TwoQubitCalibrationStep",
+    "TwoQubitStep",
     "sweep",
     "to_spec",
 ]
@@ -93,13 +87,13 @@ Qubits = QubitTargets
 
 
 class Pipeline(CalibrationPipelineSpec):
-    """A calibration pipeline spec, version 2.
+    """A calibration pipeline spec, version 3.
 
     Targets and steps may also be the shared definitions of :mod:`qdash.calibration`; they
     are written in their spec JSON, with only the fields that were set.
     """
 
-    spec_version: Literal[2] = 2
+    spec_version: Literal[3] = 3
 
     @model_validator(mode="before")
     @classmethod
@@ -122,7 +116,7 @@ class Pipeline(CalibrationPipelineSpec):
             name: str = ...,
             default_run_parameters: Mapping[str, Any] = ...,
             tags: Sequence[str] = ...,
-            spec_version: Literal[2] = 2,
+            spec_version: Literal[3] = 3,
         ) -> None: ...
 
     def to_spec(self) -> dict[str, Any]:
@@ -150,8 +144,8 @@ def to_spec(pipeline: PipelineSpecInput) -> dict[str, Any]:
 
     A model is written with only the fields that were set, plus ``spec_version`` and each
     step's ``type``, so server defaults apply to everything left out. A mapping is copied
-    unchanged and is not checked locally; the server reports its problems, and migrates a
-    version 1 spec when validating it.
+    unchanged and is not checked locally; the server reports its problems, including the
+    changes an older spec version needs.
     """
     if not isinstance(pipeline, CalibrationPipelineSpec):
         if not isinstance(pipeline, Mapping):

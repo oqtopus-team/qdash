@@ -1,6 +1,6 @@
-"use client";
+import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
 
-import { useRef, type KeyboardEvent, type ReactNode } from "react";
+import { LazyMotion, domLayout, m, type Transition } from "motion/react";
 
 export interface ViewSwitchItem<T extends string> {
   value: T;
@@ -32,11 +32,15 @@ const SIZE_CLASS: Record<ViewSwitchSize, string> = {
   md: "tabs-md",
 };
 
+// Critically damped and short, so the surface settles without overshoot.
+const INDICATOR_TRANSITION: Transition = { type: "spring", bounce: 0, duration: 0.25 };
+
 /**
  * Segmented switch between views that render inline on the same page.
  *
  * It renders static daisyUI tabs with the `tabs-boxed` rules in `globals.css`: a subdued
- * base-200 track and a base-100 surface on the selected tab. Selection follows focus with
+ * base-200 track and a base-100 surface that slides to the selected tab (instantly when the
+ * user prefers reduced motion). Selection follows focus with
  * Arrow, Home, and End keys, and clicking the selected tab calls `onValueChange` again so
  * callers can treat it as a reset action.
  */
@@ -49,6 +53,8 @@ export function ViewSwitch<T extends string>({
   className = "",
 }: ViewSwitchProps<T>) {
   const buttonRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  // Per instance, so two switches on one page never trade their surfaces.
+  const indicatorId = `view-switch-indicator-${useId()}`;
   const selectedIndex = items.findIndex((item) => item.value === value);
   // A value outside the rendered items (for example a hidden conditional view) keeps the
   // first item reachable with Tab.
@@ -85,35 +91,47 @@ export function ViewSwitch<T extends string>({
   };
 
   return (
-    <div
-      role="tablist"
-      aria-label={ariaLabel}
-      aria-orientation="horizontal"
-      className={`tabs tabs-boxed ${SIZE_CLASS[size]} w-fit max-w-full flex-nowrap gap-1 ${className}`}
-    >
-      {items.map((item, index) => {
-        const selected = index === selectedIndex;
-        return (
-          <button
-            key={item.value}
-            ref={(element) => {
-              buttonRefs.current[index] = element;
-            }}
-            type="button"
-            role="tab"
-            aria-selected={selected}
-            aria-label={item.ariaLabel}
-            title={item.title}
-            tabIndex={index === focusableIndex ? 0 : -1}
-            className={`tab shrink-0 gap-1.5 whitespace-nowrap [&>svg]:size-4 [&>svg]:shrink-0 ${selected ? "tab-active" : ""}`}
-            onClick={() => selectAt(index, true)}
-            onKeyDown={(event) => handleKeyDown(event, index)}
-          >
-            {item.icon}
-            {item.label}
-          </button>
-        );
-      })}
-    </div>
+    // Shared layout animation needs the layout feature on top of the app's DOM animations.
+    <LazyMotion features={domLayout}>
+      <div
+        role="tablist"
+        aria-label={ariaLabel}
+        aria-orientation="horizontal"
+        data-sliding-indicator=""
+        className={`tabs tabs-boxed ${SIZE_CLASS[size]} w-fit max-w-full flex-nowrap gap-1 ${className}`}
+      >
+        {items.map((item, index) => {
+          const selected = index === selectedIndex;
+          return (
+            <button
+              key={item.value}
+              ref={(element) => {
+                buttonRefs.current[index] = element;
+              }}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              aria-label={item.ariaLabel}
+              title={item.title}
+              tabIndex={index === focusableIndex ? 0 : -1}
+              className={`tab relative isolate shrink-0 gap-1.5 whitespace-nowrap [&>svg]:size-4 [&>svg]:shrink-0 ${selected ? "tab-active" : ""}`}
+              onClick={() => selectAt(index, true)}
+              onKeyDown={(event) => handleKeyDown(event, index)}
+            >
+              {selected && (
+                <m.span
+                  layoutId={indicatorId}
+                  transition={INDICATOR_TRANSITION}
+                  className="tab-indicator absolute inset-0 -z-10 rounded-[inherit]"
+                  aria-hidden="true"
+                />
+              )}
+              {item.icon}
+              {item.label}
+            </button>
+          );
+        })}
+      </div>
+    </LazyMotion>
   );
 }

@@ -1,0 +1,16 @@
+# FROZEN FIXTURE for qdash-plugin-sdk API 1.0.0: metrics the frozen_lab backend contributes.
+qubit_metrics:
+  frozen_t1:
+    title: Frozen T1
+    unit: us
+    scale: 1
+    description: T1 measured by the frozen SDK 1.0 plugin
+    evaluation:
+      mode: maximize
+  frozen_drive_power:
+    title: Frozen drive power
+    unit: dBm
+    scale: 1
+    evaluation:
+      mode: maximize
+coupling_metrics: {}

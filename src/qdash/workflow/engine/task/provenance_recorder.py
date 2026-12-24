@@ -18,71 +18,44 @@ Example
 """
 
 import logging
-import re
 from typing import Any, Protocol, cast, runtime_checkable
 
-from bunnet import SortDirection
-
 from qdash.datamodel.execution import ExecutionModel
-from qdash.datamodel.task import BaseTaskResultModel, ParameterModel
-from qdash.dbmodel.provenance import ProvenanceRelationType
+from qdash.datamodel.task import BaseTaskResultModel, TaskStatusModel
+from qdash.plugin_sdk import ParameterModel
+
+# resolve_qid lives in the plugin SDK; it is re-exported here for existing callers.
+from qdash.plugin_sdk.qubit import resolve_qid
 from qdash.repository.provenance import (
     MongoActivityRepository,
     MongoParameterVersionRepository,
     MongoProvenanceRelationRepository,
+    ProvenanceRelationType,
+    parameter_version_entity_id,
 )
 
 logger = logging.getLogger(__name__)
 
 
-def resolve_qid(task_qid: str, qid_role: str) -> str:
-    """Resolve qid_role to actual qid.
+def _provenance_error(value: Any) -> float:
+    """A parameter version's error; a missing uncertainty is stored as 0.0 there."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0.0
+    return float(value)
 
-    For 2-qubit tasks, the task_qid is typically in the format "0-1",
-    where the first qubit is the control and the second is the target.
 
-    Parameters
-    ----------
-    task_qid : str
-        The task's qid (e.g., "0" for 1-qubit, "0-1" for 2-qubit/coupling)
-    qid_role : str
-        The role to resolve:
-        - "" or "self": Return task_qid as-is
-        - "control": Return control qubit's qid
-        - "target": Return target qubit's qid
-        - "coupling": Return task_qid as-is (coupling ID)
+def _resolve_param_identity(param_key: str, param_data: object, qid: str) -> tuple[str, str]:
+    """A task parameter's name and the qid it belongs to.
 
-    Returns
-    -------
-    str
-        The resolved qid
-
-    Examples
-    --------
-    >>> resolve_qid("0", "")
-    "0"
-    >>> resolve_qid("0-1", "control")
-    "0"
-    >>> resolve_qid("0-1", "target")
-    "1"
-    >>> resolve_qid("0-1", "coupling")
-    "0-1"
-
+    The name is ``parameter_name`` when the parameter sets one, else its key; the
+    qid follows the parameter's ``qid_role`` on a coupling task.
     """
-    if qid_role in ("", "self", "coupling"):
-        return task_qid
-
-    # Try to parse as 2-qubit format: "0-1"
-    match = re.match(r"^(\d+)-(\d+)$", task_qid)
-    if match:
-        control, target = cast("tuple[str, str]", match.groups())
-        if qid_role == "control":
-            return control
-        if qid_role == "target":
-            return target
-
-    # Fallback: return as-is
-    return task_qid
+    if isinstance(param_data, ParameterModel):
+        return param_data.parameter_name or param_key, resolve_qid(qid, param_data.qid_role)
+    if isinstance(param_data, dict):
+        name = cast("str", param_data.get("parameter_name") or param_key)
+        return name, resolve_qid(qid, param_data.get("qid_role", ""))
+    return param_key, qid
 
 
 @runtime_checkable
@@ -112,8 +85,13 @@ class ParameterVersionRepoProtocol(Protocol):
         project_id: str,
         parameter_name: str,
         qid: str,
+        chip_id: str | None = None,
     ) -> Any:
-        """Get current version of a parameter."""
+        """Get current version of a parameter, on one chip unless ``chip_id`` is None."""
+        ...
+
+    def get_by_entity_id(self, entity_id: str) -> Any:
+        """Get a parameter version by its entity ID."""
         ...
 
 
@@ -240,40 +218,32 @@ class ProvenanceRecorder:
             chip_id = execution_model.chip_id
             qid = getattr(task, "qid", "")
 
-            # 1. Create activity record
-            self.activity_repo.create_activity(
-                execution_id=execution_id,
-                task_id=task.task_id,
-                task_name=task.name,
-                project_id=project_id,
-                task_type=task.task_type,
-                qid=qid,
-                chip_id=chip_id,
-                started_at=task.start_at,
-                ended_at=task.end_at,
-                status=task.status,
+            activity_id = self._record_activity(
+                task, project_id=project_id, execution_id=execution_id, chip_id=chip_id, qid=qid
             )
-            activity_id = f"{execution_id}:{task.task_id}"
 
-            # 2. Record "used" relations for input parameters
+            # Record "used" relations for input parameters
             input_entity_ids = self._record_input_usage(
                 task=task,
                 activity_id=activity_id,
                 project_id=project_id,
                 execution_id=execution_id,
+                chip_id=chip_id,
                 qid=qid,
             )
 
-            # 3. Create output parameter versions and record relations
-            self._record_output_parameters(
-                task=task,
-                activity_id=activity_id,
-                project_id=project_id,
-                execution_id=execution_id,
-                chip_id=chip_id,
-                qid=qid,
-                input_entity_ids=input_entity_ids,
-            )
+            # Only a completed task generated its outputs; a failed or still running
+            # one keeps its activity and USED edges but creates no parameter versions.
+            if task.status == TaskStatusModel.COMPLETED:
+                self._record_output_parameters(
+                    task=task,
+                    activity_id=activity_id,
+                    project_id=project_id,
+                    execution_id=execution_id,
+                    chip_id=chip_id,
+                    qid=qid,
+                    input_entity_ids=input_entity_ids,
+                )
 
             logger.debug(
                 "Recorded provenance for task %s (inputs: %s, outputs: %s)",
@@ -286,12 +256,37 @@ class ProvenanceRecorder:
             # Log error but don't fail the task
             logger.exception("Failed to record provenance for task %s", task.name)
 
+    def _record_activity(
+        self,
+        task: BaseTaskResultModel,
+        *,
+        project_id: str,
+        execution_id: str,
+        chip_id: str,
+        qid: str,
+    ) -> str:
+        """Create the task's activity record and return its activity id."""
+        self.activity_repo.create_activity(
+            execution_id=execution_id,
+            task_id=task.task_id,
+            task_name=task.name,
+            project_id=project_id,
+            task_type=task.task_type,
+            qid=qid,
+            chip_id=chip_id,
+            started_at=task.start_at,
+            ended_at=task.end_at,
+            status=task.status,
+        )
+        return f"{execution_id}:{task.task_id}"
+
     def _record_input_usage(
         self,
         task: BaseTaskResultModel,
         activity_id: str,
         project_id: str,
         execution_id: str,
+        chip_id: str,
         qid: str,
     ) -> list[str]:
         """Record "used" relations for input parameters.
@@ -306,6 +301,9 @@ class ProvenanceRecorder:
             Project identifier
         execution_id : str
             Execution ID
+        chip_id : str
+            Chip identifier; an input without a recorded producer resolves to the
+            current version on this chip only
         qid : str
             Qubit or coupling identifier
 
@@ -318,29 +316,27 @@ class ProvenanceRecorder:
         input_entity_ids: list[str] = []
 
         for param_key, param_data in task.input_parameters.items():
-            # Determine actual parameter name and resolved qid
+            param_name, resolved_qid = _resolve_param_identity(param_key, param_data, qid)
+            # The recorded producer of the input, when it has one.
+            source_execution_id = ""
+            source_task_id = ""
             if isinstance(param_data, ParameterModel):
-                # Use parameter_name if specified, otherwise use dict key
-                param_name = param_data.parameter_name or param_key
-                resolved_qid = resolve_qid(qid, param_data.qid_role)
+                source_execution_id = param_data.execution_id
+                source_task_id = param_data.task_id
             elif isinstance(param_data, dict):
-                param_name = param_data.get("parameter_name") or param_key
-                qid_role = param_data.get("qid_role", "")
-                resolved_qid = resolve_qid(qid, qid_role)
-            else:
-                # Fallback: use key as param_name and task qid
-                param_name = param_key
-                resolved_qid = qid
+                source_execution_id = param_data.get("execution_id") or ""
+                source_task_id = param_data.get("task_id") or ""
 
-            # Find the current version of this parameter
-            current = self.parameter_version_repo.get_current(
+            entity_id = self._resolve_input_entity_id(
                 project_id=project_id,
+                chip_id=chip_id,
                 parameter_name=param_name,
                 qid=resolved_qid,
+                source_execution_id=source_execution_id,
+                source_task_id=source_task_id,
             )
 
-            if current is not None:
-                entity_id = current.entity_id
+            if entity_id is not None:
                 input_entity_ids.append(entity_id)
 
                 # Record "used" relation: activity used entity
@@ -355,6 +351,62 @@ class ProvenanceRecorder:
                 )
 
         return input_entity_ids
+
+    def _resolve_input_entity_id(
+        self,
+        *,
+        project_id: str,
+        chip_id: str,
+        parameter_name: str,
+        qid: str,
+        source_execution_id: str,
+        source_task_id: str,
+    ) -> str | None:
+        """Return the entity an input was taken from, or None when it is unknown.
+
+        An input that records its producer (``execution_id`` and ``task_id``)
+        names that exact parameter version, which may be older than the current
+        one (for example a re-execution snapshot). A newer current version from
+        another producer is never substituted for it. An input without producer
+        metadata links the current version on the task's chip, as before; qubit ids repeat
+        across chips, so another chip's version is never linked.
+        """
+
+        def current_version() -> Any:
+            return self.parameter_version_repo.get_current(
+                project_id=project_id,
+                parameter_name=parameter_name,
+                qid=qid,
+                chip_id=chip_id,
+            )
+
+        if not source_execution_id or not source_task_id:
+            current = current_version()
+            return None if current is None else str(current.entity_id)
+
+        entity_id = parameter_version_entity_id(
+            parameter_name=parameter_name,
+            qid=qid,
+            execution_id=source_execution_id,
+            task_id=source_task_id,
+        )
+        recorded = self.parameter_version_repo.get_by_entity_id(entity_id)
+        if recorded is not None and recorded.project_id == project_id:
+            return entity_id
+        current = current_version()
+        if (
+            current is not None
+            and current.execution_id == source_execution_id
+            and current.task_id == source_task_id
+        ):
+            return str(current.entity_id)
+        logger.debug(
+            "No parameter version %s for %s on qid=%s; recording no USED edge",
+            entity_id,
+            parameter_name,
+            qid,
+        )
+        return None
 
     def _record_output_parameters(
         self,
@@ -387,20 +439,15 @@ class ProvenanceRecorder:
 
         """
         for param_key, param_data in task.output_parameters.items():
-            # Extract parameter details and resolve qid
+            param_name, resolved_qid = _resolve_param_identity(param_key, param_data, qid)
             database_updates: list[dict[str, Any]] = []
             has_database_updates = False
             if isinstance(param_data, ParameterModel):
-                param_name = param_data.parameter_name or param_key
-                resolved_qid = resolve_qid(qid, param_data.qid_role)
                 value = param_data.value
                 unit = param_data.unit
                 error = param_data.error
                 value_type = param_data.value_type
             elif isinstance(param_data, dict):
-                param_name = param_data.get("parameter_name") or param_key
-                qid_role = param_data.get("qid_role", "")
-                resolved_qid = resolve_qid(qid, qid_role)
                 value = param_data.get("value", 0)
                 unit = param_data.get("unit", "")
                 error = param_data.get("error", 0.0)
@@ -414,8 +461,6 @@ class ProvenanceRecorder:
                         if isinstance(update, dict) and update.get("updated") is True
                     ]
             else:
-                param_name = param_key
-                resolved_qid = qid
                 value = param_data
                 unit = ""
                 error = 0.0
@@ -439,7 +484,7 @@ class ProvenanceRecorder:
                     task_name=task.name,
                     chip_id=chip_id,
                     unit=unit,
-                    error=error,
+                    error=_provenance_error(error),
                     value_type=value_type,
                 )
                 entity_id = entity.entity_id
@@ -464,109 +509,3 @@ class ProvenanceRecorder:
                         project_id=project_id,
                         execution_id=execution_id,
                     )
-
-    def infer_from_existing_history(
-        self,
-        project_id: str,
-        execution_id: str,
-    ) -> int:
-        """Infer provenance relations from existing task history.
-
-        This method can be used to backfill provenance data for
-        executions that were created before provenance tracking was enabled.
-
-        Parameters
-        ----------
-        project_id : str
-            Project identifier
-        execution_id : str
-            Execution ID to process
-
-        Returns
-        -------
-        int
-            Number of relations created
-
-        """
-        # Import here to avoid circular dependency
-        from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
-
-        relations_created = 0
-
-        # Get all tasks for this execution, sorted by start time
-        tasks = list(
-            TaskResultHistoryDocument.find(
-                {
-                    "project_id": project_id,
-                    "execution_id": execution_id,
-                }
-            )
-            .sort([("start_at", SortDirection.ASCENDING)])
-            .run()
-        )
-
-        if not tasks:
-            logger.warning("No tasks found for execution %s", execution_id)
-            return 0
-
-        chip_id = tasks[0].chip_id if tasks else ""
-
-        for task in tasks:
-            qid = task.qid
-            activity_id = f"{execution_id}:{task.task_id}"
-
-            # Create activity if not exists
-            self.activity_repo.create_activity(
-                execution_id=execution_id,
-                task_id=task.task_id,
-                task_name=task.name,
-                project_id=project_id,
-                task_type=task.task_type,
-                qid=qid,
-                chip_id=chip_id,
-                started_at=task.start_at,
-                ended_at=task.end_at,
-                status=task.status,
-            )
-
-            # Create parameter versions for outputs
-            for param_name, param_data in task.output_parameters.items():
-                if isinstance(param_data, dict):
-                    value = param_data.get("value", 0)
-                    unit = param_data.get("unit", "")
-                    error = param_data.get("error", 0.0)
-                else:
-                    value = param_data
-                    unit = ""
-                    error = 0.0
-
-                entity = self.parameter_version_repo.create_version(
-                    parameter_name=param_name,
-                    qid=qid,
-                    value=value,
-                    execution_id=execution_id,
-                    task_id=task.task_id,
-                    project_id=project_id,
-                    task_name=task.name,
-                    chip_id=chip_id,
-                    unit=unit,
-                    error=error,
-                    value_type="float",
-                )
-
-                # Record wasGeneratedBy relation
-                self.provenance_relation_repo.create_relation(
-                    relation_type=ProvenanceRelationType.GENERATED_BY,
-                    source_type="entity",
-                    source_id=entity.entity_id,
-                    target_type="activity",
-                    target_id=activity_id,
-                    project_id=project_id,
-                    execution_id=execution_id,
-                )
-                relations_created += 1
-
-        logger.info(
-            "Inferred %s provenance relations for execution %s", relations_created, execution_id
-        )
-        return relations_created

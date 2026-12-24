@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 
@@ -38,17 +36,15 @@ interface PlotProps {
   onRelayout?: (event: PlotRelayoutEvent) => void;
 }
 
-const typedPlotly = Plotly as unknown as {
-  Plots: { resize: (div: HTMLElement) => void };
-  react: (
-    div: HTMLElement,
-    data: PlotProps["data"],
-    layout?: PlotProps["layout"],
-    config?: PlotProps["config"],
-  ) => Promise<HTMLElement>;
-  purge: (div: HTMLElement) => void;
-};
+const PLOTLY_EVENTS = [
+  ["plotly_selected", "onSelected"],
+  ["plotly_click", "onClick"],
+  ["plotly_hover", "onHover"],
+  ["plotly_unhover", "onUnhover"],
+  ["plotly_relayout", "onRelayout"],
+] as const;
 
+/** Renders a Plotly figure into a div, themed to the active color scheme. */
 export default function Plot({
   data,
   layout: layoutProp,
@@ -74,44 +70,65 @@ export default function Plot({
     [layoutProp, isDark],
   );
 
+  // Callbacks are read through a ref, so a new handler identity on a parent render does not
+  // trigger another Plotly.react call.
+  const handlersRef = useRef({
+    onInitialized,
+    onUpdate,
+    onPurge,
+    onSelected,
+    onClick,
+    onHover,
+    onUnhover,
+    onRelayout,
+  });
+  const figureRef = useRef<PlotFigure>({ data, layout, frames: [] });
+  useEffect(() => {
+    handlersRef.current = {
+      onInitialized,
+      onUpdate,
+      onPurge,
+      onSelected,
+      onClick,
+      onHover,
+      onUnhover,
+      onRelayout,
+    };
+    figureRef.current = { data, layout, frames: [] };
+  });
+
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
     let cancelled = false;
 
-    void typedPlotly
-      .react(container, data, layout, config)
+    void Plotly.react(container, data, layout, config)
       .then((graphDiv) => {
         if (cancelled) return;
 
-        const figure: PlotFigure = {
-          data,
-          layout: layout ?? {},
-          frames: [],
-        };
+        const figure: PlotFigure = { data, layout, frames: [] };
+        const handlers = handlersRef.current;
 
         if (!isInitializedRef.current) {
           isInitializedRef.current = true;
-          onInitialized?.(figure, graphDiv);
+          handlers.onInitialized?.(figure, graphDiv);
         } else {
-          onUpdate?.(figure, graphDiv);
+          handlers.onUpdate?.(figure, graphDiv);
         }
 
         const emitter = graphDiv as HTMLElement & {
           on?: (event: string, handler: (...args: unknown[]) => void) => void;
           removeAllListeners?: (event?: string) => void;
         };
-        emitter.removeAllListeners?.("plotly_selected");
-        emitter.removeAllListeners?.("plotly_click");
-        emitter.removeAllListeners?.("plotly_hover");
-        emitter.removeAllListeners?.("plotly_unhover");
-        emitter.removeAllListeners?.("plotly_relayout");
-        if (onSelected) emitter.on?.("plotly_selected", onSelected as (...args: unknown[]) => void);
-        if (onClick) emitter.on?.("plotly_click", onClick as (...args: unknown[]) => void);
-        if (onHover) emitter.on?.("plotly_hover", onHover as (...args: unknown[]) => void);
-        if (onUnhover) emitter.on?.("plotly_unhover", onUnhover as (...args: unknown[]) => void);
-        if (onRelayout) emitter.on?.("plotly_relayout", onRelayout as (...args: unknown[]) => void);
+        for (const [event, key] of PLOTLY_EVENTS) {
+          emitter.removeAllListeners?.(event);
+          // Dispatch to the latest handler, so a callback replaced after this render still runs.
+          emitter.on?.(event, (payload: unknown) => {
+            const handler = handlersRef.current[key] as ((event: unknown) => void) | undefined;
+            handler?.(payload);
+          });
+        }
       })
       .catch((error: unknown) => {
         if (!cancelled) {
@@ -122,18 +139,7 @@ export default function Plot({
     return () => {
       cancelled = true;
     };
-  }, [
-    config,
-    data,
-    layout,
-    onClick,
-    onHover,
-    onInitialized,
-    onRelayout,
-    onSelected,
-    onUnhover,
-    onUpdate,
-  ]);
+  }, [config, data, layout]);
 
   useEffect(() => {
     if (!useResizeHandler) return;
@@ -141,7 +147,7 @@ export default function Plot({
     const container = containerRef.current;
     if (!container) return;
 
-    const resize = () => typedPlotly.Plots.resize(container);
+    const resize = () => Plotly.Plots.resize(container);
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(resize);
     observer?.observe(container);
     window.addEventListener("resize", resize);
@@ -152,20 +158,16 @@ export default function Plot({
     };
   }, [useResizeHandler]);
 
+  // Purge only on unmount; prop updates go through Plotly.react in place.
   useEffect(() => {
     const container = containerRef.current;
 
     return () => {
       if (!container) return;
-      const figure: PlotFigure = {
-        data,
-        layout: layout ?? {},
-        frames: [],
-      };
-      onPurge?.(figure, container);
-      typedPlotly.purge(container);
+      handlersRef.current.onPurge?.(figureRef.current, container);
+      Plotly.purge(container);
     };
-  }, [data, layout, onPurge]);
+  }, []);
 
   // Surface asynchronous Plotly failures to the enclosing React error boundary.
   if (renderError) throw renderError;

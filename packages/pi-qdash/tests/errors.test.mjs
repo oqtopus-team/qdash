@@ -4,8 +4,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { pausedSessionConflict } from "../.test-dist/lib/agent-loop.js";
-import { errorText, sdkStatusCode, statusCodeOrStatus } from "../.test-dist/lib/errors.js";
+import { pausedSessionConflict } from "../.test-dist/lib/session/agent-loop.js";
+import { errorText, sdkStatusCode, statusCodeOrStatus } from "../.test-dist/lib/connection/errors.js";
 
 test("a failure's text is an Error's message, else the value as text", () => {
   assert.equal(errorText(new Error("boom")), "boom");
@@ -34,10 +34,13 @@ test("the pipeline status prefers statusCode and falls back to a numeric status"
 
 test("the paused-session check reads a present status before statusCode", async () => {
   const failing = (fields) => ({
-    async listAgentSessions() { throw Object.assign(new Error("list failed"), fields); },
+    async listAgentSessions() {
+      throw Object.assign(new Error("list failed"), fields);
+    },
   });
   const predates = /cannot list agent sessions \(HTTP (\d+);/;
-  const unknown = /could not tell whether one of your agent sessions on chip 64Qv3 is paused for an expert \(list failed\)/;
+  const unknown =
+    /could not tell whether one of your agent sessions on chip 64Qv3 is paused for an expert \(list failed\)/;
   const conflict = (fields) => pausedSessionConflict(failing(fields), "64Qv3", ["0"]);
 
   assert.match(await conflict({ statusCode: 404 }), predates);

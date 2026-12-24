@@ -12,7 +12,7 @@ export interface TaskResultOutputParametersValueCalibratedAt {
     required?: boolean | undefined;
     value?: unknown | undefined;
     value_type?: string | undefined;
-    error?: number | undefined;
+    error?: (number | null) | undefined;
     unit?: string | undefined;
     description?: string | undefined;
     calibrated_at?: (string | null) | undefined;

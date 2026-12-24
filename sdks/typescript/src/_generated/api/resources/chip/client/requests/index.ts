@@ -10,6 +10,7 @@ export type { GetChipMuxRequest } from "./GetChipMuxRequest.js";
 export type { GetChipNoteRequest } from "./GetChipNoteRequest.js";
 export type { GetChipQubitRequest } from "./GetChipQubitRequest.js";
 export type { GetChipRequest } from "./GetChipRequest.js";
+export type { ListChipConfigSourcesRequest } from "./ListChipConfigSourcesRequest.js";
 export type { ListChipCouplingsRequest } from "./ListChipCouplingsRequest.js";
 export type { ListChipMuxesRequest } from "./ListChipMuxesRequest.js";
 export type { ListChipQubitsRequest } from "./ListChipQubitsRequest.js";

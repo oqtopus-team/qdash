@@ -22,7 +22,6 @@ import type { AgentInterventionResponseResumedBy } from './agentInterventionResp
 import type { AgentInterventionResponseResumeOutcome } from './agentInterventionResponseResumeOutcome';
 import type { AgentInterventionResponseTaskName } from './agentInterventionResponseTaskName';
 import type { AgentInterventionStatus } from './agentInterventionStatus';
-import type { AgentNotificationDeliveryResponse } from './agentNotificationDeliveryResponse';
 import type { AgentResumeOption } from './agentResumeOption';
 import type { AgentSessionStatus } from './agentSessionStatus';
 
@@ -54,7 +53,6 @@ export interface AgentInterventionResponse {
   resumed_by?: AgentInterventionResponseResumedBy;
   resumed_at?: AgentInterventionResponseResumedAt;
   resume_outcome?: AgentInterventionResponseResumeOutcome;
-  notification: AgentNotificationDeliveryResponse;
   /** The intervention's Forum thread; None for interventions recorded before Forum threads existed */
   forum_thread?: AgentInterventionResponseForumThread;
   events: AgentInterventionEvent[];

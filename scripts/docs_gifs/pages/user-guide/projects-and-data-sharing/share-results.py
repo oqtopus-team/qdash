@@ -12,7 +12,7 @@ Authentication uses QDASH_ADMIN_USERNAME and QDASH_ADMIN_PASSWORD from the root
 .env or environment; the API setup always needs them, even with --storage-state.
 
 The sequence follows the "Share Results" section of
-docs/user-guide/projects-and-data-sharing.md: the video starts on Settings > Project in
+the user-guide page projects-and-data-sharing: the video starts on Settings > Project in
 "admin's project" (forced with ?project=), where the member list confirms who can open the
 link. It then opens Task Results, opens the newest task result, whose header shows the
 execution ID and the user that produced it, and copies the page link with the Commands

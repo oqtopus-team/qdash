@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from qdash.workflow.service.steps import CustomOneQubit
+from qdash.workflow.service.steps import OneQubit
 from qdash.workflow.service.targets import MuxTargets, QubitTargets
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
@@ -18,9 +18,9 @@ from tests.qdash.workflow.calibration_session_fake import (
 from tests.qdash.workflow.task_call_helpers import effective_settings, names, settings
 
 if TYPE_CHECKING:
-    from qdash.workflow.templates.ef_calibration import ConfigurationMode
+    from qdash_qubex.templates.ef_calibration import ConfigurationMode
 
-ef_calibration_module = importlib.import_module("qdash.workflow.templates.ef_calibration")
+ef_calibration_module = importlib.import_module("qdash_qubex.templates.ef_calibration")
 
 
 FakeCalibService = fake_session_class()
@@ -40,7 +40,7 @@ def test_ef_calibration_runs_expected_tasks_in_one_synchronized_step() -> None:
 
     assert len(result["steps"]) == 1
     step = result["steps"][0]
-    assert isinstance(step, CustomOneQubit)
+    assert isinstance(step, OneQubit)
     assert step.name == "ef_calibration"
     assert step.execution_mode == "parallel_by_round"
     assert names(step.tasks) == [
@@ -73,7 +73,7 @@ def test_ef_calibration_forwards_context_and_shared_defaults() -> None:
         "project_id": "project-1",
         "default_run_parameters": {
             "readout_duration": 1024,
-            "interval": 150 * 1024,
+            "interval": 256 * 1024,
         },
     }
 
@@ -89,13 +89,13 @@ def test_ef_calibration_calls_carry_their_settings(configuration_mode: Configura
 
     assert effective_settings(result["steps"][0].tasks) == [
         ("ConfigureEF", settings(run={"configuration_mode": configuration_mode})),
-        ("CheckRabi", settings()),
-        ("CreateHPIPulse", settings(run={"hpi_duration": 32})),
-        ("CheckAdaptiveEFChevron", settings(run={"shots": 256})),
-        ("CheckEFRabi", settings()),
-        ("CreateEFHPIPulse", settings(run={"ef_hpi_duration": 32})),
-        ("CreateEFPIPulse", settings(run={"ef_pi_duration": 32})),
-        ("EFReadoutClassification", settings()),
+        ("CheckRabi", settings(run={"interval": 256 * 1024})),
+        ("CreateHPIPulse", settings(run={"hpi_duration": 32, "interval": 256 * 1024})),
+        ("CheckAdaptiveEFChevron", settings(run={"shots": 256, "interval": 256 * 1024})),
+        ("CheckEFRabi", settings(run={"interval": 256 * 1024})),
+        ("CreateEFHPIPulse", settings(run={"ef_hpi_duration": 32, "interval": 384 * 1024})),
+        ("CreateEFPIPulse", settings(run={"ef_pi_duration": 32, "interval": 384 * 1024})),
+        ("EFReadoutClassification", settings(run={"interval": 512 * 1024})),
     ]
 
 

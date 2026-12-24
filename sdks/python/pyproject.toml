@@ -5,15 +5,22 @@ authors = [
     {name = "OQTOPUS Team", email = "oqtopus-team@googlegroups.com"}
 ]
 readme = "README.md"
-requires-python = ">=3.11,<3.13"
+license = "Apache-2.0"
+requires-python = ">=3.11"
 dynamic = ["version"]
 # The runtime of the Fern-generated client in qdash/sdk/_generated and of the helpers.
 # qdash-sdk does not depend on qdash-client; both can be installed side by side.
 dependencies = [
-    "httpx>=0.27.0",
-    "pydantic>=2.8.0",
-    "typing-extensions>=4.12.0",
+    "httpx>=0.26.0",
+    "pydantic>=2.7.0",
+    "typing-extensions>=4.6.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/oqtopus-team/qdash"
+Documentation = "https://oqtopus-team.github.io/qdash/"
+Repository = "https://github.com/oqtopus-team/qdash"
+Issues = "https://github.com/oqtopus-team/qdash/issues"
 
 [project.scripts]
 qdash = "qdash.sdk._cli:entrypoint"

@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { inZone, NON_UTC_ZONES } from "./helpers/time-zone.mjs";
-import { canonicalTimeZone, readCurrentTime, registerCurrentTimeTool, zonedTime } from "../.test-dist/tools/current-time.js";
+import {
+  canonicalTimeZone,
+  readCurrentTime,
+  registerCurrentTimeTool,
+  zonedTime,
+} from "../.test-dist/tools/current-time.js";
 
 // 2026-11-22 02:53:20.768 UTC: winter, so New York is on EST.
 const WINTER = new Date(Date.UTC(2026, 10, 22, 2, 53, 20, 768));
@@ -11,7 +16,14 @@ const SUMMER = new Date(Date.UTC(2026, 6, 1, 12, 0, 0, 0));
 
 function registered(now) {
   const tools = new Map();
-  registerCurrentTimeTool({ registerTool(tool) { tools.set(tool.name, tool); } }, { now });
+  registerCurrentTimeTool(
+    {
+      registerTool(tool) {
+        tools.set(tool.name, tool);
+      },
+    },
+    { now },
+  );
   return tools.get("qdash_current_time");
 }
 
@@ -43,10 +55,30 @@ test("the web agent host is named as the runtime's container", async () => {
 });
 
 test("an explicit IANA zone renders the instant with that zone's offset, across daylight saving", () => {
-  assert.deepEqual(zonedTime(WINTER, "Asia/Tokyo"), { time_zone: "Asia/Tokyo", local: "2026-11-22T11:53:20.768+09:00", offset: "+09:00", weekday: "Sunday" });
-  assert.deepEqual(zonedTime(WINTER, "America/New_York"), { time_zone: "America/New_York", local: "2026-11-21T21:53:20.768-05:00", offset: "-05:00", weekday: "Saturday" });
-  assert.deepEqual(zonedTime(SUMMER, "America/New_York"), { time_zone: "America/New_York", local: "2026-07-01T08:00:00.000-04:00", offset: "-04:00", weekday: "Wednesday" });
-  assert.deepEqual(zonedTime(WINTER, "UTC"), { time_zone: "UTC", local: "2026-11-22T02:53:20.768+00:00", offset: "+00:00", weekday: "Sunday" });
+  assert.deepEqual(zonedTime(WINTER, "Asia/Tokyo"), {
+    time_zone: "Asia/Tokyo",
+    local: "2026-11-22T11:53:20.768+09:00",
+    offset: "+09:00",
+    weekday: "Sunday",
+  });
+  assert.deepEqual(zonedTime(WINTER, "America/New_York"), {
+    time_zone: "America/New_York",
+    local: "2026-11-21T21:53:20.768-05:00",
+    offset: "-05:00",
+    weekday: "Saturday",
+  });
+  assert.deepEqual(zonedTime(SUMMER, "America/New_York"), {
+    time_zone: "America/New_York",
+    local: "2026-07-01T08:00:00.000-04:00",
+    offset: "-04:00",
+    weekday: "Wednesday",
+  });
+  assert.deepEqual(zonedTime(WINTER, "UTC"), {
+    time_zone: "UTC",
+    local: "2026-11-22T02:53:20.768+00:00",
+    offset: "+00:00",
+    weekday: "Sunday",
+  });
   assert.equal(zonedTime(new Date(Date.UTC(2026, 0, 1, 0, 0)), "Asia/Kolkata").offset, "+05:30");
 });
 
@@ -69,7 +101,11 @@ test("the UTC instant and an explicit zone's rendering do not depend on the proc
 test("an unknown or non-IANA zone is refused, not guessed", async () => {
   const tool = registered(() => WINTER);
   for (const zone of ["Asia/Tokio", "+09:00", "UTC+9", "", "  ", "Japanese"]) {
-    await assert.rejects(tool.execute("t", { timeZone: zone }, undefined, undefined, {}), /Unknown time zone .*IANA time zone name.*No time was converted/, JSON.stringify(zone));
+    await assert.rejects(
+      tool.execute("t", { timeZone: zone }, undefined, undefined, {}),
+      /Unknown time zone .*IANA time zone name.*No time was converted/,
+      JSON.stringify(zone),
+    );
   }
   assert.equal(canonicalTimeZone("Asia/Tokyo"), "Asia/Tokyo");
   assert.equal(canonicalTimeZone(" America/New_York "), "America/New_York");

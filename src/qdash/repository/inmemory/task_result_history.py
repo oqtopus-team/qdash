@@ -4,6 +4,7 @@ This module provides a mock implementation that stores data in memory,
 useful for unit testing without requiring a MongoDB instance.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -93,12 +94,22 @@ class InMemoryTaskResultHistoryRepository:
         self._history.append(entry)
 
     def update_progress(
-        self, *, project_id: str | None, task_id: str, progress: dict[str, object]
+        self, *, project_id: str | None, task_ids: Sequence[str], progress: dict[str, object]
     ) -> None:
-        """Store live progress in an in-memory task entry."""
+        """Store live progress in each given in-memory task entry."""
+        for task_id in task_ids:
+            for entry in reversed(self._history):
+                if entry.project_id == project_id and entry.task_id == task_id:
+                    entry.note = {**(entry.note or {}), "progress": progress}
+                    break
+
+    def update_raw_data_path(
+        self, *, project_id: str | None, task_id: str, raw_data_path: list[str]
+    ) -> None:
+        """Store saved raw data paths on an in-memory task entry."""
         for entry in reversed(self._history):
             if entry.project_id == project_id and entry.task_id == task_id:
-                entry.note = {**(entry.note or {}), "progress": progress}
+                entry.raw_data_path = list(raw_data_path)
                 return
 
     def find_latest_by_chip_and_qids(
@@ -143,6 +154,19 @@ class InMemoryTaskResultHistoryRepository:
             filtered,
             key=lambda x: x.end_at or "",
             reverse=True,
+        )
+
+    def find_latest_mux_tasks(
+        self,
+        *,
+        project_id: str,
+        chip_id: str,
+        qids: list[str],
+        task_names: list[str],
+    ) -> list[TaskResultHistoryEntry]:
+        """The entries ``find_latest_by_chip_and_qids`` returns; they hold every MUX field."""
+        return self.find_latest_by_chip_and_qids(
+            project_id=project_id, chip_id=chip_id, qids=qids, task_names=task_names
         )
 
     def get_all(self) -> list[TaskResultHistoryEntry]:

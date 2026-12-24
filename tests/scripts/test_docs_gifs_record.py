@@ -51,6 +51,7 @@ name = stem + ("-preview" if args.preview else "")
     [
         "user-guide/first-calibration",
         "first-calibration",
+        "docs/src/content/docs/user-guide/first-calibration.mdx",
         "docs/user-guide/first-calibration.md",
         "/user-guide/first-calibration.html#prepare-a-chip",
         "https://oqtopus-team.github.io/qdash/user-guide/first-calibration.html",

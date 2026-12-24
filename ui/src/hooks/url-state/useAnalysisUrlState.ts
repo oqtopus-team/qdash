@@ -1,98 +1,61 @@
-import { useCallback, useState, useEffect } from "react";
+import { useCallback } from "react";
 
-import { useQueryState, parseAsString, parseAsArrayOf } from "nuqs";
+import { type AnalysisView, readParamList, useAnalysisSearch } from "./analysisSearch";
 
 interface UseAnalysisUrlStateResult {
+  /** The URL's chip, or `""` when it names none. */
   selectedChip: string;
   selectedParameter: string;
+  /** The time series' secondary-axis parameters. */
   selectedParameters: string[];
+  /** The URL's tag, or `""` when it names none. */
   selectedTag: string;
-  analysisViewType: string;
+  analysisViewType: AnalysisView;
   setSelectedChip: (chip: string) => void;
   setSelectedParameter: (parameter: string) => void;
   setSelectedParameters: (parameters: string[]) => void;
   setSelectedTag: (tag: string) => void;
-  setAnalysisViewType: (type: string) => void;
-  isInitialized: boolean;
+  setAnalysisViewType: (type: AnalysisView) => void;
 }
 
+/**
+ * The Analysis page's view and the time series' chip, parameters and tag. The view and the
+ * parameter stay in the URL even at their defaults, as they did under `nuqs`.
+ */
 export function useAnalysisUrlState(): UseAnalysisUrlStateResult {
-  const [isInitialized, setIsInitialized] = useState(false);
+  const {
+    search: { aview, chip, parameter, params, tag },
+    update,
+  } = useAnalysisSearch();
 
-  // URL state management for analysis pages
-  const [selectedChip, setSelectedChipState] = useQueryState("chip", parseAsString);
-
-  const [selectedParameter, setSelectedParameterState] = useQueryState("parameter", parseAsString);
-
-  // Multiple parameters for dual-axis timeseries
-  const [selectedParameters, setSelectedParametersState] = useQueryState(
-    "params",
-    parseAsArrayOf(parseAsString),
-  );
-
-  const [selectedTag, setSelectedTagState] = useQueryState("tag", parseAsString);
-
-  const [analysisViewType, setAnalysisViewTypeState] = useQueryState("aview", parseAsString);
-
-  // Mark as initialized after first render
-  useEffect(() => {
-    setIsInitialized(true);
-  }, []);
-
-  // Wrapped setters to handle URL updates
   const setSelectedChip = useCallback(
-    (chip: string) => {
-      setSelectedChipState(chip || null); // null removes the parameter from URL
-    },
-    [setSelectedChipState],
+    (next: string) => update({ chip: next || undefined }),
+    [update],
   );
-
-  const setSelectedParameter = useCallback(
-    (parameter: string) => {
-      // Always include parameter in URL for complete state management
-      setSelectedParameterState(parameter);
-    },
-    [setSelectedParameterState],
-  );
-
+  const setSelectedParameter = useCallback((next: string) => update({ parameter: next }), [update]);
   const setSelectedParameters = useCallback(
-    (parameters: string[]) => {
-      // Store multiple parameters for dual-axis view
-      if (parameters.length === 0) {
-        setSelectedParametersState(null);
-      } else {
-        setSelectedParametersState(parameters);
-      }
-    },
-    [setSelectedParametersState],
+    (next: string[]) => update({ params: next.length > 0 ? next.join(",") : undefined }),
+    [update],
   );
-
   const setSelectedTag = useCallback(
-    (tag: string) => {
-      setSelectedTagState(tag || null);
-    },
-    [setSelectedTagState],
+    (next: string) => update({ tag: next || undefined }),
+    [update],
   );
-
   const setAnalysisViewType = useCallback(
-    (type: string) => {
-      // Always include view type in URL for complete state management
-      setAnalysisViewTypeState(type);
-    },
-    [setAnalysisViewTypeState],
+    (next: AnalysisView) => update({ aview: next }),
+    [update],
   );
 
   return {
-    selectedChip: selectedChip ?? "",
-    selectedParameter: selectedParameter ?? "t1",
-    selectedParameters: selectedParameters ?? [],
-    selectedTag: selectedTag ?? "",
-    analysisViewType: analysisViewType ?? "timeseries",
+    selectedChip: chip ?? "",
+    selectedParameter: parameter ?? "t1",
+    selectedParameters: readParamList(params) ?? [],
+    selectedTag: tag ?? "",
+    analysisViewType: aview ?? "timeseries",
     setSelectedChip,
     setSelectedParameter,
     setSelectedParameters,
     setSelectedTag,
     setAnalysisViewType,
-    isInitialized,
   };
 }

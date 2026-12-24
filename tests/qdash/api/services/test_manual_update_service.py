@@ -1,3 +1,6 @@
+import logging
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -9,16 +12,22 @@ import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
 
+from qdash.api.lib.backend_manifest import (
+    BackendManifest,
+    clear_backend_manifest_cache,
+    register_backend_manifest,
+)
 from qdash.api.schemas.calibration import ManualParameterUpdateRequest
 from qdash.api.services.manual_update_service import ManualUpdateService
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.chip import ChipDocument
 from qdash.dbmodel.coupling import CouplingDocument
 from qdash.dbmodel.coupling_history import CouplingHistoryDocument
-from qdash.dbmodel.provenance import ParameterVersionDocument
+from qdash.dbmodel.provenance import ActivityDocument, ParameterVersionDocument
 from qdash.dbmodel.qubit import QubitDocument
 from qdash.dbmodel.qubit_history import QubitHistoryDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.plugin_sdk import ConfigTreeSpec, ParameterYamlSyncSpec, SeedImportSpec
 
 
 @pytest.fixture(autouse=True)
@@ -57,9 +66,7 @@ def test_validate_source_accepts_completed_spectroscopy_result() -> None:
     service = ManualUpdateService()
     source = _source(status="completed")
 
-    with patch(
-        "qdash.api.services.manual_update_service.TaskResultHistoryDocument.find_one"
-    ) as find_one:
+    with patch("qdash.dbmodel.task_result_history.TaskResultHistoryDocument.find_one") as find_one:
         find_one.return_value.run.return_value = source
         assert service._validate_source_task(_request(), "project") is source
 
@@ -68,9 +75,7 @@ def test_validate_source_accepts_failed_spectroscopy_result() -> None:
     service = ManualUpdateService()
     source = _source(status="failed")
 
-    with patch(
-        "qdash.api.services.manual_update_service.TaskResultHistoryDocument.find_one"
-    ) as find_one:
+    with patch("qdash.dbmodel.task_result_history.TaskResultHistoryDocument.find_one") as find_one:
         find_one.return_value.run.return_value = source
         assert service._validate_source_task(_request(), "project") is source
 
@@ -88,9 +93,7 @@ def test_validate_source_accepts_operational_parameters_for_qubit_spectroscopy(
     )
     request = _request(parameters={parameter: {"value": 0.5}})
 
-    with patch(
-        "qdash.api.services.manual_update_service.TaskResultHistoryDocument.find_one"
-    ) as find_one:
+    with patch("qdash.dbmodel.task_result_history.TaskResultHistoryDocument.find_one") as find_one:
         find_one.return_value.run.return_value = source
         assert service._validate_source_task(request, "project") is source
 
@@ -118,7 +121,7 @@ def test_validate_source_rejects_measured_and_diagnostic_parameters(
 
     with (
         patch(
-            "qdash.api.services.manual_update_service.TaskResultHistoryDocument.find_one",
+            "qdash.dbmodel.task_result_history.TaskResultHistoryDocument.find_one",
             **{"return_value.run.return_value": source},
         ),
         pytest.raises(HTTPException, match="not correctable"),
@@ -142,7 +145,7 @@ def test_validate_source_rejects_unrelated_task(source: SimpleNamespace, detail:
 
     with (
         patch(
-            "qdash.api.services.manual_update_service.TaskResultHistoryDocument.find_one",
+            "qdash.dbmodel.task_result_history.TaskResultHistoryDocument.find_one",
             **{"return_value.run.return_value": source},
         ),
         pytest.raises(HTTPException, match=detail),
@@ -155,7 +158,7 @@ def test_validate_source_rejects_unknown_parameter() -> None:
 
     with (
         patch(
-            "qdash.api.services.manual_update_service.TaskResultHistoryDocument.find_one",
+            "qdash.dbmodel.task_result_history.TaskResultHistoryDocument.find_one",
             **{"return_value.run.return_value": _source()},
         ),
         pytest.raises(HTTPException, match="not correctable"),
@@ -204,7 +207,7 @@ def test_persistence_failure_does_not_update_calibration_and_removes_artifacts(
 
     with (
         patch(
-            "qdash.api.services.manual_update_service.TaskResultHistoryDocument.find_one",
+            "qdash.dbmodel.task_result_history.TaskResultHistoryDocument.find_one",
             **{"return_value.run.return_value": _source(status="completed")},
         ),
         patch.object(
@@ -213,7 +216,7 @@ def test_persistence_failure_does_not_update_calibration_and_removes_artifacts(
             return_value=([str(png_path)], [str(json_path)]),
         ),
         patch(
-            "qdash.api.services.manual_update_service.TaskResultHistoryDocument.insert",
+            "qdash.dbmodel.task_result_history.TaskResultHistoryDocument.insert",
             side_effect=RuntimeError("persistence failed"),
         ),
         pytest.raises(RuntimeError, match="persistence failed"),
@@ -251,8 +254,7 @@ def test_save_correction_figure_persists_marker_artifacts(tmp_path) -> None:
 @pytest.fixture
 def manual_backend(tmp_path, init_db, monkeypatch):
     """Use real service/repository code with in-memory MongoDB and temporary YAML."""
-    monkeypatch.setattr("qdash.api.services.manual_update_service.QUBEX_CONFIG_BASE", tmp_path)
-    monkeypatch.setattr("qdash.api.services.calibration_github_service.QUBEX_CONFIG_BASE", tmp_path)
+    monkeypatch.setenv("CONFIG_PATH", str(tmp_path))
     monkeypatch.setattr(
         "qdash.api.services.manual_update_service.get_default_backend", lambda: "qubex"
     )
@@ -300,7 +302,7 @@ def test_manual_edit_pushes_after_local_commit_and_keeps_values_on_failure(
         assert "manual-edit-" in message
         assert branch == "main"
         captured.append(files)
-        TaskResultHistoryDocument.get_motor_collection().update_one(
+        TaskResultHistoryDocument.get_collection().update_one(
             {"name": "ManualParameterEdit"}, {"$set": {"note.concurrent_note": "keep me"}}
         )
         if push_failure:
@@ -349,12 +351,147 @@ def test_disabled_github_never_pushes_even_with_credentials(manual_backend, monk
         lambda: True,
     )
     monkeypatch.setattr(
-        "qdash.api.services.calibration_github_service.ConfigLoader.load_workflow",
+        "qdash.common.config.loader.ConfigLoader.load_workflow",
         lambda: {"github": {"enabled": False}},
     )
     with patch("qdash.api.services.calibration_github_service.push_config_files") as push:
         assert service.retry_github_sync(result.task_id, "project").status == "disabled"
     push.assert_not_called()
+
+
+@pytest.fixture
+def lab_backend(request, tmp_path, init_db, monkeypatch):
+    """A non-Qubex backend that syncs its own params files through manifest hooks.
+
+    Parametrize indirectly with ``"seed_import"`` to place the chip's parameter files
+    through a ``SeedImportSpec.params_dir_resolver`` instead of ``<chip>/params``.
+    """
+    calls: list[tuple[Any, ...]] = []
+
+    def names(parameters: dict[str, Any]) -> set[str]:
+        return {f"{name}.txt" for name in parameters if name == "readout_frequency"}
+
+    @contextmanager
+    def apply(
+        params_dir: Path, qid: str, label: str, parameters: dict[str, Any]
+    ) -> Generator[None]:
+        calls.append((params_dir, qid, label, sorted(parameters)))
+        target = params_dir / "readout_frequency.txt"
+        original = target.read_text()
+        target.write_text(f"{label}={parameters['readout_frequency']['value']}\n")
+        try:
+            yield
+        except BaseException:
+            target.write_text(original)
+            raise
+
+    def qubex_must_not_run(*_args: Any, **_kwargs: Any) -> None:
+        raise AssertionError("a custom backend's manifest must not reach qdash_qubex")
+
+    monkeypatch.setattr(
+        "qdash_qubex.config.params_updater.YamlParamsUpdater.applied", qubex_must_not_run
+    )
+    monkeypatch.setattr(
+        "qdash_qubex.config.params_updater.resolve_param_yaml_file_names", qubex_must_not_run
+    )
+    monkeypatch.setenv("DEFAULT_BACKEND", "my_lab")
+    monkeypatch.setattr(
+        "qdash.api.services.manual_update_service.get_default_backend", lambda: "my_lab"
+    )
+    tree = tmp_path / "lab-tree"
+    capabilities: tuple[Any, ...] = (
+        ConfigTreeSpec(root_resolver=lambda: tree),
+        ParameterYamlSyncSpec(file_names_resolver=names, applier=apply),
+    )
+    if getattr(request, "param", None) == "seed_import":
+        params_dir = tree / "chips" / "16Q" / "calibration"
+        capabilities = (
+            *capabilities,
+            SeedImportSpec(
+                params_dir_resolver=lambda base, chip_id: base / "chips" / chip_id / "calibration",
+                parameter_lister=lambda _params_dir: [],
+                parameter_reader=lambda _params_dir, _name: None,
+                qid_parser=lambda _label: None,
+            ),
+        )
+    else:
+        params_dir = tree / "16Q" / "params"
+    register_backend_manifest(BackendManifest(name="my_lab", capabilities=capabilities))
+    ChipDocument(
+        project_id="project",
+        chip_id="16Q",
+        username="tester",
+        size=16,
+        system_info=SystemInfoModel(),
+    ).insert()
+    QubitDocument(
+        project_id="project",
+        chip_id="16Q",
+        qid="4",
+        username="tester",
+        data={"readout_frequency": {"value": 9.0, "unit": "GHz"}},
+        system_info=SystemInfoModel(),
+    ).insert()
+    params_dir.mkdir(parents=True)
+    path = params_dir / "readout_frequency.txt"
+    path.write_text("Q04=9.0\n")
+    service = ManualUpdateService()
+    monkeypatch.setattr(service, "_validate_source_task", lambda request, project_id: _source())
+    yield service, path, calls
+    clear_backend_manifest_cache()
+
+
+def test_custom_backend_syncs_its_params_through_manifest_hooks(lab_backend, monkeypatch):
+    service, path, calls = lab_backend
+    monkeypatch.setattr(
+        "qdash.api.services.calibration_github_service.config_github_credentials_available",
+        lambda: True,
+    )
+    push = Mock(return_value="abc123")
+    monkeypatch.setattr("qdash.api.services.calibration_github_service.push_config_files", push)
+
+    result = service.update_parameters(_request(), "project", "tester")
+
+    assert calls == [(path.parent, "4", "Q04", ["readout_frequency"])]
+    assert path.read_text() == "Q04=10.123\n"
+    assert _qubit_data()["readout_frequency"]["value"] == 10.123
+    assert result.github_sync.status == "synced"
+    assert push.call_args.args[0] == {"16Q/params/readout_frequency.txt": b"Q04=10.123\n"}
+
+
+@pytest.mark.parametrize("lab_backend", ["seed_import"], indirect=True)
+def test_custom_backend_writes_and_publishes_its_resolved_params_directory(
+    lab_backend, monkeypatch
+):
+    service, path, calls = lab_backend
+    monkeypatch.setattr(
+        "qdash.api.services.calibration_github_service.config_github_credentials_available",
+        lambda: True,
+    )
+    push = Mock(return_value="abc123")
+    monkeypatch.setattr("qdash.api.services.calibration_github_service.push_config_files", push)
+
+    result = service.update_parameters(_request(), "project", "tester")
+
+    assert calls == [(path.parent, "4", "Q04", ["readout_frequency"])]
+    assert path.read_text() == "Q04=10.123\n"
+    assert result.github_sync.status == "synced"
+    assert push.call_args.args[0] == {
+        "chips/16Q/calibration/readout_frequency.txt": b"Q04=10.123\n"
+    }
+
+
+def test_custom_backend_restores_its_params_when_the_database_write_fails(lab_backend, monkeypatch):
+    service, path, _ = lab_backend
+    monkeypatch.setattr(
+        service, "_persist_calibration_values", Mock(side_effect=RuntimeError("db down"))
+    )
+
+    with pytest.raises(RuntimeError, match="db down"):
+        service.update_parameters(_request(), "project", "tester")
+
+    assert path.read_text() == "Q04=9.0\n"
+    assert _qubit_data()["readout_frequency"]["value"] == 9.0
 
 
 def _qubit_data():
@@ -392,7 +529,11 @@ def test_delete_parameter_removes_only_current_value_and_records_history(manual_
     assert result.deleted is True
     assert result.parameter_name == "readout_frequency"
     invalidate_current.assert_called_once_with(
-        project_id="project", parameter_name="readout_frequency", qid="4"
+        project_id="project",
+        parameter_name="readout_frequency",
+        qid="4",
+        invalidated_at=None,
+        chip_id="16Q",
     )
     assert _qubit_data() == {"untouched": {"value": 7}}
     history = QubitHistoryDocument.find_one(
@@ -400,6 +541,56 @@ def test_delete_parameter_removes_only_current_value_and_records_history(manual_
     ).run()
     assert history is not None
     assert history.data == {"untouched": {"value": 7}}
+
+
+def test_delete_parameter_keeps_the_other_chip_current(manual_backend):
+    service, _ = manual_backend
+    for chip_id in ("16Q", "64Q"):
+        ParameterVersionDocument(
+            entity_id=f"readout_frequency:4:{chip_id}:task",
+            parameter_name="readout_frequency",
+            qid="4",
+            value=9.0,
+            version=1,
+            execution_id=chip_id,
+            task_id="task",
+            project_id="project",
+            chip_id=chip_id,
+        ).insert()
+
+    service.delete_parameter(
+        chip_id="16Q",
+        qid="4",
+        parameter_name="readout_frequency",
+        project_id="project",
+        username="tester",
+    )
+
+    current = ParameterVersionDocument.find({"project_id": "project", "valid_until": None}).run()
+    assert [version.chip_id for version in current] == ["64Q"]
+
+
+def test_get_manual_edits_filters_by_chip(manual_backend):
+    service, _ = manual_backend
+    for chip_id, value in (("16Q", 1.0), ("64Q", 2.0)):
+        ParameterVersionDocument(
+            entity_id=f"readout_frequency:4:manual-{chip_id}:task",
+            parameter_name="readout_frequency",
+            qid="4",
+            value=value,
+            version=1,
+            execution_id=f"manual-{chip_id}",
+            task_id="task",
+            task_name="ManualParameterEdit",
+            project_id="project",
+            chip_id=chip_id,
+        ).insert()
+
+    edits = service.get_manual_edits("project", "4", chip_id="64Q")
+
+    assert [(edit.parameter_name, edit.value) for edit in edits.edits] == [
+        ("readout_frequency", 2.0)
+    ]
 
 
 def test_delete_parameter_returns_not_found_without_changing_data(manual_backend):
@@ -431,7 +622,7 @@ def test_yaml_failure_does_not_update_database(manual_backend):
     service, _path = manual_backend
     with (
         patch(
-            "qdash.common.config.params_updater.YamlParamsUpdater._update_yaml",
+            "qdash_qubex.config.params_updater.YamlParamsUpdater._update_yaml",
             side_effect=OSError("write failed"),
         ),
         pytest.raises(OSError, match="write failed"),
@@ -567,3 +758,120 @@ def test_coupling_update_and_rollback_use_coupling_label(manual_backend, history
     assert coupling is not None
     assert coupling.data["zx90_gate_fidelity"]["value"] == expected
     assert YAML().load(path.read_text())["data"] == {"Q04-Q05": expected}
+
+
+@pytest.mark.parametrize("failure", ["yaml", "database"])
+def test_a_failed_edit_records_no_parameter_version(manual_backend, failure):
+    service, _path = manual_backend
+    target = (
+        patch(
+            "qdash_qubex.config.params_updater.YamlParamsUpdater._update_yaml",
+            side_effect=OSError("write failed"),
+        )
+        if failure == "yaml"
+        else patch.object(
+            service._qubit_repo, "update_calib_data", side_effect=RuntimeError("DB failed")
+        )
+    )
+    with (
+        target,
+        patch.object(service._param_version_repo, "create_version") as create_version,
+        patch.object(service._relation_repo, "create_relation") as create_relation,
+        pytest.raises((OSError, RuntimeError)),
+    ):
+        service.update_parameters(_request(), "project", "tester")
+
+    create_version.assert_not_called()
+    create_relation.assert_not_called()
+    assert ParameterVersionDocument.find_one({"qid": "4"}).run() is None
+
+
+def test_a_committed_edit_becomes_the_current_parameter_version(manual_backend):
+    service, _path = manual_backend
+
+    result = service.update_parameters(_request(), "project", "tester")
+
+    version = ParameterVersionDocument.find_one(
+        {"qid": "4", "parameter_name": "readout_frequency", "task_id": result.task_id}
+    ).run()
+    assert version is not None
+    assert version.valid_until is None
+
+
+@pytest.mark.parametrize("failing", ["create_version", "create_relation"])
+def test_a_provenance_failure_keeps_the_committed_edit(
+    manual_backend, tmp_path, monkeypatch, caplog, failing
+):
+    service, path = manual_backend
+    png_path = tmp_path / "correction.png"
+    json_path = tmp_path / "correction.json"
+    png_path.touch()
+    json_path.touch()
+    monkeypatch.setattr(
+        service,
+        "_save_correction_figure",
+        lambda *_args, **_kwargs: (
+            [str(png_path)],
+            [str(json_path)],
+        ),
+    )
+    events: list[Any] = []
+    monkeypatch.setattr("qdash.api.services.manual_update_service.emit_event", events.append)
+    repo = service._relation_repo if failing == "create_relation" else service._param_version_repo
+    monkeypatch.setattr(repo, failing, Mock(side_effect=RuntimeError("provenance down")))
+
+    with caplog.at_level(logging.ERROR, logger="qdash.api.services.manual_update_service"):
+        result = service.update_parameters(_request(), "project", "tester")
+
+    assert _qubit_data()["readout_frequency"]["value"] == 10.123
+    assert "Q04: 10.123" in path.read_text()
+    task_result = TaskResultHistoryDocument.find_one({"task_id": result.task_id}).run()
+    assert task_result is not None
+    assert task_result.status != "failed"
+    assert task_result.figure_path == [str(png_path)]
+    activity = ActivityDocument.find_one({"activity_id": result.provenance_activity_id}).run()
+    assert activity is not None
+    assert activity.status == "completed"
+    assert png_path.exists()
+    assert json_path.exists()
+    assert [event.source for event in events] == ["manual_edit"]
+    assert "recording its provenance failed" in caplog.text
+
+
+def test_an_activity_completion_failure_keeps_the_committed_edit(
+    manual_backend, tmp_path, monkeypatch, caplog
+):
+    service, path = manual_backend
+    png_path = tmp_path / "correction.png"
+    json_path = tmp_path / "correction.json"
+    png_path.touch()
+    json_path.touch()
+    monkeypatch.setattr(
+        service,
+        "_save_correction_figure",
+        lambda *_args, **_kwargs: ([str(png_path)], [str(json_path)]),
+    )
+    events: list[Any] = []
+    monkeypatch.setattr("qdash.api.services.manual_update_service.emit_event", events.append)
+    original_save = ActivityDocument.save
+
+    def save(self: ActivityDocument, *args: Any, **kwargs: Any) -> Any:
+        if self.status == "completed":
+            raise RuntimeError("activity store down")
+        return original_save(self, *args, **kwargs)
+
+    monkeypatch.setattr(ActivityDocument, "save", save)
+
+    with caplog.at_level(logging.ERROR, logger="qdash.api.services.manual_update_service"):
+        result = service.update_parameters(_request(), "project", "tester")
+
+    assert _qubit_data()["readout_frequency"]["value"] == 10.123
+    assert "Q04: 10.123" in path.read_text()
+    task_result = TaskResultHistoryDocument.find_one({"task_id": result.task_id}).run()
+    assert task_result is not None
+    assert task_result.status == "completed"
+    assert task_result.figure_path == [str(png_path)]
+    assert png_path.exists()
+    assert json_path.exists()
+    assert [event.source for event in events] == ["manual_edit"]
+    assert "marking its activity completed failed" in caplog.text

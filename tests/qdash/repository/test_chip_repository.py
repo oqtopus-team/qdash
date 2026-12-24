@@ -4,11 +4,11 @@ from typing import Any
 
 import pytest
 
-from qdash.common.units import Unit
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.chip import ChipDocument
 from qdash.dbmodel.coupling import CouplingDocument
 from qdash.dbmodel.qubit import QubitDocument
+from qdash.plugin_sdk import Unit
 from qdash.repository.chip import MongoChipRepository
 
 
@@ -143,8 +143,10 @@ def test_metric_heatmap_drops_incompatible_units_and_non_numeric_values(init_db)
     _insert_qubit("1", {"qubit_anharmonicity": {"value": "bad", "unit": "MHz"}})
     _insert_qubit("2", {"qubit_anharmonicity": {"value": True, "unit": "MHz"}})
     _insert_qubit("3", {"qubit_anharmonicity": {"value": -0.3, "unit": "GHz"}})
-    # Unlabeled records are taken to be in the target unit already.
-    _insert_qubit("4", {"qubit_anharmonicity": {"value": -310.0, "unit": ""}})
+    # A seed import without a unit stored GHz values; their scale is unknown, so they are
+    # dropped rather than shown as -0.35953 MHz.
+    _insert_qubit("4", {"qubit_anharmonicity": {"value": -0.35953, "unit": ""}})
+    _insert_qubit("5", {"qubit_anharmonicity": {"value": -0.35953}})
 
     result = MongoChipRepository().aggregate_metric_heatmap(
         "project-1", "64Qv3", "qubit_anharmonicity", target_unit=Unit.MHz
@@ -157,15 +159,17 @@ def test_metric_heatmap_drops_incompatible_units_and_non_numeric_values(init_db)
         "1": None,
         "2": None,
         "3": pytest.approx(-300.0),
-        "4": pytest.approx(-310.0),
+        "4": None,
+        "5": None,
     }
 
 
-def test_metrics_summary_skips_incompatible_units(init_db) -> None:
+def test_metrics_summary_skips_incompatible_and_missing_units(init_db) -> None:
     _insert_chip()
     _insert_qubit("0", {"qubit_anharmonicity": {"value": -0.3, "unit": "GHz"}})
     _insert_qubit("1", {"qubit_anharmonicity": {"value": 100.0, "unit": "ns"}})
-    _insert_qubit("2", {"qubit_anharmonicity": {"value": -320.0, "unit": ""}})
+    _insert_qubit("2", {"qubit_anharmonicity": {"value": -0.35953, "unit": ""}})
+    _insert_qubit("3", {"qubit_anharmonicity": {"value": -320.0, "unit": "MHz"}})
 
     result = MongoChipRepository().aggregate_metrics_summary(
         "project-1",
@@ -210,3 +214,38 @@ def test_metric_heatmap_reads_legacy_khz_spelling(init_db) -> None:
 
     assert result is not None
     assert result["values"] == {"0-1": pytest.approx(100.0)}
+
+
+def test_metrics_summary_reads_qubits_in_one_facet_aggregation(init_db, monkeypatch) -> None:
+    _insert_chip()
+    _insert_qubit("0", {"t1": {"value": 10.0, "unit": "us"}})
+    _insert_qubit("1", {"t1": {"value": 30.0, "unit": "us"}})
+    pipelines: list[list[dict[str, Any]]] = []
+    aggregate = QubitDocument.aggregate
+
+    def recording(pipeline: list[dict[str, Any]], *args: Any, **kwargs: Any) -> Any:
+        pipelines.append(pipeline)
+        return aggregate(pipeline, *args, **kwargs)
+
+    monkeypatch.setattr(QubitDocument, "aggregate", recording)
+    repo = MongoChipRepository()
+
+    summary = repo.aggregate_metrics_summary("project-1", "64Qv3", ["t1", "t2_echo"])
+    counts_only = repo.aggregate_metrics_summary("project-1", "64Qv3")
+
+    assert summary == {"qubit_count": 2, "averages": {"t1": pytest.approx(20.0), "t2_echo": None}}
+    assert counts_only == {"qubit_count": 2, "averages": {}}
+    assert len(pipelines) == 2
+    assert set(pipelines[0][1]["$facet"]) == {"count", "metrics"}
+    assert set(pipelines[1][1]["$facet"]) == {"count"}
+
+
+def test_metrics_summary_of_chip_without_qubits_or_chip(init_db) -> None:
+    _insert_chip()
+    repo = MongoChipRepository()
+
+    assert repo.aggregate_metrics_summary("project-1", "64Qv3", ["t1"]) == {
+        "qubit_count": 0,
+        "averages": {},
+    }
+    assert repo.aggregate_metrics_summary("project-1", "missing", ["t1"]) is None

@@ -22,6 +22,17 @@ splits that list into per-task barriers.
     Experimental. Each supported spectroscopy call runs once over a batch of
     qubits, so every call is a barrier for its batch.
 
+``parallel_batch``
+    Every call must be a task with ``batch_run``; the step is rejected before
+    any hardware work otherwise. MUXes are packed into chunks, each chunk runs
+    in one worker process, and each call runs once over the chunk: a MUX-level
+    call over the chunk's MUX representatives, a qubit-level call over the
+    still-active qubits of every MUX in the chunk. Within a stage, channels of the form
+    ``<box ID>:<port>`` conflict only on a shared port, so MUXes that share a
+    box on different ports run in the same stage; MUXes that share a box always
+    share a chunk, so no box is driven by two processes. Other channels (such as
+    ``Q73A-1``) keep module-level stages as in ``parallel_by_mux``.
+
 Example with MUX0 = {Q0, Q1} and MUX1 = {Q4, Q5} in the same stage. The order
 below is illustrative; the actual grouping and order come from the scheduler::
 
@@ -32,7 +43,8 @@ below is illustrative; the actual grouping and order come from the scheduler::
 
 ``sequential``, ``parallel_by_mux`` and ``parallel_by_round`` keep the hardware
 stage constraints of the scheduler (for example, box stages still run one after
-another); ``simultaneous_spectroscopy`` keeps its own batch schedule.
+another); ``simultaneous_spectroscopy`` keeps its own batch schedule, and
+``parallel_batch`` its port-level stages and box-atomic chunks.
 
 ``manual``
     The step's ``rounds`` list the rounds explicitly, e.g.
@@ -54,6 +66,7 @@ OneQubitExecutionMode = Literal[
     "parallel_by_mux",
     "simultaneous_spectroscopy",
     "sequential",
+    "parallel_batch",
 ]
 
 ONE_QUBIT_EXECUTION_MODES: tuple[OneQubitExecutionMode, ...] = (
@@ -61,6 +74,7 @@ ONE_QUBIT_EXECUTION_MODES: tuple[OneQubitExecutionMode, ...] = (
     "parallel_by_mux",
     "simultaneous_spectroscopy",
     "sequential",
+    "parallel_batch",
 )
 
 
@@ -69,9 +83,10 @@ OneQubitStepExecutionMode = Literal[
     "parallel_by_mux",
     "simultaneous_spectroscopy",
     "sequential",
+    "parallel_batch",
     "manual",
 ]
-"""Modes of ``OneQubitCheck``, ``OneQubitFineTune`` and ``CustomOneQubit``."""
+"""Modes of the ``OneQubit`` step."""
 
 ONE_QUBIT_STEP_EXECUTION_MODES: tuple[OneQubitStepExecutionMode, ...] = (
     *ONE_QUBIT_EXECUTION_MODES,
@@ -98,3 +113,27 @@ def validate_one_qubit_step_execution_mode(value: object) -> OneQubitStepExecuti
         return value
     valid = ", ".join(ONE_QUBIT_STEP_EXECUTION_MODES)
     raise ValueError(f"Unknown execution_mode {value!r}. Valid execution modes: {valid}")
+
+
+def validate_max_parallel_workers(execution_mode: str, value: object, *, step: str) -> int | None:
+    """Return ``value`` as the worker cap of a ``parallel_batch`` step, or None when unset.
+
+    Only ``parallel_batch`` reads the cap, so another mode rejects it instead of
+    ignoring it.
+
+    Raises:
+        ValueError: If ``value`` is set but is not an ``int`` of at least 1 (a
+            ``bool`` is rejected), or is set for another execution mode.
+    """
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        msg = f"{step}: max_parallel_workers must be an integer of at least 1, got {value!r}"
+        raise ValueError(msg)
+    if execution_mode != "parallel_batch":
+        msg = (
+            f"{step}: max_parallel_workers applies only to execution_mode 'parallel_batch', "
+            f"not {execution_mode!r}"
+        )
+        raise ValueError(msg)
+    return value

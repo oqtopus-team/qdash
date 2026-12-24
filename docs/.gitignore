@@ -1,0 +1,27 @@
+node_modules/
+dist/
+.astro/
+.wrangler/
+.nimbus/
+
+# Docs versions generated from release tags by scripts/prepare-versions.ts.
+/.generated-versions.json
+/src/content/docs-v[0-9]*/
+/src/pages/v[0-9]*/
+
+.env
+.env.local
+.env.*.local
+.env.production
+.dev.vars
+.dev.vars.*
+
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json

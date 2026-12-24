@@ -1,20 +1,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { CopyLinkButton } from "@/components/ui/CopyLinkButton";
 import { VisibilityLabel } from "@/components/ui/VisibilityLabel";
 import { VisibilitySelector } from "@/components/ui/VisibilitySelector";
-
-const mocks = vi.hoisted(() => ({
-  copyText: vi.fn(),
-  success: vi.fn(),
-  error: vi.fn(),
-}));
-
-vi.mock("@/lib/utils/clipboard", () => ({ copyText: mocks.copyText }));
-vi.mock("@/components/ui/Toast", () => ({
-  useToast: () => ({ success: mocks.success, error: mocks.error }),
-}));
 
 afterEach(() => {
   cleanup();
@@ -63,23 +51,5 @@ describe("VisibilitySelector", () => {
       />,
     );
     for (const radio of screen.getAllByRole("radio")) expect(radio).toBeDisabled();
-  });
-});
-
-describe("CopyLinkButton", () => {
-  it("copies the given link and confirms it", async () => {
-    mocks.copyText.mockResolvedValue(undefined);
-    render(<CopyLinkButton url="https://qdash.example/chat/shared/x?project=p" />);
-    fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
-    await vi.waitFor(() => expect(mocks.success).toHaveBeenCalledWith("Link copied"));
-    expect(mocks.copyText).toHaveBeenCalledWith("https://qdash.example/chat/shared/x?project=p");
-  });
-
-  it("copies the current page by default and reports a failure", async () => {
-    mocks.copyText.mockRejectedValue(new Error("denied"));
-    render(<CopyLinkButton />);
-    fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
-    await vi.waitFor(() => expect(mocks.error).toHaveBeenCalledWith("Failed to copy the link"));
-    expect(mocks.copyText).toHaveBeenCalledWith(window.location.href);
   });
 });

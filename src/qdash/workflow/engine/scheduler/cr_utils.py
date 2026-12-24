@@ -20,6 +20,8 @@ from qdash.common.mux_mapping import MuxMapping
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from qdash.common.config.topology import QubitPosition
+    from qdash.plugin_sdk import WiringIR
     from qdash.repository.types import CalibrationEntity
 
 logger = logging.getLogger(__name__)
@@ -79,7 +81,12 @@ def qid_to_coords(qid: int, grid_size: int) -> tuple[int, int]:
     return (row, col)
 
 
-def infer_direction_from_design(qid1: str, qid2: str, grid_size: int = 8) -> bool:
+def infer_direction_from_design(
+    qid1: str,
+    qid2: str,
+    grid_size: int = 8,
+    qubit_positions: Mapping[int, QubitPosition] | None = None,
+) -> bool:
     """Infer CR gate direction from design-based frequency pattern.
 
     The chip follows a checkerboard frequency pattern where frequency is determined by
@@ -95,6 +102,9 @@ def infer_direction_from_design(qid1: str, qid2: str, grid_size: int = 8) -> boo
         qid1: First qubit ID
         qid2: Second qubit ID
         grid_size: Grid dimension (8 for 64-qubit, 12 for 144-qubit, default: 8)
+        qubit_positions: Qubit coordinates from the chip topology. When both qubits
+            have one, their parity comes from it; otherwise the legacy
+            :func:`qid_to_coords` layout is assumed.
 
     Returns:
         True if qid1 should be control (qid1 has lower frequency by design),
@@ -106,8 +116,13 @@ def infer_direction_from_design(qid1: str, qid2: str, grid_size: int = 8) -> boo
         - qid2=1 -> (0,1) -> sum=1 (odd) -> high freq
         - Result: True (0 is control, 1 is target)
     """
-    r1, c1 = qid_to_coords(int(qid1), grid_size)
-    r2, c2 = qid_to_coords(int(qid2), grid_size)
+    q1, q2 = int(qid1), int(qid2)
+    if qubit_positions is not None and q1 in qubit_positions and q2 in qubit_positions:
+        r1, c1 = qubit_positions[q1].row, qubit_positions[q1].col
+        r2, c2 = qubit_positions[q2].row, qubit_positions[q2].col
+    else:
+        r1, c1 = qid_to_coords(q1, grid_size)
+        r2, c2 = qid_to_coords(q2, grid_size)
 
     # Checkerboard pattern: (row + col) % 2 determines frequency group
     # Even sum -> low frequency, Odd sum -> high frequency
@@ -126,6 +141,21 @@ def build_mux_conflict_map(yaml_mux_list: list[dict[str, Any]]) -> dict[int, set
     """
     # One copy of the model, shared with the manual-round checks.
     return mux_conflicts(yaml_mux_list)
+
+
+def build_qubit_conflict_map(
+    wiring_ir: WiringIR, qid_to_mux: Mapping[str, int]
+) -> dict[str, set[str]]:
+    """Qubit ID -> other qubits whose effective ``WiringIR`` resources overlap it.
+
+    A qubit's effective claim is its own resources plus those of its MUX in
+    ``qid_to_mux``, so a resource one MUX shares with a qubit of another MUX
+    makes them conflict. Covers the qubits of ``qid_to_mux`` and those the IR
+    lists; qubits that conflict with none have no entry.
+    """
+    qids = [*qid_to_mux, *(qid for qid in wiring_ir.qubit_resources if qid not in qid_to_mux)]
+    conflicts = wiring_ir.qubit_conflict_map(qids, qid_to_mux)
+    return {qid: others for qid, others in conflicts.items() if others}
 
 
 def build_qubit_to_mux_map(
@@ -153,6 +183,7 @@ def group_cr_pairs_by_conflict(
     mux_conflict_map: dict[int, set[int]],
     max_parallel_ops: int | None = None,
     coloring_strategy: str = "largest_first",
+    qubit_conflict_map: Mapping[str, set[str]] | None = None,
 ) -> list[list[str]]:
     """Group CR pairs into parallel execution steps using greedy graph coloring.
 
@@ -168,6 +199,9 @@ def group_cr_pairs_by_conflict(
             - "connected_sequential_bfs": BFS ordering
             - "connected_sequential_dfs": DFS ordering
             - "saturation_largest_first": DSATUR algorithm (often optimal)
+        qubit_conflict_map: Qubit ID -> other qubits it shares a hardware
+            resource with, such as a backend ``WiringIR`` declares per qubit.
+            Two pairs with conflicting qubits never share a group.
 
     Returns:
         List of groups where each group contains CR pairs that can run in parallel
@@ -175,6 +209,7 @@ def group_cr_pairs_by_conflict(
     # Build conflict graph
     conflict_graph = nx.Graph()
     conflict_graph.add_nodes_from(cr_pairs)
+    qubit_conflicts = qubit_conflict_map or {}
 
     for pair_a, pair_b in itertools.combinations(cr_pairs, 2):
         q1a, q2a = pair_a.split("-")
@@ -202,6 +237,12 @@ def group_cr_pairs_by_conflict(
         # Conflict 4: MUX resource conflicts
         conflict_muxes = mux_conflict_map.get(mux_a1, set()) | mux_conflict_map.get(mux_a2, set())
         if mux_b1 in conflict_muxes or mux_b2 in conflict_muxes:
+            conflict_graph.add_edge(pair_a, pair_b)
+            continue
+
+        # Conflict 5: Per-qubit resource conflicts
+        conflict_qids = qubit_conflicts.get(q1a, set()) | qubit_conflicts.get(q2a, set())
+        if q1b in conflict_qids or q2b in conflict_qids:
             conflict_graph.add_edge(pair_a, pair_b)
 
     # Greedy graph coloring

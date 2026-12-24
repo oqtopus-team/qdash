@@ -7,6 +7,6 @@
  */
 
 /**
- * call_id within `step` to read; requires `step`.
+ * call_id to read within `step`, or within the latest earlier OneQubit or BringUp step when `step` is omitted.
  */
 export type FilterByMetricStepCallId = string | null;

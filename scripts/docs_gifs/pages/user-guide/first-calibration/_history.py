@@ -26,7 +26,7 @@ chip = {"project_id": payload["project_id"], "chip_id": payload["chip_id"]}
 
 
 def values(document, field):
-    return document.get_motor_collection().distinct(field, chip)
+    return document.get_collection().distinct(field, chip)
 
 
 print(
@@ -68,7 +68,8 @@ paths = get_path_resolver()
 def delete_files(executions):
     project_id, chip_id = payload["project_id"], payload["chip_id"]
     chip_dir = paths.project_chip_dir(project_id, chip_id)
-    classifier_dir = paths.classifier_dir(project_id, chip_id)
+    # The qubex backend keeps readout classifiers here; the core no longer names the folder.
+    classifier_dir = chip_dir / "shared" / "classifier"
     run_dirs = [paths.execution_data_dir(project_id, chip_id, run) for run in executions]
     for run_dir in run_dirs:
         if run_dir.exists():
@@ -83,7 +84,7 @@ def delete_files(executions):
 def reopen_versions(of_runs):
     # A parameter has one current version per project and qubit, whatever the chip, so a demo
     # run closes the version of another chip. Make that one current again.
-    versions = ParameterVersionDocument.get_motor_collection()
+    versions = ParameterVersionDocument.get_collection()
     closed_at = {
         (version["parameter_name"], version["qid"], version["valid_from"])
         for version in versions.find(of_runs)
@@ -109,7 +110,7 @@ def delete_records(executions):
     reopen_versions(of_runs)
     # Executions go last: a repeated cleanup finds the other records and files through them.
     return sum(
-        document.get_motor_collection().delete_many(query).deleted_count
+        document.get_collection().delete_many(query).deleted_count
         for document, query in (
             (ProvenanceRelationDocument, of_runs),
             (ActivityDocument, of_runs),
@@ -128,7 +129,7 @@ executions = set()
 # A worker of a cancelled run may still write, so repeat until a pass finds nothing.
 for _ in range(10):
     executions |= set(
-        ExecutionHistoryDocument.get_motor_collection().distinct("execution_id", chip)
+        ExecutionHistoryDocument.get_collection().distinct("execution_id", chip)
     ) - set(keep["executions"])
     delete_files(executions)
     if not delete_records(executions):

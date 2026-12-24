@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 from functools import lru_cache
-
-from bunnet import SortDirection
+from typing import TypeAlias
 
 from qdash.dbmodel.lookups import user_id_for_username
 from qdash.dbmodel.note_event import NoteEventDocument
+from qdash.dbmodel.odm import SortDirection
+
+# The stored note event this repository returns. Services name it through this alias so
+# they depend on the repository's contract, not on the persistence model.
+NoteEventRecord: TypeAlias = NoteEventDocument
 
 
 class MongoNoteEventRepository:
@@ -55,10 +59,7 @@ class MongoNoteEventRepository:
         skip: int = 0,
     ) -> list[NoteEventDocument]:
         return list(
-            NoteEventDocument.find(
-                NoteEventDocument.project_id == project_id,
-                NoteEventDocument.chip_id == chip_id,
-            )
+            NoteEventDocument.find({"project_id": project_id, "chip_id": chip_id})
             .sort([("created_at", SortDirection.DESCENDING)])
             .skip(skip)
             .limit(limit)
@@ -76,9 +77,7 @@ class MongoNoteEventRepository:
     ) -> list[NoteEventDocument]:
         return list(
             NoteEventDocument.find(
-                NoteEventDocument.project_id == project_id,
-                NoteEventDocument.scope == scope,
-                NoteEventDocument.target_id == target_id,
+                {"project_id": project_id, "scope": scope, "target_id": target_id}
             )
             .sort([("created_at", SortDirection.DESCENDING)])
             .skip(skip)
@@ -96,7 +95,7 @@ class MongoNoteEventRepository:
     ) -> list[NoteEventDocument]:
         """Full-text search over note contents within a project."""
         # Use raw motor collection so we can pass $text + meta sort
-        collection = NoteEventDocument.get_motor_collection()
+        collection = NoteEventDocument.get_collection()
         cursor = (
             collection.find(
                 {"project_id": project_id, "$text": {"$search": query}},

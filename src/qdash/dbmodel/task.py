@@ -1,12 +1,12 @@
 import logging
-from typing import Annotated, Any, ClassVar, cast
+from typing import Annotated, Any, ClassVar
 
-from bunnet import Document
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, IndexModel
 
 from qdash.datamodel.task import TaskModel
 from qdash.dbmodel.lookups import user_id_for_username
+from qdash.dbmodel.odm import Document
 
 logger = logging.getLogger(__name__)
 
@@ -82,12 +82,9 @@ class TaskDocument(Document):
         inserted_documents = []
         for task in tasks:
             logger.debug("Inserting task: %s", task)
-            doc = cast(
-                "TaskDocument | None",
-                cls.find_one(
-                    {"project_id": task.project_id, "name": task.name, "username": task.username}
-                ).run(),
-            )
+            doc = cls.find_one(
+                {"project_id": task.project_id, "name": task.name, "username": task.username}
+            ).run()
             if doc is None:
                 logger.debug("Task %s not found. Inserting new task.", task.name)
                 doc = cls.from_task_model(task)

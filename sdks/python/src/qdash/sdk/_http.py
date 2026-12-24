@@ -10,6 +10,7 @@ from contextlib import contextmanager, suppress
 from typing import TYPE_CHECKING, Any
 
 import httpx
+from pydantic import BaseModel
 
 from qdash.sdk._generated.client import QDashApi
 from qdash.sdk._generated.core.api_error import ApiError
@@ -27,8 +28,6 @@ from qdash.sdk.errors import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
-
-    from pydantic import BaseModel
 
     from qdash.sdk._config import QDashConfig
     from qdash.sdk._generated.core.request_options import RequestOptions
@@ -194,7 +193,13 @@ def _body(response: httpx.Response) -> Any:
 
 
 def _message(status: int | None, payload: Any) -> str:
+    # A typed error of the generated client carries its body as a model, not a dict.
+    if isinstance(payload, BaseModel):
+        payload = payload.model_dump()
     if isinstance(payload, dict) and payload.get("detail"):
+        error_id = payload.get("error_id")
+        if isinstance(error_id, str) and error_id:
+            return f"{status}: {payload['detail']} (error_id: {error_id})"
         return f"{status}: {payload['detail']}"
     if isinstance(payload, str) and payload:
         return f"{status}: {payload}"

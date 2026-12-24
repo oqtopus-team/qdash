@@ -1,6 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
-import { QDash, QDashConflictError, QDashResultUnknownError, QDashTransportError } from "../src/index.js";
+import {
+  QDash,
+  QDashConflictError,
+  QDashResultUnknownError,
+  QDashTransportError,
+} from "../src/index.js";
 
 type Handler = (request: Request) => Response | Promise<Response>;
 
@@ -22,9 +27,12 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 const session = (fetch: typeof globalThis.fetch) =>
-  new QDash({ baseUrl: "https://qdash.example/api", apiToken: "token" }, { fetch, sleep: async () => {} });
+  new QDash(
+    { baseUrl: "https://qdash.example/api", apiToken: "token" },
+    { fetch, sleep: async () => {} },
+  );
 
-const spec = { spec_version: 2, targets: { qids: ["0"] }, steps: [] };
+const spec = { spec_version: 3, targets: { qids: ["0"] }, steps: [] };
 const DIGEST = `sha256:v1:${"a".repeat(64)}`;
 const plan = {
   plan_id: "cpp-1",
@@ -59,17 +67,33 @@ const dispatched = {
 
 describe("stored pipeline plans", () => {
   it("creates a plan with its idempotency key, sent once", async () => {
-    const { fetch, seen } = server({ "POST /calibration-pipelines/plans": [() => json(plan, 201)] });
-    const created = await session(fetch).pipelines.createPlan(spec, { chipId: "64Qv3" }, { idempotencyKey: "tool:1" });
+    const { fetch, seen } = server({
+      "POST /calibration-pipelines/plans": [() => json(plan, 201)],
+    });
+    const created = await session(fetch).pipelines.createPlan(
+      spec,
+      { chipId: "64Qv3" },
+      { idempotencyKey: "tool:1" },
+    );
     expect(created.plan_id).toBe("cpp-1");
     expect(seen).toHaveLength(1);
-    expect(JSON.parse(seen[0]!.body)).toEqual({ chip_id: "64Qv3", spec, idempotency_key: "tool:1" });
+    expect(JSON.parse(seen[0]!.body)).toEqual({
+      chip_id: "64Qv3",
+      spec,
+      idempotency_key: "tool:1",
+    });
   });
 
   it("never sends a creation again after a conflict or a failed transport", async () => {
-    const conflict = server({ "POST /calibration-pipelines/plans": [() => json({ detail: "other request" }, 409)] });
+    const conflict = server({
+      "POST /calibration-pipelines/plans": [() => json({ detail: "other request" }, 409)],
+    });
     await expect(
-      session(conflict.fetch).pipelines.createPlan(spec, { chipId: "64Qv3" }, { idempotencyKey: "k" }),
+      session(conflict.fetch).pipelines.createPlan(
+        spec,
+        { chipId: "64Qv3" },
+        { idempotencyKey: "k" },
+      ),
     ).rejects.toBeInstanceOf(QDashConflictError);
     expect(conflict.seen).toHaveLength(1);
     const broken = server({
@@ -80,24 +104,34 @@ describe("stored pipeline plans", () => {
       ],
     });
     await expect(
-      session(broken.fetch).pipelines.createPlan(spec, { chipId: "64Qv3" }, { idempotencyKey: "k" }),
+      session(broken.fetch).pipelines.createPlan(
+        spec,
+        { chipId: "64Qv3" },
+        { idempotencyKey: "k" },
+      ),
     ).rejects.toBeInstanceOf(QDashTransportError);
     expect(broken.seen).toHaveLength(1);
   });
 
   it("refuses a creation without a key", () => {
     const { fetch } = server({});
-    expect(() => session(fetch).pipelines.createPlan(spec, { chipId: "64Qv3" }, { idempotencyKey: " " })).toThrow(TypeError);
+    expect(() =>
+      session(fetch).pipelines.createPlan(spec, { chipId: "64Qv3" }, { idempotencyKey: " " }),
+    ).toThrow(TypeError);
   });
 
   it("reads a plan by ID", async () => {
-    const { fetch, seen } = server({ "GET /calibration-pipelines/plans/cpp-1": [() => json(plan)] });
+    const { fetch, seen } = server({
+      "GET /calibration-pipelines/plans/cpp-1": [() => json(plan)],
+    });
     expect((await session(fetch).pipelines.getPlan("cpp-1")).review_digest).toBe(DIGEST);
     expect(seen[0]!.path).toBe("/calibration-pipelines/plans/cpp-1");
   });
 
   it("executes a plan with the approved digest and checks the echo", async () => {
-    const { fetch, seen } = server({ "POST /calibration-pipelines/plans/cpp-1/execute": [() => json(dispatched, 202)] });
+    const { fetch, seen } = server({
+      "POST /calibration-pipelines/plans/cpp-1/execute": [() => json(dispatched, 202)],
+    });
     const run = await session(fetch).pipelines.executePlan(
       "cpp-1",
       { chipId: "64Qv3", expectedReviewDigest: DIGEST },
@@ -121,10 +155,16 @@ describe("stored pipeline plans", () => {
     it(`reports a response with ${name} as result unknown, sent once`, async () => {
       for (const recordIn of [undefined, { idempotencyKey: "run:1" }]) {
         const { fetch, seen } = server({
-          "POST /calibration-pipelines/plans/cpp-1/execute": [() => json({ ...dispatched, ...change }, 202)],
+          "POST /calibration-pipelines/plans/cpp-1/execute": [
+            () => json({ ...dispatched, ...change }, 202),
+          ],
         });
         const error = await session(fetch)
-          .pipelines.executePlan("cpp-1", { chipId: "64Qv3", expectedReviewDigest: DIGEST }, recordIn)
+          .pipelines.executePlan(
+            "cpp-1",
+            { chipId: "64Qv3", expectedReviewDigest: DIGEST },
+            recordIn,
+          )
           .catch((caught: unknown) => caught);
         expect(error).toBeInstanceOf(QDashResultUnknownError);
         expect((error as Error).message).toMatch(/^Pipeline plan result unknown: .*plan cpp-1/);
@@ -136,10 +176,16 @@ describe("stored pipeline plans", () => {
 
   it("reports a recorded plan run without its run as result unknown", async () => {
     const { fetch } = server({
-      "POST /calibration-pipelines/plans/cpp-1/execute": [() => json({ ...dispatched, pipeline_run_id: null }, 202)],
+      "POST /calibration-pipelines/plans/cpp-1/execute": [
+        () => json({ ...dispatched, pipeline_run_id: null }, 202),
+      ],
     });
     await expect(
-      session(fetch).pipelines.executePlan("cpp-1", { chipId: "64Qv3", expectedReviewDigest: DIGEST }, { idempotencyKey: "k" }),
+      session(fetch).pipelines.executePlan(
+        "cpp-1",
+        { chipId: "64Qv3", expectedReviewDigest: DIGEST },
+        { idempotencyKey: "k" },
+      ),
     ).rejects.toBeInstanceOf(QDashResultUnknownError);
   });
 

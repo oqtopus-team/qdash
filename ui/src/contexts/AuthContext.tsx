@@ -1,15 +1,14 @@
-"use client";
-
 import type { ReactNode } from "react";
-import { createContext, useCallback, useContext, useState, useEffect } from "react";
-import Axios from "axios";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { useRouter } from "@tanstack/react-router";
 
 import type { User } from "@/schemas";
 
 import { useGetCurrentUser, useLogin, useLogout } from "@/client/auth/auth";
 import { startAvatarSpecSession } from "@/lib/avatar/avatarSpecs";
 import { getAccessToken } from "@/lib/auth/session";
-import { forgetChatTabState } from "@/lib/agentTurnStore";
+import { forgetChatTabState } from "@/lib/agentChat/agentTurnStore";
+import { getApiErrorStatus, isApiCancellation } from "@/lib/utils/apiError";
 
 interface AuthContextType {
   user: User | null;
@@ -17,24 +16,24 @@ interface AuthContextType {
   accessToken: string | null;
   login: (username: string, password: string) => Promise<void>;
   logout: () => void;
+  /** True until the provider has read the session cookie. */
   loading: boolean;
+  /**
+   * True while a signed-in session waits for its user (`/auth/me`). False once the user is
+   * known or the request has failed, so callers can stop waiting for it.
+   */
+  userLoading: boolean;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 function isAuthenticationError(error: unknown): boolean {
-  if (!Axios.isAxiosError(error)) {
-    return false;
-  }
-  const status = error.response?.status;
+  const status = getApiErrorStatus(error);
   return status === 401 || status === 403;
 }
 
-function isRequestCancellation(error: unknown): boolean {
-  return Axios.isCancel(error) || (Axios.isAxiosError(error) && error.code === "ERR_CANCELED");
-}
-
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
   const [username, setUsername] = useState<string | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
@@ -58,11 +57,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUsername(null);
   }, []);
 
-  // Login mutation
-  const loginMutation = useLogin();
-
-  // Logout mutation
-  const logoutMutation = useLogout();
+  // The mutation result objects change on every render; their functions do not. Depending only
+  // on the functions keeps login, logout, and the provider value stable.
+  const { mutateAsync: loginAsync, reset: resetLogin } = useLogin();
+  const { mutateAsync: logoutAsync, reset: resetLogout } = useLogout();
 
   // Get user info
   const { data: userData, error: userError } = useGetCurrentUser({
@@ -86,16 +84,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Handle errors
   useEffect(() => {
     if (userError) {
-      if (isRequestCancellation(userError)) {
+      if (isApiCancellation(userError)) {
         return;
       }
       console.error("Failed to fetch user info:", userError);
       if (isAuthenticationError(userError)) {
         removeAuth();
         setUser(null);
+        // The saved token is stale: sign in again instead of staying on a page that cannot load.
+        if (router.state.location.pathname !== "/login") {
+          void router.navigate({ to: "/login", replace: true });
+        }
       }
     }
-  }, [userError, removeAuth]);
+  }, [userError, removeAuth, router]);
 
   // Avatar specs are cached per session; a new token must not see the previous session's.
   useEffect(() => {
@@ -116,7 +118,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (username: string, password: string) => {
       try {
         setLoading(true); // Start loading
-        const response = await loginMutation.mutateAsync({
+        const response = await loginAsync({
           data: {
             username,
             password,
@@ -135,20 +137,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setLoading(false); // End loading
       }
     },
-    [loginMutation, saveAuth, removeAuth],
+    [loginAsync, saveAuth, removeAuth],
   );
 
   const logout = useCallback(async () => {
     try {
       // Call logout API first
-      await logoutMutation.mutateAsync();
+      await logoutAsync();
       // Clear cache
-      await Promise.all([loginMutation.reset(), logoutMutation.reset()]);
+      await Promise.all([resetLogin(), resetLogout()]);
       // Clear state
       setUser(null);
-      // Remove auth info (middleware will handle redirect automatically)
       removeAuth();
-      // Explicitly navigate to login page
+      // A full page load to the login page drops everything the session cached in memory.
       window.location.href = "/login";
     } catch (error) {
       console.error("Logout failed:", error);
@@ -157,13 +158,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       removeAuth();
       window.location.href = "/login";
     }
-  }, [logoutMutation, removeAuth, loginMutation]);
+  }, [logoutAsync, removeAuth, resetLogin, resetLogout]);
 
-  return (
-    <AuthContext.Provider value={{ user, username, accessToken, login, logout, loading }}>
-      {children}
-    </AuthContext.Provider>
+  // The user is stored by an effect after the answer arrives, so it is still loading until then.
+  const userLoading = !!accessToken && user === null && !userError;
+
+  const value = useMemo<AuthContextType>(
+    () => ({ user, username, accessToken, login, logout, loading, userLoading }),
+    [user, username, accessToken, login, logout, loading, userLoading],
   );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {

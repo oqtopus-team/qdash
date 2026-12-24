@@ -50,7 +50,8 @@ export function tomlString(value: string): string {
     const code = char.codePointAt(0) ?? 0;
     const escape = TOML_ESCAPES[char];
     if (escape !== undefined) out += escape;
-    else if (code < 0x20 || code === 0x7f) out += `\\u${code.toString(16).toUpperCase().padStart(4, "0")}`;
+    else if (code < 0x20 || code === 0x7f)
+      out += `\\u${code.toString(16).toUpperCase().padStart(4, "0")}`;
     else out += char;
   }
   return `"${out}"`;
@@ -68,7 +69,12 @@ export function tomlKey(name: string): string {
  * Without `apiTokenEnv` the profile holds an empty `api_token` to fill in; with it, the
  * profile reads the token from that environment variable instead.
  */
-export function renderConfig(profile: string, baseUrl: string, apiTokenEnv?: string, projectId?: string): string {
+export function renderConfig(
+  profile: string,
+  baseUrl: string,
+  apiTokenEnv?: string,
+  projectId?: string,
+): string {
   const lines = [
     "# QDash SDK configuration, created by `qdash config init`.",
     "# Each [<name>] table is a profile; default_profile selects one when none is given.",
@@ -104,7 +110,9 @@ export function renderConfig(profile: string, baseUrl: string, apiTokenEnv?: str
     "",
     "# Project sent as X-Project-Id; running tasks from the Python SDK needs it. Without it",
     "# the server uses your default project.",
-    projectId === undefined ? '# project_id = "<project-id>"' : `project_id = ${tomlString(projectId)}`,
+    projectId === undefined
+      ? '# project_id = "<project-id>"'
+      : `project_id = ${tomlString(projectId)}`,
     "",
     "timeout_sec = 30  # seconds per request",
     "verify_tls = true",
@@ -131,7 +139,8 @@ export function writeNewFile(path: string, text: string): void {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   } catch (error) {
     // A file where a parent directory belongs; the config file itself does not exist.
-    if ((error as NodeJS.ErrnoException).code === "EEXIST") throw Object.assign(new Error("ENOTDIR"), { code: "ENOTDIR" });
+    if ((error as NodeJS.ErrnoException).code === "EEXIST")
+      throw Object.assign(new Error("ENOTDIR"), { code: "ENOTDIR" });
     throw error;
   }
   const fd = openSync(path, "wx", 0o600);
@@ -214,7 +223,9 @@ export function runCli(argv: readonly string[], io: CliIo = {}): number {
   try {
     text("--profile", profile);
     if (RESERVED_PROFILE_NAMES.has(profile)) {
-      throw new UsageError(`--profile must not be a reserved name (${[...RESERVED_PROFILE_NAMES].sort().join(", ")}).`);
+      throw new UsageError(
+        `--profile must not be a reserved name (${[...RESERVED_PROFILE_NAMES].sort().join(", ")}).`,
+      );
     }
     text("--base-url", baseUrl);
     if (projectId !== undefined) text("--project-id", projectId);
@@ -226,7 +237,8 @@ export function runCli(argv: readonly string[], io: CliIo = {}): number {
     }
     if (values.path !== undefined) {
       text("--path", values.path);
-      if (extname(values.path).toLowerCase() !== ".toml") throw new UsageError("--path must name a .toml file.");
+      if (extname(values.path).toLowerCase() !== ".toml")
+        throw new UsageError("--path must name a .toml file.");
       path = expandUser(values.path);
     } else {
       path = defaultConfigPath(env);
@@ -240,7 +252,11 @@ export function runCli(argv: readonly string[], io: CliIo = {}): number {
     writeNewFile(path, renderConfig(profile, baseUrl, apiTokenEnv, projectId));
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
-    if (code === "EEXIST") return fail(`${path} already exists; it was left unchanged. Edit it, or pass --path.`, EXIT_FAILURE);
+    if (code === "EEXIST")
+      return fail(
+        `${path} already exists; it was left unchanged. Edit it, or pass --path.`,
+        EXIT_FAILURE,
+      );
     return fail(`cannot create ${path}: ${code ?? "write failed"}`, EXIT_FAILURE);
   }
 
@@ -253,7 +269,9 @@ export function runCli(argv: readonly string[], io: CliIo = {}): number {
       `Next: paste your QDash API token (Settings > API Token) into api_token in ${path}, or switch to api_token_env as the file describes.`,
     );
   } else {
-    stdout(`Next: set ${apiTokenEnv} to your QDash API token, for example: export ${apiTokenEnv}=<token>`);
+    stdout(
+      `Next: set ${apiTokenEnv} to your QDash API token, for example: export ${apiTokenEnv}=<token>`,
+    );
   }
   return 0;
 }

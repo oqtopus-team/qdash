@@ -10,10 +10,14 @@ from ..types.evaluation_item import EvaluationItem
 from ..types.evaluation_model_selection import EvaluationModelSelection
 from ..types.evaluation_run_detail_response import EvaluationRunDetailResponse
 from ..types.evaluation_run_summary import EvaluationRunSummary
+from ..types.execution_diagnosis_bundle_response import ExecutionDiagnosisBundleResponse
+from ..types.execution_triage_response import ExecutionTriageResponse
 from ..types.knowledge_draft_response import KnowledgeDraftResponse
 from ..types.list_evaluation_runs_response import ListEvaluationRunsResponse
 from ..types.list_evaluations_response import ListEvaluationsResponse
+from ..types.list_execution_triages_response import ListExecutionTriagesResponse
 from ..types.retry_evaluation_run_response import RetryEvaluationRunResponse
+from ..types.run_triage_status import RunTriageStatus
 from ..types.task_knowledge_response import TaskKnowledgeResponse
 from .raw_client import AsyncRawEvaluationClient, RawEvaluationClient
 from .types.create_evaluation_run_request_mode import CreateEvaluationRunRequestMode
@@ -118,6 +122,9 @@ class EvaluationClient:
         With `knowledge_draft_id` the run reads that uploaded draft instead of the
         task's shared knowledge.
 
+        The handler stays async because ``launch`` schedules the run on the event loop;
+        the database and draft reads before it run in a worker thread.
+
         Parameters
         ----------
         chip_id : str
@@ -151,7 +158,7 @@ class EvaluationClient:
             "direct" runs the evaluation tools; "planner" lets the chat planner call them
 
         evaluation_model : typing.Optional[EvaluationModelSelection]
-            Configured evaluation model to use; defaults to evaluation_models[0]
+            Configured evaluation model to use; defaults to the first evaluation model whose credential the agent runtime has (evaluation_models[0] when unknown)
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -291,6 +298,141 @@ class EvaluationClient:
         )
         """
         _response = self._raw_client.cancel_evaluation_run(run_id, request_options=request_options)
+        return _response.data
+
+    def list_execution_triages(
+        self,
+        *,
+        chip_id: typing.Optional[str] = None,
+        execution_id: typing.Optional[str] = None,
+        status: typing.Optional[RunTriageStatus] = None,
+        limit: typing.Optional[int] = None,
+        skip: typing.Optional[int] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> ListExecutionTriagesResponse:
+        """
+        List the project's read-only AI diagnoses of executions, newest first.
+
+        Diagnoses requested at the same instant are ordered by ID, so paging with `skip` and
+        `limit` neither repeats nor drops one.
+
+        Parameters
+        ----------
+        chip_id : typing.Optional[str]
+            Only diagnoses on this chip
+
+        execution_id : typing.Optional[str]
+            Only diagnoses of this execution
+
+        status : typing.Optional[RunTriageStatus]
+            Only diagnoses in this state
+
+        limit : typing.Optional[int]
+            Diagnoses to return
+
+        skip : typing.Optional[int]
+            Newer diagnoses to skip first
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ListExecutionTriagesResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.evaluation.list_execution_triages()
+        """
+        _response = self._raw_client.list_execution_triages(
+            chip_id=chip_id,
+            execution_id=execution_id,
+            status=status,
+            limit=limit,
+            skip=skip,
+            request_options=request_options,
+        )
+        return _response.data
+
+    def get_execution_diagnosis(
+        self, evaluation_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> ExecutionTriageResponse:
+        """
+        One read-only AI diagnosis of an execution, with its report and the tasks it cites.
+
+        A diagnosis whose API process stopped is recorded ``failed`` before it is returned.
+
+        Parameters
+        ----------
+        evaluation_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ExecutionTriageResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.evaluation.get_execution_diagnosis(
+            evaluation_id="evaluation_id",
+        )
+        """
+        _response = self._raw_client.get_execution_diagnosis(evaluation_id, request_options=request_options)
+        return _response.data
+
+    def get_execution_diagnosis_bundle(
+        self, evaluation_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> ExecutionDiagnosisBundleResponse:
+        """
+        One AI diagnosis with the evidence its Agent turn worked from, as one JSON document.
+
+        Holds the diagnosis's settings, usage, report, and cited tasks, plus the triage context
+        the Agent was given and the ordered trace of its tool calls, for post-analysis.
+
+        Parameters
+        ----------
+        evaluation_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ExecutionDiagnosisBundleResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.evaluation.get_execution_diagnosis_bundle(
+            evaluation_id="evaluation_id",
+        )
+        """
+        _response = self._raw_client.get_execution_diagnosis_bundle(evaluation_id, request_options=request_options)
         return _response.data
 
     def list_evaluations(
@@ -658,6 +800,9 @@ class AsyncEvaluationClient:
         With `knowledge_draft_id` the run reads that uploaded draft instead of the
         task's shared knowledge.
 
+        The handler stays async because ``launch`` schedules the run on the event loop;
+        the database and draft reads before it run in a worker thread.
+
         Parameters
         ----------
         chip_id : str
@@ -691,7 +836,7 @@ class AsyncEvaluationClient:
             "direct" runs the evaluation tools; "planner" lets the chat planner call them
 
         evaluation_model : typing.Optional[EvaluationModelSelection]
-            Configured evaluation model to use; defaults to evaluation_models[0]
+            Configured evaluation model to use; defaults to the first evaluation model whose credential the agent runtime has (evaluation_models[0] when unknown)
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -863,6 +1008,167 @@ class AsyncEvaluationClient:
         asyncio.run(main())
         """
         _response = await self._raw_client.cancel_evaluation_run(run_id, request_options=request_options)
+        return _response.data
+
+    async def list_execution_triages(
+        self,
+        *,
+        chip_id: typing.Optional[str] = None,
+        execution_id: typing.Optional[str] = None,
+        status: typing.Optional[RunTriageStatus] = None,
+        limit: typing.Optional[int] = None,
+        skip: typing.Optional[int] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> ListExecutionTriagesResponse:
+        """
+        List the project's read-only AI diagnoses of executions, newest first.
+
+        Diagnoses requested at the same instant are ordered by ID, so paging with `skip` and
+        `limit` neither repeats nor drops one.
+
+        Parameters
+        ----------
+        chip_id : typing.Optional[str]
+            Only diagnoses on this chip
+
+        execution_id : typing.Optional[str]
+            Only diagnoses of this execution
+
+        status : typing.Optional[RunTriageStatus]
+            Only diagnoses in this state
+
+        limit : typing.Optional[int]
+            Diagnoses to return
+
+        skip : typing.Optional[int]
+            Newer diagnoses to skip first
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ListExecutionTriagesResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.evaluation.list_execution_triages()
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.list_execution_triages(
+            chip_id=chip_id,
+            execution_id=execution_id,
+            status=status,
+            limit=limit,
+            skip=skip,
+            request_options=request_options,
+        )
+        return _response.data
+
+    async def get_execution_diagnosis(
+        self, evaluation_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> ExecutionTriageResponse:
+        """
+        One read-only AI diagnosis of an execution, with its report and the tasks it cites.
+
+        A diagnosis whose API process stopped is recorded ``failed`` before it is returned.
+
+        Parameters
+        ----------
+        evaluation_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ExecutionTriageResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.evaluation.get_execution_diagnosis(
+                evaluation_id="evaluation_id",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.get_execution_diagnosis(evaluation_id, request_options=request_options)
+        return _response.data
+
+    async def get_execution_diagnosis_bundle(
+        self, evaluation_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> ExecutionDiagnosisBundleResponse:
+        """
+        One AI diagnosis with the evidence its Agent turn worked from, as one JSON document.
+
+        Holds the diagnosis's settings, usage, report, and cited tasks, plus the triage context
+        the Agent was given and the ordered trace of its tool calls, for post-analysis.
+
+        Parameters
+        ----------
+        evaluation_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ExecutionDiagnosisBundleResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.evaluation.get_execution_diagnosis_bundle(
+                evaluation_id="evaluation_id",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.get_execution_diagnosis_bundle(
+            evaluation_id, request_options=request_options
+        )
         return _response.data
 
     async def list_evaluations(

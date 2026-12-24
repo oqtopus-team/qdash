@@ -4,14 +4,20 @@ import typing
 
 from ..core.client_wrapper import AsyncClientWrapper, SyncClientWrapper
 from ..core.request_options import RequestOptions
+from ..types.agent_chat_compact_response import AgentChatCompactResponse
+from ..types.agent_chat_context import AgentChatContext
+from ..types.agent_chat_context_response import AgentChatContextResponse
+from ..types.agent_chat_handoff_response import AgentChatHandoffResponse
 from ..types.agent_chat_message_schema import AgentChatMessageSchema
 from ..types.agent_chat_session_response import AgentChatSessionResponse
 from ..types.agent_chat_share_response import AgentChatShareResponse
 from ..types.agent_chat_share_status_response import AgentChatShareStatusResponse
 from ..types.agent_chat_share_summary import AgentChatShareSummary
+from ..types.agent_config_response import AgentConfigResponse
 from ..types.agent_preferences import AgentPreferences
 from ..types.agent_skill_list import AgentSkillList
 from ..types.agent_system_prompt import AgentSystemPrompt
+from ..types.delete_agent_chat_session_response import DeleteAgentChatSessionResponse
 from ..types.list_agent_chat_sessions_response import ListAgentChatSessionsResponse
 from ..types.list_source_roots_response import ListSourceRootsResponse
 from ..types.search_source_response import SearchSourceResponse
@@ -38,21 +44,19 @@ class AgentClient:
         """
         return self._raw_client
 
-    def get_agent_config(
-        self, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, typing.Any]:
+    def get_agent_config(self, *, request_options: typing.Optional[RequestOptions] = None) -> AgentConfigResponse:
         """
         Get Agent configuration for the metrics assistant.
 
         Retrieves the Agent configuration from YAML, including:
         - enabled: Whether Agent is enabled
         - chat_models: The planner models the UI offers
-        - evaluation_models: The calibration evaluation model
+        - evaluation_models: The calibration evaluation models the UI offers
 
         Returns
         -------
-        dict[str, Any]
-            Agent configuration dictionary
+        AgentConfigResponse
+            Agent configuration
 
         Parameters
         ----------
@@ -61,7 +65,7 @@ class AgentClient:
 
         Returns
         -------
-        typing.Dict[str, typing.Any]
+        AgentConfigResponse
             Successful Response
 
         Examples
@@ -117,7 +121,7 @@ class AgentClient:
         *,
         session_id: str,
         title: typing.Optional[str] = OMIT,
-        context: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
+        context: typing.Optional[AgentChatContext] = OMIT,
         messages: typing.Optional[typing.Sequence[AgentChatMessageSchema]] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AgentChatSessionResponse:
@@ -131,7 +135,7 @@ class AgentClient:
 
         title : typing.Optional[str]
 
-        context : typing.Optional[typing.Dict[str, typing.Any]]
+        context : typing.Optional[AgentChatContext]
 
         messages : typing.Optional[typing.Sequence[AgentChatMessageSchema]]
 
@@ -202,7 +206,7 @@ class AgentClient:
 
     def delete_agent_chat_session(
         self, session_id: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, bool]:
+    ) -> DeleteAgentChatSessionResponse:
         """
         Delete a chat session owned by the current user.
 
@@ -223,7 +227,7 @@ class AgentClient:
 
         Returns
         -------
-        typing.Dict[str, bool]
+        DeleteAgentChatSessionResponse
             Successful Response
 
         Examples
@@ -247,7 +251,7 @@ class AgentClient:
         session_id: str,
         *,
         title: typing.Optional[str] = OMIT,
-        context: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
+        context: typing.Optional[AgentChatContext] = OMIT,
         messages: typing.Optional[typing.Sequence[AgentChatMessageSchema]] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AgentChatSessionResponse:
@@ -260,7 +264,7 @@ class AgentClient:
 
         title : typing.Optional[str]
 
-        context : typing.Optional[typing.Dict[str, typing.Any]]
+        context : typing.Optional[AgentChatContext]
 
         messages : typing.Optional[typing.Sequence[AgentChatMessageSchema]]
 
@@ -343,6 +347,133 @@ class AgentClient:
         _response = self._raw_client.branch_agent_chat_session(
             session_id, entry_id=entry_id, target_session_id=target_session_id, request_options=request_options
         )
+        return _response.data
+
+    def get_agent_chat_context(
+        self, session_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> AgentChatContextResponse:
+        """
+        Return the estimated tokens of the chat's model context against the model's window.
+
+        Read-only, also while a turn runs. A chat with no turn yet has an empty context.
+
+        Parameters
+        ----------
+        session_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AgentChatContextResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.agent.get_agent_chat_context(
+            session_id="session_id",
+        )
+        """
+        _response = self._raw_client.get_agent_chat_context(session_id, request_options=request_options)
+        return _response.data
+
+    def compact_agent_chat_context(
+        self,
+        session_id: str,
+        *,
+        instructions: typing.Optional[str] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AgentChatCompactResponse:
+        """
+        Summarize the chat's earlier history now, keeping the latest messages verbatim.
+
+        The stored transcript keeps every message; only what the model sees is summarized.
+        Refused with 409 while the chat or one of its branches answers, or while the chat
+        waits for the user's answer or approval.
+
+        Parameters
+        ----------
+        session_id : str
+
+        instructions : typing.Optional[str]
+            What the summary should focus on, as typed after /compact
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AgentChatCompactResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.agent.compact_agent_chat_context(
+            session_id="session_id",
+        )
+        """
+        _response = self._raw_client.compact_agent_chat_context(
+            session_id, instructions=instructions, request_options=request_options
+        )
+        return _response.data
+
+    def handoff_agent_chat_session(
+        self,
+        session_id: str,
+        *,
+        goal: typing.Optional[str] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AgentChatHandoffResponse:
+        """
+        Ask the chat's model for a handoff brief: goal, constraints, progress, and next steps.
+
+        The chat itself is not changed. The brief is meant as the first message of a new
+        chat, which the user reviews before sending.
+
+        Parameters
+        ----------
+        session_id : str
+
+        goal : typing.Optional[str]
+            What the new chat should focus on
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AgentChatHandoffResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.agent.handoff_agent_chat_session(
+            session_id="session_id",
+        )
+        """
+        _response = self._raw_client.handoff_agent_chat_session(session_id, goal=goal, request_options=request_options)
         return _response.data
 
     def get_agent_chat_share_status(
@@ -760,21 +891,19 @@ class AsyncAgentClient:
         """
         return self._raw_client
 
-    async def get_agent_config(
-        self, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, typing.Any]:
+    async def get_agent_config(self, *, request_options: typing.Optional[RequestOptions] = None) -> AgentConfigResponse:
         """
         Get Agent configuration for the metrics assistant.
 
         Retrieves the Agent configuration from YAML, including:
         - enabled: Whether Agent is enabled
         - chat_models: The planner models the UI offers
-        - evaluation_models: The calibration evaluation model
+        - evaluation_models: The calibration evaluation models the UI offers
 
         Returns
         -------
-        dict[str, Any]
-            Agent configuration dictionary
+        AgentConfigResponse
+            Agent configuration
 
         Parameters
         ----------
@@ -783,7 +912,7 @@ class AsyncAgentClient:
 
         Returns
         -------
-        typing.Dict[str, typing.Any]
+        AgentConfigResponse
             Successful Response
 
         Examples
@@ -855,7 +984,7 @@ class AsyncAgentClient:
         *,
         session_id: str,
         title: typing.Optional[str] = OMIT,
-        context: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
+        context: typing.Optional[AgentChatContext] = OMIT,
         messages: typing.Optional[typing.Sequence[AgentChatMessageSchema]] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AgentChatSessionResponse:
@@ -869,7 +998,7 @@ class AsyncAgentClient:
 
         title : typing.Optional[str]
 
-        context : typing.Optional[typing.Dict[str, typing.Any]]
+        context : typing.Optional[AgentChatContext]
 
         messages : typing.Optional[typing.Sequence[AgentChatMessageSchema]]
 
@@ -956,7 +1085,7 @@ class AsyncAgentClient:
 
     async def delete_agent_chat_session(
         self, session_id: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, bool]:
+    ) -> DeleteAgentChatSessionResponse:
         """
         Delete a chat session owned by the current user.
 
@@ -977,7 +1106,7 @@ class AsyncAgentClient:
 
         Returns
         -------
-        typing.Dict[str, bool]
+        DeleteAgentChatSessionResponse
             Successful Response
 
         Examples
@@ -1009,7 +1138,7 @@ class AsyncAgentClient:
         session_id: str,
         *,
         title: typing.Optional[str] = OMIT,
-        context: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
+        context: typing.Optional[AgentChatContext] = OMIT,
         messages: typing.Optional[typing.Sequence[AgentChatMessageSchema]] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AgentChatSessionResponse:
@@ -1022,7 +1151,7 @@ class AsyncAgentClient:
 
         title : typing.Optional[str]
 
-        context : typing.Optional[typing.Dict[str, typing.Any]]
+        context : typing.Optional[AgentChatContext]
 
         messages : typing.Optional[typing.Sequence[AgentChatMessageSchema]]
 
@@ -1120,6 +1249,159 @@ class AsyncAgentClient:
         """
         _response = await self._raw_client.branch_agent_chat_session(
             session_id, entry_id=entry_id, target_session_id=target_session_id, request_options=request_options
+        )
+        return _response.data
+
+    async def get_agent_chat_context(
+        self, session_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> AgentChatContextResponse:
+        """
+        Return the estimated tokens of the chat's model context against the model's window.
+
+        Read-only, also while a turn runs. A chat with no turn yet has an empty context.
+
+        Parameters
+        ----------
+        session_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AgentChatContextResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.agent.get_agent_chat_context(
+                session_id="session_id",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.get_agent_chat_context(session_id, request_options=request_options)
+        return _response.data
+
+    async def compact_agent_chat_context(
+        self,
+        session_id: str,
+        *,
+        instructions: typing.Optional[str] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AgentChatCompactResponse:
+        """
+        Summarize the chat's earlier history now, keeping the latest messages verbatim.
+
+        The stored transcript keeps every message; only what the model sees is summarized.
+        Refused with 409 while the chat or one of its branches answers, or while the chat
+        waits for the user's answer or approval.
+
+        Parameters
+        ----------
+        session_id : str
+
+        instructions : typing.Optional[str]
+            What the summary should focus on, as typed after /compact
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AgentChatCompactResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.agent.compact_agent_chat_context(
+                session_id="session_id",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.compact_agent_chat_context(
+            session_id, instructions=instructions, request_options=request_options
+        )
+        return _response.data
+
+    async def handoff_agent_chat_session(
+        self,
+        session_id: str,
+        *,
+        goal: typing.Optional[str] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AgentChatHandoffResponse:
+        """
+        Ask the chat's model for a handoff brief: goal, constraints, progress, and next steps.
+
+        The chat itself is not changed. The brief is meant as the first message of a new
+        chat, which the user reviews before sending.
+
+        Parameters
+        ----------
+        session_id : str
+
+        goal : typing.Optional[str]
+            What the new chat should focus on
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AgentChatHandoffResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.agent.handoff_agent_chat_session(
+                session_id="session_id",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.handoff_agent_chat_session(
+            session_id, goal=goal, request_options=request_options
         )
         return _response.data
 

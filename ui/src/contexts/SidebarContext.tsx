@@ -1,5 +1,4 @@
-"use client";
-
+import { useHotkey } from "@tanstack/react-hotkeys";
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 
 interface SidebarContextType {
@@ -29,21 +28,20 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!isMobileOpen) return;
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setIsMobileOpen(false);
-      }
-    };
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    window.addEventListener("keydown", handleKeyDown);
-
     return () => {
       document.body.style.overflow = previousOverflow;
-      window.removeEventListener("keydown", handleKeyDown);
     };
   }, [isMobileOpen]);
+
+  // The More sheet's Radix dialog closes itself on Escape while it holds focus, and this global
+  // hotkey yields to it; it closes the sheet when focus has left it. Other Escape handlers, such
+  // as a streaming chat's stop, share the key while this one is off.
+  useHotkey("Escape", () => setIsMobileOpen(false), {
+    enabled: isMobileOpen,
+    conflictBehavior: "allow",
+  });
 
   // Save sidebar state to localStorage when it changes
   useEffect(() => {

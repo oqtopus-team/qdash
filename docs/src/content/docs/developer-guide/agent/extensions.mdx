@@ -1,0 +1,95 @@
+---
+title: "Pi Extension Design"
+description: "What pi extensions own, what the QDash runtime owns, and how to design tools and skills between them."
+---
+
+Pi extensions own tools and shared skills. The QDash runtime owns authentication, conversation
+orchestration, tool exposure, and web context.
+
+## Supported hosts
+
+pi CLI and the web Agent share `pi-qdash` capabilities and approval policy. Presentation and
+host-specific features can differ; test shared logic in both hosts.
+
+## pi-qdash
+
+`packages/pi-qdash/extensions/qdash.ts` is the entry point that registers tools. Domain tools live
+under `extensions/tools/`; shared connection, guidance, script, and session helpers live under
+`extensions/lib/`.
+
+Keep reusable domain operations in the SDK, tool arguments and approval rules in the extension,
+and web presentation in the runtime and UI. Shared guidance supplies request policy, tool routing,
+and BM25 intent hints for deferred tools (`tool_search`). Both hosts render a guide from the same
+intent mapping; updating it changes search relevance, not access or session tool selection. Keep
+measurement preparation free of writes.
+
+Presentation tools stay thin over SDK operations: `qdash_get_task_result_evidence` delegates
+authorized joins to `taskResults.evidence` (bounding/redacting output and adding web links), and
+`qdash_summarize_task_results` delegates pagination, counts, and completeness checks to
+`taskResults.summarize`. Keep reusable joins in the SDK so scripts can use them without Pi.
+
+The connection layer resolves environment, TOML, or legacy INI settings, creates a TypeScript SDK
+session, and adapts generated API calls for Pi. Tool requests within one connection share its
+sign-in, project, and transport. The hosted runtime supplies a temporary INI file per
+authenticated connection; standalone profile selection is described in
+[pi-qdash configuration](/reference/pi-qdash/#configuration).
+
+Use generated SDK methods for known routes, including list filters and task knowledge Markdown,
+and use the SDK transport for figure byte downloads. Standalone pi also exposes `qdash_raw_get`
+for explicit paths. Launch tools preserve `QDashResultUnknownError` reconciliation guidance rather
+than reporting an uncertain launch as started.
+
+Reviewed writes require user approval. Session-granted tools remain limited to the approved
+session and still pass server checks. A model-provided approval flag is never authority.
+
+## Calibration builders in Code Mode
+
+Both standalone pi and `agent-runtime/src/tools/codemode.ts` share the script prelude in
+`packages/pi-qdash/extensions/lib/scripts/`. After applying the deadline, the prelude installs the
+SDK's pure builders (`calibrationDefinitionsSource()` from `@oqtopus-team/qdash-sdk/calibration`)
+as frozen `qdash.calibration` whenever the source names `qdash`. This grants no credentials, tool
+access, or execution authority.
+
+The prelude follows the options line without adding source lines, and persisted tool arguments
+retain the original script. Builder source changes affect scripts resumed after a runtime upgrade,
+so test replay behavior when changing definitions. Dynamic property names do not trigger
+installation. Tool gates still reject nested execution, operational writes, and waits.
+
+`NESTED_PROPOSAL_TOOL_NAMES` separately allows `qdash_create_pipeline_plan` in both hosts to
+persist a validated, expiring proposal with an idempotency key derived from the tool call ID. It
+is marked as a write and neither creates a run nor grants authority. `qdash_plan_pipeline` remains
+read-only.
+
+For plan-reference execution, both hosts resolve the stored proposal before approval and bind its
+review digest to the approved arguments; the chat card renders the stored preview rather than
+re-validating a new spec. Missing or substituted approval bindings refuse execution. Test
+creation, approval, dispatch, and replay across both hosts when changing this contract. See the
+[script example](/reference/pi-qdash/#scripts-and-deferred-tools).
+
+## pi-qcaleval
+
+`packages/pi-qcaleval/extensions/qcaleval.ts` owns evaluator model selection, questions, request
+construction, and parsing, with no QDash client dependency. Hosts supply task evidence and
+knowledge through `pi-qdash`'s shared hydration layer without altering the
+[evaluation protocol](/developer-guide/agent/evaluation/). For standalone setup, see
+[pi-qcaleval configuration](/reference/pi-qcaleval/#configuration).
+
+## Verify a change
+
+From the repository root:
+
+```bash
+bun install --frozen-lockfile
+task ci-pi-packages
+task ci-agent-runtime
+```
+
+The `pi-qdash` and `agent-runtime` test suites cover SDK adapter integration, script preparation,
+and CLI/chat sandbox parity against local fixture APIs (without touching hardware). For an
+interactive check, [install pi](/reference/pi-qdash/#configuration), run `task build-client-ts`,
+and launch `pi -e ./packages/pi-qdash` or `pi -e ./packages/pi-qcaleval` (`task pi-local` selects
+the configured Agent chat model).
+
+Rebuild the web runtime with `docker compose up -d --build agent-runtime`. Verify tool exposure,
+argument validation, project scope, approvals, and result rendering in the affected hosts.
+[Pi Packages](/developer-guide/agent/packages/) covers packaging and releases.

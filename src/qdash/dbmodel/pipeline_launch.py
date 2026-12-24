@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
-from datetime import datetime  # noqa: TC003 - Bunnet resolves this runtime annotation
+from datetime import datetime  # noqa: TC003 - Pydantic resolves this runtime annotation
 from typing import ClassVar
 
-from bunnet import Document
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, IndexModel
 
 from qdash.common.utils.datetime import now
-from qdash.datamodel.launch_origin import (  # noqa: TC001 - Bunnet resolves this runtime annotation
+from qdash.datamodel.launch_origin import (  # noqa: TC001 - Pydantic resolves this runtime annotation
     ReportedLaunchOrigin,
 )
+from qdash.dbmodel.odm import Document
 
 
 class PipelineLaunchDocument(Document):

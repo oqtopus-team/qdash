@@ -5,23 +5,27 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
-from bson import ObjectId
 from fastapi import HTTPException, status
-from pymongo.errors import DuplicateKeyError
 
 from qdash.api.schemas.notification import (
     ListNotificationsResponse,
+    MarkNotificationsReadResponse,
     NotificationResponse,
     UnreadNotificationCountResponse,
 )
 from qdash.common.utils.datetime import now
-from qdash.dbmodel.lookups import user_id_for_username
-from qdash.dbmodel.notification import NotificationDocument
-from qdash.dbmodel.project_membership import ProjectMembershipDocument
-from qdash.dbmodel.user import UserDocument
+from qdash.repository.notification import (
+    MongoNotificationRepository,
+    NotificationFilter,
+    NotificationRecord,
+)
+from qdash.repository.project_membership import MongoProjectMembershipRepository
+from qdash.repository.user import MongoUserRepository
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
+
+    from qdash.repository.user import UserRecord
 
 MENTION_RE = re.compile(r"(?<![\w.-])@([A-Za-z0-9_.-]+)\b")
 PROJECT_MENTION = "project"
@@ -31,6 +35,16 @@ EXCERPT_LIMIT = 180
 
 class NotificationService:
     """Notification CRUD and mention fan-out."""
+
+    def __init__(
+        self,
+        notification_repo: MongoNotificationRepository | None = None,
+        membership_repo: MongoProjectMembershipRepository | None = None,
+        user_repo: MongoUserRepository | None = None,
+    ) -> None:
+        self._notifications = notification_repo or MongoNotificationRepository()
+        self._memberships = membership_repo or MongoProjectMembershipRepository()
+        self._users = user_repo or MongoUserRepository()
 
     @staticmethod
     def extract_mentions(content: str) -> list[str]:
@@ -61,7 +75,7 @@ class NotificationService:
         return compact[: EXCERPT_LIMIT - 1].rstrip() + "..."
 
     @staticmethod
-    def _to_response(doc: NotificationDocument) -> NotificationResponse:
+    def _to_response(doc: NotificationRecord) -> NotificationResponse:
         return NotificationResponse(
             id=str(doc.id),
             project_id=doc.project_id,
@@ -81,39 +95,39 @@ class NotificationService:
 
     def _active_project_recipients(
         self, project_id: str, usernames: Iterable[str], actor_username: str
-    ) -> list[UserDocument]:
+    ) -> list[UserRecord]:
         requested = {u for u in usernames if u != actor_username}
         if not requested:
             return []
 
-        memberships = ProjectMembershipDocument.find(
+        memberships = self._memberships.find(
             {"project_id": project_id, "status": "active", "username": {"$in": list(requested)}}
-        ).to_list()
+        )
         active_usernames = {m.username for m in memberships}
         if not active_usernames:
             return []
 
-        users = UserDocument.find(
+        users = self._users.find(
             {"username": {"$in": list(active_usernames)}, "disabled": {"$ne": True}}
-        ).to_list()
+        )
         return sorted(users, key=lambda u: u.username)
 
-    def _active_project_members(self, project_id: str, actor_username: str) -> list[UserDocument]:
-        memberships = ProjectMembershipDocument.find(
+    def _active_project_members(self, project_id: str, actor_username: str) -> list[UserRecord]:
+        memberships = self._memberships.find(
             {"project_id": project_id, "status": "active", "username": {"$ne": actor_username}}
-        ).to_list()
+        )
         active_usernames = {m.username for m in memberships}
         if not active_usernames:
             return []
 
-        users = UserDocument.find(
+        users = self._users.find(
             {"username": {"$in": list(active_usernames)}, "disabled": {"$ne": True}}
-        ).to_list()
+        )
         return sorted(users, key=lambda u: u.username)
 
     def _mentioned_project_recipients(
         self, project_id: str, content: str, actor_username: str
-    ) -> list[UserDocument]:
+    ) -> list[UserRecord]:
         recipients = {
             user.username: user
             for user in self._active_project_recipients(
@@ -142,13 +156,13 @@ class NotificationService:
         title: str,
         excerpt: str,
         dedupe_key: str,
-    ) -> NotificationDocument | None:
+    ) -> NotificationRecord | None:
         """Create a notification unless an equivalent one already exists."""
-        doc = NotificationDocument(
+        doc = NotificationRecord(
             project_id=project_id,
-            recipient_user_id=user_id_for_username(recipient_username),
+            recipient_user_id=self._users.user_id_for_username(recipient_username),
             recipient_username=recipient_username,
-            actor_user_id=user_id_for_username(actor_username),
+            actor_user_id=self._users.user_id_for_username(actor_username),
             actor_username=actor_username,
             kind=kind,
             source_type=source_type,
@@ -158,9 +172,7 @@ class NotificationService:
             excerpt=self._excerpt(excerpt),
             dedupe_key=dedupe_key,
         )
-        try:
-            doc.insert()
-        except DuplicateKeyError:
+        if not self._notifications.insert_unless_duplicate(doc):
             return None
         return doc
 
@@ -249,25 +261,17 @@ class NotificationService:
         limit: int,
     ) -> ListNotificationsResponse:
         """List notifications for a user."""
-        identity_query: dict[str, object] = {
-            "recipient_user_id": user_id_for_username(username) or ""
-        }
-        query: dict[str, object] = dict(identity_query)
-        if project_id is not None and project_id != "":
-            query["project_id"] = project_id
-        if unread_only:
-            query["read_at"] = None
-
-        unread_query: dict[str, object] = dict(identity_query)
-        unread_query["read_at"] = None
-        if project_id is not None and project_id != "":
-            unread_query["project_id"] = project_id
-
-        total = NotificationDocument.find(query).count()
-        unread_count = NotificationDocument.find(unread_query).count()
-        docs = (
-            NotificationDocument.find(query).sort("-created_at").skip(skip).limit(limit).to_list()
+        recipient_user_id = self._users.user_id_for_username(username) or ""
+        selection = NotificationFilter(
+            recipient_user_id=recipient_user_id, project_id=project_id, unread_only=unread_only
         )
+        unread = NotificationFilter(
+            recipient_user_id=recipient_user_id, project_id=project_id, unread_only=True
+        )
+
+        total = self._notifications.count(selection)
+        unread_count = self._notifications.count(unread)
+        docs = self._notifications.list_page(selection, skip=skip, limit=limit)
         return ListNotificationsResponse(
             notifications=[self._to_response(doc) for doc in docs],
             total=total,
@@ -280,41 +284,35 @@ class NotificationService:
         self, *, username: str, project_id: str | None
     ) -> UnreadNotificationCountResponse:
         """Return unread notification count for a user."""
-        query: dict[str, object] = {
-            "recipient_user_id": user_id_for_username(username) or "",
-            "read_at": None,
-        }
-        if project_id is not None and project_id != "":
-            query["project_id"] = project_id
-        return UnreadNotificationCountResponse(
-            unread_count=NotificationDocument.find(query).count()
+        unread = NotificationFilter(
+            recipient_user_id=self._users.user_id_for_username(username) or "",
+            project_id=project_id,
+            unread_only=True,
         )
+        return UnreadNotificationCountResponse(unread_count=self._notifications.count(unread))
 
     def mark_read(self, *, notification_id: str, username: str) -> NotificationResponse:
         """Mark one notification as read."""
-        identity_query: dict[str, object] = {
-            "_id": ObjectId(notification_id),
-            "recipient_user_id": user_id_for_username(username) or "",
-        }
-        doc = NotificationDocument.find_one(identity_query).run()
+        doc = self._notifications.find_for_recipient(
+            notification_id, self._users.user_id_for_username(username) or ""
+        )
         if doc is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail="Notification not found"
             )
         if doc.read_at is None:
             doc.read_at = now()
-            doc.save()
+            self._notifications.save(doc)
         return self._to_response(doc)
 
-    def mark_all_read(self, *, username: str, project_id: str | None) -> dict[str, int]:
+    def mark_all_read(
+        self, *, username: str, project_id: str | None
+    ) -> MarkNotificationsReadResponse:
         """Mark all matching notifications as read."""
-        query: dict[str, object] = {
-            "recipient_user_id": user_id_for_username(username) or "",
-            "read_at": None,
-        }
-        if project_id is not None and project_id != "":
-            query["project_id"] = project_id
-        read_at = now()
-        result = NotificationDocument.find(query).update_many({"$set": {"read_at": read_at}}).run()
-        modified_count = getattr(result, "modified_count", 0)
-        return {"updated": int(modified_count)}
+        selection = NotificationFilter(
+            recipient_user_id=self._users.user_id_for_username(username) or "",
+            project_id=project_id,
+        )
+        return MarkNotificationsReadResponse(
+            updated=self._notifications.mark_read(selection, now())
+        )

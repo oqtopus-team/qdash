@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
 import {
   appendArgsDelta,
@@ -7,8 +7,8 @@ import {
   endTool,
   startDraft,
   startTool,
-} from "@/lib/agentChatStream";
-import { consumeSSEEvents } from "@/lib/sse-utils";
+} from "@/lib/agentChat/agentChatStream";
+import { consumeSSEEvents } from "@/lib/agentChat/sseUtils";
 import type { LiveTurn } from "@/types/agentChat";
 
 import sharedCases from "../../../../agent-runtime/testdata/presentation-v1.json";
@@ -113,6 +113,19 @@ describe("the runtime presentation contract, as the chat reads it", () => {
     });
     expect(tools[2]).toMatchObject({
       calibrationSession: { calibrationSessionId: "sess-1", chipId: "64Qv3" },
+    });
+  });
+
+  it("lists the tool calls a Code Mode script made under its step", () => {
+    const { turn } = fold(byName("codemode_calls"));
+    const [script] = turn.steps.filter((s) => s.kind === "tool");
+    expect(script).toMatchObject({
+      tool: "codemode",
+      status: "error",
+      codemodeCalls: [
+        { name: "qdash_list_chips", status: "done", durationMs: 12 },
+        { name: "qdash_get_qubit", status: "error", durationMs: 40, error: "QDash answered 503" },
+      ],
     });
   });
 

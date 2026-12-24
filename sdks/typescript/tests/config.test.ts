@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
   INI_CONFIG_DEPRECATION_CODE,
@@ -22,7 +22,9 @@ interface Case {
   error?: string;
 }
 
-const shared = JSON.parse(readFileSync(new URL("../../testdata/config_profiles.json", import.meta.url), "utf8")) as {
+const shared = JSON.parse(
+  readFileSync(new URL("../../testdata/config_profiles.json", import.meta.url), "utf8"),
+) as {
   defaults: Record<string, unknown>;
   valid: Case[];
   invalid: Case[];
@@ -46,7 +48,9 @@ const SNAKE: Record<string, string> = {
 
 /** A config's fields in snake_case with every unset one as null, as the Python model dumps them. */
 function dumped(config: QDashConfig): Record<string, unknown> {
-  const out: Record<string, unknown> = Object.fromEntries(Object.values(SNAKE).map((key) => [key, null]));
+  const out: Record<string, unknown> = Object.fromEntries(
+    Object.values(SNAKE).map((key) => [key, null]),
+  );
   for (const [field, value] of Object.entries(config.options())) out[SNAKE[field]!] = value;
   return out;
 }
@@ -72,20 +76,26 @@ describe("config.toml cases shared with the Python SDK", () => {
     expect(dumped(config)).toEqual({ ...shared.defaults, ...entry.expected });
   });
 
-  it.each(shared.invalid.map((entry) => [entry.name, entry] as const))("%s", async (_name, entry) => {
-    const path = file("config.toml", entry.toml);
-    const error = await QDashConfig.fromFile(entry.profile, path, { env: entry.env ?? {} }).catch((caught: unknown) => caught);
-    expect(error).toBeInstanceOf(QDashConfigError);
-    const message = (error as Error).message;
-    expect(message).toMatch(new RegExp(entry.error!));
-    expect(message).not.toContain(shared.secret);
-    expect((error as Error).cause).toBeUndefined();
-  });
+  it.each(shared.invalid.map((entry) => [entry.name, entry] as const))(
+    "%s",
+    async (_name, entry) => {
+      const path = file("config.toml", entry.toml);
+      const error = await QDashConfig.fromFile(entry.profile, path, { env: entry.env ?? {} }).catch(
+        (caught: unknown) => caught,
+      );
+      expect(error).toBeInstanceOf(QDashConfigError);
+      const message = (error as Error).message;
+      expect(message).toMatch(new RegExp(entry.error!));
+      expect(message).not.toContain(shared.secret);
+      expect((error as Error).cause).toBeUndefined();
+    },
+  );
 });
 
 describe("config file discovery", () => {
   const toml = '[default]\nbase_url = "http://toml.local"\napi_token = "t"\n';
-  const ini = "[default]\nbase_url = http://ini.local\napi_token = i\ntimeout_seconds = 7\nretry_max_attempts = 2\nverify_tls = false\n";
+  const ini =
+    "[default]\nbase_url = http://ini.local\napi_token = i\ntimeout_seconds = 7\nretry_max_attempts = 2\nverify_tls = false\n";
 
   it("follows XDG_CONFIG_HOME, else ~/.config/qdash", () => {
     expect(defaultConfigPath({ XDG_CONFIG_HOME: "/x" })).toBe("/x/qdash/config.toml");
@@ -98,7 +108,9 @@ describe("config file discovery", () => {
     file("qdash/config.toml", toml);
     file("qdash/config.ini", ini);
     const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
-    const config = await QDashConfig.fromFile(undefined, undefined, { env: { XDG_CONFIG_HOME: dir } });
+    const config = await QDashConfig.fromFile(undefined, undefined, {
+      env: { XDG_CONFIG_HOME: dir },
+    });
     expect(config.baseUrl).toBe("http://toml.local");
     expect(config.timeoutSec).toBe(30);
     expect(warn).not.toHaveBeenCalled();
@@ -107,7 +119,9 @@ describe("config file discovery", () => {
   it("reads an explicitly selected legacy INI file with no extension or warning", async () => {
     file("runtime-profile", ini);
     const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
-    expect((await QDashConfig.fromIniFile(join(dir, "runtime-profile"))).baseUrl).toBe("http://ini.local");
+    expect((await QDashConfig.fromIniFile(join(dir, "runtime-profile"))).baseUrl).toBe(
+      "http://ini.local",
+    );
     expect(warn).not.toHaveBeenCalled();
   });
 
@@ -115,7 +129,9 @@ describe("config file discovery", () => {
     mkdirSync(join(dir, "qdash"));
     file("qdash/config.ini", ini);
     const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
-    const config = await QDashConfig.fromFile(undefined, undefined, { env: { XDG_CONFIG_HOME: dir } });
+    const config = await QDashConfig.fromFile(undefined, undefined, {
+      env: { XDG_CONFIG_HOME: dir },
+    });
     expect(config.options()).toEqual({
       baseUrl: "http://ini.local",
       apiToken: "i",
@@ -138,15 +154,19 @@ describe("config file discovery", () => {
     file("qdash/config.ini", ini);
     file("qdash/config.toml", "[default\n");
     const env = { XDG_CONFIG_HOME: dir };
-    await expect(QDashConfig.fromFile(undefined, undefined, { env })).rejects.toThrow(/Invalid TOML/);
+    await expect(QDashConfig.fromFile(undefined, undefined, { env })).rejects.toThrow(
+      /Invalid TOML/,
+    );
     file("qdash/config.toml", toml);
-    await expect(QDashConfig.fromFile("lab", undefined, { env })).rejects.toThrow(/Config profile not found: lab/);
+    await expect(QDashConfig.fromFile("lab", undefined, { env })).rejects.toThrow(
+      /Config profile not found: lab/,
+    );
   });
 
   it("reports the TOML path when neither file exists", async () => {
-    await expect(QDashConfig.fromFile(undefined, undefined, { env: { XDG_CONFIG_HOME: dir } })).rejects.toThrow(
-      `Config file not found: ${join(dir, "qdash", "config.toml")}`,
-    );
+    await expect(
+      QDashConfig.fromFile(undefined, undefined, { env: { XDG_CONFIG_HOME: dir } }),
+    ).rejects.toThrow(`Config file not found: ${join(dir, "qdash", "config.toml")}`);
   });
 
   it("reads an explicit path by its extension, with no fallback", async () => {
@@ -154,16 +174,25 @@ describe("config file discovery", () => {
     const iniPath = file("legacy.ini", ini);
     expect((await QDashConfig.fromFile(undefined, iniPath)).baseUrl).toBe("http://ini.local");
     expect(warn).toHaveBeenCalledTimes(1);
-    await expect(QDashConfig.fromFile("missing", iniPath)).rejects.toThrow(/Config profile not found: missing/);
-    await expect(QDashConfig.fromFile(undefined, join(dir, "absent.toml"))).rejects.toThrow(/Config file not found/);
+    await expect(QDashConfig.fromFile("missing", iniPath)).rejects.toThrow(
+      /Config profile not found: missing/,
+    );
+    await expect(QDashConfig.fromFile(undefined, join(dir, "absent.toml"))).rejects.toThrow(
+      /Config file not found/,
+    );
     for (const name of ["config.yaml", "config", "config.json"]) {
-      await expect(QDashConfig.fromFile(undefined, file(name, toml))).rejects.toThrow(/Unsupported config file extension/);
+      await expect(QDashConfig.fromFile(undefined, file(name, toml))).rejects.toThrow(
+        /Unsupported config file extension/,
+      );
     }
   });
 
   it("rejects invalid INI values without echoing them", async () => {
     vi.spyOn(process, "emitWarning").mockImplementation(() => {});
-    const path = file("bad.ini", `[default]\nbase_url = http://x\napi_token = ${shared.secret}\nverify_tls = maybe\n`);
+    const path = file(
+      "bad.ini",
+      `[default]\nbase_url = http://x\napi_token = ${shared.secret}\nverify_tls = maybe\n`,
+    );
     const error = await QDashConfig.fromFile(undefined, path).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(QDashConfigError);
     expect((error as Error).message).toBe("Invalid config values in profile 'default'.");
@@ -171,12 +200,19 @@ describe("config file discovery", () => {
 
   it("reports unreadable and non-UTF-8 files", async () => {
     mkdirSync(join(dir, "dir.toml"));
-    await expect(QDashConfig.fromFile(undefined, join(dir, "dir.toml"))).rejects.toThrow(/Cannot read config file/);
-    await expect(QDashConfig.fromFile(undefined, file("bad.toml", Buffer.from([0xff, 0xfe])))).rejects.toThrow(/not valid UTF-8/);
+    await expect(QDashConfig.fromFile(undefined, join(dir, "dir.toml"))).rejects.toThrow(
+      /Cannot read config file/,
+    );
+    await expect(
+      QDashConfig.fromFile(undefined, file("bad.toml", Buffer.from([0xff, 0xfe]))),
+    ).rejects.toThrow(/not valid UTF-8/);
   });
 
   it("builds a session from a profile, its project overridable", async () => {
-    const path = file("config.toml", '[lab]\nbase_url = "http://lab.local"\napi_token = "t"\nproject_id = "p1"\n');
+    const path = file(
+      "config.toml",
+      '[lab]\nbase_url = "http://lab.local"\napi_token = "t"\nproject_id = "p1"\n',
+    );
     const qdash = await QDash.fromProfile("lab", path);
     expect(qdash.projectId).toBe("p1");
     expect((await QDash.fromProfile("lab", path, { projectId: "p2" })).projectId).toBe("p2");
@@ -224,7 +260,9 @@ describe("QDashConfig", () => {
     expect(Object.isFrozen(config)).toBe(true);
     expect(config.with({ projectId: "p" }).projectId).toBe("p");
     expect(config.projectId).toBeUndefined();
-    expect(() => new QDashConfig({ baseUrl: "http://x", timeoutSeconds: 3 } as never)).toThrow(/timeoutSeconds/);
+    expect(() => new QDashConfig({ baseUrl: "http://x", timeoutSeconds: 3 } as never)).toThrow(
+      /timeoutSeconds/,
+    );
     expect(() => new QDashConfig({ baseUrl: "http://x", readAttempts: 0 })).toThrow(/readAttempts/);
     expect(() => new QDashConfig({ baseUrl: "" })).toThrow(/baseUrl/);
   });
@@ -239,7 +277,11 @@ describe("QDashConfig", () => {
 
   it("needs authentication before anything is sent", () => {
     expect(() => new QDash({ baseUrl: "http://x" })).toThrow(/No authentication configured/);
-    expect(() => new QDash({ baseUrl: "http://x", username: "alice" })).toThrow(/password_env is required/);
-    expect(() => new QDash({ baseUrl: "http://x", username: "alice", passwordEnv: "PW" })).not.toThrow();
+    expect(() => new QDash({ baseUrl: "http://x", username: "alice" })).toThrow(
+      /password_env is required/,
+    );
+    expect(
+      () => new QDash({ baseUrl: "http://x", username: "alice", passwordEnv: "PW" }),
+    ).not.toThrow();
   });
 });

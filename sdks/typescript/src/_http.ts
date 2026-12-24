@@ -1,7 +1,6 @@
 /** Building the generated client from a config, the SDK's error translation and read retries. */
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
-import { setTimeout as delay } from "node:timers/promises";
 
 import { ApiError, ApiTimeoutError, QDashApiClient } from "./_generated/index.js";
 import { isResponseBodyError } from "./_generated/core/fetcher/getResponseBody.js";
@@ -19,7 +18,11 @@ import {
 } from "./errors.js";
 
 export type Fetch = typeof fetch;
-export type Sleep = (milliseconds: number) => Promise<void>;
+/**
+ * Wait `milliseconds`. An implementation that takes `signal` should stop waiting, and clear its
+ * timer, when it aborts; one that ignores it is still cut short by the caller's abort.
+ */
+export type Sleep = (milliseconds: number, signal?: AbortSignal) => Promise<void>;
 type Environment = Readonly<Record<string, string | undefined>>;
 
 const STATUS_ERRORS: Record<number, typeof QDashApiError> = {
@@ -37,8 +40,13 @@ const RETRY_MAX_SECONDS = 5;
 function sdkVersion(): string {
   try {
     // dist/index.js and src/_http.ts both sit one level below package.json.
-    const manifest = createRequire(import.meta.url)("../package.json") as { name?: string; version?: string };
-    return manifest.name === "@oqtopus-team/qdash-sdk" && manifest.version ? manifest.version : "unknown";
+    const manifest = createRequire(import.meta.url)("../package.json") as {
+      name?: string;
+      version?: string;
+    };
+    return manifest.name === "@oqtopus-team/qdash-sdk" && manifest.version
+      ? manifest.version
+      : "unknown";
   } catch {
     return "unknown";
   }
@@ -56,7 +64,9 @@ export function commonHeaders(config: QDashConfig): Record<string, string> {
     Accept: "application/json",
     "User-Agent": userAgent(config),
     ...(config.cfAccessClientId ? { "CF-Access-Client-Id": config.cfAccessClientId } : {}),
-    ...(config.cfAccessClientSecret ? { "CF-Access-Client-Secret": config.cfAccessClientSecret } : {}),
+    ...(config.cfAccessClientSecret
+      ? { "CF-Access-Client-Secret": config.cfAccessClientSecret }
+      : {}),
   };
 }
 
@@ -87,8 +97,13 @@ export interface SessionAuth {
   readonly fetch: Fetch | undefined;
 }
 
-function bearerValue(input: RequestInfo | URL, init: RequestInit | undefined): { headers: Headers; value: string | undefined } {
-  const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+function bearerValue(
+  input: RequestInfo | URL,
+  init: RequestInit | undefined,
+): { headers: Headers; value: string | undefined } {
+  const headers = new Headers(
+    init?.headers ?? (input instanceof Request ? input.headers : undefined),
+  );
   const match = /^Bearer\s+(.+)$/i.exec(headers.get("Authorization") ?? "");
   return { headers, value: match?.[1] };
 }
@@ -109,7 +124,11 @@ function bearerValue(input: RequestInfo | URL, init: RequestInit | undefined): {
  * caller's fetch. The request owns that state; the session keeps only the current sign-in, so
  * nothing accumulates across sign-ins or requests that never reach fetch.
  */
-export function sessionAuth(config: QDashConfig, fetchFn: Fetch | undefined, env: Environment): SessionAuth {
+export function sessionAuth(
+  config: QDashConfig,
+  fetchFn: Fetch | undefined,
+  env: Environment,
+): SessionAuth {
   if (config.apiToken) return { token: config.apiToken, fetch: fetchFn };
   if (!config.username) {
     throw new QDashConfigError(
@@ -118,10 +137,12 @@ export function sessionAuth(config: QDashConfig, fetchFn: Fetch | undefined, env
     );
   }
   const { username, passwordEnv } = config;
-  if (!passwordEnv) throw new QDashConfigError("password_env is required when using username/password");
+  if (!passwordEnv)
+    throw new QDashConfigError("password_env is required when using username/password");
   const signIn = async (): Promise<string> => {
     const password = env[passwordEnv];
-    if (!password) throw new QDashConfigError(`Missing password in environment variable ${passwordEnv}`);
+    if (!password)
+      throw new QDashConfigError(`Missing password in environment variable ${passwordEnv}`);
     // The login route takes no token; the generated client sends it without auth.
     const login = new QDashApiClient({
       environment: config.baseUrl,
@@ -138,14 +159,17 @@ export function sessionAuth(config: QDashConfig, fetchFn: Fetch | undefined, env
       payload = await login.auth.login({ username, password });
     } catch (error) {
       if (error instanceof ApiError && error.statusCode !== undefined && error.statusCode < 400) {
-        throw new QDashAuthError("Login response was not valid JSON", { statusCode: error.statusCode });
+        throw new QDashAuthError("Login response was not valid JSON", {
+          statusCode: error.statusCode,
+        });
       }
       throw translate(error);
     }
     if (isResponseBodyError(payload)) throw new QDashAuthError("Login response was not valid JSON");
     if (!isRecord(payload)) throw new QDashAuthError("Login response must be a JSON object");
     const token = payload.access_token;
-    if (typeof token !== "string" || !token) throw new QDashAuthError("Login response did not include access_token");
+    if (typeof token !== "string" || !token)
+      throw new QDashAuthError("Login response did not include access_token");
     return token;
   };
 
@@ -183,7 +207,8 @@ export function sessionAuth(config: QDashConfig, fetchFn: Fetch | undefined, env
     // A request without the session's marker (no auth, or the caller's own Authorization).
     if (value === undefined || !value.startsWith(marker)) return base(input, init);
     const carried = /^(\d+):(.+)$/s.exec(value.slice(marker.length));
-    if (!carried) throw new QDashAuthError("Malformed sign-in marker for this request; nothing was sent");
+    if (!carried)
+      throw new QDashAuthError("Malformed sign-in marker for this request; nothing was sent");
     const signInNumber = Number(carried[1]);
     headers.set("Authorization", `Bearer ${carried[2]}`);
     const response = await base(input, { ...init, headers });
@@ -266,10 +291,14 @@ export function translate(error: unknown): unknown {
     return new QDashTransportError(`QDash request failed: ${reason}`, common);
   }
   if (status < 400) {
-    return new QDashTransportError(`${status}${endpoint(error)}: the response is not valid JSON`, common);
+    return new QDashTransportError(
+      `${status}${endpoint(error)}: the response is not valid JSON`,
+      common,
+    );
   }
   const body = error.body;
-  const detail = isRecord(body) && "detail" in body ? body.detail : typeof body === "string" ? body : undefined;
+  const detail =
+    isRecord(body) && "detail" in body ? body.detail : typeof body === "string" ? body : undefined;
   const message = `${status}${endpoint(error)}${detail ? `: ${formatDetail(detail)}` : ""}`;
   const ErrorClass = STATUS_ERRORS[status] ?? QDashApiError;
   return new ErrorClass(message, common);
@@ -308,7 +337,8 @@ function retryDelayMilliseconds(attempt: number, error: QDashApiError): number {
   const retryAfter = error.rawResponse?.headers.get("Retry-After");
   if (retryAfter) {
     const seconds = Number(retryAfter);
-    if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds, RETRY_MAX_SECONDS) * 1_000;
+    if (Number.isFinite(seconds) && seconds >= 0)
+      return Math.min(seconds, RETRY_MAX_SECONDS) * 1_000;
   }
   return Math.min(RETRY_MAX_SECONDS, RETRY_BASE_SECONDS * 2 ** (attempt - 1)) * 1_000;
 }
@@ -318,25 +348,58 @@ function retryDelayMilliseconds(attempt: number, error: QDashApiError): number {
  * 408, 429, 500, 502, 503 or 504, up to `policy.attempts` in total. This is the only retry
  * layer: the generated client is told not to retry. A caller's abort is never retried.
  */
-export async function read<T>(policy: ReadPolicy, request: (options: CallOptions) => Promise<T>): Promise<T> {
-  const options: CallOptions = { maxRetries: 0, ...(policy.signal ? { abortSignal: policy.signal } : {}) };
+export async function read<T>(
+  policy: ReadPolicy,
+  request: (options: CallOptions) => Promise<T>,
+): Promise<T> {
+  const options: CallOptions = {
+    maxRetries: 0,
+    ...(policy.signal ? { abortSignal: policy.signal } : {}),
+  };
   for (let attempt = 1; ; attempt += 1) {
     try {
       return await call(() => request(options), policy.signal);
     } catch (error) {
       if (attempt >= policy.attempts || policy.signal?.aborted || !retryable(error)) throw error;
-      await policy.sleep(retryDelayMilliseconds(attempt, error as QDashApiError));
+      await backoff(policy, retryDelayMilliseconds(attempt, error as QDashApiError), error);
     }
   }
+}
+
+/** Pause before the next attempt; a caller's abort ends the pause at once with its reason. */
+function backoff(policy: ReadPolicy, milliseconds: number, cause: unknown): Promise<void> {
+  const signal = policy.signal;
+  if (!signal) return policy.sleep(milliseconds);
+  return new Promise<void>((resolve, reject) => {
+    // Also races a custom sleep that ignores the signal.
+    const onAbort = () => reject(signal.reason ?? cause);
+    signal.addEventListener("abort", onAbort, { once: true });
+    policy.sleep(milliseconds, signal).then(
+      () => {
+        signal.removeEventListener("abort", onAbort);
+        resolve();
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
 }
 
 /**
  * The error for a dispatch answer that does not confirm how the run was recorded: the run may
  * have started, so it is reported for reconciliation, never sent again.
  */
-export function resultUnknown(message: string, answer: { data: unknown; rawResponse: RawResponse }): QDashResultUnknownError {
+export function resultUnknown(
+  message: string,
+  answer: { data: unknown; rawResponse: RawResponse },
+): QDashResultUnknownError {
   const data = answer.data;
-  const executionId = isRecord(data) && typeof data.execution_id === "string" && data.execution_id ? data.execution_id : undefined;
+  const executionId =
+    isRecord(data) && typeof data.execution_id === "string" && data.execution_id
+      ? data.execution_id
+      : undefined;
   return new QDashResultUnknownError(message, {
     statusCode: answer.rawResponse.status,
     body: data,
@@ -382,7 +445,8 @@ export async function dispatch<T>(
   }
   const data: unknown = answer.data;
   if (isResponseBodyError(data) || !isRecord(data)) {
-    const body = isResponseBodyError(data) && data.error.reason === "non-json" ? data.error.rawBody : data;
+    const body =
+      isResponseBodyError(data) && data.error.reason === "non-json" ? data.error.rawBody : data;
     throw new QDashResultUnknownError(`${what} result unknown: ${UNDECODABLE_DISPATCH}`, {
       statusCode: answer.rawResponse.status,
       ...(body !== undefined ? { body } : {}),
@@ -397,7 +461,23 @@ export function writeOptions(signal?: AbortSignal): CallOptions {
   return { maxRetries: 0, ...(signal ? { abortSignal: signal } : {}) };
 }
 
-export const defaultSleep: Sleep = (milliseconds) => delay(milliseconds);
+/** A timer of `milliseconds`; an abort of `signal` clears it at once and rejects with its reason. */
+export const defaultSleep: Sleep = (milliseconds, signal) =>
+  new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, milliseconds);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 
 /** What the helpers of one session share: the generated client, its config and read policy. */
 export interface Context {
@@ -410,7 +490,13 @@ export interface Context {
 }
 
 /** A query value of `QDash.fetch`; null and undefined are left out, each array item is sent. */
-export type QueryValue = string | number | boolean | null | undefined | readonly (string | number | boolean)[];
+export type QueryValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly (string | number | boolean)[];
 
 /** Options of `QDash.fetch`. */
 export interface FetchOptions {
@@ -431,7 +517,12 @@ export interface FetchOptions {
 const PROTECTED_HEADERS = new Set(["authorization", "x-project-id"]);
 
 function apiUrl(baseUrl: string, path: string, query: FetchOptions["query"]): string {
-  if (typeof path !== "string" || !path || /^[a-z][a-z0-9+.-]*:/i.test(path) || path.startsWith("//")) {
+  if (
+    typeof path !== "string" ||
+    !path ||
+    /^[a-z][a-z0-9+.-]*:/i.test(path) ||
+    path.startsWith("//")
+  ) {
     throw new TypeError("path must be a non-empty path of the QDash API, not an absolute URL");
   }
   const url = new URL(`${baseUrl}/${path.replace(/^\/+/, "")}`);
@@ -474,11 +565,13 @@ export async function passthrough(
   options: FetchOptions = {},
 ): Promise<Response> {
   const method = (options.method ?? "GET").toUpperCase();
-  if (options.json !== undefined && options.body !== undefined) throw new TypeError("Pass json or body, not both");
+  if (options.json !== undefined && options.body !== undefined)
+    throw new TypeError("Pass json or body, not both");
   const url = apiUrl(context.config.baseUrl, path, options.query);
   const headers: Record<string, string> = {};
   for (const [key, value] of Object.entries(options.headers ?? {})) {
-    if (PROTECTED_HEADERS.has(key.toLowerCase())) throw new TypeError(`${key} is set by the session and cannot be passed`);
+    if (PROTECTED_HEADERS.has(key.toLowerCase()))
+      throw new TypeError(`${key} is set by the session and cannot be passed`);
     headers[key] = value;
   }
   if (options.json !== undefined) headers["Content-Type"] = "application/json";
@@ -488,23 +581,35 @@ export async function passthrough(
   const send = async (callOptions: CallOptions): Promise<Response> => {
     let response: Response;
     try {
-      response = await context.api.fetch(url, { method, ...(body !== undefined ? { body } : {}) }, {
-        headers,
-        maxRetries: 0,
-        ...(callOptions.abortSignal ? { abortSignal: callOptions.abortSignal } : {}),
-      });
+      response = await context.api.fetch(
+        url,
+        { method, ...(body !== undefined ? { body } : {}) },
+        {
+          headers,
+          maxRetries: 0,
+          ...(callOptions.abortSignal ? { abortSignal: callOptions.abortSignal } : {}),
+        },
+      );
     } catch (error) {
       if (signal?.aborted || error instanceof ApiError) throw error;
       if (error instanceof Error && error.name === "TimeoutError") {
-        throw new ApiTimeoutError(`Timeout exceeded when calling ${method} ${new URL(url).pathname}.`, { cause: error });
+        throw new ApiTimeoutError(
+          `Timeout exceeded when calling ${method} ${new URL(url).pathname}.`,
+          { cause: error },
+        );
       }
       // No response: the same error the generated client raises, translated by `call`.
       const reason = error instanceof Error ? error.message : String(error);
       throw new ApiError({ message: reason, cause: error });
     }
     if (response.ok) return response;
-    throw new ApiError({ statusCode: response.status, body: await errorBody(response), rawResponse: toRawResponse(response) });
+    throw new ApiError({
+      statusCode: response.status,
+      body: await errorBody(response),
+      rawResponse: toRawResponse(response),
+    });
   };
-  if (method === "GET" || method === "HEAD") return read({ ...context.reads, ...(signal ? { signal } : {}) }, send);
+  if (method === "GET" || method === "HEAD")
+    return read({ ...context.reads, ...(signal ? { signal } : {}) }, send);
   return call(() => send(writeOptions(signal)), signal);
 }

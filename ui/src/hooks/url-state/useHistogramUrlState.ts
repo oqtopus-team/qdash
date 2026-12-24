@@ -1,103 +1,70 @@
-import { useCallback, useState, useEffect } from "react";
+import { useCallback } from "react";
 
-import { useQueryState, parseAsString, parseAsBoolean, parseAsFloat } from "nuqs";
-
-import { URL_DEFAULTS, type TimeRange, type SelectionMode } from "./types";
+import { useAnalysisSearch } from "./analysisSearch";
+import { useTimeRangeSearch } from "./timeRangeSearch";
+import type { SelectionMode } from "./types";
 
 interface UseHistogramUrlStateResult {
+  /** The URL's chip, or `""` when it names none. */
   selectedChip: string;
-  timeRange: TimeRange;
   selectionMode: SelectionMode;
   selectedParameter: string;
   showAsErrorRate: boolean;
   customThreshold: number | null;
+  startDate: string;
+  endDate: string;
   setSelectedChip: (chip: string) => void;
-  setTimeRange: (range: TimeRange) => void;
   setSelectionMode: (mode: SelectionMode) => void;
+  /** Selects a parameter and clears the custom threshold, which belonged to the previous one. */
   setSelectedParameter: (parameter: string) => void;
   setShowAsErrorRate: (show: boolean) => void;
   setCustomThreshold: (threshold: number | null) => void;
-  isInitialized: boolean;
+  setStartDate: (date: string) => void;
+  setEndDate: (date: string) => void;
+  setQuickRange: (days: number) => void;
 }
 
+/**
+ * The histogram view of the Analysis page: chip, selection mode, parameter, error-rate flag,
+ * custom threshold and time range.
+ */
 export function useHistogramUrlState(): UseHistogramUrlStateResult {
-  const [isInitialized, setIsInitialized] = useState(false);
-
-  // URL state management
-  const [selectedChip, setSelectedChipState] = useQueryState("chip", parseAsString);
-
-  const [timeRange, setTimeRangeState] = useQueryState("range", parseAsString);
-
-  const [selectionMode, setSelectionModeState] = useQueryState("mode", parseAsString);
-
-  const [selectedParameter, setSelectedParameterState] = useQueryState("param", parseAsString);
-
-  const [showAsErrorRate, setShowAsErrorRateState] = useQueryState("errorRate", parseAsBoolean);
-
-  const [customThreshold, setCustomThresholdState] = useQueryState("threshold", parseAsFloat);
-
-  // Initialize state on mount
-  useEffect(() => {
-    setIsInitialized(true);
-  }, []);
+  const {
+    search: { chip, mode, param, errorRate, threshold, start, end },
+    update,
+  } = useAnalysisSearch();
+  const range = useTimeRangeSearch({ start, end }, update);
 
   const setSelectedChip = useCallback(
-    (chip: string) => {
-      setSelectedChipState(chip || null);
-    },
-    [setSelectedChipState],
+    (next: string) => update({ chip: next || undefined }),
+    [update],
   );
-
-  const setTimeRange = useCallback(
-    (range: TimeRange) => {
-      setTimeRangeState(range === "7d" ? null : range); // 7d as default
-    },
-    [setTimeRangeState],
-  );
-
-  const setSelectionMode = useCallback(
-    (mode: SelectionMode) => {
-      setSelectionModeState(mode === "latest" ? null : mode); // latest as default
-    },
-    [setSelectionModeState],
-  );
-
+  const setSelectionMode = useCallback((next: SelectionMode) => update({ mode: next }), [update]);
   const setSelectedParameter = useCallback(
-    (parameter: string) => {
-      setSelectedParameterState(parameter === "t1" ? null : parameter); // t1 as default
-      // Clear custom threshold when parameter changes
-      setCustomThresholdState(null);
-    },
-    [setSelectedParameterState, setCustomThresholdState],
+    (next: string) => update({ param: next, threshold: undefined }),
+    [update],
   );
-
-  const setShowAsErrorRate = useCallback(
-    (show: boolean) => {
-      setShowAsErrorRateState(show === URL_DEFAULTS.SHOW_ERROR_RATE ? null : show);
-    },
-    [setShowAsErrorRateState],
-  );
-
+  const setShowAsErrorRate = useCallback((next: boolean) => update({ errorRate: next }), [update]);
   const setCustomThreshold = useCallback(
-    (threshold: number | null) => {
-      setCustomThresholdState(threshold);
-    },
-    [setCustomThresholdState],
+    (next: number | null) => update({ threshold: next ?? undefined }),
+    [update],
   );
 
   return {
-    selectedChip: selectedChip ?? "",
-    timeRange: (timeRange as TimeRange) ?? "7d",
-    selectionMode: (selectionMode as SelectionMode) ?? "latest",
-    selectedParameter: selectedParameter ?? "t1",
-    showAsErrorRate: showAsErrorRate ?? URL_DEFAULTS.SHOW_ERROR_RATE,
-    customThreshold: customThreshold ?? null,
+    selectedChip: chip ?? "",
+    selectionMode: mode,
+    selectedParameter: param,
+    showAsErrorRate: errorRate,
+    customThreshold: threshold ?? null,
+    startDate: range.startDate,
+    endDate: range.endDate,
     setSelectedChip,
-    setTimeRange,
     setSelectionMode,
     setSelectedParameter,
     setShowAsErrorRate,
     setCustomThreshold,
-    isInitialized,
+    setStartDate: range.setStartDate,
+    setEndDate: range.setEndDate,
+    setQuickRange: range.setQuickRange,
   };
 }

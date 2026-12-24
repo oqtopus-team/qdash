@@ -13,8 +13,15 @@ from typing import Any, Protocol, runtime_checkable
 
 from pydantic import BaseModel, Field
 
-from qdash.datamodel.task import CalibDataModel, OutputParameterModel
-from qdash.workflow.calibtasks.results import PostProcessResult, PreProcessResult, RunResult
+from qdash.datamodel.task import CalibDataModel
+from qdash.plugin_sdk import (
+    BatchRunner,
+    OutputParameterModel,
+    PostProcessResult,
+    PreProcessResult,
+    RunParameterModel,
+    RunResult,
+)
 
 
 @runtime_checkable
@@ -78,7 +85,7 @@ class TaskProtocol(Protocol):
         ...
 
     def batch_run(self, backend: Any, qids: list[str]) -> RunResult | None:
-        """Run the task for a batch of qubits."""
+        """Run the task for a batch of qubits when it has no ``batch_runner``."""
         ...
 
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:
@@ -102,28 +109,50 @@ class TaskProtocol(Protocol):
         ...
 
 
+def batch_runner_of(task: object) -> BatchRunner | None:
+    """The ``BatchRunner`` that runs ``task``'s batches, or ``None`` for a legacy task.
+
+    A task without a runner runs its batches with ``batch_run`` and the optional
+    legacy hooks below, as plugins built for contract 1.0 do.
+    """
+    runner = getattr(task, "batch_runner", None)
+    return runner if isinstance(runner, BatchRunner) else None
+
+
+@runtime_checkable
+class PostBatchRunParametersTask(Protocol):
+    """A batch task that can report a qid's run parameters as ``batch_run`` measured them.
+
+    The executor records each qid's run parameters before ``batch_run``. A task whose
+    batch run changes a qid's measurement (for example a retry that widens one qubit's
+    sweep) implements this optional hook so that qid's record names what ran.
+    """
+
+    def post_batch_run_parameters(self, qid: str) -> dict[str, RunParameterModel] | None:
+        """``qid``'s own run parameters when ``batch_run`` changed them, else ``None``."""
+        ...
+
+
 @runtime_checkable
 class BackendProtocol(Protocol):
     """Protocol for backend objects."""
 
     name: str
 
-    def update_note(
-        self,
-        username: str,
-        chip_id: str,
-        calib_dir: str,
-        execution_id: str,
-        task_manager_id: str,
-        project_id: str | None = None,
-        qid: str | None = None,
-    ) -> None:
-        """Update calibration note."""
-        ...
-
 
 class TaskExecutionError(Exception):
     """Exception raised when task execution fails."""
+
+
+class TaskPersistenceError(RuntimeError):
+    """Saving a batch task's state or history failed after its measurement completed.
+
+    The hardware already ran, so retrying the batch would measure again.
+    ``abort_batch_retry`` tells the call runner to stop instead of retrying the
+    batch MUX by MUX.
+    """
+
+    abort_batch_retry = True
 
 
 class PostprocessValidationError(ValueError):
@@ -132,6 +161,17 @@ class PostprocessValidationError(ValueError):
     It is a ``ValueError`` so existing handlers treat it as a validation failure;
     the executor distinguishes it to still fan out a MUX-level result.
     """
+
+
+MAX_STACK_TRACE_LENGTH = 10000
+_TRUNCATED_STACK_TRACE_LENGTH = 9950
+
+
+def truncate_stack_trace(stack_trace: str) -> str:
+    """Cap a stack trace at the length stored on a task record."""
+    if len(stack_trace) > MAX_STACK_TRACE_LENGTH:
+        return stack_trace[:_TRUNCATED_STACK_TRACE_LENGTH] + "\n... (truncated)"
+    return stack_trace
 
 
 class TaskExecutionResult(BaseModel):

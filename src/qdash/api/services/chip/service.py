@@ -7,7 +7,7 @@ abstracting away the repository layer from the routers.
 import logging
 from datetime import datetime
 from functools import lru_cache
-from typing import Any, cast
+from typing import Any, Literal
 
 from starlette.exceptions import HTTPException
 
@@ -24,19 +24,20 @@ from qdash.api.schemas.chip import (
 )
 from qdash.api.schemas.success import SuccessResponse
 from qdash.api.services.chip.initializer import ChipInitializer
-from qdash.common.config.metrics import load_metrics_config, metric_storage_units
+from qdash.api.services.note.scope import resolve_metric_note_scope, scope_fields
+from qdash.api.services.reanalysis.resolution import ReanalyzabilityLookup
+from qdash.api.services.task_file_service import TaskFileService
+from qdash.common.config.metrics import (
+    load_metrics_config,
+    metric_expected_units,
+    metric_storage_units,
+)
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError, resolve_topology_mux_mapping
 from qdash.common.units.metrics import resolve_metric_storage_unit
 from qdash.common.utils.datetime import now
+from qdash.datamodel.chip import ChipModel
 from qdash.datamodel.note import NoteModel
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.chip_note import ChipNoteDocument
-from qdash.dbmodel.cooldown import CooldownDocument
-from qdash.dbmodel.coupling import CouplingDocument
-from qdash.dbmodel.coupling_history import CouplingHistoryDocument
-from qdash.dbmodel.qubit import QubitDocument
-from qdash.dbmodel.qubit_history import QubitHistoryDocument
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.repository.chip_admin import MongoChipAdminRepository
 from qdash.repository.protocols import (
     ChipRepository,
     ExecutionCounterRepository,
@@ -48,26 +49,23 @@ logger = logging.getLogger(__name__)
 
 @lru_cache(maxsize=1)
 def _get_task_names_cached() -> tuple[str, ...]:
-    """Get task names from task files (cached).
+    """Get the task names of the default backend (cached).
 
     Returns a tuple for cache compatibility.
     """
-    from qdash.api.dependencies import get_task_file_service
-    from qdash.common.config.backend import get_default_backend
+    from qdash.common.config.plugins import get_default_backend
 
     try:
         default_backend = get_default_backend()
     except Exception as e:
         logger.warning("Failed to load default backend: %s", e)
-        default_backend = "qubex"
-
-    service = get_task_file_service()
-    backend_path = service.base_path / default_backend
-    if not backend_path.exists() or not backend_path.is_dir():
-        logger.warning("Backend directory not found: %s", backend_path)
         return ()
-    tasks = service.discover_source_tasks(backend_path)
-    return tuple(task.name for task in tasks)
+
+    try:
+        return tuple(TaskFileService().task_names(default_backend))
+    except HTTPException as exc:
+        logger.warning("Task catalog lists no backend %s: %s", default_backend, exc.detail)
+        return ()
 
 
 def get_task_names() -> list[str]:
@@ -98,6 +96,9 @@ class ChipService:
         Repository for execution counter operations
     task_result_repository : TaskResultHistoryRepository
         Repository for task result history access
+    chip_admin_repository : MongoChipAdminRepository | None
+        Repository for chip metadata, note and deletion writes; the MongoDB repository
+        when omitted
 
     Example
     -------
@@ -115,11 +116,13 @@ class ChipService:
         chip_repository: ChipRepository,
         execution_counter_repository: ExecutionCounterRepository,
         task_result_repository: TaskResultHistoryRepository,
+        chip_admin_repository: MongoChipAdminRepository | None = None,
     ) -> None:
         """Initialize the service with repositories."""
         self._chip_repo = chip_repository
         self._counter_repo = execution_counter_repository
         self._task_result_repo = task_result_repository
+        self._admin_repo = chip_admin_repository or MongoChipAdminRepository()
 
     def get_chip_dates(self, project_id: str, chip_id: str) -> list[str]:
         """Get available dates for a chip.
@@ -138,27 +141,6 @@ class ChipService:
 
         """
         return self._counter_repo.get_dates_for_chip(project_id, chip_id)
-
-    def get_chip_size(self, project_id: str, chip_id: str) -> int | None:
-        """Get the size of a chip.
-
-        Parameters
-        ----------
-        project_id : str
-            The project identifier
-        chip_id : str
-            The chip identifier
-
-        Returns
-        -------
-        int | None
-            The chip size or None if not found
-
-        """
-        chip = self._chip_repo.find_by_id(project_id, chip_id)
-        if chip is None:
-            return None
-        return chip.size
 
     def get_mux_detail(
         self,
@@ -200,7 +182,7 @@ class ChipService:
     ) -> dict[str, dict[str, Any]]:
         """Latest task results of the qubits, keyed by qid and task name (first result wins)."""
         task_results: dict[str, dict[str, Any]] = {}
-        for result in self._task_result_repo.find_latest_by_chip_and_qids(
+        for result in self._task_result_repo.find_latest_mux_tasks(
             project_id=project_id,
             chip_id=chip_id,
             qids=qids,
@@ -211,51 +193,44 @@ class ChipService:
 
     def _mux_mapping(self, project_id: str, chip_id: str) -> MuxMapping:
         """MUX membership from the chip topology (legacy ``qid // 4`` without one)."""
+        return self._mux_mapping_of(self._require_chip(project_id, chip_id))
+
+    def _require_chip(self, project_id: str, chip_id: str) -> ChipModel:
         chip = self._chip_repo.find_by_id(project_id, chip_id)
         if chip is None:
             raise HTTPException(
                 status_code=404, detail=f"Chip {chip_id} not found in project {project_id}"
             )
+        return chip
+
+    @staticmethod
+    def _mux_mapping_of(chip: ChipModel) -> MuxMapping:
         try:
             return resolve_topology_mux_mapping(chip.topology_id)
         except MuxMappingError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    def get_all_mux_details(
-        self,
-        project_id: str,
-        chip_id: str,
-        chip_size: int,
-    ) -> dict[int, MuxDetailResponse]:
-        """Get all multiplexer details for a chip.
+    def list_mux_details(self, project_id: str, chip_id: str) -> dict[int, MuxDetailResponse]:
+        """Every multiplexer of a chip with its qubits' latest task results.
 
-        Parameters
-        ----------
-        project_id : str
-            The project identifier
-        chip_id : str
-            The chip identifier
-        chip_size : int
-            The size of the chip
-
-        Returns
-        -------
-        dict[int, MuxDetailResponse]
-            Dictionary of mux_id to MuxDetailResponse
-
+        The chip is read once for both its size and its topology; a missing chip is a 404.
         """
+        chip = self._require_chip(project_id, chip_id)
+        return self._mux_details(project_id, chip_id, self._mux_mapping_of(chip), chip.size)
+
+    def _mux_details(
+        self, project_id: str, chip_id: str, mapping: MuxMapping, chip_size: int
+    ) -> dict[int, MuxDetailResponse]:
         task_names = get_task_names()
-        groups = self._mux_mapping(project_id, chip_id).groups_for_qubit_count(chip_size)
+        groups = mapping.groups_for_qubit_count(chip_size)
         qids = [qid for members in groups.values() for qid in members]
 
         task_results = self._latest_results_by_qid(project_id, chip_id, qids, task_names)
 
-        # Build mux details
-        muxes: dict[int, MuxDetailResponse] = {}
-        for mux_id, members in groups.items():
-            muxes[mux_id] = self._build_mux_detail(mux_id, list(members), task_names, task_results)
-
-        return muxes
+        return {
+            mux_id: self._build_mux_detail(mux_id, list(members), task_names, task_results)
+            for mux_id, members in groups.items()
+        }
 
     def _build_mux_detail(
         self,
@@ -266,6 +241,7 @@ class ChipService:
     ) -> MuxDetailResponse:
         """Build MuxDetailResponse from task results; ``qids`` are in slot order."""
         detail: dict[str, dict[str, MuxTask]] = {}
+        reanalyzable = ReanalyzabilityLookup()
 
         for qid in qids:
             detail[qid] = {}
@@ -292,6 +268,8 @@ class ChipService:
                         end_at=result.end_at,
                         elapsed_time=result.elapsed_time,
                         task_type=result.task_type,
+                        warnings=list(result.warnings),
+                        reanalyzable=reanalyzable(result.name, result.backend),
                     )
                 detail[qid][task_name] = task_result
 
@@ -349,54 +327,63 @@ class ChipService:
         body: UpdateChipRequest,
         username: str,
     ) -> ChipResponse:
-        doc = self._get_chip_document(project_id=project_id, chip_id=chip_id)
+        chip = self._chip_repo.find_by_id(project_id, chip_id)
+        if chip is None:
+            raise HTTPException(status_code=404, detail="Chip not found")
         if body.topology_id is not None:
             try:
                 ChipInitializer.ensure_topology_documents(
                     project_id=project_id,
                     chip_id=chip_id,
                     topology_id=body.topology_id,
-                    size=doc.size,
+                    size=chip.size,
                 )
             except ValueError as e:
                 raise HTTPException(status_code=400, detail=str(e)) from e
-            doc.topology_id = body.topology_id
-        if body.activity_status is not None:
-            doc.activity_status = body.activity_status
-        if body.note is not None:
-            doc.note = NoteModel(content=body.note, updated_by=username, updated_at=now())
-        doc.system_info.update_time()
-        doc.save()
+        note = (
+            NoteModel(content=body.note, updated_by=username, updated_at=now())
+            if body.note is not None
+            else None
+        )
+        self._update_chip(
+            project_id,
+            chip_id,
+            topology_id=body.topology_id,
+            activity_status=body.activity_status,
+            note=note,
+        )
         result = self.get_chip_summary(project_id, chip_id)
         if result is None:  # pragma: no cover - we just saved it
             raise HTTPException(status_code=500, detail="Failed to reload chip")
         return result
 
+    def _update_chip(
+        self,
+        project_id: str,
+        chip_id: str,
+        *,
+        topology_id: str | None = None,
+        activity_status: Literal["active", "inactive"] | None = None,
+        note: NoteModel | None = None,
+    ) -> None:
+        """Write the given chip fields, or raise 404 when the chip was deleted meanwhile."""
+        if not self._admin_repo.update_chip(
+            project_id,
+            chip_id,
+            topology_id=topology_id,
+            activity_status=activity_status,
+            note=note,
+        ):
+            raise HTTPException(status_code=404, detail="Chip not found")
+
     # ---------- chip note edit ----------
 
-    @staticmethod
-    def _get_chip_document(*, project_id: str, chip_id: str) -> ChipDocument:
-        doc = cast(
-            "ChipDocument | None",
-            ChipDocument.find_one(
-                ChipDocument.project_id == project_id,
-                ChipDocument.chip_id == chip_id,
-            ).run(),
-        )
-        if doc is None:
+    def _global_note_or_404(self, project_id: str, chip_id: str) -> NoteModel:
+        """The chip's global note; raise 404 when the project has no such chip."""
+        note = self._admin_repo.find_global_note(project_id, chip_id)
+        if note is None:
             raise HTTPException(status_code=404, detail="Chip not found")
-        return doc
-
-    @staticmethod
-    def _find_chip_note(project_id: str, chip_id: str, scope_key: str) -> ChipNoteDocument | None:
-        return cast(
-            "ChipNoteDocument | None",
-            ChipNoteDocument.find_one(
-                ChipNoteDocument.project_id == project_id,
-                ChipNoteDocument.chip_id == chip_id,
-                ChipNoteDocument.scope_key == scope_key,
-            ).run(),
-        )
+        return note
 
     def get_chip_note(
         self,
@@ -407,10 +394,8 @@ class ChipService:
         start_at: datetime | None = None,
         end_at: datetime | None = None,
     ) -> NoteModel:
-        from qdash.api.services.note_service import NoteService
-
-        doc = self._get_chip_document(project_id=project_id, chip_id=chip_id)
-        scope = NoteService._resolve_metric_note_scope(
+        global_note = self._global_note_or_404(project_id, chip_id)
+        scope = resolve_metric_note_scope(
             project_id=project_id,
             chip_id=chip_id,
             cooldown_id=cooldown_id,
@@ -418,12 +403,10 @@ class ChipService:
             end_at=end_at,
         )
         if scope.scope_type == "global":
-            return doc.note
+            return global_note
 
-        scoped_doc = self._find_chip_note(project_id, chip_id, scope.scope_key)
-        if scoped_doc is None:
-            return NoteModel()
-        return scoped_doc.note
+        scoped_note = self._admin_repo.find_scoped_note(project_id, chip_id, scope.scope_key)
+        return NoteModel() if scoped_note is None else scoped_note
 
     def upsert_chip_note(
         self,
@@ -436,10 +419,8 @@ class ChipService:
         start_at: datetime | None = None,
         end_at: datetime | None = None,
     ) -> NoteModel:
-        from qdash.api.services.note_service import NoteService
-
-        doc = self._get_chip_document(project_id=project_id, chip_id=chip_id)
-        scope = NoteService._resolve_metric_note_scope(
+        self._global_note_or_404(project_id, chip_id)
+        scope = resolve_metric_note_scope(
             project_id=project_id,
             chip_id=chip_id,
             cooldown_id=cooldown_id,
@@ -448,25 +429,10 @@ class ChipService:
         )
         note = NoteModel(content=content, updated_by=username, updated_at=now())
         if scope.scope_type == "global":
-            doc.note = note
-            doc.system_info.update_time()
-            doc.save()
+            self._update_chip(project_id, chip_id, note=note)
             return note
 
-        scoped_doc = self._find_chip_note(project_id, chip_id, scope.scope_key)
-        if scoped_doc is None:
-            scoped_doc = ChipNoteDocument(
-                project_id=project_id,
-                chip_id=chip_id,
-                note=note,
-                **NoteService._scope_fields(scope),
-            )
-            scoped_doc.insert()
-        else:
-            scoped_doc.note = note
-            NoteService._apply_scope(scoped_doc, scope)
-            scoped_doc.system_info.update_time()
-            scoped_doc.save()
+        self._admin_repo.save_scoped_note(project_id, chip_id, note, **scope_fields(scope))
         return note
 
     def delete_chip_note(
@@ -478,10 +444,8 @@ class ChipService:
         start_at: datetime | None = None,
         end_at: datetime | None = None,
     ) -> SuccessResponse:
-        from qdash.api.services.note_service import NoteService
-
-        doc = self._get_chip_document(project_id=project_id, chip_id=chip_id)
-        scope = NoteService._resolve_metric_note_scope(
+        self._global_note_or_404(project_id, chip_id)
+        scope = resolve_metric_note_scope(
             project_id=project_id,
             chip_id=chip_id,
             cooldown_id=cooldown_id,
@@ -489,69 +453,43 @@ class ChipService:
             end_at=end_at,
         )
         if scope.scope_type == "global":
-            doc.note = NoteModel()
-            doc.system_info.update_time()
-            doc.save()
+            self._update_chip(project_id, chip_id, note=NoteModel())
             return SuccessResponse(message="Chip note cleared")
 
-        scoped_doc = self._find_chip_note(project_id, chip_id, scope.scope_key)
-        if scoped_doc is not None:
-            scoped_doc.delete()
+        self._admin_repo.delete_scoped_note(project_id, chip_id, scope.scope_key)
         return SuccessResponse(message="Chip note cleared")
 
     # ---------- chip deletion ----------
 
     def get_deletion_impact(self, *, project_id: str, chip_id: str) -> ChipDeletionImpactResponse:
-        self._get_chip_document(project_id=project_id, chip_id=chip_id)
-
-        scope = {"project_id": project_id, "chip_id": chip_id}
-        qubit_count = QubitDocument.find(scope).count()
-        coupling_count = CouplingDocument.find(scope).count()
-        task_result_count = TaskResultHistoryDocument.find(scope).count()
-        qubit_history_count = QubitHistoryDocument.find(scope).count()
-        coupling_history_count = CouplingHistoryDocument.find(scope).count()
-        cooldowns_referencing = CooldownDocument.find(
-            {"project_id": project_id, "chip_ids": chip_id}
-        ).count()
-
+        self._global_note_or_404(project_id, chip_id)
+        counts = self._admin_repo.count_deletion_impact(project_id, chip_id)
         return ChipDeletionImpactResponse(
             chip_id=chip_id,
-            qubits=qubit_count,
-            couplings=coupling_count,
-            task_results=task_result_count,
-            qubit_history_snapshots=qubit_history_count,
-            coupling_history_snapshots=coupling_history_count,
-            cooldowns_referencing=cooldowns_referencing,
-            can_delete_safely=(qubit_count == 0 and coupling_count == 0),
+            qubits=counts.qubits,
+            couplings=counts.couplings,
+            task_results=counts.task_results,
+            qubit_history_snapshots=counts.qubit_history_snapshots,
+            coupling_history_snapshots=counts.coupling_history_snapshots,
+            cooldowns_referencing=counts.cooldowns_referencing,
+            can_delete_safely=(counts.qubits == 0 and counts.couplings == 0),
         )
 
     def delete_chip(self, *, project_id: str, chip_id: str, force: bool) -> SuccessResponse:
-        doc = self._get_chip_document(project_id=project_id, chip_id=chip_id)
+        self._global_note_or_404(project_id, chip_id)
+        counts = self._admin_repo.count_entities(project_id, chip_id)
 
-        scope = {"project_id": project_id, "chip_id": chip_id}
-        qubit_count = QubitDocument.find(scope).count()
-        coupling_count = CouplingDocument.find(scope).count()
-
-        if not force and (qubit_count > 0 or coupling_count > 0):
+        if not force and (counts.qubits > 0 or counts.couplings > 0):
             raise HTTPException(
                 status_code=409,
                 detail=(
-                    f"Chip has {qubit_count} qubit(s) and {coupling_count} coupling(s). "
+                    f"Chip has {counts.qubits} qubit(s) and {counts.couplings} coupling(s). "
                     "Pass force=true to cascade-delete them, or remove them first."
                 ),
             )
 
         # Cascade: hard-delete qubit + coupling docs (history retained for audit)
-        QubitDocument.get_motor_collection().delete_many(scope)
-        CouplingDocument.get_motor_collection().delete_many(scope)
-
-        # Detach this chip from any cool-downs that reference it
-        CooldownDocument.get_motor_collection().update_many(
-            {"project_id": project_id, "chip_ids": chip_id},
-            {"$pull": {"chip_ids": chip_id}},
-        )
-
-        doc.delete()
+        self._admin_repo.delete_chip(project_id, chip_id)
         return SuccessResponse(message=f"Chip {chip_id} deleted")
 
     def list_qubits(
@@ -702,6 +640,7 @@ class ChipService:
             chip_id,
             metric_keys,
             target_units=metric_storage_units(metrics_config.qubit_metrics),
+            expected_units=metric_expected_units(metrics_config.qubit_metrics),
         )
         if summary is None:
             return None
@@ -745,6 +684,7 @@ class ChipService:
             target_unit=(
                 resolve_metric_storage_unit(metadata.unit, metadata.scale) if metadata else None
             ),
+            expected_unit=(str(metadata.unit) or None) if metadata else None,
         )
         if result is None:
             return None

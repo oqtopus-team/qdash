@@ -14,7 +14,7 @@ Targets and steps come from :mod:`qdash.calibration`, the definitions the SDK se
 
 Example:
     ```python
-    from qdash.calibration import CustomOneQubit, QubitTargets, TaskCall
+    from qdash.calibration import OneQubit, QubitTargets, TaskCall
     from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
 
 
@@ -25,8 +25,8 @@ Example:
         return session.run(
             targets=QubitTargets(qids),
             steps=[
-                CustomOneQubit(
-                    step_name="rabi_and_pulse",
+                OneQubit(
+                    step_id="rabi_and_pulse",
                     tasks=[TaskCall(name="CheckRabi"), TaskCall(name="CreateHPIPulse")],
                 )
             ],

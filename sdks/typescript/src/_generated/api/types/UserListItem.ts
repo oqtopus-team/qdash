@@ -13,6 +13,7 @@ export interface UserListItem {
     avatar_key?: (string | null) | undefined;
     disabled?: boolean | undefined;
     system_role?: QDashApi.SystemRole | undefined;
+    can_create_projects?: boolean | undefined;
     default_project_id?: (string | null) | undefined;
     must_change_password?: boolean | undefined;
 }

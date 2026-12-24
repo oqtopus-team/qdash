@@ -2,12 +2,18 @@
 
 import pytest
 
+import qdash.common.plugins as plugins_module
+from qdash.common.config.metrics import clear_metrics_config_cache, load_metrics_config
+from qdash.common.config.topology import clear_topology_cache, list_topologies
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.user import SystemRole
 from qdash.dbmodel.project import ProjectDocument
 from qdash.dbmodel.project_membership import ProjectMembershipDocument
 from qdash.dbmodel.user import UserDocument
+from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, BackendManifest, BackendSpec, PluginSpec
+
+pytestmark = pytest.mark.usefixtures("reset_topology_config_caches")
 
 
 class TestAdminUsersEndpoints:
@@ -122,6 +128,91 @@ class TestAdminUsersEndpoints:
         assert "cleared" in data
         assert "app/workflow.yaml" in data["cleared"]
         assert "domain/metrics.yaml" in data["cleared"]
+
+    def test_reload_config_caches_says_plugins_yaml_needs_a_restart(
+        self, test_client, admin_user, admin_headers
+    ):
+        """The plugin configuration is loaded once per process, so a reload cannot apply it."""
+        response = test_client.post("/admin/config/reload", headers=admin_headers)
+
+        assert response.status_code == 200
+        data = response.json()
+        assert "app/plugins.yaml" not in data["cleared"]
+        assert data["restart_required"] == ["app/plugins.yaml"]
+        assert "restart" in data["message"]
+        assert "app/plugins.yaml" in data["message"]
+
+    def test_reload_config_caches_rereads_plugin_topologies(
+        self, test_client, admin_user, admin_headers, monkeypatch, tmp_path
+    ):
+        """A topology a plugin adds after the first read is served once caches reload."""
+        lab_dir = tmp_path / "lab_topologies"
+        lab_dir.mkdir()
+        manifest = BackendManifest(name="reload_lab", topologies_dir_resolver=lambda: lab_dir)
+        backend = BackendSpec(name="reload_lab", adapter="pkg:Backend", manifest=manifest)
+        plugin = PluginSpec(
+            id="reload-lab",
+            name="Reload lab",
+            version="0.1.0",
+            sdk_api_version=PLUGIN_SDK_API_VERSION,
+            backends=(backend,),
+        )
+        monkeypatch.setattr(plugins_module, "iter_backend_specs", lambda: ((plugin, backend),))
+        try:
+            clear_topology_cache()
+            assert "reload-lab-2q" not in {item["id"] for item in list_topologies()}
+            (lab_dir / "reload-lab-2q.yaml").write_text(
+                "id: reload-lab-2q\nname: Reload lab\ngrid_size: 2\nnum_qubits: 2\n"
+                "muxes: {}\nqubits: {0: {row: 0, col: 0}, 1: {row: 0, col: 1}}\n"
+                "couplings: [[0, 1]]\n",
+                encoding="utf-8",
+            )
+            assert "reload-lab-2q" not in {item["id"] for item in list_topologies()}
+
+            response = test_client.post("/admin/config/reload", headers=admin_headers)
+
+            assert response.status_code == 200
+            assert "domain/topologies" in response.json()["cleared"]
+            detail = test_client.get("/topology/reload-lab-2q", headers=admin_headers)
+            assert detail.status_code == 200, detail.text
+        finally:
+            clear_topology_cache()
+
+    def test_reload_config_caches_rereads_plugin_metrics(
+        self, test_client, admin_user, admin_headers, monkeypatch, tmp_path
+    ):
+        """A metric a plugin adds after the first read is served once caches reload."""
+        metrics_file = tmp_path / "reload_lab" / "metrics.yaml"
+        metrics_file.parent.mkdir()
+        manifest = BackendManifest(name="reload_lab", metrics_path_resolver=lambda: metrics_file)
+        backend = BackendSpec(name="reload_lab", adapter="pkg:Backend", manifest=manifest)
+        plugin = PluginSpec(
+            id="reload-lab",
+            name="Reload lab",
+            version="0.1.0",
+            sdk_api_version=PLUGIN_SDK_API_VERSION,
+            backends=(backend,),
+        )
+        monkeypatch.setattr(plugins_module, "iter_backend_specs", lambda: ((plugin, backend),))
+        try:
+            clear_metrics_config_cache()
+            assert "reload_drive_power" not in load_metrics_config().qubit_metrics
+            metrics_file.write_text(
+                "qubit_metrics:\n  reload_drive_power:\n    title: Drive power\n"
+                "    unit: dBm\n    scale: 1\n    evaluation: {mode: none}\n",
+                encoding="utf-8",
+            )
+            assert "reload_drive_power" not in load_metrics_config().qubit_metrics
+
+            response = test_client.post("/admin/config/reload", headers=admin_headers)
+
+            assert response.status_code == 200
+            assert "domain/metrics.yaml" in response.json()["cleared"]
+            config = test_client.get("/metrics/config", headers=admin_headers)
+            assert config.status_code == 200, config.text
+            assert config.json()["qubit_metrics"]["reload_drive_power"]["unit"] == "dBm"
+        finally:
+            clear_metrics_config_cache()
 
     def test_reload_config_caches_requires_admin(
         self, test_client, admin_user, regular_user, user_headers
@@ -239,6 +330,89 @@ class TestAdminUsersEndpoints:
         assert UserDocument.find_one({"username": "regularuser"}).run() is None
         assert ProjectDocument.find_one({"project_id": project.project_id}).run() is None
         assert ProjectMembershipDocument.find_one({"project_id": project.project_id}).run() is None
+
+    @pytest.mark.parametrize("meanwhile", ["deleted", "transferred_and_running"])
+    def test_delete_user_skips_a_project_that_left_them_while_locked(
+        self, test_client, admin_user, regular_user, admin_headers, monkeypatch, meanwhile
+    ):
+        """A project deleted or handed over after the listing does not refuse the deletion.
+
+        Both leave the project's execution lock held: a deletion keeps it, and the new owner's
+        run claims it. The user's deletion still succeeds and leaves that project alone.
+        """
+        from qdash.api.services.project_service import ProjectService
+        from qdash.repository import MongoExecutionLockRepository
+        from qdash.repository.project import MongoProjectRepository
+
+        project = ProjectDocument(
+            project_id="regular-project",
+            name="Regular Project",
+            owner_user_id=regular_user.user_id,
+            owner_username=regular_user.username,
+        )
+        project.insert()
+        heir = UserDocument(
+            username="heir",
+            hashed_password="hashed",
+            access_token="heir-token",
+            system_info=SystemInfoModel(),
+        )
+        heir.insert()
+        for member, role in ((regular_user, ProjectRole.OWNER), (heir, ProjectRole.EDITOR)):
+            ProjectMembershipDocument(
+                project_id=project.project_id,
+                user_id=member.user_id,
+                username=member.username,
+                role=role,
+                status="active",
+            ).insert()
+        locks = MongoExecutionLockRepository()
+        real_find = MongoProjectRepository.find
+
+        def changed_after_listing(repo, query):
+            owned = real_find(repo, query)
+            if meanwhile == "deleted":
+                ProjectService().delete_project(project.project_id)
+            else:
+                ProjectService().transfer_ownership(
+                    project.project_id, "heir", admin_username="admin"
+                )
+                assert locks.try_lock(project.project_id, execution_id="exec-heir")
+            return owned
+
+        monkeypatch.setattr(MongoProjectRepository, "find", changed_after_listing)
+
+        response = test_client.delete("/admin/users/regularuser", headers=admin_headers)
+
+        assert response.status_code == 200
+        assert UserDocument.find_one({"username": "regularuser"}).run() is None
+        stored = ProjectDocument.find_one({"project_id": project.project_id}).run()
+        if meanwhile == "deleted":
+            assert stored is None
+        else:
+            assert stored is not None
+            assert stored.owner_username == "heir"
+            assert locks.list_owner_execution_ids(project.project_id) == ["exec-heir"]
+
+    def test_delete_user_is_refused_while_their_project_runs(
+        self, test_client, admin_user, regular_user, admin_headers
+    ):
+        """A project the user still owns with a running execution refuses the deletion."""
+        from qdash.repository import MongoExecutionLockRepository
+
+        ProjectDocument(
+            project_id="regular-project",
+            name="Regular Project",
+            owner_user_id=regular_user.user_id,
+            owner_username=regular_user.username,
+        ).insert()
+        assert MongoExecutionLockRepository().try_lock("regular-project", execution_id="exec-1")
+
+        response = test_client.delete("/admin/users/regularuser", headers=admin_headers)
+
+        assert response.status_code == 409
+        assert UserDocument.find_one({"username": "regularuser"}).run() is not None
+        assert ProjectDocument.find_one({"project_id": "regular-project"}).run() is not None
 
     def test_cannot_delete_self(self, test_client, admin_user, admin_headers):
         """Admin cannot delete themselves."""
@@ -459,6 +633,37 @@ class TestAdminProjectsEndpoints:
         # Verify project is deleted
         deleted = ProjectDocument.find_one({"project_id": test_project.project_id}).run()
         assert deleted is None
+
+    @pytest.mark.parametrize("busy", ["lock", "running"])
+    def test_cannot_delete_project_with_running_execution(
+        self, test_client, admin_user, project_owner, test_project, admin_headers, busy
+    ):
+        """Admin deletion is refused while the project's execution lock or a run is active."""
+        from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+        from qdash.repository import MongoExecutionLockRepository
+
+        project_id = test_project.project_id
+        if busy == "lock":
+            MongoExecutionLockRepository().lock(project_id, "exec-1")
+        else:
+            ExecutionHistoryDocument(
+                project_id=project_id,
+                username="projectowner",
+                name="flow",
+                execution_id="exec-1",
+                calib_data_path="/tmp/calib",
+                note={},
+                status="running",
+                tags=[],
+                chip_id="chip-1",
+                message="",
+                system_info=SystemInfoModel(),
+            ).insert()
+
+        response = test_client.delete(f"/admin/projects/{project_id}", headers=admin_headers)
+
+        assert response.status_code == 409
+        assert ProjectDocument.find_one({"project_id": project_id}).run() is not None
 
     def test_cannot_delete_own_project(self, test_client, admin_user, admin_headers, init_db):
         """Admin cannot delete their own project."""

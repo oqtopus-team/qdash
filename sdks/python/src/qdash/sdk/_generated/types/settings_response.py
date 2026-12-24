@@ -15,7 +15,6 @@ class SettingsResponse(UniversalBaseModel):
     client_url: typing.Optional[str] = None
     api_cors_origins: typing.Optional[typing.List[str]] = None
     prefect_api_url: str
-    slack_channel_id: typing.Optional[str] = None
     postgres_data_path: str
     mongo_data_path: str
     calib_data_path: str

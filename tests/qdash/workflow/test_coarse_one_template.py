@@ -6,7 +6,7 @@ import importlib
 
 import pytest
 
-from qdash.workflow.service.steps import OneQubitCheck
+from qdash.workflow.service.steps import OneQubit
 from qdash.workflow.service.targets import MuxTargets, QubitTargets
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
@@ -14,7 +14,7 @@ from tests.qdash.workflow.calibration_session_fake import (
 )
 from tests.qdash.workflow.task_call_helpers import effective_settings, names, settings
 
-coarse_one_module = importlib.import_module("qdash.workflow.templates.coarse_one")
+coarse_one_module = importlib.import_module("qdash_qubex.templates.coarse_one")
 
 
 FakeCalibService = fake_session_class()
@@ -30,7 +30,7 @@ def test_coarse_one_configures_before_readout_search_and_calibrates_all_pulses()
 
     assert len(result["steps"]) == 1
     step = result["steps"][0]
-    assert isinstance(step, OneQubitCheck)
+    assert isinstance(step, OneQubit) and step.step_id == "one_qubit_check"
     assert step.execution_mode == "parallel_by_round"
     assert names(step.tasks) == [
         "Configure",
@@ -92,7 +92,7 @@ def test_coarse_one_forwards_execution_context_and_preserves_task_scan_defaults(
         "tags": ["coarse"],
         "default_run_parameters": {
             "readout_duration": 1024,
-            "interval": 150 * 1024,
+            "interval": 256 * 1024,
         },
     }
 
@@ -103,11 +103,13 @@ def test_coarse_one_sets_pulse_durations_on_each_pulse_call() -> None:
     durations = {
         call_id: call_settings["run"]
         for call_id, call_settings in effective_settings(result["steps"][0].tasks)
-        if call_settings["run"]
+        if call_id.startswith("Create")
     }
     assert durations == {
-        "CreateHPIPulse": settings(run={"hpi_duration": 32})["run"],
-        "CreatePIPulse": settings(run={"pi_duration": 32})["run"],
-        "CreateDRAGHPIPulse": settings(run={"drag_hpi_duration": 16})["run"],
-        "CreateDRAGPIPulse": settings(run={"drag_pi_duration": 24})["run"],
+        "CreateHPIPulse": settings(run={"hpi_duration": 32, "interval": 256 * 1024})["run"],
+        "CreatePIPulse": settings(run={"pi_duration": 32, "interval": 256 * 1024})["run"],
+        "CreateDRAGHPIPulse": settings(run={"drag_hpi_duration": 16, "interval": 384 * 1024})[
+            "run"
+        ],
+        "CreateDRAGPIPulse": settings(run={"drag_pi_duration": 24, "interval": 384 * 1024})["run"],
     }

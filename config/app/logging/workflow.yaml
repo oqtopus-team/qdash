@@ -1,6 +1,6 @@
-# Logging configuration for QDash Workflow services (deployment-service, worker).
+# Logging configuration for QDash Workflow services (worker).
 #
-# Loaded by qdash.common.logging.setup_logging().
+# Loaded by qdash.common.infrastructure.logging.setup_logging().
 # Environment variable substitution:
 #   ${LOG_LEVEL}  -> resolved at load time (default: INFO)
 #   ${LOG_FILE}   -> resolved at load time

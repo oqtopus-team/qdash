@@ -1,25 +1,25 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { FigureLightbox } from "@/components/charts/FigureLightbox";
 import { TaskFigure } from "@/components/charts/TaskFigure";
 
-// Render the dynamically imported PlotlyRenderer as a probe exposing its props.
-vi.mock("next/dynamic", () => ({
-  default: () =>
-    function PlotlyProbe(props: { fullPath: string; sizing?: string; className?: string }) {
-      return (
-        <div
-          data-testid="plotly-renderer"
-          data-path={props.fullPath}
-          data-sizing={props.sizing ?? "figure"}
-          className={props.className}
-        />
-      );
-    },
-}));
-vi.mock("@/client/task/task", () => ({
-  useGetTaskResult: () => ({ data: undefined, isLoading: false, error: null }),
+// Render the lazily loaded PlotlyRenderer as a probe exposing its props.
+vi.mock("@/components/charts/PlotlyRenderer", () => ({
+  PlotlyRenderer: function PlotlyProbe(props: {
+    fullPath: string;
+    sizing?: string;
+    className?: string;
+  }) {
+    return (
+      <div
+        data-testid="plotly-renderer"
+        data-path={props.fullPath}
+        data-sizing={props.sizing ?? "figure"}
+        className={props.className}
+      />
+    );
+  },
 }));
 
 const jsonUrl = (path: string) => `/api/executions/figure?path=${encodeURIComponent(path)}`;
@@ -47,11 +47,11 @@ describe("FigureLightbox", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("fits the interactive plot to a bounded panel below the controls", () => {
+  it("fits the interactive plot to a bounded panel below the controls", async () => {
     render(<FigureLightbox src="/figure.png" jsonFigurePath="/fig/a.json" onClose={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Switch to interactive view" }));
 
-    const plot = screen.getByTestId("plotly-renderer");
+    const plot = await screen.findByTestId("plotly-renderer");
     expect(plot.dataset.sizing).toBe("container");
     expect(plot.dataset.path).toBe(jsonUrl("/fig/a.json"));
     expect(plot.className).toContain("h-full");
@@ -81,7 +81,7 @@ describe("FigureLightbox", () => {
     expect(screen.getByRole("button", { name: "Zoom in" })).toBeTruthy();
   });
 
-  it("opens the matching JSON figure from an expanded task figure", () => {
+  it("opens the matching JSON figure from an expanded task figure", async () => {
     render(
       <TaskFigure
         path={["/fig/a.png", "/fig/b.png"]}
@@ -92,7 +92,9 @@ describe("FigureLightbox", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "Expand figure" })[1]);
     fireEvent.click(screen.getByRole("button", { name: "Switch to interactive view" }));
 
-    expect(screen.getByTestId("plotly-renderer").dataset.path).toBe(jsonUrl("/fig/b.json"));
+    expect((await screen.findByTestId("plotly-renderer")).dataset.path).toBe(
+      jsonUrl("/fig/b.json"),
+    );
   });
 
   it("offers no interactive view for a task figure without a JSON figure", () => {

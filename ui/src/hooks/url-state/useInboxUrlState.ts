@@ -1,9 +1,21 @@
 import { useCallback } from "react";
 
-import { parseAsInteger, parseAsStringLiteral, useQueryStates } from "nuqs";
+import { getRouteApi } from "@tanstack/react-router";
+import { z } from "zod";
+
+import { searchPage } from "@/lib/router/searchSchema";
 
 export const INBOX_FILTERS = ["all", "unread"] as const;
 export type InboxFilter = (typeof INBOX_FILTERS)[number];
+
+/** The values the Inbox URL leaves out: the route strips them from every navigation. */
+export const INBOX_SEARCH_DEFAULTS = { filter: "all", page: 1 } as const;
+
+/** `?filter=unread` and a one-based `page`; a missing or invalid value reads as its default. */
+export const inboxSearchSchema = z.object({
+  filter: z.enum(INBOX_FILTERS).catch(INBOX_SEARCH_DEFAULTS.filter),
+  page: searchPage,
+});
 
 interface UseInboxUrlStateResult {
   /** `?filter=unread` shows unread items; a missing or unknown value shows everything. */
@@ -16,40 +28,38 @@ interface UseInboxUrlStateResult {
   setPage: (page: number, options?: { replace?: boolean }) => void;
 }
 
-const parsers = {
-  filter: parseAsStringLiteral(INBOX_FILTERS),
-  page: parseAsInteger,
-};
+const inboxRoute = getRouteApi("/_auth/inbox");
 
 /**
  * Filter and page of the Inbox, kept in the URL so reload, Back and a shared link restore them.
  * Each change adds a history entry, and changing the filter returns to the first page.
  */
 export function useInboxUrlState(): UseInboxUrlStateResult {
-  const [state, setState] = useQueryStates(parsers, { history: "push" });
+  const { filter, page } = inboxRoute.useSearch();
+  const navigate = inboxRoute.useNavigate();
 
   const setFilter = useCallback(
-    (filter: InboxFilter) => {
-      void setState({ filter: filter === "all" ? null : filter, page: null });
+    (next: InboxFilter) => {
+      void navigate({
+        search: (prev) => ({ ...prev, filter: next, page: 1 }),
+        hash: true,
+        resetScroll: false,
+      });
     },
-    [setState],
+    [navigate],
   );
 
   const setPage = useCallback(
-    (page: number, options: { replace?: boolean } = {}) => {
-      void setState(
-        { page: page > 1 ? Math.floor(page) : null },
-        options.replace ? { history: "replace" } : undefined,
-      );
+    (next: number, options: { replace?: boolean } = {}) => {
+      void navigate({
+        search: (prev) => ({ ...prev, page: next > 1 ? Math.floor(next) : 1 }),
+        replace: options.replace,
+        hash: true,
+        resetScroll: false,
+      });
     },
-    [setState],
+    [navigate],
   );
 
-  const rawPage = state.page;
-  return {
-    filter: state.filter ?? "all",
-    page: rawPage !== null && Number.isFinite(rawPage) && rawPage >= 1 ? rawPage : 1,
-    setFilter,
-    setPage,
-  };
+  return { filter, page, setFilter, setPage };
 }

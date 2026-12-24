@@ -121,9 +121,7 @@ def main() -> int:
             if cat_dir:
                 task_dir = MD_DIR / cat_dir / task_name
             else:
-                print(
-                    f"  WARN {doc.id}: task '{task_name}' not in known categories, using 'other'"
-                )
+                print(f"  WARN {doc.id}: task '{task_name}' not in known categories, using 'other'")
                 task_dir = MD_DIR / "other" / task_name
 
             cases_dir = task_dir / "cases"

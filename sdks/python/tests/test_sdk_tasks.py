@@ -18,7 +18,7 @@ from qdash.sdk import (
     TaskRun,
 )
 from qdash.sdk.calibration import TaskCall, sweep
-from qdash.sdk.pipeline import CustomOneQubit, Pipeline, Qubits
+from qdash.sdk.pipeline import OneQubit, Pipeline, Qubits
 
 EXECUTE = ("POST", "/tasks/CheckT1/execute")
 
@@ -77,14 +77,14 @@ def test_list_without_backend_uses_the_configured_default() -> None:
     server = Server(
         {
             ("GET", "/task-files/settings"): [
-                httpx.Response(200, json={"default_backend": "fake"})
+                httpx.Response(200, json={"default_backend": "qubex_emulator"})
             ],
             ("GET", "/task-files/tasks"): [httpx.Response(200, json={"tasks": []})],
         }
     )
     with server.session() as qdash:
         assert qdash.tasks.list(enabled_only=True) == []
-    assert server.requests[1].url.params["backend"] == "fake"
+    assert server.requests[1].url.params["backend"] == "qubex_emulator"
     assert server.requests[1].url.params["enabled_only"] == "true"
 
 
@@ -149,9 +149,7 @@ def test_run_sends_a_task_call_as_the_workbench_does() -> None:
 
 def test_the_same_task_call_runs_in_a_calibration_pipeline() -> None:
     call = TaskCall(name="CheckT1", run={"shots": 1024}, update_calibration_parameters=False)
-    spec = Pipeline(
-        targets=Qubits(["0"]), steps=[CustomOneQubit(step_name="t1", tasks=[call])]
-    ).to_spec()
+    spec = Pipeline(targets=Qubits(["0"]), steps=[OneQubit(step_id="t1", tasks=[call])]).to_spec()
     assert spec["steps"][0]["tasks"][0] == {
         "name": "CheckT1",
         "run": {"shots": 1024},

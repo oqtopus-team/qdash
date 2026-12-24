@@ -1,8 +1,8 @@
-"""Entry points that build typed session settings and run them.
+"""Entry points that build typed runtime settings and run them.
 
 Every route into a calibration goes through here: ``CalibrationSession.run`` (and
 the legacy ``CalibService.run``), the declarative pipeline flow and the single-task
-executor. Each builds one :class:`SessionSettings` and hands it to an
+executor. Each builds one :class:`RuntimeSettings` and hands it to an
 :class:`ExecutionRuntime` that owns the
 whole lifecycle, so no caller finishes, fails or cancels an Execution itself.
 """
@@ -12,14 +12,18 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
+from qdash.plugin_sdk import SessionModeCapability
+from qdash.workflow.backends.adapters import resolve_backend_class_capability
+from qdash.workflow.backends.registry import backend_class
 from qdash.workflow.engine.task_parameters import (
     UPDATE_CALIBRATION_PARAMETERS,
     normalize_default_run_parameters,
 )
-from qdash.workflow.service._internal.session import ExecutionRuntime, SessionRepositories
+from qdash.workflow.service._internal.prefect_context import flow_run_context
+from qdash.workflow.service._internal.runtime import ExecutionRuntime, RuntimeRepositories
 from qdash.workflow.service._internal.settings import (
     GitHubPolicy,
-    SessionSettings,
+    RuntimeSettings,
     SnapshotSource,
 )
 
@@ -27,8 +31,9 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from types import EllipsisType
 
+    from qdash.workflow.service._internal.plan_approval import ApprovedPlanCheck
+    from qdash.workflow.service._internal.types import PipelineResultsDict
     from qdash.workflow.service.context import CalibContext
-    from qdash.workflow.service.plan_approval import ApprovedPlanCheck
     from qdash.workflow.service.steps import Step
     from qdash.workflow.service.targets import Target
 
@@ -50,20 +55,6 @@ def read_source_execution_id_from_context() -> str | None:
     return None
 
 
-def _flow_run_context() -> tuple[Any, Any] | None:
-    """The current Prefect flow run and its flow, or None outside a flow run."""
-    try:
-        from prefect.context import FlowRunContext
-
-        context = FlowRunContext.get()
-    except Exception:
-        logger.debug("No Prefect flow run context available")
-        return None
-    if context is None or context.flow_run is None:
-        return None
-    return context.flow_run, getattr(context, "flow", None)
-
-
 def _text(value: object) -> str | None:
     return value.strip() if isinstance(value, str) and value.strip() else None
 
@@ -75,7 +66,7 @@ def read_saved_flow_name_from_context() -> str | None:
     (execute, schedule and preview). A flow run started in Prefect directly, or a call
     outside a flow run, has no saved flow.
     """
-    found = _flow_run_context()
+    found = flow_run_context()
     if found is None:
         return None
     parameters = getattr(found[0], "parameters", None) or {}
@@ -97,7 +88,7 @@ def resolve_launch_names(name: str | None) -> tuple[str | None, str | None]:
     if display is None:
         display = saved
     if display is None:
-        found = _flow_run_context()
+        found = flow_run_context()
         display = _text(getattr(found[1], "name", None)) if found is not None else None
     return display, saved if saved is not None else name
 
@@ -133,7 +124,7 @@ def workflow_settings(
     default_run_parameters: dict[str, Any] | None,
     task_defaults: Mapping[str, Mapping[str, Any]] | None = None,
     saved_flow_name: str | None | EllipsisType = ...,
-) -> SessionSettings:
+) -> RuntimeSettings:
     """Settings of a workflow run.
 
     ``default_run_parameters`` falls back to the saved flow's defaults when
@@ -150,7 +141,7 @@ def workflow_settings(
         context.project_id, defaults_from
     )
     source_execution_id = read_source_execution_id_from_context()
-    return SessionSettings(
+    return RuntimeSettings(
         username=context.username,
         chip_id=context.chip_id,
         project_id=context.project_id,
@@ -166,19 +157,19 @@ def workflow_settings(
 
 
 def run_calibration(
-    settings: SessionSettings,
+    settings: RuntimeSettings,
     targets: Target,
     steps: Sequence[Step],
     *,
-    repositories: SessionRepositories | None = None,
+    repositories: RuntimeRepositories | None = None,
     approved_plan: ApprovedPlanCheck | None = None,
-) -> dict[str, Any]:
+) -> PipelineResultsDict:
     """Run a pipeline under one owner session, applying the run's target override.
 
     Selected pairs replace the initial ``CouplingTargets``; the automatic
     two-qubit steps group them with the session's pinned MUX mapping, the one
     its reservation and workers use. ``approved_plan`` holds a run started from a stored
-    plan to that plan (see :mod:`qdash.workflow.service.plan_approval`); an override that
+    plan to that plan (see :mod:`qdash.workflow.service._internal.plan_approval`); an override that
     changes its targets then stops the run before anything is reserved.
     """
     if approved_plan is None:
@@ -193,43 +184,49 @@ def run_calibration(
 
 
 def run_calibration_with_runtime(
-    settings: SessionSettings,
+    settings: RuntimeSettings,
     targets: Target,
     steps: Sequence[Step],
     *,
-    repositories: SessionRepositories | None = None,
+    repositories: RuntimeRepositories | None = None,
     approved_plan: ApprovedPlanCheck | None = None,
-) -> tuple[dict[str, Any], ExecutionRuntime]:
+) -> tuple[PipelineResultsDict, ExecutionRuntime]:
     """:func:`run_calibration`, also returning the runtime that ran it.
 
     The runtime's ``run_identity`` and ``run_execution_ids`` name the persisted run and
     the step Executions; ``CalibrationSession.run`` reports them.
     """
-    from qdash.workflow.service.flow_targets import override_pipeline, read_target_override
+    from qdash.workflow.service._internal.flow_targets import (
+        override_pipeline,
+        read_target_override,
+    )
+    from qdash.workflow.service._internal.pipeline_runner import run_pipeline
 
     targets, pipeline_steps = override_pipeline(targets, steps, read_target_override())
     runtime = ExecutionRuntime(settings, repositories=repositories)
     if approved_plan is None:
-        return runtime.run_pipeline(targets, pipeline_steps), runtime
-    return runtime.run_pipeline(targets, pipeline_steps, approved_plan=approved_plan), runtime
+        return run_pipeline(runtime, targets, pipeline_steps), runtime
+    return run_pipeline(runtime, targets, pipeline_steps, approved_plan=approved_plan), runtime
 
 
 def run_single_task(
-    settings: SessionSettings,
+    settings: RuntimeSettings,
     *,
     qid: str,
     task_name: str,
     reconfigure: bool,
     update_calibration_parameters: bool,
-    repositories: SessionRepositories | None = None,
+    repositories: RuntimeRepositories | None = None,
 ) -> dict[str, Any]:
     """Run one task (after an optional Configure) in one owned Execution.
 
     The session reserves ``qid``, and on success, failure or cancellation closes
     the Execution and releases the reservation, exactly as a pipeline step does.
     """
-    chevron_layout = {"CheckEFChevron": "ge-ef-cr", "CheckFHChevron": "ge-ef-fh"}
-    mode = chevron_layout.get(task_name) if settings.backend_name == "qubex" else None
+    session_mode = resolve_backend_class_capability(
+        backend_class(settings.backend_name), SessionModeCapability
+    )
+    mode = None if session_mode is None else session_mode.task_mode(task_name)
     if mode is not None:
         settings = settings.with_configuration_mode(mode)
 

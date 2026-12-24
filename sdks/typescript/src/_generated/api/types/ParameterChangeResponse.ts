@@ -13,6 +13,8 @@ import type * as QDashApi from "../index.js";
  *     Name of the parameter
  * qid : str
  *     Qubit or coupling identifier
+ * chip_id : str
+ *     Chip the version was recorded on; the previous version is on the same chip
  * value : float | int | str
  *     Current value
  * previous_value : float | int | str | None
@@ -40,6 +42,7 @@ export interface ParameterChangeResponse {
     entity_id: string;
     parameter_name: string;
     qid?: string | undefined;
+    chip_id?: string | undefined;
     value: QDashApi.ParameterChangeResponseValue;
     previous_value?: (QDashApi.ParameterChangeResponsePreviousValue | null) | undefined;
     unit?: string | undefined;

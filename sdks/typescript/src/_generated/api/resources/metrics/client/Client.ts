@@ -29,8 +29,8 @@ export class MetricsClient {
      *
      * Returns
      * -------
-     * dict[str, Any]
-     *     Dictionary with metrics configuration including:
+     * MetricsConfig
+     *     Metrics configuration including:
      *     - qubit_metrics: Metadata for single-qubit metrics (frequency, T1, T2, fidelities)
      *     - coupling_metrics: Metadata for two-qubit coupling metrics (ZX90, Bell state)
      *     - color_scale: Color scale configuration for heatmap visualization
@@ -45,13 +45,13 @@ export class MetricsClient {
      */
     public getMetricsConfig(
         requestOptions?: MetricsClient.RequestOptions,
-    ): core.HttpResponsePromise<Record<string, unknown>> {
+    ): core.HttpResponsePromise<QDashApi.MetricsConfig> {
         return core.HttpResponsePromise.fromPromise(this.__getMetricsConfig(requestOptions));
     }
 
     private async __getMetricsConfig(
         requestOptions?: MetricsClient.RequestOptions,
-    ): Promise<core.WithRawResponse<Record<string, unknown>>> {
+    ): Promise<core.WithRawResponse<QDashApi.MetricsConfig>> {
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             _authRequest.headers,
@@ -75,7 +75,7 @@ export class MetricsClient {
             logging: this._options.logging,
         });
         if (_response.ok) {
-            return { data: _response.body as Record<string, unknown>, rawResponse: _response.rawResponse };
+            return { data: _response.body as QDashApi.MetricsConfig, rawResponse: _response.rawResponse };
         }
 
         if (_response.error.reason === "status-code") {
@@ -114,7 +114,10 @@ export class MetricsClient {
      * @param {QDashApi.GetChipMetricsRequest} request
      * @param {MetricsClient.RequestOptions} requestOptions - Request-specific configuration.
      *
+     * @throws {@link QDashApi.BadRequestError}
+     * @throws {@link QDashApi.NotFoundError}
      * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link QDashApi.InternalServerError}
      * @throws {@link errors.ApiError}
      * @throws {@link errors.ApiTimeoutError}
      *
@@ -179,8 +182,17 @@ export class MetricsClient {
 
         if (_response.error.reason === "status-code") {
             switch (_response.error.statusCode) {
+                case 400:
+                    throw new QDashApi.BadRequestError(_response.error.body as unknown, _response.rawResponse);
+                case 404:
+                    throw new QDashApi.NotFoundError(_response.error.body as unknown, _response.rawResponse);
                 case 422:
                     throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                case 500:
+                    throw new QDashApi.InternalServerError(
+                        _response.error.body as QDashApi.OperationErrorDetail,
+                        _response.rawResponse,
+                    );
                 default:
                     throw new errors.ApiError({
                         statusCode: _response.error.statusCode,
@@ -426,7 +438,10 @@ export class MetricsClient {
      * @param {QDashApi.DownloadMetricsPdfRequest} request
      * @param {MetricsClient.RequestOptions} requestOptions - Request-specific configuration.
      *
+     * @throws {@link QDashApi.BadRequestError}
+     * @throws {@link QDashApi.NotFoundError}
      * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link QDashApi.InternalServerError}
      * @throws {@link errors.ApiError}
      * @throws {@link errors.ApiTimeoutError}
      *
@@ -491,8 +506,17 @@ export class MetricsClient {
 
         if (_response.error.reason === "status-code") {
             switch (_response.error.statusCode) {
+                case 400:
+                    throw new QDashApi.BadRequestError(_response.error.body as unknown, _response.rawResponse);
+                case 404:
+                    throw new QDashApi.NotFoundError(_response.error.body as unknown, _response.rawResponse);
                 case 422:
                     throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                case 500:
+                    throw new QDashApi.InternalServerError(
+                        _response.error.body as QDashApi.OperationErrorDetail,
+                        _response.rawResponse,
+                    );
                 default:
                     throw new errors.ApiError({
                         statusCode: _response.error.statusCode,

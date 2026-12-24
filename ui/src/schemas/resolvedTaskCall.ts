@@ -5,6 +5,7 @@
  * API for QDash
  * OpenAPI spec version: 0.0.1
  */
+import type { ResolvedTaskCallOnFailure } from './resolvedTaskCallOnFailure';
 import type { ResolvedTaskCallSettings } from './resolvedTaskCallSettings';
 
 /**
@@ -16,7 +17,7 @@ export interface ResolvedTaskCall {
   /** Task name. */
   name: string;
   /** "stop" or "continue": what the target's later calls do if this one fails. */
-  on_failure: string;
+  on_failure: ResolvedTaskCallOnFailure;
   /** Effective call settings (run, input, and update_calibration_parameters when set): the call's own settings over the deprecated task_parameters. default_run_parameters and task declarations fill in the rest when the task runs. */
   settings: ResolvedTaskCallSettings;
 }

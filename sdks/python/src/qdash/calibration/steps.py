@@ -1,6 +1,6 @@
 """Built-in calibration steps, in the form both the SDK and the worker accept.
 
-Every class mirrors one step type of the pipeline spec (version 2) field for field, with the
+Every class mirrors one step type of the pipeline spec (version 3) field for field, with the
 same defaults, and serializes with :meth:`ExecutionStep.to_spec` to that step's JSON
 with only the fields that were set. The SDK sends that JSON to the server; the worker validates
 the same JSON with the server's model and builds its runtime step from it, so a step written
@@ -14,9 +14,9 @@ the worker before anything is reserved.
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from typing import Any, ClassVar, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
 
 from qdash.calibration._task_call import CALL_ID_PATTERN, TaskCall
 
@@ -26,31 +26,37 @@ __all__ = [
     "BringUp",
     "CalibrationStepDefinition",
     "ConfigureAll",
-    "CustomOneQubit",
-    "CustomTwoQubit",
     "ExecutionStep",
     "FilterByMetric",
     "FilterByStatus",
     "GenerateCRSchedule",
-    "OneQubitCheck",
+    "OneQubit",
     "OneQubitExecutionMode",
-    "OneQubitFineTune",
     "OneQubitStepExecutionMode",
-    "TwoQubitCalibration",
+    "TwoQubit",
     "TwoQubitExecutionMode",
 ]
 
 STEP_ID_PATTERN = r"^[a-z][a-z0-9_]{0,63}$"
 
 OneQubitExecutionMode = Literal[
-    "parallel_by_round", "parallel_by_mux", "simultaneous_spectroscopy", "sequential"
+    "parallel_by_round",
+    "parallel_by_mux",
+    "simultaneous_spectroscopy",
+    "sequential",
+    "parallel_batch",
 ]
 """Modes of ``BringUp``; it has no manual rounds."""
 
 OneQubitStepExecutionMode = Literal[
-    "parallel_by_round", "parallel_by_mux", "simultaneous_spectroscopy", "sequential", "manual"
+    "parallel_by_round",
+    "parallel_by_mux",
+    "simultaneous_spectroscopy",
+    "sequential",
+    "parallel_batch",
+    "manual",
 ]
-"""Modes of ``OneQubitCheck``, ``OneQubitFineTune`` and ``CustomOneQubit``."""
+"""Modes of ``OneQubit``."""
 
 TwoQubitExecutionMode = Literal["automatic", "manual"]
 
@@ -136,6 +142,10 @@ class BringUp(ExecutionStep):
     """Initial characterization: spectroscopy and chevron per MUX and qubit.
 
     ``tasks`` defaults to the bring-up task calls; ``execution_mode`` applies to MUX targets.
+    ``"parallel_batch"`` runs tasks with batch execution over box-atomic MUX chunks,
+    one worker process per chunk (a MUX-level task over the chunk's MUX
+    representatives, a qubit-level task over its qubits); ``max_parallel_workers`` (``parallel_batch``
+    only) caps those processes, and unset uses the server's limit.
     """
 
     type: ClassVar[str] = "BringUp"
@@ -143,65 +153,62 @@ class BringUp(ExecutionStep):
     step_id: str | None = Field(default=None, pattern=STEP_ID_PATTERN)
     tasks: list[TaskCall] | None = None
     execution_mode: OneQubitExecutionMode = "parallel_by_mux"
-
-    _normalize_tasks = field_validator("tasks", mode="before")(_calls)
-
-
-class _OneQubitStep(ExecutionStep):
-    step_id: str | None = Field(default=None, pattern=STEP_ID_PATTERN)
-    execution_mode: OneQubitStepExecutionMode = "parallel_by_round"
-    rounds: list[list[str]] | None = None
-    tasks: list[TaskCall] | None = None
-    configure: bool = False
+    continue_on_failure: bool = False
+    max_parallel_workers: StrictInt | None = Field(default=None, ge=1)
 
     _normalize_tasks = field_validator("tasks", mode="before")(_calls)
 
     @model_validator(mode="after")
-    def _rounds(self) -> _OneQubitStep:
-        _check_qubit_rounds(self.execution_mode, self.rounds, self.type)
+    def _workers(self) -> BringUp:
+        if self.max_parallel_workers is not None and self.execution_mode != "parallel_batch":
+            raise ValueError(
+                f"{self.step_id or self.type}: max_parallel_workers applies only to "
+                f"execution_mode 'parallel_batch', not {self.execution_mode!r}"
+            )
         return self
 
 
-class OneQubitCheck(_OneQubitStep):
-    """Coarse one-qubit characterization; ``tasks`` defaults to Rabi, HPI and PI pulses."""
+class OneQubit(ExecutionStep):
+    """The given task calls, in order, on every candidate qubit.
 
-    type: ClassVar[str] = "OneQubitCheck"
+    ``tasks`` is required; put ``TaskCall(name="Configure")`` first to configure each qubit
+    before its tasks. ``step_id`` defaults to ``"one_qubit"``; set it when a pipeline runs
+    several one-qubit steps. The step derives no step-level metrics: filter a call's output
+    with ``FilterByMetric(call_id=..., metric=...)``. ``max_parallel_workers``
+    (``parallel_batch`` only) caps the worker processes of the MUX chunks, and unset uses
+    the server's limit.
+    """
 
+    type: ClassVar[str] = "OneQubit"
 
-class OneQubitFineTune(_OneQubitStep):
-    """Fine one-qubit calibration and benchmarking; ``tasks`` defaults to the full list."""
-
-    type: ClassVar[str] = "OneQubitFineTune"
-
-
-class CustomOneQubit(ExecutionStep):
-    """The given task calls, in order, on every candidate qubit."""
-
-    type: ClassVar[str] = "CustomOneQubit"
-
-    step_name: str = Field(default="custom_one_qubit", pattern=STEP_ID_PATTERN)
+    step_id: str | None = Field(default=None, pattern=STEP_ID_PATTERN)
     tasks: list[TaskCall] = Field(min_length=1)
     execution_mode: OneQubitStepExecutionMode = "parallel_by_round"
     rounds: list[list[str]] | None = None
     continue_on_failure: bool = False
+    max_parallel_workers: StrictInt | None = Field(default=None, ge=1)
 
     _normalize_tasks = field_validator("tasks", mode="before")(_calls)
 
     @model_validator(mode="after")
-    def _rounds(self) -> CustomOneQubit:
-        _check_qubit_rounds(self.execution_mode, self.rounds, self.step_name)
+    def _rounds(self) -> OneQubit:
+        _check_qubit_rounds(self.execution_mode, self.rounds, self.step_id or self.type)
+        if self.max_parallel_workers is not None and self.execution_mode != "parallel_batch":
+            raise ValueError(
+                f"{self.step_id or self.type}: max_parallel_workers applies only to "
+                f"execution_mode 'parallel_batch', not {self.execution_mode!r}"
+            )
         return self
 
 
 class _FilterReference(ExecutionStep):
+    """``step`` names the step to read; omitted, the latest earlier OneQubit or BringUp step.
+
+    ``call_id`` reads that one call of the step.
+    """
+
     step: str | None = Field(default=None, pattern=STEP_ID_PATTERN)
     call_id: str | None = Field(default=None, pattern=CALL_ID_PATTERN)
-
-    @model_validator(mode="after")
-    def _call_needs_step(self) -> _FilterReference:
-        if self.call_id is not None and self.step is None:
-            raise ValueError(f"{self.type}: call_id requires step")
-        return self
 
 
 class FilterByStatus(_FilterReference):
@@ -211,7 +218,13 @@ class FilterByStatus(_FilterReference):
 
 
 class FilterByMetric(_FilterReference):
-    """Keep only the qubits whose metric meets ``threshold`` (``metric >= threshold``)."""
+    """Keep only the qubits whose metric meets ``threshold`` (``metric >= threshold``).
+
+    With ``call_id``, ``metric`` is an output parameter of that call, e.g.
+    ``FilterByMetric(call_id="X90InterleavedRandomizedBenchmarking",
+    metric="x90_gate_fidelity", threshold=0.9)``. Without it, a metric the step derives;
+    only ``BringUp`` derives any.
+    """
 
     type: ClassVar[str] = "FilterByMetric"
 
@@ -234,53 +247,32 @@ def _pair_rounds(value: Any) -> Any:
     return [[tuple(pair) for pair in round_] for round_ in value]
 
 
-class _TwoQubitStep(ExecutionStep):
+class TwoQubit(ExecutionStep):
+    """The given task calls, in order, on every candidate coupling.
+
+    ``tasks`` is required. ``execution_mode="automatic"`` (the default) runs an earlier
+    ``GenerateCRSchedule`` or groups the candidates itself, capped by ``max_parallel_ops``;
+    ``"manual"`` runs the directed ``(control, target)`` pairs of ``rounds`` exactly as
+    written. ``step_id`` defaults to ``"two_qubit"``.
+    """
+
+    type: ClassVar[str] = "TwoQubit"
+
+    step_id: str | None = Field(default=None, pattern=STEP_ID_PATTERN)
+    tasks: list[TaskCall] = Field(min_length=1)
     execution_mode: TwoQubitExecutionMode = "automatic"
     rounds: list[list[tuple[str, str]]] | None = None
     max_parallel_ops: int | None = Field(default=None, ge=1, le=100)
-
-    _normalize_rounds = field_validator("rounds", mode="before")(_pair_rounds)
-
-    def _check(self, step: str) -> None:
-        _check_pair_rounds(self.execution_mode, self.rounds, self.max_parallel_ops, step)
-
-
-class TwoQubitCalibration(_TwoQubitStep):
-    """Full coupling calibration; ``tasks`` defaults to the full two-qubit list.
-
-    ``execution_mode="automatic"`` (the default) runs an earlier ``GenerateCRSchedule`` or
-    groups the candidates itself, capped by ``max_parallel_ops``; ``"manual"`` runs the
-    directed ``(control, target)`` pairs of ``rounds`` exactly as written.
-    """
-
-    type: ClassVar[str] = "TwoQubitCalibration"
-
-    step_id: str | None = Field(default=None, pattern=STEP_ID_PATTERN)
-    tasks: list[TaskCall] | None = None
-
-    _normalize_tasks = field_validator("tasks", mode="before")(_calls)
-
-    @model_validator(mode="after")
-    def _rounds(self) -> TwoQubitCalibration:
-        self._check(self.type)
-        return self
-
-
-class CustomTwoQubit(_TwoQubitStep):
-    """The given task calls, in order, on every candidate coupling; modes as
-    :class:`TwoQubitCalibration`."""
-
-    type: ClassVar[str] = "CustomTwoQubit"
-
-    step_name: str = Field(default="custom_two_qubit", pattern=STEP_ID_PATTERN)
-    tasks: list[TaskCall] = Field(min_length=1)
     continue_on_failure: bool = False
 
     _normalize_tasks = field_validator("tasks", mode="before")(_calls)
+    _normalize_rounds = field_validator("rounds", mode="before")(_pair_rounds)
 
     @model_validator(mode="after")
-    def _rounds(self) -> CustomTwoQubit:
-        self._check(self.step_name)
+    def _rounds(self) -> TwoQubit:
+        _check_pair_rounds(
+            self.execution_mode, self.rounds, self.max_parallel_ops, self.step_id or self.type
+        )
         return self
 
 
@@ -292,14 +284,52 @@ STEP_TYPES: dict[str, type[ExecutionStep]] = {
     for cls in (
         ConfigureAll,
         BringUp,
-        OneQubitCheck,
-        OneQubitFineTune,
-        CustomOneQubit,
+        OneQubit,
         FilterByStatus,
         FilterByMetric,
         GenerateCRSchedule,
-        TwoQubitCalibration,
-        CustomTwoQubit,
+        TwoQubit,
     )
 }
 """Every built-in step definition by its spec ``type``."""
+
+SPEC_V2_MIGRATION_URL = (
+    "https://oqtopus-team.github.io/qdash/developer-guide/workflow/calibration-pipeline/"
+    "#migrating-from-version-2"
+)
+
+_REMOVED_SPEC_V2_STEPS: dict[str, str] = {
+    "OneQubitCheck": 'OneQubit(step_id="one_qubit_check", tasks=[...])',
+    "OneQubitFineTune": 'OneQubit(step_id="one_qubit_fine_tune", tasks=[...])',
+    "CustomOneQubit": "OneQubit(tasks=[...])",
+    "TwoQubitCalibration": 'TwoQubit(step_id="two_qubit_calibration", tasks=[...])',
+    "CustomTwoQubit": "TwoQubit(tasks=[...])",
+}
+"""Step classes of pipeline spec version 2 and what replaces each in version 3."""
+
+
+def removed_step_getattr(module_name: str, name: str) -> Any:
+    """Resolve a missing attribute of a module that exports the built-in steps.
+
+    A spec v2 step class raises ``ImportError`` rather than ``AttributeError``: for a missing
+    name ``from module import name`` replaces an ``AttributeError`` with its own bare
+    "cannot import name" message, which would hide the migration hint from the operator whose
+    saved flow still imports it.
+    """
+    replacement = _REMOVED_SPEC_V2_STEPS.get(name)
+    if replacement is None:
+        raise AttributeError(f"module {module_name!r} has no attribute {name!r}")
+    raise ImportError(
+        f"{name} was removed in pipeline spec v3 (QDash 1.12.0). "
+        f"Use {replacement} from qdash.calibration instead. "
+        "From QDash 1.12.0 saved flows are stored in MongoDB: update the flow that imports "
+        f"{name} and save it again in QDash. Migration guide: {SPEC_V2_MIGRATION_URL}",
+        name=module_name,
+    )
+
+
+if not TYPE_CHECKING:
+    # Hidden from type checkers so a misspelled step name still fails static checks.
+
+    def __getattr__(name: str) -> Any:
+        return removed_step_getattr(__name__, name)

@@ -1,0 +1,86 @@
+[project]
+name = "qdash-qubex"
+version = "0.1.0"
+description = "QDash backend, backend manifest, and calibration tasks for the Qubex control library"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.11,<3.14"
+# The base install holds only what the API imports: the backend manifest, the configuration
+# tree layer (qdash_qubex.config, with the chip templates in qdash_qubex/chip_templates/ and the
+# generated task catalog qdash_qubex/task_catalog.json), the unit rules (qdash_qubex.units), and
+# the spectroscopy reanalysis (qdash_qubex.reanalysis and qdash_qubex.analysis.spectroscopy,
+# which need NumPy, SciPy, and Plotly). The plugin imports QDash only through
+# qdash-plugin-sdk. The worker installs the backend extra, which adds the qubex library that the
+# backend adapter and the calibration tasks drive.
+dependencies = [
+    "filelock>=3.17.0",
+    "numpy>=1.26.0",
+    "pint>=0.24",
+    "plotly>=5.18.0",
+    "pyyaml>=6.0",
+    "qdash-plugin-sdk",
+    "ruamel.yaml>=0.18.0",
+    "scipy",
+    "typing-extensions>=4.12.0",
+]
+
+[project.optional-dependencies]
+backend = ["qubex[backend]"]
+
+[project.entry-points."qdash.plugins"]
+qubex = "qdash_qubex.plugin:PLUGIN"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/qdash_qubex"]
+
+# Lint with the QDash settings; tests follow the same relaxations as the root tests/.
+[tool.ruff]
+extend = "../../pyproject.toml"
+src = ["src", "../../sdks/plugin-python/src", "../../src", "../../sdks/python/src"]
+
+[tool.ruff.lint.extend-per-file-ignores]
+"tests/**" = ["ANN", "S101", "S106", "S108", "T201", "RUF002"]
+# User-facing flow templates ship commented-out overrides to uncomment.
+"src/qdash_qubex/templates/**" = ["ERA001"]
+
+# Own pytest config, so the suite finds src/ even where PYTHONPATH is overridden (nix develop).
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "--tb=short"
+asyncio_default_fixture_loop_scope = "function"
+filterwarnings = [
+    "ignore::DeprecationWarning:pydantic_core.*",
+    "ignore:.*model_fields.*:DeprecationWarning",
+]
+
+# `uv run --project ../.. ty check src tests` from this directory type checks the plugin
+# against the QDash server and the plugin SDK in this checkout (`task ci-typecheck` runs it).
+[tool.ty.environment]
+python-version = "3.11"
+extra-paths = [
+    "src",
+    "../../sdks/plugin-python/src",
+    "../../src",
+    "../../sdks/python/src",
+    "../../clients/python/src",
+]
+
+[tool.ty.rules]
+all = "error"
+
+[tool.ty.terminal]
+error-on-warning = true
+
+# Calibration tasks narrow the BaseTask class-level specs and backend parameter types in
+# subclasses by design (an intentional Liskov violation), as QDash's own calibtasks do.
+[[tool.ty.overrides]]
+include = ["src/qdash_qubex/tasks/**", "tests/tasks/**"]
+
+[tool.ty.overrides.rules]
+incompatible-mutable-override = "ignore"
+incompatible-method-override = "ignore"

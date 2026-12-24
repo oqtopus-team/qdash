@@ -6,7 +6,7 @@ useful for unit testing without requiring a MongoDB instance.
 
 from collections.abc import Callable
 
-from qdash.datamodel.execution import ExecutionModel
+from qdash.datamodel.execution import TERMINAL_EXECUTION_STATUSES, ExecutionModel
 
 
 class InMemoryExecutionRepository:
@@ -39,6 +39,19 @@ class InMemoryExecutionRepository:
 
         """
         self._executions[execution.execution_id] = execution
+
+    def save_finished(self, execution: ExecutionModel) -> bool:
+        """Save a terminal ``execution`` and report whether this save ended it.
+
+        Returns
+        -------
+        bool
+            True when the stored execution was absent or still open before this save
+
+        """
+        stored = self._executions.get(execution.execution_id)
+        self._executions[execution.execution_id] = execution
+        return stored is None or stored.status not in TERMINAL_EXECUTION_STATUSES
 
     def find_by_id(self, execution_id: str) -> ExecutionModel | None:
         """Find execution by ID.

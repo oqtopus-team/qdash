@@ -12,7 +12,6 @@ class SettingsResponse(BaseModel):
     client_url: str = ""
     api_cors_origins: tuple[str, ...] = ()
     prefect_api_url: str
-    slack_channel_id: str = ""
     postgres_data_path: str
     mongo_data_path: str
     calib_data_path: str

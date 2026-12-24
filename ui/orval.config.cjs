@@ -1,5 +1,5 @@
 module.exports = {
-  "qdash-file-transfomer": {
+  "qdash-file-transformer": {
     output: {
       client: "react-query",
       httpClient: "axios",
@@ -21,7 +21,7 @@ module.exports = {
     },
     hooks: {
       afterAllFilesWrite:
-        "node ../clients/typescript/scripts/format-generated.mjs ./src/client ./src/schemas",
+        "node ./scripts/format-generated.mjs ./src/client ./src/schemas",
     },
   },
 };

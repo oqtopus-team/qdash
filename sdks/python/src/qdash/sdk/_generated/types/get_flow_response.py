@@ -89,4 +89,19 @@ class GetFlowResponse(UniversalBaseModel):
     Folder path inside the creator's space, e.g. "daily/t1" (empty = root)
     """
 
+    is_archived: typing.Optional[bool] = pydantic.Field(default=None)
+    """
+    Whether the flow is archived (read-only)
+    """
+
+    archived_at: typing.Optional[dt.datetime] = pydantic.Field(default=None)
+    """
+    When the flow was archived
+    """
+
+    backend: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    Target backend name whose work pool runs this flow; null uses the deployment default backend
+    """
+
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

@@ -114,7 +114,6 @@ class AgentInterventionResponse(BaseModel):
     response: dict[str, Any] | None = None
     resume_claim_key: str | None = None
     resume_outcome: dict[str, Any] | None = None
-    notification: dict[str, Any] = Field(default_factory=dict)
     session_status: str = ""
     session_state_version: int = 0
     can_resume: bool = False

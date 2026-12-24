@@ -1,5 +1,5 @@
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
 
@@ -17,6 +17,7 @@ describe("DialogContent", () => {
     );
 
     const dialog = screen.getByRole("dialog");
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
     expect(dialog.className).toContain("max-w-[112rem]");
     expect(dialog.className).toContain("overflow-hidden");
     expect(dialog.className).toContain("rounded-none");

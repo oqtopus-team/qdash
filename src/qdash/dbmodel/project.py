@@ -3,16 +3,21 @@ from __future__ import annotations
 import uuid
 from typing import Annotated, ClassVar, cast
 
-from bunnet import Document
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, IndexModel
 
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
+from qdash.dbmodel.odm import Document
 
 
 class ProjectDocument(Document):
-    """Mongo document representing a collaborative project."""
+    """Mongo document representing a collaborative project.
+
+    Ownership transfers also store two fields outside this model, which reads leave out and
+    saves keep: ``transfer_lock`` (``token``, ``expires_at``), held while a transfer runs,
+    and ``transfer_epoch``, the count of transfers, which fences their membership writes.
+    """
 
     project_id: Annotated[
         str, Field(default_factory=lambda: str(uuid.uuid4()), description="Project identifier")

@@ -33,13 +33,18 @@ from __future__ import annotations
 import itertools
 import re
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import yaml
 from typing_extensions import TypeIs, override
 
 from qdash.common.mux_mapping import MuxMapping, canonical_qid
-from qdash.common.wiring_resources import mux_module_resources
+from qdash.plugin_sdk.wiring import (
+    channel_module_id,
+    mux_box_types,
+    mux_module_resources,
+    wiring_rows,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Mapping, Sequence
@@ -49,10 +54,7 @@ QubitRounds = tuple[tuple[str, ...], ...]
 PairRounds = tuple[tuple[tuple[str, str], ...], ...]
 
 _QID = re.compile(r"^(?:0|[1-9]\d*)$")
-_CHANNEL = re.compile(r"^([A-Za-z0-9]+)(?:-\d+)?$")
 
-BOX_A = "A"
-BOX_B = "B"
 BOX_MIXED = "MIXED"
 
 MANUAL_TARGET_OVERRIDE_REASON = (
@@ -329,48 +331,7 @@ def load_wiring_entries(path: Path, chip_id: str) -> list[dict[str, Any]]:
     """
     if not path.exists():
         raise FileNotFoundError(f"Wiring config not found: {path}")
-    data = yaml.safe_load(path.read_text(encoding="utf-8"))
-    if not isinstance(data, dict):
-        raise ValueError(f"Wiring config {path} is not a mapping")  # noqa: TRY004 - invalid wiring data; documented ValueError contract
-    groups = [data[chip_id]] if chip_id in data else list(data.values())
-    entries: list[dict[str, Any]] = []
-    for group in groups:
-        if not isinstance(group, list):
-            raise ValueError(f"Wiring config {path} has a group that is not a list")  # noqa: TRY004 - invalid wiring data; documented ValueError contract
-        for entry in group:
-            if not isinstance(entry, dict) or type(entry.get("mux")) is not int:
-                raise ValueError(f"Wiring config {path} has an entry without an integer mux")
-            entries.append(entry)
-    return entries
-
-
-def channel_module_id(channel: str) -> str | None:
-    """``R21B-5`` -> ``R21B``; ``None`` when the ID is not in that form."""
-    match = _CHANNEL.match(channel)
-    return cast("str", match.group(1)) if match else None
-
-
-def channel_box_type(channel: str) -> str | None:
-    """``A`` or ``B`` from the last character of the module ID, else ``None``."""
-    module_id = channel_module_id(channel)
-    if module_id is None:
-        return None
-    if module_id.endswith("A"):
-        return BOX_A
-    if module_id.endswith("B"):
-        return BOX_B
-    return None
-
-
-def mux_box_types(entry: Mapping[str, Any]) -> set[str]:
-    """Box types of every recognized ``ctrl``, ``read_out``, ``read_in`` and ``pump`` channel."""
-    channels: list[Any] = list(entry.get("ctrl") or [])
-    channels.extend(entry.get(key) for key in ("read_out", "read_in", "pump"))
-    return {
-        box
-        for channel in channels
-        if isinstance(channel, str) and (box := channel_box_type(channel)) is not None
-    }
+    return wiring_rows(yaml.safe_load(path.read_text(encoding="utf-8")), chip_id, source=str(path))
 
 
 def mux_box_class(entry: Mapping[str, Any]) -> str:
@@ -436,6 +397,53 @@ def _membership_issue(mapping: MuxMapping, qid: str) -> str | None:
     return None
 
 
+def _standalone_qubit_issue(qid: str, number: int) -> RoundIssue:
+    return RoundIssue(
+        f"qubit {qid} is standalone (in no MUX), so the hardware it shares "
+        "is unknown; it must run alone in its round",
+        number,
+        (qid,),
+    )
+
+
+def _standalone_pair_issue(label: str, standalone: Sequence[str], number: int) -> RoundIssue:
+    return RoundIssue(
+        f"{label} uses standalone qubit {', '.join(standalone)} (in no MUX), "
+        "so the hardware it shares is unknown; it must run alone in its round",
+        number,
+        (label,),
+    )
+
+
+def _coupling_issue(
+    control: str, target: str, known: Collection[str], number: int
+) -> RoundIssue | None:
+    """Why ``control-target`` is not a directed coupling of the chip, or ``None``."""
+    label = f"{control}-{target}"
+    if label in known:
+        return None
+    hint = (
+        f"; {target}-{control} is, so swap control and target to run that direction"
+        if f"{target}-{control}" in known
+        else ""
+    )
+    return RoundIssue(f"{label} is not a coupling of the chip{hint}", number, (label,))
+
+
+def _pair_membership_issue(
+    mapping: MuxMapping, control: str, target: str, number: int
+) -> RoundIssue | None:
+    label = f"{control}-{target}"
+    undefined = [
+        problem
+        for qid in (control, target)
+        if (problem := _membership_issue(mapping, qid)) is not None
+    ]
+    if undefined:
+        return RoundIssue(f"{label}: {'; '.join(undefined)}", number, (label,))
+    return None
+
+
 def mux_conflicts(entries: Iterable[Mapping[str, Any]]) -> dict[int, set[int]]:
     """MUXes that share a readout or control module, as the CR scheduler models them."""
     by_module: dict[str, set[int]] = {}
@@ -476,14 +484,7 @@ def qubit_round_issues(
                 issues.append(RoundIssue(problem, number, (qid,)))
             elif mapping.is_standalone(qid):
                 if len(round_) > 1:
-                    issues.append(
-                        RoundIssue(
-                            f"qubit {qid} is standalone (in no MUX), so the hardware it shares "
-                            "is unknown; it must run alone in its round",
-                            number,
-                            (qid,),
-                        )
-                    )
+                    issues.append(_standalone_qubit_issue(qid, number))
             elif qid not in qid_to_mux:
                 issues.append(
                     RoundIssue(
@@ -568,23 +569,11 @@ def pair_round_issues(
         usable: list[tuple[str, tuple[int, int]]] = []
         for control, target in round_:
             label = f"{control}-{target}"
-            if label not in known:
-                hint = (
-                    f"; {target}-{control} is, so swap control and target to run that direction"
-                    if f"{target}-{control}" in known
-                    else ""
-                )
-                issues.append(
-                    RoundIssue(f"{label} is not a coupling of the chip{hint}", number, (label,))
-                )
-                continue
-            undefined = [
-                problem
-                for qid in (control, target)
-                if (problem := _membership_issue(mapping, qid)) is not None
-            ]
-            if undefined:
-                issues.append(RoundIssue(f"{label}: {'; '.join(undefined)}", number, (label,)))
+            problem = _coupling_issue(control, target, known, number) or _pair_membership_issue(
+                mapping, control, target, number
+            )
+            if problem is not None:
+                issues.append(problem)
                 continue
             standalone = [qid for qid in (control, target) if mapping.is_standalone(qid)]
             unwired = [
@@ -601,14 +590,7 @@ def pair_round_issues(
                 continue
             if standalone:
                 if len(round_) > 1:
-                    issues.append(
-                        RoundIssue(
-                            f"{label} uses standalone qubit {', '.join(standalone)} (in no MUX), "
-                            "so the hardware it shares is unknown; it must run alone in its round",
-                            number,
-                            (label,),
-                        )
-                    )
+                    issues.append(_standalone_pair_issue(label, standalone, number))
                 touched.update(qid_to_mux[qid] for qid in (control, target) if qid in qid_to_mux)
                 continue
             touched.update((qid_to_mux[control], qid_to_mux[target]))
@@ -641,6 +623,54 @@ def pair_round_issues(
 # ---------------------------------------------------------------------------
 # Candidates
 # ---------------------------------------------------------------------------
+
+
+def qubit_topology_issues(
+    rounds: QubitRounds, mux_mapping: MuxMapping | None = None
+) -> list[RoundIssue]:
+    """The checks of :func:`qubit_round_issues` that need no ``wiring.yaml``.
+
+    Each qubit must be defined by the chip topology, and a standalone qubit
+    runs alone in its round. Used where the backend has no wiring to check
+    MUX entries and box stages against.
+    """
+    mapping = _mapping(mux_mapping)
+    issues: list[RoundIssue] = []
+    for number, round_ in enumerate(rounds, start=1):
+        for qid in round_:
+            problem = _membership_issue(mapping, qid)
+            if problem is not None:
+                issues.append(RoundIssue(problem, number, (qid,)))
+            elif mapping.is_standalone(qid) and len(round_) > 1:
+                issues.append(_standalone_qubit_issue(qid, number))
+    return issues
+
+
+def pair_topology_issues(
+    rounds: PairRounds,
+    coupling_ids: Collection[str],
+    mux_mapping: MuxMapping | None = None,
+) -> list[RoundIssue]:
+    """The checks of :func:`pair_round_issues` that need no ``wiring.yaml``.
+
+    Every pair must be a directed chip coupling whose qubits the chip topology
+    defines, and a pair with a standalone qubit runs alone in its round.
+    """
+    mapping = _mapping(mux_mapping)
+    known = set(coupling_ids)
+    issues: list[RoundIssue] = []
+    for number, round_ in enumerate(rounds, start=1):
+        for control, target in round_:
+            problem = _coupling_issue(control, target, known, number) or _pair_membership_issue(
+                mapping, control, target, number
+            )
+            if problem is not None:
+                issues.append(problem)
+                continue
+            standalone = [qid for qid in (control, target) if mapping.is_standalone(qid)]
+            if standalone and len(round_) > 1:
+                issues.append(_standalone_pair_issue(f"{control}-{target}", standalone, number))
+    return issues
 
 
 def _sorted_qids(qids: Iterable[str]) -> list[str]:

@@ -7,7 +7,6 @@ from typing import Any
 import pytest
 
 from qdash.common.config.metrics import load_metrics_config, metric_storage_units
-from qdash.common.units import Unit
 from qdash.common.units.metrics import (
     can_convert_metric_unit,
     convert_metric_value,
@@ -15,6 +14,7 @@ from qdash.common.units.metrics import (
     metric_value_in_unit,
     resolve_metric_storage_unit,
 )
+from qdash.plugin_sdk import Unit
 
 
 @pytest.mark.parametrize(
@@ -147,8 +147,10 @@ def test_merge_unit_average_buckets_requires_values() -> None:
     [
         (-0.3, "GHz", Unit.MHz, -300.0),
         (100.0, "KHz", Unit.kHz, 100.0),
-        (-310.0, "", Unit.MHz, -310.0),
-        (-310.0, None, Unit.MHz, -310.0),
+        (-0.35953, "", Unit.MHz, None),
+        (-0.35953, "   ", Unit.MHz, None),
+        (-0.35953, None, Unit.MHz, None),
+        (-310.0, "", None, -310.0),
         (-310.0, "ns", None, -310.0),
         (-300.0, "ns", Unit.MHz, None),
         (-300.0, "furlong", Unit.MHz, None),

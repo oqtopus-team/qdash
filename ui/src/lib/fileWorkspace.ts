@@ -1,7 +1,7 @@
 /**
  * A git-backed file workspace the UI can browse, edit, pull, and push as a PR.
  *
- * The Qubex configuration tree is the one served; the editor and the git
+ * The deployment backend's configuration tree is the one served; the editor and the git
  * toolbar take a workspace instead of importing its client directly.
  */
 
@@ -16,7 +16,8 @@ import {
   gitPushConfig,
   saveFileContent,
 } from "@/client/file/file";
-import type { FileTreeNode } from "@/schemas";
+import type { FileContentResponse, FileTreeNode } from "@/schemas";
+import { getApiErrorStatus } from "@/lib/utils/apiError";
 
 /** Git status as the API reports it (a plain dict on the wire). */
 export interface GitWorkspaceStatus {
@@ -29,16 +30,6 @@ export interface GitWorkspaceStatus {
   untracked_files?: string[];
   has_remote_updates?: boolean;
   message?: string;
-}
-
-interface WorkspaceFileContent {
-  content: string;
-  base_content: string;
-  is_saved_change: boolean;
-  path: string;
-  name: string;
-  size: number;
-  modified: string;
 }
 
 interface GitPullResult {
@@ -69,7 +60,7 @@ export interface FileWorkspace {
   seedImport: boolean;
   bulkDownload: boolean;
   getTree: () => Promise<FileTreeNode[]>;
-  getContent: (path: string) => Promise<WorkspaceFileContent>;
+  getContent: (path: string) => Promise<FileContentResponse>;
   /** A raster image in the workspace, for Markdown previews (the request carries the token). */
   getImage: (path: string) => Promise<Blob>;
   saveContent: (path: string, content: string) => Promise<{ message: string; path: string }>;
@@ -88,8 +79,7 @@ export const CONFIG_WORKSPACE: FileWorkspace = {
   seedImport: true,
   bulkDownload: true,
   getTree: () => getFileTree().then(data),
-  getContent: (path) =>
-    getFileContent({ path }).then((r) => r.data as unknown as WorkspaceFileContent),
+  getContent: (path) => getFileContent({ path }).then(data),
   getImage: (path) => getFileImage({ path }).then(data),
   saveContent: (path, content) =>
     saveFileContent({ path, content }).then((r) => r.data as { message: string; path: string }),
@@ -107,6 +97,26 @@ export const workspaceQueryKeys = {
       : (["fileWorkspace", workspace.key, "content", path] as const),
   gitStatus: (workspace: FileWorkspace) => ["fileWorkspace", workspace.key, "gitStatus"] as const,
 };
+
+/** How often the git status of a reachable workspace is polled. */
+export const GIT_STATUS_POLL_MS = 10_000;
+
+const MAX_WORKSPACE_RETRIES = 3;
+
+/**
+ * A client error (4xx) a repeat of the same request will get again, such as the
+ * 404 of a workspace that is not configured. Timeouts (408) and rate limits (429)
+ * can pass, so they do not count.
+ */
+export function isPermanentWorkspaceError(error: unknown): boolean {
+  const status = getApiErrorStatus(error);
+  return status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
+
+/** Query `retry` for workspace reads: retry transient failures, never permanent ones. */
+export function retryWorkspaceQuery(failureCount: number, error: unknown): boolean {
+  return !isPermanentWorkspaceError(error) && failureCount < MAX_WORKSPACE_RETRIES;
+}
 
 /**
  * Workspace path of an image a Markdown file references, such as

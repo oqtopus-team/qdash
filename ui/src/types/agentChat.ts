@@ -1,6 +1,6 @@
 /** Shared types for every Agent chat surface (page, sidebar, floating window). */
 
-import type { UiBlockPayload } from "@/lib/agentUiSpec";
+import type { UiBlockPayload } from "@oqtopus-team/agent-ui-spec";
 
 /** The task result a chat is about; its first turn opens with the result's context and figures. */
 export interface TaskChatContext {
@@ -244,6 +244,16 @@ export interface ToolClassification {
   reason?: string;
 }
 
+/** One tool call a Code Mode script made, as the runtime listed it. */
+export interface CodemodeCall {
+  name: string;
+  /** Code Mode's status word, such as `done` or `error`. */
+  status: string;
+  durationMs?: number;
+  /** The call's error on one line, bounded by the runtime. */
+  error?: string;
+}
+
 export type TraceStep =
   | { kind: "thinking"; text: string; startedAt: number; endedAt?: number }
   | {
@@ -278,6 +288,12 @@ export type TraceStep =
       evaluation?: ToolEvaluation;
       /** What the classifier decided (classify). */
       classification?: ToolClassification;
+      /** The tool calls a Code Mode script made, in order (codemode). */
+      codemodeCalls?: CodemodeCall[];
+      /** How many calls the script made, when `codemodeCalls` was capped and lists fewer. */
+      codemodeCallsTotal?: number;
+      /** How many of all the script's calls failed, when `codemodeCalls` was capped. */
+      codemodeCallsFailed?: number;
       /**
        * The calibration session a successful `qdash_create_calibration_session` call created, as QDash answered it
        * (the tool's result, relayed by the runtime and the API); never the model's arguments or text.

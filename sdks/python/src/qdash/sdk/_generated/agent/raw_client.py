@@ -12,14 +12,20 @@ from ..core.pydantic_utilities import parse_obj_as
 from ..core.request_options import RequestOptions
 from ..core.serialization import convert_and_respect_annotation_metadata
 from ..errors.unprocessable_entity_error import UnprocessableEntityError
+from ..types.agent_chat_compact_response import AgentChatCompactResponse
+from ..types.agent_chat_context import AgentChatContext
+from ..types.agent_chat_context_response import AgentChatContextResponse
+from ..types.agent_chat_handoff_response import AgentChatHandoffResponse
 from ..types.agent_chat_message_schema import AgentChatMessageSchema
 from ..types.agent_chat_session_response import AgentChatSessionResponse
 from ..types.agent_chat_share_response import AgentChatShareResponse
 from ..types.agent_chat_share_status_response import AgentChatShareStatusResponse
 from ..types.agent_chat_share_summary import AgentChatShareSummary
+from ..types.agent_config_response import AgentConfigResponse
 from ..types.agent_preferences import AgentPreferences
 from ..types.agent_skill_list import AgentSkillList
 from ..types.agent_system_prompt import AgentSystemPrompt
+from ..types.delete_agent_chat_session_response import DeleteAgentChatSessionResponse
 from ..types.list_agent_chat_sessions_response import ListAgentChatSessionsResponse
 from ..types.list_source_roots_response import ListSourceRootsResponse
 from ..types.search_source_response import SearchSourceResponse
@@ -37,19 +43,19 @@ class RawAgentClient:
 
     def get_agent_config(
         self, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> HttpResponse[typing.Dict[str, typing.Any]]:
+    ) -> HttpResponse[AgentConfigResponse]:
         """
         Get Agent configuration for the metrics assistant.
 
         Retrieves the Agent configuration from YAML, including:
         - enabled: Whether Agent is enabled
         - chat_models: The planner models the UI offers
-        - evaluation_models: The calibration evaluation model
+        - evaluation_models: The calibration evaluation models the UI offers
 
         Returns
         -------
-        dict[str, Any]
-            Agent configuration dictionary
+        AgentConfigResponse
+            Agent configuration
 
         Parameters
         ----------
@@ -58,7 +64,7 @@ class RawAgentClient:
 
         Returns
         -------
-        HttpResponse[typing.Dict[str, typing.Any]]
+        HttpResponse[AgentConfigResponse]
             Successful Response
         """
         _response = self._client_wrapper.httpx_client.request(
@@ -69,9 +75,9 @@ class RawAgentClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, typing.Any],
+                    AgentConfigResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, typing.Any],  # type: ignore
+                        type_=AgentConfigResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -134,7 +140,7 @@ class RawAgentClient:
         *,
         session_id: str,
         title: typing.Optional[str] = OMIT,
-        context: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
+        context: typing.Optional[AgentChatContext] = OMIT,
         messages: typing.Optional[typing.Sequence[AgentChatMessageSchema]] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[AgentChatSessionResponse]:
@@ -148,7 +154,7 @@ class RawAgentClient:
 
         title : typing.Optional[str]
 
-        context : typing.Optional[typing.Dict[str, typing.Any]]
+        context : typing.Optional[AgentChatContext]
 
         messages : typing.Optional[typing.Sequence[AgentChatMessageSchema]]
 
@@ -166,7 +172,9 @@ class RawAgentClient:
             json={
                 "session_id": session_id,
                 "title": title,
-                "context": context,
+                "context": convert_and_respect_annotation_metadata(
+                    object_=context, annotation=typing.Optional[AgentChatContext], direction="write"
+                ),
                 "messages": convert_and_respect_annotation_metadata(
                     object_=messages, annotation=typing.Sequence[AgentChatMessageSchema], direction="write"
                 ),
@@ -267,7 +275,7 @@ class RawAgentClient:
 
     def delete_agent_chat_session(
         self, session_id: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> HttpResponse[typing.Dict[str, bool]]:
+    ) -> HttpResponse[DeleteAgentChatSessionResponse]:
         """
         Delete a chat session owned by the current user.
 
@@ -288,7 +296,7 @@ class RawAgentClient:
 
         Returns
         -------
-        HttpResponse[typing.Dict[str, bool]]
+        HttpResponse[DeleteAgentChatSessionResponse]
             Successful Response
         """
         _response = self._client_wrapper.httpx_client.request(
@@ -299,9 +307,9 @@ class RawAgentClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, bool],
+                    DeleteAgentChatSessionResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, bool],  # type: ignore
+                        type_=DeleteAgentChatSessionResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -331,7 +339,7 @@ class RawAgentClient:
         session_id: str,
         *,
         title: typing.Optional[str] = OMIT,
-        context: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
+        context: typing.Optional[AgentChatContext] = OMIT,
         messages: typing.Optional[typing.Sequence[AgentChatMessageSchema]] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[AgentChatSessionResponse]:
@@ -344,7 +352,7 @@ class RawAgentClient:
 
         title : typing.Optional[str]
 
-        context : typing.Optional[typing.Dict[str, typing.Any]]
+        context : typing.Optional[AgentChatContext]
 
         messages : typing.Optional[typing.Sequence[AgentChatMessageSchema]]
 
@@ -361,7 +369,9 @@ class RawAgentClient:
             method="PATCH",
             json={
                 "title": title,
-                "context": context,
+                "context": convert_and_respect_annotation_metadata(
+                    object_=context, annotation=typing.Optional[AgentChatContext], direction="write"
+                ),
                 "messages": convert_and_respect_annotation_metadata(
                     object_=messages,
                     annotation=typing.Optional[typing.Sequence[AgentChatMessageSchema]],
@@ -458,6 +468,202 @@ class RawAgentClient:
                     AgentChatSessionResponse,
                     parse_obj_as(
                         type_=AgentChatSessionResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    def get_agent_chat_context(
+        self, session_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> HttpResponse[AgentChatContextResponse]:
+        """
+        Return the estimated tokens of the chat's model context against the model's window.
+
+        Read-only, also while a turn runs. A chat with no turn yet has an empty context.
+
+        Parameters
+        ----------
+        session_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[AgentChatContextResponse]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"agent/chat/sessions/{quote_path_param(session_id)}/context",
+            method="GET",
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    AgentChatContextResponse,
+                    parse_obj_as(
+                        type_=AgentChatContextResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    def compact_agent_chat_context(
+        self,
+        session_id: str,
+        *,
+        instructions: typing.Optional[str] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[AgentChatCompactResponse]:
+        """
+        Summarize the chat's earlier history now, keeping the latest messages verbatim.
+
+        The stored transcript keeps every message; only what the model sees is summarized.
+        Refused with 409 while the chat or one of its branches answers, or while the chat
+        waits for the user's answer or approval.
+
+        Parameters
+        ----------
+        session_id : str
+
+        instructions : typing.Optional[str]
+            What the summary should focus on, as typed after /compact
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[AgentChatCompactResponse]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"agent/chat/sessions/{quote_path_param(session_id)}/compact",
+            method="POST",
+            json={
+                "instructions": instructions,
+            },
+            headers={
+                "content-type": "application/json",
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    AgentChatCompactResponse,
+                    parse_obj_as(
+                        type_=AgentChatCompactResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    def handoff_agent_chat_session(
+        self,
+        session_id: str,
+        *,
+        goal: typing.Optional[str] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[AgentChatHandoffResponse]:
+        """
+        Ask the chat's model for a handoff brief: goal, constraints, progress, and next steps.
+
+        The chat itself is not changed. The brief is meant as the first message of a new
+        chat, which the user reviews before sending.
+
+        Parameters
+        ----------
+        session_id : str
+
+        goal : typing.Optional[str]
+            What the new chat should focus on
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[AgentChatHandoffResponse]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"agent/chat/sessions/{quote_path_param(session_id)}/handoff",
+            method="POST",
+            json={
+                "goal": goal,
+            },
+            headers={
+                "content-type": "application/json",
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    AgentChatHandoffResponse,
+                    parse_obj_as(
+                        type_=AgentChatHandoffResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -1078,19 +1284,19 @@ class AsyncRawAgentClient:
 
     async def get_agent_config(
         self, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> AsyncHttpResponse[typing.Dict[str, typing.Any]]:
+    ) -> AsyncHttpResponse[AgentConfigResponse]:
         """
         Get Agent configuration for the metrics assistant.
 
         Retrieves the Agent configuration from YAML, including:
         - enabled: Whether Agent is enabled
         - chat_models: The planner models the UI offers
-        - evaluation_models: The calibration evaluation model
+        - evaluation_models: The calibration evaluation models the UI offers
 
         Returns
         -------
-        dict[str, Any]
-            Agent configuration dictionary
+        AgentConfigResponse
+            Agent configuration
 
         Parameters
         ----------
@@ -1099,7 +1305,7 @@ class AsyncRawAgentClient:
 
         Returns
         -------
-        AsyncHttpResponse[typing.Dict[str, typing.Any]]
+        AsyncHttpResponse[AgentConfigResponse]
             Successful Response
         """
         _response = await self._client_wrapper.httpx_client.request(
@@ -1110,9 +1316,9 @@ class AsyncRawAgentClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, typing.Any],
+                    AgentConfigResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, typing.Any],  # type: ignore
+                        type_=AgentConfigResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -1175,7 +1381,7 @@ class AsyncRawAgentClient:
         *,
         session_id: str,
         title: typing.Optional[str] = OMIT,
-        context: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
+        context: typing.Optional[AgentChatContext] = OMIT,
         messages: typing.Optional[typing.Sequence[AgentChatMessageSchema]] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[AgentChatSessionResponse]:
@@ -1189,7 +1395,7 @@ class AsyncRawAgentClient:
 
         title : typing.Optional[str]
 
-        context : typing.Optional[typing.Dict[str, typing.Any]]
+        context : typing.Optional[AgentChatContext]
 
         messages : typing.Optional[typing.Sequence[AgentChatMessageSchema]]
 
@@ -1207,7 +1413,9 @@ class AsyncRawAgentClient:
             json={
                 "session_id": session_id,
                 "title": title,
-                "context": context,
+                "context": convert_and_respect_annotation_metadata(
+                    object_=context, annotation=typing.Optional[AgentChatContext], direction="write"
+                ),
                 "messages": convert_and_respect_annotation_metadata(
                     object_=messages, annotation=typing.Sequence[AgentChatMessageSchema], direction="write"
                 ),
@@ -1308,7 +1516,7 @@ class AsyncRawAgentClient:
 
     async def delete_agent_chat_session(
         self, session_id: str, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> AsyncHttpResponse[typing.Dict[str, bool]]:
+    ) -> AsyncHttpResponse[DeleteAgentChatSessionResponse]:
         """
         Delete a chat session owned by the current user.
 
@@ -1329,7 +1537,7 @@ class AsyncRawAgentClient:
 
         Returns
         -------
-        AsyncHttpResponse[typing.Dict[str, bool]]
+        AsyncHttpResponse[DeleteAgentChatSessionResponse]
             Successful Response
         """
         _response = await self._client_wrapper.httpx_client.request(
@@ -1340,9 +1548,9 @@ class AsyncRawAgentClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, bool],
+                    DeleteAgentChatSessionResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, bool],  # type: ignore
+                        type_=DeleteAgentChatSessionResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -1372,7 +1580,7 @@ class AsyncRawAgentClient:
         session_id: str,
         *,
         title: typing.Optional[str] = OMIT,
-        context: typing.Optional[typing.Dict[str, typing.Any]] = OMIT,
+        context: typing.Optional[AgentChatContext] = OMIT,
         messages: typing.Optional[typing.Sequence[AgentChatMessageSchema]] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[AgentChatSessionResponse]:
@@ -1385,7 +1593,7 @@ class AsyncRawAgentClient:
 
         title : typing.Optional[str]
 
-        context : typing.Optional[typing.Dict[str, typing.Any]]
+        context : typing.Optional[AgentChatContext]
 
         messages : typing.Optional[typing.Sequence[AgentChatMessageSchema]]
 
@@ -1402,7 +1610,9 @@ class AsyncRawAgentClient:
             method="PATCH",
             json={
                 "title": title,
-                "context": context,
+                "context": convert_and_respect_annotation_metadata(
+                    object_=context, annotation=typing.Optional[AgentChatContext], direction="write"
+                ),
                 "messages": convert_and_respect_annotation_metadata(
                     object_=messages,
                     annotation=typing.Optional[typing.Sequence[AgentChatMessageSchema]],
@@ -1499,6 +1709,202 @@ class AsyncRawAgentClient:
                     AgentChatSessionResponse,
                     parse_obj_as(
                         type_=AgentChatSessionResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    async def get_agent_chat_context(
+        self, session_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> AsyncHttpResponse[AgentChatContextResponse]:
+        """
+        Return the estimated tokens of the chat's model context against the model's window.
+
+        Read-only, also while a turn runs. A chat with no turn yet has an empty context.
+
+        Parameters
+        ----------
+        session_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[AgentChatContextResponse]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"agent/chat/sessions/{quote_path_param(session_id)}/context",
+            method="GET",
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    AgentChatContextResponse,
+                    parse_obj_as(
+                        type_=AgentChatContextResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    async def compact_agent_chat_context(
+        self,
+        session_id: str,
+        *,
+        instructions: typing.Optional[str] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[AgentChatCompactResponse]:
+        """
+        Summarize the chat's earlier history now, keeping the latest messages verbatim.
+
+        The stored transcript keeps every message; only what the model sees is summarized.
+        Refused with 409 while the chat or one of its branches answers, or while the chat
+        waits for the user's answer or approval.
+
+        Parameters
+        ----------
+        session_id : str
+
+        instructions : typing.Optional[str]
+            What the summary should focus on, as typed after /compact
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[AgentChatCompactResponse]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"agent/chat/sessions/{quote_path_param(session_id)}/compact",
+            method="POST",
+            json={
+                "instructions": instructions,
+            },
+            headers={
+                "content-type": "application/json",
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    AgentChatCompactResponse,
+                    parse_obj_as(
+                        type_=AgentChatCompactResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    async def handoff_agent_chat_session(
+        self,
+        session_id: str,
+        *,
+        goal: typing.Optional[str] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[AgentChatHandoffResponse]:
+        """
+        Ask the chat's model for a handoff brief: goal, constraints, progress, and next steps.
+
+        The chat itself is not changed. The brief is meant as the first message of a new
+        chat, which the user reviews before sending.
+
+        Parameters
+        ----------
+        session_id : str
+
+        goal : typing.Optional[str]
+            What the new chat should focus on
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[AgentChatHandoffResponse]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"agent/chat/sessions/{quote_path_param(session_id)}/handoff",
+            method="POST",
+            json={
+                "goal": goal,
+            },
+            headers={
+                "content-type": "application/json",
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    AgentChatHandoffResponse,
+                    parse_obj_as(
+                        type_=AgentChatHandoffResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )

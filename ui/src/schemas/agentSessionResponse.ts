@@ -9,9 +9,7 @@ import type { AgentSessionPolicy } from './agentSessionPolicy';
 import type { AgentSessionResponseActiveInterventionId } from './agentSessionResponseActiveInterventionId';
 import type { AgentSessionResponseCalibrationAdmission } from './agentSessionResponseCalibrationAdmission';
 import type { AgentSessionResponseCalibrationSessionId } from './agentSessionResponseCalibrationSessionId';
-import type { AgentSessionResponseEndNotification } from './agentSessionResponseEndNotification';
 import type { AgentSessionResponseModel } from './agentSessionResponseModel';
-import type { AgentSessionResponseStartNotification } from './agentSessionResponseStartNotification';
 import type { AgentSessionResponseStop } from './agentSessionResponseStop';
 import type { AgentSessionStatus } from './agentSessionStatus';
 
@@ -39,10 +37,6 @@ export interface AgentSessionResponse {
   expires_at: string;
   /** The intervention the session waits on, if any */
   active_intervention_id?: AgentSessionResponseActiveInterventionId;
-  /** Slack delivery of the session's start message; null for a session created before lifecycle messages existed */
-  start_notification?: AgentSessionResponseStartNotification;
-  /** Slack delivery of the session's end message, stored by the update that ended it; null while the session is open */
-  end_notification?: AgentSessionResponseEndNotification;
   /** Who stopped the session with a stop request, why, and when; null unless a stop request ended it (an expert's stop answer is recorded on its intervention) */
   stop?: AgentSessionResponseStop;
   /** The calibration session it was created in; null when it was created alone */

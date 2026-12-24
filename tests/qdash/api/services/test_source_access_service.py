@@ -120,8 +120,8 @@ def test_read_maps_traceback_paths_onto_roots(roots):
 
 
 def test_traceback_paths_through_qdash_dirs_named_after_dependencies_stay_in_qdash(roots):
-    # QDash's calibration tasks live in workflow/calibtasks/qubex/, so a task
-    # traceback names a "qubex" segment that is not the qubex package.
+    # A QDash directory may share a dependency's name, such as qubex custom tasks mounted
+    # under workflow/calibtasks/qubex/, so the "qubex" segment is not the qubex package.
     tasks = roots[0].path / "workflow" / "calibtasks" / "qubex"
     tasks.mkdir(parents=True)
     (tasks / "base.py").write_text("class QubexTask:\n    raise RuntimeError('fit failed')\n")

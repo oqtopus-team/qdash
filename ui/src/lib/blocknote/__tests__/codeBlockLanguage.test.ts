@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { supportedLanguages } from "../codeBlock";
 import {
@@ -9,11 +9,7 @@ import {
   withDetectedCodeLanguages,
 } from "../codeBlockLanguage";
 
-type Change = {
-  type: "insert" | "delete" | "update" | "move";
-  block: Record<string, unknown>;
-  prevBlock?: Record<string, unknown>;
-};
+type Change = Parameters<typeof changedCodeBlockIds>[0][number];
 type OnChangeCallback = (editor: unknown, context: { getChanges: () => Change[] }) => void;
 
 /** Returns a mock editor over `document` with spies for the methods `useCodeBlockLanguageDetection` uses. */
@@ -45,12 +41,12 @@ function createMockEditor(document: Record<string, unknown>[]) {
 }
 
 /** Returns an `insert` change for `block`. */
-function insertChange(block: Record<string, unknown>): Change {
+function insertChange(block: Change["block"]): Change {
   return { type: "insert", block };
 }
 
 /** Returns an `update` change from `prevBlock` to `block`. */
-function updateChange(block: Record<string, unknown>, prevBlock: Record<string, unknown>): Change {
+function updateChange(block: Change["block"], prevBlock: Change["block"]): Change {
   return { type: "update", block, prevBlock };
 }
 

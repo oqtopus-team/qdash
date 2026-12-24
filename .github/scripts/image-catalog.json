@@ -1,0 +1,221 @@
+{
+  "platforms": {
+    "amd64": { "platform": "linux/amd64", "arch": "amd64", "runner": "ubuntu-latest" },
+    "arm64": { "platform": "linux/arm64", "arch": "arm64", "runner": "ubuntu-24.04-arm" }
+  },
+  "core": [
+    {
+      "name": "qdash-ui",
+      "dockerfile": "ui/Dockerfile",
+      "paths": [
+        "ui/**",
+        "packages/agent-ui-spec/**",
+        "clients/typescript/**",
+        "config/caddy/**",
+        "package.json",
+        "bun.lock"
+      ]
+    },
+    {
+      "name": "qdash-api",
+      "dockerfile": "src/qdash/api/Dockerfile",
+      "paths": [
+        "src/qdash/**",
+        "config/**",
+        "clients/python/pyproject.toml",
+        "clients/python/README.md",
+        "sdks/python/**",
+        "sdks/plugin-python/**",
+        "plugins/qdash-qubex/**",
+        "plugins/qdash-qubex-emulator/**",
+        "plugins/qdash-slack/**",
+        "pyproject.toml",
+        "uv.lock"
+      ]
+    },
+    {
+      "name": "qdash-workflow",
+      "dockerfile": "src/qdash/workflow/Dockerfile",
+      "paths": [
+        "src/qdash/**",
+        "config/**",
+        "clients/python/pyproject.toml",
+        "clients/python/README.md",
+        "sdks/python/**",
+        "sdks/plugin-python/**",
+        "plugins/qdash-qubex/**",
+        "plugins/qdash-qubex-emulator/**",
+        "plugins/qdash-slack/**",
+        "pyproject.toml",
+        "uv.lock"
+      ]
+    },
+    {
+      "name": "qdash-worker-base",
+      "dockerfile": "src/qdash/workflow/Dockerfile",
+      "target": "worker-base",
+      "build-args": "WORKFLOW_UV_EXTRAS=",
+      "paths": [
+        "src/qdash/**",
+        "config/**",
+        "clients/python/pyproject.toml",
+        "clients/python/README.md",
+        "sdks/python/**",
+        "sdks/plugin-python/**",
+        "plugins/qdash-qubex/pyproject.toml",
+        "plugins/qdash-qubex/README.md",
+        "plugins/qdash-qubex-emulator/pyproject.toml",
+        "plugins/qdash-qubex-emulator/README.md",
+        "plugins/qdash-slack/pyproject.toml",
+        "plugins/qdash-slack/README.md",
+        "pyproject.toml",
+        "uv.lock"
+      ]
+    },
+    {
+      "name": "qdash-worker-base-py312",
+      "dockerfile": "src/qdash/workflow/Dockerfile",
+      "target": "worker-base",
+      "build-args": "WORKFLOW_UV_EXTRAS=\nPYTHON_VERSION=3.12\n",
+      "paths": [
+        "src/qdash/**",
+        "config/**",
+        "clients/python/pyproject.toml",
+        "clients/python/README.md",
+        "sdks/python/**",
+        "sdks/plugin-python/**",
+        "plugins/qdash-qubex/pyproject.toml",
+        "plugins/qdash-qubex/README.md",
+        "plugins/qdash-qubex-emulator/pyproject.toml",
+        "plugins/qdash-qubex-emulator/README.md",
+        "plugins/qdash-slack/pyproject.toml",
+        "plugins/qdash-slack/README.md",
+        "pyproject.toml",
+        "uv.lock"
+      ]
+    },
+    {
+      "name": "qdash-worker-base-py313",
+      "dockerfile": "src/qdash/workflow/Dockerfile",
+      "target": "worker-base",
+      "build-args": "WORKFLOW_UV_EXTRAS=\nPYTHON_VERSION=3.13\n",
+      "paths": [
+        "src/qdash/**",
+        "config/**",
+        "clients/python/pyproject.toml",
+        "clients/python/README.md",
+        "sdks/python/**",
+        "sdks/plugin-python/**",
+        "plugins/qdash-qubex/pyproject.toml",
+        "plugins/qdash-qubex/README.md",
+        "plugins/qdash-qubex-emulator/pyproject.toml",
+        "plugins/qdash-qubex-emulator/README.md",
+        "plugins/qdash-slack/pyproject.toml",
+        "plugins/qdash-slack/README.md",
+        "pyproject.toml",
+        "uv.lock"
+      ]
+    },
+    {
+      "name": "qdash-agent-runtime",
+      "dockerfile": "agent-runtime/Dockerfile",
+      "paths": [
+        "agent-runtime/Dockerfile",
+        "agent-runtime/package.json",
+        "agent-runtime/src/**",
+        "agent-runtime/sandbox/**",
+        "packages/**",
+        "clients/typescript/**",
+        "sdks/typescript/**",
+        "config/agent/**",
+        "package.json",
+        "bun.lock"
+      ]
+    },
+    {
+      "name": "qdash-agent-sandbox",
+      "dockerfile": "agent-runtime/sandbox/Dockerfile",
+      "paths": [
+        "agent-runtime/sandbox/**",
+        "agent-runtime/package.json",
+        "packages/**",
+        "clients/typescript/**",
+        "sdks/typescript/**",
+        "package.json",
+        "bun.lock"
+      ]
+    },
+    {
+      "name": "qdash-metric-runner",
+      "dockerfile": "agent-runtime/metric-runner/Dockerfile",
+      "paths": [
+        "agent-runtime/metric-runner/**",
+        "src/qdash/api/metric_runtime/**",
+        "src/qdash/common/units/**",
+        "sdks/plugin-python/src/qdash/plugin_sdk/units.py"
+      ]
+    }
+  ],
+  "emulators": [
+    {
+      "name": "qdash-qibocal-emulator-api",
+      "context": "plugins/qdash-qibocal-emulator",
+      "dockerfile": "plugins/qdash-qibocal-emulator/Dockerfile.api",
+      "base-arg": "QDASH_API_IMAGE",
+      "base-image": "qdash-api",
+      "arches": ["amd64", "arm64"],
+      "paths": ["plugins/qdash-qibocal-emulator/**"]
+    },
+    {
+      "name": "qdash-qibocal-emulator-worker",
+      "context": "plugins/qdash-qibocal-emulator",
+      "dockerfile": "plugins/qdash-qibocal-emulator/Dockerfile",
+      "base-arg": "QDASH_WORKER_BASE",
+      "base-image": "qdash-worker-base-py312",
+      "arches": ["amd64", "arm64"],
+      "paths": ["plugins/qdash-qibocal-emulator/**"]
+    },
+    {
+      "name": "qdash-tergite-emulator-api",
+      "context": "plugins/qdash-tergite-emulator",
+      "dockerfile": "plugins/qdash-tergite-emulator/Dockerfile.api",
+      "base-arg": "QDASH_API_IMAGE",
+      "base-image": "qdash-api",
+      "arches": ["amd64", "arm64"],
+      "paths": ["plugins/qdash-tergite-emulator/**"]
+    },
+    {
+      "name": "qdash-tergite-emulator-worker",
+      "context": "plugins/qdash-tergite-emulator",
+      "dockerfile": "plugins/qdash-tergite-emulator/Dockerfile",
+      "base-arg": "QDASH_WORKER_BASE",
+      "base-image": "qdash-worker-base-py313",
+      "arches": ["amd64"],
+      "paths": ["plugins/qdash-tergite-emulator/**"]
+    },
+    {
+      "name": "qdash-qm-api",
+      "context": "plugins/qdash-qm",
+      "dockerfile": "plugins/qdash-qm/Dockerfile.api",
+      "base-arg": "QDASH_API_IMAGE",
+      "base-image": "qdash-api",
+      "arches": ["amd64", "arm64"],
+      "paths": ["plugins/qdash-qm/**"]
+    },
+    {
+      "name": "qdash-qm-worker",
+      "context": "plugins/qdash-qm",
+      "dockerfile": "plugins/qdash-qm/Dockerfile",
+      "base-arg": "QDASH_WORKER_BASE",
+      "base-image": "qdash-worker-base-py312",
+      "arches": ["amd64", "arm64"],
+      "paths": ["plugins/qdash-qm/**"]
+    }
+  ],
+  "rebuild-all": [
+    ".github/workflows/publish-images.yml",
+    ".github/scripts/image-*",
+    ".github/scripts/client-release.mjs",
+    ".dockerignore"
+  ]
+}

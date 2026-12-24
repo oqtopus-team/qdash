@@ -1,9 +1,9 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { GlobalExecutionIndicator } from "@/components/layout/GlobalExecutionIndicator";
+import { renderWithRouter } from "@/test/router";
 
-const push = vi.fn();
 const success = vi.fn();
 const error = vi.fn();
 const info = vi.fn();
@@ -16,10 +16,6 @@ let lockStatus: {
   name?: string;
   status?: string;
 } = { lock: false };
-
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push }),
-}));
 
 vi.mock("@/client/execution/execution", () => ({
   useGetExecutionLockStatus: () => ({ data: { data: lockStatus } }),
@@ -44,7 +40,7 @@ describe("GlobalExecutionIndicator", () => {
       name: "Calibration run",
       status: "running",
     };
-    render(<GlobalExecutionIndicator />);
+    renderWithRouter(<GlobalExecutionIndicator />);
 
     expect(screen.getByText("Running")).toBeTruthy();
     expect(screen.queryByText("Cancelling")).toBeNull();
@@ -58,7 +54,7 @@ describe("GlobalExecutionIndicator", () => {
       name: "Calibration run",
       status: "cancelling",
     };
-    render(<GlobalExecutionIndicator />);
+    renderWithRouter(<GlobalExecutionIndicator />);
 
     expect(screen.getByText("Cancelling")).toBeTruthy();
     expect(screen.queryByText("Running")).toBeNull();
@@ -72,7 +68,7 @@ describe("GlobalExecutionIndicator", () => {
       name: "Calibration run",
       status: "running",
     };
-    render(<GlobalExecutionIndicator />);
+    const { navigate } = renderWithRouter(<GlobalExecutionIndicator />);
 
     const indicator = screen.getByRole("button", {
       name: "Open Calibration run execution (Running)",
@@ -80,12 +76,12 @@ describe("GlobalExecutionIndicator", () => {
     expect(indicator.hasAttribute("title")).toBe(false);
 
     fireEvent.click(indicator);
-    expect(push).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledTimes(1);
   });
 
   it("renders nothing when no execution lock is held", () => {
     lockStatus = { lock: false };
-    const { container } = render(<GlobalExecutionIndicator />);
+    const { container } = renderWithRouter(<GlobalExecutionIndicator />);
 
     expect(container.firstChild).toBeNull();
   });

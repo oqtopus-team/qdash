@@ -1,6 +1,37 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
-import { resolveWorkspaceImagePath } from "../fileWorkspace";
+import { createApiError } from "@/test/apiError";
+
+import {
+  isPermanentWorkspaceError,
+  resolveWorkspaceImagePath,
+  retryWorkspaceQuery,
+} from "../fileWorkspace";
+
+function httpError(status: number) {
+  return createApiError(status, { detail: "Not Found" });
+}
+
+describe("retryWorkspaceQuery", () => {
+  it("never retries a permanent client error", () => {
+    for (const status of [400, 401, 403, 404, 422]) {
+      expect(isPermanentWorkspaceError(httpError(status))).toBe(true);
+      expect(retryWorkspaceQuery(0, httpError(status))).toBe(false);
+    }
+  });
+
+  it("retries server errors, timeouts, rate limits, and network failures up to three times", () => {
+    for (const error of [httpError(500), httpError(503), httpError(408), httpError(429)]) {
+      expect(isPermanentWorkspaceError(error)).toBe(false);
+      expect(retryWorkspaceQuery(0, error)).toBe(true);
+      expect(retryWorkspaceQuery(2, error)).toBe(true);
+      expect(retryWorkspaceQuery(3, error)).toBe(false);
+    }
+    const networkError = Object.assign(new Error("Network Error"), { code: "ERR_NETWORK" });
+    expect(retryWorkspaceQuery(0, networkError)).toBe(true);
+    expect(retryWorkspaceQuery(0, new Error("boom"))).toBe(true);
+  });
+});
 
 describe("resolveWorkspaceImagePath", () => {
   const taskDocument = "one_qubit_coarse/CheckRabi/task.md";

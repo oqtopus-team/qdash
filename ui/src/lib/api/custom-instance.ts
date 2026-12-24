@@ -2,11 +2,11 @@ import Axios, { AxiosHeaders } from "axios";
 
 import type { AxiosRequestConfig, AxiosResponse } from "axios";
 
+import { API_BASE_URL } from "@/lib/api/baseUrl";
 import { getAccessToken, getProjectId } from "@/lib/auth/session";
 
 export const AXIOS_INSTANCE = Axios.create({
-  // Caddy serves the API at /api on the UI's origin (config/caddy/Caddyfile).
-  baseURL: process.env.NEXT_PUBLIC_API_URL || "/api",
+  baseURL: API_BASE_URL,
 });
 
 // Add request interceptor
@@ -30,24 +30,49 @@ AXIOS_INSTANCE.interceptors.request.use((config) => {
   return config;
 });
 
+/**
+ * Milliseconds a generated API request may take before it fails with a timeout, so a hung
+ * connection surfaces as an error instead of an endless spinner. A request may pass its own
+ * `timeout` (`0` waits forever). Blob downloads stream large exports and have no default.
+ */
+export const DEFAULT_REQUEST_TIMEOUT_MS = 120_000;
+
 interface CancellablePromise<T> extends Promise<T> {
   cancel: () => void;
 }
 
+/**
+ * Sends a request through the shared Axios instance. The returned promise's `cancel()`
+ * aborts it, and so does a caller-supplied `signal` (TanStack Query passes one). A request
+ * without its own `timeout` gets `DEFAULT_REQUEST_TIMEOUT_MS`, except a blob download.
+ */
 export const customInstance = <T>(
   config: AxiosRequestConfig,
   options?: AxiosRequestConfig,
 ): CancellablePromise<AxiosResponse<T>> => {
-  const source = Axios.CancelToken.source();
-  const promise = AXIOS_INSTANCE({
-    ...config,
-    ...options,
-    cancelToken: source.token,
-  }).then((data) => data) as CancellablePromise<AxiosResponse<T>>;
-
-  promise.cancel = () => {
-    source.cancel("Query was cancelled");
+  const controller = new AbortController();
+  const callerSignals = [config.signal, options?.signal].filter(
+    (signal): signal is AbortSignal => signal instanceof AbortSignal,
+  );
+  const abort = () => controller.abort();
+  for (const signal of callerSignals) {
+    if (signal.aborted) abort();
+    else signal.addEventListener("abort", abort, { once: true });
+  }
+  const detach = () => {
+    for (const signal of callerSignals) signal.removeEventListener("abort", abort);
   };
+
+  const merged: AxiosRequestConfig = { ...config, ...options };
+  const timeout =
+    merged.timeout ?? (merged.responseType === "blob" ? 0 : DEFAULT_REQUEST_TIMEOUT_MS);
+  const promise = AXIOS_INSTANCE<T>({
+    ...merged,
+    timeout,
+    signal: controller.signal,
+  }).finally(detach) as CancellablePromise<AxiosResponse<T>>;
+
+  promise.cancel = abort;
 
   return promise;
 };

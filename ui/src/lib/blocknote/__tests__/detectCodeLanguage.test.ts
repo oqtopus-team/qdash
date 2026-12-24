@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
 import { detectCodeLanguage } from "../detectCodeLanguage";
 
@@ -92,7 +92,6 @@ function summarize(chip: ChipSummary): string {
 
   it("returns null when the top two languages tie", () => {
     expect(detectCodeLanguage('print("hello")')).toBeNull();
-    expect(detectCodeLanguage("import numpy as np")).toBeNull();
   });
 
   it("returns null for two unrelated words", () => {

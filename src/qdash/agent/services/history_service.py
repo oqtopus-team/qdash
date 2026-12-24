@@ -10,6 +10,7 @@ class AgentHistoryDataAccessProtocol(Protocol):
 
     def load_completed_task_history(
         self,
+        project_id: str,
         task_name: str,
         chip_id: str,
         qid: str,
@@ -18,6 +19,7 @@ class AgentHistoryDataAccessProtocol(Protocol):
 
     def load_parameter_timeseries_docs(
         self,
+        project_id: str,
         parameter_name: str,
         chip_id: str,
         qid: str,
@@ -26,6 +28,7 @@ class AgentHistoryDataAccessProtocol(Protocol):
 
     def load_execution_history_docs(
         self,
+        project_id: str,
         chip_id: str,
         status: str | None,
         tags: list[str] | None,
@@ -34,6 +37,7 @@ class AgentHistoryDataAccessProtocol(Protocol):
 
     def load_task_results(
         self,
+        project_id: str,
         chip_id: str,
         task_name: str | None,
         qid: str | None,
@@ -44,6 +48,7 @@ class AgentHistoryDataAccessProtocol(Protocol):
 
     def load_calibration_notes(
         self,
+        project_id: str,
         chip_id: str,
         execution_id: str | None,
         task_id: str | None,
@@ -52,6 +57,7 @@ class AgentHistoryDataAccessProtocol(Protocol):
 
     def load_parameter_versions(
         self,
+        project_id: str,
         parameter_name: str,
         qid: str,
         chip_id: str,
@@ -78,13 +84,16 @@ class AgentHistoryLoader:
     def load_task_history(
         self,
         *,
+        project_id: str,
         task_name: str,
         chip_id: str,
         qid: str,
         last_n: int = 5,
     ) -> list[dict[str, Any]]:
         """Load recent completed results for the same task+qubit."""
-        docs = self._data_access.load_completed_task_history(task_name, chip_id, qid, last_n)
+        docs = self._data_access.load_completed_task_history(
+            project_id, task_name, chip_id, qid, last_n
+        )
         return [
             {
                 "output_parameters": self._compact_output_parameters(doc.output_parameters or {}),
@@ -99,17 +108,21 @@ class AgentHistoryLoader:
     def load_latest_task_result(
         self,
         *,
+        project_id: str,
         task_name: str,
         chip_id: str,
         qid: str,
     ) -> dict[str, Any]:
         """Load the latest completed result for a task+qubit."""
-        results = self.load_task_history(task_name=task_name, chip_id=chip_id, qid=qid, last_n=1)
+        results = self.load_task_history(
+            project_id=project_id, task_name=task_name, chip_id=chip_id, qid=qid, last_n=1
+        )
         return results[0] if results else {"error": "No results found"}
 
     def load_parameter_timeseries(
         self,
         *,
+        project_id: str,
         parameter_name: str,
         chip_id: str,
         qid: str,
@@ -117,6 +130,7 @@ class AgentHistoryLoader:
     ) -> list[dict[str, Any]]:
         """Load time series data for a specific output parameter by name."""
         docs = self._data_access.load_parameter_timeseries_docs(
+            project_id,
             parameter_name,
             chip_id,
             qid,
@@ -149,13 +163,16 @@ class AgentHistoryLoader:
     def load_execution_history(
         self,
         *,
+        project_id: str,
         chip_id: str,
         status: str | None = None,
         tags: list[str] | None = None,
         last_n: int = 10,
     ) -> list[dict[str, Any]]:
         """Load recent execution history for a chip."""
-        docs = self._data_access.load_execution_history_docs(chip_id, status, tags, last_n)
+        docs = self._data_access.load_execution_history_docs(
+            project_id, chip_id, status, tags, last_n
+        )
         results = [
             {
                 "execution_id": doc.execution_id,
@@ -179,6 +196,7 @@ class AgentHistoryLoader:
     def load_search_task_results(
         self,
         *,
+        project_id: str,
         chip_id: str,
         task_name: str | None = None,
         qid: str | None = None,
@@ -188,6 +206,7 @@ class AgentHistoryLoader:
     ) -> list[dict[str, Any]]:
         """Search task result history with flexible filters."""
         docs = self._data_access.load_task_results(
+            project_id,
             chip_id,
             task_name,
             qid,
@@ -219,13 +238,16 @@ class AgentHistoryLoader:
     def load_calibration_notes(
         self,
         *,
+        project_id: str,
         chip_id: str,
         execution_id: str | None = None,
         task_id: str | None = None,
         last_n: int = 10,
     ) -> list[dict[str, Any]]:
         """Load calibration notes for a chip."""
-        docs = self._data_access.load_calibration_notes(chip_id, execution_id, task_id, last_n)
+        docs = self._data_access.load_calibration_notes(
+            project_id, chip_id, execution_id, task_id, last_n
+        )
         results = [
             {
                 "execution_id": doc.execution_id,
@@ -242,13 +264,16 @@ class AgentHistoryLoader:
     def load_parameter_lineage(
         self,
         *,
+        project_id: str,
         parameter_name: str,
         qid: str,
         chip_id: str,
         last_n: int = 10,
     ) -> list[dict[str, Any]]:
         """Load version history for a specific parameter."""
-        docs = self._data_access.load_parameter_versions(parameter_name, qid, chip_id, last_n)
+        docs = self._data_access.load_parameter_versions(
+            project_id, parameter_name, qid, chip_id, last_n
+        )
         results = [
             {
                 "version": doc.version,

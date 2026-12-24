@@ -44,7 +44,6 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Protocol
 
 import pymongo
-from bunnet import SortDirection
 from pymongo.errors import PyMongoError
 
 from qdash.api.metric_runtime.sdk import coupling_id, qid, timestamp
@@ -53,6 +52,7 @@ from qdash.api.services.metrics_service import (
     _get_task_timestamp,
 )
 from qdash.common.config.metrics import load_metrics_config
+from qdash.repository.types import SortDirection
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Mapping
@@ -125,7 +125,7 @@ def data_timeout(timeout: float) -> Generator[None, None, None]:
         with pymongo.timeout(timeout):
             yield
     except Exception as exc:
-        # MetricsService wraps aggregation failures in HTTPException with the driver
+        # MetricsService wraps aggregation failures in OperationFailedError with the driver
         # error as its explicit cause. Preserve timeout semantics through that wrapper.
         cause = exc.__cause__ if exc.__cause__ is not None else exc
         if isinstance(cause, PyMongoError) and cause.timeout:

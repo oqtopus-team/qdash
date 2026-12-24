@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   executionListProblems,
@@ -116,9 +116,16 @@ describe("QDashClient", () => {
       const request = new Request(input);
       requests.push(request);
       if (request.url.includes("lock-status")) return jsonResponse({ lock: false });
-      if (request.url.includes("provenance/compare")) return jsonResponse({ execution_id_before: "before", execution_id_after: "after", changed_parameters: [] });
-      if (request.url.includes("degradation-trends")) return jsonResponse({ trends: [], total_count: 0 });
-      if (request.url.includes("recommendations")) return jsonResponse({ source_entity_id: "entity", recommended_tasks: [] });
+      if (request.url.includes("provenance/compare"))
+        return jsonResponse({
+          execution_id_before: "before",
+          execution_id_after: "after",
+          changed_parameters: [],
+        });
+      if (request.url.includes("degradation-trends"))
+        return jsonResponse({ trends: [], total_count: 0 });
+      if (request.url.includes("recommendations"))
+        return jsonResponse({ source_entity_id: "entity", recommended_tasks: [] });
       return jsonResponse({ changes: [], total_count: 0 });
     });
     const client = new QDashClient(
@@ -127,10 +134,18 @@ describe("QDashClient", () => {
     );
 
     await expect(client.getExecutionLockStatus()).resolves.toEqual({ lock: false });
-    await expect(client.compareExecutions("before", "after")).resolves.toMatchObject({ execution_id_before: "before" });
-    await expect(client.getRecentChanges({ parameterNames: ["t1"], withinHours: 24, limit: 5 })).resolves.toMatchObject({ total_count: 0 });
-    await expect(client.getDegradationTrends({ minStreak: 4 })).resolves.toMatchObject({ total_count: 0 });
-    await expect(client.getRecalibrationRecommendations("frequency:Q0:exec:task")).resolves.toMatchObject({ source_entity_id: "entity" });
+    await expect(client.compareExecutions("before", "after")).resolves.toMatchObject({
+      execution_id_before: "before",
+    });
+    await expect(
+      client.getRecentChanges({ parameterNames: ["t1"], withinHours: 24, limit: 5 }),
+    ).resolves.toMatchObject({ total_count: 0 });
+    await expect(client.getDegradationTrends({ minStreak: 4 })).resolves.toMatchObject({
+      total_count: 0,
+    });
+    await expect(
+      client.getRecalibrationRecommendations("frequency:Q0:exec:task"),
+    ).resolves.toMatchObject({ source_entity_id: "entity" });
 
     expect(requests.map((request) => new URL(request.url).pathname)).toEqual([
       "/api/executions/lock-status",
@@ -210,25 +225,27 @@ describe("QDashClient", () => {
     await client.createDashboard({ name: "Board" });
     await client.updateDashboard("cd_1", { panels: [] });
 
-    expect(requests.map((request) => `${request.method} ${new URL(request.url).pathname}`)).toEqual([
-      "GET /api/metric-scripts",
-      "GET /api/metric-scripts/ms_0123456789ab",
-      "GET /api/metric-scripts/templates",
-      "GET /api/metric-scripts/catalog",
-      "POST /api/metric-scripts/validate",
-      "POST /api/metric-scripts/evaluate",
-      "POST /api/metric-scripts/ms_1/evaluate",
-      "POST /api/metric-scripts",
-      "PATCH /api/metric-scripts/ms_1",
-      "POST /api/metric-scripts/ms_1/copy",
-      "DELETE /api/metric-scripts/ms_1",
-      "GET /api/dashboards",
-      "GET /api/dashboards/cd%2F1",
-      "GET /api/dashboards/templates",
-      "GET /api/dashboards/templates/frequency-collision-map/preview",
-      "POST /api/dashboards",
-      "PATCH /api/dashboards/cd_1",
-    ]);
+    expect(requests.map((request) => `${request.method} ${new URL(request.url).pathname}`)).toEqual(
+      [
+        "GET /api/metric-scripts",
+        "GET /api/metric-scripts/ms_0123456789ab",
+        "GET /api/metric-scripts/templates",
+        "GET /api/metric-scripts/catalog",
+        "POST /api/metric-scripts/validate",
+        "POST /api/metric-scripts/evaluate",
+        "POST /api/metric-scripts/ms_1/evaluate",
+        "POST /api/metric-scripts",
+        "PATCH /api/metric-scripts/ms_1",
+        "POST /api/metric-scripts/ms_1/copy",
+        "DELETE /api/metric-scripts/ms_1",
+        "GET /api/dashboards",
+        "GET /api/dashboards/cd%2F1",
+        "GET /api/dashboards/templates",
+        "GET /api/dashboards/templates/frequency-collision-map/preview",
+        "POST /api/dashboards",
+        "PATCH /api/dashboards/cd_1",
+      ],
+    );
     expect(await requests[8]?.json()).toEqual({ source: "x = 2", expected_revision: 3 });
     expect(await requests[6]?.json()).toEqual({ metric_id: "m", chip_id: "chip-1", revision: 2 });
   });
@@ -272,21 +289,43 @@ describe("QDashClient", () => {
     );
 
     expect((await client.getCurrentUser()).username).toBe("alice");
-    const step = { idempotencyKey: "k", expectedStateVersion: 2, actionType: "run_task" as const, taskName: "CheckRabi", qids: ["Q00"] };
+    const step = {
+      idempotencyKey: "k",
+      expectedStateVersion: 2,
+      actionType: "run_task" as const,
+      taskName: "CheckRabi",
+      qids: ["Q00"],
+    };
     await client.submitAgentAction("s-1", step);
     await client.submitAgentAction("s-1", { ...step, autonomous: true, repeatOfActionId: "a-0" });
     await client.executeAgentAction("s-1", "a-1", { autonomous: true });
-    await client.createAgentIntervention("s-1", { idempotencyKey: "h", reason: "agent_request", summary: "s", question: "q", autonomous: true });
+    await client.createAgentIntervention("s-1", {
+      idempotencyKey: "h",
+      reason: "agent_request",
+      summary: "s",
+      question: "q",
+      autonomous: true,
+    });
     const model = { provider: "vllm", model_id: "qwen3-32b", host: "qdash-web-agent" };
     await client.submitAgentAction("s-1", { ...step, model });
-    await client.createAgentIntervention("s-1", { idempotencyKey: "h2", reason: "agent_request", summary: "s", question: "q", model });
+    await client.createAgentIntervention("s-1", {
+      idempotencyKey: "h2",
+      reason: "agent_request",
+      summary: "s",
+      question: "q",
+      model,
+    });
 
     expect(requests[0]).toMatchObject({ method: "GET", path: "/api/auth/me" });
     // Without the flag the request is what an older server already accepts.
     expect(requests[1]!.body).not.toHaveProperty("autonomous");
     expect(requests[1]!.body).not.toHaveProperty("repeat_of_action_id");
     expect(requests[2]!.body).toMatchObject({ autonomous: true, repeat_of_action_id: "a-0" });
-    expect(requests[3]!.body).toEqual({ update_params: false, reconfigure: false, autonomous: true });
+    expect(requests[3]!.body).toEqual({
+      update_params: false,
+      reconfigure: false,
+      autonomous: true,
+    });
     expect(requests[4]!.body).toMatchObject({ idempotency_key: "h", autonomous: true });
     // The host's model is sent only when the host reported one.
     expect(requests[1]!.body).not.toHaveProperty("model");
@@ -314,10 +353,12 @@ describe("QDashClient", () => {
 
     expect(items.map((item) => item.intervention_id)).toEqual(["int-1"]);
     expect(one.intervention_id).toBe("int-1");
-    expect(requests.map((request) => `${request.method} ${new URL(request.url).pathname}`)).toEqual([
-      "GET /api/agent-sessions/session%201/interventions",
-      "GET /api/agent-sessions/session%201/interventions/int-1",
-    ]);
+    expect(requests.map((request) => `${request.method} ${new URL(request.url).pathname}`)).toEqual(
+      [
+        "GET /api/agent-sessions/session%201/interventions",
+        "GET /api/agent-sessions/session%201/interventions/int-1",
+      ],
+    );
   });
 
   it("records decisions and reads the audit in pages and as an export", async () => {
@@ -330,7 +371,8 @@ describe("QDashClient", () => {
         body: request.method === "POST" ? await request.json() : undefined,
       });
       if (request.method === "POST") return jsonResponse({ decision_id: "d-1" });
-      if (request.url.endsWith("/decisions")) return jsonResponse({ items: [{ decision_id: "d-1" }], total: 1 });
+      if (request.url.endsWith("/decisions"))
+        return jsonResponse({ items: [{ decision_id: "d-1" }], total: 1 });
       return jsonResponse({ events: [], complete: true, total_events: 0 });
     });
     const client = new QDashClient(
@@ -353,7 +395,9 @@ describe("QDashClient", () => {
       supersedesDecisionId: "d-0",
       model: { provider: "ollama", model_id: "qwen3:32b", host: "pi" },
     });
-    expect((await client.listAgentDecisions("s 1")).map((item) => item.decision_id)).toEqual(["d-1"]);
+    expect((await client.listAgentDecisions("s 1")).map((item) => item.decision_id)).toEqual([
+      "d-1",
+    ]);
     await client.getAgentSessionAudit("s 1", { cursor: "c-1", limit: 50 });
     await client.exportAgentSessionAudit("s 1");
 
@@ -383,13 +427,21 @@ describe("QDashClient", () => {
     const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
       requests.push({ url: new URL(request.url), body: await request.json() });
-      return jsonResponse({ outcome: "stopped", session: { session_id: "s 1" }, in_flight: [], closed_intervention_ids: [] });
+      return jsonResponse({
+        outcome: "stopped",
+        session: { session_id: "s 1" },
+        in_flight: [],
+        closed_intervention_ids: [],
+      });
     });
     const client = new QDashClient(
       new QDashConfig({ baseUrl: "https://qdash.example/api", apiToken: "token" }),
       { fetch },
     );
-    const result = await client.stopAgentSession("s 1", { idempotencyKey: "stop-1", reason: "The user asked" });
+    const result = await client.stopAgentSession("s 1", {
+      idempotencyKey: "stop-1",
+      reason: "The user asked",
+    });
     expect(result.outcome).toBe("stopped");
     expect(requests[0]!.url.pathname).toBe("/api/agent-sessions/s%201/stop");
     expect(requests[0]!.body).toEqual({ idempotency_key: "stop-1", reason: "The user asked" });
@@ -615,7 +667,11 @@ describe("QDashClient", () => {
             {
               detail: [
                 { type: "missing", loc: ["body", "policy", "qids"], msg: "Field required" },
-                { type: "missing", loc: ["body", "policy", "allowed_tasks"], msg: "Field required" },
+                {
+                  type: "missing",
+                  loc: ["body", "policy", "allowed_tasks"],
+                  msg: "Field required",
+                },
               ],
             },
             422,
@@ -652,9 +708,9 @@ describe("SDK-facing client helpers", () => {
       new QDashConfig({ baseUrl: "https://qdash.example/api", apiToken: "token" }),
       { fetch },
     );
-    await expect(base.waitForExecution("exec-1", { pollIntervalSeconds: 0 })).rejects.toBeInstanceOf(
-      QDashNotFoundError,
-    );
+    await expect(
+      base.waitForExecution("exec-1", { pollIntervalSeconds: 0 }),
+    ).rejects.toBeInstanceOf(QDashNotFoundError);
     const timeout = await base
       .waitForExecution("exec-1", { timeoutSeconds: 0, notFoundAsPending: true })
       .catch((caught: unknown) => caught);
@@ -673,21 +729,35 @@ describe("SDK-facing client helpers", () => {
     );
     const scoped = base.withProject("b");
     expect(base.config.projectId).toBe("a");
-    expect(scoped.config).toMatchObject({ baseUrl: base.config.baseUrl, apiToken: "token", projectId: "b" });
+    expect(scoped.config).toMatchObject({
+      baseUrl: base.config.baseUrl,
+      apiToken: "token",
+      projectId: "b",
+    });
     await scoped.listChips();
     expect(projects).toEqual(["b"]);
   });
 });
 
 // The published contract: query and path parameters of each route, from docs/oas/openapi.json.
-const openapi = JSON.parse(readFileSync(new URL("../../../docs/oas/openapi.json", import.meta.url), "utf8")) as {
-  paths: Record<string, Record<string, { parameters?: { name: string; in: string; required?: boolean }[] }>>;
+const openapi = JSON.parse(
+  readFileSync(new URL("../../../docs/oas/openapi.json", import.meta.url), "utf8"),
+) as {
+  paths: Record<
+    string,
+    Record<string, { parameters?: { name: string; in: string; required?: boolean }[] }>
+  >;
 };
 function routeParameters(path: string, where: "query" | "path") {
-  const parameters = (openapi.paths[path]!.get!.parameters ?? []).filter((parameter) => parameter.in === where);
+  const parameters = (openapi.paths[path]!.get!.parameters ?? []).filter(
+    (parameter) => parameter.in === where,
+  );
   return {
     all: parameters.map((parameter) => parameter.name).sort(),
-    required: parameters.filter((parameter) => parameter.required).map((parameter) => parameter.name).sort(),
+    required: parameters
+      .filter((parameter) => parameter.required)
+      .map((parameter) => parameter.name)
+      .sort(),
   };
 }
 
@@ -698,7 +768,11 @@ function recordingClient(body: unknown = { executions: [], total: 0 }) {
     return jsonResponse(body);
   });
   const client = new QDashClient(
-    new QDashConfig({ baseUrl: "https://qdash.example/api", apiToken: "token", retry: { maxAttempts: 1 } }),
+    new QDashConfig({
+      baseUrl: "https://qdash.example/api",
+      apiToken: "token",
+      retry: { maxAttempts: 1 },
+    }),
     { fetch },
   );
   return { client, requests, fetch };
@@ -707,7 +781,13 @@ function recordingClient(body: unknown = { executions: [], total: 0 }) {
 describe("execution lists", () => {
   it("sends the chip and only the query parameters GET /executions declares", async () => {
     const { client, requests } = recordingClient();
-    await client.listExecutions({ chipId: "C", skip: 20, limit: 100, date: "20261123", timezone: "Asia/Tokyo" });
+    await client.listExecutions({
+      chipId: "C",
+      skip: 20,
+      limit: 100,
+      date: "20261123",
+      timezone: "Asia/Tokyo",
+    });
     expect(requests[0]!.pathname).toBe("/api/executions");
     expect(Object.fromEntries(requests[0]!.searchParams)).toEqual({
       chip_id: "C",
@@ -716,9 +796,13 @@ describe("execution lists", () => {
       date: "20261123",
       timezone: "Asia/Tokyo",
     });
-    expect([...requests[0]!.searchParams.keys()].sort()).toEqual(routeParameters("/executions", "query").all);
+    expect([...requests[0]!.searchParams.keys()].sort()).toEqual(
+      routeParameters("/executions", "query").all,
+    );
     await client.listExecutions({ chipId: "C" });
-    expect([...requests[1]!.searchParams.keys()]).toEqual(routeParameters("/executions", "query").required);
+    expect([...requests[1]!.searchParams.keys()]).toEqual(
+      routeParameters("/executions", "query").required,
+    );
   });
 
   it.each([
@@ -733,39 +817,62 @@ describe("execution lists", () => {
     [{ chipId: "C", timezone: "" }, /timezone must be a non-empty IANA time zone name/],
     [{ chipId: "C", flowName: "one_qubit" }, /flowName cannot filter executions/],
     [{ chipId: "C", status: "running" }, /status cannot filter executions/],
-    [{ chipId: "C", flowName: "f", status: "running" }, /flowName and status cannot filter executions.*filter the returned rows/],
+    [
+      { chipId: "C", flowName: "f", status: "running" },
+      /flowName and status cannot filter executions.*filter the returned rows/,
+    ],
     [{ chipId: "C", flow_name: "f" }, /flow_name is not an option of listExecutions/],
   ])("rejects %o before any request", async (options, message) => {
     const { client, fetch } = recordingClient();
-    const call = () => client.listExecutions(options as Parameters<QDashClient["listExecutions"]>[0]);
+    const call = () =>
+      client.listExecutions(options as Parameters<QDashClient["listExecutions"]>[0]);
     await expect(call()).rejects.toThrow(QDashValidationError);
     await expect(call()).rejects.toThrow(message);
     expect(fetch).not.toHaveBeenCalled();
   });
 
   it("reports every problem at once, and treats an undefined option as omitted", () => {
-    expect(executionListProblems({ status: "running", limit: 0, skip: undefined, date: "x" })).toEqual([
+    expect(
+      executionListProblems({ status: "running", limit: 0, skip: undefined, date: "x" }),
+    ).toEqual([
       expect.stringMatching(/^status cannot filter executions/),
       "limit must be an integer from 1 to 100 (got 0)",
       'date must be YYYYMMDD (got "x")',
     ]);
-    expect(executionListProblems({ flowName: undefined, status: undefined, skip: 0, limit: 1 })).toEqual([]);
+    expect(
+      executionListProblems({ flowName: undefined, status: undefined, skip: 0, limit: 1 }),
+    ).toEqual([]);
   });
 });
 
 describe("task histories", () => {
-  const history = { name: "CheckT1", data: { "t-2": { task_id: "t-2", name: "CheckT1", qid: "6" } } };
+  const history = {
+    name: "CheckT1",
+    data: { "t-2": { task_id: "t-2", name: "CheckT1", qid: "6" } },
+  };
 
   it("sends chip_id and task, the only query parameters the history routes declare", async () => {
     const { client, requests } = recordingClient(history);
-    await expect(client.getQubitTaskHistory({ chipId: "C", qid: "6", task: "CheckT1" })).resolves.toEqual(history);
-    await client.getCouplingTaskHistory({ chipId: "C", couplingId: "6-7", task: "CheckCrossResonance" });
+    await expect(
+      client.getQubitTaskHistory({ chipId: "C", qid: "6", task: "CheckT1" }),
+    ).resolves.toEqual(history);
+    await client.getCouplingTaskHistory({
+      chipId: "C",
+      couplingId: "6-7",
+      task: "CheckCrossResonance",
+    });
     expect(requests.map((url) => [url.pathname, Object.fromEntries(url.searchParams)])).toEqual([
       ["/api/task-results/qubits/6/history", { chip_id: "C", task: "CheckT1" }],
       ["/api/task-results/couplings/6-7/history", { chip_id: "C", task: "CheckCrossResonance" }],
     ]);
-    for (const path of ["/task-results/qubits/{qid}/history", "/task-results/couplings/{coupling_id}/history"]) {
-      expect(routeParameters(path, "query")).toEqual({ all: ["chip_id", "task"], required: ["chip_id", "task"] });
+    for (const path of [
+      "/task-results/qubits/{qid}/history",
+      "/task-results/couplings/{coupling_id}/history",
+    ]) {
+      expect(routeParameters(path, "query")).toEqual({
+        all: ["chip_id", "task"],
+        required: ["chip_id", "task"],
+      });
     }
   });
 
@@ -780,15 +887,29 @@ describe("task histories", () => {
     ["qubit", { chipId: "C", task: "CheckT1" }, /qid is required/],
     ["qubit", { chipId: "C", qid: "6" }, /task is required/],
     ["coupling", { chipId: "C", task: "CheckCrossResonance" }, /couplingId is required/],
-    ["qubit", { chipId: "C", qid: "6", task: "CheckT1", date: "20261120" }, /date cannot filter a task history.*listTaskResults\(\{ chipId, qid, taskName, startFrom, startTo \}\)/],
-    ["coupling", { chipId: "C", couplingId: "6-7", task: "X", date: "20261120" }, /date cannot filter a task history.*qid: couplingId/],
-    ["qubit", { chipId: "C", qid: "6", task: "CheckT1", limit: 5 }, /limit is not an option of a task history/],
+    [
+      "qubit",
+      { chipId: "C", qid: "6", task: "CheckT1", date: "20261120" },
+      /date cannot filter a task history.*listTaskResults\(\{ chipId, qid, taskName, startFrom, startTo \}\)/,
+    ],
+    [
+      "coupling",
+      { chipId: "C", couplingId: "6-7", task: "X", date: "20261120" },
+      /date cannot filter a task history.*qid: couplingId/,
+    ],
+    [
+      "qubit",
+      { chipId: "C", qid: "6", task: "CheckT1", limit: 5 },
+      /limit is not an option of a task history/,
+    ],
   ])("rejects a %s history call %o before any request", async (kind, options, message) => {
     const { client, fetch } = recordingClient(history);
     const call = () =>
       kind === "qubit"
         ? client.getQubitTaskHistory(options as Parameters<QDashClient["getQubitTaskHistory"]>[0])
-        : client.getCouplingTaskHistory(options as Parameters<QDashClient["getCouplingTaskHistory"]>[0]);
+        : client.getCouplingTaskHistory(
+            options as Parameters<QDashClient["getCouplingTaskHistory"]>[0],
+          );
     await expect(call()).rejects.toThrow(QDashValidationError);
     await expect(call()).rejects.toThrow(message);
     expect(fetch).not.toHaveBeenCalled();
@@ -827,7 +948,9 @@ describe("task result pages", () => {
       const limit = Number(url.searchParams.get("limit") ?? 50);
       if (options.failAt === skip) return jsonResponse({ detail: "boom" }, 500);
       const end = options.shortAt === skip ? skip + 1 : Math.min(total, skip + limit);
-      const items = Array.from({ length: Math.max(0, end - skip) }, (_, index) => row(skip + index));
+      const items = Array.from({ length: Math.max(0, end - skip) }, (_, index) =>
+        row(skip + index),
+      );
       return jsonResponse({ items, total, skip, limit, status_counts: { completed: total } });
     });
     const client = new QDashClient(
@@ -880,12 +1003,19 @@ describe("task result pages", () => {
 
   it("collects 200 rows in two pages of 100, keeping every filter", async () => {
     const { client, requests } = pagedClient(250);
-    const result = await client.collectTaskResults({ chipId: "C", qid: "6", status: "failed", maxItems: 200 });
+    const result = await client.collectTaskResults({
+      chipId: "C",
+      qid: "6",
+      status: "failed",
+      maxItems: 200,
+    });
     expect(result.items).toHaveLength(200);
     expect(result.items[0]?.task_id).toBe("t-0");
     expect(result.items[199]?.task_id).toBe("t-199");
     expect(result).toMatchObject({ total: 250, skip: 0, pages: 2, truncated: true });
-    expect(requests.map((url) => [url.searchParams.get("skip"), url.searchParams.get("limit")])).toEqual([
+    expect(
+      requests.map((url) => [url.searchParams.get("skip"), url.searchParams.get("limit")]),
+    ).toEqual([
       ["0", "100"],
       ["100", "100"],
     ]);
@@ -906,7 +1036,12 @@ describe("task result pages", () => {
 
   it("asks only for the rows still needed and stops after an empty or short page", async () => {
     const empty = pagedClient(0);
-    await expect(empty.client.collectTaskResults({ maxItems: 50 })).resolves.toMatchObject({ items: [], total: 0, pages: 1, truncated: false });
+    await expect(empty.client.collectTaskResults({ maxItems: 50 })).resolves.toMatchObject({
+      items: [],
+      total: 0,
+      pages: 1,
+      truncated: false,
+    });
     const short = pagedClient(300, { shortAt: 100 });
     const result = await short.client.collectTaskResults({ maxItems: 150 });
     expect(short.requests.map((url) => url.searchParams.get("limit"))).toEqual(["100", "50"]);
@@ -920,7 +1055,13 @@ describe("task result pages", () => {
     fetch.mockImplementation(async () => {
       calls += 1;
       if (calls > 2) throw new Error("page budget exceeded");
-      return jsonResponse({ items: [row(0)], total: 100 + calls, skip: calls - 1, limit: 1, status_counts: {} });
+      return jsonResponse({
+        items: [row(0)],
+        total: 100 + calls,
+        skip: calls - 1,
+        limit: 1,
+        status_counts: {},
+      });
     });
     const result = await client.collectTaskResults({ maxItems: 2, pageSize: 1 });
     expect(calls).toBe(2);
@@ -930,7 +1071,15 @@ describe("task result pages", () => {
 
   it("does not claim completeness when duplicate pages reach the reported end", async () => {
     const { client, fetch } = pagedClient(2);
-    fetch.mockImplementation(async () => jsonResponse({ items: [row(0)], total: 2, skip: fetch.mock.calls.length - 1, limit: 1, status_counts: {} }));
+    fetch.mockImplementation(async () =>
+      jsonResponse({
+        items: [row(0)],
+        total: 2,
+        skip: fetch.mock.calls.length - 1,
+        limit: 1,
+        status_counts: {},
+      }),
+    );
     const result = await client.collectTaskResults({ maxItems: 2, pageSize: 1 });
     expect(result).toMatchObject({ pages: 2, truncated: true });
     expect(result.items).toHaveLength(1);
@@ -945,7 +1094,9 @@ describe("task result pages", () => {
       controller.abort(new Error("cancelled between pages"));
       return page;
     });
-    await expect(client.collectTaskResults({ maxItems: 2, pageSize: 1, signal: controller.signal })).rejects.toThrow("cancelled between pages");
+    await expect(
+      client.collectTaskResults({ maxItems: 2, pageSize: 1, signal: controller.signal }),
+    ).rejects.toThrow("cancelled between pages");
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
@@ -954,13 +1105,20 @@ describe("task result pages", () => {
     await expect(failing.client.collectTaskResults({ maxItems: 200 })).rejects.toThrow();
 
     const fetch = vi.fn(async () => jsonResponse({ results: [], count: 0 }));
-    const malformed = new QDashClient(new QDashConfig({ baseUrl: "https://qdash.example/api", apiToken: "t" }), { fetch });
-    await expect(malformed.listTaskResults()).rejects.toThrow(/items is not an array; total is not an integer/);
+    const malformed = new QDashClient(
+      new QDashConfig({ baseUrl: "https://qdash.example/api", apiToken: "t" }),
+      { fetch },
+    );
+    await expect(malformed.listTaskResults()).rejects.toThrow(
+      /items is not an array; total is not an integer/,
+    );
 
     const controller = new AbortController();
     controller.abort(new Error("stopped by caller"));
     const cancelled = pagedClient(300);
-    await expect(cancelled.client.collectTaskResults({ maxItems: 200, signal: controller.signal })).rejects.toThrow("stopped by caller");
+    await expect(
+      cancelled.client.collectTaskResults({ maxItems: 200, signal: controller.signal }),
+    ).rejects.toThrow("stopped by caller");
     expect(cancelled.fetch).not.toHaveBeenCalled();
   });
 

@@ -11,6 +11,7 @@
  */
 export interface ConfigSourceResponse {
   system_id: string;
+  /** Controller backend the system runs */
   backend: string;
   mux_count: number;
   files: string[];

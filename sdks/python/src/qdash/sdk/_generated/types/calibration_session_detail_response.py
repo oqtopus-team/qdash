@@ -25,6 +25,11 @@ class CalibrationSessionDetailResponse(UniversalBaseModel):
     project_id: str
     chip_id: str
     objective: str
+    tracked_parameters: typing.Optional[typing.List[str]] = pydantic.Field(default=None)
+    """
+    Task output parameters the experiment comparison shows, in order; empty when the comparison shows every numeric output parameter
+    """
+
     created_by: str = pydantic.Field()
     """
     The signed-in user who created it

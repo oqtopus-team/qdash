@@ -1,8 +1,10 @@
 """Tests for ExecutionStateManager."""
 
+from qdash.common.utils.datetime import now
 from qdash.datamodel.execution import ExecutionStatusModel
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.datamodel.task import CalibDataModel, ParameterModel
+from qdash.datamodel.task import CalibDataModel
+from qdash.plugin_sdk import ParameterModel
 from qdash.workflow.engine.execution.models import ExecutionNote
 from qdash.workflow.engine.execution.state_manager import (
     ExecutionStateManager,
@@ -22,6 +24,32 @@ class TestExecutionStateManagerInit:
         assert manager.status == ExecutionStatusModel.SCHEDULED
         assert manager.calib_data.qubit == {}
         assert manager.calib_data.coupling == {}
+
+    def test_defaults_are_fresh_per_instance(self):
+        """Mutable defaults and creation timestamps are not shared or frozen at import."""
+        created_after = now()
+        first = ExecutionStateManager()
+        second = ExecutionStateManager()
+
+        assert second.system_info.created_at >= created_after
+        assert first.system_info is not second.system_info
+        assert first.note is not second.note
+        assert first.tags is not second.tags
+        assert first.calib_data is not second.calib_data
+
+        first.tags.append("mutated")
+        first.calib_data.qubit["0"] = {}
+        assert second.tags == []
+        assert second.calib_data.qubit == {}
+
+    def test_cancel_sets_cancelled_status(self):
+        manager = ExecutionStateManager(execution_id="exec-001").start()
+
+        manager.cancel()
+
+        assert manager.status == ExecutionStatusModel.CANCELLED
+        assert manager.end_at is not None
+        assert manager.elapsed_time is not None
 
     def test_init_with_all_fields(self):
         """Test initialization with all fields provided."""

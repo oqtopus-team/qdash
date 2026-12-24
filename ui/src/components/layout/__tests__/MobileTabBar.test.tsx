@@ -1,14 +1,18 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { MobileTabBar } from "@/components/layout/MobileTabBar";
+import { expectNoA11yViolations } from "@/test/a11y";
+import { renderWithRouter } from "@/test/router";
 
-const mockPathname = vi.hoisted(() => vi.fn(() => "/overview"));
+/** The URL the tab bar is rendered at. */
+let currentUrl = "/overview";
+
+function renderTabBar() {
+  return renderWithRouter(<MobileTabBar />, { url: currentUrl });
+}
+
 const projectState = vi.hoisted(() => ({ canEdit: true }));
-
-vi.mock("next/navigation", () => ({
-  usePathname: () => mockPathname(),
-}));
 
 vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => ({ canEdit: projectState.canEdit }),
@@ -33,7 +37,7 @@ function getMore() {
 }
 
 function isHighlighted(item: HTMLElement) {
-  return within(item).getByTestId("mobile-tab-icon").className.includes("bg-primary/15");
+  return within(item).queryByTestId("mobile-tab-indicator") !== null;
 }
 
 function getTabBar() {
@@ -43,7 +47,7 @@ function getTabBar() {
 describe("MobileTabBar", () => {
   afterEach(() => {
     cleanup();
-    mockPathname.mockReturnValue("/overview");
+    currentUrl = "/overview";
     projectState.canEdit = true;
     authState.role = "user";
     sidebarState.isMobileOpen = false;
@@ -51,7 +55,7 @@ describe("MobileTabBar", () => {
   });
 
   it("renders four labeled route links followed by a More button", () => {
-    render(<MobileTabBar />);
+    renderTabBar();
 
     const links = within(getTabBar()).getAllByRole("link");
 
@@ -80,7 +84,7 @@ describe("MobileTabBar", () => {
   });
 
   it("insets a rounded DaisyUI dock inside an in-flow nav below lg", () => {
-    render(<MobileTabBar />);
+    renderTabBar();
 
     const nav = getTabBar();
     const dock = nav.firstElementChild as HTMLElement;
@@ -100,7 +104,7 @@ describe("MobileTabBar", () => {
   });
 
   it("gives every tab a 44px minimum width, a focus outline, and no dock underline", () => {
-    render(<MobileTabBar />);
+    renderTabBar();
 
     for (const link of [...within(getTabBar()).getAllByRole("link"), getMore()]) {
       expect(link.className).toContain("min-w-11");
@@ -121,8 +125,8 @@ describe("MobileTabBar", () => {
     ["/chat", "Agent"],
     ["/chat/session-1", "Agent"],
   ])("marks only the owning tab current on %s", (pathname, label) => {
-    mockPathname.mockReturnValue(pathname);
-    render(<MobileTabBar />);
+    currentUrl = pathname;
+    renderTabBar();
 
     const current = within(getTabBar())
       .getAllByRole("link")
@@ -130,21 +134,22 @@ describe("MobileTabBar", () => {
 
     expect(current.map((link) => link.textContent)).toEqual([label]);
 
-    // Only the current tab's icon sits in the tinted primary circle.
-    const tinted = within(getTabBar())
-      .getAllByTestId("mobile-tab-icon")
-      .filter((icon) => icon.className.includes("bg-primary/15"));
-    expect(tinted).toHaveLength(1);
-    expect(tinted[0].className).toContain("rounded-full");
-    expect(tinted[0].className).toContain("text-primary");
-    expect(current[0].contains(tinted[0])).toBe(true);
+    // A single tinted primary pill, shared across tabs so it can slide, sits in the current icon.
+    const indicators = within(getTabBar()).getAllByTestId("mobile-tab-indicator");
+    expect(indicators).toHaveLength(1);
+    expect(indicators[0].className).toContain("bg-primary/15");
+    expect(indicators[0].className).toContain("rounded-full");
+    expect(indicators[0]).toHaveAttribute("aria-hidden", "true");
+    const icon = within(current[0]).getByTestId("mobile-tab-icon");
+    expect(icon.className).toContain("text-primary");
+    expect(icon.contains(indicators[0])).toBe(true);
   });
 
   it.each(["/metrics", "/task-results/abc", "/settings", "/dashboards/d1"])(
     "highlights only More on the overflow route %s",
     (pathname) => {
-      mockPathname.mockReturnValue(pathname);
-      render(<MobileTabBar />);
+      currentUrl = pathname;
+      renderTabBar();
 
       for (const link of within(getTabBar()).getAllByRole("link")) {
         expect(link.hasAttribute("aria-current")).toBe(false);
@@ -156,27 +161,27 @@ describe("MobileTabBar", () => {
   );
 
   it("leaves More plain on a tab route and on an unlisted route", () => {
-    render(<MobileTabBar />);
+    renderTabBar();
     expect(isHighlighted(getMore())).toBe(false);
     expect(getMore().hasAttribute("data-active")).toBe(false);
     cleanup();
 
-    mockPathname.mockReturnValue("/admin");
-    render(<MobileTabBar />);
+    currentUrl = "/admin";
+    renderTabBar();
     // Admin is hidden from members, so its route does not belong to More.
     expect(isHighlighted(getMore())).toBe(false);
   });
 
   it("highlights More on the Admin route for system admins", () => {
     authState.role = "admin";
-    mockPathname.mockReturnValue("/admin");
-    render(<MobileTabBar />);
+    currentUrl = "/admin";
+    renderTabBar();
 
     expect(isHighlighted(getMore())).toBe(true);
   });
 
   it("toggles the More sheet and reports it as a collapsed dialog trigger", () => {
-    render(<MobileTabBar />);
+    renderTabBar();
 
     const more = getMore();
     expect(more).toHaveAttribute("type", "button");
@@ -189,7 +194,7 @@ describe("MobileTabBar", () => {
 
   it("moves the highlight to More while the sheet is open", () => {
     sidebarState.isMobileOpen = true;
-    render(<MobileTabBar />);
+    renderTabBar();
 
     const overview = within(getTabBar()).getByRole("link", { name: "Overview" });
     // The route stays current for assistive technology; only the highlight moves.
@@ -199,9 +204,19 @@ describe("MobileTabBar", () => {
     expect(isHighlighted(getMore())).toBe(true);
   });
 
+  it("has no accessibility violations with the sliding highlight on a tab or on More", async () => {
+    renderTabBar();
+    await expectNoA11yViolations(getTabBar());
+    cleanup();
+
+    sidebarState.isMobileOpen = true;
+    renderTabBar();
+    await expectNoA11yViolations(getTabBar());
+  });
+
   it("hides the Workflow tab from members who cannot edit", () => {
     projectState.canEdit = false;
-    render(<MobileTabBar />);
+    renderTabBar();
 
     expect(
       within(getTabBar())

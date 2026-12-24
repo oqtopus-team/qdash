@@ -95,11 +95,11 @@ class _InProcessChannel:
         self.broker = broker
 
     def call(self, op: str, args: dict[str, Any]) -> Any:
-        from qdash.api.metric_runtime import executor
+        from qdash.api.metric_runtime.executor import protocol
 
         answer = json.loads(
             json.dumps(
-                executor._answer(
+                protocol.answer(
                     self.broker, {"op": op, "args": args}, deadline=time.monotonic() + 60
                 )
             )
@@ -117,6 +117,7 @@ def install_inprocess_runtime(monkeypatch: Any) -> list[dict[str, Any]]:
     the list of requests seen.
     """
     from qdash.api.metric_runtime import executor, worker
+    from qdash.api.metric_runtime.executor import dispatch
     from qdash.api.metric_runtime.policy import diagnostic, error_message
 
     requests: list[dict[str, Any]] = []
@@ -132,5 +133,5 @@ def install_inprocess_runtime(monkeypatch: Any) -> list[dict[str, Any]]:
             raise executor.ScriptFailure(error_message(exc), diagnostics=[diagnostic(exc)]) from exc
         return executor.WorkerOutcome(result=json.loads(json.dumps(result)))
 
-    monkeypatch.setattr(executor, "run_worker", run_worker)
+    monkeypatch.setattr(dispatch, "run_worker", run_worker)
     return requests

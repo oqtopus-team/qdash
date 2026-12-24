@@ -10,6 +10,7 @@ These tests verify the OneQubitScheduler functionality including:
 import pytest
 import yaml
 
+from qdash.workflow.engine.scheduler.one_qubit_grouping import build_mux_module_map
 from qdash.workflow.engine.scheduler.one_qubit_scheduler import OneQubitScheduler
 from qdash.workflow.engine.scheduler.one_qubit_types import (
     BOX_A,
@@ -256,7 +257,12 @@ class TestScheduleGeneration:
         schedule = scheduler_simple.generate(qids=["0", "4", "8"])
 
         assert isinstance(schedule, OneQubitScheduleResult)
-        assert len(schedule.stages) == 3  # A, B, Mixed
+        # MUX 0 and MUX 1 share no module and run together; MUX 2 shares ModuleA,
+        # ReadA and ModuleB with them and runs in its own stage.
+        assert [(s.box_type, s.mux_ids, s.qids) for s in schedule.stages] == [
+            (BOX_MIXED, {0, 1}, ["0", "4"]),
+            (BOX_MIXED, {2}, ["8"]),
+        ]
 
         # Check metadata
         assert schedule.metadata["total_qubits"] == 3
@@ -308,10 +314,12 @@ class TestScheduleGeneration:
         assert schedule.metadata["box_a_count"] == 2  # qubits 4 and 24
         assert schedule.metadata["mixed_count"] == 1  # qubit 0
 
-        # Box A stage should contain qubits 4 and 24
-        box_a_stages = [s for s in schedule.stages if s.box_type == BOX_A]
-        assert len(box_a_stages) == 1
-        assert set(box_a_stages[0].qids) == {"4", "24"}
+        # MUX 0 and MUX 1 share Q73A; MUX 6 (R20A) shares nothing and joins the
+        # first stage, which then mixes boxes.
+        assert [(s.box_type, s.qids) for s in schedule.stages] == [
+            (BOX_MIXED, ["0", "24"]),
+            (BOX_A, ["4"]),
+        ]
 
     def test_generate_empty_raises_error(self, scheduler_simple):
         """Test that empty qubit list raises ValueError."""
@@ -335,7 +343,7 @@ class TestSerialization:
 
         assert "stages" in result_dict
         assert "metadata" in result_dict
-        assert len(result_dict["stages"]) == 3
+        assert len(result_dict["stages"]) == 2
 
         for stage in result_dict["stages"]:
             assert "box_type" in stage
@@ -350,36 +358,7 @@ class TestSerialization:
 
         assert "OneQubitScheduleResult" in repr_str
         assert "qubits=3" in repr_str
-        assert "stages=3" in repr_str
-
-
-# ============================================================================
-# MUX Info Tests
-# ============================================================================
-
-
-class TestMuxInfo:
-    """Test MUX information retrieval."""
-
-    def test_get_mux_info(self, scheduler_simple):
-        """Test get_mux_info returns correct information."""
-        mux_info = scheduler_simple.get_mux_info()
-
-        assert 0 in mux_info
-        assert 1 in mux_info
-        assert 2 in mux_info
-
-        # MUX 0: Box A
-        assert mux_info[0]["box_label"] == "A"
-        assert mux_info[0]["qids"] == ["0", "1", "2", "3"]
-
-        # MUX 1: Box B
-        assert mux_info[1]["box_label"] == "B"
-        assert mux_info[1]["qids"] == ["4", "5", "6", "7"]
-
-        # MUX 2: Mixed
-        assert mux_info[2]["box_label"] == "A+B"
-        assert mux_info[2]["qids"] == ["8", "9", "10", "11"]
+        assert "stages=2" in repr_str
 
 
 # ============================================================================
@@ -405,7 +384,8 @@ class TestGenerateFromMux:
         assert schedule.metadata["total_qubits"] == 8
         assert schedule.metadata["box_a_count"] == 4
         assert schedule.metadata["box_b_count"] == 4
-        assert len(schedule.stages) == 2
+        # Box A and Box B MUXes without a shared module run in one stage.
+        assert len(schedule.stages) == 1
 
     def test_generate_from_mux_preserves_order_within_stage(self, scheduler_simple):
         """Test that qubit order is preserved within each stage."""
@@ -414,22 +394,14 @@ class TestGenerateFromMux:
 
         assert schedule.stages[0].qids == ["0", "1", "2", "3"]
 
-    def test_generate_from_mux_groups_by_box(self, scheduler_simple):
-        """Test that qubits are grouped by box type across MUXes."""
-        # MUX 1 (Box B) and MUX 0 (Box A) - should be in separate stages
+    def test_generate_from_mux_parallelizes_disjoint_boxes(self, scheduler_simple):
+        """MUXes on different boxes share no module, so they run in one stage."""
         schedule = scheduler_simple.generate_from_mux(mux_ids=[1, 0])
 
-        # Should have 2 stages (Box A and Box B)
-        assert len(schedule.stages) == 2
-
-        # Find Box A and Box B stages
-        box_a_stage = next(s for s in schedule.stages if s.box_type == BOX_A)
-        box_b_stage = next(s for s in schedule.stages if s.box_type == BOX_B)
-
-        # MUX 0 qubits in Box A stage
-        assert set(box_a_stage.qids) == {"0", "1", "2", "3"}
-        # MUX 1 qubits in Box B stage
-        assert set(box_b_stage.qids) == {"4", "5", "6", "7"}
+        [stage] = schedule.stages
+        assert stage.box_type == BOX_MIXED
+        assert stage.mux_ids == {0, 1}
+        assert stage.parallel_groups == [["0", "1", "2", "3"], ["4", "5", "6", "7"]]
 
     def test_generate_from_mux_empty_raises_error(self, scheduler_simple):
         """Test that empty MUX ID list raises ValueError."""
@@ -466,13 +438,8 @@ class TestGenerateFromMux:
         )
 
         assert schedule.metadata["total_qubits"] == 5
-        # Box A: 0, 1 (2,3 excluded)
-        # Box B: 4, 6, 7 (5 excluded)
-        box_a_stage = next(s for s in schedule.stages if s.box_type == BOX_A)
-        box_b_stage = next(s for s in schedule.stages if s.box_type == BOX_B)
-
-        assert set(box_a_stage.qids) == {"0", "1"}
-        assert set(box_b_stage.qids) == {"4", "6", "7"}
+        [stage] = schedule.stages
+        assert stage.parallel_groups == [["0", "1"], ["4", "6", "7"]]
 
     def test_generate_from_mux_exclude_entire_mux(self, scheduler_simple):
         """Test excluding all qubits from one MUX."""
@@ -718,21 +685,17 @@ class TestRoundScheduling:
             use_checkerboard=True,
         )
 
-        # MUX 0 is on Box A and MUX 1 on Box B, so no round mixes them. Checkerboard
-        # keeps MUX 0 (even) in natural order and runs MUX 1 (odd) as 6, 7, 4, 5;
-        # natural ordering would give 4, 5, 6, 7.
+        # MUX 0 (Box A) and MUX 1 (Box B) share no module, so every round pairs
+        # them. Checkerboard keeps MUX 0 (even) in natural order and runs MUX 1
+        # (odd) as 6, 7, 4, 5; natural ordering would give 4, 5, 6, 7.
         assert [
             (round_.round_index, round_.box_type, round_.parallel_qids)
             for round_ in schedule.rounds
         ] == [
-            (0, BOX_A, ["0"]),
-            (1, BOX_A, ["1"]),
-            (2, BOX_A, ["2"]),
-            (3, BOX_A, ["3"]),
-            (4, BOX_B, ["6"]),
-            (5, BOX_B, ["7"]),
-            (6, BOX_B, ["4"]),
-            (7, BOX_B, ["5"]),
+            (0, BOX_MIXED, ["0", "6"]),
+            (1, BOX_MIXED, ["1", "7"]),
+            (2, BOX_MIXED, ["2", "4"]),
+            (3, BOX_MIXED, ["3", "5"]),
         ]
 
     def test_round_box_separation(self, scheduler_64qv3):
@@ -743,17 +706,18 @@ class TestRoundScheduling:
             use_checkerboard=True,
         )
 
-        # Box A rounds (MUX 1, checkerboard order) run before the MIXED rounds (MUX 0).
-        assert schedule.box_types == [BOX_A, BOX_MIXED]
+        # MUX 0 and MUX 1 share Q73A, so they run in separate waves: MUX 0 (the
+        # smallest ID of the component) first, then MUX 1 in checkerboard order.
+        assert schedule.box_types == [BOX_MIXED, BOX_A]
         assert [(round_.box_type, round_.parallel_qids) for round_ in schedule.rounds] == [
-            (BOX_A, ["6"]),
-            (BOX_A, ["7"]),
-            (BOX_A, ["4"]),
-            (BOX_A, ["5"]),
             (BOX_MIXED, ["0"]),
             (BOX_MIXED, ["1"]),
             (BOX_MIXED, ["2"]),
             (BOX_MIXED, ["3"]),
+            (BOX_A, ["6"]),
+            (BOX_A, ["7"]),
+            (BOX_A, ["4"]),
+            (BOX_A, ["5"]),
         ]
 
     def test_generate_rounds_from_mux(self, scheduler_simple):
@@ -862,44 +826,6 @@ class TestRoundScheduling:
 class TestBoxBModuleSharing:
     """Tests for Box B module sharing in round scheduling."""
 
-    def test_box_b_module_map_construction(self, scheduler_64qv3):
-        """Test Box B module map is built correctly."""
-        wiring_config = scheduler_64qv3._load_wiring_config()
-        box_b_map = scheduler_64qv3._build_box_b_module_map(wiring_config)
-
-        # Mock 64Qv3 config has 2 Box B modules: R21B, U10B (8 MUXes only)
-        assert "R21B" in box_b_map
-        assert "U10B" in box_b_map
-
-        # Each Box B module controls 2 MUXes
-        assert len(box_b_map["R21B"]) == 2
-        assert len(box_b_map["U10B"]) == 2
-
-        # Verify specific MUX assignments
-        assert box_b_map["R21B"] == [0, 4]
-        assert box_b_map["U10B"] == [3, 7]
-
-    def test_mixed_mux_grouping(self, scheduler_64qv3):
-        """Test MIXED MUXes are grouped correctly by Box B sharing."""
-        wiring_config = scheduler_64qv3._load_wiring_config()
-        box_b_map = scheduler_64qv3._build_box_b_module_map(wiring_config)
-
-        # MIXED MUXes in mock config: 0, 3, 4, 7
-        mixed_mux_ids = [0, 3, 4, 7]
-
-        groups = scheduler_64qv3._group_mixed_muxes_by_box_b(mixed_mux_ids, box_b_map)
-
-        # Should have 2 groups (since each Box B module has 2 MUXes)
-        assert len(groups) == 2
-
-        # Group 0: first MUX from each Box B module (0, 3)
-        # Group 1: second MUX from each Box B module (4, 7)
-        assert 0 in groups[0]
-        assert 3 in groups[0]
-
-        assert 4 in groups[1]
-        assert 7 in groups[1]
-
     def test_mixed_8_rounds(self, scheduler_64qv3):
         """Test that MIXED scheduling generates 8 rounds (4 rounds × 2 groups)."""
         # Use all MIXED MUXes from mock config (0, 3, 4, 7)
@@ -914,53 +840,41 @@ class TestBoxBModuleSharing:
         mixed_rounds = schedule.get_rounds_by_box(BOX_MIXED)
         assert len(mixed_rounds) == 8
 
-    def test_mock_config_12_rounds(self, scheduler_64qv3):
-        """Test mock config calibration generates 12 rounds (4 A + 8 MIXED)."""
-        # Mock config has 8 MUXes: 0-7
-        # MUXes 1, 2, 5, 6 are Box A only
-        # MUXes 0, 3, 4, 7 are MIXED
+    def test_mock_config_8_rounds(self, scheduler_64qv3):
+        """All 8 mock MUXes fit in 2 module-conflict waves of 4 rounds each."""
         schedule = scheduler_64qv3.generate_rounds(
             qids=[str(i) for i in range(32)],  # 8 MUXes × 4 qubits
             use_checkerboard=True,
         )
 
-        # Should have 12 rounds total (4 A + 8 MIXED)
-        assert schedule.total_rounds == 12
-
-        # Box A: 4 rounds (4 MUXes)
-        box_a_rounds = schedule.get_rounds_by_box(BOX_A)
-        assert len(box_a_rounds) == 4
-
-        # MIXED: 8 rounds (4 MUXes in 2 groups × 4 rounds)
-        mixed_rounds = schedule.get_rounds_by_box(BOX_MIXED)
-        assert len(mixed_rounds) == 8
+        # The conflict paths 1-0-4-5 and 2-3-7-6 are 2-colorable, so Box A and
+        # MIXED MUXes share the two waves.
+        assert schedule.total_rounds == 8
+        assert schedule.get_rounds_by_box(BOX_MIXED) == schedule.rounds
 
     def test_mixed_rounds_no_box_b_sharing_conflict(self, scheduler_64qv3):
-        """Test that MUXes sharing Box B module are in different round groups."""
+        """MUXes that share a Box B module never run in the same round."""
         schedule = scheduler_64qv3.generate_rounds(
             qids=[str(i) for i in range(32)],  # 8 MUXes
             use_checkerboard=True,
         )
 
         wiring_config = scheduler_64qv3._load_wiring_config()
-        box_b_map = scheduler_64qv3._build_box_b_module_map(wiring_config)
         qid_to_mux = scheduler_64qv3._build_qubit_to_mux_map(wiring_config)
+        box_b_modules = {
+            mux_id: {module for module in modules if module.endswith("B")}
+            for mux_id, modules in build_mux_module_map(wiring_config).items()
+        }
+        # Mock 64Qv3 config: R21B drives MUXes 0 and 4, U10B drives MUXes 3 and 7.
+        assert box_b_modules[0] == box_b_modules[4] == {"R21B"}
+        assert box_b_modules[3] == box_b_modules[7] == {"U10B"}
 
-        # Check that within each round, no two qubits share a Box B module
-        mixed_rounds = schedule.get_rounds_by_box(BOX_MIXED)
-
-        for round_ in mixed_rounds:
-            # Get MUX IDs in this round
-            mux_ids_in_round = {qid_to_mux[qid] for qid in round_.parallel_qids}
-
-            # Check no Box B module conflict
-            for module_id, mux_list in box_b_map.items():
-                # Count how many MUXes from this Box B module are in the round
-                count = sum(1 for m in mux_list if m in mux_ids_in_round)
-                assert count <= 1, (
-                    f"Round {round_.round_index} has {count} MUXes sharing {module_id}: "
-                    f"{[m for m in mux_list if m in mux_ids_in_round]}"
-                )
+        for round_ in schedule.get_rounds_by_box(BOX_MIXED):
+            seen: set[str] = set()
+            for mux_id in {qid_to_mux[qid] for qid in round_.parallel_qids}:
+                shared = seen & box_b_modules[mux_id]
+                assert not shared, f"Round {round_.round_index} shares Box B modules {shared}"
+                seen |= box_b_modules[mux_id]
 
 
 # ============================================================================

@@ -1,19 +1,18 @@
-"""1-Qubit calibration steps.
+"""The 1-qubit calibration step, ``OneQubit``.
 
-This module defines steps for 1-qubit calibration:
-- CustomOneQubit: Flexible custom task execution
-- OneQubitCheck: Basic characterization (Rabi, HPI and PI pulses)
-- OneQubitFineTune: Advanced calibration (DRAG, RB, etc.)
+``OneQubit`` runs the task calls it lists on every qubit. The standard call
+lists (``CHECK_1Q_TASKS``, ``FULL_1Q_TASKS_AFTER_CHECK``, ...) live in
+:mod:`qdash.workflow.service.tasks`.
 
-Every step takes an ``execution_mode`` (default ``parallel_by_round``) that decides
+The step takes an ``execution_mode`` (default ``parallel_by_round``) that decides
 where and when its targets run; see :mod:`qdash.datamodel.one_qubit_execution_mode`
 for ``parallel_by_round`` versus ``parallel_by_mux``. With ``execution_mode="manual"``
 the step's ``rounds`` list the rounds explicitly, and they run exactly as written
-(:mod:`qdash.workflow.service.manual_rounds`). Any other value, ``rounds`` without
+(:mod:`qdash.workflow.service._internal.manual_rounds`). Any other value, ``rounds`` without
 ``manual``, or ``manual`` without ``rounds`` raises ``ValueError`` when the step
 is constructed.
 
-Every step lists its work as ``TaskCall`` entries. A step may run the same task
+The step lists its work as ``TaskCall`` entries. It may run the same task
 more than once when each occurrence has its own ``call_id``; each call on each
 target produces its own task result.
 """
@@ -21,74 +20,42 @@ target produces its own task result.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from prefect import get_run_logger
 from typing_extensions import override
 
 from qdash.common.manual_rounds import QubitRounds, qubit_rounds_for_mode
-from qdash.datamodel.calibration_pipeline import (
-    ONE_QUBIT_CHECK_METRICS,
-    ONE_QUBIT_FINE_TUNE_METRICS,
-    calls_with_configure,
-)
 from qdash.datamodel.one_qubit_execution_mode import (
     OneQubitExecutionMode,
     OneQubitStepExecutionMode,
+    validate_max_parallel_workers,
     validate_one_qubit_execution_mode,
     validate_one_qubit_step_execution_mode,
 )
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
-from qdash.workflow.service._internal.call_runner import latest_call_output
-from qdash.workflow.service.results import (
-    OneQubitResult,
-    build_one_qubit_result,
-    normalize_metric_value,
-)
+from qdash.workflow.service.results import OneQubitResult, build_one_qubit_result
 from qdash.workflow.service.steps.base import CalibrationStep
-from qdash.workflow.service.tasks import CHECK_1Q_TASKS, FULL_1Q_TASKS_AFTER_CHECK
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.session import ExecutionRuntime
-    from qdash.workflow.service.steps.pipeline import StepContext
-    from qdash.workflow.service.targets import Target
+    from logging import Logger, LoggerAdapter
 
-
-def _execute_direct_one_qubit(
-    session: ExecutionRuntime,
-    *,
-    qids: list[str],
-    plan: StepCalls,
-    stage_name: str,
-) -> dict[str, Any]:
-    """Run explicit qubit targets under a visible parent Execution."""
-    from qdash.workflow.service._internal.scheduling_tasks import (
-        run_qubit_calibrations_parallel,
-    )
-
-    if not qids:
-        return {"direct": {}}
-
-    results = run_qubit_calibrations_parallel(
-        qids=qids,
-        plan=plan,
-        worker=session.worker_spec(),
-    )
-    wrapped_results = {"direct": results}
-    session.record_stage_result(stage_name, wrapped_results)
-    return wrapped_results
+    from qdash.workflow.service._internal.runtime_protocol import StepRuntime
+    from qdash.workflow.service._internal.types import StageResultsMap
+    from qdash.workflow.service.steps.context import StepContext
+    from qdash.workflow.service.targets import MuxTargets, Target
 
 
 def _execute_scheduled_one_qubit(
-    session: ExecutionRuntime,
+    session: StepRuntime,
     *,
     qids: list[str],
     plan: StepCalls,
-    stage_name: str,
     execution_mode: OneQubitExecutionMode,
-) -> dict[str, Any]:
+    max_parallel_workers: int | None = None,
+) -> StageResultsMap:
     """Run explicit qubit targets through the same scheduler used by MUX targets."""
-    from qdash.workflow.service.strategy import OneQubitConfig, get_one_qubit_strategy
+    from qdash.workflow.service._internal.strategy import OneQubitConfig, get_one_qubit_strategy
 
     if not qids:
         return {}
@@ -101,118 +68,43 @@ def _execute_scheduled_one_qubit(
         qids=qids,
         standalone_qids=standalone_qids,
         plan=plan,
+        max_parallel_workers=max_parallel_workers,
     )
-    strategy = get_one_qubit_strategy(execution_mode)
-    result: dict[str, Any] = strategy.execute(session, config)
-    return result
+    return get_one_qubit_strategy(execution_mode).execute(session, config)
 
 
 def _execute_mux_one_qubit(
-    session: ExecutionRuntime,
+    session: StepRuntime,
     *,
-    targets: Any,
+    targets: MuxTargets,
     plan: StepCalls,
-    stage_name: str,
     execution_mode: OneQubitExecutionMode,
-) -> dict[str, Any]:
+    max_parallel_workers: int | None = None,
+) -> StageResultsMap:
     """Run MUX targets through the selected one-qubit strategy."""
-    from qdash.workflow.service.strategy import OneQubitConfig, get_one_qubit_strategy
+    from qdash.workflow.service._internal.strategy import OneQubitConfig, get_one_qubit_strategy
 
     config = OneQubitConfig(
         mux_ids=targets.mux_ids,
         exclude_qids=targets.exclude_qids,
         plan=plan,
+        max_parallel_workers=max_parallel_workers,
     )
-    result: dict[str, Any] = get_one_qubit_strategy(execution_mode).execute(session, config)
-    return result
-
-
-def _metric(raw: dict[str, Any], task_name: str, parameter: str) -> float | None:
-    return normalize_metric_value(latest_call_output(raw, task_name).get(parameter))
-
-
-def _init_mode(step: Any) -> QubitRounds | None:
-    """Validate ``execution_mode`` and ``rounds``; store the rounds as lists."""
-    step.execution_mode = validate_one_qubit_step_execution_mode(step.execution_mode)
-    rounds = qubit_rounds_for_mode(step.execution_mode, step.rounds, step=step.name)
-    step.rounds = [list(round_) for round_ in rounds] if rounds is not None else None
-    return rounds
-
-
-def _scheduled_mode(step: Any) -> OneQubitExecutionMode:
-    """The execution mode of a step that the scheduler plans."""
-    return validate_one_qubit_execution_mode(step.execution_mode)
-
-
-def _preflight_manual(step: Any, session: ExecutionRuntime) -> None:
-    """Check manual rounds against the chip before any step of the pipeline runs."""
-    if step._rounds is not None:
-        from qdash.workflow.service.manual_rounds import check_qubit_rounds
-
-        check_qubit_rounds(session, step._rounds, step=step.name)
-
-
-def _execute_manual_one_qubit(
-    step: Any, session: ExecutionRuntime, candidates: list[str], plan: StepCalls
-) -> dict[str, Any]:
-    """Run the step's manual rounds after checking them against its current qubits."""
-    from qdash.workflow.service.manual_rounds import run_qubit_rounds
-
-    if step._rounds is None:
-        raise RuntimeError("step._rounds is not set")
-    return run_qubit_rounds(session, step._rounds, plan=plan, candidates=candidates, step=step.name)
-
-
-class _OneQubitStep(CalibrationStep):
-    """Run and result helpers shared by the one-qubit steps."""
-
-    def _execute_scheduled(
-        self,
-        session: ExecutionRuntime,
-        qids: list[str],
-        plan: StepCalls | None = None,
-    ) -> dict[str, Any]:
-        """Execute explicit qubit IDs through hardware-aware scheduling."""
-        return _execute_scheduled_one_qubit(
-            session,
-            qids=qids,
-            plan=plan or self.step_calls(session),
-            stage_name=self.name,
-            execution_mode=_scheduled_mode(self),
-        )
-
-    def _execute_direct(
-        self,
-        session: ExecutionRuntime,
-        qids: list[str],
-    ) -> dict[str, Any]:
-        """Direct execution for tests and callers that explicitly need unscheduled qid parallelism."""
-        return _execute_direct_one_qubit(
-            session,
-            qids=qids,
-            plan=self.step_calls(session),
-            stage_name=self.name,
-        )
-
-    def _build_result(self, raw_results: dict[str, Any]) -> OneQubitResult:
-        """Build typed result from raw backend data."""
-        return build_one_qubit_result(raw_results, self.resolved_step_id, self._extract_metrics)
-
-    def _extract_metrics(self, raw: dict[str, Any]) -> dict[str, float]:
-        """Extract step-level metrics from one qubit's raw call results."""
-        raise NotImplementedError
+    return get_one_qubit_strategy(execution_mode).execute(session, config)
 
 
 @dataclass
-class CustomOneQubit(_OneQubitStep):
-    """Custom 1-qubit calibration step with user-defined task calls.
+class OneQubit(CalibrationStep):
+    """One-qubit calibration step that runs the listed task calls on every qubit.
 
-    This is the most flexible 1-qubit step: you specify exactly which calls to
-    run, including the same task several times with different settings.
+    The calls run in order on each qubit; a step may run the same task several
+    times when each occurrence has its own ``call_id``. ``tasks`` is required;
+    put ``TaskCall(name="Configure")`` first to configure each qubit before its
+    tasks.
 
     Example:
-        CustomOneQubit(
-            step_name="ramsey_two_pass",
+        OneQubit(
+            step_id="ramsey_two_pass",
             tasks=[
                 TaskCall(name="CheckRamsey", call_id="ramsey_coarse",
                          run={"detuning": 0.001}),
@@ -222,50 +114,64 @@ class CustomOneQubit(_OneQubitStep):
             continue_on_failure=True,
         )
 
+    The first one-qubit step of a pipeline runs on the pipeline targets. After a
+    filter, or an earlier ``OneQubit`` or ``BringUp`` step, it runs on the current
+    candidate qubits.
+
     ``continue_on_failure`` keeps a target's later calls running after one of its
     calls fails. A call's ``on_failure="stop"`` keeps a prerequisite such as
     ``Configure`` fail-fast for that target; ``on_failure="continue"`` does the
     opposite under the default fail-fast policy. The step's result keeps every
     call in order; read one with ``result.get_qubit(qid).call("ramsey_fine")``.
+    ``max_parallel_workers`` caps the worker processes of a ``parallel_batch``
+    step; ``None`` uses the server's ``QDASH_MAX_PARALLEL_WORKERS``, which also
+    caps a larger value. Other modes reject it.
+    The step derives no step-level metrics: filter on a call's output with
+    ``FilterByMetric(call_id=..., metric=...)``.
+
+    Provides: candidate_qids and its step_id (default ``one_qubit``)
     """
 
-    step_name: str = "custom_one_qubit"
-    tasks: list[TaskCall] = field(default_factory=list)
+    tasks: list[TaskCall]
     execution_mode: OneQubitStepExecutionMode = "parallel_by_round"
-    continue_on_failure: bool = False
     rounds: list[list[str]] | None = None
+    continue_on_failure: bool = False
+    max_parallel_workers: int | None = None
+    _rounds: QubitRounds | None = field(default=None, init=False, repr=False, compare=False)
 
     step_metrics: ClassVar[tuple[str, ...]] = ()
 
     def __post_init__(self) -> None:
-        self._rounds = _init_mode(self)
-        if self.step_id is not None and self.step_id != self.step_name:
-            raise ValueError(
-                f"CustomOneQubit uses step_name as its step_id; got step_name="
-                f"{self.step_name!r} and step_id={self.step_id!r}"
-            )
-        self.tasks = list(normalize_calls(self.tasks, where=f"{self.step_name}.tasks"))
+        self.execution_mode = validate_one_qubit_step_execution_mode(self.execution_mode)
+        self.max_parallel_workers = validate_max_parallel_workers(
+            self.execution_mode, self.max_parallel_workers, step=self.name
+        )
+        rounds = qubit_rounds_for_mode(self.execution_mode, self.rounds, step=self.name)
+        self.rounds = [list(round_) for round_ in rounds] if rounds is not None else None
+        self._rounds = rounds
+        self.tasks = list(normalize_calls(self.tasks, where=f"{self.name}.tasks"))
+        if not self.tasks:
+            raise ValueError(f"{self.name}: tasks must list at least one TaskCall")
 
     @property
     @override
     def name(self) -> str:
-        return self.step_name
+        return self.step_id or "one_qubit"
 
     @property
     @override
     def provides(self) -> set[str]:
-        return {self.step_name, "candidate_qids"}
+        return {self.resolved_step_id, "candidate_qids"}
 
     @property
     @override
     def connect_parent_backend(self) -> bool:
-        """parallel_by_round and manual qubit tasks connect in isolated workers."""
-        return self.execution_mode not in ("parallel_by_round", "manual")
+        """parallel_by_round, parallel_batch and manual qubit tasks connect in workers.
 
-    @override
-    def preflight(self, session: ExecutionRuntime) -> None:
-        """Check manual rounds against the chip before the pipeline starts."""
-        _preflight_manual(self, session)
+        Their tasks run only in worker processes with their own sessions, so the
+        pipeline owner opens no hardware connection of its own.
+        """
+        return self.execution_mode not in ("parallel_by_round", "parallel_batch", "manual")
 
     @override
     def calls(self) -> tuple[TaskCall, ...]:
@@ -274,23 +180,19 @@ class CustomOneQubit(_OneQubitStep):
     @override
     def execute(
         self,
-        session: ExecutionRuntime,
+        session: StepRuntime,
         targets: Target,
         ctx: StepContext,
     ) -> StepContext:
-        """Execute custom 1-qubit calibration."""
+        """Run the calls on the pipeline targets, or on the current candidates."""
         logger = get_run_logger()
-
-        if not self.tasks:
-            logger.warning("[%s] No tasks specified, skipping", self.name)
-            return ctx
-
         plan = self.step_calls(session)
         logger.info(
-            "[%s] Starting with %s calls: %s",
+            "[%s] Starting with execution_mode=%s, %s calls: %s",
             self.name,
-            len(self.tasks),
-            [call.resolved_call_id for call in self.tasks],
+            self.execution_mode,
+            len(plan.calls),
+            [call.resolved_call_id for call in plan.calls],
         )
 
         has_previous_selection = bool(ctx.filters) or ctx.get_latest_one_qubit_result() is not None
@@ -298,257 +200,120 @@ class CustomOneQubit(_OneQubitStep):
             candidates = (
                 ctx.candidate_qids
                 if has_previous_selection
-                else targets.to_qids(session.chip_id, mux_mapping=session.mux_mapping)
+                else self._target_qids(session, targets)
             )
-            raw_results = _execute_manual_one_qubit(self, session, candidates, plan)
+            raw_results = self._execute_manual(session, candidates, plan)
         elif has_previous_selection:
+            if not ctx.candidate_qids:
+                logger.warning("[%s] No candidate qubits, skipping", self.name)
+                ctx.record_step_result(
+                    self.resolved_step_id, OneQubitResult(step_id=self.resolved_step_id)
+                )
+                return ctx
+            if self.execution_mode == "parallel_batch":
+                # A filter may have dropped a MUX representative its members need.
+                from qdash.workflow.service._internal.mux_execution import (
+                    check_parallel_batch_targets,
+                )
+
+                check_parallel_batch_targets(session, plan, ctx.candidate_qids, step=self.name)
             raw_results = self._execute_scheduled(session, ctx.candidate_qids, plan)
         else:
-            from qdash.workflow.service.targets import MuxTargets
+            raw_results = self._execute_targets(session, targets, plan)
 
-            if isinstance(targets, MuxTargets):
-                raw_results = _execute_mux_one_qubit(
-                    session,
-                    targets=targets,
-                    plan=plan,
-                    stage_name=self.name,
-                    execution_mode=_scheduled_mode(self),
-                )
-            else:
-                raw_results = self._execute_scheduled(
-                    session,
-                    targets.to_qids(session.chip_id, mux_mapping=session.mux_mapping),
-                    plan,
-                )
-
-        result = self._build_result(raw_results)
-
-        # Store in metadata with step name as key, and by step_id for filters
-        ctx.metadata[self.step_name] = result
-        ctx.record_step_result(self.resolved_step_id, result)
-
-        logger.info(
-            "[%s] Completed. %s/%s successful",
-            self.name,
-            len(result.successful_qids()),
-            len(result.qubits),
-        )
-        return ctx
+        return self._complete(ctx, raw_results, logger)
 
     @override
-    def _extract_metrics(self, raw: dict[str, Any]) -> dict[str, float]:
-        """Extract metrics from raw result.
+    def preflight(self, session: StepRuntime) -> None:
+        """Check manual rounds, or a batch mode's plan, before the pipeline starts."""
+        if self._rounds is not None:
+            from qdash.workflow.service._internal.manual_rounds import check_qubit_rounds
 
-        Custom steps derive no step-level metrics; read a call's outputs with
-        ``QubitCalibData.call(call_id)`` or filter with ``call_id``. Subclasses
-        may override this for specific metric extraction.
+            check_qubit_rounds(session, self._rounds, step=self.name)
+        if self.execution_mode == "parallel_batch":
+            from qdash.workflow.service._internal.mux_execution import check_parallel_batch_plan
+
+            check_parallel_batch_plan(session, self.step_calls(session))
+        elif self.execution_mode == "simultaneous_spectroscopy":
+            from qdash.workflow.service._internal.mux_execution import (
+                check_simultaneous_spectroscopy_plan,
+            )
+
+            check_simultaneous_spectroscopy_plan(session, self.step_calls(session))
+
+    @override
+    def preflight_targets(self, session: StepRuntime, targets: Target) -> None:
+        """Reject ``parallel_batch`` targets that drop a needed MUX representative.
+
+        Later steps run on a subset of the pipeline targets, so a selection
+        rejected here could never run either.
         """
-        return {}
+        if self.execution_mode != "parallel_batch":
+            return
+        from qdash.workflow.service._internal.mux_execution import check_parallel_batch_targets
 
-
-@dataclass
-class OneQubitCheck(_OneQubitStep):
-    """Basic 1-qubit characterization step.
-
-    Executes CHECK_1Q_TASKS by default: Rabi, then the HPI and PI pulse
-    calibrations.
-
-    Provides: one_qubit_check
-    """
-
-    execution_mode: OneQubitStepExecutionMode = "parallel_by_round"
-    tasks: list[TaskCall] | None = None
-    configure: bool = False
-    rounds: list[list[str]] | None = None
-
-    step_metrics: ClassVar[tuple[str, ...]] = ONE_QUBIT_CHECK_METRICS
-
-    def __post_init__(self) -> None:
-        self._rounds = _init_mode(self)
-        self._calls = self._normalize()
-
-    def _normalize(self) -> tuple[TaskCall, ...]:
-        calls = list(self.tasks if self.tasks is not None else CHECK_1Q_TASKS)
-        return calls_with_configure(calls, configure=self.configure, where=f"{self.name}.tasks")
-
-    @property
-    @override
-    def name(self) -> str:
-        return self.step_id or "one_qubit_check"
-
-    @property
-    @override
-    def provides(self) -> set[str]:
-        return {"one_qubit_check", "candidate_qids"}
-
-    @override
-    def preflight(self, session: ExecutionRuntime) -> None:
-        """Check manual rounds against the chip before the pipeline starts."""
-        _preflight_manual(self, session)
-
-    @override
-    def calls(self) -> tuple[TaskCall, ...]:
-        return self._calls
-
-    @override
-    def execute(
-        self,
-        session: ExecutionRuntime,
-        targets: Target,
-        ctx: StepContext,
-    ) -> StepContext:
-        """Execute 1-qubit check calibration."""
-        logger = get_run_logger()
-        plan = self.step_calls(session)
-
-        logger.info(
-            "[%s] Starting with execution_mode=%s, %s calls",
-            self.name,
-            self.execution_mode,
-            len(plan.calls),
+        check_parallel_batch_targets(
+            session, self.step_calls(session), self._target_qids(session, targets), step=self.name
         )
 
+    @staticmethod
+    def _target_qids(session: StepRuntime, targets: Target) -> list[str]:
+        return targets.to_qids(
+            session.chip_id, mux_mapping=session.mux_mapping, backend_name=session.backend_name
+        )
+
+    def _execute_manual(
+        self, session: StepRuntime, candidates: list[str], plan: StepCalls
+    ) -> StageResultsMap:
+        """Run the step's manual rounds after checking them against its current qubits."""
+        from qdash.workflow.service._internal.manual_rounds import run_qubit_rounds
+
+        if self._rounds is None:
+            raise RuntimeError("step._rounds is not set")
+        return run_qubit_rounds(
+            session, self._rounds, plan=plan, candidates=candidates, step=self.name
+        )
+
+    def _execute_targets(
+        self, session: StepRuntime, targets: Target, plan: StepCalls
+    ) -> StageResultsMap:
+        """Run the pipeline targets: MUX targets by MUX, any other targets by qubit."""
         from qdash.workflow.service.targets import MuxTargets
 
-        if self._rounds is not None:
-            # OneQubitCheck always runs on the pipeline targets, as in other modes.
-            raw_results = _execute_manual_one_qubit(
-                self,
-                session,
-                targets.to_qids(session.chip_id, mux_mapping=session.mux_mapping),
-                plan,
-            )
-        elif isinstance(targets, MuxTargets):
-            raw_results = _execute_mux_one_qubit(
+        if isinstance(targets, MuxTargets):
+            return _execute_mux_one_qubit(
                 session,
                 targets=targets,
                 plan=plan,
-                stage_name=self.name,
-                execution_mode=_scheduled_mode(self),
+                execution_mode=validate_one_qubit_execution_mode(self.execution_mode),
+                max_parallel_workers=self.max_parallel_workers,
             )
-        else:
-            qids = targets.to_qids(session.chip_id, mux_mapping=session.mux_mapping)
-            raw_results = self._execute_scheduled(session, qids, plan)
+        return self._execute_scheduled(session, self._target_qids(session, targets), plan)
 
-        result = self._build_result(raw_results)
-        ctx.one_qubit_check = result
-        ctx.record_step_result(self.resolved_step_id, result)
-
-        logger.info(
-            "[%s] Completed. %s/%s successful",
-            self.name,
-            len(result.successful_qids()),
-            len(result.qubits),
-        )
-        return ctx
-
-    @override
-    def _extract_metrics(self, raw: dict[str, Any]) -> dict[str, float]:
-        """Extract metrics from the latest call of each task in the step."""
-        metrics = {}
-        if (value := _metric(raw, "CheckT1Average", "t1_average")) is not None:
-            metrics["t1_average"] = value
-        if (value := _metric(raw, "CheckT2EchoAverage", "t2_echo_average")) is not None:
-            metrics["t2_echo_average"] = value
-        return metrics
-
-
-@dataclass
-class OneQubitFineTune(_OneQubitStep):
-    """Advanced 1-qubit calibration step.
-
-    Executes FULL_1Q_TASKS_AFTER_CHECK: DRAG pulses, ReadoutClassification,
-    RandomizedBenchmarking, X90InterleavedRandomizedBenchmarking.
-
-    Requires: candidate_qids (optional, uses targets if not available)
-    Provides: one_qubit_fine_tune
-    """
-
-    execution_mode: OneQubitStepExecutionMode = "parallel_by_round"
-    tasks: list[TaskCall] | None = None
-    configure: bool = False
-    rounds: list[list[str]] | None = None
-
-    step_metrics: ClassVar[tuple[str, ...]] = ONE_QUBIT_FINE_TUNE_METRICS
-
-    def __post_init__(self) -> None:
-        self._rounds = _init_mode(self)
-        calls = list(self.tasks if self.tasks is not None else FULL_1Q_TASKS_AFTER_CHECK)
-        self._calls = calls_with_configure(
-            calls, configure=self.configure, where=f"{self.name}.tasks"
-        )
-
-    @property
-    @override
-    def name(self) -> str:
-        return self.step_id or "one_qubit_fine_tune"
-
-    @property
-    @override
-    def provides(self) -> set[str]:
-        return {"one_qubit_fine_tune", "candidate_qids"}
-
-    @override
-    def preflight(self, session: ExecutionRuntime) -> None:
-        """Check manual rounds against the chip before the pipeline starts."""
-        _preflight_manual(self, session)
-
-    @override
-    def calls(self) -> tuple[TaskCall, ...]:
-        return self._calls
-
-    @override
-    def execute(
+    def _execute_scheduled(
         self,
-        session: ExecutionRuntime,
-        targets: Target,
+        session: StepRuntime,
+        qids: list[str],
+        plan: StepCalls | None = None,
+    ) -> StageResultsMap:
+        """Execute explicit qubit IDs through hardware-aware scheduling."""
+        return _execute_scheduled_one_qubit(
+            session,
+            qids=qids,
+            plan=plan or self.step_calls(session),
+            execution_mode=validate_one_qubit_execution_mode(self.execution_mode),
+            max_parallel_workers=self.max_parallel_workers,
+        )
+
+    def _complete(
+        self,
         ctx: StepContext,
+        raw_results: StageResultsMap,
+        logger: Logger | LoggerAdapter[Logger],
     ) -> StepContext:
-        """Execute 1-qubit fine-tuning calibration."""
-        logger = get_run_logger()
-        plan = self.step_calls(session)
-
-        # Use filtered candidates from context if available
-        has_previous_selection = bool(ctx.filters) or ctx.get_latest_one_qubit_result() is not None
-        qids = (
-            ctx.candidate_qids
-            if ctx.candidate_qids or has_previous_selection
-            else targets.to_qids(session.chip_id, mux_mapping=session.mux_mapping)
-        )
-
-        logger.info(
-            "[%s] Starting with execution_mode=%s, %s calls, %s qubits",
-            self.name,
-            self.execution_mode,
-            len(plan.calls),
-            len(qids),
-        )
-
-        if self._rounds is not None:
-            raw_results = _execute_manual_one_qubit(self, session, qids, plan)
-            result = self._build_result(raw_results)
-            ctx.one_qubit_fine_tune = result
-            ctx.record_step_result(self.resolved_step_id, result)
-            logger.info(
-                "[%s] Completed. %s/%s successful",
-                self.name,
-                len(result.successful_qids()),
-                len(result.qubits),
-            )
-            return ctx
-
-        if not qids:
-            logger.warning("[%s] No candidate qubits, skipping", self.name)
-            ctx.one_qubit_fine_tune = OneQubitResult(step_id=self.resolved_step_id)
-            ctx.record_step_result(self.resolved_step_id, ctx.one_qubit_fine_tune)
-            return ctx
-
-        raw_results = self._execute_scheduled(session, qids, plan)
-
-        result = self._build_result(raw_results)
-        ctx.one_qubit_fine_tune = result
+        """Build the typed result, record it in the context and log the success count."""
+        result = build_one_qubit_result(raw_results, self.resolved_step_id)
         ctx.record_step_result(self.resolved_step_id, result)
-
         logger.info(
             "[%s] Completed. %s/%s successful",
             self.name,
@@ -556,29 +321,3 @@ class OneQubitFineTune(_OneQubitStep):
             len(result.qubits),
         )
         return ctx
-
-    @override
-    def _extract_metrics(self, raw: dict[str, Any]) -> dict[str, float]:
-        """Extract metrics from the latest call of each task in the step."""
-        metrics = {}
-        fidelity = latest_call_output(
-            raw,
-            "X90InterleavedRandomizedBenchmarkingV2",
-            fallback_task_name="X90InterleavedRandomizedBenchmarking",
-        )
-        value = normalize_metric_value(
-            fidelity.get("x90_gate_fidelity_v2", fidelity.get("x90_gate_fidelity"))
-        )
-        if value is not None:
-            metrics["x90_fidelity"] = value
-        if (value := _metric(raw, "RandomizedBenchmarking", "fidelity")) is not None:
-            metrics["rb_fidelity"] = value
-        if (value := _metric(raw, "CheckT1Average", "t1_average")) is not None:
-            metrics["t1_average"] = value
-        if (value := _metric(raw, "CheckT2EchoAverage", "t2_echo_average")) is not None:
-            metrics["t2_echo_average"] = value
-        if (
-            value := _metric(raw, "Check1QGateCoherenceLimit", "one_qubit_gate_coherence_limit")
-        ) is not None:
-            metrics["one_qubit_gate_coherence_limit"] = value
-        return metrics

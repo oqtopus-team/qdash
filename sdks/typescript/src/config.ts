@@ -114,13 +114,21 @@ const TOML_STRING_KEYS = new Set([
   "proxy",
   "user_agent",
 ]);
-const TOML_PROFILE_KEYS = new Set([...TOML_STRING_KEYS, "timeout_sec", "verify_tls", "read_attempts"]);
+const TOML_PROFILE_KEYS = new Set([
+  ...TOML_STRING_KEYS,
+  "timeout_sec",
+  "verify_tls",
+  "read_attempts",
+]);
 // Root keys of config.toml that are not profile tables. "profiles" held the profiles of the
 // earlier [profiles.<name>] layout; it stays reserved so that layout fails with a migration hint.
 const DEFAULT_PROFILE_KEY = "default_profile";
 const LEGACY_PROFILES_KEY = "profiles";
 /** Root keys of `config.toml` that cannot name a profile. */
-export const RESERVED_PROFILE_NAMES: ReadonlySet<string> = new Set([DEFAULT_PROFILE_KEY, LEGACY_PROFILES_KEY]);
+export const RESERVED_PROFILE_NAMES: ReadonlySet<string> = new Set([
+  DEFAULT_PROFILE_KEY,
+  LEGACY_PROFILES_KEY,
+]);
 
 /** Where and how a `QDash` session reaches the API. Immutable. */
 export class QDashConfig {
@@ -139,7 +147,8 @@ export class QDashConfig {
 
   constructor(options: QDashConfigOptions) {
     const problems = configProblems(options);
-    if (problems.length > 0) throw new QDashConfigError(`Invalid config values: ${problems.join(", ")}`);
+    if (problems.length > 0)
+      throw new QDashConfigError(`Invalid config values: ${problems.join(", ")}`);
     this.baseUrl = options.baseUrl.replace(/\/+$/, "");
     for (const key of STRING_OPTIONS) {
       const value = options[key];
@@ -180,7 +189,10 @@ export class QDashConfig {
   static fromEnv(env: Environment = process.env): QDashConfig {
     const baseUrl = env.QDASH_BASE_URL;
     if (!baseUrl) throw new QDashConfigError("Environment variable QDASH_BASE_URL is required.");
-    const options: Record<string, unknown> = { baseUrl, passwordEnv: env.QDASH_PASSWORD_ENV || "QDASH_PASSWORD" };
+    const options: Record<string, unknown> = {
+      baseUrl,
+      passwordEnv: env.QDASH_PASSWORD_ENV || "QDASH_PASSWORD",
+    };
     const strings = {
       apiToken: "QDASH_API_TOKEN",
       username: "QDASH_USERNAME",
@@ -198,7 +210,8 @@ export class QDashConfig {
       const raw = env[variable];
       if (!raw) return;
       const parsed = Number(raw.trim());
-      if (raw.trim() === "" || !Number.isFinite(parsed) || (integer && !Number.isInteger(parsed))) invalid.push(variable);
+      if (raw.trim() === "" || !Number.isFinite(parsed) || (integer && !Number.isInteger(parsed)))
+        invalid.push(variable);
       else options[key] = parsed;
     };
     number("QDASH_TIMEOUT_SECONDS", "timeoutSec", false);
@@ -210,7 +223,9 @@ export class QDashConfig {
     }
     if (invalid.length === 0 && isConfigOptions(options)) return new QDashConfig(options);
     if (invalid.length === 0) invalid.push(...configProblems(options).map(envName));
-    throw new QDashConfigError(`Invalid config values loaded from environment: ${invalid.join(", ")}`);
+    throw new QDashConfigError(
+      `Invalid config values loaded from environment: ${invalid.join(", ")}`,
+    );
   }
 
   /**
@@ -253,18 +268,26 @@ function envName(field: string): string {
 function configProblems(options: unknown): string[] {
   if (options === null || typeof options !== "object") return ["options"];
   const raw = options as Record<string, unknown>;
-  const problems = Object.keys(raw).filter((key) => !OPTION_KEYS.has(key) && raw[key] !== undefined);
+  const problems = Object.keys(raw).filter(
+    (key) => !OPTION_KEYS.has(key) && raw[key] !== undefined,
+  );
   // Like the Python SDK, the URL is not parsed here; a malformed one fails on the first request.
   if (typeof raw.baseUrl !== "string" || !raw.baseUrl) problems.push("baseUrl");
   for (const key of STRING_OPTIONS) {
     if (raw[key] !== undefined && typeof raw[key] !== "string") problems.push(key);
   }
   const timeout = raw.timeoutSec;
-  if (timeout !== undefined && !(typeof timeout === "number" && Number.isFinite(timeout) && timeout > 0)) {
+  if (
+    timeout !== undefined &&
+    !(typeof timeout === "number" && Number.isFinite(timeout) && timeout > 0)
+  ) {
     problems.push("timeoutSec");
   }
   const attempts = raw.readAttempts;
-  if (attempts !== undefined && !(typeof attempts === "number" && Number.isSafeInteger(attempts) && attempts >= 1)) {
+  if (
+    attempts !== undefined &&
+    !(typeof attempts === "number" && Number.isSafeInteger(attempts) && attempts >= 1)
+  ) {
     problems.push("readAttempts");
   }
   if (raw.verifyTls !== undefined && typeof raw.verifyTls !== "boolean") problems.push("verifyTls");
@@ -283,7 +306,9 @@ function parseBoolean(value: string): boolean | undefined {
 }
 
 function configDir(env: Environment): string {
-  return env.XDG_CONFIG_HOME ? join(env.XDG_CONFIG_HOME, "qdash") : join(homedir(), ".config", "qdash");
+  return env.XDG_CONFIG_HOME
+    ? join(env.XDG_CONFIG_HOME, "qdash")
+    : join(homedir(), ".config", "qdash");
 }
 
 /** `$XDG_CONFIG_HOME/qdash/config.toml`, else `~/.config/qdash/config.toml`. */
@@ -319,8 +344,13 @@ function readText(path: string): Read {
   }
 }
 
-function loadConfig(profile: string | undefined, path: string | undefined, env: Environment): QDashConfig {
-  if (profile !== undefined && typeof profile !== "string") throw new QDashConfigError("Config profile must be a string.");
+function loadConfig(
+  profile: string | undefined,
+  path: string | undefined,
+  env: Environment,
+): QDashConfig {
+  if (profile !== undefined && typeof profile !== "string")
+    throw new QDashConfigError("Config profile must be a string.");
   if (path === undefined) {
     const tomlPath = defaultConfigPath(env);
     const toml = readText(tomlPath);
@@ -370,7 +400,17 @@ function fromIni(text: string, profile: string | undefined): QDashConfig {
     return typeof raw === "string" ? raw : String(raw);
   };
   const options: Record<string, unknown> = {};
-  for (const key of ["base_url", "api_token", "username", "password_env", "project_id", "cf_access_client_id", "cf_access_client_secret", "proxy", "user_agent"] as const) {
+  for (const key of [
+    "base_url",
+    "api_token",
+    "username",
+    "password_env",
+    "project_id",
+    "cf_access_client_id",
+    "cf_access_client_secret",
+    "proxy",
+    "user_agent",
+  ] as const) {
     const found = value(key);
     if (found !== undefined) options[TOML_KEYS[key]] = found;
   }
@@ -411,7 +451,8 @@ function parseDocument(path: string, text: string): Record<string, unknown> {
   } catch (error) {
     if (error instanceof TomlError) {
       // The parser's message ends with the offending lines; keep only its reason and position.
-      const reason = error.message.split("\n")[0]?.replace(/^Invalid TOML document:\s*/, "") ?? "parse error";
+      const reason =
+        error.message.split("\n")[0]?.replace(/^Invalid TOML document:\s*/, "") ?? "parse error";
       throw new QDashConfigError(
         `Invalid TOML in config file ${path}: ${reason} (at line ${error.line}, column ${error.column})`,
       );
@@ -420,7 +461,12 @@ function parseDocument(path: string, text: string): Record<string, unknown> {
   }
 }
 
-function fromToml(path: string, text: string, profile: string | undefined, env: Environment): QDashConfig {
+function fromToml(
+  path: string,
+  text: string,
+  profile: string | undefined,
+  env: Environment,
+): QDashConfig {
   const document = parseDocument(path, text);
   if (Object.hasOwn(document, LEGACY_PROFILES_KEY)) {
     throw new QDashConfigError(
@@ -430,7 +476,9 @@ function fromToml(path: string, text: string, profile: string | undefined, env: 
   }
   const defaultProfile = document[DEFAULT_PROFILE_KEY];
   if (defaultProfile !== undefined && (typeof defaultProfile !== "string" || !defaultProfile)) {
-    throw new QDashConfigError(`default_profile in config file ${path} must be a non-empty string.`);
+    throw new QDashConfigError(
+      `default_profile in config file ${path} must be a non-empty string.`,
+    );
   }
   // Every other root key is a profile table; a root value holds a misplaced setting.
   const unknown = Object.keys(document)
@@ -441,17 +489,27 @@ function fromToml(path: string, text: string, profile: string | undefined, env: 
       `Unknown top-level keys in config file ${path}: ${unknown.join(", ")}. Put profile settings under a [<name>] table.`,
     );
   }
-  if (Object.hasOwn(document, "")) throw new QDashConfigError(`A profile in config file ${path} has an empty name.`);
+  if (Object.hasOwn(document, ""))
+    throw new QDashConfigError(`A profile in config file ${path} has an empty name.`);
   const selected = profile ?? (defaultProfile as string | undefined) ?? DEFAULT_PROFILE;
-  if (RESERVED_PROFILE_NAMES.has(selected)) throw new QDashConfigError(`Config profile name '${selected}' is reserved.`);
-  if (!Object.hasOwn(document, selected)) throw new QDashConfigError(`Config profile not found: ${selected}`);
+  if (RESERVED_PROFILE_NAMES.has(selected))
+    throw new QDashConfigError(`Config profile name '${selected}' is reserved.`);
+  if (!Object.hasOwn(document, selected))
+    throw new QDashConfigError(`Config profile not found: ${selected}`);
   return profileConfig(selected, document[selected] as Record<string, unknown>, env);
 }
 
 /** Validate one `[<name>]` profile table; error messages never carry values. */
-function profileConfig(profile: string, table: Record<string, unknown>, env: Environment): QDashConfig {
-  const unknown = Object.keys(table).filter((key) => !TOML_PROFILE_KEYS.has(key)).sort();
-  if (unknown.length > 0) throw new QDashConfigError(`Unknown keys in profile '${profile}': ${unknown.join(", ")}`);
+function profileConfig(
+  profile: string,
+  table: Record<string, unknown>,
+  env: Environment,
+): QDashConfig {
+  const unknown = Object.keys(table)
+    .filter((key) => !TOML_PROFILE_KEYS.has(key))
+    .sort();
+  if (unknown.length > 0)
+    throw new QDashConfigError(`Unknown keys in profile '${profile}': ${unknown.join(", ")}`);
   for (const key of [...TOML_STRING_KEYS].sort()) {
     if (key in table && typeof table[key] !== "string") {
       throw new QDashConfigError(`'${key}' in profile '${profile}' must be a string.`);
@@ -471,15 +529,21 @@ function profileConfig(profile: string, table: Record<string, unknown>, env: Env
   }
 
   // Empty strings mean unset, as in config.ini.
-  const raw: Record<string, unknown> = Object.fromEntries(Object.entries(table).filter(([, value]) => value !== ""));
+  const raw: Record<string, unknown> = Object.fromEntries(
+    Object.entries(table).filter(([, value]) => value !== ""),
+  );
   if ("api_token_env" in table) {
     const variable = raw.api_token_env as string | undefined;
     delete raw.api_token_env;
     if (!variable) {
-      throw new QDashConfigError(`'api_token_env' in profile '${profile}' must name an environment variable.`);
+      throw new QDashConfigError(
+        `'api_token_env' in profile '${profile}' must name an environment variable.`,
+      );
     }
     if (raw.api_token) {
-      throw new QDashConfigError(`Profile '${profile}' sets both 'api_token' and 'api_token_env'; set one.`);
+      throw new QDashConfigError(
+        `Profile '${profile}' sets both 'api_token' and 'api_token_env'; set one.`,
+      );
     }
     const token = env[variable];
     if (!token) {
@@ -489,7 +553,8 @@ function profileConfig(profile: string, table: Record<string, unknown>, env: Env
     }
     raw.api_token = token;
   }
-  if (!("base_url" in raw)) throw new QDashConfigError(`'base_url' is required in profile '${profile}'.`);
+  if (!("base_url" in raw))
+    throw new QDashConfigError(`'base_url' is required in profile '${profile}'.`);
   const options: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(raw)) {
     const field = TOML_KEYS[key as keyof typeof TOML_KEYS];
@@ -499,7 +564,9 @@ function profileConfig(profile: string, table: Record<string, unknown>, env: Env
     const problems = configProblems(options);
     const snake = Object.fromEntries(Object.entries(TOML_KEYS).map(([key, field]) => [field, key]));
     const fields = [...new Set(problems.map((field) => snake[field] ?? field))].sort();
-    throw new QDashConfigError(`Invalid config values in profile '${profile}': ${fields.join(", ")}`);
+    throw new QDashConfigError(
+      `Invalid config values in profile '${profile}': ${fields.join(", ")}`,
+    );
   }
   return new QDashConfig(options);
 }

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime  # noqa: TC003 - pydantic resolves this runtime annotation
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
 
 from qdash.api.schemas.audit import AgentAuditEvent  # noqa: TC001 - pydantic field
 from qdash.api.schemas.execution import (  # noqa: TC001 - pydantic field types
@@ -36,6 +36,13 @@ from qdash.datamodel.run import (  # noqa: TC001 - pydantic fields
     RunFlowEndState,
     RunFlowStatus,
 )
+from qdash.datamodel.run_triage import (  # noqa: TC001 - pydantic fields
+    RunTriageListItem,
+    RunTriageState,
+)
+
+MAX_TRACKED_PARAMETERS = 20
+TrackedParameterName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.]{1,100}$")]
 
 
 class CreateCalibrationSessionRequest(BaseModel):
@@ -47,6 +54,20 @@ class CreateCalibrationSessionRequest(BaseModel):
         max_length=500,
         description="What the calibration is for, in a person's words; shown with every run",
     )
+    tracked_parameters: list[TrackedParameterName] = Field(
+        default_factory=list,
+        max_length=MAX_TRACKED_PARAMETERS,
+        description=(
+            "Task output parameters the session's experiment comparison shows, in this order. "
+            "Duplicates are dropped. When empty, the comparison shows every numeric output "
+            "parameter the target's completed tasks published"
+        ),
+    )
+
+    @field_validator("tracked_parameters")
+    @classmethod
+    def _dedupe_tracked_parameters(cls, value: list[str]) -> list[str]:
+        return list(dict.fromkeys(value))
 
 
 class CloseCalibrationSessionRequest(BaseModel):
@@ -77,6 +98,13 @@ class CalibrationSessionResponse(BaseModel):
     project_id: str
     chip_id: str
     objective: str
+    tracked_parameters: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Task output parameters the experiment comparison shows, in order; empty when the "
+            "comparison shows every numeric output parameter"
+        ),
+    )
     created_by: str = Field(description="The signed-in user who created it")
     status: CalibrationSessionStatus
     origin: CalibrationSessionOrigin = Field(
@@ -129,8 +157,9 @@ class ListCalibrationSessionsResponse(BaseModel):
     )
 
 
-class CalibrationPipelineRunResponse(BaseModel):
-    """One run requested in a calibration session, with its step executions."""
+class CalibrationPipelineRunFields(BaseModel):
+    """What every read of a run of a calibration session carries; ``triage`` is added by each
+    read, with or without its structured report."""
 
     run_id: str
     calibration_session_id: str
@@ -217,13 +246,32 @@ class CalibrationPipelineRunResponse(BaseModel):
     )
 
 
-class CalibrationRunStateResponse(CalibrationPipelineRunResponse):
+class CalibrationPipelineRunResponse(CalibrationPipelineRunFields):
+    """One run requested in a calibration session, with its step executions."""
+
+    triage: RunTriageListItem | None = Field(
+        default=None,
+        description=(
+            "The run's post-run Agent triage: its configuration, status, flagged tasks, "
+            "Agent chat, and summary; null for a run without one. Its structured report is "
+            "left out here; read the run for it"
+        ),
+    )
+
+
+class CalibrationRunStateResponse(CalibrationPipelineRunFields):
     """One run of a calibration session, with its whole flow run's state read now.
 
     ``flow_end_state`` is the terminal state Prefect reports in this read, and null otherwise,
     whatever an earlier read recorded.
     """
 
+    triage: RunTriageState | None = Field(
+        default=None,
+        description=(
+            "The run's post-run Agent triage with its structured report; null for a run without one"
+        ),
+    )
     flow_status: RunFlowStatus = Field(
         description=(
             "The whole flow run's state in this read: dispatching, not_launched, running "
@@ -476,13 +524,14 @@ class CalibrationExperimentMeasurement(BaseModel):
     pipeline_dispatch_status: CalibrationPipelineRunStatus | None = None
     execution_ids: list[str] = Field(default_factory=list)
     tasks: list[CalibrationMeasuredTask] = Field(default_factory=list)
-    gate_time_ns: CalibrationMeasuredValue | None = Field(
-        default=None, description="zx90_gate_time of the latest completed task that published it"
-    )
-    cr_duration_ns: CalibrationMeasuredValue | None = None
-    cr_amplitude: CalibrationMeasuredValue | None = None
-    gate_fidelity: CalibrationMeasuredValue | None = Field(
-        default=None, description="zx90_gate_fidelity, with the benchmark's error"
+    measurements: dict[str, CalibrationMeasuredValue] = Field(
+        default_factory=dict,
+        description=(
+            "Numeric output parameters by name, each from the latest completed task on the "
+            "target that published it. When the session declares tracked parameters, only "
+            "those, in their declared order, and only the ones measured so far; otherwise "
+            "every numeric output parameter, sorted by name"
+        ),
     )
     task_seconds: float | None = Field(
         default=None, description="Sum of the target's task durations; null when none ended"
@@ -689,3 +738,22 @@ class CalibrationSessionDetailResponse(CalibrationSessionResponse):
             "without a run. Not the current or last written hardware state"
         ),
     )
+
+
+class CalibrationSessionListParams(BaseModel):
+    """Query parameters of the calibration session list."""
+
+    chip_id: str | None = Field(default=None, max_length=200)
+    status: list[CalibrationSessionStatus] | None = Field(
+        default=None, description="Only sessions in these statuses"
+    )
+    origin: list[CalibrationSessionOrigin] | None = Field(
+        default=None,
+        description=(
+            "Only sessions of these origins: manual (created for an objective) or "
+            "automatic (created by QDash for a run started without a session ID)"
+        ),
+    )
+    mine: bool = Field(default=False, description="Only sessions the signed-in user created")
+    limit: int = Field(default=20, ge=1, le=100)
+    skip: int = Field(default=0, ge=0, le=10_000)

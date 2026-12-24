@@ -8,6 +8,8 @@ import type * as QDashApi from "../index.js";
 export interface DegradationTrendResponse {
     parameter_name: string;
     qid?: string | undefined;
+    /** Chip whose consecutive versions worsened */
+    chip_id?: string | undefined;
     /** maximize or minimize */
     evaluation_mode: string;
     /** Consecutive worsening count */

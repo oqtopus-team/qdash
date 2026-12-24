@@ -49,8 +49,7 @@ jobs:
         with:
           bun-version: "1.4.0"
 
-      - name: Install UI dependencies
-        working-directory: ./ui
+      - name: Install dependencies
         run: bun install --frozen-lockfile
         continue-on-error: true
 

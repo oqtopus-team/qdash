@@ -1,5 +1,7 @@
 import React from "react";
 
+import { useAutoAnimate } from "@/hooks/useAutoAnimate";
+
 interface PageFiltersBarProps {
   children: React.ReactNode;
   /** Additional CSS classes */
@@ -23,8 +25,11 @@ interface PageFiltersBarProps {
  * ```
  */
 export function PageFiltersBar({ children, className = "" }: PageFiltersBarProps) {
+  // Groups that appear with active filters (such as a Clear action) slide in instead of popping.
+  const animateRef = useAutoAnimate<HTMLDivElement>();
   return (
     <div
+      ref={animateRef}
       // Enable wrapping to prevent filter controls from overlapping on smaller screens
       className={`flex flex-col md:flex-row md:flex-wrap md:justify-between md:items-start gap-4 ${className}`}
     >

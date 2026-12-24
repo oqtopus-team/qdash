@@ -9,17 +9,20 @@ sessions — so an execution is in at most one row. The rows of the cut page are
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
-
-from bunnet import SortDirection
+from typing import TYPE_CHECKING
 
 from qdash.api.schemas.execution_group import ListExecutionGroupsResponse
-from qdash.api.services.agent_execution_links import resolve_chip_links, utc
-from qdash.api.services.agent_session_group_summary import EPOCH
-from qdash.api.services.calibration_session_groups import resolve_chip_calibration_groups
-from qdash.api.services.execution_group_rows import MAX_LIST_CHILDREN, PageEntry, page_items
-from qdash.api.services.execution_service import day_window
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+from qdash.api.services.calibration_session.agent_execution_links import resolve_chip_links, utc
+from qdash.api.services.calibration_session.agent_session_group_summary import EPOCH
+from qdash.api.services.calibration_session.groups import resolve_chip_calibration_groups
+from qdash.api.services.execution import day_window
+from qdash.api.services.execution_group_rows import (
+    MAX_LIST_CHILDREN,
+    PageEntry,
+    RowKind,
+    page_items,
+)
+from qdash.repository.execution_history import MongoExecutionHistoryRepository
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -62,7 +65,7 @@ def list_execution_groups(
             if link.start_at is not None
         ]
 
-    rows: list[tuple[datetime, str, str]] = []
+    rows: list[tuple[datetime, RowKind, str]] = []
     for session_id in links.session_created:
         if session_id in calib.agent_parent:
             continue
@@ -84,17 +87,27 @@ def list_execution_groups(
             rows.append((max(moments), "calibration_session", cs_id))
     rows.sort(key=lambda row: (row[0], row[2]), reverse=True)
 
-    grouped_ids = sorted(set(links.by_execution) | set(calib.execution_session))
-    base = _chip_query(project_id, chip_id, window)
-    collection = ExecutionHistoryDocument.get_motor_collection()
-    total_executions = collection.count_documents(base)
-    ungrouped = {**base, "execution_id": {"$nin": grouped_ids}}
-    ungrouped_total = collection.count_documents(ungrouped)
+    # Every grouped execution was read from this chip with its start, and execution IDs are
+    # unique in a project, so the grouped ones in the window are counted here instead of
+    # being excluded from the count with a ``$nin`` of every grouped ID.
+    grouped_starts: dict[str, datetime | None] = {
+        execution_id: link.start_at for execution_id, link in links.by_execution.items()
+    }
+    for executions in calib.run_executions.values():
+        grouped_starts.update({e.execution_id: e.start_at for e in executions})
+    grouped_in_window = sum(1 for start_at in grouped_starts.values() if in_window(start_at))
+    history = MongoExecutionHistoryRepository()
+    total_executions = history.count_by_chip(
+        project_id=project_id, chip_id=chip_id, started_between=window
+    )
+    ungrouped_total = total_executions - grouped_in_window
     # The merged order needs at most skip + limit rows of each kind.
-    heads = list(
-        collection.find(ungrouped, {"_id": 0, "execution_id": 1, "start_at": 1})
-        .sort([("start_at", SortDirection.DESCENDING), ("execution_id", SortDirection.DESCENDING)])
-        .limit(skip + limit)
+    heads = history.list_heads_by_chip(
+        project_id=project_id,
+        chip_id=chip_id,
+        started_between=window,
+        excluding=frozenset(grouped_starts),
+        limit=skip + limit,
     )
 
     merged: list[PageEntry] = []
@@ -126,12 +139,3 @@ def list_execution_groups(
         limit=limit,
         children_limit=MAX_LIST_CHILDREN,
     )
-
-
-def _chip_query(
-    project_id: str, chip_id: str, window: tuple[datetime, datetime] | None
-) -> dict[str, Any]:
-    query: dict[str, Any] = {"project_id": project_id, "chip_id": chip_id}
-    if window is not None:
-        query["start_at"] = {"$gte": window[0], "$lt": window[1]}
-    return query

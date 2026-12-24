@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import runpy
 from types import SimpleNamespace
-from typing import cast
 from unittest.mock import patch
 
 import pytest
@@ -26,11 +25,8 @@ from qdash.dbmodel.execution_lock import ExecutionLockDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 from qdash.workflow.service.calib_service import (
     on_flow_cancellation,
-    on_flow_cancellation_keep_lock,
     on_flow_crashed,
-    on_flow_crashed_keep_lock,
     on_flow_failure,
-    on_flow_failure_keep_lock,
 )
 
 PROJECT_ID = "proj-1270"
@@ -108,20 +104,14 @@ def _reload_execution(
     execution_id: str = "exec-1", project_id: str = PROJECT_ID
 ) -> ExecutionHistoryDocument | None:
     """Fetch the execution history document matching the given project and execution id."""
-    return cast(
-        "ExecutionHistoryDocument | None",
-        ExecutionHistoryDocument.find_one(
-            {"project_id": project_id, "execution_id": execution_id}
-        ).run(),
-    )
+    return ExecutionHistoryDocument.find_one(
+        {"project_id": project_id, "execution_id": execution_id}
+    ).run()
 
 
 def _reload_task(task_id: str, project_id: str = PROJECT_ID) -> TaskResultHistoryDocument | None:
     """Fetch the task result history document matching the given project and task id."""
-    return cast(
-        "TaskResultHistoryDocument | None",
-        TaskResultHistoryDocument.find_one({"project_id": project_id, "task_id": task_id}).run(),
-    )
+    return TaskResultHistoryDocument.find_one({"project_id": project_id, "task_id": task_id}).run()
 
 
 def test_on_flow_crashed_closes_running_execution_and_open_tasks(init_db) -> None:
@@ -145,86 +135,6 @@ def test_on_flow_crashed_closes_running_execution_and_open_tasks(init_db) -> Non
     completed = _reload_task("task-completed")
     assert completed is not None
     assert completed.status == "completed"
-
-
-def test_on_flow_crashed_keep_lock_closes_execution_without_releasing_lock(init_db) -> None:
-    """on_flow_crashed_keep_lock closes the execution but leaves the project lock alone."""
-    _make_execution(status="running")
-    _make_task(status="running", task_id="task-running")
-    _make_task(status="completed", task_id="task-completed")
-    ExecutionLockDocument(project_id=PROJECT_ID, locked=True, execution_id="exec-1").save()
-
-    on_flow_crashed_keep_lock(None, _fake_flow_run(), None)
-
-    execution = _reload_execution()
-    assert execution is not None
-    assert execution.status == "failed"
-    assert execution.end_at is not None
-
-    running = _reload_task("task-running")
-    assert running is not None
-    assert running.status == "failed"
-    assert running.end_at is not None
-
-    completed = _reload_task("task-completed")
-    assert completed is not None
-    assert completed.status == "completed"
-
-    lock = ExecutionLockDocument.find_one({"project_id": PROJECT_ID}).run()
-    assert lock is not None
-    assert lock.locked is True
-
-
-def test_on_flow_cancellation_keep_lock_closes_execution_without_releasing_lock(init_db) -> None:
-    """on_flow_cancellation_keep_lock closes the execution but leaves the project lock alone."""
-    _make_execution(status="running")
-    _make_task(status="running", task_id="task-running")
-    _make_task(status="completed", task_id="task-completed")
-    ExecutionLockDocument(project_id=PROJECT_ID, locked=True, execution_id="exec-1").save()
-
-    on_flow_cancellation_keep_lock(None, _fake_flow_run(), None)
-
-    execution = _reload_execution()
-    assert execution is not None
-    assert execution.status == "cancelled"
-
-    running = _reload_task("task-running")
-    assert running is not None
-    assert running.status == "cancelled"
-
-    completed = _reload_task("task-completed")
-    assert completed is not None
-    assert completed.status == "completed"
-
-    lock = ExecutionLockDocument.find_one({"project_id": PROJECT_ID}).run()
-    assert lock is not None
-    assert lock.locked is True
-
-
-def test_on_flow_failure_keep_lock_closes_execution_without_releasing_lock(init_db) -> None:
-    """on_flow_failure_keep_lock closes the execution but leaves the project lock alone."""
-    _make_execution(status="running")
-    _make_task(status="running", task_id="task-running")
-    _make_task(status="completed", task_id="task-completed")
-    ExecutionLockDocument(project_id=PROJECT_ID, locked=True, execution_id="exec-1").save()
-
-    on_flow_failure_keep_lock(None, _fake_flow_run(), None)
-
-    execution = _reload_execution()
-    assert execution is not None
-    assert execution.status == "failed"
-
-    running = _reload_task("task-running")
-    assert running is not None
-    assert running.status == "failed"
-
-    completed = _reload_task("task-completed")
-    assert completed is not None
-    assert completed.status == "completed"
-
-    lock = ExecutionLockDocument.find_one({"project_id": PROJECT_ID}).run()
-    assert lock is not None
-    assert lock.locked is True
 
 
 def test_on_flow_cancellation_closes_execution_as_cancelled(init_db) -> None:
@@ -316,7 +226,7 @@ def test_single_task_terminal_hooks_release_preparing_reservation(
     init_db, hook_name, terminal_status, concurrent_claim, omitted_project
 ) -> None:
     """A task interrupted before initialization releases only its own API claim."""
-    from qdash.workflow.service import single_task_flow
+    from qdash.workflow.service._internal.flows import single_task_flow
 
     registered = {}
 

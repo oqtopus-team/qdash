@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 268" role="img" aria-label="A triage report travels in five steps. The Agent investigates flagged results and calls the qdash_submit_triage_report tool in pi-qdash, which redacts and validates the report and returns it. The agent runtime copies it onto the tool_end SSE event as triage_report. ToolTrace in the API accepts it again through accepted_triage_report, where the last valid report wins. The owning service stores it as RunTriageState.report or ExecutionTriageDocument.report.">
+  <style>
+    .qd-root { font-family: var(--vp-font-family-base, -apple-system, "Segoe UI", Roboto, sans-serif); }
+    .qd-title { fill: var(--vp-c-text-1, #1f2328); font-size: 14px; font-weight: 600; text-anchor: middle; }
+    .qd-sub { fill: var(--vp-c-text-2, #59636e); font-size: 11.5px; text-anchor: middle; }
+    .qd-label { fill: var(--vp-c-text-2, #59636e); font-size: 11.5px; }
+    .qd-edge { fill: none; stroke: var(--qd-diag-edge, #6b6b6b); stroke-width: 1.25; }
+    .qd-head { fill: var(--qd-diag-edge, #6b6b6b); }
+    .qd-ext { fill: var(--qd-diag-surface, #ffffff); stroke: var(--qd-diag-edge, #6b6b6b); stroke-opacity: 0.6; stroke-width: 1; stroke-dasharray: 4 3; }
+    .qd-client { fill: var(--qd-diag-surface, #ffffff); stroke: var(--qd-diag-border, #d4d4d4); stroke-width: 1; }
+    .qd-step { fill: var(--qd-diag-surface, #ffffff); stroke: var(--qd-diag-border, #d4d4d4); stroke-width: 1; }
+    .qd-api { fill: var(--qd-diag-surface, #ffffff); stroke: var(--qd-diag-border, #d4d4d4); stroke-width: 1; }
+    .qd-data { fill: var(--qd-diag-surface, #ffffff); stroke: var(--qd-diag-border, #d4d4d4); stroke-width: 1; }
+  </style>
+  <defs>
+    <marker id="qd-triage-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" class="qd-head"/>
+    </marker>
+  </defs>
+
+  <g class="qd-root">
+    <!-- Row 1 -->
+    <rect x="20" y="20" width="240" height="76" rx="8" class="qd-ext"/>
+    <text x="140" y="45" class="qd-title">Agent</text>
+    <text x="140" y="65" class="qd-sub">investigates the</text>
+    <text x="140" y="81" class="qd-sub">flagged results</text>
+
+    <rect x="360" y="20" width="240" height="76" rx="8" class="qd-client"/>
+    <text x="480" y="45" class="qd-title">Triage tool</text>
+    <text x="480" y="65" class="qd-sub">qdash_submit_triage_report</text>
+    <text x="480" y="81" class="qd-sub">redacts · validates</text>
+
+    <rect x="700" y="20" width="240" height="76" rx="8" class="qd-step"/>
+    <text x="820" y="45" class="qd-title">Agent runtime</text>
+    <text x="820" y="65" class="qd-sub">tool_end SSE event</text>
+    <text x="820" y="81" class="qd-sub">field triage_report</text>
+
+    <!-- Row 2 -->
+    <rect x="20" y="172" width="240" height="76" rx="8" class="qd-api"/>
+    <text x="140" y="197" class="qd-title">ToolTrace</text>
+    <text x="140" y="217" class="qd-sub">accepted_triage_report</text>
+    <text x="140" y="233" class="qd-sub">last valid report wins</text>
+
+    <rect x="360" y="172" width="240" height="76" rx="8" class="qd-data"/>
+    <text x="480" y="197" class="qd-title">Stored report</text>
+    <text x="480" y="217" class="qd-sub">RunTriageState.report</text>
+    <text x="480" y="233" class="qd-sub">ExecutionTriageDocument.report</text>
+
+    <!-- Edges -->
+    <line x1="260" y1="58" x2="358" y2="58" class="qd-edge" marker-end="url(#qd-triage-arrow)"/>
+    <text x="310" y="50" class="qd-label" text-anchor="middle">calls</text>
+
+    <line x1="600" y1="58" x2="698" y2="58" class="qd-edge" marker-end="url(#qd-triage-arrow)"/>
+    <text x="650" y="50" class="qd-label" text-anchor="middle">returns</text>
+
+    <path d="M820,96 V134 H140 V170" class="qd-edge" marker-end="url(#qd-triage-arrow)"/>
+    <text x="480" y="126" class="qd-label" text-anchor="middle">forwards the report on the SSE stream</text>
+
+    <line x1="260" y1="210" x2="358" y2="210" class="qd-edge" marker-end="url(#qd-triage-arrow)"/>
+    <text x="310" y="202" class="qd-label" text-anchor="middle">accepted</text>
+
+  </g>
+</svg>

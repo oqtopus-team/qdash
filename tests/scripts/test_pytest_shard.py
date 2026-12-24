@@ -37,7 +37,7 @@ def suite(tmp_path: Path) -> Path:
         "tests/a/test_small.py": 100,
         "tests/a/test_large.py": 90_000,
         "tests/b/test_thing.py": 30_000,
-        # pytest.ini collects test_*.py only.
+        # The pytest config collects test_*.py only.
         "tests/b/thing_test.py": 30_000,
         "tests/b/helper.py": 50_000,
         "tests/b/conftest.py": 50_000,

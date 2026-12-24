@@ -251,13 +251,13 @@ export class NotificationClient {
      */
     public markAllNotificationsRead(
         requestOptions?: NotificationClient.RequestOptions,
-    ): core.HttpResponsePromise<Record<string, number>> {
+    ): core.HttpResponsePromise<QDashApi.MarkNotificationsReadResponse> {
         return core.HttpResponsePromise.fromPromise(this.__markAllNotificationsRead(requestOptions));
     }
 
     private async __markAllNotificationsRead(
         requestOptions?: NotificationClient.RequestOptions,
-    ): Promise<core.WithRawResponse<Record<string, number>>> {
+    ): Promise<core.WithRawResponse<QDashApi.MarkNotificationsReadResponse>> {
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             _authRequest.headers,
@@ -281,7 +281,10 @@ export class NotificationClient {
             logging: this._options.logging,
         });
         if (_response.ok) {
-            return { data: _response.body as Record<string, number>, rawResponse: _response.rawResponse };
+            return {
+                data: _response.body as QDashApi.MarkNotificationsReadResponse,
+                rawResponse: _response.rawResponse,
+            };
         }
 
         if (_response.error.reason === "status-code") {

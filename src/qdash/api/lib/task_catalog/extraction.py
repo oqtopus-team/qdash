@@ -32,7 +32,7 @@ from qdash.api.lib.task_catalog.parameters import (
 )
 from qdash.api.lib.task_catalog.registry import collect_parameter_namespaces
 from qdash.api.schemas.task_file import TaskInfo
-from qdash.datamodel.task import TaskDocumentation
+from qdash.plugin_sdk import TaskDocumentation
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping

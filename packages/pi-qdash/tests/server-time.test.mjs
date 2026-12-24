@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { inZone, NON_UTC_ZONES } from "./helpers/time-zone.mjs";
-import { compareServerTimestamps, parseServerTimestamp, serverTimestampText } from "../.test-dist/lib/server-time.js";
+import {
+  compareServerTimestamps,
+  parseServerTimestamp,
+  serverTimestampText,
+} from "../.test-dist/lib/connection/server-time.js";
 
 const INSTANT = Date.UTC(2026, 10, 22, 2, 53, 20, 768);
 
@@ -57,7 +61,12 @@ test("ordering compares instants across formats and puts invalid values last", a
   await inZone("Asia/Tokyo", () => {
     // 02:00 naive (UTC) is after 10:30+09:00 (01:30 UTC) and before 02:30Z.
     const values = ["2026-11-22T02:30:00Z", "bad", "2026-11-22T02:00:00", "2026-11-22T10:30:00+09:00"];
-    assert.deepEqual([...values].sort(compareServerTimestamps), ["2026-11-22T10:30:00+09:00", "2026-11-22T02:00:00", "2026-11-22T02:30:00Z", "bad"]);
+    assert.deepEqual([...values].sort(compareServerTimestamps), [
+      "2026-11-22T10:30:00+09:00",
+      "2026-11-22T02:00:00",
+      "2026-11-22T02:30:00Z",
+      "bad",
+    ]);
     assert.equal(compareServerTimestamps("x", "y"), 0);
   });
 });

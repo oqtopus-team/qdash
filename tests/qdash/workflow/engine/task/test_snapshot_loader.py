@@ -79,51 +79,48 @@ class TestSnapshotParameterLoaderLoad:
         doc.invocation = None
         return doc
 
-    @patch("qdash.workflow.engine.task.snapshot_loader.TaskResultHistoryDocument")
-    def test_source_task_id_loads_exact_task(self, mock_doc_cls: MagicMock) -> None:
+    def test_source_task_id_loads_exact_task(self) -> None:
         """Single-task re-execution uses its stable task result ID."""
         doc = self._make_doc("CheckRabi", "0", {"freq": {"value": 5.0}}, {"shots": {"value": 1024}})
         doc.invocation = _invocation("rabi_first")
-        mock_doc_cls.find_one.return_value.run.return_value = doc
+        repo = MagicMock()
+        repo.find_by_task_id.return_value = doc
 
         loader = SnapshotParameterLoader(
             source_execution_id="exec-001",
             project_id="proj-1",
             source_task_id="task-001",
+            repository=repo,
         )
 
         assert loader.get_snapshot("CheckRabi", "0") == (
             {"freq": {"value": 5.0}},
             {"shots": {"value": 1024}},
         )
-        mock_doc_cls.find_one.assert_called_once_with(
-            {"project_id": "proj-1", "task_id": "task-001"}
-        )
-        mock_doc_cls.find.assert_not_called()
+        repo.find_by_task_id.assert_called_once_with(project_id="proj-1", task_id="task-001")
+        repo.list_by_execution.assert_not_called()
 
-    @patch("qdash.workflow.engine.task.snapshot_loader.TaskResultHistoryDocument")
-    def test_no_source_snapshot_skips_database_load(self, mock_doc_cls: MagicMock) -> None:
+    def test_no_source_snapshot_skips_database_load(self) -> None:
         """A loader without a source execution or task does not query history."""
-        loader = SnapshotParameterLoader(source_execution_id=None, project_id="proj-1")
+        repo = MagicMock()
+        loader = SnapshotParameterLoader(
+            source_execution_id=None, project_id="proj-1", repository=repo
+        )
 
         assert loader.get_snapshot("CheckRabi", "0") is None
         assert loader._cache == {}
-        mock_doc_cls.find.assert_not_called()
+        repo.list_by_execution.assert_not_called()
 
-    @patch("qdash.workflow.engine.task.snapshot_loader.TaskResultHistoryDocument")
-    def test_load_populates_cache(self, mock_doc_cls: MagicMock) -> None:
+    def test_load_populates_cache(self) -> None:
         """Test that _load fetches documents and populates the cache."""
         docs = [
             self._make_doc("CheckRabi", "0", {"freq": {"value": 5.0}}, {"shots": {"value": 1024}}),
             self._make_doc("CheckT1", "1", {"amp": {"value": 0.5}}, {}),
         ]
-        mock_query = MagicMock()
-        mock_query.sort.return_value = mock_query
-        mock_query.limit.return_value = mock_query
-        mock_query.run.return_value = docs
-        mock_doc_cls.find.return_value = mock_query
+        repo = MagicMock()
+        repo.list_by_execution.return_value = docs
 
-        loader = SnapshotParameterLoader("exec-001", "proj-1")
+        loader = SnapshotParameterLoader("exec-001", "proj-1", repository=repo)
         loader._load()
 
         assert loader._cache is not None
@@ -131,53 +128,45 @@ class TestSnapshotParameterLoaderLoad:
         assert ("CheckRabi", "0") in loader._cache
         assert ("CheckT1", "1") in loader._cache
 
-        # Verify query parameters
-        mock_doc_cls.find.assert_called_once_with(
-            {"project_id": "proj-1", "execution_id": "exec-001"}
+        repo.list_by_execution.assert_called_once_with(
+            project_id="proj-1",
+            execution_id="exec-001",
+            order_by="start_at",
+            limit=DEFAULT_SNAPSHOT_LIMIT,
         )
-        mock_query.limit.assert_called_once_with(DEFAULT_SNAPSHOT_LIMIT)
 
-    @patch("qdash.workflow.engine.task.snapshot_loader.TaskResultHistoryDocument")
-    def test_load_uses_custom_limit(self, mock_doc_cls: MagicMock) -> None:
+    def test_load_uses_custom_limit(self) -> None:
         """Test that _load uses the configured limit."""
-        mock_query = MagicMock()
-        mock_query.sort.return_value = mock_query
-        mock_query.limit.return_value = mock_query
-        mock_query.run.return_value = []
-        mock_doc_cls.find.return_value = mock_query
+        repo = MagicMock()
+        repo.list_by_execution.return_value = []
 
-        loader = SnapshotParameterLoader("exec-001", "proj-1", limit=42)
+        loader = SnapshotParameterLoader("exec-001", "proj-1", limit=42, repository=repo)
         loader._load()
 
-        mock_query.limit.assert_called_once_with(42)
+        assert repo.list_by_execution.call_args.kwargs["limit"] == 42
 
-    @patch("qdash.workflow.engine.task.snapshot_loader.TaskResultHistoryDocument")
-    def test_load_is_lazy_and_cached(self, mock_doc_cls: MagicMock) -> None:
+    def test_load_is_lazy_and_cached(self) -> None:
         """Test that _load only queries the database once."""
-        mock_query = MagicMock()
-        mock_query.sort.return_value = mock_query
-        mock_query.limit.return_value = mock_query
-        mock_query.run.return_value = []
-        mock_doc_cls.find.return_value = mock_query
+        repo = MagicMock()
+        repo.list_by_execution.return_value = []
 
-        loader = SnapshotParameterLoader("exec-001", "proj-1")
+        loader = SnapshotParameterLoader("exec-001", "proj-1", repository=repo)
         loader._load()
         loader._load()  # second call should be a no-op
 
-        mock_doc_cls.find.assert_called_once()
+        repo.list_by_execution.assert_called_once()
 
-    @patch("qdash.workflow.engine.task.snapshot_loader.TaskResultHistoryDocument")
-    def test_load_handles_db_exception(self, mock_doc_cls: MagicMock) -> None:
+    def test_load_handles_db_exception(self) -> None:
         """Test that _load sets empty cache on database failure."""
-        mock_doc_cls.find.side_effect = RuntimeError("DB connection failed")
+        repo = MagicMock()
+        repo.list_by_execution.side_effect = RuntimeError("DB connection failed")
 
-        loader = SnapshotParameterLoader("exec-001", "proj-1")
+        loader = SnapshotParameterLoader("exec-001", "proj-1", repository=repo)
         loader._load()
 
         assert loader._cache == {}
 
-    @patch("qdash.workflow.engine.task.snapshot_loader.TaskResultHistoryDocument")
-    def test_load_handles_none_parameters(self, mock_doc_cls: MagicMock) -> None:
+    def test_load_handles_none_parameters(self) -> None:
         """Test that _load defaults None parameters to empty dict."""
         doc = MagicMock()
         doc.name = "TaskA"
@@ -186,13 +175,10 @@ class TestSnapshotParameterLoaderLoad:
         doc.run_parameters = None
         doc.invocation = None
 
-        mock_query = MagicMock()
-        mock_query.sort.return_value = mock_query
-        mock_query.limit.return_value = mock_query
-        mock_query.run.return_value = [doc]
-        mock_doc_cls.find.return_value = mock_query
+        repo = MagicMock()
+        repo.list_by_execution.return_value = [doc]
 
-        loader = SnapshotParameterLoader("exec-001", "proj-1")
+        loader = SnapshotParameterLoader("exec-001", "proj-1", repository=repo)
         loader._load()
 
         assert loader._cache is not None
@@ -331,8 +317,7 @@ class TestSnapshotCallIdentity:
         with pytest.raises(SnapshotAmbiguityError, match="no call identity"):
             loader.get_snapshot("CheckRamsey", "0")
 
-    @patch("qdash.workflow.engine.task.snapshot_loader.TaskResultHistoryDocument")
-    def test_load_keeps_every_record_in_order(self, mock_doc_cls: MagicMock) -> None:
+    def test_load_keeps_every_record_in_order(self) -> None:
         docs = []
         for call_id in ("ramsey_coarse", "ramsey_fine"):
             doc = MagicMock()
@@ -342,13 +327,10 @@ class TestSnapshotCallIdentity:
             doc.run_parameters = {}
             doc.invocation = _invocation(call_id)
             docs.append(doc)
-        mock_query = MagicMock()
-        mock_query.sort.return_value = mock_query
-        mock_query.limit.return_value = mock_query
-        mock_query.run.return_value = docs
-        mock_doc_cls.find.return_value = mock_query
+        repo = MagicMock()
+        repo.list_by_execution.return_value = docs
 
-        loader = SnapshotParameterLoader("exec-001", "proj-1")
+        loader = SnapshotParameterLoader("exec-001", "proj-1", repository=repo)
 
         assert loader.get_snapshot("CheckRamsey", "0", _invocation("ramsey_coarse")) == (
             {"call": {"value": "ramsey_coarse"}},

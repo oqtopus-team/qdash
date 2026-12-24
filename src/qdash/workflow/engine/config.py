@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from qdash.common.config.plugins import get_default_backend
 from qdash.workflow.engine.task_parameters import normalize_default_run_parameters
 from qdash.workflow.paths import get_path_resolver
 
@@ -24,7 +24,9 @@ class CalibConfig:
         chip_id: Target chip ID
         qids: List of qubit IDs to calibrate
         execution_id: Unique execution identifier (e.g., "20240101-001")
-        backend_name: Backend type ('qubex' or 'fake')
+        backend_name: Backend name: 'qubex', 'qubex_emulator', or a registered plugin backend.
+            Omitted means the configured default backend, resolved when the
+            config is created (``DEFAULT_BACKEND`` or ``plugins.yaml``).
         flow_name: Flow name for display
         tags: Tags for categorization
         note: Additional notes
@@ -33,7 +35,14 @@ class CalibConfig:
         enable_github_pull: Whether to pull config from GitHub
         enable_provenance_tracking: Whether to track data provenance for lineage
         connect_backend: Whether to connect hardware during session initialization
-        configuration_mode: Qubex control layout for the session
+        configuration_mode: Control layout for the session. ``None`` leaves the
+            choice to the backend; ``ExecutionRuntime`` fills in the backend's
+            ``SessionModeCapability.default_mode`` so its workers inherit one value.
+        backend_options: Backend-specific session settings. They reach the
+            backend as ``backend_options`` in its session config, merged over
+            the backend's deployment-level ``options`` in
+            ``config/app/plugins.yaml``; top-level keys here override those
+            defaults
         task_parameters: Task-scoped run parameters, input overrides, and
             ``update_calibration_parameters`` in the canonical form of
             :mod:`qdash.workflow.engine.task_parameters`
@@ -52,7 +61,7 @@ class CalibConfig:
     chip_id: str
     qids: list[str]
     execution_id: str
-    backend_name: str = "qubex"
+    backend_name: str = field(default_factory=get_default_backend)
     flow_name: str | None = None
     tags: list[str] | None = None
     note: dict[str, Any] | None = None
@@ -62,10 +71,10 @@ class CalibConfig:
     enable_provenance_tracking: bool = True
     skip_execution: bool = False  # Isolated worker borrowing its step's Execution
     connect_backend: bool = True  # Parent may delegate all hardware work to isolated workers
-    force_update_params: bool = False  # Force backend params update regardless of R² validation
-    configuration_mode: str | None = field(
-        default_factory=lambda: os.environ.get("QUBEX_CONFIGURATION_MODE")
-    )
+    # Kept for API compatibility; a rejected or failed-R² result never updates backend params.
+    force_update_params: bool = False
+    configuration_mode: str | None = None
+    backend_options: dict[str, Any] = field(default_factory=dict)
     default_run_parameters: dict[str, Any] = field(
         default_factory=dict
     )  # Shared fallback run parameters for all tasks.
@@ -74,7 +83,7 @@ class CalibConfig:
 
     # Derived paths (computed after initialization)
     calib_data_path: str = field(default="", init=False)
-    classifier_dir: str = field(default="", init=False)
+    shared_data_dir: str = field(default="", init=False)
 
     def __post_init__(self) -> None:
         """Compute derived paths from execution_id."""
@@ -82,7 +91,7 @@ class CalibConfig:
         if self.project_id is None or self.project_id == "":
             raise ValueError("project_id is required for calibration paths")
         resolver = get_path_resolver()
-        self.classifier_dir = str(resolver.classifier_dir(self.project_id, self.chip_id))
+        self.shared_data_dir = str(resolver.shared_data_dir(self.project_id, self.chip_id))
         self.calib_data_path = str(
             resolver.execution_data_dir(self.project_id, self.chip_id, self.execution_id)
         )

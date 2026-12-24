@@ -1,6 +1,6 @@
-import type { ChatThinkingLevel } from "@/lib/chatThinking";
-import type { ModelOverride } from "@/lib/agentModels";
-import type { PendingSteer } from "@/lib/agentSteer";
+import type { ChatThinkingLevel } from "@/lib/agentChat/chatThinking";
+import type { ModelOverride } from "@/lib/agentChat/agentModels";
+import type { PendingSteer } from "@/lib/agentChat/agentSteer";
 import type {
   AnswerFeedback,
   ChatBranchOrigin,
@@ -71,7 +71,10 @@ export interface NewSessionOptions {
 
 export interface AgentChatSessionContextValue {
   sessions: AgentChatSession[];
+  /** True until the session list has been fetched (or failed to be). */
   isLoadingSessions: boolean;
+  /** Fetch the session list if it has not been asked for yet; a no-op afterwards. */
+  requestSessions: () => void;
   activeSessionId: string | null;
   activeSession: AgentChatSession | null;
   runs: Record<string, SessionRun>;
@@ -140,6 +143,8 @@ export interface TurnPlan {
   /** Where the turn's own message is in `shown`; -1 for a continue. */
   userAt: number;
   continuing: boolean;
+  /** The text the user wrote, given back to the composer if the server refuses the message. */
+  draft?: string;
   /** The chat as it was, shown again when a continue or a restore changes nothing. */
   original: ChatMessage[];
   startedAt: number;

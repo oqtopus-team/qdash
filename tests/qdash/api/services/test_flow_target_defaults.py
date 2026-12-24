@@ -1,17 +1,15 @@
 """Source target inspection must not execute user Python."""
 
-from pathlib import Path
-
 import pytest
 
-import qdash.workflow
-from qdash.api.services.flow_service.target_defaults import (
+from qdash.api.services.flow.target_defaults import (
     resolve_target_defaults,
     supported_target_modes,
 )
 from qdash.datamodel.flow_targets import TargetMode
+from qdash_qubex.manifest import FLOW_TEMPLATES_DIR
 
-TEMPLATES = Path(qdash.workflow.__file__).parent / "templates"
+TEMPLATES = FLOW_TEMPLATES_DIR
 
 
 @pytest.mark.parametrize(
@@ -42,7 +40,7 @@ def test_service_construction_does_not_declare_targets():
 def test_from_context_services_are_recognized():
     code = """
 def run(qids=["7"]):
-    cal = CalibService.from_context(resolve_calib_context("u", "c", backend="fake"))
+    cal = CalibService.from_context(resolve_calib_context("u", "c", backend="qubex_emulator"))
     cal.run(QubitTargets(qids), steps=[])
 """
     result = resolve_target_defaults(code, "run", {})
@@ -172,7 +170,7 @@ def test_dynamic_or_invalid_coupling_defaults_remain_unknown(expression):
 
 PAIR_RUN = "CalibService(u, c).run({targets}, steps={steps})"
 PAIRS = "CouplingTargets(p)"
-AUTOMATIC = "[GenerateCRSchedule(), TwoQubitCalibration()]"
+AUTOMATIC = "[GenerateCRSchedule(), TwoQubit(tasks=FULL_2Q_TASKS)]"
 
 
 def _modes(body: str, prefix: str = "") -> list[TargetMode]:
@@ -190,16 +188,19 @@ def _modes(body: str, prefix: str = "") -> list[TargetMode]:
             ["coupling_pairs"],
         ),
         # Automatic steps schedule only the directed target pairs.
-        (PAIR_RUN.format(targets=PAIRS, steps="[TwoQubitCalibration()]"), ["coupling_pairs"]),
+        (
+            PAIR_RUN.format(targets=PAIRS, steps="[TwoQubit(tasks=FULL_2Q_TASKS)]"),
+            ["coupling_pairs"],
+        ),
         # Building a schedule does not count unless the executed pipeline uses it.
         (
             f"unused = {AUTOMATIC}\n"
-            + PAIR_RUN.format(targets=PAIRS, steps="[TwoQubitCalibration()]"),
+            + PAIR_RUN.format(targets=PAIRS, steps="[TwoQubit(tasks=FULL_2Q_TASKS)]"),
             ["coupling_pairs"],
         ),
         (
             "GenerateCRSchedule()\n"
-            + PAIR_RUN.format(targets=PAIRS, steps="[TwoQubitCalibration()]"),
+            + PAIR_RUN.format(targets=PAIRS, steps="[TwoQubit(tasks=FULL_2Q_TASKS)]"),
             ["coupling_pairs"],
         ),
         (
@@ -301,7 +302,7 @@ def test_saved_sources_that_still_pass_the_run_name_keep_their_target_modes():
 )
 def test_unused_pair_step_does_not_enable_pair_overrides(steps):
     assert _modes(
-        "unused = TwoQubitCalibration()\n" + PAIR_RUN.format(targets=PAIRS, steps=steps)
+        "unused = TwoQubit(tasks=FULL_2Q_TASKS)\n" + PAIR_RUN.format(targets=PAIRS, steps=steps)
     ) == ["mux_ids", "qids"]
 
 
@@ -314,7 +315,7 @@ def test_each_run_requires_a_pair_step():
 
 
 @pytest.mark.parametrize("initial", ["[]", "[GenerateCRSchedule()]"])
-@pytest.mark.parametrize("pair", ["TwoQubitCalibration()", "CustomTwoQubit(tasks=[])"])
+@pytest.mark.parametrize("pair", ["TwoQubit(tasks=FULL_2Q_TASKS)", "TwoQubit(tasks=[])"])
 @pytest.mark.parametrize(
     "addition",
     [
@@ -334,21 +335,21 @@ def test_pair_additions_enable_overrides(initial, pair, addition):
 @pytest.mark.parametrize(
     "body",
     [
-        "steps = []\n{run}\nsteps.append(TwoQubitCalibration())",
-        "steps = []\nif s:\n    steps.append(TwoQubitCalibration())\n{run}",
-        "steps = []\nif s:\n    steps += [TwoQubitCalibration()]\n{run}",
-        "steps = []\nsteps.append(TwoQubitCalibration())\nsteps = []\n{run}",
-        "steps = [TwoQubitCalibration()]\nif s:\n    steps = []\n{run}",
-        "steps = []\n{run}\nsteps.extend([TwoQubitCalibration()])\n{run}",
-        "steps = [TwoQubitCalibration()]\n{run}\nsteps = []\n{run}",
-        "steps = []\nsteps.append(TwoQubitCalibration())\nsteps.clear()\n{run}",
-        "steps = []\nsteps.append(TwoQubitCalibration())\nalias = steps\n{run}",
-        "steps = alias = []\nsteps.append(TwoQubitCalibration())\nalias.clear()\n{run}",
-        "steps = []\nsteps.append(TwoQubitCalibration())\nedit(steps)\n{run}",
-        "steps = []\nsteps.append(TwoQubitCalibration())\nsteps[0] = ConfigureAll()\n{run}",
-        "steps = []\nsteps.extend(build_steps())\nsteps.append(TwoQubitCalibration())\n{run}",
-        "steps = []\nsteps.append(OpaqueStep())\nsteps.append(TwoQubitCalibration())\n{run}",
-        "steps = []\nif s:\n    steps.append(TwoQubitCalibration())\nelse:\n    {run}",
+        "steps = []\n{run}\nsteps.append(TwoQubit(tasks=FULL_2Q_TASKS))",
+        "steps = []\nif s:\n    steps.append(TwoQubit(tasks=FULL_2Q_TASKS))\n{run}",
+        "steps = []\nif s:\n    steps += [TwoQubit(tasks=FULL_2Q_TASKS)]\n{run}",
+        "steps = []\nsteps.append(TwoQubit(tasks=FULL_2Q_TASKS))\nsteps = []\n{run}",
+        "steps = [TwoQubit(tasks=FULL_2Q_TASKS)]\nif s:\n    steps = []\n{run}",
+        "steps = []\n{run}\nsteps.extend([TwoQubit(tasks=FULL_2Q_TASKS)])\n{run}",
+        "steps = [TwoQubit(tasks=FULL_2Q_TASKS)]\n{run}\nsteps = []\n{run}",
+        "steps = []\nsteps.append(TwoQubit(tasks=FULL_2Q_TASKS))\nsteps.clear()\n{run}",
+        "steps = []\nsteps.append(TwoQubit(tasks=FULL_2Q_TASKS))\nalias = steps\n{run}",
+        "steps = alias = []\nsteps.append(TwoQubit(tasks=FULL_2Q_TASKS))\nalias.clear()\n{run}",
+        "steps = []\nsteps.append(TwoQubit(tasks=FULL_2Q_TASKS))\nedit(steps)\n{run}",
+        "steps = []\nsteps.append(TwoQubit(tasks=FULL_2Q_TASKS))\nsteps[0] = ConfigureAll()\n{run}",
+        "steps = []\nsteps.extend(build_steps())\nsteps.append(TwoQubit(tasks=FULL_2Q_TASKS))\n{run}",
+        "steps = []\nsteps.append(OpaqueStep())\nsteps.append(TwoQubit(tasks=FULL_2Q_TASKS))\n{run}",
+        "steps = []\nif s:\n    steps.append(TwoQubit(tasks=FULL_2Q_TASKS))\nelse:\n    {run}",
     ],
 )
 def test_pair_additions_require_guaranteed_presence_at_every_run(body):
@@ -361,12 +362,12 @@ def test_pair_additions_require_guaranteed_presence_at_every_run(body):
 @pytest.mark.parametrize(
     "body",
     [
-        "steps = []\nsteps.append(TwoQubitCalibration())\n{run}\nsteps.append(ConfigureAll())\n{run}",
-        "steps = []\nif s:\n    steps.append(TwoQubitCalibration())\n    {run}",
-        "steps = []\nif s:\n    steps.append(TwoQubitCalibration())\n    {run}\nelse:\n    steps.append(CustomTwoQubit(tasks=[]))\n    {run}",
-        "steps = [TwoQubitCalibration()]\nif s:\n    steps.append(ConfigureAll())\n{run}",
-        "steps = [TwoQubitCalibration()]\n{run}\nsteps = []\nsteps.append(CustomTwoQubit(tasks=[]))\n{run}",
-        "pair = TwoQubitCalibration()\nsteps = [pair]\n{run}",
+        "steps = []\nsteps.append(TwoQubit(tasks=FULL_2Q_TASKS))\n{run}\nsteps.append(ConfigureAll())\n{run}",
+        "steps = []\nif s:\n    steps.append(TwoQubit(tasks=FULL_2Q_TASKS))\n    {run}",
+        "steps = []\nif s:\n    steps.append(TwoQubit(tasks=FULL_2Q_TASKS))\n    {run}\nelse:\n    steps.append(TwoQubit(tasks=[]))\n    {run}",
+        "steps = [TwoQubit(tasks=FULL_2Q_TASKS)]\nif s:\n    steps.append(ConfigureAll())\n{run}",
+        "steps = [TwoQubit(tasks=FULL_2Q_TASKS)]\n{run}\nsteps = []\nsteps.append(TwoQubit(tasks=[]))\n{run}",
+        "pair = TwoQubit(tasks=FULL_2Q_TASKS)\nsteps = [pair]\n{run}",
     ],
 )
 def test_pair_presence_follows_enclosing_blocks_and_each_run(body):
@@ -378,8 +379,110 @@ def test_pair_presence_follows_enclosing_blocks_and_each_run(body):
 def test_manual_pair_addition_still_disallows_overrides():
     assert (
         _modes(
-            'steps = []\nsteps.append(CustomTwoQubit(execution_mode="manual", rounds=[]))\n'
+            'steps = []\nsteps.append(TwoQubit(execution_mode="manual", rounds=[]))\n'
             + PAIR_RUN.format(targets=PAIRS, steps="steps")
         )
         == []
     )
+
+
+@pytest.mark.parametrize(
+    ("statement", "parameters", "expected"),
+    [
+        ("targets = QubitTargets(qids=qids if qids is not None else QIDS)", {}, ["1", "2"]),
+        ("targets = QubitTargets(qids=qids if qids is not None else QIDS)", {"qids": ["9"]}, ["9"]),
+        (
+            "targets = QubitTargets(qids=qids) if qids is not None else QubitTargets(qids=QIDS)",
+            {},
+            ["1", "2"],
+        ),
+        (
+            "targets = QubitTargets(qids=qids) if qids is not None else QubitTargets(qids=QIDS)",
+            {"qids": ["9"]},
+            ["9"],
+        ),
+        ("targets = QubitTargets(qids=list(QIDS))", {}, ["1", "2"]),
+        ("targets = QubitTargets(qids=list(qids) if qids else list(QIDS))", {}, ["1", "2"]),
+        ("targets = QubitTargets(qids=tuple(QIDS))", {}, ["1", "2"]),
+    ],
+)
+def test_conditional_expressions_and_copies_resolve(statement, parameters, expected):
+    code = f"""
+QIDS = ["1", "2"]
+def run(qids=None):
+    {statement}
+    CalibrationSession.from_context(ctx).run(targets, steps=[])
+"""
+    result = resolve_target_defaults(code, "run", parameters)
+    assert result is not None
+    assert list(result.qids or []) == expected
+
+
+def test_copied_module_constants_resolve_for_mux_targets():
+    code = """
+MUX_IDS = [0, 3]
+def run(mux_ids=None):
+    selected = list(mux_ids) if mux_ids is not None else list(MUX_IDS)
+    CalibrationSession.from_context(ctx).run(MuxTargets(mux_ids=selected), steps=[])
+"""
+    result = resolve_target_defaults(code, "run", {})
+    assert result is not None
+    assert result.mux_ids == [0, 3]
+
+
+def test_copying_a_constant_keeps_the_constant_resolvable():
+    code = 'QIDS = ["1"]\ndef run():\n    copy = list(QIDS)\n    QubitTargets(QIDS)'
+    result = resolve_target_defaults(code, "run", {})
+    assert result is not None
+    assert result.qids == ["1"]
+
+
+def test_conditional_target_follows_inline_run_argument():
+    code = """
+QIDS = ["1"]
+def run(qids=None):
+    session = CalibrationSession.from_context(ctx)
+    session.run(QubitTargets(qids) if qids else QubitTargets(QIDS), steps=[])
+"""
+    result = resolve_target_defaults(code, "run", {})
+    assert result is not None
+    assert result.qids == ["1"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        # The test depends on an argument without a known value.
+        "QubitTargets(qids=QIDS if flag else ['2'])",
+        "QubitTargets(qids=['1']) if flag else MuxTargets(mux_ids=[0])",
+        # Copies of something that is not a known list.
+        "QubitTargets(qids=list(load()))",
+        "QubitTargets(qids=list(QIDS, extra))",
+        "QubitTargets(qids=list(*groups))",
+        "QubitTargets(qids=sorted(QIDS))",
+        # A mutated source is not resolved through its copy.
+        "QIDS.append('3')\n    QubitTargets(qids=list(QIDS))",
+    ],
+)
+def test_unresolvable_conditionals_and_copies_remain_unknown(body):
+    code = f'QIDS = ["1"]\ndef run(flag, groups=[]):\n    {body}'
+    assert resolve_target_defaults(code, "run", {}) is None
+
+
+def test_shadowed_list_is_not_treated_as_a_copy():
+    code = 'QIDS = ["1"]\nfrom lab import list\ndef run():\n    QubitTargets(qids=list(QIDS))'
+    assert resolve_target_defaults(code, "run", {}) is None
+
+
+@pytest.mark.parametrize(
+    "binding",
+    [
+        "try:\n        pass\n    except ValueError as list:\n        pass",
+        "match flag:\n        case list:\n            pass",
+        "match flag:\n        case [*list]:\n            pass",
+        "match flag:\n        case {**list}:\n            pass",
+    ],
+)
+def test_exception_and_match_bindings_shadow_list(binding):
+    code = f'QIDS = ["1"]\ndef run(flag=None):\n    {binding}\n    QubitTargets(qids=list(QIDS))'
+    assert resolve_target_defaults(code, "run", {}) is None

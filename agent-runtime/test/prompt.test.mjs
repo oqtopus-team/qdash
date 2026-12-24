@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { buildSystemPrompt } from "../src/prompt.ts";
+import { buildSystemPrompt } from "../src/context/prompt.ts";
 
 test("Japanese language codes become an explicit user-facing instruction", () => {
   const prompt = buildSystemPrompt("ja", "en");
@@ -21,9 +21,15 @@ test("write tools always require approval by the user, not the model", () => {
 
 test("only the steps of an approved auto agent session run without a card, and nothing continues by itself", () => {
   const prompt = buildSystemPrompt("auto", "en");
-  assert.match(prompt, /`qdash_run_agent_session_step` and `qdash_request_agent_human`: they run at once, without a card, because the user already approved the agent session \(autonomy auto\)/);
+  assert.match(
+    prompt,
+    /`qdash_run_agent_session_step` and `qdash_request_agent_human`: they run at once, without a card, because the user already approved the agent session \(autonomy auto\)/,
+  );
   // A recorded stop decision is not a stop: only the end tool ends a session.
-  assert.match(prompt, /`nextAction` `stop` or `complete` changes no session state\. To stop or finish an agent session, call `qdash_end_agent_session`/);
+  assert.match(
+    prompt,
+    /`nextAction` `stop` or `complete` changes no session state\. To stop or finish an agent session, call `qdash_end_agent_session`/,
+  );
   assert.match(prompt, /A stopped conversation does not continue by itself/);
 });
 
@@ -36,7 +42,10 @@ test("nontrivial work gets brief progress updates in the reply language, apart f
   assert.match(prompt, /Do not narrate every tool call/);
   assert.match(prompt, /results or time estimates that no tool returned/);
   assert.match(prompt, /do not share your internal reasoning in updates/);
-  assert.match(prompt, /answer directly or with one quick tool call gets the answer without updates/);
+  assert.match(
+    prompt,
+    /answer directly or with one quick tool call gets the answer without updates/,
+  );
   assert.match(prompt, /The final answer stands on its own/);
   // The update rules come after the direct-answer rule and before the language rule.
   assert.ok(prompt.indexOf("short direct answer") < prompt.indexOf("Progress updates:"));
@@ -69,7 +78,10 @@ test("local extension tools are introduced after the pi-qdash tool guide", () =>
   assert.doesNotMatch(buildSystemPrompt("auto", "en", [], "qdash guide"), /Additional tools/);
 });
 
-import { buildUserInstructionsSection, MAX_USER_INSTRUCTIONS_CHARS } from "../src/prompt.ts";
+import {
+  buildUserInstructionsSection,
+  MAX_USER_INSTRUCTIONS_CHARS,
+} from "../src/context/prompt.ts";
 
 test("user instructions become a section that cannot lift the approval rule", () => {
   const section = buildUserInstructionsSection("  Answer in Japanese.  ");
@@ -84,11 +96,14 @@ test("user instructions become a section that cannot lift the approval rule", ()
 
 test("a language in the user's preferences sets the reply language under auto", () => {
   assert.match(buildSystemPrompt("auto", "en"), /in a message or in their preferences below/);
-  assert.match(buildUserInstructionsSection("Answer in Japanese."), /a language they name here is the reply language/);
+  assert.match(
+    buildUserInstructionsSection("Answer in Japanese."),
+    /a language they name here is the reply language/,
+  );
 });
 
 test("code mode and deferred tools are explained when offered", async () => {
-  const { CODEMODE_GUIDELINE, deferredToolsGuideline } = await import("../src/codemode.ts");
+  const { CODEMODE_GUIDELINE, deferredToolsGuideline } = await import("../src/tools/codemode.ts");
   const prompt = buildSystemPrompt("en", "en", [], "Tool list", null, false, null, null, {
     codemode: CODEMODE_GUIDELINE,
     deferredTools: deferredToolsGuideline(["qdash_list_cryostats", "qdash_list_cooldowns"]),
@@ -97,13 +112,22 @@ test("code mode and deferred tools are explained when offered", async () => {
   assert.match(prompt, /Scripts can call only QDash's read-only tools/);
   // Script results are parsed values: read fields directly, JSON.parse only real JSON strings.
   assert.match(prompt, /already parsed\), not to its text answer/);
-  assert.match(prompt, /`const page = await tools\.qdash_list_task_results\(\{ limit: 100 \}\); text\(page\.total\)`/);
-  assert.match(prompt, /do not call `JSON\.parse` on it, which fails on an object; parse only a value that is actually a JSON string/);
+  assert.match(
+    prompt,
+    /`const page = await tools\.qdash_list_task_results\(\{ limit: 100 \}\); text\(page\.total\)`/,
+  );
+  assert.match(
+    prompt,
+    /do not call `JSON\.parse` on it, which fails on an object; parse only a value that is actually a JSON string/,
+  );
   assert.match(prompt, /call `tool_search` with the tool name/);
   assert.match(prompt, /Deferred tools: qdash_list_cooldowns, qdash_list_cryostats/);
   assert.equal(deferredToolsGuideline([]), null);
   // Tools the guide names are marked there, not listed twice.
-  const marked = deferredToolsGuideline(["qdash_list_cryostats", "qdash_list_cooldowns"], new Set(["qdash_list_cryostats"]));
+  const marked = deferredToolsGuideline(
+    ["qdash_list_cryostats", "qdash_list_cooldowns"],
+    new Set(["qdash_list_cryostats"]),
+  );
   assert.match(marked, /Tools marked \* in the tool guide are deferred/);
   assert.match(marked, /Other deferred tools: qdash_list_cooldowns$/);
   assert.doesNotMatch(marked, /qdash_list_cryostats/);
@@ -111,14 +135,16 @@ test("code mode and deferred tools are explained when offered", async () => {
 });
 
 test("the investigation policy shared with pi CLI sits beside the runtime's own rules", async () => {
-  const { investigationPolicyBullets } = await import("@oqtopus-team/pi-qdash/extensions/lib/qdash-guidance.ts");
+  const { investigationPolicyBullets } =
+    await import("@oqtopus-team/pi-qdash/extensions/lib/guidance/qdash-guidance.ts");
   const prompt = buildSystemPrompt("auto", "en");
   const guidelines = prompt.slice(prompt.indexOf("Guidelines:\n"));
   for (const bullet of investigationPolicyBullets()) {
     assert.ok(guidelines.includes(`${bullet}\n`), `missing shared rule: ${bullet}`);
     assert.equal(prompt.split(bullet).length, 2, `shared rule appears more than once: ${bullet}`);
   }
-  const { requestPolicyBullets } = await import("@oqtopus-team/pi-qdash/extensions/lib/qdash-guidance.ts");
+  const { requestPolicyBullets } =
+    await import("@oqtopus-team/pi-qdash/extensions/lib/guidance/qdash-guidance.ts");
   for (const bullet of requestPolicyBullets()) {
     assert.ok(guidelines.includes(`${bullet}\n`), `missing request rule: ${bullet}`);
     assert.equal(prompt.split(bullet).length, 2, `request rule appears more than once: ${bullet}`);

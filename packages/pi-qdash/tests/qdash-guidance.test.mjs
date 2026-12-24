@@ -8,7 +8,7 @@ import {
   BUNDLED_QDASH_SKILL_PATH,
   installQDashGuidance,
   QDASH_GUIDANCE_SECTION,
-} from "../.test-dist/lib/guidance-hook.js";
+} from "../.test-dist/lib/guidance/guidance-hook.js";
 import {
   extractToolRouting,
   investigationPolicyBullets,
@@ -16,13 +16,14 @@ import {
   QDASH_REQUEST_POLICY,
   requestPolicyBullets,
   toolRoutingNames,
-} from "../.test-dist/lib/qdash-guidance.js";
+} from "../.test-dist/lib/guidance/qdash-guidance.js";
 import qdashExtension from "../.test-dist/qdash.js";
 
 const SKILL = readFileSync(new URL("../skills/qdash/SKILL.md", import.meta.url), "utf8");
 
 // Instructions that belong to the QDash Agent Runtime's chat host, not to pi CLI.
-const RUNTIME_ONLY = /render_ui|render_chart|ask_user|read_skill|approval card|tool_search|codemode|deferred|no filesystem or shell/i;
+const RUNTIME_ONLY =
+  /render_ui|render_chart|ask_user|read_skill|approval card|tool_search|codemode|deferred|no filesystem or shell/i;
 
 /** The pi-qdash extension as pi CLI loads it, with its tools and event handlers. */
 function loadExtension() {
@@ -57,21 +58,33 @@ function promptOptions(selectedTools, extra = {}) {
 
 async function runHooks(handlers, options) {
   for (const handler of handlers.get("before_agent_start") ?? []) {
-    await handler({ type: "before_agent_start", messageType: "user", prompt: "hi", systemPrompt: "", systemPromptOptions: options }, {});
+    await handler(
+      { type: "before_agent_start", messageType: "user", prompt: "hi", systemPrompt: "", systemPromptOptions: options },
+      {},
+    );
   }
 }
 
 test("the policy is host-neutral", () => {
   assert.ok(QDASH_INVESTIGATION_POLICY.length > 0);
-  assert.deepEqual(investigationPolicyBullets(), QDASH_INVESTIGATION_POLICY.map((rule) => `- ${rule}`));
+  assert.deepEqual(
+    investigationPolicyBullets(),
+    QDASH_INVESTIGATION_POLICY.map((rule) => `- ${rule}`),
+  );
   for (const rule of QDASH_INVESTIGATION_POLICY) assert.doesNotMatch(rule, RUNTIME_ONLY);
   assert.match(QDASH_INVESTIGATION_POLICY.join("\n"), /tool result or from the user/);
-  assert.match(QDASH_INVESTIGATION_POLICY.join("\n"), /call `qdash_current_time` each time.*answer in UTC; never infer their time zone from their language or the host's setting/);
+  assert.match(
+    QDASH_INVESTIGATION_POLICY.join("\n"),
+    /call `qdash_current_time` each time.*answer in UTC; never infer their time zone from their language or the host's setting/,
+  );
 });
 
 test("the request policy is host-neutral and grants no write", () => {
   assert.ok(QDASH_REQUEST_POLICY.length > 0);
-  assert.deepEqual(requestPolicyBullets(), QDASH_REQUEST_POLICY.map((rule) => `- ${rule}`));
+  assert.deepEqual(
+    requestPolicyBullets(),
+    QDASH_REQUEST_POLICY.map((rule) => `- ${rule}`),
+  );
   for (const rule of QDASH_REQUEST_POLICY) {
     assert.doesNotMatch(rule, RUNTIME_ONLY);
     // Skills own flows and tasks; the shared rules name none.
@@ -90,13 +103,25 @@ test("a broad calibration asks agentic or workflow once, and the answer approves
   const rule = QDASH_REQUEST_POLICY.find((item) => /can run two ways/.test(item));
   assert.ok(rule, "no execution-mode rule");
   // Two options, asked before anything is created or run, only when nothing settles it.
-  assert.match(rule, /agentic, where you choose each next measurement from the results inside the scope the user approves/);
-  assert.match(rule, /as a workflow, where the whole sequence \(a saved template or flow, or a composed pipeline\) is set out for review first/);
+  assert.match(
+    rule,
+    /agentic, where you choose each next measurement from the results inside the scope the user approves/,
+  );
+  assert.match(
+    rule,
+    /as a workflow, where the whole sequence \(a saved template or flow, or a composed pipeline\) is set out for review first/,
+  );
   assert.match(rule, /When neither the request, the conversation, nor the host's context settles which one/);
-  assert.match(rule, /ask one short question with those two options before you create an agent session or compose, save, or run a flow or pipeline/);
+  assert.match(
+    rule,
+    /ask one short question with those two options before you create an agent session or compose, save, or run a flow or pipeline/,
+  );
   // Explicit wording and an earlier answer are reused, not asked again.
   assert.match(rule, /keep the answer for the rest of the conversation/);
-  assert.match(rule, /"Step by step based on the results" or continuing a session means agentic; "run this flow" or a named template means a workflow; do not ask again/);
+  assert.match(
+    rule,
+    /"Step by step based on the results" or continuing a session means agentic; "run this flow" or a named template means a workflow; do not ask again/,
+  );
   // Reads and single remeasurements never get the question.
   assert.match(rule, /A question about stored values or a remeasurement of one property needs no such question/);
   // A preference only: approvals, session scope, and stops stay; no switching past a stop.
@@ -110,15 +135,24 @@ test("a broad calibration asks agentic or workflow once, and the answer approves
 
 test("the calibration skills carry the same execution-mode choice", () => {
   assert.match(SKILL, /For single-qubit calibration both paths fit/);
-  assert.match(SKILL, /ask once, with those two options, before creating a session or composing,\nsaving, or running a flow or pipeline/);
-  assert.match(SKILL, /A workflow does not have to be a new pipeline: a saved\ntemplate or flow that fits the goal is the simpler choice/);
+  assert.match(
+    SKILL,
+    /ask once, with those two options, before creating a session or composing,\nsaving, or running a flow or pipeline/,
+  );
+  assert.match(
+    SKILL,
+    /A workflow does not have to be a new pipeline: a saved\ntemplate or flow that fits the goal is the simpler choice/,
+  );
   assert.match(SKILL, /a read of stored\nresults, or a remeasurement of one property such as T1 needs no question/);
   assert.match(SKILL, /it approves no write, so each path's own approvals still apply/);
   // Neither path is a fallback for the other.
   assert.match(SKILL, /Do not run the same task through a flow or pipeline instead/);
   assert.match(SKILL, /is reported, not routed into an agent session; changing path is\nthe user's decision/);
   const oneQubit = readFileSync(new URL("../skills/qdash-one-qubit-calibration/SKILL.md", import.meta.url), "utf8");
-  assert.match(oneQubit, /ask once as the `qdash` skill describes; once they\nchoose the agentic path, follow `qdash-agent-calibration`/);
+  assert.match(
+    oneQubit,
+    /ask once as the `qdash` skill describes; once they\nchoose the agentic path, follow `qdash-agent-calibration`/,
+  );
 });
 
 test("the bundled skill has a routing guide that names real pi-qdash tools", () => {
@@ -239,35 +273,61 @@ test("an unreadable skill leaves the policy in place", async () => {
 });
 
 test("with pi's codemode and tool_search active, the section gives chat's script and deferred-tool rules", () => {
-  const declared = ["read", "codemode", "tool_search", "qdash_list_chips", "qdash_get_default_chip", "qdash_list_chip_qubits"];
-  const section = buildQDashGuidanceSection(declared, SKILL, { deferredTools: ["qdash_list_cooldowns", "qdash_list_cryostats", "qdash_config_info"] });
+  const declared = [
+    "read",
+    "codemode",
+    "tool_search",
+    "qdash_list_chips",
+    "qdash_get_default_chip",
+    "qdash_list_chip_qubits",
+  ];
+  const section = buildQDashGuidanceSection(declared, SKILL, {
+    deferredTools: ["qdash_list_cooldowns", "qdash_list_cryostats", "qdash_config_info"],
+  });
   assert.match(section, /QDash scripts and tool loading:/);
   assert.match(section, /Use `codemode` when a question needs many read-only QDash calls/);
   assert.match(section, /call `tool_search` with the tool name/);
   // Deferred tools the routing guide names are marked there.
   if (extractToolRouting(SKILL, ["qdash_list_cooldowns"])) assert.match(section, /`qdash_list_cooldowns`\*/);
   // Without tool_search the deferred tools are unreachable and go unmentioned.
-  const noLoader = buildQDashGuidanceSection(["codemode", "qdash_list_chips"], SKILL, { deferredTools: ["qdash_list_cooldowns"] });
+  const noLoader = buildQDashGuidanceSection(["codemode", "qdash_list_chips"], SKILL, {
+    deferredTools: ["qdash_list_cooldowns"],
+  });
   assert.doesNotMatch(noLoader, /tool_search|qdash_list_cooldowns/);
   assert.match(noLoader, /Use `codemode`/);
   // Neither active: no orchestration rules at all.
-  assert.doesNotMatch(buildQDashGuidanceSection(["qdash_list_chips"], SKILL, { deferredTools: ["qdash_list_cooldowns"] }), RUNTIME_ONLY);
+  assert.doesNotMatch(
+    buildQDashGuidanceSection(["qdash_list_chips"], SKILL, { deferredTools: ["qdash_list_cooldowns"] }),
+    RUNTIME_ONLY,
+  );
 });
 
 test("the script rule says tool results are parsed values, not JSON text", async () => {
-  const { QDASH_SCRIPT_GUIDELINE } = await import("../.test-dist/lib/qdash-guidance.js");
-  assert.match(QDASH_SCRIPT_GUIDELINE, /resolves to its response data as a JavaScript value \(an object or array, already parsed\)/);
-  assert.match(QDASH_SCRIPT_GUIDELINE, /do not call `JSON\.parse` on it, which fails on an object; parse only a value that is actually a JSON string/);
+  const { QDASH_SCRIPT_GUIDELINE } = await import("../.test-dist/lib/guidance/qdash-guidance.js");
+  assert.match(
+    QDASH_SCRIPT_GUIDELINE,
+    /resolves to its response data as a JavaScript value \(an object or array, already parsed\)/,
+  );
+  assert.match(
+    QDASH_SCRIPT_GUIDELINE,
+    /do not call `JSON\.parse` on it, which fails on an object; parse only a value that is actually a JSON string/,
+  );
   // The example awaits the call and reads a field of the page object directly.
-  assert.match(QDASH_SCRIPT_GUIDELINE, /`const page = await tools\.qdash_list_task_results\(\{ limit: 100 \}\); text\(page\.total\)`/);
+  assert.match(
+    QDASH_SCRIPT_GUIDELINE,
+    /`const page = await tools\.qdash_list_task_results\(\{ limit: 100 \}\); text\(page\.total\)`/,
+  );
   assert.doesNotMatch(QDASH_SCRIPT_GUIDELINE, /JSON\.parse\(await/);
   // "as JSON" read as a JSON string and led scripts to JSON.parse an object.
   assert.doesNotMatch(QDASH_SCRIPT_GUIDELINE, /data as JSON\b/);
 });
 
 test("chat and the pi CLI give the same script and deferred-tool rules", async () => {
-  const { QDASH_SCRIPT_GUIDELINE, deferredToolsGuideline } = await import("../.test-dist/lib/qdash-guidance.js");
-  const section = buildQDashGuidanceSection(["codemode", "tool_search", "qdash_list_chips"], null, { deferredTools: ["qdash_list_cryostats"] });
+  const { QDASH_SCRIPT_GUIDELINE, deferredToolsGuideline } =
+    await import("../.test-dist/lib/guidance/qdash-guidance.js");
+  const section = buildQDashGuidanceSection(["codemode", "tool_search", "qdash_list_chips"], null, {
+    deferredTools: ["qdash_list_cryostats"],
+  });
   assert.ok(section.includes(QDASH_SCRIPT_GUIDELINE));
   assert.ok(section.includes(deferredToolsGuideline(["qdash_list_cryostats"])));
 });
@@ -276,7 +336,10 @@ test("an unexpected tool failure may be reported by the user; ordinary refusals 
   const rule = QDASH_INVESTIGATION_POLICY.find((item) => item.includes("GitHub bug form"));
   assert.ok(rule);
   assert.match(rule, /an HTTP 5xx, or a response the tool could not read/);
-  assert.match(rule, /A refused step, a failed measurement, a rejected candidate or quality gate, a declined approval, or input to correct is not a bug/);
+  assert.match(
+    rule,
+    /A refused step, a failed measurement, a rejected candidate or quality gate, a declined approval, or input to correct is not a bug/,
+  );
   assert.match(rule, /Never say an issue was filed\./);
   assert.match(rule, /without credentials, prompts, or full results/);
 });

@@ -6,22 +6,74 @@
 [![Slack](https://img.shields.io/badge/Slack-OQTOPUS-pink.svg?logo=slack&style=flat)](https://join.slack.com/t/oqtopus/shared_invite/zt-3bpjb7yc3-Vg8IYSMY1m5wV3DR~TMSnw)
 [![Documentation](docs/public/images/qdash-docs-badge.svg)](https://oqtopus-team.github.io/qdash/)
 
-QDash is a web platform for running qubit calibration workflows, reviewing measurement results,
-and tracking calibration parameters and their history.
+QDash is an open-source platform for automating and managing qubit calibration. It brings
+calibration workflows, measurement results, and parameter provenance together in one place.
 
 <img src="docs/public/images/qdash-demo.gif" alt="QDash calibration demo" width="100%" />
 
-[Watch the demo with sound](https://oqtopus-team.github.io/qdash/user-guide/what-is-qdash#demo)
+[Watch the demo with sound](https://oqtopus-team.github.io/qdash/user-guide/what-is-qdash/#demo)
 
-## Start Here
+## Features
 
-- [Try QDash](https://oqtopus-team.github.io/qdash/user-guide/setup) with the Fake backend, then
-  [run your first calibration](https://oqtopus-team.github.io/qdash/user-guide/first-calibration).
-- [Connect hardware](https://oqtopus-team.github.io/qdash/user-guide/setup/qubex-backend) with the Qubex backend.
-- [Use QDash](https://oqtopus-team.github.io/qdash/user-guide/) to run workflows, review results, and share findings.
-- [Develop QDash](https://oqtopus-team.github.io/qdash/developer-guide/) to change and test the code.
+- **Workflow orchestration** — Define, schedule, and automate calibration workflows.
+- **Measurement visualization** — Explore measurement results and monitor device performance over time.
+- **Calibration provenance** — Track how calibration parameters are produced, updated, and used.
+- **Extensibility** — Integrate existing control stacks and custom calibration routines through plugins.
 
-Read [System Updates](https://oqtopus-team.github.io/qdash/user-guide/system-updates) before upgrading.
+## Bring Your Own Control
+
+QDash follows a Bring Your Own Control (BYOC) model that separates calibration management from
+hardware control.
+
+Qubex ships as the default backend. Integrate other laboratory control stacks as standalone plugins
+built on `qdash-plugin-sdk`.
+
+![QDash architecture: the web UI, SDKs and CLI, and optional AI Agent call the QDash API; QDash core (API, Prefect workflow engine, and storage) and every plugin depend on the qdash-plugin-sdk contract, and core never imports a plugin; control backend plugins include qdash-qubex (default), qdash-qubex-emulator, qdash-qibocal-emulator, qdash-tergite-emulator, qdash-qm for Quantum Machines controllers, or your lab's own control stack, alongside extensions such as qdash-slack](docs/diagrams/qdash-overview-architecture.svg)
+
+[Learn how to build a plugin](https://oqtopus-team.github.io/qdash/developer-guide/workflow/plugins/).
+
+## Getting Started
+
+Deploy QDash from a source checkout with Docker Compose. You need Git, Docker with Compose
+v2.24.4 or later, Python 3, and [Task](https://taskfile.dev/). Clone the repository and create
+`.env`:
+
+```sh
+git clone --branch main https://github.com/oqtopus-team/qdash.git
+cd qdash
+cp .env.example .env
+```
+
+The example selects the Qubex emulator (`DEFAULT_BACKEND="qubex_emulator"`), so you can try QDash
+without quantum hardware. Replace the example passwords in `.env`, such as
+`QDASH_ADMIN_PASSWORD`. For laboratory hardware, set `DEFAULT_BACKEND="qubex"` and
+[prepare the Qubex configuration](https://oqtopus-team.github.io/qdash/user-guide/setup/qubex-backend/)
+first. Then build and start the stack:
+
+```sh
+task deploy-local
+```
+
+`task deploy-local` checks the configuration, pulls the configured knowledge repository, and runs
+`docker compose up -d --build --remove-orphans`. Use `task deploy` instead to also start the
+`tunnel` profile for
+[remote access](https://oqtopus-team.github.io/qdash/user-guide/setup/#enable-remote-access).
+Open http://localhost:5714 and sign in with `QDASH_ADMIN_USERNAME` and `QDASH_ADMIN_PASSWORD`
+from `.env`.
+
+Prebuilt container images (`deploy/compose.yaml`) are a preview in v1.12 for trying QDash with
+the Qubex emulator without building from source; see the
+[prebuilt image guide](./deploy/README.md).
+
+- [Set up QDash](https://oqtopus-team.github.io/qdash/user-guide/setup/)
+- [Run your first calibration](https://oqtopus-team.github.io/qdash/user-guide/first-calibration/)
+- [Connect your hardware](https://oqtopus-team.github.io/qdash/user-guide/setup/qubex-backend/)
+
+## Documentation
+
+- [User Guide](https://oqtopus-team.github.io/qdash/user-guide/)
+- [Developer Guide](https://oqtopus-team.github.io/qdash/developer-guide/)
+- [System Updates](https://oqtopus-team.github.io/qdash/user-guide/system-updates/)
 
 ## Citation
 
@@ -33,4 +85,5 @@ Use [CITATION.cff](./CITATION.cff) to cite QDash.
 
 Open a [GitHub issue](https://github.com/oqtopus-team/qdash/issues) or email
 [oqtopus-team@googlegroups.com](mailto:oqtopus-team@googlegroups.com).
-QDash is licensed under [Apache 2.0](./LICENSE).
+
+QDash is licensed under the [Apache License 2.0](./LICENSE).

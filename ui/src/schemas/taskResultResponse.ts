@@ -16,6 +16,7 @@ import type { TaskResultResponseRunParameters } from './taskResultResponseRunPar
 import type { TaskResultResponseSourceTaskId } from './taskResultResponseSourceTaskId';
 import type { TaskResultResponseStartAt } from './taskResultResponseStartAt';
 import type { TaskResultResponseUserId } from './taskResultResponseUserId';
+import type { TaskWarning } from './taskWarning';
 
 /**
  * Response model for task result by task_id.
@@ -63,8 +64,12 @@ export interface TaskResultResponse {
   tags?: string[];
   message?: string;
   stack_trace?: string;
+  /** Borderline quality warnings the task reported; empty for clean or older results. */
+  warnings?: TaskWarning[];
   source_task_id?: TaskResultResponseSourceTaskId;
   re_executions?: ReExecutionEntry[];
+  /** Whether the backend this result was measured on can re-analyze it (previews under /reanalysis) */
+  reanalyzable?: boolean;
   start_at?: TaskResultResponseStartAt;
   end_at?: TaskResultResponseEndAt;
   elapsed_time?: TaskResultResponseElapsedTime;

@@ -8,7 +8,7 @@ group's status is the session's while each child keeps its own execution's statu
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from fastapi import HTTPException
@@ -20,15 +20,15 @@ from qdash.api.schemas.agent_session import (
     RespondAgentInterventionRequest,
     SubmitAgentActionRequest,
 )
-from qdash.api.services.agent_execution_links import link_for_execution
-from qdash.api.services.agent_intervention_service import AgentInterventionService
-from qdash.api.services.agent_session_audit import AgentSessionAuditService
-from qdash.api.services.agent_session_service import AgentSessionService
+from qdash.api.services.agent.intervention import AgentInterventionService
+from qdash.api.services.agent.session.audit import AgentSessionAuditService
+from qdash.api.services.agent.session.service import AgentSessionService
+from qdash.api.services.calibration_session.agent_execution_links import link_for_execution
+from qdash.api.services.execution import ExecutionService
 from qdash.api.services.execution_group_service import (
     MAX_LIST_CHILDREN,
     ExecutionGroupService,
 )
-from qdash.api.services.execution_service import ExecutionService
 from qdash.datamodel.agent_session import (
     AgentActionType,
     AgentAutonomy,
@@ -112,7 +112,7 @@ def _session(sessions: AgentSessionService, *, project_id: str = PROJECT, chip_i
 
 
 def _set_created(session_id: str, at: datetime) -> None:
-    AgentSessionDocument.get_motor_collection().update_one(
+    AgentSessionDocument.get_collection().update_one(
         {"session_id": session_id}, {"$set": {"created_at": at}}
     )
 
@@ -142,7 +142,7 @@ def _submit(
     )
     if repeat_of is not None and repeat_of != "":
         # As an autonomous repeat records it; the gate checks of autonomy are tested elsewhere.
-        AgentActionDocument.get_motor_collection().update_one(
+        AgentActionDocument.get_collection().update_one(
             {"action_id": submitted.action_id},
             {"$set": {"metadata.repeat_of_action_id": repeat_of}},
         )
@@ -190,7 +190,7 @@ def _dispatch(
     with_result: bool = True,
 ) -> str:
     """Give an action its real execution and task result, as dispatch and the worker would."""
-    AgentActionDocument.get_motor_collection().update_one(
+    AgentActionDocument.get_collection().update_one(
         {"action_id": action_id},
         {
             "$set": {
@@ -274,10 +274,7 @@ def _asked(node: AgentSessionGraphNode) -> AgentSessionGraphIntervention:
 
 
 def _execution_doc(execution_id: str) -> ExecutionHistoryDocument:
-    doc = cast(
-        "ExecutionHistoryDocument | None",
-        ExecutionHistoryDocument.find_one({"execution_id": execution_id}).run(),
-    )
+    doc = ExecutionHistoryDocument.find_one({"execution_id": execution_id}).run()
     assert doc is not None
     return doc
 
@@ -546,7 +543,7 @@ def test_in_flight_idle_completed_and_expired(
     assert summary.status == AgentSessionStatus.ACTIVE
     assert summary.counts.in_flight == 1
 
-    ExecutionHistoryDocument.get_motor_collection().update_one(
+    ExecutionHistoryDocument.get_collection().update_one(
         {"execution_id": "agent-exec-1"}, {"$set": {"status": "completed"}}
     )
     summary = _summary(groups.list_groups(project_id=PROJECT, chip_id=CHIP).items[0])
@@ -554,7 +551,7 @@ def test_in_flight_idle_completed_and_expired(
     assert summary.status == AgentSessionStatus.ACTIVE
     assert summary.counts.in_flight == 0
 
-    AgentSessionDocument.get_motor_collection().update_one(
+    AgentSessionDocument.get_collection().update_one(
         {"session_id": session.session_id},
         {"$set": {"expires_at": datetime.now(UTC) - timedelta(minutes=1)}},
     )
@@ -563,7 +560,7 @@ def test_in_flight_idle_completed_and_expired(
     assert summary.stored_status == AgentSessionStatus.ACTIVE
 
     done = _session(sessions)
-    AgentSessionDocument.get_motor_collection().update_one(
+    AgentSessionDocument.get_collection().update_one(
         {"session_id": done.session_id}, {"$set": {"status": "completed"}}
     )
     statuses = {
@@ -760,9 +757,7 @@ def _node(graph: AgentSessionGraphResponse, action_id: str) -> AgentSessionGraph
 
 
 def _set_action(action_id: str, **fields: Any) -> None:
-    AgentActionDocument.get_motor_collection().update_one(
-        {"action_id": action_id}, {"$set": fields}
-    )
+    AgentActionDocument.get_collection().update_one({"action_id": action_id}, {"$set": fields})
 
 
 def _group(result: ListExecutionGroupsResponse, session_id: str) -> ExecutionGroupItem:
@@ -813,7 +808,10 @@ def test_two_sessions_naming_one_execution_agree_on_the_earliest_action(
     assert lost.session.counts.measurements == 0
 
     # The audit must attribute scientific results to the same winning action.
-    from qdash.api.services.agent_session_audit import _measurement_facts, _Records
+    from qdash.api.services.agent.session.audit_records import (
+        SessionAuditRecords,
+        measurement_facts,
+    )
 
     for session_id, action_id, owns_result in (
         (second.session_id, late.action_id, True),
@@ -821,9 +819,9 @@ def test_two_sessions_naming_one_execution_agree_on_the_earliest_action(
     ):
         session_doc = AgentSessionDocument.find_one({"session_id": session_id}).run()
         assert session_doc is not None
-        records = _Records(session_doc)
+        records = SessionAuditRecords(session_doc)
         action_doc = next(a for a in records.actions if a.action_id == action_id)
-        facts, missing = _measurement_facts(records, action_doc)
+        facts, missing = measurement_facts(records, action_doc)
         assert (action_id in records.task_results) is owns_result
         if not owns_result:
             assert facts["execution_id"] is None
@@ -960,7 +958,7 @@ def _snapshot() -> dict[str, list[dict[str, Any]]]:
     from qdash.dbmodel.agent_session import AgentInterventionDocument
 
     return {
-        model.__name__: list(model.get_motor_collection().find({}).sort("_id", 1))
+        model.__name__: list(model.get_collection().find({}).sort("_id", 1))
         for model in (
             AgentSessionDocument,
             AgentActionDocument,
@@ -980,10 +978,10 @@ def test_graph_of_overdue_session_with_pending_records_writes_nothing(
     first = _submit(sessions, session.session_id, key="a-1")
     _dispatch(session.session_id, first.action_id, sequence=1, start=BASE)
     pending = _submit(sessions, session.session_id, key="a-2")
-    payload = AgentActionDocument.get_motor_collection().find_one(
+    payload = AgentActionDocument.get_collection().find_one(
         {"action_id": pending.action_id}, {"_id": 0}
     )
-    AgentActionDocument.get_motor_collection().delete_one({"action_id": pending.action_id})
+    AgentActionDocument.get_collection().delete_one({"action_id": pending.action_id})
     opened = sessions.interventions.create_intervention(
         project_id=PROJECT,
         session_id=session.session_id,
@@ -1000,13 +998,13 @@ def test_graph_of_overdue_session_with_pending_records_writes_nothing(
         ),
     )
     # As a crash between the counting update and the record writes leaves them.
-    intervention = AgentInterventionDocument.get_motor_collection().find_one(
+    intervention = AgentInterventionDocument.get_collection().find_one(
         {"intervention_id": opened.intervention_id}, {"_id": 0}
     )
-    AgentInterventionDocument.get_motor_collection().delete_one(
+    AgentInterventionDocument.get_collection().delete_one(
         {"intervention_id": opened.intervention_id}
     )
-    AgentSessionDocument.get_motor_collection().update_one(
+    AgentSessionDocument.get_collection().update_one(
         {"session_id": session.session_id},
         {
             "$set": {
@@ -1035,3 +1033,48 @@ def test_graph_of_overdue_session_with_pending_records_writes_nothing(
     assert listed.status == AgentSessionStatus.EXPIRED
     assert f"action record {pending.action_id} (pending write)" in listed.missing
     assert _snapshot() == before
+
+
+def test_grouped_executions_are_counted_and_skipped_without_a_nin_query(
+    sessions: AgentSessionService, groups: ExecutionGroupService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Grouped executions newer than every ordinary one still leave exact counts and pages."""
+    session = _session(sessions)
+    _set_created(session.session_id, BASE)
+    _execution("manual-old", start=BASE - timedelta(days=1, hours=1))
+    _execution("manual-1", start=BASE + timedelta(minutes=1))
+    _execution("manual-2", start=BASE + timedelta(minutes=2))
+    for sequence in range(1, 6):
+        action = _submit(sessions, session.session_id, key=f"a-{sequence}")
+        _dispatch(
+            session.session_id,
+            action.action_id,
+            sequence=sequence,
+            start=BASE + timedelta(minutes=10 + sequence),
+        )
+    collection = ExecutionHistoryDocument.get_collection()
+    queries: list[dict[str, Any]] = []
+    find = collection.find
+    count_documents = collection.count_documents
+
+    def recording_find(query: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
+        queries.append(query)
+        return find(query, *args, **kwargs)
+
+    def recording_count(query: dict[str, Any], *args: Any, **kwargs: Any) -> int:
+        queries.append(query)
+        return count_documents(query, *args, **kwargs)
+
+    monkeypatch.setattr(collection, "find", recording_find)
+    monkeypatch.setattr(collection, "count_documents", recording_count)
+
+    first = groups.list_groups(project_id=PROJECT, chip_id=CHIP, skip=0, limit=2)
+    second = groups.list_groups(project_id=PROJECT, chip_id=CHIP, skip=2, limit=2)
+    today = groups.list_groups(project_id=PROJECT, chip_id=CHIP, date="20261120", timezone="UTC")
+
+    assert _rows(first) == [f"S:{session.session_id}", "manual-2"]
+    assert _rows(second) == ["manual-1", "manual-old"]
+    assert (first.total, first.total_executions, first.grouped_executions) == (4, 8, 5)
+    assert _rows(today) == [f"S:{session.session_id}", "manual-2", "manual-1"]
+    assert (today.total, today.total_executions, today.grouped_executions) == (3, 7, 5)
+    assert all("$nin" not in str(query) for query in queries)

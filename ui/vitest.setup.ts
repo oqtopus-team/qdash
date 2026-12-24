@@ -1,15 +1,11 @@
-import { vi } from "vitest";
-
-// next/font only exists as an SWC transform, so the geist entry points cannot load under Vitest.
-const fontStub = (name: string) => ({
-  className: "",
-  variable: `--font-${name}`,
-  style: { fontFamily: name },
-});
-vi.mock("geist/font/sans", () => ({ GeistSans: fontStub("geist-sans") }));
-vi.mock("geist/font/mono", () => ({ GeistMono: fontStub("geist-mono") }));
-
 import "@testing-library/jest-dom/vitest";
+import { HotkeyManager } from "@tanstack/react-hotkeys";
+import { MotionGlobalConfig } from "motion/react";
+import { afterEach } from "vite-plus/test";
+
+// Motion animations jump to their end state: tests assert final styles synchronously, and
+// happy-dom's Web Animations stub rejects the finish promise of an animation Motion cancels.
+MotionGlobalConfig.skipAnimations = true;
 
 // Browser stubs apply only to tests that run in the happy-dom environment.
 if (typeof window !== "undefined") {
@@ -60,7 +56,30 @@ if (typeof window !== "undefined") {
   }
 
   globalThis.ResizeObserver = ResizeObserverMock;
+
+  // vaul injects keyframe animations for its drawer and backdrop. Radix keeps a closing
+  // dialog mounted until its exit animation ends, and happy-dom never fires animationend,
+  // so a closed drawer would stay in the DOM. Close drawers at once, as with Motion above.
+  // happy-dom resolves this cascade by specificity alone, so the selectors outrank vaul's.
+  const noDrawerAnimation = document.createElement("style");
+  noDrawerAnimation.textContent =
+    "[data-vaul-drawer][data-vaul-snap-points][data-vaul-drawer-direction][data-state][data-vaul-animate]," +
+    "[data-vaul-overlay][data-vaul-snap-points][data-state][data-vaul-animate]" +
+    "{animation-name:none!important}";
+  document.head.append(noDrawerAnimation);
   HTMLElement.prototype.scrollIntoView = () => undefined;
+
+  // happy-dom derives navigator.platform from the host ("X11; Darwin arm64" reads as Windows to
+  // TanStack Hotkeys), so pin it: `Mod` is Control and labels read "Ctrl" on every machine.
+  Object.defineProperty(window.navigator, "platform", {
+    configurable: true,
+    get: () => "Linux x86_64",
+  });
+  // Registrations unmount with each test, but a sequence in progress or an activated scope
+  // lives on the hotkey manager singleton; start every test from a fresh one.
+  afterEach(() => {
+    HotkeyManager.resetInstance();
+  });
 
   Object.defineProperty(window, "matchMedia", {
     writable: true,

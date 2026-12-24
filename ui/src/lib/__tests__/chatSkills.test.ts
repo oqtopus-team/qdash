@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { matchSkills, skillInvocation, skillQuery } from "../chatSkills";
+import { describe, expect, it } from "vite-plus/test";
+import { applySkill, matchSkills, skillInvocation, skillToken } from "../chatSkills";
 
 const skills = [
   { name: "qdash", description: "Query a running QDash instance." },
@@ -8,20 +8,55 @@ const skills = [
   { name: "qcaleval", description: "Evaluate calibration plots." },
 ];
 
-describe("skillQuery", () => {
+describe("skillToken", () => {
+  const query = (value: string, caret?: number) => skillToken(value, caret)?.query ?? null;
+
   it("reads the name typed after a leading slash, with or without skill:", () => {
-    expect(skillQuery("/")).toBe("");
-    expect(skillQuery("/cal")).toBe("cal");
-    expect(skillQuery("/skill:")).toBe("");
-    expect(skillQuery("/skill:qdash-ch")).toBe("qdash-ch");
+    expect(skillToken("/")).toEqual({ query: "", start: 0, end: 1 });
+    expect(query("/cal")).toBe("cal");
+    expect(query("/skill:")).toBe("");
+    expect(query("/skill:qdash-ch")).toBe("qdash-ch");
   });
 
-  it("is null once arguments start or when the slash is not at the start", () => {
-    expect(skillQuery("/skill:qdash ")).toBeNull();
-    expect(skillQuery("/cal\n")).toBeNull();
-    expect(skillQuery(" /cal")).toBeNull();
-    expect(skillQuery("see /cal")).toBeNull();
-    expect(skillQuery("")).toBeNull();
+  it("finds a command after whitespace, up to the caret", () => {
+    expect(skillToken("explain T1 /rev")).toEqual({ query: "rev", start: 11, end: 15 });
+    expect(skillToken("> quote\n\n/q")).toEqual({ query: "q", start: 9, end: 11 });
+    expect(query(" /cal")).toBe("cal");
+    // The caret inside a command reads the name before it; the command spans the whole word.
+    expect(skillToken("/review now", 3)).toEqual({ query: "re", start: 0, end: 7 });
+  });
+
+  it("is null once arguments start, inside a word, or after a leading skill command", () => {
+    expect(query("/skill:qdash ")).toBeNull();
+    expect(query("/cal\n")).toBeNull();
+    expect(query("a/cal")).toBeNull();
+    expect(query("")).toBeNull();
+    expect(query("/skill:qdash T1 /cal")).toBeNull();
+    expect(query("/review now", 9)).toBeNull();
+  });
+});
+
+describe("applySkill", () => {
+  const apply = (value: string, caret?: number) =>
+    applySkill(value, skillToken(value, caret)!, "review");
+
+  it("replaces a leading command and keeps what follows as arguments", () => {
+    expect(apply("/rev")).toEqual({ value: "/skill:review ", caret: 14 });
+    expect(apply("/rev  Q0 and Q1", 4)).toEqual({ value: "/skill:review Q0 and Q1", caret: 14 });
+    expect(apply("  /rev")).toEqual({ value: "/skill:review ", caret: 14 });
+  });
+
+  it("moves a later command to the start, where the runtime reads it", () => {
+    expect(apply("explain T1 /rev")).toEqual({
+      value: "/skill:review\nexplain T1",
+      caret: 24,
+    });
+    expect(apply("explain /rev now", 12)).toEqual({
+      value: "/skill:review\nexplain now",
+      caret: 22,
+    });
+    // A quote keeps its own lines, so it stays a blockquote.
+    expect(apply("> quoted\n\n/rev").value).toBe("/skill:review\n> quoted\n\n");
   });
 });
 

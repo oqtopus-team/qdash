@@ -120,9 +120,13 @@ export function colorRangeSpinnerStep(range: ColorRange): number {
   return Number((nice * magnitude).toPrecision(12));
 }
 
+/** Fraction digits that distinguish bounds at `step` resolution. */
+export function colorRangeFractionDigits(step: number): number {
+  return step >= 1 ? 0 : Math.min(6, Math.max(0, -Math.floor(Math.log10(step))));
+}
+
 /** Format a bound with just enough digits to distinguish it at `step` resolution. */
 export function formatRangeValue(value: number, step: number): string {
   if (!Number.isFinite(value)) return "";
-  const decimals = step >= 1 ? 0 : Math.min(6, Math.max(0, -Math.floor(Math.log10(step))));
-  return value.toFixed(decimals);
+  return value.toFixed(colorRangeFractionDigits(step));
 }

@@ -5,21 +5,37 @@ import importlib
 import pytest
 
 from qdash.datamodel.task_call import TaskCall
-from qdash.workflow.service.steps import CustomTwoQubit, TwoQubitCalibration
+from qdash.workflow.service.steps import TwoQubit
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
     install_fake_session,
 )
-from tests.qdash.workflow.task_call_helpers import names, settings
+from tests.qdash.workflow.task_call_helpers import effective_settings, names, settings
 
-two_qubit_module = importlib.import_module("qdash.workflow.templates.two_qubit")
-two_qubit_pairs_module = importlib.import_module("qdash.workflow.templates.two_qubit_pairs")
-two_qubit_manual_module = importlib.import_module(
-    "qdash.workflow.templates.two_qubit_manual_rounds"
-)
+two_qubit_module = importlib.import_module("qdash_qubex.templates.two_qubit")
+two_qubit_pairs_module = importlib.import_module("qdash_qubex.templates.two_qubit_pairs")
+two_qubit_manual_module = importlib.import_module("qdash_qubex.templates.two_qubit_manual_rounds")
 
 
 FakeCalibService = fake_session_class()
+DEFAULT_TASK_SETTINGS = settings()
+TWO_QUBIT_SETTINGS = {
+    "CheckCrossResonance": settings(
+        run={
+            "adiabatic_safe_factor": 0.80,
+            "max_amplitude": 1.0,
+            "max_time_range": 8192,
+            "interval": 384 * 1024,
+        }
+    ),
+    "CreateZX90": settings(run={"adiabatic_safe_factor": 0.85, "interval": 384 * 1024}),
+    "CheckZX90": settings(run={"interval": 384 * 1024}),
+    "CheckBellState": settings(run={"interval": 384 * 1024}),
+    "CheckBellStateTomography": settings(run={"interval": 512 * 1024}),
+    "ZX90InterleavedRandomizedBenchmarking": settings(
+        run={"n_trials": 30, "shots": 1024, "interval": 512 * 1024}
+    ),
+}
 
 
 def test_two_qubit_template_passes_template_task_list(monkeypatch) -> None:
@@ -32,8 +48,12 @@ def test_two_qubit_template_passes_template_task_list(monkeypatch) -> None:
     )
 
     assert names(result["steps"][1].tasks) == names(two_qubit_module.TWO_QUBIT_TASKS)
-    # The CR search example is commented out, so every call uses the task defaults.
-    assert all(call.effective_settings({}) == settings() for call in result["steps"][1].tasks)
+    assert result["steps"][1].step_id == "two_qubit_calibration"
+    assert {
+        name: params
+        for name, params in effective_settings(result["steps"][1].tasks)
+        if params != DEFAULT_TASK_SETTINGS
+    } == TWO_QUBIT_SETTINGS
     assert "task_parameters" not in result["kwargs"]
 
 
@@ -48,6 +68,7 @@ def test_two_qubit_template_keeps_custom_tasks(monkeypatch) -> None:
     )
 
     assert names(result["steps"][1].tasks) == ["CheckCrossResonance"]
+    assert result["steps"][1].resolved_step_id == "two_qubit"
 
 
 def test_two_qubit_pairs_template_passes_template_task_list(monkeypatch) -> None:
@@ -60,11 +81,14 @@ def test_two_qubit_pairs_template_passes_template_task_list(monkeypatch) -> None
     )
 
     [step] = result["steps"]
-    assert isinstance(step, TwoQubitCalibration)
+    assert isinstance(step, TwoQubit) and step.step_id == "two_qubit_calibration"
     assert step.execution_mode == "automatic" and step.max_parallel_ops == 10
     assert names(step.tasks) == names(two_qubit_pairs_module.TWO_QUBIT_PAIRS_TASKS)
-    assert step.tasks is not None
-    assert all(call.effective_settings({}) == settings() for call in step.tasks)
+    assert {
+        name: params
+        for name, params in effective_settings(step.tasks)
+        if params != DEFAULT_TASK_SETTINGS
+    } == TWO_QUBIT_SETTINGS
     assert "task_parameters" not in result["kwargs"]
 
 
@@ -80,7 +104,8 @@ def test_two_qubit_pairs_template_keeps_custom_tasks(monkeypatch) -> None:
     )
 
     [step] = result["steps"]
-    assert isinstance(step, CustomTwoQubit) and step.max_parallel_ops == 3
+    assert isinstance(step, TwoQubit) and step.max_parallel_ops == 3
+    assert step.step_id == "two_qubit_pairs"
     assert names(step.tasks) == ["CheckCrossResonance"]
 
 
@@ -101,7 +126,7 @@ def test_two_qubit_pairs_template_targets_exactly_the_directed_pairs(monkeypatch
 def test_two_qubit_pairs_template_accepts_a_pair_override(monkeypatch) -> None:
     """A pair override replaces the targets; the step stays and groups those pairs."""
     from qdash.datamodel.flow_targets import FlowTargetOverride
-    from qdash.workflow.service.flow_targets import override_pipeline
+    from qdash.workflow.service._internal.flow_targets import override_pipeline
 
     install_fake_session(monkeypatch, two_qubit_pairs_module, FakeCalibService)
     result = two_qubit_pairs_module.two_qubit_pairs(
@@ -140,10 +165,15 @@ def test_two_qubit_manual_rounds_template_runs_its_rounds(monkeypatch) -> None:
     result = two_qubit_manual_module.two_qubit_manual_rounds(username="alice", chip_id="64Q")
 
     [step] = result["steps"]
-    assert isinstance(step, TwoQubitCalibration)
+    assert isinstance(step, TwoQubit) and step.step_id == "two_qubit_calibration"
     assert step.execution_mode == "manual"
     assert step.rounds == two_qubit_manual_module.ROUNDS
     assert names(step.tasks) == names(two_qubit_manual_module.TWO_QUBIT_MANUAL_ROUNDS_TASKS)
+    assert {
+        name: params
+        for name, params in effective_settings(step.tasks)
+        if params != DEFAULT_TASK_SETTINGS
+    } == TWO_QUBIT_SETTINGS
     assert step.rounds is not None
     pairs = [pair for round_ in step.rounds for pair in round_]
     assert result["targets"].pairs == pairs == two_qubit_manual_module.TARGET_PAIRS
@@ -157,14 +187,15 @@ def test_two_qubit_manual_rounds_template_keeps_custom_tasks(monkeypatch) -> Non
     )
 
     [step] = result["steps"]
-    assert isinstance(step, CustomTwoQubit) and step.execution_mode == "manual"
+    assert isinstance(step, TwoQubit) and step.execution_mode == "manual"
+    assert step.step_id == "two_qubit_manual_rounds"
     assert step.rounds == two_qubit_manual_module.ROUNDS
     assert names(step.tasks) == ["CheckCrossResonance"]
 
 
 def test_two_qubit_manual_rounds_template_rejects_target_overrides(monkeypatch) -> None:
     from qdash.datamodel.flow_targets import FlowTargetOverride
-    from qdash.workflow.service.flow_targets import override_pipeline
+    from qdash.workflow.service._internal.flow_targets import override_pipeline
 
     install_fake_session(monkeypatch, two_qubit_manual_module, FakeCalibService)
     result = two_qubit_manual_module.two_qubit_manual_rounds(username="alice", chip_id="64Q")

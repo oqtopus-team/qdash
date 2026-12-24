@@ -79,3 +79,73 @@ def test_prefect_logging_yaml_path_prefers_app_logging(monkeypatch, tmp_path):
     monkeypatch.setattr("qdash.workflow.start_worker.Path", lambda value: paths[str(value)])
 
     assert _prefect_logging_yaml_path() == app_path
+
+
+def test_resolve_config_dir_prefers_qdash_config_dir(monkeypatch, tmp_path):
+    configured = tmp_path / "lab" / "app" / "logging"
+    configured.mkdir(parents=True)
+    container = tmp_path / "container" / "app" / "logging"
+    container.mkdir(parents=True)
+    monkeypatch.setattr(logging_config, "_CONFIG_DIR", container)
+    monkeypatch.setenv("QDASH_CONFIG_DIR", str(tmp_path / "lab"))
+
+    assert logging_config._resolve_config_dir(container) == configured.resolve()
+
+
+def test_resolve_config_dir_skips_a_qdash_config_dir_without_logging(monkeypatch, tmp_path):
+    container = tmp_path / "container" / "app" / "logging"
+    container.mkdir(parents=True)
+    monkeypatch.setattr(logging_config, "_CONFIG_DIR", container)
+    monkeypatch.setenv("QDASH_CONFIG_DIR", str(tmp_path / "lab"))
+
+    assert logging_config._resolve_config_dir(container) == container
+
+
+def test_resolve_config_dir_keeps_an_explicit_directory(monkeypatch, tmp_path):
+    configured = tmp_path / "lab" / "app" / "logging"
+    configured.mkdir(parents=True)
+    monkeypatch.setenv("QDASH_CONFIG_DIR", str(tmp_path / "lab"))
+    explicit = tmp_path / "explicit"
+
+    assert logging_config._resolve_config_dir(explicit) == explicit
+
+
+def test_setup_logging_writes_under_qdash_log_dir(monkeypatch, tmp_path):
+    config_dir = tmp_path / "logging"
+    config_dir.mkdir()
+    (config_dir / "api.yaml").write_text(
+        "version: 1\n"
+        "disable_existing_loggers: false\n"
+        "handlers:\n"
+        "  file:\n"
+        "    class: logging.FileHandler\n"
+        "    filename: ${LOG_FILE}\n"
+        "loggers:\n"
+        "  qdash.test_qdash_log_dir:\n"
+        "    handlers: [file]\n"
+    )
+    monkeypatch.setenv("QDASH_LOG_DIR", str(tmp_path / "logs"))
+    applied = MagicMock()
+    monkeypatch.setattr(logging_config.logging.config, "dictConfig", applied)
+
+    logging_config.setup_logging("api", config_dir=config_dir)
+
+    (config,) = applied.call_args.args
+    expected = (tmp_path / "logs" / "api.log").resolve()
+    assert config["handlers"]["file"]["filename"] == str(expected)
+    assert expected.is_file()
+
+
+def test_setup_logging_keeps_an_explicit_log_file(monkeypatch, tmp_path):
+    config_dir = tmp_path / "logging"
+    config_dir.mkdir()
+    (config_dir / "api.yaml").write_text("version: 1\nroot:\n  level: ${LOG_FILE}\n")
+    monkeypatch.setenv("QDASH_LOG_DIR", str(tmp_path / "logs"))
+    applied = MagicMock()
+    monkeypatch.setattr(logging_config.logging.config, "dictConfig", applied)
+
+    logging_config.setup_logging("api", log_file=str(tmp_path / "own.log"), config_dir=config_dir)
+
+    (config,) = applied.call_args.args
+    assert config["root"]["level"] == str(tmp_path / "own.log")
+    assert not (tmp_path / "logs").exists()

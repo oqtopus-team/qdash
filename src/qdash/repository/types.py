@@ -9,6 +9,22 @@ can both depend on it.
 from datetime import datetime
 from typing import Any, Literal, Protocol, TypedDict
 
+# Sort keys passed to repository queries name a direction with this enum; services import it
+# from here so they need no persistence import.
+from qdash.dbmodel.odm import SortDirection
+
+__all__ = [
+    "CalibrationEntity",
+    "ChipMetricsSummaryDict",
+    "ChipSummaryDict",
+    "EntityBriefDict",
+    "EntityRecordDict",
+    "MetricAggregateResult",
+    "MetricAggregates",
+    "MetricHeatmapDict",
+    "SortDirection",
+]
+
 
 class ChipSummaryDict(TypedDict):
     """A chip without its qubit and coupling data, with entity counts."""

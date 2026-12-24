@@ -8,18 +8,20 @@ packages:
 .. code-block:: python
 
     from qdash.sdk import CalibrationSession, QDash
-    from qdash.sdk.calibration import CustomOneQubit, QubitTargets, TaskCall
+    from qdash.sdk.calibration import OneQubit, QubitTargets, TaskCall
 
     client = QDash.from_env()
     session = CalibrationSession.create(client, chip_id="64Qv3", name="T1 check")
     result = session.run(
         targets=QubitTargets(["0", "1"]),
-        steps=[CustomOneQubit(step_name="t1", tasks=[TaskCall(name="CheckT1")])],
+        steps=[OneQubit(step_id="t1", tasks=[TaskCall(name="CheckT1")])],
     )
 
 :class:`Pipeline` (from :mod:`qdash.sdk.pipeline`) holds a whole spec for the legacy
 ``Chip.calibrate(pipeline)``; it accepts these definitions too.
 """
+
+from typing import TYPE_CHECKING, Any
 
 from qdash.calibration import (
     BringUp,
@@ -30,24 +32,22 @@ from qdash.calibration import (
     CalibrationValidation,
     ConfigureAll,
     CouplingTargets,
-    CustomOneQubit,
-    CustomTwoQubit,
     ExecutionStep,
     FilterByMetric,
     FilterByStatus,
     GenerateCRSchedule,
     MuxTargets,
-    OneQubitCheck,
+    OneQubit,
     OneQubitExecutionMode,
-    OneQubitFineTune,
     OneQubitStepExecutionMode,
     OnFailure,
     QubitTargets,
     TaskCall,
-    TwoQubitCalibration,
+    TwoQubit,
     TwoQubitExecutionMode,
     sweep,
 )
+from qdash.calibration.steps import removed_step_getattr
 from qdash.sdk.pipeline import Pipeline
 
 __all__ = [
@@ -59,22 +59,26 @@ __all__ = [
     "CalibrationValidation",
     "ConfigureAll",
     "CouplingTargets",
-    "CustomOneQubit",
-    "CustomTwoQubit",
     "ExecutionStep",
     "FilterByMetric",
     "FilterByStatus",
     "GenerateCRSchedule",
     "MuxTargets",
     "OnFailure",
-    "OneQubitCheck",
+    "OneQubit",
     "OneQubitExecutionMode",
-    "OneQubitFineTune",
     "OneQubitStepExecutionMode",
     "Pipeline",
     "QubitTargets",
     "TaskCall",
-    "TwoQubitCalibration",
+    "TwoQubit",
     "TwoQubitExecutionMode",
     "sweep",
 ]
+
+
+if not TYPE_CHECKING:
+    # Spec v2 step classes raise ImportError with migration guidance; see removed_step_getattr.
+
+    def __getattr__(name: str) -> Any:
+        return removed_step_getattr(__name__, name)

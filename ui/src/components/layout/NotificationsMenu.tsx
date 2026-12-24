@@ -1,6 +1,4 @@
-"use client";
-
-import Link from "next/link";
+import { AppLink } from "@/components/ui/AppLink";
 import { useState } from "react";
 
 import { Bell, CheckCheck } from "lucide-react";
@@ -98,7 +96,10 @@ export function NotificationsMenu() {
               return (
                 <li key={notification.id}>
                   <DropdownMenuItem asChild className="mx-1 items-start rounded-lg px-2.5 py-2">
-                    <Link href={notification.target_url} onClick={() => handleOpen(notification)}>
+                    <AppLink
+                      href={notification.target_url}
+                      onClick={() => handleOpen(notification)}
+                    >
                       <span
                         className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
                           unread ? "bg-primary" : "bg-transparent"
@@ -119,7 +120,7 @@ export function NotificationsMenu() {
                           {formatRelativeTime(notification.created_at)}
                         </span>
                       </span>
-                    </Link>
+                    </AppLink>
                   </DropdownMenuItem>
                 </li>
               );
@@ -128,7 +129,7 @@ export function NotificationsMenu() {
         )}
         <DropdownMenuSeparator className="mx-0 my-0" />
         <DropdownMenuItem asChild className="m-1 justify-center text-base-content/60">
-          <Link href="/inbox">View all</Link>
+          <AppLink href="/inbox">View all</AppLink>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

@@ -16,47 +16,39 @@ Direction Inference:
        frequency calibration.
 
 Example:
-    Basic usage in a calibration flow:
-
     ```python
-    from qdash.workflow.engine.cr_scheduler import CRScheduler
+    from qdash.workflow.engine.scheduler import CRScheduler
 
     scheduler = CRScheduler(username, chip_id)
-
-    # Works without frequency calibration (uses design-based inference)
+    # Design-based direction until frequencies are calibrated, measured afterwards.
     schedule = scheduler.generate(max_parallel_ops=10)
-
-    # Or with calibrated frequencies (uses measured directionality)
-    # Run frequency calibration first, then generate schedule
-    schedule = scheduler.generate(max_parallel_ops=10)
-
-    # Use the schedule
-    parallel_groups = schedule.parallel_groups  # [[(c, t), ...], ...]
-    for group in parallel_groups:
-        # Execute group in parallel
-        pass
+    for group in schedule.parallel_groups:  # [[(control, target), ...], ...]
+        ...  # run the pairs of one group in parallel
     ```
 """
 
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from typing_extensions import override
-
 from qdash.common.mux_mapping import MuxMapping, resolve_topology_mux_mapping
+from qdash.workflow.engine.scheduler.cr_types import (
+    CRScheduleResult,
+    MuxContext,
+    log_schedule,
+    pair_count_metadata,
+)
 from qdash.workflow.engine.scheduler.cr_utils import (
     build_mux_conflict_map,
+    build_qubit_conflict_map,
     build_qubit_to_mux_map,
     convert_to_parallel_groups,
     extract_qubit_frequency,
-    group_cr_pairs_by_conflict,
     infer_direction_from_design,
     split_fast_slow_pairs,
 )
-from qdash.workflow.engine.scheduler.wiring import load_wiring_config
+from qdash.workflow.engine.scheduler.wiring import WiringResourceCache
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -69,51 +61,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-
-class CRScheduleResult:
-    """Result object containing CR schedule and metadata.
-
-    Attributes:
-        parallel_groups: List of coupling groups for parallel execution.
-            Format: [[(control, target), ...], ...]
-        metadata: Statistics about the schedule (total_pairs, fast_pairs, etc.)
-        filtering_stats: Filtering statistics (all_pairs, freq_filtered, etc.)
-        cr_pairs_string: String representation of CR pairs (for internal use)
-        qid_to_mux: Mapping from qubit ID to MUX ID
-        mux_conflict_map: MUX conflict relationships
-    """
-
-    def __init__(
-        self,
-        parallel_groups: list[list[tuple[str, str]]],
-        metadata: dict[str, Any],
-        filtering_stats: dict[str, Any],
-        cr_pairs_string: list[str],
-        qid_to_mux: dict[str, int],
-        mux_conflict_map: dict[int, set[int]],
-    ) -> None:
-        """Initialize schedule result."""
-        self.parallel_groups = parallel_groups
-        self.metadata = metadata
-        self.filtering_stats = filtering_stats
-        self._cr_pairs_string = cr_pairs_string
-        self._qid_to_mux = qid_to_mux
-        self._mux_conflict_map = mux_conflict_map
-
-    def to_dict(self) -> dict[str, Any]:
-        """Convert to dictionary format for serialization."""
-        return {
-            "parallel_groups": self.parallel_groups,
-            "metadata": self.metadata,
-            "filtering_stats": self.filtering_stats,
-        }
-
-    @override
-    def __repr__(self) -> str:
-        """String representation."""
-        total_pairs = self.metadata.get("scheduled_pairs", 0)
-        num_groups = self.metadata.get("num_groups", 0)
-        return f"CRScheduleResult(pairs={total_pairs}, groups={num_groups})"
+__all__ = ["CRScheduleResult", "CRScheduler"]
 
 
 class CRScheduler:
@@ -133,27 +81,9 @@ class CRScheduler:
 
     Example:
         ```python
-        # Works even without frequency calibration data
         scheduler = CRScheduler(username="alice", chip_id="64Qv3")
-        schedule = scheduler.generate()  # Uses design-based inference
-
-        # After frequency calibration, automatically uses measured data
-        # (run frequency calibration first)
-        schedule = scheduler.generate()  # Uses measured directionality
-
-        # Or specify custom wiring config path
-        scheduler = CRScheduler(
-            username="alice",
-            chip_id="64Qv3",
-            wiring_config_path="/custom/path/to/wiring.yaml"
-        )
         schedule = scheduler.generate()
-
-        # Check which method was used
-        print(f"Direction method: {schedule.metadata['direction_method']}")
-        print(f"Generated {len(schedule.parallel_groups)} groups")
-        for i, group in enumerate(schedule.parallel_groups, 1):
-            print(f"Group {i}: {len(group)} pairs")
+        print(schedule.metadata["direction_method"], len(schedule.parallel_groups))
         ```
     """
 
@@ -166,6 +96,7 @@ class CRScheduler:
         project_id: str | None = None,
         chip_repo: ChipRepository | None = None,
         mux_mapping: MuxMapping | None = None,
+        backend_name: str | None = None,
     ) -> None:
         """Initialize CR scheduler.
 
@@ -173,25 +104,42 @@ class CRScheduler:
             username: Username for chip data access
             chip_id: Chip ID
             wiring_config_path: Path to wiring.yaml configuration file.
-                If None, uses the default QubexPaths wiring path.
+                If None, uses the wiring file ``backend_name`` declares; a
+                backend that declares none (database-only) schedules by the
+                chip topology without hardware-derived cross-MUX conflicts.
             chip_repo: Repository for chip data access.
                 If None, uses MongoChipRepository.
             mux_mapping: MUX membership resolved from the chip topology. If None,
                 it is resolved from the chip's ``topology_id``.
+            backend_name: Backend whose wiring file applies when
+                ``wiring_config_path`` is None; the default backend if None.
 
         """
         self.username = username
         self.chip_id = chip_id
         self.project_id = project_id
-        self.wiring_config_path = wiring_config_path
         self._chip_repo = chip_repo
         self._chip: ChipModel | None = None
-        self._wiring_config: list[dict[str, Any]] | None = None
+        self._wiring = WiringResourceCache(chip_id, wiring_config_path, backend_name)
         self._topology: TopologyDefinition | None = None
         self._mux_mapping = mux_mapping
         # Cached individual document data (scalable approach for 256+ qubits)
         self._qubit_models: Mapping[str, CalibrationEntity] | None = None
         self._coupling_ids: list[str] | None = None
+
+    @property
+    def wiring_config_path(self) -> str | Path | None:
+        """Explicit ``wiring.yaml``; None uses the file ``backend_name`` declares."""
+        return self._wiring.wiring_config_path
+
+    @wiring_config_path.setter
+    def wiring_config_path(self, value: str | Path | None) -> None:
+        self._wiring.wiring_config_path = value
+
+    @property
+    def backend_name(self) -> str | None:
+        """Backend whose wiring applies; the deployment's default backend if None."""
+        return self._wiring.backend_name
 
     def _ensure_chip_repo(self) -> ChipRepository:
         """Ensure chip repository is initialized."""
@@ -284,32 +232,81 @@ class CRScheduler:
         return {f"{c[0]}-{c[1]}" for c in topology.couplings}
 
     def _load_wiring_config(self) -> list[dict[str, Any]]:
-        """Load wiring configuration from YAML file (cached per instance)."""
-        if self._wiring_config is None:
-            self._wiring_config = load_wiring_config(self.chip_id, self.wiring_config_path)
-        return self._wiring_config
+        """Wiring rows; empty when the backend declares no wiring (cached per instance)."""
+        return self._wiring.rows()
 
-    def _load_mux_wiring(self) -> list[dict[str, Any]]:
-        """Wiring rows for the chip's MUXes; none when the topology has no MUX.
+    def _load_optional_wiring_config(self) -> list[dict[str, Any]] | None:
+        """Wiring rows, or None when the backend declares no wiring file."""
+        wiring_config = self._load_wiring_config()
+        return wiring_config if self._wiring.declared else None
+
+    def _load_mux_wiring(self) -> list[dict[str, Any]] | None:
+        """Wiring rows for the chip's MUXes; empty when the topology has no MUX.
 
         ``wiring.yaml`` maps only MUXes to hardware, so a chip whose topology
         declares no MUX needs no wiring to schedule its standalone qubits.
+        None means the backend declares no wiring.
         """
         mapping = self._resolve_mux_mapping()
         if not mapping.unbounded and not mapping.mux_ids:
             return []
-        return self._load_wiring_config()
+        return self._load_optional_wiring_config()
 
-    def _load_mux_context(self) -> _MuxContext:
-        """MUX conflicts, qubit -> MUX map and standalone qubits of the chip."""
+    def _load_mux_context(self) -> MuxContext:
+        """MUX conflicts, qubit -> MUX map and standalone qubits of the chip.
+
+        ``wiring.yaml`` rows, when the backend declares them, place the MUX
+        qubits and give the MUX conflicts. Otherwise MUX membership follows the
+        topology and conflicts come from the backend's ``WiringIR``: MUXes and
+        qubits that share a resource never run in one group. A backend without
+        either has no hardware-derived conflicts.
+        """
         wiring_config = self._load_mux_wiring()
-        mux_conflict_map = build_mux_conflict_map(wiring_config)
         mapping = self._resolve_mux_mapping()
-        return _MuxContext(
+        standalone = frozenset(mapping.standalone_qids)
+        if wiring_config is None:
+            qid_to_mux = self._topology_qid_to_mux(mapping)
+            wiring_ir = self._wiring.wiring_ir()
+            if wiring_ir is None:
+                logger.info(
+                    "Backend declares no wiring for chip %s; MUXes follow %s without "
+                    "hardware-derived cross-MUX conflicts",
+                    self.chip_id,
+                    mapping.label(),
+                )
+                return MuxContext(qid_to_mux=qid_to_mux, mux_conflict_map={}, standalone=standalone)
+            logger.info(
+                "Backend declares no wiring file for chip %s; MUXes follow %s with "
+                "conflicts from the backend's WiringIR",
+                self.chip_id,
+                mapping.label(),
+            )
+            return MuxContext(
+                qid_to_mux=qid_to_mux,
+                mux_conflict_map=wiring_ir.mux_conflict_map(),
+                standalone=standalone,
+                qubit_conflict_map=build_qubit_conflict_map(wiring_ir, qid_to_mux),
+            )
+        return MuxContext(
             qid_to_mux=build_qubit_to_mux_map(wiring_config, mapping),
-            mux_conflict_map=mux_conflict_map,
-            standalone=frozenset(mapping.standalone_qids),
+            mux_conflict_map=build_mux_conflict_map(wiring_config),
+            standalone=standalone,
         )
+
+    def _topology_qid_to_mux(self, mapping: MuxMapping) -> dict[str, int]:
+        """Qubit -> MUX from the topology alone, for a backend without wiring.
+
+        The unbounded legacy mapping lists no MUX, so its map covers the qubits
+        of the chip's couplings instead.
+        """
+        if not mapping.unbounded:
+            return mapping.qid_to_mux()
+        return {
+            qid: mapping.mux_of(qid)
+            for pair in self._get_two_qubit_pair_list()
+            for qid in pair.split("-")
+            if mapping.find_mux(qid) is not None
+        }
 
     def _get_two_qubit_pair_list(self) -> list[str]:
         """Extract all two-qubit coupling IDs from CouplingDocument collection."""
@@ -322,6 +319,13 @@ class CRScheduler:
 
     @property
     def _grid_size(self) -> int:
+        """Side length of the chip's qubit grid, from its topology when it has one.
+
+        The chip-ID heuristic only serves legacy chips without a topology.
+        """
+        topology = self._load_topology()
+        if topology is not None:
+            return topology.grid_size
         return 12 if "144Q" in self.chip_id else 8
 
     def _filter_by_direction(
@@ -347,11 +351,14 @@ class CRScheduler:
                 inverse,
             )
             grid_size = self._grid_size
+            topology = self._load_topology()
+            positions = topology.qubits if topology is not None else None
             return [
                 pair
                 for pair in pairs
                 if (qubits := _split_pair(pair)) is not None
-                and infer_direction_from_design(qubits[0], qubits[1], grid_size) != inverse
+                and infer_direction_from_design(qubits[0], qubits[1], grid_size, positions)
+                != inverse
             ], "design_based"
 
         logger.info("Using measured frequency directionality")
@@ -486,15 +493,16 @@ class CRScheduler:
         schedule_context = ScheduleContext(
             qid_to_mux=mux.qid_to_mux,
             mux_conflict_map=mux.mux_conflict_map,
+            qubit_conflict_map=mux.qubit_conflict_map,
         )
         grouped = scheduler.schedule(filtered_pairs, schedule_context)
         scheduler_metadata = scheduler.get_metadata()
         parallel_groups = convert_to_parallel_groups(grouped)
         # The plugin scheduler does its own grouping; the split is metadata only.
         fast, slow = split_fast_slow_pairs(filtered_pairs, mux.qid_to_mux)
-        _log_schedule(parallel_groups, fast, slow)
+        log_schedule(parallel_groups, fast, slow)
 
-        metadata = _pair_count_metadata(filtered_pairs, parallel_groups, fast, slow) | {
+        metadata = pair_count_metadata(filtered_pairs, parallel_groups, fast, slow) | {
             "grid_size": grid_size,
             "scheduler": scheduler_metadata,
             "filters": [repr(f) for f in filters],
@@ -551,7 +559,7 @@ class CRScheduler:
             len(fast),
             len(slow),
         )
-        metadata = _pair_count_metadata(cr_pairs, parallel_groups, fast, slow) | {
+        metadata = pair_count_metadata(cr_pairs, parallel_groups, fast, slow) | {
             "max_parallel_ops": max_parallel_ops,
             "coloring_strategy": coloring_strategy,
             "direction_method": "explicit",
@@ -655,9 +663,9 @@ class CRScheduler:
         parallel_groups, fast, slow = mux.group_fast_then_slow(
             cr_pairs, max_parallel_ops, coloring_strategy
         )
-        _log_schedule(parallel_groups, fast, slow)
+        log_schedule(parallel_groups, fast, slow)
 
-        metadata = _pair_count_metadata(cr_pairs, parallel_groups, fast, slow) | {
+        metadata = pair_count_metadata(cr_pairs, parallel_groups, fast, slow) | {
             "max_parallel_ops": max_parallel_ops,
             "coloring_strategy": coloring_strategy,
             "candidate_qubits_count": len(candidate_qubits)
@@ -679,63 +687,6 @@ class CRScheduler:
         return mux.result(parallel_groups, metadata, filtering_stats, cr_pairs)
 
 
-@dataclass(frozen=True)
-class _MuxContext:
-    """MUX resources a CR schedule is checked and grouped against."""
-
-    qid_to_mux: dict[str, int]
-    mux_conflict_map: dict[int, set[int]]
-    standalone: frozenset[str]
-
-    def is_wired(self, pair: str) -> bool:
-        """Whether both qubits are wired MUX members or standalone qubits."""
-        return all(qid in self.qid_to_mux or qid in self.standalone for qid in pair.split("-"))
-
-    def drop_unwired(self, pairs: list[str]) -> list[str]:
-        """``pairs`` without those that have a qubit outside the wiring, with a warning."""
-        wired = [pair for pair in pairs if self.is_wired(pair)]
-        if len(wired) != len(pairs):
-            logger.warning(
-                "Filtered out %s pairs with qubits missing from MUX configuration",
-                len(pairs) - len(wired),
-            )
-        return wired
-
-    def group_fast_then_slow(
-        self, cr_pairs: list[str], max_parallel_ops: int, coloring_strategy: str
-    ) -> tuple[list[list[tuple[str, str]]], list[str], list[str]]:
-        """Parallel groups of the fast (intra-MUX) pairs, then of the slow ones.
-
-        Pairs with a standalone qubit are slow and never share a group.
-        Returns the groups and the fast and slow pairs.
-        """
-        fast, slow = split_fast_slow_pairs(cr_pairs, self.qid_to_mux)
-        grouped = [
-            group
-            for pairs in (fast, slow)
-            for group in group_cr_pairs_by_conflict(
-                pairs, self.qid_to_mux, self.mux_conflict_map, max_parallel_ops, coloring_strategy
-            )
-        ]
-        return convert_to_parallel_groups(grouped), fast, slow
-
-    def result(
-        self,
-        parallel_groups: list[list[tuple[str, str]]],
-        metadata: dict[str, Any],
-        filtering_stats: dict[str, Any],
-        cr_pairs: list[str],
-    ) -> CRScheduleResult:
-        return CRScheduleResult(
-            parallel_groups=parallel_groups,
-            metadata=metadata,
-            filtering_stats=filtering_stats,
-            cr_pairs_string=cr_pairs,
-            qid_to_mux=self.qid_to_mux,
-            mux_conflict_map=self.mux_conflict_map,
-        )
-
-
 def _split_pair(pair: str) -> tuple[str, str] | None:
     qubits = pair.split("-")
     return (qubits[0], qubits[1]) if len(qubits) == 2 else None
@@ -745,29 +696,3 @@ def _require_pairs(pairs: list[str], msg: str) -> None:
     if len(pairs) == 0:
         logger.error(msg)
         raise ValueError(msg)
-
-
-def _pair_count_metadata(
-    cr_pairs: list[str],
-    parallel_groups: list[list[tuple[str, str]]],
-    fast: list[str],
-    slow: list[str],
-) -> dict[str, Any]:
-    return {
-        "total_pairs": len(cr_pairs),
-        "scheduled_pairs": sum(len(g) for g in parallel_groups),
-        "fast_pairs": len(fast),
-        "slow_pairs": len(slow),
-        "num_groups": len(parallel_groups),
-    }
-
-
-def _log_schedule(
-    parallel_groups: list[list[tuple[str, str]]], fast: list[str], slow: list[str]
-) -> None:
-    logger.info(
-        "Generated schedule: %s pairs in %s groups",
-        sum(len(g) for g in parallel_groups),
-        len(parallel_groups),
-    )
-    logger.info("  Fast pairs (intra-MUX): %s, Slow pairs (inter-MUX): %s", len(fast), len(slow))

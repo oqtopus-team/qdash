@@ -1,7 +1,17 @@
-"use client";
-
+import { useHotkey } from "@tanstack/react-hotkeys";
 import { Search, X } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
+
+import { appHotkeys } from "@/lib/appHotkeys";
+import { isCharacterShortcutBlocked } from "@/lib/utils/keyboard";
+
+const FOCUS_SEARCH = appHotkeys["search.focus"];
+
+/** The first search field that is laid out; `/` focuses it and no other. */
+function firstVisibleSearchInput(): HTMLInputElement | null {
+  const inputs = document.querySelectorAll<HTMLInputElement>("input[data-focus-search]");
+  return Array.from(inputs).find((input) => input.getClientRects().length > 0) ?? null;
+}
 
 interface SearchInputProps {
   /** Current input value */
@@ -42,38 +52,23 @@ export function SearchInput({
     inputRef.current?.focus();
   };
 
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (
-        event.key !== "/" ||
-        event.defaultPrevented ||
-        event.isComposing ||
-        event.repeat ||
-        event.ctrlKey ||
-        event.metaKey ||
-        event.altKey
-      )
-        return;
-
-      const activeElement = document.activeElement;
-      if (
-        activeElement?.closest(
-          'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="menu"]',
-        ) ||
-        document.querySelector('[role="dialog"], [role="alertdialog"], dialog[open]')
-      )
-        return;
-
-      const input = inputRef.current;
-      if (!input || input.getClientRects().length === 0) return;
-      event.preventDefault();
-      input.focus();
-      input.select();
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
+  // `/` focuses the first laid-out search field; a hidden one, such as on an inactive tab, and any
+  // later one stay out of the way.
+  useHotkey(
+    FOCUS_SEARCH,
+    () => {
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    },
+    {
+      // Several pages mount more than one search field; only the first visible one is enabled.
+      conflictBehavior: "allow",
+      enabled: () =>
+        inputRef.current !== null &&
+        firstVisibleSearchInput() === inputRef.current &&
+        !isCharacterShortcutBlocked(),
+    },
+  );
 
   return (
     <label className={`input input-sm flex min-w-0 items-center gap-2 ${className}`}>
@@ -81,8 +76,9 @@ export function SearchInput({
       <input
         ref={inputRef}
         type="text"
+        data-focus-search=""
         aria-label={placeholder || "Search"}
-        aria-keyshortcuts="/"
+        aria-keyshortcuts={FOCUS_SEARCH.defaultHotkey}
         className="min-w-0 grow"
         placeholder={placeholder}
         value={value}

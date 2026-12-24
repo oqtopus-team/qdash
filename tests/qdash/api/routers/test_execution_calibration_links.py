@@ -325,7 +325,7 @@ class TestAgentSessionMembership:
     def test_an_unadmitted_or_standalone_agent_relates_nothing(self, test_client):
         session_id = _create_session(test_client)
         agent_id = self._agent(test_client, session_id)
-        AgentSessionDocument.get_motor_collection().update_one(
+        AgentSessionDocument.get_collection().update_one(
             {"session_id": agent_id},
             {"$set": {"calibration_admission": CalibrationAdmission.PENDING.value}},
         )

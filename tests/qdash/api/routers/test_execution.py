@@ -1,5 +1,6 @@
 """Tests for execution router endpoints."""
 
+import logging
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from itertools import pairwise
@@ -14,7 +15,6 @@ import pytest
 from fastapi.testclient import TestClient
 from pymongo.database import Database as PyMongoDatabase
 
-from qdash.common.raw_data import PreFitRawData
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
@@ -22,6 +22,8 @@ from qdash.dbmodel.execution_lock import ExecutionLockDocument
 from qdash.dbmodel.project import ProjectDocument
 from qdash.dbmodel.project_membership import ProjectMembershipDocument
 from qdash.dbmodel.user import UserDocument
+from qdash.plugin_sdk.raw_data import PreFitRawData
+from tests.qdash.api._operation_errors import ERRORS_LOGGER, assert_operation_failure
 
 
 @pytest.fixture
@@ -405,7 +407,7 @@ def pin_activity_now(monkeypatch: pytest.MonkeyPatch):
 
     def pin(moment: datetime) -> None:
         monkeypatch.setattr(
-            "qdash.api.services.execution_service._activity_now",
+            "qdash.api.services.execution.activity._activity_now",
             moment.astimezone,
         )
 
@@ -656,6 +658,51 @@ def test_get_figure_by_path_maps_container_calib_data_path(
 
     assert response.status_code == 200
     assert response.content == b"png"
+    assert response.headers["cache-control"] == "private, max-age=86400, immutable"
+
+
+@pytest.mark.parametrize(
+    ("name", "media_type"),
+    [
+        ("figure.png", "image/png"),
+        ("figure.svg", "image/svg+xml"),
+        ("figure.webp", "image/webp"),
+        ("figure.jpg", "image/jpeg"),
+        ("figure.JPEG", "image/jpeg"),
+    ],
+)
+def test_get_figure_by_path_serves_each_image_format(
+    test_client: TestClient, calib_data: Path, name: str, media_type: str
+) -> None:
+    figure = calib_data / name
+    figure.write_bytes(b"image")
+
+    response = test_client.get("/executions/figure", params={"path": str(figure)})
+
+    assert response.status_code == 200
+    assert response.content == b"image"
+    assert response.headers["content-type"].split(";")[0] == media_type
+    assert response.headers["cache-control"] == "private, max-age=86400, immutable"
+    is_svg = media_type == "image/svg+xml"
+    assert ("content-security-policy" in response.headers) is is_svg
+    assert ("x-content-type-options" in response.headers) is is_svg
+
+
+@pytest.mark.parametrize("endpoint", ["/executions/figure", "/executions/artifact"])
+def test_svg_figures_are_sandboxed(
+    test_client: TestClient, calib_data: Path, endpoint: str
+) -> None:
+    figure = calib_data / "figure.svg"
+    figure.write_bytes(b"<svg><script>alert(1)</script></svg>")
+
+    response = test_client.get(endpoint, params={"path": str(figure)})
+
+    assert response.status_code == 200
+    csp = response.headers["content-security-policy"]
+    assert "default-src 'none'" in csp
+    assert "sandbox" in csp
+    assert "script-src" not in csp
+    assert response.headers["x-content-type-options"] == "nosniff"
 
 
 def test_download_artifact_by_path(
@@ -671,6 +718,114 @@ def test_download_artifact_by_path(
     assert response.status_code == 200
     assert response.content == b"netcdf"
     assert response.headers["content-disposition"] == 'attachment; filename="raw_data.nc"'
+    assert response.headers["cache-control"] == "private, max-age=86400, immutable"
+
+
+@pytest.mark.parametrize(
+    ("filename", "content"),
+    [
+        ("CheckRabi_raw_0.h5", b"\x89HDF\r\n\x1a\n"),
+        ("CheckRabi_raw_0.npz", b"PK\x03\x04"),
+        ("CheckRabi_raw_0.json", b'{"shots": [0, 1]}'),
+        ("CheckRabi_raw_0.parquet", b"PAR1"),
+    ],
+)
+def test_download_artifact_by_path_serves_non_netcdf_raw_data(
+    test_client: TestClient,
+    calib_data: Path,
+    filename: str,
+    content: bytes,
+) -> None:
+    artifact = calib_data / "raw_data" / filename
+    artifact.parent.mkdir()
+    artifact.write_bytes(content)
+
+    response = test_client.get("/executions/artifact", params={"path": str(artifact)})
+
+    assert response.status_code == 200
+    assert response.content == content
+    assert response.headers["content-disposition"] == f'attachment; filename="{filename}"'
+    assert not response.headers["content-type"].startswith("text/plain")
+    assert response.headers["x-content-type-options"] == "nosniff"
+
+
+def test_download_artifacts_as_archive_includes_non_netcdf_raw_data(
+    test_client: TestClient,
+    calib_data: Path,
+) -> None:
+    raw_dir = calib_data / "raw_data"
+    raw_dir.mkdir()
+    netcdf = raw_dir / "CheckRabi_raw_0.nc"
+    hdf5 = raw_dir / "CheckRabi_raw_1.h5"
+    netcdf.write_bytes(b"netcdf")
+    hdf5.write_bytes(b"hdf5")
+
+    response = test_client.get(
+        "/executions/artifacts/archive",
+        params=[("paths", str(netcdf)), ("paths", str(hdf5))],
+    )
+
+    assert response.status_code == 200
+    with ZipFile(BytesIO(response.content)) as archive:
+        assert archive.namelist() == ["CheckRabi_raw_0.nc", "CheckRabi_raw_1.h5"]
+        assert archive.read("CheckRabi_raw_1.h5") == b"hdf5"
+
+
+@pytest.mark.parametrize(
+    ("filename", "extension", "media_type", "previewable"),
+    [
+        ("CheckRabi_raw_0.nc", "nc", "application/x-netcdf", True),
+        ("CheckRabi_raw_0.json", "json", "application/json", False),
+        # An extension no media type table knows, in upper case.
+        ("CheckRabi_raw_0.QDRAW", "qdraw", "application/octet-stream", False),
+        ("CheckRabi_raw_0", "", "application/octet-stream", False),
+    ],
+)
+def test_get_artifact_metadata_describes_any_format(
+    test_client: TestClient,
+    calib_data: Path,
+    filename: str,
+    extension: str,
+    media_type: str,
+    previewable: bool,
+) -> None:
+    artifact = calib_data / "raw_data" / filename
+    artifact.parent.mkdir()
+    artifact.write_bytes(b"0123456789")
+
+    response = test_client.get("/executions/artifact/metadata", params={"path": str(artifact)})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "filename": filename,
+        "extension": extension,
+        "media_type": media_type,
+        "size_bytes": 10,
+        "previewable": previewable,
+    }
+
+
+def test_get_artifact_metadata_hides_files_outside_calib_data(
+    test_client: TestClient, calib_data: Path, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    outside = tmp_path_factory.mktemp("outside") / "secret.h5"
+    outside.write_bytes(b"secret")
+
+    for path in (outside, calib_data / "missing.h5", calib_data):
+        response = test_client.get("/executions/artifact/metadata", params={"path": str(path)})
+        assert response.status_code == 404
+
+
+def test_preview_artifact_by_path_rejects_non_netcdf_raw_data(
+    test_client: TestClient,
+    calib_data: Path,
+) -> None:
+    artifact = calib_data / "CheckRabi_raw_0.h5"
+    artifact.write_bytes(b"hdf5")
+
+    response = test_client.get("/executions/artifact/preview", params={"path": str(artifact)})
+
+    assert response.status_code == 400
 
 
 def test_download_artifacts_as_archive(
@@ -820,7 +975,7 @@ class TestCancelExecution:
         async_cm.__aenter__ = AsyncMock(return_value=mock_client)
         async_cm.__aexit__ = AsyncMock(return_value=None)
 
-        with patch("qdash.api.services.execution_service.get_client", return_value=async_cm):
+        with patch("qdash.api.adapters.prefect.flow_runs.get_client", return_value=async_cm):
             response = test_client.post(
                 f"/executions/{CANCEL_FLOW_RUN_ID}/cancel",
                 headers=auth_headers,
@@ -869,7 +1024,7 @@ class TestCancelExecution:
         async_cm.__aenter__ = AsyncMock(return_value=mock_client)
         async_cm.__aexit__ = AsyncMock(return_value=None)
 
-        with patch("qdash.api.services.execution_service.get_client", return_value=async_cm):
+        with patch("qdash.api.adapters.prefect.flow_runs.get_client", return_value=async_cm):
             response = test_client.post(
                 f"/executions/{CANCEL_FLOW_RUN_ID}/cancel",
                 headers=auth_headers,
@@ -905,9 +1060,9 @@ class TestCancelExecution:
         async_cm.__aexit__ = AsyncMock(return_value=None)
 
         with (
-            patch("qdash.api.services.execution_service.get_client", return_value=async_cm),
+            patch("qdash.api.adapters.prefect.flow_runs.get_client", return_value=async_cm),
             patch(
-                "qdash.api.services.execution_service.mark_executions_cancelling_by_flow_run_id",
+                "qdash.api.services.execution.cancellation.mark_executions_cancelling_by_flow_run_id",
                 side_effect=RuntimeError("boom"),
             ),
         ):
@@ -955,7 +1110,7 @@ class TestCancelExecution:
         async_cm.__aenter__ = AsyncMock(return_value=mock_client)
         async_cm.__aexit__ = AsyncMock(return_value=None)
 
-        with patch("qdash.api.services.execution_service.get_client", return_value=async_cm):
+        with patch("qdash.api.adapters.prefect.flow_runs.get_client", return_value=async_cm):
             response = test_client.post(
                 f"/executions/{CANCEL_FLOW_RUN_ID}/cancel",
                 headers=auth_headers,
@@ -984,7 +1139,7 @@ class TestCancelExecution:
         async_cm.__aenter__ = AsyncMock(return_value=mock_client)
         async_cm.__aexit__ = AsyncMock(return_value=None)
 
-        with patch("qdash.api.services.execution_service.get_client", return_value=async_cm):
+        with patch("qdash.api.adapters.prefect.flow_runs.get_client", return_value=async_cm):
             response = test_client.post(
                 f"/executions/{CANCEL_FLOW_RUN_ID}/cancel",
                 headers=auth_headers,
@@ -992,6 +1147,46 @@ class TestCancelExecution:
 
         assert response.status_code == 409
         assert "cannot be cancelled" in response.json()["detail"]
+
+    def test_cancel_prefect_failure_returns_code_message_and_logged_error_id(
+        self,
+        test_client: TestClient,
+        test_project: ProjectDocument,
+        auth_headers: dict[str, str],
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """An unreachable Prefect answers 500 without the underlying exception text."""
+        mock_client = MagicMock()
+        mock_client.read_flow_run = AsyncMock(
+            side_effect=ConnectionError("connect refused http://prefect-server:4200/api")
+        )
+
+        async_cm = MagicMock()
+        async_cm.__aenter__ = AsyncMock(return_value=mock_client)
+        async_cm.__aexit__ = AsyncMock(return_value=None)
+
+        with (
+            patch("qdash.api.adapters.prefect.flow_runs.get_client", return_value=async_cm),
+            caplog.at_level(logging.ERROR),
+        ):
+            response = test_client.post(
+                f"/executions/{CANCEL_FLOW_RUN_ID}/cancel",
+                headers=auth_headers,
+            )
+
+        assert_operation_failure(
+            response,
+            caplog,
+            code="execution_cancel_failed",
+            message="Failed to cancel execution",
+            cause=ConnectionError,
+            hidden=("connect refused", "prefect-server:4200"),
+        )
+        # The boundary handler logs the traceback once; the service does not log it again.
+        tracebacks = [
+            r for r in caplog.records if isinstance(r.exc_info, tuple) and r.exc_info[1] is not None
+        ]
+        assert [r.name for r in tracebacks] == [ERRORS_LOGGER]
 
     def test_cancel_requires_authentication(
         self,
@@ -1181,8 +1376,8 @@ def test_execution_availability_tracks_target_conflicts_without_creating_executi
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from qdash.common import execution_resources
     from qdash.repository.execution_lock import MongoExecutionLockRepository
+    from qdash_qubex.config import paths as qubex_paths
 
     wiring = tmp_path / "chip-1" / "config" / "wiring.yaml"
     wiring.parent.mkdir(parents=True)
@@ -1191,7 +1386,7 @@ def test_execution_availability_tracks_target_conflicts_without_creating_executi
         "  - mux: 0\n    ctrl: [C0-1]\n    read_out: R0-1\n"
         "  - mux: 1\n    ctrl: [C1-1]\n    read_out: R1-1\n"
     )
-    monkeypatch.setattr(execution_resources, "resolve_config_base_path", lambda: tmp_path)
+    monkeypatch.setattr(qubex_paths, "resolve_qubex_config_dir", lambda: tmp_path)
     repo = MongoExecutionLockRepository()
     assert repo.try_lock(test_project.project_id, "running", "chip-1", ("mux:0",), False)
     before = list(ExecutionHistoryDocument.find_all().run())

@@ -5,8 +5,18 @@
  * API for QDash
  * OpenAPI spec version: 0.0.1
  */
+import type { ResolvedTaskCallSettingsInput } from './resolvedTaskCallSettingsInput';
+import type { ResolvedTaskCallSettingsRun } from './resolvedTaskCallSettingsRun';
+import type { ResolvedTaskCallSettingsUpdateCalibrationParameters } from './resolvedTaskCallSettingsUpdateCalibrationParameters';
 
 /**
- * Effective call settings (run, input, and update_calibration_parameters when set): the call's own settings over the deprecated task_parameters. default_run_parameters and task declarations fill in the rest when the task runs.
+ * A call's effective settings in canonical form.
  */
-export type ResolvedTaskCallSettings = { [key: string]: unknown };
+export interface ResolvedTaskCallSettings {
+  /** Run parameters by name, each as {value, value_type?, unit?, description?}. */
+  run?: ResolvedTaskCallSettingsRun;
+  /** Calibration input overrides, as plain values. */
+  input?: ResolvedTaskCallSettingsInput;
+  /** Whether the call writes its results back; omitted when not set. */
+  update_calibration_parameters?: ResolvedTaskCallSettingsUpdateCalibrationParameters;
+}

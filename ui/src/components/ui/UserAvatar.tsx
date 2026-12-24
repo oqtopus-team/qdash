@@ -1,7 +1,3 @@
-"use client";
-
-import Image from "next/image";
-
 import { useCustomAvatarSpec } from "@/lib/avatar/avatarSpecs";
 import { glyphAvatarDataUri, resolveAvatarSpec } from "@/lib/avatar/glyphAvatar";
 
@@ -27,7 +23,7 @@ export function GlyphAvatarImage({
   return (
     <span className={`avatar shrink-0 ${className}`} title={title}>
       <span className="rounded-full" style={{ width: size, height: size }}>
-        <Image src={glyphAvatarDataUri(spec)} alt={alt} width={size} height={size} unoptimized />
+        <img src={glyphAvatarDataUri(spec)} alt={alt} width={size} height={size} />
       </span>
     </span>
   );
@@ -94,7 +90,7 @@ export function QdashBotAvatar({
       className={`inline-flex shrink-0 items-center justify-center ${unframed ? "" : "rounded-full bg-base-100"} ${className}`}
       title="QDash"
     >
-      <Image
+      <img
         src={unframed ? "/oqtopus_logo.svg" : "/oqtopus_logo.png"}
         alt="OQTOPUS"
         width={size}

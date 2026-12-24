@@ -97,7 +97,7 @@ def _setup(test_client) -> tuple[str, str]:
     session_id = cast("str", created.json()["session_id"])
     # A standalone agent session, as recorded before automatic calibration sessions.
     make_standalone_agent_session("lab-a", session_id)
-    AgentSessionDocument.get_motor_collection().update_one(
+    AgentSessionDocument.get_collection().update_one(
         {"session_id": session_id}, {"$set": {"created_at": START - timedelta(hours=1)}}
     )
     proposed = test_client.post(
@@ -113,7 +113,7 @@ def _setup(test_client) -> tuple[str, str]:
     )
     assert proposed.status_code == 201, proposed.text
     action_id = cast("str", proposed.json()["action_id"])
-    AgentActionDocument.get_motor_collection().update_one(
+    AgentActionDocument.get_collection().update_one(
         {"action_id": action_id},
         {"$set": {"operation_id": "flow-1", "execution_status": "queued"}},
     )

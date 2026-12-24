@@ -1,4 +1,8 @@
-// Selects the Markdown files that the documentation workflow passes to lychee.
+// Selects the Markdown files that the documentation workflow passes to lychee: the site's
+// pages under docs/src/content/docs/ (latest), plus the repository-only Markdown that the site
+// links to on GitHub (the community health files and the demo READMEs). The frozen versions in
+// docs/src/content/docs-<version>/ are generated from release tags and untracked, so only the
+// check of the built site covers them.
 //
 // Usage: node .github/scripts/docs-link-inputs.mjs <output-file>
 //
@@ -14,9 +18,18 @@ import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 const DOCS_DIR = "docs";
+// `docs` is latest; `docs-<version>` holds each generated docs version.
+const CONTENT_PAGE = /^docs\/src\/content\/docs(?:-[^/]+)?\//;
+const DEMOS_DIR = `${DOCS_DIR}/demos`;
+const COMMUNITY_FILES = new Set(
+  ["CODE_OF_CONDUCT.md", "CONTRIBUTING.md", "SECURITY.md"].map((name) => `${DOCS_DIR}/${name}`),
+);
 
 export function isDocsMarkdown(path) {
-  return path.startsWith(`${DOCS_DIR}/`) && path.endsWith(".md");
+  if (CONTENT_PAGE.test(path)) {
+    return path.endsWith(".md") || path.endsWith(".mdx");
+  }
+  return (path.startsWith(`${DEMOS_DIR}/`) && path.endsWith(".md")) || COMMUNITY_FILES.has(path);
 }
 
 // NUL-separated output keeps non-ASCII paths unquoted (core.quotePath).

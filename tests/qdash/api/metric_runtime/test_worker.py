@@ -18,6 +18,7 @@ from qdash.api.metric_runtime.executor import (
     RuntimeSettings,
     ScriptFailure,
     WorkerFailure,
+    local_transport,
 )
 from qdash.api.metric_runtime.template_library import TEMPLATES
 from tests.qdash.api.metric_runtime.fakes import FakeBroker, grid_topology
@@ -358,7 +359,7 @@ def test_worker_environment_is_scrubbed(monkeypatch):
 
 def test_queue_full_when_no_slot_frees_up():
     settings = RuntimeSettings(mode="local", concurrency=97, queue_wait_seconds=0.1)
-    slots = executor._semaphore(97)
+    slots = local_transport.local_semaphore(97)
     taken = [slots.acquire(timeout=1) for _ in range(97)]
     try:
         with pytest.raises(QueueFullError, match="queue is full"):

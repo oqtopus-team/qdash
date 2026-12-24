@@ -6,7 +6,7 @@ import sys
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, call
 
 import pytest
 from typing_extensions import override
@@ -19,25 +19,27 @@ from qdash.workflow.service._internal.lifecycle import (
 from qdash.workflow.service._internal.lifecycle import (
     is_external_termination as _is_external_termination,
 )
-from qdash.workflow.service._internal.session import (
+from qdash.workflow.service._internal.pipeline_runner import run_pipeline
+from qdash.workflow.service._internal.runtime import (
     ExecutionRuntime,
-    SessionRepositories,
+    RuntimeRepositories,
     borrowed_session,
 )
 from qdash.workflow.service._internal.settings import (
     GitHubPolicy,
     ReservationScope,
-    SessionSettings,
+    RuntimeSettings,
     WorkerLease,
     WorkerSpec,
 )
-from qdash.workflow.service.session_context import clear_current_session, get_session
 from qdash.workflow.service.steps import Step
 from qdash.workflow.service.targets import QubitTargets
 
+LIFECYCLE = "qdash.workflow.service._internal.runtime.execution_lifecycle"
 
-class MockExecutionService:
-    """Mock ExecutionService for testing."""
+
+class MockExecutionRecord:
+    """Mock ExecutionRecord for testing."""
 
     def __init__(self, **kwargs):
         for key, value in kwargs.items():
@@ -96,33 +98,56 @@ class MockBackend:
     """Mock backend for testing."""
 
     def __init__(self, *args, **kwargs):
-        self.name = "fake"
+        self.name = "qubex_emulator"
         self.disconnect = MagicMock()
 
     def connect(self):
         pass
 
 
-class MockCalibOrchestrator:
-    """Mock CalibOrchestrator for testing."""
+class MockExecutionRunner:
+    """Mock ExecutionRunner for testing."""
 
-    def __init__(self, config, github_integration=None, snapshot_loader=None):
+    def __init__(
+        self,
+        config,
+        github_integration=None,
+        snapshot_loader=None,
+        github_pull_fn=None,
+        source_task_id=None,
+    ):
         self.config = config
+        self.source_task_id = source_task_id
         self._initialized = False
-        self._execution_service = MockExecutionService(tags=config.tags or [])
+        self._execution_record = MockExecutionRecord(tags=config.tags or [])
         self._task_context = MockTaskContext()
         self._backend = MockBackend()
 
     @property
-    def execution_service(self):
-        return self._execution_service
+    def execution_record(self):
+        return self._execution_record
+
+    @property
+    def current_execution_record(self):
+        return self._execution_record
+
+    def adopt_execution_record(self, record):
+        self._execution_record = record
 
     @property
     def task_context(self):
         return self._task_context
 
     @property
+    def current_task_context(self):
+        return self._task_context
+
+    @property
     def backend(self):
+        return self._backend
+
+    @property
+    def current_backend(self):
         return self._backend
 
     @property
@@ -132,11 +157,8 @@ class MockCalibOrchestrator:
     def initialize(self):
         self._initialized = True
 
-    def complete(self, update_chip_history=True, export_note_to_file=False):
-        self._execution_service.complete()
-
-    def fail(self):
-        self._execution_service.fail()
+    def forget_distributed_runs(self, task_name, invocation, qids):
+        pass
 
 
 class MockGitHubIntegration:
@@ -237,7 +259,7 @@ class IncrementingExecutionCounterRepository(FakeExecutionCounterRepository):
         return index
 
 
-def _settings(**overrides: Any) -> SessionSettings:
+def _settings(**overrides: Any) -> RuntimeSettings:
     """Session settings with test defaults; GitHub is off unless a test enables it."""
     values: dict[str, Any] = {
         "username": "test_user",
@@ -247,7 +269,7 @@ def _settings(**overrides: Any) -> SessionSettings:
         "github": GitHubPolicy.disabled(),
     }
     values.update(overrides)
-    return SessionSettings(**values)
+    return RuntimeSettings(**values)
 
 
 def _session(
@@ -261,11 +283,11 @@ def _session(
     """An owner session; ``qids`` initializes it the way a step's Execution opens."""
     session = ExecutionRuntime(
         _settings(**overrides),
-        repositories=SessionRepositories(lock_repo=lock_repo, counter_repo=counter_repo),
+        repositories=RuntimeRepositories(lock_repo=lock_repo, counter_repo=counter_repo),
     )
     session.execution_id = execution_id
     if qids is not None:
-        session._initialize(qids)
+        session.initialize(qids)
     return session
 
 
@@ -285,7 +307,7 @@ def _worker(
         ),
         mux_mapping=MuxMapping.legacy(),
     )
-    session._initialize(qids)
+    session.initialize(qids)
     return session
 
 
@@ -369,14 +391,6 @@ def chips_without_topology(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, .
     return lookups
 
 
-@pytest.fixture(autouse=True)
-def clear_session_state():
-    """Clear session state before and after each test."""
-    clear_current_session()
-    yield
-    clear_current_session()
-
-
 @pytest.fixture
 def mock_lock_repo():
     """Create a mock lock repository."""
@@ -393,11 +407,15 @@ def mock_user_repo():
 def mock_flow_session_deps(monkeypatch):
     """Fixture to mock ExecutionRuntime dependencies."""
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.session.CalibOrchestrator",
-        MockCalibOrchestrator,
+        f"{LIFECYCLE}.ExecutionRunner",
+        MockExecutionRunner,
     )
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.session.GitHubIntegration",
+        f"{LIFECYCLE}.GitHubIntegration",
+        MockGitHubIntegration,
+    )
+    monkeypatch.setattr(
+        "qdash.workflow.service._internal.runtime.publication.GitHubIntegration",
         MockGitHubIntegration,
     )
     # Patch the repository imports where they are lazily imported in ExecutionRuntime
@@ -411,7 +429,7 @@ def mock_flow_session_deps(monkeypatch):
     )
 
 
-class TestCalibSessionInitialization:
+class TestExecutionRuntimeInitialization:
     """Owner and worker session initialization."""
 
     def test_owner_session_attributes(self, mock_flow_session_deps, mock_lock_repo):
@@ -422,10 +440,10 @@ class TestCalibSessionInitialization:
         assert session.chip_id == "chip_1"
         assert session.backend_name == "qubex"
         assert session.qids == ["0", "1"]
-        assert session.execution_service is not None
+        assert session.execution_record is not None
         assert session.backend is not None
-        assert session._orchestrator is not None
-        assert session._orchestrator.config.skip_execution is False
+        assert session._runner is not None
+        assert session._runner.config.skip_execution is False
 
     def test_configuration_mode_is_applied_to_the_session_config(
         self, mock_flow_session_deps, mock_lock_repo
@@ -438,8 +456,8 @@ class TestCalibSessionInitialization:
         )
 
         assert session.configuration_mode == "ge-ef-fh"
-        assert session._orchestrator is not None
-        assert session._orchestrator.config.configuration_mode == "ge-ef-fh"
+        assert session._runner is not None
+        assert session._runner.config.configuration_mode == "ge-ef-fh"
 
     def test_resolved_configuration_mode_reaches_workers(
         self, mock_flow_session_deps, mock_lock_repo, monkeypatch
@@ -454,22 +472,20 @@ class TestCalibSessionInitialization:
         session = _worker(["0"], configuration_mode="ge-ef-fh")
 
         assert session.configuration_mode == "ge-ef-fh"
-        assert session._orchestrator is not None
-        assert session._orchestrator.config.configuration_mode == "ge-ef-fh"
-        assert session._orchestrator.config.skip_execution is True
+        assert session._runner is not None
+        assert session._runner.config.configuration_mode == "ge-ef-fh"
+        assert session._runner.config.skip_execution is True
 
     def test_worker_resolves_writeback_like_its_parent(self, mock_flow_session_deps):
         """Per-task write-back defaults reach the worker; calls still decide for themselves."""
-        from qdash.workflow.engine.orchestrator import CalibOrchestrator
+        from qdash.workflow.engine.runner import ExecutionRunner
 
         session = _worker(
             ["0"], task_defaults={"CheckRabi": {"update_calibration_parameters": False}}
         )
 
-        assert session._orchestrator is not None
-        resolve = CalibOrchestrator(
-            session._orchestrator.config
-        )._should_update_calibration_parameters
+        assert session._runner is not None
+        resolve = ExecutionRunner(session._runner.config)._should_update_calibration_parameters
         assert resolve("CheckRabi", None) is False
         assert resolve("CheckRabi", {"update_calibration_parameters": True}) is True
         assert resolve("CheckT1", None) is True
@@ -487,8 +503,8 @@ class TestCalibSessionInitialization:
             lock_repo=mock_lock_repo,
         )
 
-        assert session.execution_service is not None
-        assert "python_flow" in session.execution_service.tags
+        assert session.execution_record is not None
+        assert "python_flow" in session.execution_record.tags
 
     def test_initialize_adopts_claimed_scheduled_execution(
         self, mock_flow_session_deps, mock_lock_repo, monkeypatch
@@ -501,14 +517,14 @@ class TestCalibSessionInitialization:
         session = _session(qids=["0"], lock_repo=mock_lock_repo)
 
         assert session.execution_id == "20240101-777"
-        assert session._orchestrator is not None
-        assert (session._orchestrator.config.note or {})["flow_run_id"] == "flow-run-9"
+        assert session._runner is not None
+        assert (session._runner.config.note or {})["flow_run_id"] == "flow-run-9"
         assert fake_repo.calls == [{"project_id": "test_project", "flow_run_id": "flow-run-9"}]
 
     def test_initialize_generates_execution_id_when_nothing_claimed(
         self, mock_flow_session_deps, mock_lock_repo, monkeypatch
     ):
-        """With no scheduled execution to claim, _initialize falls back to generate_execution_id."""
+        """With no scheduled execution to claim, initialize falls back to generate_execution_id."""
         _stub_prefect_flow_run_context(monkeypatch, flow_run_id="flow-run-9")
         fake_repo = FakeExecutionRepository(claimed_execution_id=None)
         monkeypatch.setattr("qdash.repository.MongoExecutionRepository", lambda: fake_repo)
@@ -541,11 +557,11 @@ class TestCalibSessionInitialization:
         )
 
         assert session.execution_id == "20240101-777"
-        assert session._lock_acquired is True
+        assert session._reservation.lock_acquired is True
         assert lock_repo.try_lock_calls == ["20240101-777"]
         assert lock_repo.owner == "20240101-777"
-        assert session._orchestrator is not None
-        assert session._orchestrator.config.skip_execution is False
+        assert session._runner is not None
+        assert session._runner.config.skip_execution is False
 
     @pytest.mark.parametrize("owner", ["20240101-111", None])
     def test_initialize_refuses_a_lock_held_by_another_execution(
@@ -584,10 +600,16 @@ class TestCalibSessionInitialization:
             lock_repo=lock_repo,
             counter_repo=FakeExecutionCounterRepository(next_index=7),
         )
-        execution_service = MagicMock()
-        session.execution_service = execution_service
-        monkeypatch.setattr(session, "_finalize_stale_running_tasks", MagicMock())
-        monkeypatch.setattr(session, "_finalize_tasks_on_cancel", MagicMock())
+        execution_record = MagicMock()
+        session.execution_record = execution_record
+        monkeypatch.setattr(
+            f"{LIFECYCLE}.finalize_stale_running_tasks",
+            MagicMock(),
+        )
+        monkeypatch.setattr(
+            f"{LIFECYCLE}.finalize_tasks_on_cancel",
+            MagicMock(),
+        )
 
         if terminal == "complete":
             session.finish_calibration(update_chip_history=False, push_to_github=False)
@@ -596,14 +618,14 @@ class TestCalibSessionInitialization:
         else:
             session.cancel_calibration()
 
-        getattr(execution_service.reload.return_value, terminal).assert_called_once()
+        getattr(execution_record.reload.return_value, terminal).assert_called_once()
         backend = session.backend
         assert isinstance(backend, MockBackend)
         backend.disconnect.assert_called_once_with()
         if terminal == "fail":
-            execution_service.reload.return_value.fail.assert_called_once_with("measurement failed")
+            execution_record.reload.return_value.fail.assert_called_once_with("measurement failed")
         assert lock_repo.locked is False
-        assert session._lock_acquired is False
+        assert session._reservation.lock_acquired is False
 
     def test_worker_does_not_claim_lock_or_finalize_its_owners_execution(
         self, mock_flow_session_deps, monkeypatch
@@ -615,8 +637,8 @@ class TestCalibSessionInitialization:
         lock_repo = MockExecutionLockRepository(locked=True, owner="parent-execution")
         monkeypatch.setattr("qdash.repository.MongoExecutionLockRepository", lambda: lock_repo)
         session = _worker(["0"], execution_id="parent-execution")
-        execution_service = MagicMock()
-        session.execution_service = execution_service
+        execution_record = MagicMock()
+        session.execution_record = execution_record
 
         session.finish_calibration(update_chip_history=False, push_to_github=False)
         backend = session.backend
@@ -632,7 +654,7 @@ class TestCalibSessionInitialization:
         assert lock_repo.try_lock_calls == []
         assert lock_repo.owner == "parent-execution"
         assert lock_repo.locked is True
-        execution_service.reload.assert_not_called()
+        execution_record.reload.assert_not_called()
 
     @pytest.mark.parametrize("github", [{"enabled": False}, {"enabled": True}])
     def test_deployment_github_flag_gates_sync_despite_credentials(
@@ -644,13 +666,12 @@ class TestCalibSessionInitialization:
             "qdash.common.config.loader.ConfigLoader.load_workflow", lambda: {"github": github}
         )
         monkeypatch.setattr(
-            "qdash.workflow.service._internal.session.GitHubIntegration.check_credentials",
+            "qdash.workflow.service._internal.runtime.publication.GitHubIntegration.check_credentials",
             staticmethod(lambda: True),
         )
         monkeypatch.setattr(
-            ExecutionRuntime,
-            "_sync_backend_params_before_push",
-            lambda self, logger: self.github_push_config,
+            "qdash.workflow.service._internal.runtime.publication.sync_backend_params_before_push",
+            lambda context, logger: context.push_config,
         )
 
         session = _session(
@@ -659,16 +680,52 @@ class TestCalibSessionInitialization:
             lock_repo=mock_lock_repo,
             github=GitHubPolicy.from_deployment("qubex"),
         )
-        session.execution_service = cast("Any", MockExecutionService())
+        session.execution_record = cast("Any", MockExecutionRecord())
         session.github_integration = integration
         integration.push_files.return_value = {"calib_note": "abc"}
 
-        pushed = session._push_to_github_if_configured(MagicMock(), None)
+        monkeypatch.setattr(
+            f"{LIFECYCLE}.finalize_stale_running_tasks",
+            MagicMock(),
+        )
 
-        assert session._orchestrator is not None
-        assert session._orchestrator.config.enable_github_pull is github["enabled"]
+        pushed = session.finish_calibration(update_chip_history=False)
+
+        assert session._runner is not None
+        assert session._runner.config.enable_github_pull is github["enabled"]
         assert integration.push_files.called is github["enabled"]
         assert (pushed is None) is not github["enabled"]
+
+    @pytest.mark.parametrize("has_credentials", [True, False])
+    def test_github_pull_warns_in_run_log_without_credentials(
+        self, mock_flow_session_deps, mock_lock_repo, monkeypatch, has_credentials
+    ):
+        """The runner's pull callback reports skipped pulls in the Prefect run log."""
+        run_logger = MagicMock()
+        monkeypatch.setattr(
+            f"{LIFECYCLE}.get_run_logger",
+            lambda: run_logger,
+        )
+        monkeypatch.setattr(
+            f"{LIFECYCLE}.GitHubIntegration.check_credentials",
+            staticmethod(lambda: has_credentials),
+        )
+        session = _session(execution_id="20240101-001", qids=["0"], lock_repo=mock_lock_repo)
+        integration = MagicMock()
+        integration.pull_config.return_value = "abc123"
+        session.github_integration = integration
+
+        commit_id = session.pull_github_config()
+
+        if has_credentials:
+            assert commit_id == "abc123"
+            run_logger.warning.assert_not_called()
+        else:
+            assert commit_id is None
+            integration.pull_config.assert_not_called()
+            run_logger.warning.assert_called_once_with(
+                "GitHub credentials not configured, skipping pull"
+            )
 
     def test_borrowed_session_only_releases_its_backend(self, mock_flow_session_deps):
         settings = _settings(github=GitHubPolicy.pull_and_push())
@@ -679,18 +736,40 @@ class TestCalibSessionInitialization:
         )
 
         with borrowed_session(spec, ["0"]) as session:
-            execution_service = MagicMock()
-            session.execution_service = execution_service
+            execution_record = MagicMock()
+            session.execution_record = execution_record
             backend = session.backend
-            assert session._orchestrator is not None
-            assert session._orchestrator.config.enable_github_pull is False
+            assert session._runner is not None
+            assert session._runner.config.enable_github_pull is False
             assert session.github_push_config.enabled is False
-            assert session._orchestrator.config.skip_execution is True
+            assert session._runner.config.skip_execution is True
 
         assert isinstance(backend, MockBackend)
         backend.disconnect.assert_called_once_with()
-        execution_service.reload.assert_not_called()
+        execution_record.reload.assert_not_called()
         assert session._initialized is False
+
+    def test_borrowed_session_collects_garbage_after_release(
+        self, mock_flow_session_deps, monkeypatch
+    ):
+        """A long-lived Dask worker collects each MUX round's garbage once its backend is gone."""
+        from qdash.workflow.service._internal.runtime import worker as worker_module
+
+        settings = _settings()
+        spec = WorkerSpec(
+            settings=settings.for_worker(),
+            lease=WorkerLease(execution_id="parent-execution"),
+            mux_mapping=LEGACY_MAPPING,
+        )
+        events: list[str] = []
+        monkeypatch.setattr(worker_module.gc, "collect", lambda: events.append("gc") or 0)
+
+        with borrowed_session(spec, ["0"]) as session:
+            backend = session.backend
+            assert isinstance(backend, MockBackend)
+            backend.disconnect.side_effect = lambda: events.append("release")
+
+        assert events == ["release", "gc"]
 
     def test_initialize_takes_a_free_lock_itself(self, mock_flow_session_deps, monkeypatch):
         """Runs that never went through the API, such as cron schedules, lock here."""
@@ -708,7 +787,7 @@ class TestCalibSessionInitialization:
         assert lock_repo.owner == session.execution_id
 
 
-class TestCalibSessionParameterManagement:
+class TestExecutionRuntimeParameterManagement:
     """Test parameter get/set operations."""
 
     def test_set_and_get_parameter(self, mock_flow_session_deps, mock_lock_repo, mock_user_repo):
@@ -740,366 +819,9 @@ class TestCalibSessionParameterManagement:
         result = session.get_parameter("0", "nonexistent")
         assert result is None
 
-    def test_sync_backend_params_filters_configured_push_files_to_touched_files(
-        self,
-        monkeypatch,
-    ):
-        """Only configured params files touched by this calibration should be batch-pushed."""
-        from qdash.workflow.service.github import GitHubPushConfig
-
-        class FakeUpdater:
-            def update(self, qid, params):
-                assert qid == "0"
-                assert params == {"t1": {"value": 12.0}}
-                return {"t1.yaml"}
-
-        orchestrator = MagicMock()
-        orchestrator._execution_service = MockExecutionService()
-        orchestrator._execution_service.calib_data.qubit = {
-            "0": {"t1": {"value": 12.0}},
-        }
-        orchestrator._backend = MagicMock()
-
-        session = ExecutionRuntime(
-            _settings(
-                github=GitHubPolicy(
-                    push=GitHubPushConfig(params_file_names=["t1.yaml", "t2_echo.yaml"])
-                )
-            )
-        )
-        session._orchestrator = orchestrator
-
-        monkeypatch.setattr(
-            "qdash.workflow.service._internal.session.get_params_updater",
-            lambda backend, chip_id: FakeUpdater(),
-        )
-        logger = MagicMock()
-
-        push_config = session._sync_backend_params_before_push(logger)
-
-        assert push_config.params_file_names == ["t1.yaml"]
-        # Pipeline steps share the session config, so it must keep the full allowlist.
-        assert session.github_push_config.params_file_names == ["t1.yaml", "t2_echo.yaml"]
-        logger.info.assert_called_once()
-
-    def test_sync_backend_params_does_not_narrow_later_pipeline_steps(self, monkeypatch):
-        """A step that touches no params must not empty the allowlist for later steps."""
-        from qdash.workflow.service.github import GitHubPushConfig
-
-        class FakeUpdater:
-            def update(self, qid, params):
-                return {"capture_delay.yaml"} if params else set()
-
-        orchestrator = MagicMock()
-        orchestrator._execution_service = MockExecutionService()
-        orchestrator._backend = MagicMock()
-
-        session = ExecutionRuntime(
-            _settings(
-                github=GitHubPolicy(
-                    push=GitHubPushConfig(params_file_names=["capture_delay.yaml", "t1.yaml"])
-                )
-            )
-        )
-        session._orchestrator = orchestrator
-        monkeypatch.setattr(
-            "qdash.workflow.service._internal.session.get_params_updater",
-            lambda backend, chip_id: FakeUpdater(),
-        )
-
-        # Step 1 (ConfigureAll) updates no params.
-        orchestrator._execution_service.calib_data.qubit = {}
-        first = session._sync_backend_params_before_push(MagicMock())
-        # Step 2 (CorrectCaptureDelay) updates the capture delay.
-        orchestrator._execution_service.calib_data.qubit = {"0": {"capture_delay": {"value": 8}}}
-        second = session._sync_backend_params_before_push(MagicMock())
-
-        assert first.params_file_names == []
-        assert second.params_file_names == ["capture_delay.yaml"]
-
-    def test_sync_backend_params_keeps_touched_files_when_already_updated(
-        self,
-        monkeypatch,
-    ):
-        """Task-time params updates should still be batch-pushed on finish."""
-        from qdash.workflow.service.github import GitHubPushConfig
-
-        class FakeUpdater:
-            def update(self, qid, params):
-                assert qid == "0"
-                assert params == {"t1": {"value": 12.0}}
-                return set()
-
-        orchestrator = MagicMock()
-        orchestrator._execution_service = MockExecutionService()
-        orchestrator._execution_service.calib_data.qubit = {
-            "0": {"t1": {"value": 12.0}},
-        }
-        orchestrator._backend = MagicMock()
-
-        session = ExecutionRuntime(
-            _settings(
-                github=GitHubPolicy(
-                    push=GitHubPushConfig(params_file_names=["t1.yaml", "t2_echo.yaml"])
-                )
-            )
-        )
-        session._orchestrator = orchestrator
-
-        monkeypatch.setattr(
-            "qdash.workflow.service._internal.session.get_params_updater",
-            lambda backend, chip_id: FakeUpdater(),
-        )
-        monkeypatch.setattr(
-            "qdash.workflow.engine.params_updater.ConfigLoader.load_workflow",
-            lambda: {
-                "params_updater": {
-                    "parameter_file_map": {
-                        "t1": "t1.yaml",
-                        "t2_echo": "t2_echo.yaml",
-                    },
-                },
-            },
-        )
-        logger = MagicMock()
-
-        push_config = session._sync_backend_params_before_push(logger)
-
-        assert push_config.params_file_names == ["t1.yaml"]
-        # Pipeline steps share the session config, so it must keep the full allowlist.
-        assert session.github_push_config.params_file_names == ["t1.yaml", "t2_echo.yaml"]
-        logger.info.assert_called_once()
-
-    def test_sync_backend_params_pushes_publish_target_files(self, monkeypatch):
-        """A publish-only YAML file (control_frequency_fh.yaml) stays in the push."""
-        from qdash.datamodel.task import ParameterModel
-        from qdash.workflow.engine.task.state_manager import TaskStateManager
-        from qdash.workflow.service.github import GitHubPushConfig
-
-        state_manager = TaskStateManager(qids=["0"])
-        state_manager.put_output_parameters(
-            "CheckAdaptiveFHChevron",
-            {"fh_frequency": ParameterModel(value=4.2, unit="GHz")},
-            "qubit",
-            "0",
-            publish_targets={"fh_frequency": ("fh_frequency", "control_frequency_fh")},
-        )
-
-        class FakeUpdater:
-            def update(self, qid, params):
-                assert set(params) == {"fh_frequency", "control_frequency_fh"}
-                return set()
-
-        orchestrator = MagicMock()
-        orchestrator._execution_service = MockExecutionService()
-        orchestrator._execution_service.calib_data = state_manager.calib_data
-        orchestrator._backend = MagicMock()
-
-        session = ExecutionRuntime(
-            _settings(
-                github=GitHubPolicy(
-                    push=GitHubPushConfig(
-                        params_file_names=["control_frequency_fh.yaml", "t1.yaml"]
-                    )
-                )
-            )
-        )
-        session._orchestrator = orchestrator
-        monkeypatch.setattr(
-            "qdash.workflow.service._internal.session.get_params_updater",
-            lambda backend, chip_id: FakeUpdater(),
-        )
-        monkeypatch.setattr(
-            "qdash.workflow.engine.params_updater.ConfigLoader.load_workflow",
-            lambda: {
-                "params_updater": {
-                    "parameter_file_map": {
-                        "control_frequency_fh": "control_frequency_fh.yaml",
-                        "t1": "t1.yaml",
-                    },
-                },
-            },
-        )
-
-        push_config = session._sync_backend_params_before_push(MagicMock())
-
-        assert push_config.params_file_names == ["control_frequency_fh.yaml"]
-
-    def test_merge_task_result_calib_data_before_push_loads_completed_outputs(
-        self,
-        monkeypatch,
-    ):
-        """Parent sessions should rebuild calib_data from isolated child task results."""
-        from qdash.datamodel.task import ParameterModel, TaskTypes
-
-        class FakeFinder:
-            def sort(self, sort):
-                return self
-
-            def run(self):
-                return [
-                    MagicMock(
-                        qid="0",
-                        task_type=TaskTypes.QUBIT,
-                        task_id="task-1",
-                        output_parameters={
-                            "control_amplitude": {
-                                "value": 0.25,
-                                "database_updated": True,
-                            },
-                            "fh_frequency": {
-                                "value": 4.25,
-                                "database_updated": True,
-                                "database_updates": [
-                                    {
-                                        "parameter_name": "fh_frequency",
-                                        "updated_value": 4.25,
-                                        "updated": True,
-                                    },
-                                    {
-                                        "parameter_name": "control_frequency_fh",
-                                        "updated_value": 4.2,
-                                        "updated": True,
-                                    },
-                                    {
-                                        "parameter_name": "not_written",
-                                        "updated_value": 4.25,
-                                        "updated": False,
-                                    },
-                                ],
-                            },
-                            "not_written_only": {
-                                "value": 1.0,
-                                "database_updated": True,
-                                "database_updates": [
-                                    {
-                                        "parameter_name": "not_written_only",
-                                        "updated_value": 1.0,
-                                        "updated": False,
-                                    }
-                                ],
-                            },
-                            "measurement_only": {
-                                "value": 0.75,
-                                "database_updated": False,
-                            },
-                        },
-                    )
-                ]
-
-        monkeypatch.setattr(
-            "qdash.dbmodel.task_result_history.TaskResultHistoryDocument.find",
-            lambda query: FakeFinder(),
-        )
-
-        orchestrator = MagicMock()
-        orchestrator._execution_service = MockExecutionService()
-
-        session = ExecutionRuntime(_settings())
-        session.execution_id = "exec-1"
-        session._orchestrator = orchestrator
-
-        session._merge_task_result_calib_data_before_push(MagicMock())
-
-        execution_service = session.execution_service
-        assert execution_service is not None
-        merged = execution_service.calib_data.qubit["0"]["control_amplitude"]
-        assert isinstance(merged, ParameterModel)
-        assert merged.value == 0.25
-        # Published destinations are keyed by their database names so the YAML
-        # push sees control_frequency_fh.yaml even though the output is fh_frequency.
-        qubit_data = execution_service.calib_data.qubit["0"]
-        assert qubit_data["fh_frequency"].value == 4.25
-        assert qubit_data["control_frequency_fh"].value == 4.2
-        assert qubit_data["control_frequency_fh"].parameter_name == "control_frequency_fh"
-        assert "not_written" not in qubit_data
-        assert "not_written_only" not in qubit_data
-        assert "measurement_only" not in qubit_data
-
-    def test_merge_task_result_calib_data_drops_replaced_publish_targets(self, monkeypatch):
-        """History reconstruction keeps the latest owner of each published name."""
-        from qdash.datamodel.task import ParameterModel, TaskTypes
-
-        def result(task_name: str, target: str, value: float):
-            return SimpleNamespace(
-                name=task_name,
-                qid="0",
-                task_type=TaskTypes.QUBIT,
-                task_id=f"{task_name}-{target}",
-                output_parameters={
-                    "measured": {
-                        "value": value,
-                        "database_updated": True,
-                        "database_updates": [
-                            {"parameter_name": target, "updated_value": value, "updated": True}
-                        ],
-                    }
-                },
-            )
-
-        class FakeFinder:
-            def sort(self, sort):
-                return self
-
-            def run(self):
-                return [
-                    SimpleNamespace(
-                        name="TaskA",
-                        qid="0",
-                        task_type=TaskTypes.QUBIT,
-                        task_id="TaskA-first",
-                        output_parameters={
-                            "measured": {
-                                "value": 4.2,
-                                "database_updated": True,
-                                "database_updates": [
-                                    {
-                                        "parameter_name": "old_alias",
-                                        "updated_value": 4.2,
-                                        "updated": True,
-                                    },
-                                    {
-                                        "parameter_name": "shared_alias",
-                                        "updated_value": 4.2,
-                                        "updated": True,
-                                    },
-                                ],
-                            }
-                        },
-                    ),
-                    result("TaskB", "shared_alias", 5.0),
-                    result("TaskA", "new_alias", 4.3),
-                ]
-
-        monkeypatch.setattr(
-            "qdash.dbmodel.task_result_history.TaskResultHistoryDocument.find",
-            lambda query: FakeFinder(),
-        )
-        execution_service = MockExecutionService()
-        execution_service.calib_data.qubit["0"] = {
-            "old_alias": ParameterModel(value=4.2),
-            "shared_alias": ParameterModel(value=5.0),
-        }
-        session = ExecutionRuntime(_settings())
-        session.execution_id = "exec-1"
-        orchestrator = MagicMock()
-        orchestrator._execution_service = execution_service
-        session._orchestrator = orchestrator
-
-        session._merge_task_result_calib_data_before_push(MagicMock())
-
-        calib = execution_service.calib_data.qubit["0"]
-        assert set(calib) == {"shared_alias", "new_alias"}
-        assert calib["shared_alias"].value == 5.0
-        assert calib["new_alias"].value == 4.3
-
 
 class TestOwnedExecution:
     """The one lifecycle every owned Execution goes through."""
-
-    def test_get_session_without_a_running_pipeline(self):
-        with pytest.raises(RuntimeError, match="No active calibration session"):
-            get_session()
 
     def test_success_completes_and_releases_without_a_finish_call(
         self, mock_flow_session_deps, mock_lock_repo
@@ -1110,8 +832,8 @@ class TestOwnedExecution:
             assert owned is session
             assert mock_lock_repo.locked is True
 
-        assert session.execution_service is not None
-        assert cast("MockExecutionService", session.execution_service).completed is True
+        assert session.execution_record is not None
+        assert cast("MockExecutionRecord", session.execution_record).completed is True
         assert mock_lock_repo.locked is False
         backend = session.backend
         assert isinstance(backend, MockBackend)
@@ -1168,7 +890,7 @@ class TestRunPipelineFailureLogging:
         session = _session(execution_id="20240101-001", lock_repo=mock_lock_repo)
 
         with pytest.raises(RuntimeError, match="boom"):
-            session.run_pipeline(QubitTargets(["0"]), [BoomStep()])
+            run_pipeline(session, QubitTargets(["0"]), [BoomStep()])
 
 
 @pytest.fixture
@@ -1179,7 +901,7 @@ def pipeline_execution_env(mock_flow_session_deps, monkeypatch):
     # Only the first claim adopts the API reservation; later steps mint their own IDs.
     claims = MagicMock(side_effect=["exec-reserved", *[None] * 9])
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.session.read_flow_run_id_from_context",
+        "qdash.workflow.service._internal.prefect_context.read_flow_run_id_from_context",
         lambda: "flow-1",
     )
     monkeypatch.setattr(
@@ -1187,7 +909,7 @@ def pipeline_execution_env(mock_flow_session_deps, monkeypatch):
         lambda: SimpleNamespace(claim_scheduled_execution=claims),
     )
 
-    class RecordingOrchestrator(MockCalibOrchestrator):
+    class RecordingRunner(MockExecutionRunner):
         @override
         def initialize(self):
             super().initialize()
@@ -1202,27 +924,28 @@ def pipeline_execution_env(mock_flow_session_deps, monkeypatch):
                 def close(*args, status=status):
                     assert lock.locked  # No stage may release the pipeline lock.
                     record.status = status
-                    return self._execution_service
+                    return self._execution_record
 
-                setattr(self._execution_service, method, close)
+                setattr(self._execution_record, method, close)
 
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.session.CalibOrchestrator", RecordingOrchestrator
+        f"{LIFECYCLE}.ExecutionRunner",
+        RecordingRunner,
     )
 
     class RecordingTransformExecution:
-        """A transform step's Execution: recorded like a step, with no orchestrator."""
+        """A transform step's Execution: recorded like a step, with no runner."""
 
         note: Any
         record: Any
 
         @classmethod
         def create(cls, **kwargs):
-            service = cls()
+            execution = cls()
             from qdash.workflow.engine.execution.models import ExecutionNote
 
-            service.note = ExecutionNote.from_dict(kwargs["note"])
-            service.record = SimpleNamespace(
+            execution.note = ExecutionNote.from_dict(kwargs["note"])
+            execution.record = SimpleNamespace(
                 config=SimpleNamespace(
                     execution_id=kwargs["execution_id"],
                     flow_name=kwargs["name"],
@@ -1232,10 +955,10 @@ def pipeline_execution_env(mock_flow_session_deps, monkeypatch):
                     connect_backend=False,
                 ),
                 status="scheduled",
-                service=service,
+                execution=execution,
             )
-            records.append(service.record)
-            return service
+            records.append(execution.record)
+            return execution
 
         def save(self):
             return self
@@ -1264,20 +987,25 @@ def pipeline_execution_env(mock_flow_session_deps, monkeypatch):
             return self._close("cancelled")
 
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.session.ExecutionService", RecordingTransformExecution
+        "qdash.workflow.service._internal.runtime.execution_config.ExecutionRecord",
+        RecordingTransformExecution,
     )
-    runtime_mocks = {
-        method: MagicMock()
-        for method in (
-            "record_stage_result",
-            "_finalize_stale_running_tasks",
-            "_finalize_tasks_on_cancel",
-            "_update_chip_history",
-            "_push_to_github_if_configured",
+    runtime_mocks = {"record_stage_result": MagicMock()}
+    monkeypatch.setattr(
+        ExecutionRuntime, "record_stage_result", runtime_mocks["record_stage_result"]
+    )
+    # Publication and task finalization are module-level collaborators of the lifecycle.
+    for collaborator in (
+        "finalize_stale_running_tasks",
+        "finalize_tasks_on_cancel",
+        "publish_chip_history",
+        "push_to_github_if_configured",
+    ):
+        runtime_mocks[collaborator] = MagicMock()
+        monkeypatch.setattr(
+            f"{LIFECYCLE}.{collaborator}",
+            runtime_mocks[collaborator],
         )
-    }
-    for method, mock in runtime_mocks.items():
-        monkeypatch.setattr(ExecutionRuntime, method, mock)
     schedule = SimpleNamespace(
         stages=[SimpleNamespace(box_type="A", parallel_groups=[["0", "1"]])],
         rounds=[SimpleNamespace(box_type="A", parallel_qids=["0", "1"], round_index=0)],
@@ -1290,7 +1018,9 @@ def pipeline_execution_env(mock_flow_session_deps, monkeypatch):
     scheduler.generate_from_mux.return_value = schedule
     scheduler.generate_rounds_from_mux.return_value = schedule
     scheduler.generate_simultaneous_spectroscopy_batches_from_mux.return_value = schedule
-    monkeypatch.setattr("qdash.workflow.service.strategy.OneQubitScheduler", lambda **kw: scheduler)
+    monkeypatch.setattr(
+        "qdash.workflow.service._internal.strategy.OneQubitScheduler", lambda **kw: scheduler
+    )
     return SimpleNamespace(records=records, lock=lock, claims=claims, runtime=runtime_mocks)
 
 
@@ -1300,35 +1030,39 @@ def pipeline_execution_env(mock_flow_session_deps, monkeypatch):
 def test_pipeline_owns_one_execution_per_calibration_step(
     pipeline_execution_env, monkeypatch, mode
 ):
-    from qdash.workflow.service.steps import FilterByStatus, OneQubitCheck, OneQubitFineTune
+    from qdash.workflow.service.steps import FilterByStatus, OneQubit
 
     env = pipeline_execution_env
     worker_ids = []
 
-    def run_workers(*, plan, qids=None, mux_groups=None, worker=None):
-        session = get_session()
+    def run_workers(*, plan, qids=None, mux_groups=None, worker=None, session=None):
         assert env.lock.owner == "exec-reserved"
         assert all(record.status == "completed" for record in env.records[:-1])
         assert plan.step_id in {"one_qubit_check", "one_qubit_fine_tune"}
-        worker_ids.append(worker.lease.execution_id if worker else session.execution_id)
+        # In-session paths run in the step's own session; workers borrow its Execution.
+        if worker is None:
+            assert session is not None
+            worker_ids.append(session.execution_id)
+        else:
+            worker_ids.append(worker.lease.execution_id)
         return {"0": {"status": "success"}, "1": {"status": "success"}}
 
-    for method in (
-        "run_qubit_calibrations_parallel",
-        "run_mux_calibrations_parallel",
-        "_calibrate_mux_qubits",
-    ):
-        monkeypatch.setattr(f"qdash.workflow.service.strategy.{method}", run_workers)
+    for method in ("run_qubit_calibrations_parallel", "calibrate_mux_qubits_in_session"):
+        monkeypatch.setattr(f"qdash.workflow.service._internal.strategy.{method}", run_workers)
+    monkeypatch.setattr(
+        "qdash.workflow.service._internal.one_qubit_stage_runner.run_mux_calibrations_parallel",
+        run_workers,
+    )
 
     def run_batch(self, name, qids, **kwargs):
         invocation = kwargs["invocation"]
-        run_workers(plan=SimpleNamespace(step_id=invocation.step_id))
+        run_workers(plan=SimpleNamespace(step_id=invocation.step_id), session=self)
         return {qid: {"status": "success", "task_id": f"{name}-{qid}"} for qid in qids}
 
     monkeypatch.setattr(ExecutionRuntime, "execute_task_batch", run_batch)
-    # The batch path runs only tasks that implement batch_run.
+    # The batch path runs only qubit-level tasks that implement batch_run.
     check_task, fine_task = (
-        ("CheckQubitSpectroscopy", "CheckResonatorSpectroscopy")
+        ("CheckQubitSpectroscopy", "CheckControlAmplitude")
         if mode == "simultaneous_spectroscopy"
         else ("CheckRabi", "CheckRamsey")
     )
@@ -1341,12 +1075,21 @@ def test_pipeline_owns_one_execution_per_calibration_step(
         counter_repo=IncrementingExecutionCounterRepository(2),
     )
 
-    session.run_pipeline(
+    run_pipeline(
+        session,
         QubitTargets(["0", "1"]),
         steps=[
-            OneQubitCheck(execution_mode=mode, tasks=[TaskCall(name=check_task)]),
+            OneQubit(
+                step_id="one_qubit_check",
+                execution_mode=mode,
+                tasks=[TaskCall(name=check_task)],
+            ),
             FilterByStatus(),
-            OneQubitFineTune(execution_mode=mode, tasks=[TaskCall(name=fine_task)]),
+            OneQubit(
+                step_id="one_qubit_fine_tune",
+                execution_mode=mode,
+                tasks=[TaskCall(name=fine_task)],
+            ),
         ],
     )
 
@@ -1375,8 +1118,103 @@ def test_pipeline_owns_one_execution_per_calibration_step(
     assert env.lock.unlock_calls == ["exec-reserved"]
     assert env.lock.locked is False
     assert session.flow_name == "one"
-    with pytest.raises(RuntimeError, match="No active"):
-        get_session()
+
+
+def test_pipeline_preflight_rejects_bringupv2_under_simultaneous_spectroscopy(
+    pipeline_execution_env, monkeypatch
+):
+    """The batch-mode check runs at pipeline preflight, before ConfigureAll or the backend.
+
+    Regression: the check ran only inside the strategy, after ConfigureAll had
+    configured the boxes and the step's Execution had connected the backend.
+    """
+    import importlib
+
+    from qdash.datamodel.task_call import normalize_calls
+    from qdash.workflow.service.steps import BringUp, ConfigureAll
+
+    bringupv2 = importlib.import_module("qdash_qubex.templates.bringupv2")
+    env = pipeline_execution_env
+    configure = MagicMock(side_effect=AssertionError("ConfigureAll must not run"))
+    monkeypatch.setattr(ConfigureAll, "execute", configure)
+    session = _session(lock_repo=env.lock, counter_repo=IncrementingExecutionCounterRepository(2))
+
+    with pytest.raises(ValueError, match="simultaneous_spectroscopy cannot run this step") as error:
+        run_pipeline(
+            session,
+            QubitTargets(["0", "1", "2", "3"]),
+            steps=[
+                ConfigureAll(mux_ids=[0]),
+                BringUp(
+                    execution_mode="simultaneous_spectroscopy",
+                    tasks=list(normalize_calls(bringupv2.BRINGUPV2_TASKS)),
+                ),
+            ],
+        )
+
+    assert "(CheckResonatorQubitMapping): task is MUX-level" in str(error.value)
+    configure.assert_not_called()
+    # No step Execution was opened, so no backend was connected.
+    assert env.records == []
+
+
+def test_pipeline_preflight_rejects_parallel_batch_bringup_on_qubit_targets(
+    pipeline_execution_env, monkeypatch
+):
+    """BringUp's parallel_batch runs MUX targets only; the pipeline rejects others up front."""
+    from qdash.workflow.service.steps import BringUp, ConfigureAll
+
+    env = pipeline_execution_env
+    configure = MagicMock(side_effect=AssertionError("ConfigureAll must not run"))
+    monkeypatch.setattr(ConfigureAll, "execute", configure)
+    session = _session(lock_repo=env.lock, counter_repo=IncrementingExecutionCounterRepository(2))
+
+    with pytest.raises(ValueError, match="parallel_batch needs MUX targets, got QubitTargets"):
+        run_pipeline(
+            session,
+            QubitTargets(["0", "1", "2", "3"]),
+            steps=[
+                ConfigureAll(mux_ids=[0]),
+                BringUp(
+                    execution_mode="parallel_batch",
+                    tasks=[TaskCall(name="CheckResonatorSpectroscopy")],
+                ),
+            ],
+        )
+
+    configure.assert_not_called()
+    assert env.records == []
+
+
+def test_pipeline_preflight_rejects_parallel_batch_targets_without_a_representative(
+    pipeline_execution_env, monkeypatch
+):
+    """A MUX-level batch call needs the representative of every MUX it keeps members of."""
+    from qdash.workflow.service.steps import ConfigureAll, OneQubit
+
+    env = pipeline_execution_env
+    configure = MagicMock(side_effect=AssertionError("ConfigureAll must not run"))
+    monkeypatch.setattr(ConfigureAll, "execute", configure)
+    session = _session(lock_repo=env.lock, counter_repo=IncrementingExecutionCounterRepository(2))
+
+    with pytest.raises(ValueError, match="parallel_batch cannot run these targets") as error:
+        run_pipeline(
+            session,
+            QubitTargets(["1", "2", "3"]),
+            steps=[
+                ConfigureAll(mux_ids=[0]),
+                OneQubit(
+                    execution_mode="parallel_batch",
+                    tasks=[TaskCall(name="CheckResonatorSpectroscopy")],
+                ),
+            ],
+        )
+
+    assert "MUX 0 keeps qubits ['1', '2', '3'] but excludes its representative 0" in str(
+        error.value
+    )
+    configure.assert_not_called()
+    assert env.records == []
 
 
 @pytest.mark.parametrize("cancel", [False, True])
@@ -1414,7 +1252,8 @@ def test_pipeline_failure_preserves_completed_steps(
         counter_repo=FakeExecutionCounterRepository(2),
     )
     with pytest.raises(CancelledRun if cancel else RuntimeError):
-        session.run_pipeline(
+        run_pipeline(
+            session,
             QubitTargets(["0"]),
             steps=[
                 FirstStep(),
@@ -1430,14 +1269,14 @@ def test_pipeline_failure_preserves_completed_steps(
 def test_single_step_without_api_reservation_creates_one_execution(
     pipeline_execution_env, monkeypatch
 ):
-    from qdash.workflow.service.steps import CustomOneQubit
+    from qdash.workflow.service.steps import OneQubit
 
     env = pipeline_execution_env
     env.lock.unlock("project-1")
     env.claims.side_effect = [None]
     worker = MagicMock(return_value={"0": {"status": "success"}})
     monkeypatch.setattr(
-        "qdash.workflow.service.strategy.run_qubit_calibrations_parallel",
+        "qdash.workflow.service._internal.strategy.run_qubit_calibrations_parallel",
         worker,
     )
     session = _session(
@@ -1447,9 +1286,7 @@ def test_single_step_without_api_reservation_creates_one_execution(
         lock_repo=env.lock,
         counter_repo=FakeExecutionCounterRepository(2),
     )
-    session.run_pipeline(
-        QubitTargets(["0"]), steps=[CustomOneQubit(tasks=[TaskCall(name="CheckRabi")])]
-    )
+    run_pipeline(session, QubitTargets(["0"]), steps=[OneQubit(tasks=[TaskCall(name="CheckRabi")])])
 
     assert len(env.records) == 1
     assert env.records[0].status == "completed"
@@ -1461,7 +1298,8 @@ def test_single_step_without_api_reservation_creates_one_execution(
 
 
 def test_two_qubit_steps_reuse_their_pipeline_execution(pipeline_execution_env, monkeypatch):
-    from qdash.workflow.service.steps import CustomTwoQubit, TwoQubitCalibration
+    from qdash.workflow.service.steps import TwoQubit
+    from qdash.workflow.service.tasks import FULL_2Q_TASKS
 
     env = pipeline_execution_env
     scheduler = MagicMock()
@@ -1476,17 +1314,18 @@ def test_two_qubit_steps_reuse_their_pipeline_execution(pipeline_execution_env, 
         username="alice",
         chip_id="chip-1",
         project_id="project-1",
-        backend_name="fake",
+        backend_name="qubex_emulator",
         lock_repo=env.lock,
         counter_repo=FakeExecutionCounterRepository(2),
         default_run_parameters={"interval": {"value": 1024, "value_type": "int"}},
         task_defaults={"CheckRabi": {"run": {"shots": {"value": 2048, "value_type": "int"}}}},
     )
-    session.run_pipeline(
+    run_pipeline(
+        session,
         QubitTargets(["0", "1"]),
         steps=[
-            CustomTwoQubit(tasks=[TaskCall(name="CheckCrossResonance")]),
-            TwoQubitCalibration(),
+            TwoQubit(tasks=[TaskCall(name="CheckCrossResonance")]),
+            TwoQubit(step_id="two_qubit_calibration", tasks=FULL_2Q_TASKS),
         ],
     )
     assert len(env.records) == 2
@@ -1494,7 +1333,7 @@ def test_two_qubit_steps_reuse_their_pipeline_execution(pipeline_execution_env, 
     assert [spec.lease.execution_id for spec in specs] == [
         record.config.execution_id for record in env.records
     ]
-    assert all(spec.settings.backend_name == "fake" for spec in specs)
+    assert all(spec.settings.backend_name == "qubex_emulator" for spec in specs)
     assert all(
         spec.settings.default_run_parameters == session.default_run_parameters for spec in specs
     )
@@ -1506,7 +1345,7 @@ def test_two_qubit_steps_reuse_their_pipeline_execution(pipeline_execution_env, 
 
 @pytest.fixture
 def pipeline_wiring(tmp_path, monkeypatch):
-    from qdash.common import execution_resources
+    from qdash_qubex.config import paths as qubex_paths
 
     path = tmp_path / "chip-1" / "config" / "wiring.yaml"
     path.parent.mkdir(parents=True)
@@ -1516,18 +1355,24 @@ def pipeline_wiring(tmp_path, monkeypatch):
             f"  - mux: {mux}\n    ctrl: [C{mux}-1]\n    read_out: R{mux}-1\n" for mux in range(4)
         )
     )
-    monkeypatch.setattr(execution_resources, "resolve_config_base_path", lambda: tmp_path)
+    monkeypatch.setattr(qubex_paths, "resolve_qubex_config_dir", lambda: tmp_path)
+    return path
 
 
 def test_pipeline_plan_includes_later_configuration_and_target_pairs(pipeline_wiring):
-    from qdash.workflow.service.pipeline_resources import plan_pipeline_resources
-    from qdash.workflow.service.steps import ConfigureAll, OneQubitCheck, TwoQubitCalibration
+    from qdash.workflow.service._internal.pipeline_resources import plan_pipeline_resources
+    from qdash.workflow.service.steps import ConfigureAll, OneQubit, TwoQubit
     from qdash.workflow.service.targets import CouplingTargets
+    from qdash.workflow.service.tasks import CHECK_1Q_TASKS, FULL_2Q_TASKS
 
     scope = plan_pipeline_resources(
         "chip-1",
         CouplingTargets([("0", "1"), ("8", "12")]),
-        [OneQubitCheck(), ConfigureAll(mux_ids=[1]), TwoQubitCalibration()],
+        [
+            OneQubit(tasks=CHECK_1Q_TASKS),
+            ConfigureAll(mux_ids=[1]),
+            TwoQubit(tasks=FULL_2Q_TASKS),
+        ],
     )
     assert not scope.exclusive
     assert {r for r in scope.resources if r.startswith("mux:")} == {
@@ -1541,14 +1386,15 @@ def test_pipeline_plan_includes_later_configuration_and_target_pairs(pipeline_wi
 def test_coupling_override_plans_only_the_selected_pairs(pipeline_wiring):
     """Source pairs replaced by a pair override no longer reserve their qubits."""
     from qdash.datamodel.flow_targets import FlowTargetOverride
-    from qdash.workflow.service.flow_targets import override_pipeline
-    from qdash.workflow.service.pipeline_resources import plan_pipeline_resources
-    from qdash.workflow.service.steps import TwoQubitCalibration
+    from qdash.workflow.service._internal.flow_targets import override_pipeline
+    from qdash.workflow.service._internal.pipeline_resources import plan_pipeline_resources
+    from qdash.workflow.service.steps import TwoQubit
     from qdash.workflow.service.targets import CouplingTargets
+    from qdash.workflow.service.tasks import FULL_2Q_TASKS
 
     targets, steps = override_pipeline(
         CouplingTargets([("8", "12")]),
-        [TwoQubitCalibration()],
+        [TwoQubit(tasks=FULL_2Q_TASKS)],
         FlowTargetOverride(coupling_pairs=[["1", "0"]]),
     )
     scope = plan_pipeline_resources("chip-1", targets, steps)
@@ -1557,7 +1403,7 @@ def test_coupling_override_plans_only_the_selected_pairs(pipeline_wiring):
 
 
 def test_unknown_step_plan_is_chip_exclusive(pipeline_wiring):
-    from qdash.workflow.service.pipeline_resources import plan_pipeline_resources
+    from qdash.workflow.service._internal.pipeline_resources import plan_pipeline_resources
 
     scope = plan_pipeline_resources("chip-1", QubitTargets(["0"]), [BoomStep()])
     assert scope.exclusive
@@ -1569,15 +1415,19 @@ def test_pipeline_blocks_on_later_step_resources_before_running_any_step(
     monkeypatch,
 ):
     from qdash.repository.inmemory.execution_lock import InMemoryExecutionLockRepository
-    from qdash.workflow.service.steps import ConfigureAll, CustomOneQubit
+    from qdash.workflow.service.steps import ConfigureAll, OneQubit
 
     repo = InMemoryExecutionLockRepository()
     assert repo.try_lock("project-1", "other-run", "chip-1", ("mux:1",), False)
     run_step = MagicMock()
-    monkeypatch.setattr(CustomOneQubit, "execute", run_step)
+    monkeypatch.setattr(OneQubit, "execute", run_step)
     session = _session(username="alice", chip_id="chip-1", project_id="project-1", lock_repo=repo)
     with pytest.raises(RuntimeError, match="already running"):
-        session.run_pipeline(QubitTargets(["0"]), [CustomOneQubit(), ConfigureAll(mux_ids=[1])])
+        run_pipeline(
+            session,
+            QubitTargets(["0"]),
+            [OneQubit(tasks=[TaskCall(name="CheckRabi")]), ConfigureAll(mux_ids=[1])],
+        )
     run_step.assert_not_called()
     assert repo.is_locked("project-1")
     assert not repo.try_lock("project-1", "third", "chip-1", ("mux:1",), False)
@@ -1591,7 +1441,7 @@ def test_pipeline_retains_whole_plan_and_releases_its_original_owner(
     fail,
 ):
     from qdash.repository.inmemory.execution_lock import InMemoryExecutionLockRepository
-    from qdash.workflow.service.steps import ConfigureAll, CustomOneQubit
+    from qdash.workflow.service.steps import ConfigureAll, OneQubit
 
     repo = InMemoryExecutionLockRepository()
     assert repo.try_lock("project-1", "exec-reserved", "chip-1", ("mux:0",), False)
@@ -1611,7 +1461,7 @@ def test_pipeline_retains_whole_plan_and_releases_its_original_owner(
             raise RuntimeError("second step failed")
         return ctx
 
-    monkeypatch.setattr(CustomOneQubit, "execute", first)
+    monkeypatch.setattr(OneQubit, "execute", first)
     monkeypatch.setattr(ConfigureAll, "execute", second)
     session = _session(
         username="alice",
@@ -1622,9 +1472,17 @@ def test_pipeline_retains_whole_plan_and_releases_its_original_owner(
     )
     if fail:
         with pytest.raises(RuntimeError, match="second step failed"):
-            session.run_pipeline(QubitTargets(["0"]), [CustomOneQubit(), ConfigureAll(mux_ids=[1])])
+            run_pipeline(
+                session,
+                QubitTargets(["0"]),
+                [OneQubit(tasks=[TaskCall(name="CheckRabi")]), ConfigureAll(mux_ids=[1])],
+            )
     else:
-        session.run_pipeline(QubitTargets(["0"]), [CustomOneQubit(), ConfigureAll(mux_ids=[1])])
+        run_pipeline(
+            session,
+            QubitTargets(["0"]),
+            [OneQubit(tasks=[TaskCall(name="CheckRabi")]), ConfigureAll(mux_ids=[1])],
+        )
     assert seen[0] == "exec-reserved"
     assert seen[1] != seen[0]
     assert [record.config.connect_backend for record in pipeline_execution_env.records] == [
@@ -1640,7 +1498,7 @@ def test_pipeline_rejects_unplanned_targets_before_later_hardware_step(
     pipeline_wiring,
     monkeypatch,
 ):
-    from qdash.workflow.service.steps import CustomOneQubit, GenerateCRSchedule
+    from qdash.workflow.service.steps import GenerateCRSchedule, OneQubit
 
     def change_targets(self, session, targets, ctx):
         ctx.candidate_qids = ["12"]  # The declared targets only reserved MUX 0.
@@ -1648,7 +1506,7 @@ def test_pipeline_rejects_unplanned_targets_before_later_hardware_step(
 
     run_step = MagicMock()
     monkeypatch.setattr(GenerateCRSchedule, "execute", change_targets)
-    monkeypatch.setattr(CustomOneQubit, "execute", run_step)
+    monkeypatch.setattr(OneQubit, "execute", run_step)
     session = _session(
         username="alice",
         chip_id="chip-1",
@@ -1656,7 +1514,11 @@ def test_pipeline_rejects_unplanned_targets_before_later_hardware_step(
         lock_repo=pipeline_execution_env.lock,
     )
     with pytest.raises(RuntimeError, match="outside the workflow"):
-        session.run_pipeline(QubitTargets(["0", "1"]), [GenerateCRSchedule(), CustomOneQubit()])
+        run_pipeline(
+            session,
+            QubitTargets(["0", "1"]),
+            [GenerateCRSchedule(), OneQubit(tasks=[TaskCall(name="CheckRabi")])],
+        )
     run_step.assert_not_called()
     assert not pipeline_execution_env.lock.locked
 
@@ -1675,18 +1537,18 @@ def test_task_and_isolated_worker_reject_unreserved_hardware(
 ):
     from qdash.common.execution_resources import resolve_execution_resource_scope
 
-    scope = resolve_execution_resource_scope("chip-1", {"qid": "0"})
+    scope = resolve_execution_resource_scope("chip-1", {"qid": "0"}, wiring_path=pipeline_wiring)
     session = _borrowing_worker(scope)
-    orchestrator = MagicMock()
-    session._orchestrator = orchestrator
+    runner = MagicMock()
+    session._runner = runner
     with pytest.raises(RuntimeError, match="outside the workflow"):
         session.execute_task("CheckRabi", "4")
     with pytest.raises(RuntimeError, match="outside the workflow"):
         session.execute_task_batch("CheckRabi", ["0", "4"])
     with pytest.raises(RuntimeError, match="outside the workflow"):
         session.execute_task("ConfigureAll", "", parameters={"run": {"mux_ids": {"value": [1]}}})
-    orchestrator.run_task.assert_not_called()
-    orchestrator.run_task_batch.assert_not_called()
+    runner.run_task.assert_not_called()
+    runner.run_task_batch.assert_not_called()
     spec = WorkerSpec(
         settings=_settings(username="alice", chip_id="chip-1", project_id="project-1"),
         lease=WorkerLease(execution_id="child", reservation=ReservationScope.of(scope)),
@@ -1696,24 +1558,52 @@ def test_task_and_isolated_worker_reject_unreserved_hardware(
         pass
 
 
+def test_rejected_task_forgets_its_previous_distributed_runs(
+    pipeline_wiring, mock_flow_session_deps
+):
+    """A rerun rejected before it reaches the runner still drops stale MUX outcomes."""
+    from qdash.common.execution_resources import resolve_execution_resource_scope
+    from qdash.datamodel.task_invocation import TaskInvocation
+
+    scope = resolve_execution_resource_scope("chip-1", {"qid": "0"}, wiring_path=pipeline_wiring)
+    session = _borrowing_worker(scope)
+    runner = MagicMock()
+    session._runner = runner
+    invocation = TaskInvocation(step_id="bringup", call_id="reso")
+
+    with pytest.raises(RuntimeError, match="outside the workflow"):
+        session.execute_task("CheckResonatorSpectroscopy", "4", invocation=invocation)
+    with pytest.raises(RuntimeError, match="outside the workflow"):
+        session.execute_task_batch("CheckResonatorSpectroscopy", ["0", "4"], invocation=invocation)
+
+    assert runner.forget_distributed_runs.call_args_list == [
+        call("CheckResonatorSpectroscopy", invocation, ["4"]),
+        call("CheckResonatorSpectroscopy", invocation, ["0", "4"]),
+    ]
+    runner.run_task.assert_not_called()
+    runner.run_task_batch.assert_not_called()
+
+
 def test_configure_all_scope_uses_session_task_defaults(pipeline_wiring):
     """Per-task MUX defaults are used for operation scope validation."""
     from qdash.common.execution_resources import resolve_execution_resource_scope
 
-    scope = resolve_execution_resource_scope("chip-1", {"mux_ids": [0]})
+    scope = resolve_execution_resource_scope(
+        "chip-1", {"mux_ids": [0]}, wiring_path=pipeline_wiring
+    )
     session = _borrowing_worker(scope, task_defaults={"ConfigureAll": {"run": {"mux_ids": [0]}}})
-    orchestrator = MagicMock()
-    session._orchestrator = orchestrator
+    runner = MagicMock()
+    session._runner = runner
 
     session.execute_task("ConfigureAll", "")
 
-    orchestrator.run_task.assert_called_once()
+    runner.run_task.assert_called_once()
 
 
 def test_pipeline_keeps_supplied_reservation_owner(pipeline_execution_env, monkeypatch):
-    from qdash.workflow.service.steps import CustomOneQubit
+    from qdash.workflow.service.steps import OneQubit
 
-    monkeypatch.setattr(CustomOneQubit, "execute", lambda self, session, targets, ctx: ctx)
+    monkeypatch.setattr(OneQubit, "execute", lambda self, session, targets, ctx: ctx)
     session = _session(
         username="alice",
         chip_id="chip-1",
@@ -1721,7 +1611,7 @@ def test_pipeline_keeps_supplied_reservation_owner(pipeline_execution_env, monke
         execution_id="exec-reserved",
         lock_repo=pipeline_execution_env.lock,
     )
-    session.run_pipeline(QubitTargets(["0"]), [CustomOneQubit()])
+    run_pipeline(session, QubitTargets(["0"]), [OneQubit(tasks=[TaskCall(name="CheckRabi")])])
     assert pipeline_execution_env.lock.try_lock_calls == ["exec-reserved"]
     assert pipeline_execution_env.lock.unlock_calls == ["exec-reserved"]
     with pytest.raises(RuntimeError, match="No hardware reservation"):
@@ -1838,7 +1728,7 @@ class TestRunPipelineAbortHandling:
         exc = RuntimeError("boom")
 
         with pytest.raises(RuntimeError):
-            session.run_pipeline(QubitTargets(["0"]), [RaisingStep(exc=exc)])
+            run_pipeline(session, QubitTargets(["0"]), [RaisingStep(exc=exc)])
 
         fail.assert_called_once()
         cancel.assert_not_called()
@@ -1853,7 +1743,7 @@ class TestRunPipelineAbortHandling:
         exc = CancelledRun("cancelled")
 
         with pytest.raises(CancelledRun):
-            session.run_pipeline(QubitTargets(["0"]), [RaisingStep(exc=exc)])
+            run_pipeline(session, QubitTargets(["0"]), [RaisingStep(exc=exc)])
 
         cancel.assert_called_once()
         fail.assert_not_called()
@@ -1868,7 +1758,7 @@ class TestRunPipelineAbortHandling:
         exc = TerminationSignal("SIGTERM")
 
         with pytest.raises(TerminationSignal):
-            session.run_pipeline(QubitTargets(["0"]), [RaisingStep(exc=exc)])
+            run_pipeline(session, QubitTargets(["0"]), [RaisingStep(exc=exc)])
 
         abandon.assert_called_once()
         fail.assert_not_called()
@@ -1879,18 +1769,17 @@ class TestRunPipelineAbortHandling:
     ):
         """abandon_calibration releases the lock and resets state without a terminal write."""
         session = _build_abort_handling_session(mock_lock_repo, mock_user_repo)
-        session._lock_acquired = True
-        session._lock_repo = mock_lock_repo
-        execution_service = MagicMock()
-        session.execution_service = execution_service
+        session._reservation.lock_acquired = True
+        execution_record = MagicMock()
+        session.execution_record = execution_record
 
         session.abandon_calibration()
 
-        assert session._lock_acquired is False
+        assert session._reservation.lock_acquired is False
         assert session._initialized is False
-        execution_service.complete.assert_not_called()
-        execution_service.fail.assert_not_called()
-        execution_service.cancel.assert_not_called()
+        execution_record.complete.assert_not_called()
+        execution_record.fail.assert_not_called()
+        execution_record.cancel.assert_not_called()
 
 
 @pytest.mark.parametrize("signal", [TerminationSignal("SIGTERM"), asyncio.CancelledError()])
@@ -1905,7 +1794,7 @@ def test_initialization_interrupt_releases_the_reservation(
         assert lock.locked
         raise signal
 
-    monkeypatch.setattr(MockCalibOrchestrator, "initialize", interrupt)
+    monkeypatch.setattr(MockExecutionRunner, "initialize", interrupt)
     with pytest.raises(type(signal)) as raised:
         _session(
             qids=["0"],
@@ -1922,7 +1811,7 @@ def test_initialization_interrupt_releases_the_reservation(
 # =============================================================================
 
 
-def _rerun_settings(**overrides: Any) -> SessionSettings:
+def _rerun_settings(**overrides: Any) -> RuntimeSettings:
     from qdash.workflow.service._internal.settings import SnapshotSource
 
     values: dict[str, Any] = {
@@ -1947,12 +1836,13 @@ def test_worker_spec_inherits_every_measurement_setting(mock_flow_session_deps, 
     import pickle
 
     from qdash.common.execution_resources import resolve_execution_resource_scope
+    from qdash.workflow.backends.adapters import resource_wiring_path
 
     owner = ExecutionRuntime(
-        _rerun_settings(), repositories=SessionRepositories(lock_repo=mock_lock_repo)
+        _rerun_settings(), repositories=RuntimeRepositories(lock_repo=mock_lock_repo)
     )
     owner.execution_id = "exec-step"
-    owner._initialize(["0"])
+    owner.initialize(["0"])
 
     spec = owner.worker_spec()
 
@@ -1961,7 +1851,9 @@ def test_worker_spec_inherits_every_measurement_setting(mock_flow_session_deps, 
     assert spec.settings.force_update_params is True
     assert spec.lease.execution_id == "exec-step"
     assert spec.lease.reservation == ReservationScope.of(
-        resolve_execution_resource_scope("chip_1", {"qids": ["0"]})
+        resolve_execution_resource_scope(
+            "chip_1", {"qids": ["0"]}, wiring_path=resource_wiring_path("chip_1")
+        )
     )
     # Prefect and Dask move the spec to worker processes unchanged.
     assert pickle.loads(pickle.dumps(spec)) == spec  # noqa: S301
@@ -1986,8 +1878,8 @@ def test_workers_apply_the_inherited_snapshot_and_force_override(
     )
 
     with borrowed_session(spec, ["0"]) as worker:
-        assert worker._orchestrator is not None
-        config = worker._orchestrator.config
+        assert worker._runner is not None
+        config = worker._runner.config
         assert config.force_update_params is True
         assert config.configuration_mode == "ge-ef-cr"
         assert config.task_parameters == spec.settings.task_defaults
@@ -2018,27 +1910,31 @@ def test_without_a_snapshot_no_loader_is_created(mock_flow_session_deps, monkeyp
 
 def test_pipeline_steps_share_settings_except_their_metadata(pipeline_execution_env, monkeypatch):
     """Every step session and its workers see the run's settings, step by step."""
-    from qdash.workflow.service.steps import CustomOneQubit
+    from qdash.workflow.service.steps import OneQubit
 
-    seen: list[tuple[SessionSettings, WorkerSpec]] = []
+    seen: list[tuple[RuntimeSettings, WorkerSpec]] = []
 
     def capture(self, session, targets, ctx):
         seen.append((session.settings, session.worker_spec()))
         return ctx
 
-    monkeypatch.setattr(CustomOneQubit, "execute", capture)
+    monkeypatch.setattr(OneQubit, "execute", capture)
     base = _rerun_settings(github=GitHubPolicy.disabled())
     session = ExecutionRuntime(
         base,
-        repositories=SessionRepositories(
+        repositories=RuntimeRepositories(
             lock_repo=pipeline_execution_env.lock,
             counter_repo=FakeExecutionCounterRepository(2),
         ),
     )
 
-    session.run_pipeline(
+    run_pipeline(
+        session,
         QubitTargets(["0"]),
-        [CustomOneQubit(step_name="first"), CustomOneQubit(step_name="second")],
+        [
+            OneQubit(step_id="first", tasks=[TaskCall(name="CheckRabi")]),
+            OneQubit(step_id="second", tasks=[TaskCall(name="CheckRabi")]),
+        ],
     )
 
     assert len(seen) == 2
@@ -2054,34 +1950,35 @@ def test_pipeline_steps_share_settings_except_their_metadata(pipeline_execution_
 def test_configure_all_layout_reaches_later_steps_and_their_workers(
     pipeline_execution_env, monkeypatch
 ):
-    from qdash.workflow.service.steps import ConfigureAll, CustomOneQubit
+    from qdash.workflow.service.steps import ConfigureAll, OneQubit
 
     modes: list[tuple[str | None, str | None]] = []
     monkeypatch.setattr(ConfigureAll, "execute", lambda self, session, targets, ctx: ctx)
 
     def capture(self, session, targets, ctx):
-        assert session._orchestrator is not None
+        assert session._runner is not None
         modes.append(
             (
-                session._orchestrator.config.configuration_mode,
+                session._runner.config.configuration_mode,
                 session.worker_spec().settings.configuration_mode,
             )
         )
         return ctx
 
-    monkeypatch.setattr(CustomOneQubit, "execute", capture)
+    monkeypatch.setattr(OneQubit, "execute", capture)
     session = _session(
         lock_repo=pipeline_execution_env.lock, counter_repo=FakeExecutionCounterRepository(2)
     )
 
-    session.run_pipeline(
+    run_pipeline(
+        session,
         QubitTargets(["0"]),
         [
             ConfigureAll(
                 mux_ids=[0],
                 call=TaskCall(name="ConfigureAll", run={"configuration_mode": "ge-ef-fh"}),
             ),
-            CustomOneQubit(),
+            OneQubit(tasks=[TaskCall(name="CheckRabi")]),
         ],
     )
 
@@ -2105,7 +2002,7 @@ def public_run_env(pipeline_execution_env, monkeypatch):
         "qdash.repository.MongoExecutionLockRepository", lambda: pipeline_execution_env.lock
     )
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.session.generate_execution_id",
+        "qdash.workflow.service._internal.runtime.reservation.generate_execution_id",
         lambda *args, **kwargs: f"exec-generated-{next(ids)}",
     )
     monkeypatch.setattr(
@@ -2118,10 +2015,10 @@ def public_run_env(pipeline_execution_env, monkeypatch):
 @pytest.mark.parametrize("outcome", ["completed", "failed", "cancelled"])
 def test_public_run_closes_every_execution_without_a_finish_call(public_run_env, outcome):
     from qdash.workflow.service import CalibService
-    from qdash.workflow.service.steps import CustomOneQubit
+    from qdash.workflow.service.steps import OneQubit
     from tests.qdash.workflow.context_helpers import granted_context
 
-    class Last(CustomOneQubit):
+    class Last(OneQubit):
         @override
         def execute(self, session, targets, ctx):
             if outcome == "failed":
@@ -2130,13 +2027,16 @@ def test_public_run_closes_every_execution_without_a_finish_call(public_run_env,
                 raise CancelledRun("cancelled")
             return ctx
 
-    class First(CustomOneQubit):
+    class First(OneQubit):
         @override
         def execute(self, session, targets, ctx):
             return ctx
 
     cal = CalibService.from_context(granted_context(project_id="project-1"), flow_name="run")
-    steps = [First(step_name="first"), Last(step_name="last")]
+    steps = [
+        First(step_id="first", tasks=[TaskCall(name="CheckRabi")]),
+        Last(step_id="last", tasks=[TaskCall(name="CheckRabi")]),
+    ]
     if outcome == "completed":
         cal.run(QubitTargets(["0"]), steps=steps)
     else:
@@ -2146,23 +2046,21 @@ def test_public_run_closes_every_execution_without_a_finish_call(public_run_env,
     assert [record.status for record in public_run_env.records] == ["completed", outcome]
     assert public_run_env.lock.locked is False
     assert public_run_env.lock.unlock_calls == ["exec-reserved"]
-    with pytest.raises(RuntimeError, match="No active"):
-        get_session()
 
 
 def test_public_run_leaves_a_terminated_execution_to_the_flow_hooks(public_run_env, monkeypatch):
     from qdash.workflow.service import CalibService
-    from qdash.workflow.service.steps import CustomOneQubit
+    from qdash.workflow.service.steps import OneQubit
     from tests.qdash.workflow.context_helpers import granted_context
 
     def terminated(self, session, targets, ctx):
         raise TerminationSignal("SIGTERM")
 
-    monkeypatch.setattr(CustomOneQubit, "execute", terminated)
+    monkeypatch.setattr(OneQubit, "execute", terminated)
     cal = CalibService.from_context(granted_context(project_id="project-1"))
 
     with pytest.raises(TerminationSignal):
-        cal.run(QubitTargets(["0"]), steps=[CustomOneQubit()])
+        cal.run(QubitTargets(["0"]), steps=[OneQubit(tasks=[TaskCall(name="CheckRabi")])])
 
     # Prefect's on_cancellation/on_crashed hooks record the outcome; the run
     # only releases its backend and reservation.

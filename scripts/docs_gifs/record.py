@@ -9,7 +9,8 @@ Run it through Task from the repository root:
     task docs-record SCRIPT=authentication-and-users PREVIEW=1 ARGS="--fps 10"
 
 The page is given as its docs path. ``user-guide/first-calibration``, ``first-calibration``,
-``docs/user-guide/first-calibration.md`` and the published URL all name the same page.
+``docs/src/content/docs/user-guide/first-calibration.mdx`` and the published URL all name
+the same page.
 Its macros live in ``scripts/docs_gifs/pages/<page>/``; each ``<stem>.py`` there records
 ``<stem>.gif`` and files starting with ``_`` are shared modules. When the folder has a
 ``_cleanup.py``, it runs once after the last GIF, also after a failure or Ctrl-C.
@@ -75,12 +76,12 @@ def normalize_page(value: str) -> str:
         text = urllib.parse.urlparse(text).path
     text = text.split("#", 1)[0].split("?", 1)[0].strip("/")
     parts = [part for part in text.split("/") if part]
-    # The published site lives under /qdash/ and the sources under docs/.
-    while parts and parts[0] in {"qdash", "docs"}:
+    # The published site lives under /qdash/ and the sources under docs/src/content/docs/.
+    while parts and parts[0] in {"qdash", "docs", "src", "content"}:
         parts.pop(0)
     if parts:
         last = parts[-1]
-        for suffix in (".md", ".html"):
+        for suffix in (".mdx", ".md", ".html"):
             if last.endswith(suffix):
                 parts[-1] = last[: -len(suffix)]
     return "/".join(parts)

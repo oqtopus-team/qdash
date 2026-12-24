@@ -8,7 +8,7 @@ that content, versioned, so an approval binds to exactly what was shown.
 
 The API builds the content from the spec (``review_steps``); the worker builds the same
 shape from the Step objects it is about to run and the qubits its targets resolve to
-(``qdash.workflow.service.plan_approval``) and refuses to measure when the two differ. The
+(``qdash.workflow.service._internal.plan_approval``) and refuses to measure when the two differ. The
 content describes the plan only: calibration values, the scientific defaults of a task, the
 hardware state and the task code are read when the run happens and are not part of it.
 
@@ -29,9 +29,6 @@ from qdash.datamodel.calibration_pipeline import (
     BringUpStep,
     CalibrationPipelineSpec,
     ConfigureAllStep,
-    OneQubitCheckStep,
-    OneQubitFineTuneStep,
-    TwoQubitCalibrationStep,
     step_calls,
     step_continue_on_failure,
     step_id,
@@ -53,18 +50,13 @@ REVIEW_DIGEST_PATTERN = r"^sha256:v[0-9]+:[0-9a-f]{64}$"
 # The pipeline flow's ``approved_plan`` parameter carries this key in its JSON schema, and the
 # deployment registered from that flow records the schema. The API dispatches a stored plan
 # only to a deployment whose recorded schema advertises this exact contract: an
-# ``ApprovedPipelinePlan`` checked by ``qdash.workflow.service.plan_approval`` against review
+# ``ApprovedPipelinePlan`` checked by ``qdash.workflow.service._internal.plan_approval`` against review
 # content of ``PLAN_REVIEW_VERSION``. A change to either side gets a new contract number.
 APPROVED_PLAN_CONTRACT_KEY = "x-qdash-approved-plan-contract"
 APPROVED_PLAN_CONTRACT = 1
 
 # Steps whose omitted ``tasks`` mean the catalog's default list.
-_DEFAULT_TASK_STEPS = (
-    BringUpStep,
-    OneQubitCheckStep,
-    OneQubitFineTuneStep,
-    TwoQubitCalibrationStep,
-)
+_DEFAULT_TASK_STEPS = (BringUpStep,)
 # Transform settings that decide what a transform keeps or schedules.
 _TRANSFORM_FIELDS = ("step", "call_id", "metric", "threshold", "max_parallel_ops", "inverse")
 
@@ -117,9 +109,7 @@ def materialize_default_tasks(spec: CalibrationPipelineSpec) -> CalibrationPipel
     """The same spec with every omitted default task list written out.
 
     A stored plan then names the calls it runs, so a worker whose default lists differ from
-    the API's runs the approved calls or refuses, never its own defaults. A Configure call
-    that ``configure=True`` prepends stays implicit: the flag is kept and the listed tasks are
-    the default list without it.
+    the API's runs the approved calls or refuses, never its own defaults.
     """
     data = spec.model_dump(mode="json", exclude_none=True)
     for index, step in enumerate(spec.steps):
@@ -171,7 +161,7 @@ def review_step(
     }
     if execution_mode is not None:
         entry["execution_mode"] = execution_mode
-    if type_name in ("TwoQubitCalibration", "CustomTwoQubit"):
+    if type_name == "TwoQubit":
         entry["max_parallel_ops"] = _two_qubit_cap(execution_mode, fields.get("max_parallel_ops"))
     if type_name == "ConfigureAll":
         mux_ids = fields.get("mux_ids")

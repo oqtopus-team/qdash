@@ -28,12 +28,12 @@ export class AgentClient {
      * Retrieves the Agent configuration from YAML, including:
      * - enabled: Whether Agent is enabled
      * - chat_models: The planner models the UI offers
-     * - evaluation_models: The calibration evaluation model
+     * - evaluation_models: The calibration evaluation models the UI offers
      *
      * Returns
      * -------
-     * dict[str, Any]
-     *     Agent configuration dictionary
+     * AgentConfigResponse
+     *     Agent configuration
      *
      * @param {AgentClient.RequestOptions} requestOptions - Request-specific configuration.
      *
@@ -45,13 +45,13 @@ export class AgentClient {
      */
     public getAgentConfig(
         requestOptions?: AgentClient.RequestOptions,
-    ): core.HttpResponsePromise<Record<string, unknown>> {
+    ): core.HttpResponsePromise<QDashApi.AgentConfigResponse> {
         return core.HttpResponsePromise.fromPromise(this.__getAgentConfig(requestOptions));
     }
 
     private async __getAgentConfig(
         requestOptions?: AgentClient.RequestOptions,
-    ): Promise<core.WithRawResponse<Record<string, unknown>>> {
+    ): Promise<core.WithRawResponse<QDashApi.AgentConfigResponse>> {
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             _authRequest.headers,
@@ -75,7 +75,7 @@ export class AgentClient {
             logging: this._options.logging,
         });
         if (_response.ok) {
-            return { data: _response.body as Record<string, unknown>, rawResponse: _response.rawResponse };
+            return { data: _response.body as QDashApi.AgentConfigResponse, rawResponse: _response.rawResponse };
         }
 
         if (_response.error.reason === "status-code") {
@@ -329,14 +329,14 @@ export class AgentClient {
     public deleteAgentChatSession(
         request: QDashApi.DeleteAgentChatSessionRequest,
         requestOptions?: AgentClient.RequestOptions,
-    ): core.HttpResponsePromise<Record<string, boolean>> {
+    ): core.HttpResponsePromise<QDashApi.DeleteAgentChatSessionResponse> {
         return core.HttpResponsePromise.fromPromise(this.__deleteAgentChatSession(request, requestOptions));
     }
 
     private async __deleteAgentChatSession(
         request: QDashApi.DeleteAgentChatSessionRequest,
         requestOptions?: AgentClient.RequestOptions,
-    ): Promise<core.WithRawResponse<Record<string, boolean>>> {
+    ): Promise<core.WithRawResponse<QDashApi.DeleteAgentChatSessionResponse>> {
         const { session_id: sessionId } = request;
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
@@ -361,7 +361,10 @@ export class AgentClient {
             logging: this._options.logging,
         });
         if (_response.ok) {
-            return { data: _response.body as Record<string, boolean>, rawResponse: _response.rawResponse };
+            return {
+                data: _response.body as QDashApi.DeleteAgentChatSessionResponse,
+                rawResponse: _response.rawResponse,
+            };
         }
 
         if (_response.error.reason === "status-code") {
@@ -544,6 +547,243 @@ export class AgentClient {
             _response.rawResponse,
             "POST",
             "/agent/chat/sessions/{session_id}/branches",
+        );
+    }
+
+    /**
+     * Return the estimated tokens of the chat's model context against the model's window.
+     *
+     * Read-only, also while a turn runs. A chat with no turn yet has an empty context.
+     *
+     * @param {QDashApi.GetAgentChatContextRequest} request
+     * @param {AgentClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.agent.getAgentChatContext({
+     *         session_id: "session_id"
+     *     })
+     */
+    public getAgentChatContext(
+        request: QDashApi.GetAgentChatContextRequest,
+        requestOptions?: AgentClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.AgentChatContextResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__getAgentChatContext(request, requestOptions));
+    }
+
+    private async __getAgentChatContext(
+        request: QDashApi.GetAgentChatContextRequest,
+        requestOptions?: AgentClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.AgentChatContextResponse>> {
+        const { session_id: sessionId } = request;
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                `agent/chat/sessions/${core.url.encodePathParam(sessionId, errors.ApiError)}/context`,
+            ),
+            method: "GET",
+            headers: _headers,
+            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return { data: _response.body as QDashApi.AgentChatContextResponse, rawResponse: _response.rawResponse };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(
+            _response.error,
+            _response.rawResponse,
+            "GET",
+            "/agent/chat/sessions/{session_id}/context",
+        );
+    }
+
+    /**
+     * Summarize the chat's earlier history now, keeping the latest messages verbatim.
+     *
+     * The stored transcript keeps every message; only what the model sees is summarized.
+     * Refused with 409 while the chat or one of its branches answers, or while the chat
+     * waits for the user's answer or approval.
+     *
+     * @param {QDashApi.AgentChatCompactRequest} request
+     * @param {AgentClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.agent.compactAgentChatContext({
+     *         session_id: "session_id"
+     *     })
+     */
+    public compactAgentChatContext(
+        request: QDashApi.AgentChatCompactRequest,
+        requestOptions?: AgentClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.AgentChatCompactResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__compactAgentChatContext(request, requestOptions));
+    }
+
+    private async __compactAgentChatContext(
+        request: QDashApi.AgentChatCompactRequest,
+        requestOptions?: AgentClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.AgentChatCompactResponse>> {
+        const { session_id: sessionId, ..._body } = request;
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                `agent/chat/sessions/${core.url.encodePathParam(sessionId, errors.ApiError)}/compact`,
+            ),
+            method: "POST",
+            headers: _headers,
+            contentType: "application/json",
+            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            requestType: "json",
+            body: mergeAdditionalBodyParameters(_body, requestOptions?.additionalBodyParameters),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return { data: _response.body as QDashApi.AgentChatCompactResponse, rawResponse: _response.rawResponse };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(
+            _response.error,
+            _response.rawResponse,
+            "POST",
+            "/agent/chat/sessions/{session_id}/compact",
+        );
+    }
+
+    /**
+     * Ask the chat's model for a handoff brief: goal, constraints, progress, and next steps.
+     *
+     * The chat itself is not changed. The brief is meant as the first message of a new
+     * chat, which the user reviews before sending.
+     *
+     * @param {QDashApi.AgentChatHandoffRequest} request
+     * @param {AgentClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.agent.handoffAgentChatSession({
+     *         session_id: "session_id"
+     *     })
+     */
+    public handoffAgentChatSession(
+        request: QDashApi.AgentChatHandoffRequest,
+        requestOptions?: AgentClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.AgentChatHandoffResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__handoffAgentChatSession(request, requestOptions));
+    }
+
+    private async __handoffAgentChatSession(
+        request: QDashApi.AgentChatHandoffRequest,
+        requestOptions?: AgentClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.AgentChatHandoffResponse>> {
+        const { session_id: sessionId, ..._body } = request;
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                `agent/chat/sessions/${core.url.encodePathParam(sessionId, errors.ApiError)}/handoff`,
+            ),
+            method: "POST",
+            headers: _headers,
+            contentType: "application/json",
+            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            requestType: "json",
+            body: mergeAdditionalBodyParameters(_body, requestOptions?.additionalBodyParameters),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return { data: _response.body as QDashApi.AgentChatHandoffResponse, rawResponse: _response.rawResponse };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(
+            _response.error,
+            _response.rawResponse,
+            "POST",
+            "/agent/chat/sessions/{session_id}/handoff",
         );
     }
 

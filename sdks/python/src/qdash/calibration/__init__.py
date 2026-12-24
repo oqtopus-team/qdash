@@ -5,14 +5,14 @@ The same classes describe a calibration in a script that talks to QDash through
 ``qdash.workflow.CalibrationSession``: targets (:class:`QubitTargets`, :class:`MuxTargets`,
 :class:`CouplingTargets`), the built-in steps, :class:`TaskCall` and :mod:`sweep`. Building
 them sends no request, runs nothing and needs neither Prefect nor a database; they serialize
-to the pipeline spec (version 2) that the server validates and the worker runs.
+to the pipeline spec (version 3) that the server validates and the worker runs.
 
 .. code-block:: python
 
     from qdash.calibration import (
-        CustomOneQubit,
         ExecutionStep,
         FilterByStatus,
+        OneQubit,
         QubitTargets,
         TaskCall,
         sweep,
@@ -20,8 +20,8 @@ to the pipeline spec (version 2) that the server validates and the worker runs.
 
     targets = QubitTargets(["0", "1"])
     steps: list[ExecutionStep] = [
-        CustomOneQubit(
-            step_name="t1",
+        OneQubit(
+            step_id="t1",
             tasks=[TaskCall(name="CheckT1", run={"time_range": sweep.linspace(0, 100_000, 51)})],
         ),
         FilterByStatus(step="t1"),
@@ -34,6 +34,8 @@ Execution, in order, including filters and schedules that measure nothing.
 and ``validate`` return; :class:`CalibrationRunError` is what the SDK raises for a run that
 did not complete.
 """
+
+from typing import TYPE_CHECKING, Any
 
 from qdash.calibration import sweep
 from qdash.calibration._spec import SPEC_VERSION, pipeline_spec, step_spec, targets_spec
@@ -48,18 +50,16 @@ from qdash.calibration.steps import (
     BringUp,
     CalibrationStepDefinition,
     ConfigureAll,
-    CustomOneQubit,
-    CustomTwoQubit,
     ExecutionStep,
     FilterByMetric,
     FilterByStatus,
     GenerateCRSchedule,
-    OneQubitCheck,
+    OneQubit,
     OneQubitExecutionMode,
-    OneQubitFineTune,
     OneQubitStepExecutionMode,
-    TwoQubitCalibration,
+    TwoQubit,
     TwoQubitExecutionMode,
+    removed_step_getattr,
 )
 from qdash.calibration.targets import (
     CalibrationTargets,
@@ -79,24 +79,28 @@ __all__ = [
     "CalibrationValidation",
     "ConfigureAll",
     "CouplingTargets",
-    "CustomOneQubit",
-    "CustomTwoQubit",
     "ExecutionStep",
     "FilterByMetric",
     "FilterByStatus",
     "GenerateCRSchedule",
     "MuxTargets",
     "OnFailure",
-    "OneQubitCheck",
+    "OneQubit",
     "OneQubitExecutionMode",
-    "OneQubitFineTune",
     "OneQubitStepExecutionMode",
     "QubitTargets",
     "TaskCall",
-    "TwoQubitCalibration",
+    "TwoQubit",
     "TwoQubitExecutionMode",
     "pipeline_spec",
     "step_spec",
     "sweep",
     "targets_spec",
 ]
+
+
+if not TYPE_CHECKING:
+    # Spec v2 step classes raise ImportError with migration guidance; see removed_step_getattr.
+
+    def __getattr__(name: str) -> Any:
+        return removed_step_getattr(__name__, name)

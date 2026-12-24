@@ -8,9 +8,9 @@ import type * as QDashApi from "../index.js";
 export interface PipelineCatalogResponse {
     backend_name: string;
     step_types: QDashApi.PipelineStepTypeInfo[];
-    /** Values OneQubitCheck, OneQubitFineTune and CustomOneQubit accept for execution_mode; manual requires rounds. */
+    /** Values OneQubit accepts for execution_mode; manual requires rounds. */
     one_qubit_execution_modes: string[];
-    /** Values TwoQubitCalibration and CustomTwoQubit accept for execution_mode; manual requires rounds. */
+    /** Values TwoQubit accepts for execution_mode; manual requires rounds. */
     two_qubit_execution_modes: string[];
     /** Available task names by task_type ("qubit", "coupling", ...). */
     tasks: Record<string, string[]>;

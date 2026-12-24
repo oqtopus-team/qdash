@@ -1,0 +1,257 @@
+"""Shared behavior of the calibration tasks that run on the ``qibocal_emulator`` backend.
+
+A task resolves its ``input_spec`` from the QDash calibration database in preprocess,
+applies the resolved values to the Qibolab platform just before it runs, runs one
+Qibocal protocol, and turns the protocol's fit into QDash outputs in QDash units.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping, Sequence
+from typing import Any, ClassVar
+
+import numpy as np
+import plotly.graph_objects as go
+from typing_extensions import override
+
+from qdash.plugin_sdk import (
+    BaseBackend,
+    BaseTask,
+    PreFitRawData,
+    PreProcessResult,
+    RunResult,
+)
+from qdash.plugin_sdk.input_resolution import resolve_database_inputs
+from qdash_qibocal_emulator.backend import ProtocolOutput, QibocalEmulatorBackend, QubitTarget
+from qdash_qibocal_emulator.units import QIBOLAB_CONVERTERS, ghz_range_to_hz, mhz_to_hz
+
+
+def qubit_entry(mapping: Mapping[Any, Any], target: QubitTarget) -> Any:
+    """Return ``mapping[target]``, also trying the target as ``str`` or ``int``.
+
+    Qibocal keys results by Qibolab qubit name, which a platform may spell as an int
+    or a string.
+
+    Raises:
+        KeyError: If no spelling of ``target`` is present.
+
+    """
+    candidates: list[Any] = [target, str(target)]
+    if isinstance(target, str) and target.isdigit():
+        candidates.append(int(target))
+    for candidate in candidates:
+        if candidate in mapping:
+            return mapping[candidate]
+    raise KeyError(target)
+
+
+def fitted_entry(results: Any, target: QubitTarget) -> Any:
+    """Return Qibocal's ``fitted_parameters`` for ``target``, or ``None`` without a fit.
+
+    Fit curves are optional decoration, so a results object without a mapping of fitted
+    parameters (a protocol that does not record them, or ``None`` after a failed fit) only
+    drops the curve instead of failing postprocessing.
+    """
+    # Qibocal results are protocol-specific dataclasses; not every one records fits.
+    fitted = getattr(results, "fitted_parameters", None)
+    if not isinstance(fitted, Mapping):
+        return None
+    try:
+        return qubit_entry(fitted, target)
+    except KeyError:
+        return None
+
+
+def frequency_sweep(frequency_range: Any, width_mhz: float, step_mhz: float) -> tuple[Any, ...]:
+    """Return a Qibocal ``frequency`` range in Hz from QDash run parameters.
+
+    An explicit ``(start, stop, step)`` range in GHz sweeps those absolute frequencies;
+    without one, the sweep is centered on the platform's current frequency.
+    """
+    if frequency_range is not None:
+        start, stop, step = (float(v) for v in frequency_range)
+        return ghz_range_to_hz((start, stop, step))
+    return ("center", mhz_to_hz(width_mhz), mhz_to_hz(step_mhz))
+
+
+def signal_figure(
+    *,
+    title: str,
+    x: Sequence[float] | np.ndarray,
+    y: Sequence[float] | np.ndarray,
+    x_title: str,
+    y_title: str,
+    marker_x: float | None = None,
+    marker_label: str = "",
+    fit_x: Sequence[float] | np.ndarray | None = None,
+    fit_y: Sequence[float] | np.ndarray | None = None,
+) -> go.Figure:
+    """Plot a measured signal, an optional fit, and an optional vertical marker."""
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=list(x), y=list(y), mode="lines+markers", name="signal"))
+    if fit_x is not None and fit_y is not None:
+        fig.add_trace(go.Scatter(x=list(fit_x), y=list(fit_y), mode="lines", name="fit"))
+    if marker_x is not None and math.isfinite(marker_x):
+        fig.add_vline(x=marker_x, line_dash="dash", annotation_text=marker_label)
+    fig.update_layout(
+        title=title, xaxis_title=x_title, yaxis_title=y_title, template="plotly_white"
+    )
+    return fig
+
+
+def iq_magnitude(i: Any, q: Any) -> np.ndarray:
+    """Return the magnitude of IQ samples."""
+    return np.hypot(np.asarray(i, dtype=float), np.asarray(q, dtype=float))
+
+
+def iq_complex(i: Any, q: Any) -> np.ndarray:
+    """Return IQ samples as complex values ``I + iQ``."""
+    return np.asarray(i, dtype=float) + 1j * np.asarray(q, dtype=float)
+
+
+def polar_complex(magnitude: Any, phase: Any) -> np.ndarray:
+    """Return a Qibocal magnitude and phase (radians) as complex values ``I + iQ``.
+
+    Qibocal 0.2.x measures the phase from the Q axis (``qibocal.result.phase`` is
+    ``arctan2(I, Q)``), so ``I = magnitude * sin(phase)`` and ``Q = magnitude * cos(phase)``.
+    ``magnitude * exp(1j * phase)`` would swap I and Q.
+    """
+    radius = np.asarray(magnitude, dtype=float)
+    angle = np.asarray(phase, dtype=float)
+    return radius * (np.sin(angle) + 1j * np.cos(angle))
+
+
+class QibocalEmulatorTask(BaseTask):
+    """Base class of the ``qibocal_emulator`` backend's tasks; registers no task itself."""
+
+    backend: str = "qibocal_emulator"
+    name: str = ""
+    # Qibocal protocol each concrete task runs.
+    protocol: ClassVar[str] = ""
+
+    @staticmethod
+    def qibocal_backend(backend: BaseBackend) -> QibocalEmulatorBackend:
+        """Return ``backend`` as the Qibocal backend these tasks need.
+
+        Raises:
+            TypeError: If the task runs on another backend.
+
+        """
+        if not isinstance(backend, QibocalEmulatorBackend):
+            raise TypeError(
+                f"Qibocal tasks need a QibocalEmulatorBackend, got {type(backend).__name__}"
+            )
+        return backend
+
+    @override
+    def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
+        """Resolve the declared inputs from the qubit's stored calibration."""
+        declarations = self.__class__.input_spec
+        if declarations and qid and not self.input_parameters_from_snapshot:
+            stored = self.qibocal_backend(backend).calibration_data(qid)
+            resolved = resolve_database_inputs(declarations, stored, self.input_parameters)
+            # Keep what was stored before failing: QDash applies input overrides after a failed
+            # preprocess, and they may supply only the missing inputs.
+            self.input_parameters = resolved.inputs
+            resolved.raise_for_missing()
+        return PreProcessResult(
+            input_parameters=self.input_parameters, run_parameters=self.run_parameters
+        )
+
+    def platform_inputs(self) -> dict[str, float]:
+        """Return the resolved inputs the platform takes, in QDash units."""
+        values: dict[str, float] = {}
+        for key, parameter in self.input_parameters.items():
+            name = parameter.parameter_name or key
+            if name in QIBOLAB_CONVERTERS and parameter.value is not None:
+                values[name] = float(parameter.value)
+        return values
+
+    @override
+    def prepare_run(self, backend: BaseBackend, qid: str) -> None:
+        """Apply the final effective inputs to the platform before the protocol runs."""
+        self.qibocal_backend(backend).apply_qubit_parameters(qid, self.platform_inputs())
+
+    def input_value(self, key: str) -> float:
+        """Return a resolved numeric input.
+
+        Raises:
+            ValueError: If the input has no finite numeric value.
+
+        """
+        value = self.input_parameters[key].value
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+        ):
+            raise ValueError(f"{self.name} input {key!r} has no numeric value: {value!r}")
+        return float(value)
+
+    def run_value(self, key: str) -> Any:
+        """Return the raw value of run parameter ``key``."""
+        return self.run_parameters[key].value
+
+    def run_protocol(
+        self, backend: BaseBackend, qid: str, parameters: Mapping[str, Any]
+    ) -> RunResult:
+        """Run this task's Qibocal protocol on ``qid``."""
+        output = self.qibocal_backend(backend).run_protocol(self.protocol, [qid], parameters)
+        return RunResult(raw_result=output)
+
+    @override
+    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+        """Return the acquired data of the task's qubit, saved before the fit runs.
+
+        A single-qubit run records one target; any other output has no qubit to export.
+        """
+        output = self.protocol_output(run_result)
+        if len(output.targets) != 1:
+            return []
+        target = output.targets[0]
+        return [self.pre_fit_raw_data(output, target)]
+
+    def pre_fit_raw_data(self, output: ProtocolOutput, target: QubitTarget) -> PreFitRawData:
+        """Return the protocol's acquired data for ``target`` as raw data.
+
+        Raises:
+            NotImplementedError: The task does not export raw data.
+
+        """
+        raise NotImplementedError(f"{type(self).__name__} does not export raw data")
+
+    def raw_data(
+        self, target: QubitTarget, data: np.ndarray, axes: Mapping[str, Any]
+    ) -> PreFitRawData:
+        """Return pre-fit ``data`` and its sweep ``axes`` tagged with this task's protocol."""
+        return PreFitRawData(
+            target=str(target),
+            data=np.asarray(data),
+            axes={name: np.asarray(values, dtype=float) for name, values in axes.items()},
+            source_type=f"qibocal.{self.protocol}",
+        )
+
+    @staticmethod
+    def protocol_output(run_result: RunResult) -> ProtocolOutput:
+        """Return the protocol output a ``run`` stored.
+
+        Raises:
+            TypeError: If the run result holds something else.
+
+        """
+        output = run_result.raw_result
+        if not isinstance(output, ProtocolOutput):
+            raise TypeError(f"Expected a ProtocolOutput, got {type(output).__name__}")
+        return output
+
+
+def finite_or_none(value: Any) -> float | None:
+    """Return ``value`` as a float when it is a finite number, else ``None``."""
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None

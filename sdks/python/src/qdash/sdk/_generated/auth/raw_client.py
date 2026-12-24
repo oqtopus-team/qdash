@@ -12,6 +12,7 @@ from ..core.request_options import RequestOptions
 from ..errors.not_found_error import NotFoundError
 from ..errors.unprocessable_entity_error import UnprocessableEntityError
 from ..types.password_reset_response import PasswordResetResponse
+from ..types.success_response import SuccessResponse
 from ..types.token_response import TokenResponse
 from ..types.user import User
 from ..types.user_with_token import UserWithToken
@@ -367,13 +368,88 @@ class RawAuthClient:
             )
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
-    def logout(self, *, request_options: typing.Optional[RequestOptions] = None) -> HttpResponse[typing.Dict[str, str]]:
+    def set_current_user_default_project(
+        self, *, project_id: str, request_options: typing.Optional[RequestOptions] = None
+    ) -> HttpResponse[User]:
+        """
+        Make a project the current user belongs to their default project.
+
+        The default project is used when a request names no project with the ``X-Project-Id``
+        header. Returns 403 when the user is not an active member of the project.
+
+        Parameters
+        ----------
+        project_id : str
+            Project the user is an active member of
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[User]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            "auth/me/default-project",
+            method="PUT",
+            json={
+                "project_id": project_id,
+            },
+            headers={
+                "content-type": "application/json",
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    User,
+                    parse_obj_as(
+                        type_=User,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    def logout(self, *, request_options: typing.Optional[RequestOptions] = None) -> HttpResponse[SuccessResponse]:
         """
         Logout the current user.
 
         Returns
         -------
-        dict[str, str]
+        SuccessResponse
             Success message confirming logout
 
         Parameters
@@ -383,7 +459,7 @@ class RawAuthClient:
 
         Returns
         -------
-        HttpResponse[typing.Dict[str, str]]
+        HttpResponse[SuccessResponse]
             Successful Response
         """
         _response = self._client_wrapper.httpx_client.request(
@@ -394,9 +470,9 @@ class RawAuthClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, str],
+                    SuccessResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, str],  # type: ignore
+                        type_=SuccessResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -423,7 +499,7 @@ class RawAuthClient:
 
     def change_password(
         self, *, current_password: str, new_password: str, request_options: typing.Optional[RequestOptions] = None
-    ) -> HttpResponse[typing.Dict[str, str]]:
+    ) -> HttpResponse[SuccessResponse]:
         """
         Change the current user's password.
 
@@ -438,7 +514,7 @@ class RawAuthClient:
 
         Returns
         -------
-        dict[str, str]
+        SuccessResponse
             Success message confirming password change
 
         Parameters
@@ -452,7 +528,7 @@ class RawAuthClient:
 
         Returns
         -------
-        HttpResponse[typing.Dict[str, str]]
+        HttpResponse[SuccessResponse]
             Successful Response
         """
         _response = self._client_wrapper.httpx_client.request(
@@ -471,9 +547,9 @@ class RawAuthClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, str],
+                    SuccessResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, str],  # type: ignore
+                        type_=SuccessResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -943,15 +1019,90 @@ class AsyncRawAuthClient:
             )
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
+    async def set_current_user_default_project(
+        self, *, project_id: str, request_options: typing.Optional[RequestOptions] = None
+    ) -> AsyncHttpResponse[User]:
+        """
+        Make a project the current user belongs to their default project.
+
+        The default project is used when a request names no project with the ``X-Project-Id``
+        header. Returns 403 when the user is not an active member of the project.
+
+        Parameters
+        ----------
+        project_id : str
+            Project the user is an active member of
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[User]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            "auth/me/default-project",
+            method="PUT",
+            json={
+                "project_id": project_id,
+            },
+            headers={
+                "content-type": "application/json",
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    User,
+                    parse_obj_as(
+                        type_=User,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
     async def logout(
         self, *, request_options: typing.Optional[RequestOptions] = None
-    ) -> AsyncHttpResponse[typing.Dict[str, str]]:
+    ) -> AsyncHttpResponse[SuccessResponse]:
         """
         Logout the current user.
 
         Returns
         -------
-        dict[str, str]
+        SuccessResponse
             Success message confirming logout
 
         Parameters
@@ -961,7 +1112,7 @@ class AsyncRawAuthClient:
 
         Returns
         -------
-        AsyncHttpResponse[typing.Dict[str, str]]
+        AsyncHttpResponse[SuccessResponse]
             Successful Response
         """
         _response = await self._client_wrapper.httpx_client.request(
@@ -972,9 +1123,9 @@ class AsyncRawAuthClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, str],
+                    SuccessResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, str],  # type: ignore
+                        type_=SuccessResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -1001,7 +1152,7 @@ class AsyncRawAuthClient:
 
     async def change_password(
         self, *, current_password: str, new_password: str, request_options: typing.Optional[RequestOptions] = None
-    ) -> AsyncHttpResponse[typing.Dict[str, str]]:
+    ) -> AsyncHttpResponse[SuccessResponse]:
         """
         Change the current user's password.
 
@@ -1016,7 +1167,7 @@ class AsyncRawAuthClient:
 
         Returns
         -------
-        dict[str, str]
+        SuccessResponse
             Success message confirming password change
 
         Parameters
@@ -1030,7 +1181,7 @@ class AsyncRawAuthClient:
 
         Returns
         -------
-        AsyncHttpResponse[typing.Dict[str, str]]
+        AsyncHttpResponse[SuccessResponse]
             Successful Response
         """
         _response = await self._client_wrapper.httpx_client.request(
@@ -1049,9 +1200,9 @@ class AsyncRawAuthClient:
         try:
             if 200 <= _response.status_code < 300:
                 _data = typing.cast(
-                    typing.Dict[str, str],
+                    SuccessResponse,
                     parse_obj_as(
-                        type_=typing.Dict[str, str],  # type: ignore
+                        type_=SuccessResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )

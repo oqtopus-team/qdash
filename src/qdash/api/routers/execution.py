@@ -12,29 +12,30 @@ from tempfile import NamedTemporaryFile
 from typing import Annotated
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Body, Depends, Query, status
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 from starlette.exceptions import HTTPException
 
-from qdash.api.dependencies import (
-    get_execution_group_service,
-    get_execution_service,
-    get_flow_service,
+from qdash.api.dependencies import get_execution_group_service
+from qdash.api.dependencies.aliases import (
+    ExecutionServiceDep,
+    ExecutionTriageServiceDep,
+    FlowServiceDep,
 )
-from qdash.api.lib.project import (
-    ProjectContext,
-    get_project_context,
-    get_project_context_editor,
-)
-from qdash.api.schemas.error import Detail
+from qdash.api.lib.cache_control import IMMUTABLE_ARTIFACT_CACHE_CONTROL
+from qdash.api.lib.project import EditorProjectContextDep, ProjectContextDep
+from qdash.api.schemas.error import Detail, OperationErrorDetail
 from qdash.api.schemas.execution import (
+    ArtifactMetadataResponse,
     ArtifactPreviewResponse,
     CancelExecutionResponse,
     ExecutionActivityGranularity,
     ExecutionActivityResponse,
     ExecutionAvailabilityRequest,
     ExecutionAvailabilityResponse,
+    ExecutionGroupListParams,
+    ExecutionListParams,
     ExecutionLockStatusResponse,
     ExecutionResponseDetail,
     ListExecutionsResponse,
@@ -43,13 +44,18 @@ from qdash.api.schemas.execution_group import (
     AgentSessionGraphResponse,
     ListExecutionGroupsResponse,
 )
-from qdash.api.services.artifact_preview_service import preview_netcdf
-from qdash.api.services.execution_group_service import ExecutionGroupService
-from qdash.api.services.execution_service import (
-    MAX_SIX_HOUR_ACTIVITY_DAYS,
-    ExecutionService,
+from qdash.api.schemas.execution_triage import (
+    ExecutionTriageResponse,
+    ExecutionTriagesResponse,
+    TriageExecutionRequest,
 )
-from qdash.api.services.flow_service import FlowService
+from qdash.api.services.artifact_preview_service import (
+    artifact_media_type,
+    describe_artifact,
+    preview_netcdf,
+)
+from qdash.api.services.execution import MAX_SIX_HOUR_ACTIVITY_DAYS
+from qdash.api.services.execution_group_service import ExecutionGroupService
 from qdash.common.config.path_resolver import (
     PathOutsideCalibData,
     resolve_served_calib_data_path,
@@ -58,6 +64,27 @@ from qdash.common.config.path_resolver import (
 router = APIRouter()
 
 logger = logging.getLogger(__name__)
+
+# Figure files a task can save, by extension. Anything else is served as PNG, as before.
+_FIGURE_MEDIA_TYPES = {
+    ".png": "image/png",
+    ".svg": "image/svg+xml",
+    ".webp": "image/webp",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+}
+# An SVG opened directly is a document that could run scripts; sandbox it.
+_SVG_SECURITY_HEADERS = {
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+    "X-Content-Type-Options": "nosniff",
+}
+
+
+def _figure_headers(path: Path) -> dict[str, str]:
+    headers = {"Cache-Control": IMMUTABLE_ARTIFACT_CACHE_CONTROL}
+    if path.suffix.lower() == ".svg":
+        headers.update(_SVG_SECURITY_HEADERS)
+    return headers
 
 
 def _served_file(path: str) -> Path:
@@ -106,8 +133,15 @@ def get_figure_by_path(path: str) -> FileResponse:
 
     """
     resolved_path = _served_file(path)
-    # FileResponse sets Content-Length, avoiding chunked encoding
-    return FileResponse(resolved_path, media_type="image/png")
+    # The docstring above is the published OpenAPI description, so it is left as is.
+    # A FigureArtifact can also store SVG, WebP, or JPEG, served with its own media type;
+    # an SVG also gets a sandboxing CSP. FileResponse sets Content-Length, avoiding
+    # chunked encoding.
+    return FileResponse(
+        resolved_path,
+        media_type=_FIGURE_MEDIA_TYPES.get(resolved_path.suffix.lower(), "image/png"),
+        headers=_figure_headers(resolved_path),
+    )
 
 
 @router.get(
@@ -120,7 +154,12 @@ def get_figure_by_path(path: str) -> FileResponse:
 def download_artifact_by_path(path: str) -> FileResponse:
     """Download a calibration artifact such as figure JSON or raw NetCDF data."""
     resolved_path = _served_file(path)
-    return FileResponse(resolved_path, filename=resolved_path.name)
+    return FileResponse(
+        resolved_path,
+        media_type=artifact_media_type(resolved_path),
+        filename=resolved_path.name,
+        headers={**_figure_headers(resolved_path), "X-Content-Type-Options": "nosniff"},
+    )
 
 
 def _unique_archive_name(path: Path, used_names: set[str]) -> str:
@@ -174,6 +213,22 @@ def download_artifacts_as_archive(
 
 
 @router.get(
+    "/executions/artifact/metadata",
+    responses={404: {"model": Detail}},
+    response_model=ArtifactMetadataResponse,
+    summary="Get the file metadata of a calibration artifact",
+    operation_id="getArtifactMetadata",
+)
+def get_artifact_metadata(path: str) -> ArtifactMetadataResponse:
+    """Return the name, format, media type, and size of an artifact in any format.
+
+    Raw data a plugin stores in a format QDash cannot preview, such as HDF5, NPZ, or
+    Parquet, is described here so the UI can show it and offer a download.
+    """
+    return describe_artifact(_served_file(path))
+
+
+@router.get(
     "/executions/artifact/preview",
     responses={400: {"model": Detail}, 404: {"model": Detail}},
     response_model=ArtifactPreviewResponse,
@@ -201,8 +256,8 @@ def preview_artifact_by_path(path: str) -> ArtifactPreviewResponse:
     response_model=ExecutionLockStatusResponse,
 )
 def get_execution_lock_status(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    execution_service: Annotated[ExecutionService, Depends(get_execution_service)],
+    ctx: ProjectContextDep,
+    execution_service: ExecutionServiceDep,
 ) -> ExecutionLockStatusResponse:
     """Fetch the current status of the execution lock.
 
@@ -234,8 +289,8 @@ def get_execution_lock_status(
 )
 def check_execution_availability(
     request: ExecutionAvailabilityRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    flow_service: Annotated[FlowService, Depends(get_flow_service)],
+    ctx: ProjectContextDep,
+    flow_service: FlowServiceDep,
 ) -> ExecutionAvailabilityResponse:
     """Read project-scoped hardware conflicts; this does not reserve resources."""
     return flow_service.check_execution_availability(request, ctx.project_id)
@@ -248,18 +303,9 @@ def check_execution_availability(
     operation_id="listExecutions",
 )
 def list_executions(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    execution_service: Annotated[ExecutionService, Depends(get_execution_service)],
-    chip_id: Annotated[str, Query(description="Chip ID to filter executions")],
-    skip: Annotated[int, Query(ge=0, description="Number of items to skip")] = 0,
-    limit: Annotated[int, Query(ge=1, le=100, description="Number of items to return")] = 20,
-    date: Annotated[
-        str | None,
-        Query(pattern=r"^\d{8}$", description="Only executions started on this day, YYYYMMDD"),
-    ] = None,
-    timezone: Annotated[
-        str, Query(description="IANA time zone that defines the day for ``date``")
-    ] = "UTC",
+    ctx: ProjectContextDep,
+    execution_service: ExecutionServiceDep,
+    params: Annotated[ExecutionListParams, Query()],
 ) -> ListExecutionsResponse:
     """List executions for a given chip with pagination, optionally for one calendar day.
 
@@ -284,30 +330,30 @@ def list_executions(
     """
     logger.debug(
         "Listing executions for chip %s, project: %s, skip: %s, limit: %s",
-        chip_id,
+        params.chip_id,
         ctx.project_id,
-        skip,
-        limit,
+        params.skip,
+        params.limit,
     )
     executions = execution_service.list_executions(
         project_id=ctx.project_id,
-        chip_id=chip_id,
-        skip=skip,
-        limit=limit,
-        date=date,
-        timezone=timezone,
+        chip_id=params.chip_id,
+        skip=params.skip,
+        limit=params.limit,
+        date=params.date,
+        timezone=params.timezone,
     )
     total = execution_service.count_executions(
         project_id=ctx.project_id,
-        chip_id=chip_id,
-        date=date,
-        timezone=timezone,
+        chip_id=params.chip_id,
+        date=params.date,
+        timezone=params.timezone,
     )
     return ListExecutionsResponse(
         executions=executions,
         total=total,
-        skip=skip,
-        limit=limit,
+        skip=params.skip,
+        limit=params.limit,
     )
 
 
@@ -318,24 +364,9 @@ def list_executions(
     operation_id="listExecutionGroups",
 )
 def list_execution_groups(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     group_service: Annotated[ExecutionGroupService, Depends(get_execution_group_service)],
-    chip_id: Annotated[str, Query(description="Chip ID to list executions for")],
-    skip: Annotated[int, Query(ge=0, description="Rows to skip")] = 0,
-    limit: Annotated[int, Query(ge=1, le=100, description="Rows to return")] = 20,
-    date: Annotated[
-        str | None,
-        Query(
-            pattern=r"^\d{8}$",
-            description=(
-                "Only rows active on this day, YYYYMMDD: executions started on it, and agent "
-                "sessions created or with a measurement started on it"
-            ),
-        ),
-    ] = None,
-    timezone: Annotated[
-        str, Query(description="IANA time zone that defines the day for ``date``")
-    ] = "UTC",
+    params: Annotated[ExecutionGroupListParams, Query()],
 ) -> ListExecutionGroupsResponse:
     """List a chip's executions newest first, with each agent session as one row.
 
@@ -348,11 +379,11 @@ def list_execution_groups(
     """
     return group_service.list_groups(
         project_id=ctx.project_id,
-        chip_id=chip_id,
-        skip=skip,
-        limit=limit,
-        date=date,
-        timezone=timezone,
+        chip_id=params.chip_id,
+        skip=params.skip,
+        limit=params.limit,
+        date=params.date,
+        timezone=params.timezone,
     )
 
 
@@ -365,7 +396,7 @@ def list_execution_groups(
 )
 def get_agent_session_graph(
     session_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     group_service: Annotated[ExecutionGroupService, Depends(get_execution_group_service)],
 ) -> AgentSessionGraphResponse:
     """Return one agent session's measurements, proposals, decisions, and interventions.
@@ -386,8 +417,8 @@ def get_agent_session_graph(
     operation_id="getExecutionActivity",
 )
 def get_execution_activity(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    execution_service: Annotated[ExecutionService, Depends(get_execution_service)],
+    ctx: ProjectContextDep,
+    execution_service: ExecutionServiceDep,
     chip_id: Annotated[
         str | None,
         Query(
@@ -435,8 +466,8 @@ def get_execution_activity(
 )
 def get_execution(
     execution_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    execution_service: Annotated[ExecutionService, Depends(get_execution_service)],
+    ctx: ProjectContextDep,
+    execution_service: ExecutionServiceDep,
 ) -> ExecutionResponseDetail:
     """Return the execution detail by its ID.
 
@@ -463,15 +494,111 @@ def get_execution(
 
 
 @router.post(
+    "/executions/{execution_id}/triage",
+    response_model=ExecutionTriageResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Start a read-only AI diagnosis of an ended execution",
+    operation_id="triageExecution",
+    responses={
+        400: {
+            "model": Detail,
+            "description": (
+                "The Agent is disabled on this server, chat_model is not a configured chat "
+                "model, or evaluation_model is not a configured evaluation model"
+            ),
+        },
+        403: {"model": Detail, "description": "The caller may not run the Agent's turn"},
+        404: {
+            "model": Detail,
+            "description": "The execution, or its qubit or task result in scope, does not exist",
+        },
+        409: {
+            "model": Detail,
+            "description": (
+                "The execution has not ended, or a diagnosis of the same execution, qubit, "
+                "and task result is already pending or running"
+            ),
+        },
+        503: {
+            "model": Detail,
+            "description": "No chat model has its API key set in the agent runtime",
+        },
+    },
+)
+async def triage_execution(
+    execution_id: str,
+    ctx: EditorProjectContextDep,
+    service: ExecutionTriageServiceDep,
+    body: Annotated[TriageExecutionRequest | None, Body()] = None,
+) -> ExecutionTriageResponse:
+    """Diagnose the execution's failed and warned task results with the Agent, read-only.
+
+    The deterministic gate runs in this request. When it flags nothing, the diagnosis is
+    returned ``skipped_clean`` and no model is called. Otherwise it is returned ``pending`` and
+    one read-only Agent turn runs in the background in a chat of the caller; it never runs a
+    task or takes the execution lock. ``qid`` and ``task_id`` narrow it to one qubit or one
+    task result. ``chat_model`` and ``thinking`` choose the Agent model and its thinking level
+    for this diagnosis; unset, the default chat model runs at its configured effort.
+    ``evaluation_model`` chooses the evaluation model the Agent passes to ``qcal_evaluate``;
+    unset, the first available configured evaluation model is used, if any. Poll
+    ``GET /executions/{execution_id}/triage`` for its progress.
+    """
+    request = body or TriageExecutionRequest()
+    try:
+        return await service.trigger(
+            project_id=ctx.project_id,
+            execution_id=execution_id,
+            username=ctx.user.username,
+            qid=request.qid,
+            task_id=request.task_id,
+            chat_model=request.chat_model,
+            thinking=request.thinking,
+            evaluation_model=request.evaluation_model,
+            include_provenance=request.include_provenance,
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Starting the diagnosis of execution %s failed", execution_id)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"The diagnosis of execution {execution_id} could not be started",
+        ) from exc
+
+
+@router.get(
+    "/executions/{execution_id}/triage",
+    response_model=ExecutionTriagesResponse,
+    summary="Get the AI diagnoses of an execution",
+    operation_id="getExecutionTriage",
+    responses={404: {"model": Detail}},
+)
+def get_execution_triage(
+    execution_id: str,
+    ctx: ProjectContextDep,
+    service: ExecutionTriageServiceDep,
+) -> ExecutionTriagesResponse:
+    """Return the execution's recent diagnoses, newest first, of every scope.
+
+    ``latest`` is the newest diagnosis of the whole execution; a diagnosis narrowed to a
+    qubit or task result is only in ``evaluations``.
+    """
+    return service.for_execution(ctx.project_id, execution_id)
+
+
+@router.post(
     "/executions/{flow_run_id}/cancel",
     response_model=CancelExecutionResponse,
     summary="Cancel a running or scheduled execution",
     operation_id="cancelExecution",
+    responses={
+        500: {"model": OperationErrorDetail, "description": "The execution could not be cancelled"},
+    },
 )
 async def cancel_execution(
     flow_run_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    execution_service: Annotated[ExecutionService, Depends(get_execution_service)],
+    ctx: EditorProjectContextDep,
+    execution_service: ExecutionServiceDep,
 ) -> CancelExecutionResponse:
     """Cancel a running or scheduled execution via Prefect.
 

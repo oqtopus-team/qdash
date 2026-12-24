@@ -12,6 +12,10 @@ from ..core.pydantic_utilities import parse_obj_as
 from ..core.request_options import RequestOptions
 from ..core.serialization import convert_and_respect_annotation_metadata
 from ..errors.unprocessable_entity_error import UnprocessableEntityError
+from ..types.dashboard_bundle import DashboardBundle
+from ..types.dashboard_bundle_apply_response import DashboardBundleApplyResponse
+from ..types.dashboard_bundle_export_response import DashboardBundleExportResponse
+from ..types.dashboard_bundle_validate_response import DashboardBundleValidateResponse
 from ..types.dashboard_panel_model import DashboardPanelModel
 from ..types.dashboard_response import DashboardResponse
 from ..types.dashboard_template_preview_response import DashboardTemplatePreviewResponse
@@ -250,6 +254,225 @@ class RawDashboardClient:
                     DashboardTemplatePreviewResponse,
                     parse_obj_as(
                         type_=DashboardTemplatePreviewResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    def validate_dashboard_bundle(
+        self,
+        *,
+        bundle: DashboardBundle,
+        dashboard_id: typing.Optional[str] = OMIT,
+        expected_version: typing.Optional[int] = OMIT,
+        script_bindings: typing.Optional[typing.Dict[str, str]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[DashboardBundleValidateResponse]:
+        """
+        Compile the bundle's scripts and check its panels and target; nothing is saved.
+
+        Problems in the bundle are listed in ``errors`` and ``warnings``. A target dashboard
+        that is missing, not editable or past ``expected_version`` fails the request as on apply.
+
+        Parameters
+        ----------
+        bundle : DashboardBundle
+
+        dashboard_id : typing.Optional[str]
+            Dashboard to update; omit to create a new dashboard owned by the caller
+
+        expected_version : typing.Optional[int]
+            With dashboard_id: reject with 409 unless the dashboard is still at this version
+
+        script_bindings : typing.Optional[typing.Dict[str, str]]
+            Script ID each script ref stands for. A bound script gets a new revision only when the bundle source matches none of its valid revisions. When updating a dashboard, an unbound ref is matched to a script the dashboard pins: by the ref its export gives the script, then by identical source, then by panel_id
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[DashboardBundleValidateResponse]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            "dashboards/bundles/validate",
+            method="POST",
+            json={
+                "bundle": convert_and_respect_annotation_metadata(
+                    object_=bundle, annotation=DashboardBundle, direction="write"
+                ),
+                "dashboard_id": dashboard_id,
+                "expected_version": expected_version,
+                "script_bindings": script_bindings,
+            },
+            headers={
+                "content-type": "application/json",
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    DashboardBundleValidateResponse,
+                    parse_obj_as(
+                        type_=DashboardBundleValidateResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    def apply_dashboard_bundle(
+        self,
+        *,
+        bundle: DashboardBundle,
+        dashboard_id: typing.Optional[str] = OMIT,
+        expected_version: typing.Optional[int] = OMIT,
+        script_bindings: typing.Optional[typing.Dict[str, str]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[DashboardBundleApplyResponse]:
+        """
+        Save the bundle's scripts, pin their revisions, and create or update the dashboard.
+
+        A bundle with errors is refused with 422 before anything is saved. Applying the same
+        bundle again reuses the scripts' revisions instead of adding new ones.
+
+        Parameters
+        ----------
+        bundle : DashboardBundle
+
+        dashboard_id : typing.Optional[str]
+            Dashboard to update; omit to create a new dashboard owned by the caller
+
+        expected_version : typing.Optional[int]
+            With dashboard_id: reject with 409 unless the dashboard is still at this version
+
+        script_bindings : typing.Optional[typing.Dict[str, str]]
+            Script ID each script ref stands for. A bound script gets a new revision only when the bundle source matches none of its valid revisions. When updating a dashboard, an unbound ref is matched to a script the dashboard pins: by the ref its export gives the script, then by identical source, then by panel_id
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[DashboardBundleApplyResponse]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            "dashboards/bundles/apply",
+            method="POST",
+            json={
+                "bundle": convert_and_respect_annotation_metadata(
+                    object_=bundle, annotation=DashboardBundle, direction="write"
+                ),
+                "dashboard_id": dashboard_id,
+                "expected_version": expected_version,
+                "script_bindings": script_bindings,
+            },
+            headers={
+                "content-type": "application/json",
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    DashboardBundleApplyResponse,
+                    parse_obj_as(
+                        type_=DashboardBundleApplyResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    def export_dashboard_bundle(
+        self, dashboard_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> HttpResponse[DashboardBundleExportResponse]:
+        """
+        Return the dashboard and the pinned source of its metric scripts as a bundle.
+
+        Parameters
+        ----------
+        dashboard_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[DashboardBundleExportResponse]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"dashboards/{quote_path_param(dashboard_id)}/export",
+            method="GET",
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    DashboardBundleExportResponse,
+                    parse_obj_as(
+                        type_=DashboardBundleExportResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -747,6 +970,225 @@ class AsyncRawDashboardClient:
                     DashboardTemplatePreviewResponse,
                     parse_obj_as(
                         type_=DashboardTemplatePreviewResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    async def validate_dashboard_bundle(
+        self,
+        *,
+        bundle: DashboardBundle,
+        dashboard_id: typing.Optional[str] = OMIT,
+        expected_version: typing.Optional[int] = OMIT,
+        script_bindings: typing.Optional[typing.Dict[str, str]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[DashboardBundleValidateResponse]:
+        """
+        Compile the bundle's scripts and check its panels and target; nothing is saved.
+
+        Problems in the bundle are listed in ``errors`` and ``warnings``. A target dashboard
+        that is missing, not editable or past ``expected_version`` fails the request as on apply.
+
+        Parameters
+        ----------
+        bundle : DashboardBundle
+
+        dashboard_id : typing.Optional[str]
+            Dashboard to update; omit to create a new dashboard owned by the caller
+
+        expected_version : typing.Optional[int]
+            With dashboard_id: reject with 409 unless the dashboard is still at this version
+
+        script_bindings : typing.Optional[typing.Dict[str, str]]
+            Script ID each script ref stands for. A bound script gets a new revision only when the bundle source matches none of its valid revisions. When updating a dashboard, an unbound ref is matched to a script the dashboard pins: by the ref its export gives the script, then by identical source, then by panel_id
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[DashboardBundleValidateResponse]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            "dashboards/bundles/validate",
+            method="POST",
+            json={
+                "bundle": convert_and_respect_annotation_metadata(
+                    object_=bundle, annotation=DashboardBundle, direction="write"
+                ),
+                "dashboard_id": dashboard_id,
+                "expected_version": expected_version,
+                "script_bindings": script_bindings,
+            },
+            headers={
+                "content-type": "application/json",
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    DashboardBundleValidateResponse,
+                    parse_obj_as(
+                        type_=DashboardBundleValidateResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    async def apply_dashboard_bundle(
+        self,
+        *,
+        bundle: DashboardBundle,
+        dashboard_id: typing.Optional[str] = OMIT,
+        expected_version: typing.Optional[int] = OMIT,
+        script_bindings: typing.Optional[typing.Dict[str, str]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[DashboardBundleApplyResponse]:
+        """
+        Save the bundle's scripts, pin their revisions, and create or update the dashboard.
+
+        A bundle with errors is refused with 422 before anything is saved. Applying the same
+        bundle again reuses the scripts' revisions instead of adding new ones.
+
+        Parameters
+        ----------
+        bundle : DashboardBundle
+
+        dashboard_id : typing.Optional[str]
+            Dashboard to update; omit to create a new dashboard owned by the caller
+
+        expected_version : typing.Optional[int]
+            With dashboard_id: reject with 409 unless the dashboard is still at this version
+
+        script_bindings : typing.Optional[typing.Dict[str, str]]
+            Script ID each script ref stands for. A bound script gets a new revision only when the bundle source matches none of its valid revisions. When updating a dashboard, an unbound ref is matched to a script the dashboard pins: by the ref its export gives the script, then by identical source, then by panel_id
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[DashboardBundleApplyResponse]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            "dashboards/bundles/apply",
+            method="POST",
+            json={
+                "bundle": convert_and_respect_annotation_metadata(
+                    object_=bundle, annotation=DashboardBundle, direction="write"
+                ),
+                "dashboard_id": dashboard_id,
+                "expected_version": expected_version,
+                "script_bindings": script_bindings,
+            },
+            headers={
+                "content-type": "application/json",
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    DashboardBundleApplyResponse,
+                    parse_obj_as(
+                        type_=DashboardBundleApplyResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    async def export_dashboard_bundle(
+        self, dashboard_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> AsyncHttpResponse[DashboardBundleExportResponse]:
+        """
+        Return the dashboard and the pinned source of its metric scripts as a bundle.
+
+        Parameters
+        ----------
+        dashboard_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[DashboardBundleExportResponse]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"dashboards/{quote_path_param(dashboard_id)}/export",
+            method="GET",
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    DashboardBundleExportResponse,
+                    parse_obj_as(
+                        type_=DashboardBundleExportResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )

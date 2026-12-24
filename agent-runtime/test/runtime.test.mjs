@@ -51,9 +51,16 @@ test("failure to open a harness removes its temporary credentials", async (t) =>
 import { chatSystemPromptOf } from "../src/runtime.ts";
 
 test("the system prompt shown in Settings is QDash's text plus the user's tagged section", () => {
-  const shown = chatSystemPromptOf("You are QDash Agent.", ["run_python", "ask_user"], "  Use tables. ");
+  const shown = chatSystemPromptOf(
+    "You are QDash Agent.",
+    ["run_python", "ask_user"],
+    "  Use tables. ",
+  );
   assert.equal(shown.system_prompt, "You are QDash Agent.");
-  assert.match(shown.user_preferences, /^<user-preferences>\n[\s\S]*Use tables\.\n<\/user-preferences>$/);
+  assert.match(
+    shown.user_preferences,
+    /^<user-preferences>\n[\s\S]*Use tables\.\n<\/user-preferences>$/,
+  );
   assert.deepEqual(shown.tools, ["ask_user", "run_python"]);
   assert.equal(chatSystemPromptOf("x", [], "   ").user_preferences, null);
 });
@@ -64,7 +71,11 @@ test("warnModelsJsonError reports startup models.json errors and stays silent wh
     const modelsPath = join(dir, "models.json");
     const authPath = join(dir, "auth.json");
     writeFileSync(modelsPath, "{not valid json", "utf8");
-    const brokenRuntime = await ModelRuntime.create({ modelsPath, authPath, refreshOnCreate: false });
+    const brokenRuntime = await ModelRuntime.create({
+      modelsPath,
+      authPath,
+      refreshOnCreate: false,
+    });
     const warnings = [];
     const error = warnModelsJsonError(brokenRuntime, (message) => warnings.push(message));
     assert.ok(error);
@@ -72,9 +83,16 @@ test("warnModelsJsonError reports startup models.json errors and stays silent wh
     assert.match(warnings[0], /^\[agent-runtime\] models\.json error: /);
 
     writeFileSync(modelsPath, JSON.stringify({ providers: {} }), "utf8");
-    const validRuntime = await ModelRuntime.create({ modelsPath, authPath, refreshOnCreate: false });
+    const validRuntime = await ModelRuntime.create({
+      modelsPath,
+      authPath,
+      refreshOnCreate: false,
+    });
     const cleanWarnings = [];
-    assert.equal(warnModelsJsonError(validRuntime, (message) => cleanWarnings.push(message)), undefined);
+    assert.equal(
+      warnModelsJsonError(validRuntime, (message) => cleanWarnings.push(message)),
+      undefined,
+    );
     assert.deepEqual(cleanWarnings, []);
   } finally {
     rmSync(dir, { recursive: true, force: true });

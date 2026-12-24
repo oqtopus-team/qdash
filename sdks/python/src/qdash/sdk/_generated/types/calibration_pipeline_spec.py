@@ -16,7 +16,7 @@ class CalibrationPipelineSpec(UniversalBaseModel):
 
     spec_version: int = pydantic.Field()
     """
-    Spec format version. Convert a version 1 spec with migrate_pipeline_spec.
+    Spec format version. Older versions are rejected with a description of the changes; QDash does not convert them.
     """
 
     name: typing.Optional[str] = pydantic.Field(default=None)

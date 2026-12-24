@@ -5,6 +5,8 @@
  * API for QDash
  * OpenAPI spec version: 0.0.1
  */
+import type { FlowSummaryArchivedAt } from './flowSummaryArchivedAt';
+import type { FlowSummaryBackend } from './flowSummaryBackend';
 
 /**
  * Summary of a Flow for listing.
@@ -30,4 +32,10 @@ export interface FlowSummary {
   folder?: string;
   /** Whether the flow source file exists */
   file_exists?: boolean;
+  /** Whether the flow is archived (read-only) */
+  is_archived?: boolean;
+  /** When the flow was archived */
+  archived_at?: FlowSummaryArchivedAt;
+  /** Target backend name whose work pool runs this flow; null uses the deployment default backend */
+  backend?: FlowSummaryBackend;
 }

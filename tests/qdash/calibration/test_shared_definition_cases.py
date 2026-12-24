@@ -26,14 +26,11 @@ CASES: dict[str, Any] = json.loads(
 SERVER_STEPS: dict[str, type[BaseModel]] = {
     "ConfigureAll": server.ConfigureAllStep,
     "BringUp": server.BringUpStep,
-    "OneQubitCheck": server.OneQubitCheckStep,
-    "OneQubitFineTune": server.OneQubitFineTuneStep,
-    "CustomOneQubit": server.CustomOneQubitStep,
+    "OneQubit": server.OneQubitStep,
     "FilterByStatus": server.FilterByStatusStep,
     "FilterByMetric": server.FilterByMetricStep,
     "GenerateCRSchedule": server.GenerateCRScheduleStep,
-    "TwoQubitCalibration": server.TwoQubitCalibrationStep,
-    "CustomTwoQubit": server.CustomTwoQubitStep,
+    "TwoQubit": server.TwoQubitStep,
 }
 
 

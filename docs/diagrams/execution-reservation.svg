@@ -1,21 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 510" role="img" aria-label="The pipeline owner reserves the union of its step scopes in the execution lock; isolated workers borrow its execution and reservation and are rejected if their scope exceeds the reservation. Only the owner releases the lock: through its owned execution cleanup after an in-flow cancellation exception, or through the on_flow hooks after a termination signal. Nested flows use the keep_lock hooks, which close the execution without releasing the lock.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 430" role="img" aria-label="The pipeline owner reserves the union of its step scopes in the execution lock; isolated workers borrow its execution and reservation and are rejected if their scope exceeds the reservation. Only the owner releases the lock: through its owned execution cleanup after an in-flow cancellation exception, or through the on_flow hooks after a termination signal.">
   <style>
     .qd-root { font-family: var(--vp-font-family-base, -apple-system, "Segoe UI", Roboto, sans-serif); }
     .qd-title { fill: var(--vp-c-text-1, #1f2328); font-size: 14px; font-weight: 600; text-anchor: middle; }
     .qd-sub { fill: var(--vp-c-text-2, #59636e); font-size: 11.5px; text-anchor: middle; }
     .qd-label { fill: var(--vp-c-text-2, #59636e); font-size: 11.5px; }
-    .qd-edge { stroke: var(--vp-c-text-2, #59636e); stroke-width: 1.4; fill: none; }
-    .qd-head { fill: var(--vp-c-text-2, #59636e); }
+    .qd-edge { fill: none; stroke: var(--qd-diag-edge, #6b6b6b); stroke-width: 1.25; }
+    .qd-head { fill: var(--qd-diag-edge, #6b6b6b); }
     .qd-dash { stroke-dasharray: 5 4; }
-    .qd-ui { fill: rgba(46, 160, 67, 0.12); stroke: #2ea043; stroke-width: 1.5; }
-    .qd-api { fill: rgba(219, 109, 40, 0.12); stroke: #db6d28; stroke-width: 1.5; }
-    .qd-wf { fill: rgba(130, 80, 223, 0.12); stroke: #8250df; stroke-width: 1.5; }
-    .qd-data { fill: rgba(9, 105, 218, 0.10); stroke: #0969da; stroke-width: 1.5; }
-    .qd-ext { fill: none; stroke: var(--vp-c-text-2, #59636e); stroke-width: 1.5; stroke-dasharray: 5 4; }
+    .qd-ui { fill: var(--qd-diag-surface, #ffffff); stroke: var(--qd-diag-border, #d4d4d4); stroke-width: 1; }
+    .qd-api { fill: var(--qd-diag-surface, #ffffff); stroke: var(--qd-diag-border, #d4d4d4); stroke-width: 1; }
+    .qd-wf { fill: var(--qd-diag-surface, #ffffff); stroke: var(--qd-diag-border, #d4d4d4); stroke-width: 1; }
+    .qd-data { fill: var(--qd-diag-surface, #ffffff); stroke: var(--qd-diag-border, #d4d4d4); stroke-width: 1; }
+    .qd-ext { fill: var(--qd-diag-surface, #ffffff); stroke: var(--qd-diag-edge, #6b6b6b); stroke-opacity: 0.6; stroke-width: 1; stroke-dasharray: 4 3; }
       .qd-er-section { fill: var(--vp-c-text-2, #59636e); font-size: 11px; font-weight: 600; letter-spacing: 0.06em; }
-    .qd-er-release { stroke: #0969da; stroke-width: 1.6; fill: none; }
-    .qd-er-release-head { fill: #0969da; }
-    .qd-er-release-label { fill: #0969da; font-size: 11.5px; font-weight: 600; }
+    .qd-er-release { fill: none; stroke: var(--qd-diag-accent, #3d4ab8); stroke-width: 1.25; }
+    .qd-er-release-head { fill: var(--qd-diag-accent, #3d4ab8); }
+    .qd-er-release-label { fill: var(--qd-diag-accent, #3d4ab8); font-size: 11.5px; font-weight: 600; }
   </style>
   <defs>
     <marker id="qd-er-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -56,38 +56,28 @@
     <rect x="20" y="276" width="200" height="56" rx="8" class="qd-ext"/>
     <text x="120" y="300" class="qd-title">In-flow exception</text>
     <text x="120" y="318" class="qd-sub">CancelledRun · CancelledError</text>
-    <rect x="20" y="356" width="200" height="136" rx="8" class="qd-ext"/>
-    <text x="120" y="420" class="qd-title">Termination signal</text>
-    <text x="120" y="438" class="qd-sub">worker process killed</text>
+    <rect x="20" y="356" width="200" height="56" rx="8" class="qd-ext"/>
+    <text x="120" y="380" class="qd-title">Termination signal</text>
+    <text x="120" y="398" class="qd-sub">worker process killed</text>
     <rect x="270" y="276" width="250" height="56" rx="8" class="qd-wf"/>
     <text x="395" y="300" class="qd-title">owned_execution()</text>
     <text x="395" y="318" class="qd-sub">in the flow process</text>
     <rect x="270" y="356" width="250" height="56" rx="8" class="qd-wf"/>
     <text x="395" y="380" class="qd-title">on_flow_* hooks</text>
     <text x="395" y="398" class="qd-sub">owner flow · by flow_run_id</text>
-    <rect x="270" y="436" width="250" height="56" rx="8" class="qd-wf"/>
-    <text x="395" y="460" class="qd-title">on_flow_*_keep_lock hooks</text>
-    <text x="395" y="478" class="qd-sub">nested single-task flow</text>
     <rect x="570" y="276" width="220" height="56" rx="8" class="qd-wf"/>
     <text x="680" y="300" class="qd-title">Close execution</text>
     <text x="680" y="318" class="qd-sub">unfinished tasks cancelled</text>
     <rect x="570" y="356" width="220" height="56" rx="8" class="qd-wf"/>
     <text x="680" y="380" class="qd-title">Finalizer</text>
     <text x="680" y="398" class="qd-sub">release_lock=True</text>
-    <rect x="570" y="436" width="220" height="56" rx="8" class="qd-wf"/>
-    <text x="680" y="460" class="qd-title">Finalizer</text>
-    <text x="680" y="478" class="qd-sub">release_lock=False</text>
     <line x1="220" y1="304" x2="268" y2="304" class="qd-edge" marker-end="url(#qd-er-arrow)"/>
     <line x1="220" y1="384" x2="268" y2="384" class="qd-edge" marker-end="url(#qd-er-arrow)"/>
-    <line x1="220" y1="464" x2="268" y2="464" class="qd-edge" marker-end="url(#qd-er-arrow)"/>
     <line x1="520" y1="304" x2="568" y2="304" class="qd-edge" marker-end="url(#qd-er-arrow)"/>
     <line x1="520" y1="384" x2="568" y2="384" class="qd-edge" marker-end="url(#qd-er-arrow)"/>
-    <line x1="520" y1="464" x2="568" y2="464" class="qd-edge" marker-end="url(#qd-er-arrow)"/>
     <line x1="790" y1="304" x2="848" y2="304" class="qd-er-release" marker-end="url(#qd-er-release-arrow)"/>
     <line x1="790" y1="384" x2="848" y2="384" class="qd-er-release" marker-end="url(#qd-er-release-arrow)"/>
     <text x="820.0" y="296" class="qd-er-release-label" style="text-anchor: middle">release</text>
     <text x="820.0" y="376" class="qd-er-release-label" style="text-anchor: middle">release</text>
-    <text x="804" y="460" class="qd-label" style="text-anchor: start">lock left to the</text>
-    <text x="804" y="476" class="qd-label" style="text-anchor: start">parent pipeline</text>
   </g>
 </svg>

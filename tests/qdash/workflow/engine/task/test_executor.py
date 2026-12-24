@@ -1,6 +1,8 @@
 """Tests for TaskExecutor."""
 
-from collections.abc import Mapping
+import asyncio
+import concurrent.futures
+from collections.abc import Iterator, Mapping
 from typing import Any, ClassVar
 from unittest.mock import ANY, MagicMock
 
@@ -8,22 +10,45 @@ import plotly.graph_objects as go
 import pytest
 from typing_extensions import override
 
-from qdash.datamodel.task import (
+from qdash.common.plugins import clear_event_bus, get_event_bus
+from qdash.datamodel.task import QubitTaskModel, TaskStatusModel
+from qdash.plugin_sdk import (
     InputParameterModel,
     InputParameterSpec,
     OutputParameterModel,
     ParameterModel,
-    QubitTaskModel,
+    PluginEvent,
+    PostProcessResult,
+    PreProcessResult,
     RunParameterModel,
-    TaskStatusModel,
+    RunResult,
+    TaskCompletedEvent,
+    TaskFailedEvent,
 )
-from qdash.workflow.calibtasks.base import PostProcessResult, PreProcessResult, RunResult
 from qdash.workflow.engine.task.executor import TaskExecutor
 from qdash.workflow.engine.task.result_processor import (
     FidelityValidationError,
     R2ValidationError,
 )
 from qdash.workflow.engine.task.types import TaskExecutionError, TaskProtocol
+
+
+class CancelledRun(Exception):
+    """Named like ``prefect.exceptions.CancelledRun``, which is matched by name."""
+
+
+class ExternalSignal(BaseException):
+    """Named like ``prefect.exceptions.ExternalSignal``, which is matched by name."""
+
+
+class TerminationSignal(ExternalSignal):
+    """Named like Prefect's ``TerminationSignal``, raised in a flow on SIGTERM."""
+
+
+class _HardwareStateError(RuntimeError):
+    """A plugin error that left the hardware state unknown."""
+
+    abort_batch_retry = True
 
 
 class MockTask:
@@ -36,7 +61,7 @@ class MockTask:
         name: str = "CheckRabi",
         task_type: str = "qubit",
         r2_threshold: float = 0.7,
-        backend: str = "fake",
+        backend: str = "qubex_emulator",
     ) -> None:
         self.name = name
         self._task_type = task_type
@@ -171,6 +196,17 @@ class TestTaskExecutorInit:
 
 class TestTaskExecutorExecuteTask:
     """Test TaskExecutor.execute_task method."""
+
+    @pytest.fixture
+    def event_hook(self) -> Iterator[list[PluginEvent]]:
+        """Record the task events the executor emits through the process-wide bus."""
+        received: list[PluginEvent] = []
+        clear_event_bus()
+        get_event_bus().register_hook(
+            "record", received.append, events=("task.completed", "task.failed")
+        )
+        yield received
+        clear_event_bus()
 
     @pytest.fixture
     def mock_state_manager(self) -> MagicMock:
@@ -308,22 +344,19 @@ class TestTaskExecutorExecuteTask:
         assert result["message"] == "Completed without run result"
         mock_state_manager.update_task_status_to_completed.assert_called_once()
 
-    def test_execute_records_chip_history_in_execution_project(
-        self, executor: TaskExecutor
-    ) -> None:
-        """Test single-task history uses the execution's project and chip scope."""
+    def test_execute_does_not_snapshot_chip_history_per_task(self, executor: TaskExecutor) -> None:
+        """Chip history is left to the execution's finish, not rewritten by each task."""
         task: Any = MockTask()
         task.run = MagicMock(return_value=None)
         session: Any = MockSession()
-        execution_service = MagicMock(project_id="proj-1", chip_id="chip-1")
-        execution_service.merge_calib_data.return_value = execution_service
+        execution_record = MagicMock(project_id="proj-1", chip_id="chip-1")
+        execution_record.merge_calib_data.return_value = execution_record
         executor.history_recorder = MagicMock()
 
-        executor.execute(task, session, "0", execution_service)
+        executor.execute(task, session, "0", execution_record)
 
-        executor.history_recorder.create_chip_history_snapshot.assert_called_once_with(
-            "admin", chip_id="chip-1", project_id="proj-1"
-        )
+        executor.history_recorder.create_chip_history_snapshot.assert_not_called()
+        execution_record.merge_calib_data.assert_called()
 
     @pytest.mark.parametrize("update_calibration_parameters", [False, True])
     def test_execute_keeps_history_and_artifacts_when_updates_are_disabled(
@@ -352,15 +385,15 @@ class TestTaskExecutorExecuteTask:
             update_calibration_parameters=update_calibration_parameters,
         )
         executor.history_recorder = MagicMock()
-        execution_service = MagicMock(project_id="proj-1", chip_id="chip-1")
-        execution_service.merge_calib_data.return_value = execution_service
+        execution_record = MagicMock(project_id="proj-1", chip_id="chip-1")
+        execution_record.merge_calib_data.return_value = execution_record
         backend: Any = MagicMock()
-        backend.name = "fake"
+        backend.name = "qubex_emulator"
 
         with (
             patch("qdash.repository.MongoQubitCalibrationRepository") as qubit_repo,
             patch("qdash.repository.MongoCouplingCalibrationRepository"),
-            patch("qdash.workflow.engine.task.backend_saver.get_params_updater"),
+            patch.object(backend, "create_params_updater"),
         ):
             task: Any = MockTask()
             task.postprocess = MagicMock(
@@ -370,12 +403,11 @@ class TestTaskExecutorExecuteTask:
                     raw_data=[],
                 )
             )
-            executor.execute(task, backend, "0", execution_service)
+            executor.execute(task, backend, "0", execution_record)
 
         # The start record, its refresh after run-parameter resolution, the end
-        # record, the chip snapshot and the artifacts are saved either way.
+        # record and the artifacts are saved either way.
         assert executor.history_recorder.record_task_result.call_count == 3
-        executor.history_recorder.create_chip_history_snapshot.assert_called_once()
         mock_data_saver.save_figures.assert_called_once()
         assert qubit_repo.return_value.update_calib_data.called is update_calibration_parameters
         if not update_calibration_parameters:
@@ -406,22 +438,163 @@ class TestTaskExecutorExecuteTask:
         assert mock_state_manager.start_task.call_count == 2
         assert mock_state_manager.end_task.call_count == 2
 
-    def test_execute_batch_records_chip_history_in_execution_project(
+    @pytest.mark.parametrize(
+        "cause",
+        [
+            pytest.param(asyncio.CancelledError, id="asyncio-cancelled"),
+            pytest.param(concurrent.futures.CancelledError, id="futures-cancelled"),
+            pytest.param(lambda: CancelledRun("cancelled"), id="prefect-cancelled-run"),
+            pytest.param(lambda: _HardwareStateError("port unknown"), id="abort-batch-retry"),
+            pytest.param(
+                lambda: ExceptionGroup("stop", [concurrent.futures.CancelledError()]),
+                id="grouped-cancellation",
+            ),
+            pytest.param(lambda: TerminationSignal(15), id="termination-signal"),
+            pytest.param(lambda: ExternalSignal("stop"), id="external-signal"),
+            pytest.param(
+                lambda: BaseExceptionGroup("stop", [TerminationSignal(15)]),
+                id="grouped-termination-signal",
+            ),
+        ],
+    )
+    def test_a_postprocess_error_linked_to_a_batch_ending_error_propagates(
+        self, executor: TaskExecutor, mock_state_manager: MagicMock, cause: Any
+    ) -> None:
+        """A ValueError raised while handling a cancellation or hardware error is not a qid failure."""
+        task: Any = MockTask()
+        task.batch_run = MagicMock(return_value=RunResult(raw_result={"0": {}, "4": {}}))
+        linked = cause()
+
+        def postprocess(_backend: Any, _execution_id: str, _run: Any, qid: str) -> Any:
+            if qid == "0":
+                raise ValueError("interrupted during fit") from linked
+            return PostProcessResult(output_parameters={})
+
+        task.postprocess = postprocess
+        session: Any = MockSession()
+
+        with pytest.raises(ValueError, match="interrupted during fit") as raised:
+            executor.execute_batch(task, session, ["0", "4"])
+
+        assert raised.value.__cause__ is linked
+
+    def test_a_plain_postprocess_value_error_fails_only_its_qid(
         self, executor: TaskExecutor
     ) -> None:
-        """Test batch history uses the execution's project and chip scope."""
+        task: Any = MockTask()
+        task.batch_run = MagicMock(return_value=RunResult(raw_result={"0": {}, "4": {}}))
+
+        def postprocess(_backend: Any, _execution_id: str, _run: Any, qid: str) -> Any:
+            if qid == "0":
+                raise ValueError("fit failed")
+            return PostProcessResult(output_parameters={})
+
+        task.postprocess = postprocess
+        session: Any = MockSession()
+
+        _, results = executor.execute_batch(task, session, ["0", "4"])
+
+        assert results["0"].success is False
+        assert results["4"].success is True
+
+    def test_execute_batch_re_records_run_parameters_a_batch_run_changed(
+        self, executor: TaskExecutor, mock_state_manager: MagicMock
+    ) -> None:
+        """Only the qid whose sweep batch_run widened is recorded again, after the run."""
+        narrow = RunParameterModel(value=(4.0, 4.4, 0.005), value_type="tuple")
+        widened = RunParameterModel(value=(3.0, 5.75, 0.005), value_type="tuple")
+        events: list[str] = []
+
+        class WideningTask(MockTask):
+            @override
+            def batch_run(self, backend: Any, qids: list[str]) -> RunResult:
+                events.append("batch_run")
+                return RunResult(raw_result={qid: {} for qid in qids})
+
+            def post_batch_run_parameters(self, qid: str) -> dict[str, RunParameterModel] | None:
+                return {"frequency_range": widened} if qid == "4" else None
+
+        task = WideningTask()
+        task.run_parameters = {"frequency_range": narrow}
+        mock_state_manager.put_run_parameters.side_effect = lambda _name, params, _type, qid: (
+            events.append(f"put:{qid}:{params['frequency_range']['value']}")
+        )
+
+        executor.execute_batch(task, MockSession(), ["0", "4"])  # ty: ignore[invalid-argument-type]
+
+        assert events == [
+            "put:0:(4.0, 4.4, 0.005)",
+            "put:4:(4.0, 4.4, 0.005)",
+            "batch_run",
+            "put:4:(3.0, 5.75, 0.005)",
+        ]
+
+    def test_execute_batch_records_a_widened_sweep_when_batch_run_fails_later(
+        self, executor: TaskExecutor, mock_state_manager: MagicMock
+    ) -> None:
+        """A qid widened before batch_run failed still records the sweep it measured."""
+        narrow = RunParameterModel(value=(4.0, 4.4, 0.005), value_type="tuple")
+        widened = RunParameterModel(value=(3.0, 5.75, 0.005), value_type="tuple")
+        widened_qids: set[str] = set()
+        events: list[str] = []
+
+        class FailingAfterWideningTask(MockTask):
+            @override
+            def batch_run(self, backend: Any, qids: list[str]) -> RunResult:
+                widened_qids.add("0")
+                raise RuntimeError("instrument timeout on qid 4")
+
+            def post_batch_run_parameters(self, qid: str) -> dict[str, RunParameterModel] | None:
+                return {"frequency_range": widened} if qid in widened_qids else None
+
+        task = FailingAfterWideningTask()
+        task.run_parameters = {"frequency_range": narrow}
+        mock_state_manager.put_run_parameters.side_effect = lambda _name, params, _type, qid: (
+            events.append(f"put:{qid}:{params['frequency_range']['value']}")
+        )
+
+        with pytest.raises(TaskExecutionError) as raised:
+            executor.execute_batch(task, MockSession(), ["0", "4"])  # ty: ignore[invalid-argument-type]
+
+        assert isinstance(raised.value.__cause__, RuntimeError)
+        assert str(raised.value.__cause__) == "instrument timeout on qid 4"
+        assert events[-1] == "put:0:(3.0, 5.75, 0.005)"
+        assert "put:4:(3.0, 5.75, 0.005)" not in events
+
+    def test_execute_batch_keeps_the_batch_run_error_when_recording_also_fails(
+        self,
+        executor: TaskExecutor,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """A recording failure after a failed batch_run is logged, not raised over it."""
+        task: Any = MockTask()
+        task.batch_run = MagicMock(side_effect=RuntimeError("instrument timeout"))
+        record = MagicMock(side_effect=OSError("database unavailable"))
+        executor._input_resolver.record_post_batch_run_parameters = record
+
+        with caplog.at_level("ERROR"), pytest.raises(TaskExecutionError) as raised:
+            executor.execute_batch(task, MockSession(), ["0", "4"])  # ty: ignore[invalid-argument-type]
+
+        record.assert_called_once_with(task, ["0", "4"])
+        assert isinstance(raised.value.__cause__, RuntimeError)
+        assert str(raised.value.__cause__) == "instrument timeout"
+        assert "Failed to record post-batch run parameters" in caplog.text
+        assert "database unavailable" in caplog.text
+
+    def test_execute_batch_does_not_snapshot_chip_history(self, executor: TaskExecutor) -> None:
+        """A batch records each qid's result but leaves chip history to the execution."""
         task: Any = MockTask()
         task.batch_run = MagicMock(return_value=None)
         session: Any = MockSession()
-        execution_service = MagicMock(project_id="proj-1", chip_id="chip-1")
-        execution_service.merge_calib_data.return_value = execution_service
+        execution_record = MagicMock(project_id="proj-1", chip_id="chip-1")
+        execution_record.merge_calib_data.return_value = execution_record
         executor.history_recorder = MagicMock()
 
-        executor.execute_batch(task, session, ["0", "4"], execution_service)
+        executor.execute_batch(task, session, ["0", "4"], execution_record)
 
-        executor.history_recorder.create_chip_history_snapshot.assert_called_once_with(
-            "admin", chip_id="chip-1", project_id="proj-1"
-        )
+        executor.history_recorder.create_chip_history_snapshot.assert_not_called()
+        # One start record and one final record per qid.
+        assert executor.history_recorder.record_task_result.call_count == 4
 
     def test_execute_batch_continues_after_qid_validation_error(
         self, executor: TaskExecutor, mock_state_manager: MagicMock
@@ -459,6 +632,44 @@ class TestTaskExecutorExecuteTask:
         mock_state_manager.update_task_status_to_failed.assert_called()
         mock_state_manager.update_task_status_to_completed.assert_called()
 
+    def test_execute_batch_records_one_outcome_per_qid_when_a_later_qid_raises(
+        self,
+        executor: TaskExecutor,
+        mock_state_manager: MagicMock,
+        event_hook: list[PluginEvent],
+    ) -> None:
+        task: Any = MockTask()
+        task.batch_run = MagicMock(return_value=RunResult(raw_result={"0": {}, "4": {}}))
+
+        def postprocess(
+            _session: Any, _execution_id: str, _run_result: RunResult, qid: str
+        ) -> PostProcessResult:
+            if qid == "0":
+                return PostProcessResult(
+                    output_parameters={"qubit_frequency": OutputParameterModel(value=0.0)},
+                    validation_error="Qubit frequency too low for qid=0",
+                )
+            raise RuntimeError("qid 4 crashed")
+
+        task.postprocess = MagicMock(side_effect=postprocess)
+
+        _, results = executor.execute_batch(task, MockSession(), ["0", "4"])  # ty: ignore[invalid-argument-type]
+
+        assert not results["0"].success
+        assert not results["4"].success
+
+        failures = [event for event in event_hook if isinstance(event, TaskFailedEvent)]
+        assert len(failures) == len(event_hook)
+        assert [(event.qid, event.error) for event in failures] == [
+            ("0", "Qubit frequency too low for qid=0"),
+            ("4", "qid 4 crashed"),
+        ]
+        failed = mock_state_manager.update_task_status_to_failed.call_args_list
+        assert [(call.args[3], call.args[1]) for call in failed] == [
+            ("0", "Qubit frequency too low for qid=0"),
+            ("4", "qid 4 crashed"),
+        ]
+
     def test_execute_batch_saves_qid_raw_data_before_postprocess(
         self, executor: TaskExecutor, mock_data_saver: MagicMock
     ) -> None:
@@ -475,7 +686,9 @@ class TestTaskExecutorExecuteTask:
             events.append(f"postprocess:{args[-1]}")
             return original_postprocess(*args)
 
-        def record_save(raw_data: list[Any], _name: str, _type: str, qid: str) -> list[str]:
+        def record_save(
+            raw_data: list[Any], _name: str, _type: str, qid: str, **_kwargs: Any
+        ) -> list[str]:
             events.append(f"save:{qid}")
             return [f"/{qid}.nc"]
 
@@ -568,6 +781,44 @@ class TestTaskExecutorExecuteTask:
 
         mock_state_manager.update_task_status_to_failed.assert_called_once()
 
+    def test_execute_task_emits_task_completed_to_plugin_hooks(
+        self, executor: TaskExecutor, event_hook: list[PluginEvent]
+    ) -> None:
+        executor.execute_task(MockTask(), MockSession(), "0")  # ty: ignore[invalid-argument-type]
+
+        assert event_hook == [
+            TaskCompletedEvent(
+                execution_id="exec-001",
+                task_name="CheckRabi",
+                qid="0",
+                backend="test-session",
+                status="completed",
+            )
+        ]
+
+    def test_execute_task_emits_task_failed_and_survives_a_raising_hook(
+        self, executor: TaskExecutor, event_hook: list[PluginEvent]
+    ) -> None:
+        def explode(event: PluginEvent) -> None:
+            raise RuntimeError("hook broke")
+
+        get_event_bus().register_hook("explode", explode)
+        task: Any = MockTask()
+        task.run = MagicMock(side_effect=RuntimeError("Unexpected error"))
+
+        with pytest.raises(TaskExecutionError, match="Unexpected error"):
+            executor.execute_task(task, MockSession(), "0")  # ty: ignore[invalid-argument-type]
+
+        assert event_hook == [
+            TaskFailedEvent(
+                execution_id="exec-001",
+                task_name="CheckRabi",
+                qid="0",
+                backend="test-session",
+                error="Unexpected error",
+            )
+        ]
+
     def test_execute_task_always_calls_end_task(
         self, executor: TaskExecutor, mock_state_manager: MagicMock
     ) -> None:
@@ -617,7 +868,7 @@ class TestTaskExecutorExecuteTask:
             events.append("postprocess")
             return original_postprocess(*args)
 
-        def record_save(*args: Any) -> list[str]:
+        def record_save(*args: Any, **_kwargs: Any) -> list[str]:
             events.append("save")
             return []
 
@@ -855,7 +1106,7 @@ class TestExecuteLifecycleOrder:
         return executor
 
     @staticmethod
-    def _execution_service() -> MagicMock:
+    def _execution_record() -> MagicMock:
         service = MagicMock(project_id="proj-1", chip_id="chip-1")
         service.merge_calib_data.return_value = service
         return service
@@ -903,7 +1154,7 @@ class TestExecuteLifecycleOrder:
             task,
             _session(),
             "0",
-            self._execution_service(),
+            self._execution_record(),
         )
 
         assert events[: events.index("run")] == [
@@ -1108,13 +1359,15 @@ class TestSnapshotOverrides:
         mock_snapshot_loader: MagicMock,
         mock_state_manager: MagicMock,
     ) -> None:
-        """Test _apply_snapshot_overrides applies input and run parameters."""
+        """Test apply_snapshot_overrides applies input and run parameters."""
         snap_input = {"freq": {"value": 5.0, "unit": "GHz"}}
         snap_run = {"shots": {"value": 1024, "value_type": "int"}}
         mock_snapshot_loader.get_snapshot.return_value = (snap_input, snap_run)
 
         task = MockTask()
-        executor_with_snapshot._apply_snapshot_overrides(task, "CheckRabi", "qubit", "0")
+        executor_with_snapshot._input_resolver.apply_snapshot_overrides(
+            task, "CheckRabi", "qubit", "0"
+        )
 
         # Verify input_parameters were set on the task
         assert "freq" in task.input_parameters
@@ -1149,7 +1402,9 @@ class TestSnapshotOverrides:
         )
 
         task = AliasedTask()
-        executor_with_snapshot._apply_snapshot_overrides(task, "Task", "coupling", "0-1")
+        executor_with_snapshot._input_resolver.apply_snapshot_overrides(
+            task, "Task", "coupling", "0-1"
+        )
 
         assert set(task.input_parameters) == {"control_drag_pi_duration"}
         assert task.input_parameters["control_drag_pi_duration"].value == 32
@@ -1162,7 +1417,9 @@ class TestSnapshotOverrides:
             {},
         )
         canonical_task = AliasedTask()
-        executor_with_snapshot._apply_snapshot_overrides(canonical_task, "Task", "coupling", "0-1")
+        executor_with_snapshot._input_resolver.apply_snapshot_overrides(
+            canonical_task, "Task", "coupling", "0-1"
+        )
 
         assert set(canonical_task.input_parameters) == {"control_drag_pi_duration"}
         assert canonical_task.input_parameters["control_drag_pi_duration"].value == 48
@@ -1186,7 +1443,7 @@ class TestSnapshotOverrides:
         )
 
         task = FrequencyTask()
-        executor_with_snapshot._apply_snapshot_overrides(task, "Task", "qubit", "0")
+        executor_with_snapshot._input_resolver.apply_snapshot_overrides(task, "Task", "qubit", "0")
 
         assert set(task.input_parameters) == {"control_frequency"}
         assert task.input_parameters["control_frequency"].value == 5.2
@@ -1215,7 +1472,7 @@ class TestSnapshotOverrides:
         )
 
         task = FrequencyTask()
-        executor_with_snapshot._apply_snapshot_overrides(task, "Task", "qubit", "0")
+        executor_with_snapshot._input_resolver.apply_snapshot_overrides(task, "Task", "qubit", "0")
 
         assert set(task.input_parameters) == {"control_frequency", "qubit_frequency"}
         assert task.input_parameters["control_frequency"].value == 5.1
@@ -1239,7 +1496,7 @@ class TestSnapshotOverrides:
         )
 
         with pytest.raises(ValueError, match="run a fresh calibration instead"):
-            executor_with_snapshot._apply_snapshot_overrides(
+            executor_with_snapshot._input_resolver.apply_snapshot_overrides(
                 ExpandedTask(), "ExpandedTask", "qubit", "0"
             )
 
@@ -1249,13 +1506,15 @@ class TestSnapshotOverrides:
         mock_snapshot_loader: MagicMock,
         mock_state_manager: MagicMock,
     ) -> None:
-        """Test _apply_snapshot_overrides gracefully handles missing snapshot."""
+        """Test apply_snapshot_overrides gracefully handles missing snapshot."""
         mock_snapshot_loader.get_snapshot.return_value = None
 
         task = MockTask()
         original_run_params = task.run_parameters
 
-        executor_with_snapshot._apply_snapshot_overrides(task, "CheckRabi", "qubit", "0")
+        executor_with_snapshot._input_resolver.apply_snapshot_overrides(
+            task, "CheckRabi", "qubit", "0"
+        )
 
         # Task parameters should be unchanged
         assert task.run_parameters == original_run_params
@@ -1271,7 +1530,9 @@ class TestSnapshotOverrides:
         mock_snapshot_loader.get_snapshot.return_value = None
 
         with pytest.raises(ValueError, match=r"Snapshot inputs.*were not found"):
-            executor_with_snapshot._apply_snapshot_overrides(MockTask(), "CheckRabi", "qubit", "0")
+            executor_with_snapshot._input_resolver.apply_snapshot_overrides(
+                MockTask(), "CheckRabi", "qubit", "0"
+            )
 
     def test_snapshot_exempt_task_allows_fresh_resolution(
         self,
@@ -1285,7 +1546,9 @@ class TestSnapshotOverrides:
         )
         mock_snapshot_loader.get_snapshot.return_value = None
 
-        executor_with_snapshot._apply_snapshot_overrides(MockTask(), "Configure", "qubit", "0")
+        executor_with_snapshot._input_resolver.apply_snapshot_overrides(
+            MockTask(), "Configure", "qubit", "0"
+        )
 
         mock_state_manager.put_input_parameters.assert_not_called()
         mock_state_manager.put_run_parameters.assert_not_called()
@@ -1313,7 +1576,7 @@ class TestSnapshotOverrides:
         executor_with_snapshot._apply_input_overrides(task, "CheckControlAmplitude", "qubit", "0")
         executor_with_snapshot._validate_effective_inputs(task)
         session = MagicMock()
-        executor_with_snapshot._prepare_run(task, session, "0")
+        task.prepare_run(session, "0")
 
         value = task.input_parameters["control_amplitude"].value
         assert value == pytest.approx(0.002479649788714785)
@@ -1335,7 +1598,7 @@ class TestSnapshotOverrides:
         task.input_overrides = {"control_amplitude": 0.05}
         task.run_overrides = {"resonator_assignment_order": [0, 3, 1, 2]}
 
-        executor_with_snapshot._apply_snapshot_overrides(task, "Task", "qubit", "0")
+        executor_with_snapshot._input_resolver.apply_snapshot_overrides(task, "Task", "qubit", "0")
 
         assert task.input_parameters["control_amplitude"].value == 0.05
         assert task.input_parameters["control_amplitude"].unit == "a.u."
@@ -1361,7 +1624,7 @@ class TestSnapshotOverrides:
         }
         task.run_overrides = {"time_range": (0, 201, 8)}
 
-        executor_with_snapshot._apply_snapshot_overrides(task, "Task", "qubit", "0")
+        executor_with_snapshot._input_resolver.apply_snapshot_overrides(task, "Task", "qubit", "0")
 
         assert task.run_parameters["shots"].value == 512
         assert task.run_parameters["time_range"].value_type == "range"
@@ -1374,11 +1637,13 @@ class TestSnapshotOverrides:
         mock_snapshot_loader: MagicMock,
         mock_state_manager: MagicMock,
     ) -> None:
-        """Test _apply_snapshot_overrides handles empty snapshot parameters."""
+        """Test apply_snapshot_overrides handles empty snapshot parameters."""
         mock_snapshot_loader.get_snapshot.return_value = ({}, {})
 
         task = MockTask()
-        executor_with_snapshot._apply_snapshot_overrides(task, "CheckRabi", "qubit", "0")
+        executor_with_snapshot._input_resolver.apply_snapshot_overrides(
+            task, "CheckRabi", "qubit", "0"
+        )
 
         # With empty dicts, no state updates should occur
         mock_state_manager.put_input_parameters.assert_not_called()
@@ -1401,7 +1666,7 @@ class TestSnapshotOverrides:
             "interval": RunParameterModel(value=8, value_type="int"),
         }
 
-        executor_with_snapshot._apply_snapshot_overrides(task, "Task", "qubit", "0")
+        executor_with_snapshot._input_resolver.apply_snapshot_overrides(task, "Task", "qubit", "0")
 
         assert set(task.run_parameters) == {"shots"}
         assert task.run_parameters["shots"].value == 512
@@ -1433,7 +1698,9 @@ class TestSnapshotOverrides:
         task = AliasedTask()
         task.input_overrides = {"control_drag_pi_duration": 40}
 
-        executor_with_snapshot._apply_snapshot_overrides(task, "Task", "coupling", "0-1")
+        executor_with_snapshot._input_resolver.apply_snapshot_overrides(
+            task, "Task", "coupling", "0-1"
+        )
 
         assert set(task.input_parameters) == {"control_drag_pi_duration"}
         assert task.input_parameters["control_drag_pi_duration"].value == 40
@@ -1455,7 +1722,9 @@ class TestSnapshotOverrides:
         mock_snapshot_loader.get_snapshot.return_value = ({"existing": {"value": 1.0}}, {})
         task = ExpandedTask()
 
-        executor_with_snapshot._apply_snapshot_overrides(task, "ExpandedTask", "qubit", "0")
+        executor_with_snapshot._input_resolver.apply_snapshot_overrides(
+            task, "ExpandedTask", "qubit", "0"
+        )
 
         assert set(task.input_parameters) == {"existing"}
         assert task.input_parameters_from_snapshot is False
@@ -1479,7 +1748,9 @@ class TestSnapshotOverrides:
         task.input_parameters = initial_inputs
         mock_snapshot_loader.get_snapshot.return_value = ({}, {"shots": {"value": 512}})
 
-        executor_with_snapshot._apply_snapshot_overrides(task, task.name, "qubit", "0")
+        executor_with_snapshot._input_resolver.apply_snapshot_overrides(
+            task, task.name, "qubit", "0"
+        )
 
         assert task.input_parameters is initial_inputs
         assert task.run_parameters["shots"].value == 512
@@ -1508,7 +1779,9 @@ class TestSnapshotOverrides:
         with pytest.raises(
             ValueError, match="incompatible with the current task definition"
         ) as exc_info:
-            executor_with_snapshot._apply_snapshot_overrides(task, "ExpandedTask", "qubit", "0")
+            executor_with_snapshot._input_resolver.apply_snapshot_overrides(
+                task, "ExpandedTask", "qubit", "0"
+            )
 
         assert str(exc_info.value) == (
             "Snapshot inputs for task 'ExpandedTask' and qid '0' are incompatible "
@@ -1534,7 +1807,9 @@ class TestSnapshotOverrides:
         mock_snapshot_loader.get_snapshot.return_value = (snap_input, {})
 
         task = MockTask()
-        executor_with_snapshot._apply_snapshot_overrides(task, "CheckRabi", "qubit", "0")
+        executor_with_snapshot._input_resolver.apply_snapshot_overrides(
+            task, "CheckRabi", "qubit", "0"
+        )
 
         # Only good_param should survive
         assert "good_param" in task.input_parameters
@@ -1543,7 +1818,7 @@ class TestSnapshotOverrides:
     def test_execute_with_snapshot_loader_applies_overrides(
         self, mock_state_manager: MagicMock
     ) -> None:
-        """Test that execute() calls _apply_snapshot_overrides when loader is present."""
+        """Test that execute() applies snapshot overrides when loader is present."""
         mock_snapshot_loader = MagicMock()
         mock_snapshot_loader.get_snapshot.return_value = (
             {"freq": {"value": 5.0}},
@@ -1681,7 +1956,7 @@ class TestPostprocessResultParity:
         return executor
 
     @staticmethod
-    def _execution_service() -> MagicMock:
+    def _execution_record() -> MagicMock:
         service = MagicMock(project_id="proj-1", chip_id="chip-1")
         service.merge_calib_data.return_value = service
         return service
@@ -1709,7 +1984,7 @@ class TestPostprocessResultParity:
         return task
 
     @pytest.mark.parametrize("mode", ["single", "batch"])
-    def test_r2_failure_clears_outputs_and_saves_backend_as_failed(
+    def test_r2_failure_commits_no_outputs_and_saves_backend_as_failed(
         self,
         executor: TaskExecutor,
         state_manager: MagicMock,
@@ -1724,14 +1999,14 @@ class TestPostprocessResultParity:
                 output_parameters={"qubit_frequency": OutputParameterModel(value=5.0)}
             ),
         )
-        service = self._execution_service()
+        service = self._execution_record()
 
         success, message = self._run(executor, task, mode, service)
 
         assert success is False
         assert message == "CheckRabi R² value too low: 0.2000 (threshold = 0.7)"
-        state_manager.put_output_parameters.assert_called_once()
-        state_manager.clear_output_parameters.assert_called_with("CheckRabi", "qubit", "0")
+        # R² is judged before anything is committed, so the outputs never reach calib_data.
+        state_manager.put_output_parameters.assert_not_called()
         backend_saver.save.assert_called_once_with(task, service, "0", ANY, False)
 
     @pytest.mark.parametrize("mode", ["single", "batch"])
@@ -1751,15 +2026,42 @@ class TestPostprocessResultParity:
                 validation_error="out of range",
             ),
         )
-        service = self._execution_service()
+        service = self._execution_record()
 
         success, message = self._run(executor, task, mode, service)
 
         assert (success, message) == (False, "out of range")
         saver.save_figures.assert_called_once()
-        state_manager.clear_output_parameters.assert_called_once_with("CheckRabi", "qubit", "0")
+        state_manager.put_output_parameters.assert_not_called()
         backend_saver.save.assert_called_once()
         assert backend_saver.save.call_args.args[-1] is False
+
+    @pytest.mark.parametrize("mode", ["single", "batch"])
+    @pytest.mark.parametrize("validation_error", [None, "out of range"])
+    def test_quality_warnings_are_stored_on_the_task_result(
+        self,
+        executor: TaskExecutor,
+        state_manager: MagicMock,
+        mode: str,
+        validation_error: str | None,
+    ) -> None:
+        from qdash.plugin_sdk import TaskWarning
+
+        warning = TaskWarning(code="low_quality_level", message="f01_quality_level=1 (<= 2)")
+        task = self._task(
+            RunResult(raw_result={}),
+            PostProcessResult(
+                output_parameters={"qubit_frequency": OutputParameterModel(value=5.0)},
+                validation_error=validation_error,
+                warnings=[warning],
+            ),
+        )
+
+        success, _ = self._run(executor, task, mode, self._execution_record())
+
+        assert success is (validation_error is None)
+        # Kept on a rejected result too, so its review sees why it looked borderline.
+        assert state_manager.get_task.return_value.warnings == [warning]
 
     @pytest.mark.parametrize("mode", ["single", "batch"])
     def test_missing_r2_saves_backend_as_failed_without_raising(
@@ -1775,12 +2077,12 @@ class TestPostprocessResultParity:
                 output_parameters={"qubit_frequency": OutputParameterModel(value=5.0)}
             ),
         )
-        service = self._execution_service()
+        service = self._execution_record()
 
         success, _ = self._run(executor, task, mode, service)
 
         assert success is True
-        state_manager.clear_output_parameters.assert_called_once_with("CheckRabi", "qubit", "0")
+        state_manager.put_output_parameters.assert_not_called()
         assert backend_saver.save.call_args.args[-1] is False
 
     @pytest.mark.parametrize("mode", ["single", "batch"])
@@ -1798,7 +2100,7 @@ class TestPostprocessResultParity:
         )
         task.run_parameters = {"shots": RunParameterModel(value=1024)}
 
-        success, _ = self._run(executor, task, mode, self._execution_service())
+        success, _ = self._run(executor, task, mode, self._execution_record())
 
         assert success is True
         state_manager.put_run_parameters.assert_called_once()

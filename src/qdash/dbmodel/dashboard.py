@@ -3,12 +3,12 @@
 from typing import Annotated, ClassVar
 from uuid import uuid4
 
-from bunnet import Document
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, IndexModel
 
 from qdash.datamodel.dashboard import DashboardPanelModel, DashboardVisibility
 from qdash.datamodel.system_info import SystemInfoModel
+from qdash.dbmodel.odm import Document
 
 
 def _new_dashboard_id() -> str:

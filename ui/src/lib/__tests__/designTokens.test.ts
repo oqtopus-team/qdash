@@ -2,11 +2,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
 import postcss, { type Rule } from "postcss";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
 const UI_DIR = resolve(__dirname, "../../..");
 const SRC_DIR = resolve(UI_DIR, "src");
-const GLOBALS_CSS = resolve(SRC_DIR, "app/globals.css");
+const GLOBALS_CSS = resolve(SRC_DIR, "styles/globals.css");
 // Generated API code carries no styling.
 const SKIPPED_DIRS = new Set(["client", "schemas", "node_modules", "__tests__"]);
 

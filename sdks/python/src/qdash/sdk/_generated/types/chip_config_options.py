@@ -4,13 +4,11 @@ import typing
 
 import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
-from .chip_config_options_backend import ChipConfigOptionsBackend
-from .chip_config_options_preset import ChipConfigOptionsPreset
 
 
 class ChipConfigOptions(UniversalBaseModel):
     """
-    How to create ``<chip_id>/`` in the Qubex configuration tree (system_id == chip_id).
+    How to create ``<chip_id>/`` in the backend's configuration tree (system_id == chip_id).
     """
 
     create: typing.Optional[bool] = pydantic.Field(default=None)
@@ -23,14 +21,19 @@ class ChipConfigOptions(UniversalBaseModel):
     Existing system whose wiring and hardware files are copied; empty wiring when omitted
     """
 
-    backend: typing.Optional[ChipConfigOptionsBackend] = pydantic.Field(default=None)
+    backend: typing.Optional[str] = pydantic.Field(default=None)
     """
-    Backend of the new system; taken from the source system when one is given
+    Controller backend of the new system, one of the controller_backends listChipConfigSources returns; taken from the source system when one is given
     """
 
-    preset: typing.Optional[ChipConfigOptionsPreset] = pydantic.Field(default=None)
+    preset: typing.Optional[str] = pydantic.Field(default=None)
     """
-    Write a complete virtual configuration instead of hardware files. 'fake' is offered only when the deployment backend is fake and needs its preset topology
+    Write a complete virtual configuration instead of hardware files. Accepts a preset_id the deployment backend publishes in listChipConfigSources; the chip must use the preset's topology
+    """
+
+    deployment_backend: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    Deployment backend whose configuration tree and presets to use; null, empty or whitespace-only uses the configured default backend
     """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

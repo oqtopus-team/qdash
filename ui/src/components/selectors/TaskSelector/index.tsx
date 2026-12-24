@@ -1,15 +1,6 @@
-"use client";
+import { useMemo } from "react";
 
-import Select from "react-select";
-
-import type { SingleValue } from "react-select";
-
-import { useSelectStyles } from "@/hooks/useSelectStyles";
-
-interface TaskOption {
-  value: string;
-  label: string;
-}
+import { Combobox } from "@/components/ui/Combobox";
 
 // Generic task type that works with both TaskResponse and TaskInfo
 interface TaskWithName {
@@ -37,27 +28,20 @@ export function TaskSelector({
   disabled = false,
   inputId,
 }: TaskSelectorProps) {
-  const options: TaskOption[] = tasks.map((task) => ({
-    value: task.name,
-    label: task.name,
-  }));
-
-  const styles = useSelectStyles<TaskOption>();
-
-  const handleChange = (option: SingleValue<TaskOption>) => {
-    onTaskSelect(option ? option.value : "");
-  };
+  const options = useMemo(
+    () => tasks.map((task) => ({ value: task.name, label: task.name })),
+    [tasks],
+  );
 
   return (
-    <Select<TaskOption>
+    <Combobox
       options={options}
-      value={options.find((option) => option.value === selectedTask) ?? null}
-      onChange={handleChange}
+      value={selectedTask || null}
+      onValueChange={(taskName) => onTaskSelect(taskName ?? "")}
       placeholder={PLACEHOLDER}
-      className="text-base-content"
-      isDisabled={disabled}
-      styles={styles}
-      inputId={inputId}
+      disabled={disabled}
+      id={inputId}
+      aria-label={inputId ? undefined : "Task"}
     />
   );
 }

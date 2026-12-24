@@ -343,7 +343,9 @@ def print_results(results: list[BenchmarkResult], chip_info: dict[str, Any]) -> 
 
     # Find best for each use case
     summary_result = next((r for r in results if "summary" in r.name.lower()), None)
-    projection_result = next((r for r in results if "Projection" in r.name and "Chip" in r.name), None)
+    projection_result = next(
+        (r for r in results if "Projection" in r.name and "Chip" in r.name), None
+    )
     single_result = next((r for r in results if "Single" in r.name), None)
 
     if projection_result and baseline > 0:
@@ -353,7 +355,9 @@ def print_results(results: list[BenchmarkResult], chip_info: dict[str, Any]) -> 
         )
 
     if summary_result:
-        print(f"  - Dashboard aggregation: {summary_result.duration_ms:.2f}ms, {summary_result.data_size_kb:.1f}KB")
+        print(
+            f"  - Dashboard aggregation: {summary_result.duration_ms:.2f}ms, {summary_result.data_size_kb:.1f}KB"
+        )
 
     if single_result:
         print(
@@ -402,7 +406,9 @@ def main() -> None:
     else:
         # Use largest chip by default
         chip_info = max(chips, key=lambda c: c["qubit_count"])
-        print(f"No chip specified, using largest: {chip_info['chip_id']} ({chip_info['qubit_count']} qubits)")
+        print(
+            f"No chip specified, using largest: {chip_info['chip_id']} ({chip_info['qubit_count']} qubits)"
+        )
 
     # Run benchmarks
     print(f"\nBenchmarking chip: {chip_info['chip_id']}")

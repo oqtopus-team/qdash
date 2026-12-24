@@ -5,11 +5,32 @@ data access operations.
 """
 
 import logging
-from typing import Any, cast
+from collections.abc import Sequence
+from typing import Any, TypeAlias, TypedDict
+from uuid import uuid4
 
+from qdash.common.utils.datetime import now
+from qdash.datamodel.user import SystemRole
+from qdash.dbmodel.lookups import invalidate_user_lookup, user_id_for_username
 from qdash.dbmodel.user import UserDocument
 
 logger = logging.getLogger(__name__)
+
+# The stored user account this repository returns and accepts. Services name it through this
+# alias so they depend on the repository's contract, not on the persistence model.
+UserRecord: TypeAlias = UserDocument
+
+
+class UserProfileRow(TypedDict, total=False):
+    """The public profile fields of a user, as read by ``find_profiles``.
+
+    A field the stored user lacks is absent from the row.
+    """
+
+    username: str
+    display_name: str | None
+    organization: str | None
+    avatar_key: str | None
 
 
 class MongoUserRepository:
@@ -38,7 +59,7 @@ class MongoUserRepository:
             The user document if found, None otherwise
 
         """
-        return cast("UserDocument | None", UserDocument.find_one(query).run())
+        return UserDocument.find_one(query).run()
 
     def get_default_project_id(self, username: str) -> str | None:
         """Get the user's default project ID.
@@ -87,6 +108,7 @@ class MongoUserRepository:
 
         """
         user.insert()
+        invalidate_user_lookup(user.username)
 
     def save(self, user: UserDocument) -> None:
         """Save (update) an existing user document.
@@ -98,3 +120,96 @@ class MongoUserRepository:
 
         """
         user.save()
+        invalidate_user_lookup(user.username)
+
+    def user_id_for_username(self, username: str | None) -> str | None:
+        """Return the user ID for ``username``, or None when it is empty or unknown."""
+        return user_id_for_username(username)
+
+    def count(self) -> int:
+        """Count every user account."""
+        return UserDocument.find_all().count()
+
+    def list_page(self, *, skip: int, limit: int) -> list[UserDocument]:
+        """List user accounts in storage order, one page at a time."""
+        return list(UserDocument.find_all().skip(skip).limit(limit).run())
+
+    def find(self, query: dict[str, Any]) -> list[UserDocument]:
+        """Find user documents by query."""
+        return list(UserDocument.find(query).run())
+
+    def count_with_role(self, role: SystemRole) -> int:
+        """Count the users holding a system role."""
+        return UserDocument.find({"system_role": role}).count()
+
+    def find_profiles(self, usernames: Sequence[str]) -> dict[str, UserProfileRow]:
+        """Read the profile fields of each named user in one query, keyed by username."""
+        if not usernames:
+            return {}
+        rows = UserDocument.get_collection().find(
+            {"username": {"$in": list(usernames)}},
+            {"_id": 0, "username": 1, "display_name": 1, "organization": 1, "avatar_key": 1},
+        )
+        return {row["username"]: UserProfileRow(**row) for row in rows}
+
+    def set_default_project(
+        self, user_id: str, project_id: str, *, only_if_unset: bool = False
+    ) -> str | None:
+        """Write only the user's default project and update time, and return a write token.
+
+        Returns None when no user matched. Other fields are left untouched, so a concurrent
+        change such as an administrator revoking ``can_create_projects`` is never
+        overwritten. With ``only_if_unset`` the write applies only while the user has no
+        default project, and returns None when a default is already set.
+
+        The token, stored as ``default_project_token`` outside the model, identifies this
+        write for ``clear_default_project_for_user``; unlike a time, no two writes share it.
+        """
+        query: dict[str, Any] = {"user_id": user_id}
+        if only_if_unset:
+            query["default_project_id"] = {"$in": [None, ""]}
+        token = uuid4().hex
+        result = UserDocument.get_collection().update_one(
+            query,
+            {
+                "$set": {
+                    "default_project_id": project_id,
+                    "default_project_token": token,
+                    "system_info.updated_at": now(),
+                }
+            },
+        )
+        return token if result.matched_count > 0 else None
+
+    def clear_default_project(self, project_id: str) -> None:
+        """Unset the default project of every user whose default is ``project_id``."""
+        UserDocument.find({"default_project_id": project_id}).update_many(
+            {"$set": {"default_project_id": None}}
+        ).run()
+
+    def clear_default_project_for_user(
+        self, user_id: str, project_id: str, *, expected_token: str | None = None
+    ) -> bool:
+        """Unset one user's default project if it is still ``project_id``; whether it was.
+
+        The comparison and the write are one update, so a default the user switched to
+        another project in the meantime is kept. With ``expected_token``, the token
+        ``set_default_project`` returned, only that write is undone: a later one, even of
+        the same project, is kept.
+        """
+        query: dict[str, Any] = {"user_id": user_id, "default_project_id": project_id}
+        if expected_token is not None:
+            query["default_project_token"] = expected_token
+        result = UserDocument.get_collection().update_one(
+            query,
+            {
+                "$set": {"default_project_id": None, "system_info.updated_at": now()},
+                "$unset": {"default_project_token": ""},
+            },
+        )
+        return result.modified_count > 0
+
+    def delete(self, user: UserDocument) -> None:
+        """Delete a user document."""
+        user.delete()
+        invalidate_user_lookup(user.username)

@@ -1,18 +1,16 @@
 """Tests for ProvenanceRecorder."""
 
 from datetime import UTC, datetime
+from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
 
 from qdash.datamodel.execution import ExecutionModel, ExecutionStatusModel
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.datamodel.task import (
-    ParameterModel,
-    QubitTaskModel,
-    TaskStatusModel,
-)
+from qdash.datamodel.task import QubitTaskModel, TaskStatusModel
 from qdash.dbmodel.provenance import ProvenanceRelationType
+from qdash.plugin_sdk import ParameterModel
 from qdash.workflow.engine.task.provenance_recorder import ProvenanceRecorder
 
 
@@ -129,6 +127,66 @@ class TestProvenanceRecorder:
         ]
         assert len(used_calls) == 2
 
+    @staticmethod
+    def _used_targets(mock_repos):
+        return [
+            c.kwargs["target_id"]
+            for c in mock_repos["provenance_relation"].create_relation.call_args_list
+            if c.kwargs.get("relation_type") == ProvenanceRelationType.USED
+        ]
+
+    def test_input_with_recorded_producer_uses_that_exact_version(
+        self, recorder, mock_repos, sample_execution_model
+    ):
+        """A newer current version never replaces the producer the input recorded."""
+        task = QubitTaskModel(
+            name="CheckRabi",
+            qid="Q0",
+            input_parameters={
+                "qubit_frequency": {"value": 5.0, "execution_id": "old-exec", "task_id": "old-t"},
+            },
+        )
+        mock_repos["param_version"].get_by_entity_id.return_value = MagicMock(
+            project_id="project-001"
+        )
+        mock_repos["param_version"].get_current.return_value = MagicMock(
+            entity_id="qubit_frequency:Q0:new-exec:new-t"
+        )
+
+        recorder.record_from_task(task, sample_execution_model)
+
+        mock_repos["param_version"].get_by_entity_id.assert_called_once_with(
+            "qubit_frequency:Q0:old-exec:old-t"
+        )
+        assert self._used_targets(mock_repos) == ["qubit_frequency:Q0:old-exec:old-t"]
+
+    @pytest.mark.parametrize(
+        ("current_producer", "expected"),
+        [(("old-exec", "old-t"), ["current-entity"]), (("new-exec", "new-t"), [])],
+    )
+    def test_input_with_unknown_recorded_version_links_only_a_matching_current(
+        self, recorder, mock_repos, sample_execution_model, current_producer, expected
+    ):
+        task = QubitTaskModel(
+            name="CheckRabi",
+            qid="Q0",
+            input_parameters={
+                "qubit_frequency": ParameterModel(
+                    value=5.0, execution_id="old-exec", task_id="old-t"
+                ),
+            },
+        )
+        mock_repos["param_version"].get_by_entity_id.return_value = None
+        mock_repos["param_version"].get_current.return_value = MagicMock(
+            entity_id="current-entity",
+            execution_id=current_producer[0],
+            task_id=current_producer[1],
+        )
+
+        recorder.record_from_task(task, sample_execution_model)
+
+        assert self._used_targets(mock_repos) == expected
+
     def test_record_from_task_creates_output_parameter_versions(
         self, recorder, mock_repos, sample_task, sample_execution_model
     ):
@@ -175,6 +233,24 @@ class TestProvenanceRecorder:
         assert len(generated_by_calls) == 1
         assert generated_by_calls[0].kwargs["source_id"] == "output-entity-id"
         assert generated_by_calls[0].kwargs["target_id"] == f"exec-001:{sample_task.task_id}"
+
+    @pytest.mark.parametrize("status", [TaskStatusModel.FAILED, TaskStatusModel.RUNNING])
+    def test_unfinished_task_creates_no_output_versions(
+        self, recorder, mock_repos, sample_task, sample_execution_model, status
+    ):
+        """Only a completed task generated its outputs; others keep activity and USED edges."""
+        sample_task.status = status
+        mock_repos["param_version"].get_current.return_value = MagicMock(entity_id="input-entity")
+
+        recorder.record_from_task(sample_task, sample_execution_model)
+
+        mock_repos["param_version"].create_version.assert_not_called()
+        relation_types = {
+            c.kwargs["relation_type"]
+            for c in mock_repos["provenance_relation"].create_relation.call_args_list
+        }
+        assert relation_types == {ProvenanceRelationType.USED}
+        mock_repos["activity"].create_activity.assert_called_once()
 
     def test_record_from_task_records_derived_from_relations(
         self, recorder, mock_repos, sample_task, sample_execution_model
@@ -428,7 +504,6 @@ class TestTaskHistoryRecorderWithProvenance:
         """Create mock repositories for TaskHistoryRecorder."""
         return {
             "task_result_history": MagicMock(),
-            "chip": MagicMock(),
             "chip_history": MagicMock(),
         }
 
@@ -478,7 +553,6 @@ class TestTaskHistoryRecorderWithProvenance:
 
         recorder = TaskHistoryRecorder(
             task_result_history_repo=mock_task_repos["task_result_history"],
-            chip_repo=mock_task_repos["chip"],
             chip_history_repo=mock_task_repos["chip_history"],
             provenance_recorder=mock_provenance_recorder,
         )
@@ -500,7 +574,6 @@ class TestTaskHistoryRecorderWithProvenance:
 
         recorder = TaskHistoryRecorder(
             task_result_history_repo=mock_task_repos["task_result_history"],
-            chip_repo=mock_task_repos["chip"],
             chip_history_repo=mock_task_repos["chip_history"],
             provenance_recorder=None,
         )
@@ -524,7 +597,6 @@ class TestTaskHistoryRecorderWithProvenance:
 
         recorder = TaskHistoryRecorder(
             task_result_history_repo=mock_task_repos["task_result_history"],
-            chip_repo=mock_task_repos["chip"],
             chip_history_repo=mock_task_repos["chip_history"],
             provenance_recorder=mock_provenance_recorder,
         )
@@ -534,3 +606,185 @@ class TestTaskHistoryRecorderWithProvenance:
 
         # Task should still be saved
         mock_task_repos["task_result_history"].save.assert_called_once()
+
+
+class TestInputResolutionAcrossChips:
+    """An input without a recorded producer links the current version on the task's chip."""
+
+    @staticmethod
+    def _execution(chip_id: str) -> ExecutionModel:
+        return ExecutionModel(
+            username="test-user",
+            name="test-execution",
+            execution_id=f"exec-{chip_id}",
+            chip_id=chip_id,
+            project_id="project-001",
+            calib_data_path="/tmp/calib",
+            tags=[],
+            note={},
+            status=ExecutionStatusModel.RUNNING,
+            start_at=None,
+            end_at=None,
+            elapsed_time=None,
+            message="",
+            system_info=SystemInfoModel(),
+        )
+
+    def test_used_and_derived_edges_point_at_the_same_chip(self, init_db):
+        from qdash.dbmodel.provenance import ProvenanceRelationDocument
+        from qdash.repository.provenance import MongoParameterVersionRepository
+
+        versions = MongoParameterVersionRepository()
+        on_chip = {
+            chip_id: versions.create_version(
+                parameter_name="qubit_frequency",
+                qid="Q0",
+                value=5.0,
+                execution_id=f"seed-{chip_id}",
+                task_id="seed",
+                project_id="project-001",
+                chip_id=chip_id,
+            ).entity_id
+            for chip_id in ("chip-A", "chip-B")
+        }
+        task = QubitTaskModel(
+            name="CheckRabi",
+            qid="Q0",
+            status=TaskStatusModel.COMPLETED,
+            input_parameters={"qubit_frequency": {"value": 5.0, "unit": "GHz"}},
+            output_parameters={"rabi_frequency": ParameterModel(value=50.0, unit="MHz")},
+        )
+
+        ProvenanceRecorder().record_from_task(task, self._execution("chip-A"))
+
+        def targets(relation_type: ProvenanceRelationType) -> list[str]:
+            return [
+                relation.target_id
+                for relation in ProvenanceRelationDocument.find(
+                    {"relation_type": relation_type.value}
+                ).run()
+            ]
+
+        assert targets(ProvenanceRelationType.USED) == [on_chip["chip-A"]]
+        assert targets(ProvenanceRelationType.DERIVED_FROM) == [on_chip["chip-A"]]
+
+
+class TestTerminalOnlyProvenance:
+    """TaskHistoryRecorder writes provenance only once the task reaches a terminal status."""
+
+    @staticmethod
+    def _execution() -> ExecutionModel:
+        return TestInputResolutionAcrossChips._execution("chip-001")
+
+    @pytest.mark.parametrize(
+        ("status", "recorded"),
+        [
+            (TaskStatusModel.SCHEDULED, False),
+            (TaskStatusModel.PENDING, False),
+            (TaskStatusModel.RUNNING, False),
+            (TaskStatusModel.COMPLETED, True),
+            (TaskStatusModel.FAILED, True),
+            (TaskStatusModel.SKIPPED, True),
+            (TaskStatusModel.CANCELLED, True),
+        ],
+    )
+    def test_provenance_follows_terminal_status(
+        self, status: TaskStatusModel, recorded: bool
+    ) -> None:
+        from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
+
+        task_result_history = MagicMock()
+        provenance = MagicMock()
+        recorder = TaskHistoryRecorder(
+            task_result_history_repo=task_result_history,
+            chip_history_repo=MagicMock(),
+            provenance_recorder=provenance,
+        )
+        task = QubitTaskModel(name="CheckRabi", qid="Q0", status=status)
+
+        recorder.record_task_result(task, self._execution())
+
+        task_result_history.save.assert_called_once()
+        assert provenance.record_from_task.called is recorded
+
+    @staticmethod
+    def _lifecycle(final_status: TaskStatusModel) -> list[QubitTaskModel]:
+        """The start, post-preprocess, and final records the executor writes for one task."""
+        start = QubitTaskModel(
+            name="CheckRabi",
+            qid="Q0",
+            status=TaskStatusModel.RUNNING,
+            input_parameters={"qubit_frequency": {"value": 5.0, "unit": "GHz"}},
+        )
+        start.start_at = datetime(2025, 1, 1, 10, 0, 0, tzinfo=UTC)
+        resolved = start.model_copy(deep=True)
+        resolved.input_parameters["pi_amplitude"] = {"value": 0.5, "unit": "a.u."}
+        final = resolved.model_copy(deep=True)
+        final.status = final_status
+        final.end_at = datetime(2025, 1, 1, 10, 5, 0, tzinfo=UTC)
+        if final_status == TaskStatusModel.COMPLETED:
+            final.output_parameters = {"rabi_frequency": ParameterModel(value=50.0, unit="MHz")}
+        return [start, resolved, final]
+
+    @staticmethod
+    def _provenance_state(db: Any) -> dict[str, list[dict[str, Any]]]:
+        volatile = {"_id", "valid_from", "created_at"}
+        return {
+            name: sorted(
+                (
+                    {key: value for key, value in row.items() if key not in volatile}
+                    for row in db[name].find()
+                ),
+                key=repr,
+            )
+            for name in ("provenance_activities", "parameter_versions", "provenance_relations")
+        }
+
+    def _record(self, db: Any, tasks: list[QubitTaskModel], *, every_write: bool) -> Any:
+        from qdash.repository.provenance import MongoParameterVersionRepository
+        from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
+
+        for name in ("provenance_activities", "parameter_versions", "provenance_relations"):
+            db[name].delete_many({})
+        seeds = MongoParameterVersionRepository()
+        for name, value in (("qubit_frequency", 5.0), ("pi_amplitude", 0.5)):
+            seeds.create_version(
+                parameter_name=name,
+                qid="Q0",
+                value=value,
+                execution_id="seed",
+                task_id=f"seed-{name}",
+                project_id="project-001",
+                chip_id="chip-001",
+            )
+        provenance = ProvenanceRecorder()
+        recorder = TaskHistoryRecorder(
+            task_result_history_repo=MagicMock(),
+            chip_history_repo=MagicMock(),
+            provenance_recorder=provenance,
+        )
+        for task in tasks:
+            if every_write:
+                provenance.record_from_task(task, self._execution())
+            else:
+                recorder.record_task_result(task, self._execution())
+        return self._provenance_state(db)
+
+    @pytest.mark.parametrize("final_status", [TaskStatusModel.COMPLETED, TaskStatusModel.FAILED])
+    def test_terminal_only_provenance_matches_recording_every_write(
+        self, init_db: Any, final_status: TaskStatusModel
+    ) -> None:
+        tasks = self._lifecycle(final_status)
+
+        every_write = self._record(init_db, tasks, every_write=True)
+        terminal_only = self._record(init_db, tasks, every_write=False)
+
+        assert terminal_only == every_write
+        relation_types = {row["relation_type"] for row in terminal_only["provenance_relations"]}
+        assert ProvenanceRelationType.USED.value in relation_types
+        if final_status == TaskStatusModel.COMPLETED:
+            assert relation_types >= {
+                ProvenanceRelationType.GENERATED_BY.value,
+                ProvenanceRelationType.DERIVED_FROM.value,
+            }
+        assert [row["status"] for row in terminal_only["provenance_activities"]] == [final_status]

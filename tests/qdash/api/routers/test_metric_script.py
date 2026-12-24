@@ -8,8 +8,7 @@ from typing import Any, cast
 import pytest
 from pymongo.errors import NetworkTimeout, OperationFailure
 
-from qdash.api.metric_runtime import executor
-from qdash.api.metric_runtime.executor import QueueFullError, RunnerUnavailableError
+from qdash.api.metric_runtime.executor import QueueFullError, RunnerUnavailableError, dispatch
 from qdash.api.metric_runtime.template_library import TEMPLATES
 from qdash.api.schemas.metric_script import MAX_REVISIONS
 from qdash.api.services import metric_script_service
@@ -330,7 +329,7 @@ CONFLICT = "Script was changed by another save; reload it before saving"
 
 def _stored(script_id: str) -> dict[str, Any] | None:
     """The raw stored script document."""
-    stored: dict[str, Any] | None = MetricScriptDocument.get_motor_collection().find_one(
+    stored: dict[str, Any] | None = MetricScriptDocument.get_collection().find_one(
         {"script_id": script_id}
     )
     return stored
@@ -561,9 +560,7 @@ def _script_with_revisions(client: Any, headers: dict[str, str], count: int) -> 
 
 
 def _stored_doc(script_id: str) -> MetricScriptDocument:
-    doc = cast(
-        "MetricScriptDocument | None", MetricScriptDocument.find_one({"script_id": script_id}).run()
-    )
+    doc = MetricScriptDocument.find_one({"script_id": script_id}).run()
     assert doc is not None
     return doc
 
@@ -888,7 +885,7 @@ def test_queue_full_returns_429(test_client, users, monkeypatch):
     def full(*_args: Any, **_kwargs: Any) -> Any:
         raise QueueFullError("full")
 
-    monkeypatch.setattr(executor, "run_worker", full)
+    monkeypatch.setattr(dispatch, "run_worker", full)
     response = test_client.post(
         "/metric-scripts/evaluate",
         json={"source": RATIO, "metric_id": "scaled_frequency", "chip_id": "chip-1"},
@@ -909,7 +906,7 @@ def test_runner_unavailable_returns_503_and_records_nothing(
     def down(*_args: Any, **_kwargs: Any) -> Any:
         raise RunnerUnavailableError("The metric script runner is not available")
 
-    monkeypatch.setattr(executor, "run_worker", down)
+    monkeypatch.setattr(dispatch, "run_worker", down)
     # Template sources are cached after their first validation; start cold.
     monkeypatch.setattr(metric_script_service, "_template_validation_cache", {})
 

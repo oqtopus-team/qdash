@@ -1,7 +1,7 @@
 """TaskHistoryRecorder for recording task results to persistent storage.
 
 This module provides the TaskHistoryRecorder class that handles recording
-task results, chip updates, chip history, and optionally provenance to MongoDB.
+task results, chip history, and optionally provenance to MongoDB.
 """
 
 from __future__ import annotations
@@ -9,19 +9,30 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
+from qdash.datamodel.task import TaskStatusModel
 from qdash.repository import (
     MongoChipHistoryRepository,
-    MongoChipRepository,
     MongoTaskResultHistoryRepository,
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from qdash.datamodel.execution import ExecutionModel
-    from qdash.datamodel.task import BaseTaskResultModel, CalibDataModel
-    from qdash.workflow.engine.progress import TaskProgress
+    from qdash.datamodel.task import BaseTaskResultModel
+    from qdash.plugin_sdk import TaskProgress
     from qdash.workflow.engine.task.provenance_recorder import ProvenanceRecorder
 
 logger = logging.getLogger(__name__)
+
+_TERMINAL_TASK_STATUSES = frozenset(
+    {
+        TaskStatusModel.COMPLETED,
+        TaskStatusModel.FAILED,
+        TaskStatusModel.SKIPPED,
+        TaskStatusModel.CANCELLED,
+    }
+)
 
 
 @runtime_checkable
@@ -39,18 +50,15 @@ class TaskResultHistoryRepoProtocol(Protocol):
         ...
 
     def update_progress(
-        self, *, project_id: str | None, task_id: str, progress: dict[str, object]
+        self, *, project_id: str | None, task_ids: Sequence[str], progress: dict[str, object]
     ) -> None:
-        """Update live progress on a task result document."""
+        """Update live progress on the given task result documents."""
         ...
 
-
-@runtime_checkable
-class ChipRepoProtocol(Protocol):
-    """Protocol for chip repository."""
-
-    def update_chip_data(self, chip_id: str, calib_data: CalibDataModel, username: str) -> None:
-        """Update chip data."""
+    def update_raw_data_path(
+        self, *, project_id: str | None, task_id: str, raw_data_path: list[str]
+    ) -> None:
+        """Store saved raw data paths on a task result document."""
         ...
 
 
@@ -69,11 +77,10 @@ class ChipHistoryRepoProtocol(Protocol):
 
 
 class TaskHistoryRecorder:
-    """Recorder for persisting task results and chip data.
+    """Recorder for persisting task results and chip history.
 
     This class handles:
     - Recording task results to TaskResultHistoryDocument
-    - Updating chip calibration data
     - Creating chip history snapshots
     - Optionally recording provenance for data lineage tracking
 
@@ -81,8 +88,6 @@ class TaskHistoryRecorder:
     ----------
     task_result_history_repo : TaskResultHistoryRepoProtocol
         Repository for task result history
-    chip_repo : ChipRepoProtocol
-        Repository for chip data
     chip_history_repo : ChipHistoryRepoProtocol
         Repository for chip history
     provenance_recorder : ProvenanceRecorder | None
@@ -93,7 +98,6 @@ class TaskHistoryRecorder:
     def __init__(
         self,
         task_result_history_repo: TaskResultHistoryRepoProtocol | None = None,
-        chip_repo: ChipRepoProtocol | None = None,
         chip_history_repo: ChipHistoryRepoProtocol | None = None,
         provenance_recorder: ProvenanceRecorder | None = None,
     ) -> None:
@@ -103,8 +107,6 @@ class TaskHistoryRecorder:
         ----------
         task_result_history_repo : TaskResultHistoryRepoProtocol | None
             Repository for task result history (default: MongoTaskResultHistoryRepository)
-        chip_repo : ChipRepoProtocol | None
-            Repository for chip data (default: MongoChipRepository)
         chip_history_repo : ChipHistoryRepoProtocol | None
             Repository for chip history (default: MongoChipHistoryRepository)
         provenance_recorder : ProvenanceRecorder | None
@@ -114,7 +116,6 @@ class TaskHistoryRecorder:
         self.task_result_history_repo = (
             task_result_history_repo or MongoTaskResultHistoryRepository()
         )
-        self.chip_repo = chip_repo or MongoChipRepository()
         self.chip_history_repo = chip_history_repo or MongoChipHistoryRepository()
         self.provenance_recorder = provenance_recorder
 
@@ -125,8 +126,8 @@ class TaskHistoryRecorder:
     ) -> None:
         """Record a task result to the history.
 
-        This method saves the task result to history and optionally
-        records provenance for data lineage tracking.
+        This method saves the task result to history and, once the task reaches a
+        terminal status, optionally records provenance for data lineage tracking.
 
         Parameters
         ----------
@@ -142,8 +143,10 @@ class TaskHistoryRecorder:
             logger.exception("Failed to record task result")
             raise
 
-        # Record provenance if enabled (non-blocking)
-        if self.provenance_recorder is not None:
+        # Provenance is recorded once, from the final state: the activity is upserted by
+        # task id and outputs are versioned only on completion, so the RUNNING writes
+        # would be overwritten and only repeat the input-entity lookups.
+        if self.provenance_recorder is not None and task.status in _TERMINAL_TASK_STATUSES:
             try:
                 self.provenance_recorder.record_from_task(task, execution_model)
             except Exception as e:
@@ -151,14 +154,35 @@ class TaskHistoryRecorder:
                 logger.warning("Failed to record provenance for task %s: %s", task.name, e)
 
     def update_progress(
-        self, *, project_id: str | None, task_id: str, progress: TaskProgress
+        self, *, project_id: str | None, task_ids: Sequence[str], progress: TaskProgress
     ) -> None:
-        """Persist a live task progress snapshot without result side effects."""
+        """Persist one live progress snapshot on every given task, without result side effects."""
         self.task_result_history_repo.update_progress(
             project_id=project_id,
-            task_id=task_id,
+            task_ids=task_ids,
             progress=progress.to_dict(),
         )
+
+    def update_raw_data_path(
+        self, *, project_id: str | None, task_id: str, raw_data_path: list[str]
+    ) -> None:
+        """Persist the task's raw data paths as soon as the files are saved.
+
+        Postprocessing can fail or the worker can crash before the task's final
+        record is written; this keeps the saved files referenced in history. A
+        storage error is logged and not raised: the final record writes the paths
+        again.
+        """
+        try:
+            self.task_result_history_repo.update_raw_data_path(
+                project_id=project_id, task_id=task_id, raw_data_path=raw_data_path
+            )
+        except Exception:
+            logger.warning(
+                "Failed to persist raw data paths for task %s before postprocess",
+                task_id,
+                exc_info=True,
+            )
 
     def set_source_task_id(
         self,
@@ -180,30 +204,6 @@ class TaskHistoryRecorder:
             )
         except Exception as e:
             logger.warning("Failed to set source_task_id on %s: %s", task_id, e)
-
-    def update_chip_with_calib_data(
-        self,
-        chip_id: str,
-        calib_data: CalibDataModel,
-        username: str,
-    ) -> None:
-        """Update chip with calibration data.
-
-        Parameters
-        ----------
-        chip_id : str
-            The chip identifier
-        calib_data : CalibDataModel
-            The calibration data to merge
-        username : str
-            The user performing the update
-
-        """
-        try:
-            self.chip_repo.update_chip_data(chip_id, calib_data, username)
-        except Exception:
-            logger.exception("Failed to update chip data")
-            raise
 
     def create_chip_history_snapshot(
         self,
@@ -234,49 +234,3 @@ class TaskHistoryRecorder:
         except Exception:
             logger.exception("Failed to create chip history snapshot")
             # Don't raise - this shouldn't block the workflow
-
-    def record_completed_task(
-        self,
-        task: BaseTaskResultModel,
-        execution_model: ExecutionModel,
-        chip_id: str,
-        calib_data: CalibDataModel,
-        username: str,
-        create_history: bool = True,
-    ) -> None:
-        """Record a completed task with all associated updates.
-
-        This method:
-        1. Records the task result to history
-        2. Updates chip calibration data
-        3. Optionally creates a chip history snapshot
-
-        Parameters
-        ----------
-        task : BaseTaskResultModel
-            The task result to record
-        execution_model : ExecutionModel
-            The parent execution context
-        chip_id : str
-            The chip identifier
-        calib_data : CalibDataModel
-            The calibration data to merge
-        username : str
-            The user performing the updates
-        create_history : bool
-            Whether to create a chip history snapshot
-
-        """
-        # Record task result
-        self.record_task_result(task, execution_model)
-
-        # Update chip data
-        self.update_chip_with_calib_data(chip_id, calib_data, username)
-
-        # Create chip history snapshot if requested
-        if create_history:
-            self.create_chip_history_snapshot(
-                username,
-                chip_id=chip_id,
-                project_id=execution_model.project_id,
-            )

@@ -10,11 +10,10 @@ from qdash.workflow.service.steps import (
     FilterByMetric,
     FilterByStatus,
     GenerateCRSchedule,
-    OneQubitCheck,
-    OneQubitFineTune,
-    Pipeline,
+    OneQubit,
     StepContext,
-    TwoQubitCalibration,
+    StepSequence,
+    TwoQubit,
 )
 from qdash.workflow.service.targets import MuxTargets
 from tests.qdash.workflow.calibration_session_fake import (
@@ -23,7 +22,7 @@ from tests.qdash.workflow.calibration_session_fake import (
 )
 from tests.qdash.workflow.task_call_helpers import names, settings
 
-fast_full_module = importlib.import_module("qdash.workflow.templates.fast_full_calibration")
+fast_full_module = importlib.import_module("qdash_qubex.templates.fast_full_calibration")
 
 
 FakeCalibService = fake_session_class()
@@ -44,14 +43,24 @@ def test_fast_full_calibration_uses_shortened_one_qubit_steps(monkeypatch) -> No
     steps = result["steps"]
     assert [type(step) for step in steps] == [
         ConfigureAll,
-        OneQubitCheck,
+        OneQubit,
         FilterByStatus,
         ConfigureAll,
-        OneQubitFineTune,
+        OneQubit,
         FilterByMetric,
         GenerateCRSchedule,
-        TwoQubitCalibration,
+        TwoQubit,
     ]
+
+    # The steps keep the former step ids, and the X90 filter reads the fine-tune IRB call.
+    assert steps[1].step_id == "one_qubit_check"
+    assert steps[2].step == "one_qubit_check"
+    assert steps[4].step_id == "one_qubit_fine_tune"
+    metric_filter = steps[5]
+    assert metric_filter.step == "one_qubit_fine_tune"
+    assert metric_filter.call_id == "X90InterleavedRandomizedBenchmarking"
+    assert metric_filter.metric == "x90_gate_fidelity"
+    assert steps[7].step_id == "two_qubit_calibration"
 
     one_qubit_check = steps[1]
     assert names(one_qubit_check.tasks) == [
@@ -82,7 +91,7 @@ def test_fast_full_calibration_reconfigures_before_fine_tune(monkeypatch) -> Non
     ]
 
     # The repeated ConfigureAll needs its own step_id for the plan to validate.
-    Pipeline(steps)
+    StepSequence(steps)
     configure_steps = [step for step in steps if isinstance(step, ConfigureAll)]
     assert [step.resolved_step_id for step in configure_steps] == [
         "configure_all",
@@ -90,7 +99,7 @@ def test_fast_full_calibration_reconfigures_before_fine_tune(monkeypatch) -> Non
     ]
     second = steps.index(configure_steps[1])
     assert isinstance(steps[second - 1], FilterByStatus)
-    assert isinstance(steps[second + 1], OneQubitFineTune)
+    assert isinstance(steps[second + 1], OneQubit)
 
 
 def test_fast_full_calibration_second_configure_keeps_filtered_candidates(monkeypatch) -> None:
@@ -119,11 +128,31 @@ def test_fast_full_calibration_requires_explicit_mux_ids(monkeypatch) -> None:
         fast_full_module.fast_full_calibration(username="alice", chip_id="64Q")
 
 
-PULSE_DURATIONS = {
-    "CreateHPIPulse": {"hpi_duration": 32},
-    "CreatePIPulse": {"pi_duration": 32},
-    "CreateDRAGHPIPulse": {"drag_hpi_duration": 16},
-    "CreateDRAGPIPulse": {"drag_pi_duration": 24},
+PULSE_SETTINGS = {
+    "CreateHPIPulse": {"hpi_duration": 32, "interval": 256 * 1024},
+    "CreatePIPulse": {"pi_duration": 32, "interval": 256 * 1024},
+    "CreateDRAGHPIPulse": {"drag_hpi_duration": 16, "interval": 384 * 1024},
+    "CreateDRAGPIPulse": {"drag_pi_duration": 24, "interval": 384 * 1024},
+}
+BENCHMARK_SETTINGS = {
+    "RandomizedBenchmarking": {"n_trials": 30, "shots": 1024, "interval": 512 * 1024},
+    "X90InterleavedRandomizedBenchmarking": {"n_trials": 30, "shots": 1024, "interval": 512 * 1024},
+    "ZX90InterleavedRandomizedBenchmarking": {
+        "n_trials": 30,
+        "shots": 1024,
+        "interval": 512 * 1024,
+    },
+}
+MEASUREMENT_INTERVALS = {
+    "CheckBellState": 384 * 1024,
+    "CheckBellStateTomography": 512 * 1024,
+    "CheckDRAGHPIPulse": 384 * 1024,
+    "CheckDRAGPIPulse": 384 * 1024,
+    "CheckHPIPulse": 384 * 1024,
+    "CheckPIPulse": 384 * 1024,
+    "CheckRabi": 256 * 1024,
+    "CheckRamsey": 384 * 1024,
+    "CheckZX90": 384 * 1024,
 }
 
 
@@ -135,15 +164,32 @@ def test_fast_full_calibration_sets_durations_on_every_pulse_call(monkeypatch) -
     assert "task_parameters" not in result["kwargs"]
     assert result["kwargs"]["default_run_parameters"] == {
         "readout_duration": 1024,
-        "interval": 150 * 1024,
+        "interval": 256 * 1024,
     }
+    expected_runs = (
+        PULSE_SETTINGS
+        | BENCHMARK_SETTINGS
+        | {name: {"interval": interval} for name, interval in MEASUREMENT_INTERVALS.items()}
+    )
+    expected_runs["ReadoutClassification"] = {"shots": 16384, "interval": 512 * 1024}
+    expected_settings = {name: settings(run=run) for name, run in expected_runs.items()}
+    expected_settings["CheckCrossResonance"] = settings(
+        run={
+            "adiabatic_safe_factor": 0.80,
+            "max_amplitude": 1.0,
+            "max_time_range": 8192,
+            "interval": 384 * 1024,
+        }
+    )
+    expected_settings["CreateZX90"] = settings(
+        run={"adiabatic_safe_factor": 0.85, "interval": 384 * 1024}
+    )
     pulse_calls = []
     for step in result["steps"]:
         for call in getattr(step, "tasks", None) or ():
-            # Only pulse creation carries settings; the CR search uses task defaults.
-            expected = settings(run=PULSE_DURATIONS.get(call.name, {}))
+            expected = expected_settings.get(call.name, settings())
             assert call.effective_settings({}) == expected, call.resolved_call_id
-            if call.name in PULSE_DURATIONS:
+            if call.name in PULSE_SETTINGS:
                 pulse_calls.append(call.resolved_call_id)
     assert pulse_calls == [
         "CreateHPIPulse",

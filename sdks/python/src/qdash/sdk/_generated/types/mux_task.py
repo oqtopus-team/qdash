@@ -7,6 +7,7 @@ import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
 from .mux_task_input_parameters_value import MuxTaskInputParametersValue
 from .mux_task_output_parameters_value import MuxTaskOutputParametersValue
+from .task_warning import TaskWarning
 
 
 class MuxTask(UniversalBaseModel):
@@ -31,5 +32,14 @@ class MuxTask(UniversalBaseModel):
     end_at: typing.Optional[dt.datetime] = None
     elapsed_time: typing.Optional[str] = None
     task_type: typing.Optional[str] = None
+    warnings: typing.Optional[typing.List[TaskWarning]] = pydantic.Field(default=None)
+    """
+    Borderline quality warnings the task reported; empty for clean or older results.
+    """
+
+    reanalyzable: typing.Optional[bool] = pydantic.Field(default=None)
+    """
+    Whether the backend this result was measured on can re-analyze it (previews under /reanalysis)
+    """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

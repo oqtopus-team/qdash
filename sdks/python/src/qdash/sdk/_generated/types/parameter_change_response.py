@@ -21,6 +21,8 @@ class ParameterChangeResponse(UniversalBaseModel):
         Name of the parameter
     qid : str
         Qubit or coupling identifier
+    chip_id : str
+        Chip the version was recorded on; the previous version is on the same chip
     value : float | int | str
         Current value
     previous_value : float | int | str | None
@@ -48,6 +50,7 @@ class ParameterChangeResponse(UniversalBaseModel):
     entity_id: str
     parameter_name: str
     qid: typing.Optional[str] = None
+    chip_id: typing.Optional[str] = None
     value: ParameterChangeResponseValue
     previous_value: typing.Optional[ParameterChangeResponsePreviousValue] = None
     unit: typing.Optional[str] = None

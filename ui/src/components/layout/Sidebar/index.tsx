@@ -1,8 +1,5 @@
-"use client";
-
-import Image from "next/image";
-import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { AppLink } from "@/components/ui/AppLink";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
@@ -22,6 +19,7 @@ import type { LucideIcon } from "lucide-react";
 import { useTheme } from "@/contexts/ThemeContext";
 import { UserAvatar } from "@/components/ui/UserAvatar";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
+import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/Drawer";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/Tooltip";
 import { useAuth } from "@/contexts/AuthContext";
 import { useProject } from "@/contexts/ProjectContext";
@@ -124,7 +122,7 @@ type ExternalNavItem = {
  */
 function SidebarLogo({ onClick }: { onClick: () => void }) {
   return (
-    <Link
+    <AppLink
       href="/"
       className="mx-1 flex min-w-max flex-1 items-center gap-2.5 rounded-lg px-3 py-1"
       aria-label="QDash home"
@@ -134,19 +132,18 @@ function SidebarLogo({ onClick }: { onClick: () => void }) {
         data-testid="sidebar-logo-tile"
         className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-base-content/10 bg-white shadow-xs"
       >
-        <Image
+        <img
           src="/oqtopus_logo.svg"
           alt=""
           width={30}
           height={30}
           className="h-[30px] w-[30px] object-contain"
-          priority
         />
       </span>
       <span className="truncate text-lg font-semibold leading-none tracking-tight text-base-content">
         QDash
       </span>
-    </Link>
+    </AppLink>
   );
 }
 
@@ -340,7 +337,7 @@ function SidebarNavItem({
   return (
     <li>
       <RailTooltip label={item.title ?? item.label} control={tooltip}>
-        <Link
+        <AppLink
           href={item.href}
           className={`${isMobileOpen ? linkClass(active) : desktopLinkClass(active)}${item.badge ? " gap-0" : ""}`}
           aria-current={active ? "page" : undefined}
@@ -351,7 +348,7 @@ function SidebarNavItem({
           {item.badge && showLabel && (
             <span className="badge badge-xs ml-1 shrink-0 px-1">{item.badge}</span>
           )}
-        </Link>
+        </AppLink>
       </RailTooltip>
     </li>
   );
@@ -406,15 +403,12 @@ function SidebarExternalNavItem({
  * lists the destinations the tabs do not show and closes on navigation.
  */
 export function Sidebar() {
-  const pathname = usePathname();
-  const router = useRouter();
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const navigate = useNavigate();
   const [profileOpen, setProfileOpen] = useState(false);
   const [logoutPending, setLogoutPending] = useState(false);
   const desktopNavRef = useRef<HTMLElement>(null);
   const mobileNavRef = useRef<HTMLElement>(null);
-  // The sheet opens from the tab bar's More button, outside any Radix trigger, so
-  // the dialog cannot restore focus by itself; it returns to whatever opened it.
-  const mobileMenuOpenerRef = useRef<HTMLElement | null>(null);
   const desktopSidebarId = useId();
   const { isOpen, isMobileOpen, toggleSidebar, setMobileSidebarOpen } = useSidebar();
   const [openTooltip, setOpenTooltip] = useState<{ id: string; context: string } | null>(null);
@@ -474,8 +468,8 @@ export function Sidebar() {
     if (isMobileOpen) {
       setMobileSidebarOpen(false);
     }
-    router.push("/settings");
-  }, [isMobileOpen, setMobileSidebarOpen, router]);
+    void navigate({ href: "/settings" });
+  }, [isMobileOpen, setMobileSidebarOpen, navigate]);
 
   const handleModalLogout = useCallback(async () => {
     setLogoutPending(true);
@@ -776,29 +770,14 @@ export function Sidebar() {
 
       {/* Mobile More sheet: the last tab bar item opens it below `lg`. The tab bar
           covers Overview, Workflow, Execution, and Agent, so the sheet lists every
-          other destination. It is anchored to the bottom edge, capped below the top
-          of the viewport so long lists scroll inside it, and padded by the safe-area
-          insets. Radix traps focus, closes on Escape or an outside press, and the
-          close handler below returns focus to the More button that opened it. */}
-      <Dialog open={isMobileOpen} onOpenChange={setMobileSidebarOpen}>
-        <DialogContent
-          aria-describedby={undefined}
-          onOpenAutoFocus={() => {
-            mobileMenuOpenerRef.current =
-              document.activeElement instanceof HTMLElement ? document.activeElement : null;
-          }}
-          onCloseAutoFocus={(event) => {
-            const opener = mobileMenuOpenerRef.current;
-            mobileMenuOpenerRef.current = null;
-            if (opener?.isConnected) {
-              event.preventDefault();
-              opener.focus();
-            }
-          }}
-          className="inset-x-0 top-auto bottom-0 mx-auto flex max-h-[calc(100dvh-env(safe-area-inset-top)-3rem)] w-full translate-x-0 translate-y-0 flex-col overflow-hidden rounded-b-none border-b-0 p-0 pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] lg:hidden"
-        >
+          other destination. The Drawer anchors it to the bottom edge inside the
+          safe-area insets and caps it below the top of the viewport, so long lists
+          scroll inside it. It traps focus, closes on Escape, an outside press, or a
+          downward swipe, and returns focus to the More button that opened it. */}
+      <Drawer open={isMobileOpen} onOpenChange={setMobileSidebarOpen}>
+        <DrawerContent aria-describedby={undefined} className="overflow-hidden lg:hidden">
           <div className="flex h-14 flex-shrink-0 items-center justify-between gap-2 border-b border-base-300 pl-5 pr-3">
-            <DialogTitle className="text-base font-semibold">More</DialogTitle>
+            <DrawerTitle className="text-base font-semibold">More</DrawerTitle>
             <button
               type="button"
               onClick={() => setMobileSidebarOpen(false)}
@@ -816,8 +795,8 @@ export function Sidebar() {
             {renderSidebarContent(withoutMobileTabs(navSections), false)}
           </nav>
           {renderUserSection(false)}
-        </DialogContent>
-      </Dialog>
+        </DrawerContent>
+      </Drawer>
 
       {/* User Modal - Rendered outside sidebar for proper z-index stacking */}
       {userModal}

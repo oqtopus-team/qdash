@@ -12,6 +12,7 @@ from qdash.sdk._dashboards import Dashboards, Scripts
 from qdash.sdk._device_topology import DeviceTopologies
 from qdash.sdk._history import ExecutionHistory, TaskResultHistory
 from qdash.sdk._http import build_api, close_owned_http_client, owned_http_client
+from qdash.sdk._metrics import Metrics
 from qdash.sdk._pipelines import Pipelines
 from qdash.sdk._qubex import Qubex
 from qdash.sdk._results import Execution
@@ -55,9 +56,10 @@ class QDash:
 
     The helpers (:attr:`chips`, :attr:`pipelines`, :attr:`workflows`, :attr:`tasks`,
     :attr:`scripts`, :attr:`dashboards`, :attr:`executions`, :attr:`task_results`,
-    :attr:`device_topology`, :attr:`qubex`, :meth:`chip`, :meth:`run`, :meth:`execution`,
-    :meth:`task_result`) raise the SDK's errors and send every write, and every POST, once. :attr:`api`
-    is the generated client of the whole API, for every route the helpers do not cover.
+    :attr:`metrics`, :attr:`device_topology`, :attr:`qubex`, :meth:`chip`, :meth:`run`,
+    :meth:`execution`, :meth:`task_result`) raise the SDK's errors and send every write, and
+    every POST, once. :attr:`api` is the generated client of the whole API, for every route the
+    helpers do not cover.
     """
 
     def __init__(
@@ -104,6 +106,7 @@ class QDash:
             self.dashboards = Dashboards(self._api, config)
             self.executions = ExecutionHistory(self._api, config)
             self.task_results = TaskResultHistory(self._api, config)
+            self.metrics = Metrics(self._api, config)
             self.device_topology = DeviceTopologies(self._api, config)
             self._bind_profile(profile)
             self.qubex = Qubex(self._api, config)

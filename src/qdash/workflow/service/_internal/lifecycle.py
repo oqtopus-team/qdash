@@ -78,8 +78,6 @@ def _run_terminal_hook(
     flow_run: Any,
     status: str,
     message: str,
-    *,
-    release_lock: bool = True,
 ) -> None:
     """Close executions belonging to a finished flow run.
 
@@ -89,11 +87,6 @@ def _run_terminal_hook(
             and whose id identifies the executions to close.
         status: Terminal status to set on any executions left open.
         message: Message to record on the closed executions.
-        release_lock: Whether the finalizer should also release the project's
-            execution lock. Must be ``False`` for flows built with
-            ``False`` for nested flows that borrow another run's reservation,
-            since they never acquired the lock and must not clear one held by
-            an unrelated running calibration.
 
     """
     _logger = logging.getLogger(__name__)
@@ -102,17 +95,18 @@ def _run_terminal_hook(
         project_id = params.get("project_id")
         flow_run_id = str(flow_run.id)
 
-        from qdash.dbmodel.initialize import initialize
+        from qdash.repository.initialize import initialize_repository
 
-        initialize()
+        initialize_repository()
 
         if not project_id:
             # Direct callers may let CalibService resolve the project. Use the
             # recorded execution, not a user's default that may have changed.
-            from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+            from qdash.repository.execution_history import MongoExecutionHistoryRepository
 
-            executions = ExecutionHistoryDocument.find({"note.flow_run_id": flow_run_id}).run()
-            projects = {execution.project_id for execution in executions if execution.project_id}
+            projects = MongoExecutionHistoryRepository().list_project_ids_by_flow_run_id(
+                flow_run_id
+            )
             if len(projects) != 1:
                 _logger.warning(
                     "%s: cannot identify one project for flow run %s", hook_name, flow_run_id
@@ -129,7 +123,6 @@ def _run_terminal_hook(
             message=message,
             context=hook_name,
             logger=_logger,
-            release_lock=release_lock,
         )
     except Exception:
         _logger.exception("%s failed", hook_name)
@@ -181,61 +174,10 @@ def _terminal_state_message(state: Any, fallback: str) -> str:
     return message.strip()[:2000]
 
 
-def on_flow_cancellation_keep_lock(flow: Any, flow_run: Any, state: Any) -> None:
-    """Prefect on_cancellation hook for flows that do not acquire the project execution lock.
-
-    Behaves like ``on_flow_cancellation`` but never releases the project
-    execution lock, for nested flows that borrow another run's reservation
-    and never acquired the lock in the first place.
-    """
-    _run_terminal_hook(
-        "on_flow_cancellation_keep_lock",
-        flow_run,
-        "cancelled",
-        "Execution was cancelled",
-        release_lock=False,
-    )
-
-
-def on_flow_failure_keep_lock(flow: Any, flow_run: Any, state: Any) -> None:
-    """Prefect on_failure hook for flows that do not acquire the project execution lock.
-
-    Behaves like ``on_flow_failure`` but never releases the project
-    execution lock, for nested flows that borrow another run's reservation
-    and never acquired the lock in the first place.
-    """
-    _run_terminal_hook(
-        "on_flow_failure_keep_lock",
-        flow_run,
-        "failed",
-        _terminal_state_message(state, "Flow run failed before the execution was closed"),
-        release_lock=False,
-    )
-
-
-def on_flow_crashed_keep_lock(flow: Any, flow_run: Any, state: Any) -> None:
-    """Prefect on_crashed hook for flows that do not acquire the project execution lock.
-
-    Behaves like ``on_flow_crashed`` but never releases the project
-    execution lock, for nested flows that borrow another run's reservation
-    and never acquired the lock in the first place.
-    """
-    _run_terminal_hook(
-        "on_flow_crashed_keep_lock",
-        flow_run,
-        "failed",
-        "Flow run crashed before the execution was closed",
-        release_lock=False,
-    )
-
-
 __all__ = [
     "is_cancellation",
     "is_external_termination",
     "on_flow_cancellation",
-    "on_flow_cancellation_keep_lock",
     "on_flow_crashed",
-    "on_flow_crashed_keep_lock",
     "on_flow_failure",
-    "on_flow_failure_keep_lock",
 ]

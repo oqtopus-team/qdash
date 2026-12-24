@@ -31,7 +31,9 @@ def headers(init_db: object) -> dict[str, str]:
 
 
 @pytest.fixture
-def knowledge_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def knowledge_repo(
+    isolated_config_caches: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Path:
     """A knowledge checkout holding CheckRabi's directory and its generated JSON."""
     repo = tmp_path / "task-knowledge"
     task_dir = repo / "one_qubit_coarse" / "CheckRabi"

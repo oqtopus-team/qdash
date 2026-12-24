@@ -1,6 +1,6 @@
 """Shared steps for the Run Your First Calibration macros, one GIF per explained step.
 
-Every macro in this folder records one step of docs/user-guide/first-calibration.md. The
+Every macro in this folder records one step of the user-guide page first-calibration. The
 steps before it run off camera in the same browser page, so each GIF starts exactly where
 the guide leaves the previous one. ``SCENES`` lists the steps in page order with their
 output stems; ``main`` is the entry point each macro calls with its scene name.

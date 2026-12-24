@@ -1,0 +1,221 @@
+"""QDash finds the plugin, its manifest, and its flow template through its entry points and
+``plugins.yaml``."""
+
+from __future__ import annotations
+
+import textwrap
+import tomllib
+from importlib.metadata import EntryPoints
+from pathlib import Path
+
+import pytest
+
+from qdash.api.lib.backend_manifest import get_backend_manifest
+from qdash.api.lib.task_catalog import plugins
+from qdash.api.services.flow.templates import TemplateCatalog
+from qdash.common.config.loader import ConfigLoader
+from qdash.common.config.plugins import clear_cache
+from qdash.common.plugins import clear_plugin_registry_cache, register_plugin
+from qdash.common.plugins import registry as plugin_registry
+from qdash.plugin_sdk import BaseTask
+from qdash.workflow.backends.factory import create_backend
+from qdash.workflow.backends.registry import available_backends, backend_class
+from qdash.workflow.calibtasks import loader
+from qdash_qibocal_emulator.backend import QibocalEmulatorBackend
+from qdash_qibocal_emulator.manifest import FLOW_TEMPLATES_DIR, MANIFEST
+from qdash_qibocal_emulator.plugin import PLUGIN
+
+PLUGIN_ROOT = Path(__file__).resolve().parents[1]
+TASKS_DIR = PLUGIN_ROOT / "src" / "qdash_qibocal_emulator" / "tasks"
+TASK_NAMES = {"CheckResonatorSpectroscopy", "CheckQubitSpectroscopy", "CheckRabi", "CheckT1"}
+
+
+@pytest.fixture
+def qibocal_emulator_deployment(tmp_path, monkeypatch):
+    app = tmp_path / "config" / "app"
+    app.mkdir(parents=True)
+    (app / "plugins.yaml").write_text(
+        textwrap.dedent(
+            """
+            default_backend: qubex
+            backends:
+              qibocal_emulator:
+                description: "Qibocal emulator (experimental)"
+                adapter: "qdash_qibocal_emulator.backend:QibocalEmulatorBackend"
+                task_modules:
+                  - qdash_qibocal_emulator.tasks
+                options:
+                  platform: dummy
+                  nshots: 256
+                tasks:
+                  One Qubit:
+                    - CheckResonatorSpectroscopy
+                    - CheckQubitSpectroscopy
+                    - CheckRabi
+                    - CheckT1
+            """
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", tmp_path / "config")
+    monkeypatch.setattr(loader, "_loaded_backends", set())
+    clear_cache()
+    yield
+    clear_cache()
+
+
+@pytest.mark.usefixtures("qibocal_emulator_deployment")
+def test_the_adapter_builds_the_backend():
+    assert "qibocal_emulator" in available_backends()
+    assert backend_class("qibocal_emulator") is QibocalEmulatorBackend
+    backend = create_backend("qibocal_emulator", {"chip_id": "emu"})
+    assert isinstance(backend, QibocalEmulatorBackend)
+    # QDash merges the deployment's options into backend_options; the plugin reads only those.
+    assert backend.options.platform == "dummy"
+    assert backend.options.nshots == 256
+    assert not backend.is_connected
+
+
+@pytest.mark.usefixtures("qibocal_emulator_deployment")
+def test_run_backend_options_override_the_deployment_options():
+    backend = create_backend(
+        "qibocal_emulator", {"chip_id": "emu", "backend_options": {"nshots": 64}}
+    )
+    assert isinstance(backend, QibocalEmulatorBackend)
+    assert backend.options.platform == "dummy"
+    assert backend.options.nshots == 64
+
+
+@pytest.mark.usefixtures("qibocal_emulator_deployment")
+def test_the_task_loader_registers_the_task_module():
+    loader.ensure_backend_tasks_loaded("qibocal_emulator")
+    assert set(BaseTask.registry["qibocal_emulator"]) >= TASK_NAMES
+
+
+@pytest.mark.usefixtures("qibocal_emulator_deployment")
+def test_the_catalog_finds_the_task_module_without_importing_it():
+    sources = plugins.plugin_task_sources("qibocal_emulator")
+    # An installed plugin also declares the module as its own; both name the same package.
+    assert sources
+    assert {(source.module, source.directory) for source in sources} == {
+        ("qdash_qibocal_emulator.tasks", TASKS_DIR)
+    }
+    assert "qibocal_emulator" in plugins.plugin_backends()
+
+
+@pytest.fixture
+def registered_plugin(tmp_path, monkeypatch):
+    """Register only this plugin's spec, as an installed entry point would."""
+    app = tmp_path / "config" / "app"
+    app.mkdir(parents=True)
+    (app / "plugins.yaml").write_text(
+        "default_backend: qibocal_emulator\nbackends:\n  qibocal_emulator: {}\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", tmp_path / "config")
+    monkeypatch.setattr(plugin_registry, "entry_points", lambda *, group: EntryPoints(()))
+    clear_plugin_registry_cache()
+    register_plugin(PLUGIN)
+    clear_cache()
+    yield
+    clear_plugin_registry_cache()
+    clear_cache()
+
+
+@pytest.mark.usefixtures("registered_plugin")
+def test_the_api_reads_the_manifest_and_treats_the_backend_as_database_only():
+    manifest = get_backend_manifest("qibocal_emulator")
+    assert manifest is MANIFEST
+    assert manifest.config_tree is None
+    assert manifest.parameter_yaml_sync is None
+    assert manifest.wiring_path("emu") is None
+
+
+@pytest.mark.usefixtures("registered_plugin")
+def test_the_workflow_editor_lists_and_reads_the_flow_template(tmp_path):
+    # An empty core index isolates the listing from QDash's own templates.
+    core = tmp_path / "core-templates"
+    core.mkdir()
+    (core / "templates.json").write_text("[]", encoding="utf-8")
+    catalog = TemplateCatalog(core, include_plugin_templates=True)
+
+    [template] = catalog.list_templates(backend="qibocal_emulator")
+    assert template.model_dump() == {
+        "id": "qibocal_emulator_calibration",
+        "name": "Qibocal Emulator Calibration",
+        "description": template.description,
+        "category": "testing",
+        "backend": "qibocal_emulator",
+        "filename": "qibocal_emulator.py",
+        "function_name": "qibocal_emulator_calibration",
+    }
+    assert template.description
+
+    with_code = catalog.get_template("qibocal_emulator_calibration")
+    assert with_code.code == (FLOW_TEMPLATES_DIR / "qibocal_emulator.py").read_text(
+        encoding="utf-8"
+    )
+    assert "def qibocal_emulator_calibration(" in with_code.code
+
+
+def test_the_package_declares_only_the_plugin_entry_point():
+    pyproject = tomllib.loads((PLUGIN_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert pyproject["project"]["entry-points"] == {
+        "qdash.plugins": {"qibocal_emulator": "qdash_qibocal_emulator.plugin:PLUGIN"}
+    }
+
+
+def test_qibocal_is_an_optional_backend_extra():
+    """The API installs the base package on Python 3.11 without Qibocal's plotly 7."""
+    project = tomllib.loads((PLUGIN_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert project["dependencies"] == ["numpy>=1.26.0", "qdash-plugin-sdk"]
+    assert project["optional-dependencies"] == {
+        "backend": [
+            "kaleido>=1.0.0",
+            "qibo>=0.3.1,<0.4",
+            "qibocal>=0.2.7,<0.3",
+            "qibolab>=0.2.8,<0.3",
+        ]
+    }
+
+
+def test_the_plugin_spec_contributes_the_backend_and_its_tasks():
+    [backend] = PLUGIN.backends
+    assert PLUGIN.id == "qibocal_emulator"
+    # The spec pins the literal contract version once; the backend inherits it.
+    assert PLUGIN.sdk_api_version == "1.0.0"
+    assert QibocalEmulatorBackend.sdk_api_version is None
+    assert backend.name == "qibocal_emulator"
+    assert backend.adapter == "qdash_qibocal_emulator.backend:QibocalEmulatorBackend"
+    assert backend.manifest is MANIFEST
+    assert backend.task_modules == ("qdash_qibocal_emulator.tasks",)
+
+
+def test_the_plugin_builds_the_backend_without_an_adapter(tmp_path, monkeypatch):
+    app = tmp_path / "config" / "app"
+    app.mkdir(parents=True)
+    (app / "plugins.yaml").write_text(
+        textwrap.dedent(
+            """
+            default_backend: qibocal_emulator
+            backends:
+              qibocal_emulator:
+                options:
+                  platform: dummy
+            """
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", tmp_path / "config")
+    monkeypatch.setattr(plugin_registry, "entry_points", lambda *, group: EntryPoints(()))
+    clear_plugin_registry_cache()
+    register_plugin(PLUGIN)
+    clear_cache()
+    try:
+        assert "qibocal_emulator" in available_backends()
+        assert backend_class("qibocal_emulator") is QibocalEmulatorBackend
+        backend = create_backend("qibocal_emulator", {"backend_options": {"platform": "dummy"}})
+        assert isinstance(backend, QibocalEmulatorBackend)
+        assert backend.options.platform == "dummy"
+    finally:
+        clear_plugin_registry_cache()
+        clear_cache()

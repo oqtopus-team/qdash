@@ -24,18 +24,18 @@ MODEL = ChipRoundModel(wiring=WIRING, coupling_ids=frozenset({"0-1", "4-5", "8-9
 
 def _spec(*steps: dict[str, Any], targets: dict[str, Any] | None = None) -> dict[str, Any]:
     return {
-        "spec_version": 2,
+        "spec_version": 3,
         "targets": targets or {"qids": ["0", "8", "1", "9"]},
         "steps": list(steps),
     }
 
 
-def _custom_1q(**fields: Any) -> dict[str, Any]:
-    return {"type": "CustomOneQubit", "tasks": [{"name": "CheckRabi"}], **fields}
+def _one_qubit(**fields: Any) -> dict[str, Any]:
+    return {"type": "OneQubit", "tasks": [{"name": "CheckRabi"}], **fields}
 
 
-def _custom_2q(**fields: Any) -> dict[str, Any]:
-    return {"type": "CustomTwoQubit", "tasks": [{"name": "CheckCrossResonance"}], **fields}
+def _two_qubit(**fields: Any) -> dict[str, Any]:
+    return {"type": "TwoQubit", "tasks": [{"name": "CheckCrossResonance"}], **fields}
 
 
 def _service(model: ChipRoundModel = MODEL) -> tuple[CalibrationPipelineService, list[str]]:
@@ -49,8 +49,8 @@ def _service(model: ChipRoundModel = MODEL) -> tuple[CalibrationPipelineService,
     repository.list_by_project.return_value = []
     service = CalibrationPipelineService(
         repository,
-        default_backend=lambda: "fake",
-        available_backends=lambda: ["fake"],
+        default_backend=lambda: "qubex_emulator",
+        available_backends=lambda: ["qubex_emulator"],
         backend_tasks=lambda _backend: [],
         chip_round_model=chip_model,
     )
@@ -68,20 +68,19 @@ def _problems(spec: dict[str, Any], model: ChipRoundModel = MODEL) -> list[tuple
 
 def test_schema_and_catalog_expose_manual_modes() -> None:
     definitions = pipeline_spec_json_schema()["$defs"]
-    for name in ("OneQubitCheckStep", "OneQubitFineTuneStep", "CustomOneQubitStep"):
-        assert "manual" in definitions[name]["properties"]["execution_mode"]["enum"]
-        assert "rounds" in definitions[name]["properties"]
-    for name in ("TwoQubitCalibrationStep", "CustomTwoQubitStep"):
-        mode = definitions[name]["properties"]["execution_mode"]
-        assert mode["default"] == "automatic" and set(mode["enum"]) == {"automatic", "manual"}
-    catalog = _service()[0].catalog("project", "fake")
+    one_qubit = definitions["OneQubitStep"]["properties"]
+    assert "manual" in one_qubit["execution_mode"]["enum"]
+    assert "rounds" in one_qubit
+    mode = definitions["TwoQubitStep"]["properties"]["execution_mode"]
+    assert mode["default"] == "automatic" and set(mode["enum"]) == {"automatic", "manual"}
+    catalog = _service()[0].catalog("project", "qubex_emulator")
     assert catalog.one_qubit_execution_modes[-1] == "manual"
     assert catalog.two_qubit_execution_modes == ["automatic", "manual"]
 
 
 def test_automatic_specs_dump_and_digest_as_before() -> None:
     spec = CalibrationPipelineSpec.model_validate(
-        _spec(_custom_1q(), _custom_2q(), {"type": "TwoQubitCalibration", "max_parallel_ops": 4})
+        _spec(_one_qubit(), _two_qubit(), _two_qubit(step_id="capped", max_parallel_ops=4))
     )
     dump = spec.model_dump(mode="json")
     for step in dump["steps"]:
@@ -89,9 +88,9 @@ def test_automatic_specs_dump_and_digest_as_before() -> None:
     assert "execution_mode" not in dump["steps"][1] and "execution_mode" not in dump["steps"][2]
     # The digest of an automatic spec does not depend on the new fields' defaults.
     explicit = _spec(
-        _custom_1q(),
-        _custom_2q(execution_mode="automatic"),
-        {"type": "TwoQubitCalibration", "max_parallel_ops": 4},
+        _one_qubit(),
+        _two_qubit(execution_mode="automatic"),
+        _two_qubit(step_id="capped", max_parallel_ops=4),
     )
     assert CalibrationPipelineSpec.model_validate(explicit).plan_digest() == spec.plan_digest()
 
@@ -99,8 +98,8 @@ def test_automatic_specs_dump_and_digest_as_before() -> None:
 def test_manual_specs_round_trip_through_their_dump() -> None:
     spec = CalibrationPipelineSpec.model_validate(
         _spec(
-            _custom_1q(execution_mode="manual", rounds=[["0", "8"], ["1", "9"]]),
-            _custom_2q(execution_mode="manual", rounds=[[["0", "1"]], [["8", "9"]]]),
+            _one_qubit(execution_mode="manual", rounds=[["0", "8"], ["1", "9"]]),
+            _two_qubit(execution_mode="manual", rounds=[[["0", "1"]], [["8", "9"]]]),
         )
     )
     dump = spec.model_dump(mode="json")
@@ -112,15 +111,15 @@ def test_manual_specs_round_trip_through_their_dump() -> None:
 @pytest.mark.parametrize(
     ("step", "message"),
     [
-        (_custom_1q(rounds=[["0"]]), "rounds is only accepted with execution_mode='manual'"),
-        (_custom_1q(execution_mode="manual"), "requires rounds"),
-        (_custom_1q(execution_mode="manual", rounds=[[0]]), "Input should be a valid string"),
+        (_one_qubit(rounds=[["0"]]), "rounds is only accepted with execution_mode='manual'"),
+        (_one_qubit(execution_mode="manual"), "requires rounds"),
+        (_one_qubit(execution_mode="manual", rounds=[[0]]), "Input should be a valid string"),
         (
-            _custom_2q(execution_mode="manual", rounds=[[["0", "1"]]], max_parallel_ops=10),
+            _two_qubit(execution_mode="manual", rounds=[[["0", "1"]]], max_parallel_ops=10),
             "max_parallel_ops only caps automatic CR groups",
         ),
-        (_custom_2q(execution_mode="manual", rounds=[[["0", "1", "2"]]]), "at most 2 items"),
-        (_custom_2q(execution_mode="scheduled"), "execution_mode"),
+        (_two_qubit(execution_mode="manual", rounds=[[["0", "1", "2"]]]), "at most 2 items"),
+        (_two_qubit(execution_mode="scheduled"), "execution_mode"),
     ],
 )
 def test_spec_validation_rejects_inconsistent_rounds(step: dict[str, Any], message: str) -> None:
@@ -130,8 +129,8 @@ def test_spec_validation_rejects_inconsistent_rounds(step: dict[str, Any], messa
 
 def test_dry_run_checks_rounds_against_the_chip() -> None:
     spec = _spec(
-        _custom_1q(execution_mode="manual", rounds=[["0", "1"], ["8", "9"]]),
-        _custom_2q(execution_mode="manual", rounds=[[["1", "0"]]]),
+        _one_qubit(execution_mode="manual", rounds=[["0", "1"], ["8", "9"]]),
+        _two_qubit(execution_mode="manual", rounds=[[["1", "0"]]]),
     )
     assert _problems(spec) == [
         (
@@ -153,9 +152,9 @@ def test_dry_run_checks_rounds_against_the_chip() -> None:
 
 def test_dry_run_checks_candidates_only_before_the_first_filter() -> None:
     spec = _spec(
-        _custom_1q(step_name="first", execution_mode="manual", rounds=[["0", "8"]]),
+        _one_qubit(step_id="first", execution_mode="manual", rounds=[["0", "8"]]),
         {"type": "FilterByStatus", "step": "first"},
-        _custom_1q(step_name="second", execution_mode="manual", rounds=[["0"]]),
+        _one_qubit(step_id="second", execution_mode="manual", rounds=[["0"]]),
         targets={"mux_ids": [0, 2], "exclude_qids": ["2", "3", "10", "11"]},
     )
     assert _problems(spec) == [
@@ -170,7 +169,7 @@ def test_dry_run_checks_candidates_only_before_the_first_filter() -> None:
 def test_specs_without_manual_steps_do_not_read_the_chip() -> None:
     service, loads = _service()
     service._validate_manual_rounds(
-        "project", "chip", CalibrationPipelineSpec.model_validate(_spec(_custom_1q())), []
+        "project", "chip", CalibrationPipelineSpec.model_validate(_spec(_one_qubit())), []
     )
     assert loads == []
 
@@ -182,7 +181,7 @@ def test_missing_wiring_is_a_warning_not_a_pass() -> None:
         "project",
         "chip",
         CalibrationPipelineSpec.model_validate(
-            _spec(_custom_1q(execution_mode="manual", rounds=[["0", "8"], ["1", "9"]]))
+            _spec(_one_qubit(execution_mode="manual", rounds=[["0", "8"], ["1", "9"]]))
         ),
         problems,
     )
@@ -205,11 +204,11 @@ def test_dry_run_resolves_mux_targets_and_rounds_with_the_topology_mapping() -> 
         ),
     )
     targets = {"mux_ids": [9, 2], "exclude_qids": ["38"]}
-    ok = _spec(_custom_1q(execution_mode="manual", rounds=[["36", "5"], ["41"]]), targets=targets)
+    ok = _spec(_one_qubit(execution_mode="manual", rounds=[["36", "5"], ["41"]]), targets=targets)
     assert _problems(ok, model) == []
 
     shared = _spec(
-        _custom_1q(execution_mode="manual", rounds=[["36", "41"], ["5"]]), targets=targets
+        _one_qubit(execution_mode="manual", rounds=[["36", "41"], ["5"]]), targets=targets
     )
     [(path, message)] = _problems(shared, model)
     assert path == "steps[0].rounds" and "share MUX 9" in message
@@ -217,7 +216,7 @@ def test_dry_run_resolves_mux_targets_and_rounds_with_the_topology_mapping() -> 
 
 def test_dry_run_rejects_rounds_against_an_unusable_topology() -> None:
     model = ChipRoundModel(wiring=None, mapping_error="the MUX mapping of chip 'chip' is unusable")
-    spec = _spec(_custom_1q(execution_mode="manual", rounds=[["0", "8"], ["1", "9"]]))
+    spec = _spec(_one_qubit(execution_mode="manual", rounds=[["0", "8"], ["1", "9"]]))
     assert _problems(spec, model) == [
         ("steps[0].rounds", "the MUX mapping of chip 'chip' is unusable")
     ]

@@ -1,11 +1,11 @@
 from typing import Annotated, ClassVar
 
-from bunnet import Document
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, IndexModel
 
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.lookups import user_id_for_username
+from qdash.dbmodel.odm import Document
 
 
 class ExecutionCounterDocument(Document):

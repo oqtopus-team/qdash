@@ -15,7 +15,7 @@ Here, ``run`` executes in the current flow run and a failed step raises its own 
 
 Example:
     ```python
-    from qdash.calibration import CustomOneQubit, MuxTargets, TaskCall
+    from qdash.calibration import MuxTargets, OneQubit, TaskCall
     from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
 
 
@@ -25,7 +25,7 @@ Example:
         session = CalibrationSession.from_context(context)
         return session.run(
             targets=MuxTargets(mux_ids),
-            steps=[CustomOneQubit(step_name="rabi", tasks=[TaskCall(name="CheckRabi")])],
+            steps=[OneQubit(step_id="rabi", tasks=[TaskCall(name="CheckRabi")])],
         )
     ```
 
@@ -48,6 +48,15 @@ from qdash.workflow.service.context import CalibContext
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
+    from qdash.calibration import CalibrationTargets, ExecutionStep
+    from qdash.workflow.service.steps.base import Step
+    from qdash.workflow.service.targets import Target
+
+    SessionTargets = CalibrationTargets | Target | Mapping[str, Any]
+    """Targets a run accepts: a definition, a spec mapping or a runtime target."""
+
+    SessionStep = ExecutionStep | Step | Mapping[str, Any]
+    """A step a run accepts: a definition, a spec mapping or a runtime step."""
 
 __all__ = ["CalibrationSession"]
 
@@ -112,8 +121,8 @@ class CalibrationSession:
 
     def validate(
         self,
-        targets: Any,
-        steps: Sequence[Any],
+        targets: SessionTargets,
+        steps: Sequence[SessionStep],
         *,
         default_run_parameters: Mapping[str, Any] | None = None,
         name: str | None = None,
@@ -127,7 +136,7 @@ class CalibrationSession:
         run when the run starts. Reads and records nothing; ``name`` and ``tags`` are run
         metadata and are not checked.
         """
-        from qdash.workflow.service.definitions import runtime_steps, runtime_target
+        from qdash.workflow.service._internal.definitions import runtime_steps, runtime_target
         from qdash.workflow.service.steps import StepSequence
 
         del name, tags
@@ -142,8 +151,8 @@ class CalibrationSession:
 
     def run(
         self,
-        targets: Any,
-        steps: Sequence[Any],
+        targets: SessionTargets,
+        steps: Sequence[SessionStep],
         *,
         default_run_parameters: Mapping[str, Any] | None = None,
         name: str | None = None,
@@ -180,12 +189,12 @@ class CalibrationSession:
                 closed; nothing is turned into a returned failure.
         """
         from qdash.repository.run_ledger import NOTE_RUN_KEY, NOTE_SESSION_KEY
+        from qdash.workflow.service._internal.definitions import runtime_steps, runtime_target
         from qdash.workflow.service._internal.runs import (
             resolve_launch_names,
             run_calibration_with_runtime,
             workflow_settings,
         )
-        from qdash.workflow.service.definitions import runtime_steps, runtime_target
 
         runtime_targets = runtime_target(targets)
         built = runtime_steps(steps)

@@ -24,4 +24,10 @@ export interface FlowSummary {
     folder?: string | undefined;
     /** Whether the flow source file exists */
     file_exists?: boolean | undefined;
+    /** Whether the flow is archived (read-only) */
+    is_archived?: boolean | undefined;
+    /** When the flow was archived */
+    archived_at?: (string | null) | undefined;
+    /** Target backend name whose work pool runs this flow; null uses the deployment default backend */
+    backend?: (string | null) | undefined;
 }

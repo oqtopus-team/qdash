@@ -5,6 +5,7 @@ import typing
 from ..core.client_wrapper import AsyncClientWrapper, SyncClientWrapper
 from ..core.request_options import RequestOptions
 from ..types.password_reset_response import PasswordResetResponse
+from ..types.success_response import SuccessResponse
 from ..types.token_response import TokenResponse
 from ..types.user import User
 from ..types.user_with_token import UserWithToken
@@ -241,13 +242,53 @@ class AuthClient:
         )
         return _response.data
 
-    def logout(self, *, request_options: typing.Optional[RequestOptions] = None) -> typing.Dict[str, str]:
+    def set_current_user_default_project(
+        self, *, project_id: str, request_options: typing.Optional[RequestOptions] = None
+    ) -> User:
+        """
+        Make a project the current user belongs to their default project.
+
+        The default project is used when a request names no project with the ``X-Project-Id``
+        header. Returns 403 when the user is not an active member of the project.
+
+        Parameters
+        ----------
+        project_id : str
+            Project the user is an active member of
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        User
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.auth.set_current_user_default_project(
+            project_id="project_id",
+        )
+        """
+        _response = self._raw_client.set_current_user_default_project(
+            project_id=project_id, request_options=request_options
+        )
+        return _response.data
+
+    def logout(self, *, request_options: typing.Optional[RequestOptions] = None) -> SuccessResponse:
         """
         Logout the current user.
 
         Returns
         -------
-        dict[str, str]
+        SuccessResponse
             Success message confirming logout
 
         Parameters
@@ -257,7 +298,7 @@ class AuthClient:
 
         Returns
         -------
-        typing.Dict[str, str]
+        SuccessResponse
             Successful Response
 
         Examples
@@ -276,7 +317,7 @@ class AuthClient:
 
     def change_password(
         self, *, current_password: str, new_password: str, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, str]:
+    ) -> SuccessResponse:
         """
         Change the current user's password.
 
@@ -291,7 +332,7 @@ class AuthClient:
 
         Returns
         -------
-        dict[str, str]
+        SuccessResponse
             Success message confirming password change
 
         Parameters
@@ -305,7 +346,7 @@ class AuthClient:
 
         Returns
         -------
-        typing.Dict[str, str]
+        SuccessResponse
             Successful Response
 
         Examples
@@ -635,13 +676,61 @@ class AsyncAuthClient:
         )
         return _response.data
 
-    async def logout(self, *, request_options: typing.Optional[RequestOptions] = None) -> typing.Dict[str, str]:
+    async def set_current_user_default_project(
+        self, *, project_id: str, request_options: typing.Optional[RequestOptions] = None
+    ) -> User:
+        """
+        Make a project the current user belongs to their default project.
+
+        The default project is used when a request names no project with the ``X-Project-Id``
+        header. Returns 403 when the user is not an active member of the project.
+
+        Parameters
+        ----------
+        project_id : str
+            Project the user is an active member of
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        User
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.auth.set_current_user_default_project(
+                project_id="project_id",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.set_current_user_default_project(
+            project_id=project_id, request_options=request_options
+        )
+        return _response.data
+
+    async def logout(self, *, request_options: typing.Optional[RequestOptions] = None) -> SuccessResponse:
         """
         Logout the current user.
 
         Returns
         -------
-        dict[str, str]
+        SuccessResponse
             Success message confirming logout
 
         Parameters
@@ -651,7 +740,7 @@ class AsyncAuthClient:
 
         Returns
         -------
-        typing.Dict[str, str]
+        SuccessResponse
             Successful Response
 
         Examples
@@ -678,7 +767,7 @@ class AsyncAuthClient:
 
     async def change_password(
         self, *, current_password: str, new_password: str, request_options: typing.Optional[RequestOptions] = None
-    ) -> typing.Dict[str, str]:
+    ) -> SuccessResponse:
         """
         Change the current user's password.
 
@@ -693,7 +782,7 @@ class AsyncAuthClient:
 
         Returns
         -------
-        dict[str, str]
+        SuccessResponse
             Success message confirming password change
 
         Parameters
@@ -707,7 +796,7 @@ class AsyncAuthClient:
 
         Returns
         -------
-        typing.Dict[str, str]
+        SuccessResponse
             Successful Response
 
         Examples

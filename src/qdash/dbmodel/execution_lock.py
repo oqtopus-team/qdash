@@ -1,13 +1,14 @@
+from collections.abc import Iterable
 from datetime import datetime
-from typing import Annotated, ClassVar, cast
+from typing import Annotated, ClassVar
 
-from bunnet import Document
 from pydantic import BaseModel, ConfigDict, Field
 from pymongo import ASCENDING, IndexModel
 from pymongo.errors import DuplicateKeyError
 
 from qdash.common.utils.datetime import now
 from qdash.datamodel.system_info import SystemInfoModel
+from qdash.dbmodel.odm import Document
 
 
 class ExecutionLockClaim(BaseModel):
@@ -53,7 +54,7 @@ class ExecutionLockDocument(Document):
     @classmethod
     def get_lock_status(cls, project_id: str) -> bool:
         """Get the lock status for a project, creating an unlocked record if absent."""
-        doc = cast("ExecutionLockDocument | None", cls.find_one({"project_id": project_id}).run())
+        doc = cls.find_one({"project_id": project_id}).run()
         if doc is None:
             doc = cls(project_id=project_id, locked=False)
             doc.save()
@@ -69,7 +70,7 @@ class ExecutionLockDocument(Document):
         passed in.
         """
         timestamp = now()
-        cls.get_motor_collection().update_one(
+        cls.get_collection().update_one(
             {"project_id": project_id},
             {
                 "$set": {
@@ -100,7 +101,7 @@ class ExecutionLockDocument(Document):
         without claims remain project-wide until their owner releases them.
         A conflicting upsert is rejected by the unique project index.
         """
-        collection = cls.get_motor_collection()
+        collection = cls.get_collection()
         timestamp = now()
         if execution_id is not None:
             # Preserve a legacy owner's project-wide reservation without trusting
@@ -147,7 +148,7 @@ class ExecutionLockDocument(Document):
             "project_id": project_id,
             "$and": [*no_conflict, {"claims": {"$not": {"$elemMatch": claim}}}],
         }
-        # Raw pymongo bypasses Bunnet encoding, so system_info is written explicitly.
+        # Raw pymongo bypasses the ODM encoding, so system_info is written explicitly.
         try:
             collection.update_one(
                 query,
@@ -185,31 +186,49 @@ class ExecutionLockDocument(Document):
     @classmethod
     def unlock(cls, project_id: str, execution_id: str | None = None) -> None:
         """Release one execution claim, or every claim for legacy callers."""
-        collection = cls.get_motor_collection()
+        collection = cls.get_collection()
         if execution_id is None:
             collection.update_one(
                 {"project_id": project_id},
                 {"$set": {"locked": False, "execution_id": None, "claims": []}},
             )
             return
-        result = collection.update_one(
+        cls.release_claims(project_id, [execution_id])
+
+    @classmethod
+    def release_claims(
+        cls,
+        project_id: str,
+        owner_ids: Iterable[str],
+        *,
+        release_unowned: bool = False,
+    ) -> bool:
+        """Drop the owners' claims and release the lock once no claim remains.
+
+        When no claim was pulled, a legacy project-wide lock without claims is released
+        only when it is held by one of ``owner_ids``, or is unowned and
+        ``release_unowned`` is set. The top-level ``execution_id`` only mirrors the
+        latest claim once claims exist, so it is not checked after a claim is pulled.
+
+        Returns:
+            Whether a claim was pulled or a legacy lock was released.
+        """
+        collection = cls.get_collection()
+        owners = sorted(owner_ids)
+        no_claims = {"$or": [{"claims": {"$exists": False}}, {"claims": {"$size": 0}}]}
+        pulled = collection.update_one(
             {"project_id": project_id},
-            {"$pull": {"claims": {"execution_id": execution_id}}},
+            {"$pull": {"claims": {"execution_id": {"$in": owners}}}},
         )
-        if result.modified_count:
+        if pulled.modified_count:
             collection.update_one(
-                {"project_id": project_id, "claims": {"$size": 0}},
+                {"project_id": project_id, **no_claims},
                 {"$set": {"locked": False, "execution_id": None}},
             )
-        else:
-            collection.update_one(
-                {
-                    "project_id": project_id,
-                    "execution_id": execution_id,
-                    "$or": [
-                        {"claims": {"$exists": False}},
-                        {"claims": {"$size": 0}},
-                    ],
-                },
-                {"$set": {"locked": False, "execution_id": None}},
-            )
+            return True
+        legacy_owners: list[str | None] = [None, *owners] if release_unowned else [*owners]
+        released = collection.update_one(
+            {"project_id": project_id, **no_claims, "execution_id": {"$in": legacy_owners}},
+            {"$set": {"locked": False, "execution_id": None}},
+        )
+        return bool(released.modified_count)

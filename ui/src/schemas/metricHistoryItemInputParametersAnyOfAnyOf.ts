@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.0.1
  */
 import type { MetricHistoryItemInputParametersAnyOfAnyOfCalibratedAt } from './metricHistoryItemInputParametersAnyOfAnyOfCalibratedAt';
+import type { MetricHistoryItemInputParametersAnyOfAnyOfError } from './metricHistoryItemInputParametersAnyOfAnyOfError';
 import type { MetricHistoryItemInputParametersAnyOfAnyOfSource } from './metricHistoryItemInputParametersAnyOfAnyOfSource';
 
 /**
@@ -18,7 +19,7 @@ export type MetricHistoryItemInputParametersAnyOfAnyOf = {
   required?: boolean;
   value?: unknown;
   value_type?: string;
-  error?: number;
+  error?: MetricHistoryItemInputParametersAnyOfAnyOfError;
   unit?: string;
   description?: string;
   calibrated_at?: MetricHistoryItemInputParametersAnyOfAnyOfCalibratedAt;

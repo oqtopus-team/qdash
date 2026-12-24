@@ -1,0 +1,53 @@
+---
+/**
+ * Inlines an SVG from `docs/diagrams/` so its CSS can read the theme variables
+ * and follow the light/dark switch, which an <img> cannot. Clicking the diagram
+ * or its expand button opens it in a lightbox (src/scripts/diagram-lightbox.ts).
+ */
+interface Props {
+  /** File name in `docs/diagrams/`, without `.svg`. */
+  name: string;
+  caption?: string;
+}
+
+const sources = import.meta.glob<string>("../../diagrams/*.svg", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
+
+// On narrow screens a diagram keeps at least this share of its drawn width and
+// scrolls sideways, so its smallest labels stay readable.
+const MIN_RENDER_SCALE = 0.8;
+
+const { name, caption } = Astro.props;
+const svg = sources[`../../diagrams/${name}.svg`];
+if (!svg) throw new Error(`Unknown diagram: ${name}`);
+
+const viewBoxWidth = Number(/viewBox="[\d.-]+ [\d.-]+ ([\d.]+) [\d.]+"/.exec(svg)?.[1]);
+const style = Number.isFinite(viewBoxWidth)
+  ? `--qd-diagram-min-width: ${Math.round(viewBoxWidth * MIN_RENDER_SCALE)}px`
+  : undefined;
+const expandLabel = caption ? `Expand diagram: ${caption}` : "Expand diagram";
+---
+
+<figure class="qd-diagram" style={style}>
+  <div class="qd-diagram-frame">
+    <div class="qd-diagram-scroll">
+      <Fragment set:html={svg} />
+    </div>
+    <button type="button" class="qd-diagram-expand" aria-label={expandLabel} aria-haspopup="dialog">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polyline points="15 3 21 3 21 9"></polyline>
+        <polyline points="9 21 3 21 3 15"></polyline>
+        <line x1="21" y1="3" x2="14" y2="10"></line>
+        <line x1="3" y1="21" x2="10" y2="14"></line>
+      </svg>
+    </button>
+  </div>
+  {caption && <figcaption>{caption}</figcaption>}
+</figure>
+
+<script>
+  import "../scripts/diagram-lightbox";
+</script>

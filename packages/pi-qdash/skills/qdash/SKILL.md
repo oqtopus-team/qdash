@@ -161,10 +161,10 @@ not the objective itself.
 
 ## Composing a calibration pipeline
 
-A calibration pipeline spec is a JSON description of one calibration run: `spec_version: 2`, targets, an ordered list of steps, and the settings of each task call. QDash validates it against the chip, backend, and task catalog and records an execution for each step it reaches. The spec can only name the step types and tasks QDash exposes; it cannot contain code.
+A calibration pipeline spec is a JSON description of one calibration run: `spec_version: 3`, targets, an ordered list of steps, and the settings of each task call. QDash validates it against the chip, backend, and task catalog and records an execution for each step it reaches. The spec can only name the step types and tasks QDash exposes; it cannot contain code.
 
 When composing several steps in Code Mode, use the pure `qdash.calibration` builders
-(`taskCall`, `customOneQubit`, `filterByStatus`, targets, and sweeps). Load
+(`taskCall`, `oneQubit`, `filterByStatus`, targets, and sweeps). Load
 `qdash_create_pipeline_plan` first, build the spec, and call
 `tools.qdash_create_pipeline_plan({ chipId, spec })`. This persists a validated proposal but
 starts nothing. Resolve reported problems, then pass its `plan_id` as `planId` to a direct
@@ -177,19 +177,36 @@ an ordinary pipeline.
 
 A step's `tasks` are calls, not names: `{"name": "CheckRamsey", "call_id": "ramsey_fine", "run": {"detuning": 0.0002}}`. Put `run`, `input`, and `update_calibration_parameters` on the call itself; to share a value such as `shots`, repeat it on each call that needs it, or use `default_run_parameters` for run values every task shares. The top-level `task_parameters` (per-task defaults) is deprecated: QDash still applies it, under each call's own settings, and planning reports a warning. Do not add it to a new spec. One step may run the same task several times (a coarse and a fine Ramsey, two Configure/Rabi rounds) when every occurrence has its own `call_id`; a task that appears once may omit it. Each call on each target gets its own `task_id` in the results.
 
+The calibration step types are `OneQubit` (qubit tasks) and `TwoQubit` (coupling tasks). Both require `tasks` with at least one call and run exactly those calls; there is no default task list and no `configure` flag. To configure the hardware first, put `{"name": "Configure"}` as the first call. Name each step with `step_id` (lowercase letters, digits, and underscores, starting with a letter); without one a `OneQubit` step is `one_qubit` and a `TwoQubit` step is `two_qubit`. QDash accepts only `spec_version: 3`. It rejects older specs and the removed step types (`OneQubitCheck`, `OneQubitFineTune`, `CustomOneQubit`, `TwoQubitCalibration`, `CustomTwoQubit`) with a problem for each, and does not convert them; rewrite such a spec instead of retrying it.
+
+```json
+{
+  "spec_version": 3,
+  "targets": {"mux_ids": [0, 1]},
+  "steps": [
+    {"type": "OneQubit", "step_id": "one_qubit_check", "tasks": [{"name": "Configure"}, {"name": "CheckRabi"}, {"name": "CheckT1"}]},
+    {"type": "FilterByStatus"},
+    {"type": "OneQubit", "step_id": "rb", "tasks": [{"name": "X90InterleavedRandomizedBenchmarking"}]},
+    {"type": "FilterByMetric", "call_id": "X90InterleavedRandomizedBenchmarking", "metric": "x90_gate_fidelity", "threshold": 0.99}
+  ]
+}
+```
+
 Workflow:
 
-1. `qdash_get_pipeline_catalog` — read the step types (with what each needs from an earlier step and its default task list), the one-qubit modes, the task names by type, and a one-line description of each documented task. Use only names from this catalog. Before choosing a task for a custom step, call it again with `taskNames` to read when to use the task and its prerequisites; the prerequisites explain, and `qdash_plan_pipeline` reports what is actually missing.
-2. Turn the request into steps. Start from the catalog defaults and the flow templates (`qdash_query` with `flow_templates`, then `flow_template` for one template's task list): `OneQubitCheck` and `OneQubitFineTune` carry the standard one-qubit sequences, `TwoQubitCalibration` the two-qubit chain. Use `CustomOneQubit` / `CustomTwoQubit` only where the user wants a different task list, and keep the task order the templates use.
-3. `qdash_plan_pipeline` — validate. A result with problems is not an error: each problem carries a path into the spec (`steps[2].tasks[0]`, `targets.qids[1]`); fix it and plan again until it is valid. Warnings do not make a spec invalid but usually mean a filter reads a different step than intended. A result with `migrated_spec` means the spec used the version 1 shape; plan the migrated spec.
+1. `qdash_get_pipeline_catalog` — read the step types (with what each needs from an earlier step), the one-qubit modes, the task names by type, and a one-line description of each documented task. Use only names from this catalog. Before choosing a task for a step, call it again with `taskNames` to read when to use the task and its prerequisites; the prerequisites explain, and `qdash_plan_pipeline` reports what is actually missing.
+2. Turn the request into steps. Take the task lists from the flow templates (`qdash_query` with `flow_templates`, then `flow_template` for one template's task list): the standard one-qubit check, the one-qubit fine-tune, and the two-qubit chain. Write each as a `OneQubit` or `TwoQubit` step with those tasks and a descriptive `step_id` (for example `one_qubit_check`, `one_qubit_fine_tune`, `two_qubit_calibration`). Change the task list only where the user wants a different one, and keep the task order the templates use.
+3. `qdash_plan_pipeline` — validate. A result with problems is not an error: each problem carries a path into the spec (`steps[2].tasks[0]`, `targets.qids[1]`); fix it and plan again until it is valid. Warnings do not make a spec invalid but usually mean a filter reads a different step than intended. A problem at `spec_version` or about a removed step type means the spec uses an older shape; rewrite it with `OneQubit` / `TwoQubit` steps as the problems describe.
 4. Store the proposal with `qdash_create_pipeline_plan` and show its resolved targets, steps, settings, and warnings. Call `qdash_run_pipeline` directly with the same `chipId`, returned `plan_id` as `planId`, and the objective's `calibrationSessionId` (see Calibration sessions). The host binds approval to the fetched content. Alternatively, use the validated `spec` path; never supply both `spec` and `planId`. The execution is confirmation-gated. Say that completed tasks write their calibrated parameters to QDash directly; there is no candidate gate, so inside an agent calibration session use the session's actions instead.
 5. `qdash_wait_execution` with the returned `execution_id`. It returns when the whole run has finished, not just its first step. Then summarize which targets passed and which failed, fetch the figures of failed tasks with `qdash_get_task_figures` so the user sees them, and read `qdash_get_task_knowledge` for any task whose result needs interpretation.
 
 Rules:
 
 - Targets are either `qids` or `mux_ids` (with optional `exclude_qids`), never both. Prefer MUX targets for more than a few qubits; hardware scheduling works per MUX.
-- `FilterByStatus` and `FilterByMetric` are only valid after a one-qubit step. Put a filter before any two-qubit step. Without `step` they read the latest `OneQubitFineTune` or `OneQubitCheck`; to filter on a custom step or on one call, set `step` to its `step_id` (a custom step's `step_name`) and `call_id` to the call, e.g. `{"type": "FilterByMetric", "step": "coherence", "call_id": "ramsey_fine", "metric": "t2_star", "threshold": 10}`. A failed or missing call removes the qubit; QDash never falls back to another call of the same task.
-- Give two steps of the same type distinct `step_id` values.
+- `FilterByStatus` and `FilterByMetric` need an earlier `OneQubit` or `BringUp` step. Put a filter before any two-qubit step. Without `step` they read the latest earlier `OneQubit` or `BringUp` step; set `step` to a `step_id` to read another one. `call_id` picks one call of the step it reads, with or without `step`, and must exist in that step, e.g. `{"type": "FilterByMetric", "step": "coherence", "call_id": "ramsey_fine", "metric": "t2_star", "threshold": 10}`. A failed or missing call removes the qubit; QDash never falls back to another call of the same task.
+- A `OneQubit` step derives no step-level metrics, so `FilterByMetric` on it needs `call_id` and an output parameter of that call as `metric`: X90 gate fidelity is `{"call_id": "X90InterleavedRandomizedBenchmarking", "metric": "x90_gate_fidelity"}`, Clifford RB fidelity `{"call_id": "RandomizedBenchmarking", "metric": "fidelity"}`, and average T1 `{"call_id": "CheckT1Average", "metric": "t1_average"}`. Only `BringUp` has step-level metrics (`readout_frequency`, `readout_amplitude`, `coarse_qubit_frequency`, `qubit_frequency`) that a filter can read without `call_id`.
+- A `OneQubit` step that comes first runs on the pipeline targets; after a filter or an earlier `OneQubit` / `BringUp` step it runs only on the qubits still selected.
+- Give every calibration step a distinct `step_id`; two steps of the same type need one.
 - Put values into a call's `run` / `input` only when the user asked for them; otherwise leave QDash's defaults.
 - A failed call stops that target's later calls in the step unless the step sets `continue_on_failure` or the call sets `on_failure: "continue"`; `on_failure: "stop"` keeps a prerequisite such as `Configure` fail-fast. Other targets are not affected.
 - A pipeline takes the project execution lock. Check `qdash_list_executions` for a running execution before starting one.
@@ -235,21 +252,17 @@ summary, not one of these dashboards.
 
 When running in pi CLI, use `qdash_config_info` if the profile or non-secret connection settings are unclear.
 
-Use these commands to make pi behave like a QDash-specific harness with persistent session-local context:
+When a session starts, the extension restores the saved context. Without a saved profile it connects with the `QDASH_*` environment when `QDASH_BASE_URL` is set, otherwise with the `config.toml` `default_profile` (or `default`); without a saved chip it selects that connection's default chip. Afterwards, tool calls that name a `profile`, `chipId`, `qid`, or `couplingId` record it as the session context. The user can also manage the context directly with the `/qdash` command, which does not call the model:
 
 ```text
-/qdash-use-profile <profile>
-/qdash-use-chip [chip_id]
-/qdash-use-target qid <qid> | coupling <coupling_id>
-/qdash-use-agent-session <session_id>
-/qdash-investigation-setup [json]
-/qdash-clear-investigation
-/qdash-context
-/qdash-dashboard [limit]
-/qdash-wiring-insights
-/qdash-refresh [limit]
-/qdash-clear-context
+/qdash                          show the current context
+/qdash use <profile> [chip_id]  select a profile and chip (default chip when omitted)
+/qdash chip [chip_id]           switch the chip on the active connection
+/qdash config [profile]         show non-secret configuration
+/qdash clear                    clear the saved context
 ```
+
+Reports such as the dashboard, target report, calibration plan, degradation report, and wiring insights are tools; call them when the user asks in natural language.
 
 Prefer the current context when the user has already selected a profile/chip/session. Tools use that context when parameters are omitted.
 
@@ -270,9 +283,8 @@ Before publishing investigated evidence, verify that every date-based claim resp
 ## Generic timeseries comparison
 
 Use `qdash_compare_timeseries` when the investigation needs to align multiple
-QDash metrics/targets, local CSV sensor logs, or both. For repeated calls, use
-`/qdash-investigation-setup` to store the arbitrary series mappings, window,
-timezone, and transform defaults; explicit tool arguments override the preset.
+QDash metrics/targets, local CSV sensor logs, or both. For repeated calls, pass
+the same series mappings, window, timezone, and transform arguments each time.
 Do not assume a specific
 CSV layout, metric name, target, unit, timestamp format, or timezone:
 

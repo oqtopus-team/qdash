@@ -11,6 +11,19 @@ class ConfigReloadResponse(UniversalBaseModel):
     Response model for config cache reload.
     """
 
-    cleared: typing.Optional[typing.List[str]] = None
+    cleared: typing.Optional[typing.List[str]] = pydantic.Field(default=None)
+    """
+    Configuration files whose cached contents the API reads again
+    """
+
+    restart_required: typing.Optional[typing.List[str]] = pydantic.Field(default=None)
+    """
+    Configuration files a reload does not apply; restart the API and the workflow workers after changing them
+    """
+
+    message: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    What the reload applied and what it did not
+    """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

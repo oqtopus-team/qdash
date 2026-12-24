@@ -1,0 +1,15 @@
+{
+  "name": "@oqtopus-team/agent-ui-spec",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The render_ui catalog and validation shared by the QDash Agent Runtime and the chat UI",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@json-render/core": "0.22.0",
+    "zod": "^4.4.3"
+  }
+}

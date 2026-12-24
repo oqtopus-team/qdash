@@ -25,7 +25,7 @@ def plan_body(**fields: Any) -> dict[str, Any]:
         "expired": False,
         "review_version": 1,
         "review_digest": DIGEST,
-        "spec": {"spec_version": 2},
+        "spec": {"spec_version": 3},
         "target_qids": ["0", "1"],
         "steps": [],
         **fields,
@@ -54,7 +54,7 @@ def test_create_plan_sends_the_spec_and_key_once() -> None:
     body = json.loads(server.requests[0].content)
     assert body["idempotency_key"] == "k1"
     assert body["chip_id"] == CHIP
-    assert body["spec"]["spec_version"] == 2
+    assert body["spec"]["spec_version"] == 3
 
 
 def test_create_plan_is_never_sent_again() -> None:

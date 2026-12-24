@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { strFromU8, unzipSync, type Unzipped } from "fflate";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { formatDateTime } from "@/lib/utils/datetime";
 import type { ForumPostResponse } from "@/schemas";
@@ -400,6 +400,21 @@ describe("buildForumThreadZip", () => {
     const md = strFromU8(files["forum-0009-legacy-post/thread.md"]);
 
     expect(md).toContain("Legacy **markdown** content.");
+  });
+
+  it.each([
+    ["an unknown block type", [{ type: "notABlock", content: "Block text" }]],
+    ["a nested child of an unknown type", [{ type: "paragraph", children: [{ type: "bogus" }] }]],
+    ["a non-object props", [{ type: "paragraph", props: "bold" }]],
+  ])("rejects when content_blocks has %s", async (_label, contentBlocks) => {
+    const post = makePost({
+      number: 10,
+      title: "Malformed blocks",
+      content: "Stored **markdown** content.",
+      content_blocks: contentBlocks,
+    });
+
+    await expect(buildForumThreadZip(post, [])).rejects.toThrow();
   });
 
   it("keeps the original URL when fetch rejects or responds with ok: false", async () => {

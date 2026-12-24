@@ -22,7 +22,7 @@ class ExecutionPlanStep(UniversalBaseModel):
 
     type: str = pydantic.Field()
     """
-    Step class, e.g. CustomOneQubit
+    Step class, e.g. OneQubit
     """
 
     name: str = pydantic.Field()

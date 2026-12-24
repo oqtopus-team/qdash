@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 import pytest
 
-from qdash.api.services.agent_apply_reconciliation import reconcile_unsettled_applies
-from qdash.api.services.calibration_session_lifecycle import CalibrationSessionLifecycle
+from qdash.api.services.calibration_session.apply_reconciliation import reconcile_unsettled_applies
+from qdash.api.services.calibration_session.lifecycle import CalibrationSessionLifecycle
 from qdash.api.services.execution_reconciliation import (
     MISSING_FLOW_RUN_GRACE_SECONDS,
     ORPHAN_LOCK_GRACE_SECONDS,
@@ -71,16 +71,13 @@ def _stuck_apply(
 
 
 def _saved(commit_id: str = "commit-1") -> AgentCandidateCommitDocument:
-    saved = cast(
-        "AgentCandidateCommitDocument | None",
-        AgentCandidateCommitDocument.find_one({"commit_id": commit_id}).run(),
-    )
+    saved = AgentCandidateCommitDocument.find_one({"commit_id": commit_id}).run()
     assert saved is not None
     return saved
 
 
 def _leases() -> int:
-    return cast("int", AgentBackendApplyLockDocument.find({}).count())
+    return AgentBackendApplyLockDocument.find({}).count()
 
 
 def _prefect(states: dict[str, str | None]) -> Any:
@@ -165,8 +162,8 @@ def test_a_retry_minted_after_the_read_is_never_touched(init_db: Any) -> None:
     _stuck_apply(backend_status="queued", operation_id=old_run, requested_ago=3600)
 
     def retried_meanwhile(_ids: Sequence[str]) -> Mapping[str, str | None]:
-        AgentBackendApplyLockDocument.get_motor_collection().delete_many({})
-        AgentCandidateCommitDocument.get_motor_collection().update_one(
+        AgentBackendApplyLockDocument.get_collection().delete_many({})
+        AgentCandidateCommitDocument.get_collection().update_one(
             {"commit_id": "commit-1"},
             {"$set": {"backend_status": "dispatching", "backend_dispatch_token": RETRY_ATTEMPT}},
         )
@@ -193,7 +190,7 @@ def test_a_lease_left_by_an_interrupted_release_is_freed_by_the_next_sweep(
     init_db: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The first sweep fails the apply but its release breaks; the next one frees the chip."""
-    import qdash.api.services.agent_apply_reconciliation as reconciliation
+    import qdash.api.services.calibration_session.apply_reconciliation as reconciliation
 
     flow_run_id = str(uuid4())
     _stuck_apply(backend_status="applying", operation_id=flow_run_id, requested_ago=600)
@@ -214,7 +211,7 @@ def test_a_lease_left_by_an_interrupted_release_is_freed_by_the_next_sweep(
 
 
 def test_a_lease_of_an_unsettled_apply_is_never_released_as_orphaned(init_db: Any) -> None:
-    from qdash.api.services.agent_apply_reconciliation import release_orphaned_leases
+    from qdash.api.services.calibration_session.apply_reconciliation import release_orphaned_leases
 
     _stuck_apply(backend_status="applying", operation_id=str(uuid4()), requested_ago=0)
 

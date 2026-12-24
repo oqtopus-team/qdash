@@ -1,4 +1,4 @@
-"""Tests for the declarative calibration pipeline spec (version 2)."""
+"""Tests for the declarative calibration pipeline spec (version 3)."""
 
 from __future__ import annotations
 
@@ -13,14 +13,16 @@ from qdash.datamodel.calibration_pipeline import (
     CHECK_1Q_TASKS,
     FULL_1Q_TASKS,
     FULL_2Q_TASKS,
+    REMOVED_STEP_TYPES,
+    SPEC_V3_CHANGES,
     STEP_CATALOG,
     BringUpStep,
     CalibrationPipelineSpec,
-    CustomOneQubitStep,
-    FilterByStatusStep,
-    LegacyExecutionModeError,
-    OneQubitCheckStep,
-    migrate_pipeline_spec,
+    OneQubitStep,
+    TwoQubitStep,
+    UnsupportedPipelineSpecError,
+    check_spec_version,
+    legacy_spec_problems,
     pipeline_spec_json_schema,
     pipeline_warnings,
     step_calls,
@@ -30,11 +32,20 @@ from qdash.datamodel.calibration_pipeline import (
 from qdash.datamodel.task_call import TaskCall, normalize_calls
 
 
+def one_qubit(*task_names: str, **fields: object) -> dict[str, object]:
+    tasks = [{"name": name} for name in task_names or ("CheckRabi",)]
+    return {"type": "OneQubit", "tasks": tasks, **fields}
+
+
+def two_qubit(**fields: object) -> dict[str, object]:
+    return {"type": "TwoQubit", "tasks": [{"name": "CheckCrossResonance"}], **fields}
+
+
 def spec(**overrides: object) -> dict[str, object]:
     base: dict[str, object] = {
-        "spec_version": 2,
+        "spec_version": 3,
         "targets": {"qids": ["0", "1"]},
-        "steps": [{"type": "OneQubitCheck"}],
+        "steps": [one_qubit()],
     }
     base.update(overrides)
     return base
@@ -48,13 +59,35 @@ def names(calls: list[TaskCall]) -> list[str]:
     return [call.name for call in calls]
 
 
-def test_defaults_fill_in_the_template_task_lists() -> None:
-    parsed = parse(steps=[{"type": "OneQubitCheck"}, {"type": "TwoQubitCalibration"}])
+def as_json(calls: list[TaskCall]) -> list[dict[str, Any]]:
+    return [call.model_dump(mode="json", exclude_none=True) for call in calls]
+
+
+def test_one_and_two_qubit_steps_run_exactly_the_tasks_they_list() -> None:
+    parsed = parse(
+        steps=[
+            {"type": "OneQubit", "tasks": as_json(CHECK_1Q_TASKS)},
+            {"type": "TwoQubit", "tasks": as_json(FULL_2Q_TASKS)},
+        ]
+    )
+    assert isinstance(parsed.steps[0], OneQubitStep)
+    assert isinstance(parsed.steps[1], TwoQubitStep)
     assert step_tasks(parsed.steps[0]) == names(CHECK_1Q_TASKS)
     assert step_tasks(parsed.steps[1]) == names(FULL_2Q_TASKS)
     assert [call.call_id for call in step_calls(parsed.steps[0])] == names(CHECK_1Q_TASKS)
+    assert [step_id(step) for step in parsed.steps] == ["one_qubit", "two_qubit"]
     assert parsed.name is None
     assert parsed.all_tasks() == names(CHECK_1Q_TASKS) + names(FULL_2Q_TASKS)
+
+
+@pytest.mark.parametrize("step_type", ["OneQubit", "TwoQubit"])
+def test_one_and_two_qubit_steps_have_no_default_tasks(step_type: str) -> None:
+    with pytest.raises(ValidationError, match="tasks\n  Field required"):
+        parse(steps=[one_qubit(), {"type": step_type}])
+    with pytest.raises(ValidationError, match="at least 1 item"):
+        parse(steps=[one_qubit(), {"type": step_type, "tasks": []}])
+    assert STEP_CATALOG[step_type].default_tasks == ()
+    assert STEP_CATALOG[step_type].step_metrics == ()
 
 
 def test_name_is_optional_and_left_out_of_dumps_when_omitted() -> None:
@@ -76,10 +109,8 @@ def test_default_lists_are_valid_call_lists() -> None:
 
 
 def test_spec_version_is_required() -> None:
-    with pytest.raises(ValidationError, match="spec_version"):
-        CalibrationPipelineSpec.model_validate(
-            {"targets": {"qids": ["0"]}, "steps": [{"type": "OneQubitCheck"}]}
-        )
+    with pytest.raises(ValidationError, match="spec_version 1 is no longer accepted"):
+        CalibrationPipelineSpec.model_validate({"targets": {"qids": ["0"]}, "steps": [one_qubit()]})
 
 
 def test_targets_need_exactly_one_kind() -> None:
@@ -126,6 +157,18 @@ def test_bring_up_mode_defaults_to_parallel_by_mux_and_keeps_old_digests() -> No
         parse(steps=[{"type": "BringUp", "execution_mode": "manual"}])
 
 
+def test_bring_up_continue_on_failure_defaults_off_and_keeps_old_digests() -> None:
+    default = parse(steps=[{"type": "BringUp"}])
+    assert isinstance(default.steps[0], BringUpStep)
+    assert default.steps[0].continue_on_failure is False
+    assert "continue_on_failure" not in default.model_dump(mode="json")["steps"][0]
+    explicit_off = parse(steps=[{"type": "BringUp", "continue_on_failure": False}])
+    assert explicit_off.plan_digest() == default.plan_digest()
+    best_effort = parse(steps=[{"type": "BringUp", "continue_on_failure": True}])
+    assert best_effort.model_dump(mode="json")["steps"][0]["continue_on_failure"] is True
+    assert best_effort.plan_digest() != default.plan_digest()
+
+
 @pytest.mark.parametrize(
     "field",
     ["tags", "default_run_parameters", "task_parameters", "targets.exclude_qids"],
@@ -149,16 +192,12 @@ def test_optional_collections_reject_null_and_publish_their_default(field: str) 
     assert "anyOf" not in published
 
 
-@pytest.mark.parametrize(
-    "step",
-    [
-        {"type": "TwoQubitCalibration"},
-        {"type": "CustomTwoQubit", "tasks": [{"name": "CheckCrossResonance"}]},
-    ],
-)
-def test_two_qubit_cap_is_unset_until_given(step: dict[str, Any]) -> None:
-    def two_qubit(**fields: object) -> dict[str, Any]:
-        parsed = parse(steps=[{"type": "OneQubitCheck"}, {**step, **fields}])
+@pytest.mark.parametrize("step_fields", [{}, {"step_id": "cr"}])
+def test_two_qubit_cap_is_unset_until_given(step_fields: dict[str, Any]) -> None:
+    step = two_qubit(**step_fields)
+
+    def dump(**fields: object) -> dict[str, Any]:
+        parsed = parse(steps=[one_qubit(), {**step, **fields}])
         dumped: dict[str, Any] = parsed.model_dump(mode="json")["steps"][1]
         # Every dump validates again.
         CalibrationPipelineSpec.model_validate(parsed.model_dump(mode="json"))
@@ -166,31 +205,36 @@ def test_two_qubit_cap_is_unset_until_given(step: dict[str, Any]) -> None:
 
     manual = {"execution_mode": "manual", "rounds": [[["0", "1"]]]}
     # A manual step may leave the cap out or send null, as a client dumping every field does.
-    assert "max_parallel_ops" not in two_qubit(**manual)
-    assert "max_parallel_ops" not in two_qubit(**manual, max_parallel_ops=None)
+    assert "max_parallel_ops" not in dump(**manual)
+    assert "max_parallel_ops" not in dump(**manual, max_parallel_ops=None)
     with pytest.raises(ValidationError, match="max_parallel_ops only caps automatic"):
-        two_qubit(**manual, max_parallel_ops=10)
-    # An automatic step dumps the cap it runs with, as before, so its plan digest is unchanged.
-    assert two_qubit()["max_parallel_ops"] == 10
-    assert two_qubit(max_parallel_ops=None)["max_parallel_ops"] == 10
-    assert two_qubit(max_parallel_ops=4)["max_parallel_ops"] == 4
-    with_default = parse(steps=[{"type": "OneQubitCheck"}, {**step, "max_parallel_ops": 10}])
-    assert parse(steps=[{"type": "OneQubitCheck"}, step]).plan_digest() == (
-        with_default.plan_digest()
-    )
+        dump(**manual, max_parallel_ops=10)
+    # An automatic step dumps the cap it runs with, so an unset cap and 10 share a digest.
+    assert dump()["max_parallel_ops"] == 10
+    assert dump(max_parallel_ops=None)["max_parallel_ops"] == 10
+    assert dump(max_parallel_ops=4)["max_parallel_ops"] == 4
+    with_default = parse(steps=[one_qubit(), {**step, "max_parallel_ops": 10}])
+    assert parse(steps=[one_qubit(), step]).plan_digest() == with_default.plan_digest()
 
 
-def test_filters_need_a_one_qubit_step_before_them() -> None:
-    with pytest.raises(ValidationError, match="needs one_qubit_check or one_qubit_fine_tune"):
+def test_filters_need_a_one_qubit_or_bringup_step_before_them() -> None:
+    with pytest.raises(ValidationError, match="reads the latest earlier OneQubit or BringUp"):
         parse(steps=[{"type": "FilterByStatus"}])
-    # Either one-qubit step satisfies the filter, as in Pipeline._validate.
-    parse(steps=[{"type": "OneQubitFineTune"}, {"type": "FilterByStatus"}])
+    with pytest.raises(ValidationError, match="reads the latest earlier OneQubit or BringUp"):
+        parse(steps=[{"type": "FilterByStatus"}, one_qubit()])
+    # A TwoQubit step has no per-qubit result, so it does not count.
+    with pytest.raises(ValidationError, match="reads the latest earlier OneQubit or BringUp"):
+        parse(
+            targets={"pairs": [["0", "1"]]},
+            steps=[two_qubit(), {"type": "FilterByStatus", "call_id": "CheckCrossResonance"}],
+        )
+    parse(steps=[{"type": "BringUp"}, {"type": "FilterByStatus"}])
     parse(
         steps=[
-            {"type": "OneQubitCheck"},
-            {"type": "FilterByMetric", "metric": "t1", "threshold": 30},
+            one_qubit("CheckT1"),
+            {"type": "FilterByMetric", "call_id": "CheckT1", "metric": "t1", "threshold": 30},
             {"type": "GenerateCRSchedule"},
-            {"type": "TwoQubitCalibration"},
+            two_qubit(),
         ]
     )
 
@@ -199,56 +243,35 @@ def test_unknown_step_types_and_fields_are_rejected() -> None:
     with pytest.raises(ValidationError, match="does not match any of the expected tags"):
         parse(steps=[{"type": "RunShell"}])
     with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
-        parse(steps=[{"type": "OneQubitCheck", "command": "rm -rf /"}])
+        parse(steps=[one_qubit(command="rm -rf /")])
     with pytest.raises(ValidationError):
-        parse(steps=[{"type": "OneQubitCheck", "execution_mode": "parallel"}])
+        parse(steps=[one_qubit(execution_mode="parallel")])
     with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
         parse(
-            steps=[
-                {
-                    "type": "CustomOneQubit",
-                    "tasks": [{"name": "CheckT1", "parameters": {"shots": 1}}],
-                }
-            ]
+            steps=[{"type": "OneQubit", "tasks": [{"name": "CheckT1", "parameters": {"shots": 1}}]}]
         )
 
 
-def test_custom_steps_need_tasks_and_unique_names() -> None:
-    with pytest.raises(ValidationError, match="at least 1 item"):
-        parse(steps=[{"type": "CustomOneQubit", "tasks": []}])
+@pytest.mark.parametrize("field", ["step_name", "configure"])
+def test_version_3_steps_reject_the_removed_fields(field: str) -> None:
+    value = "coh" if field == "step_name" else True
+    with pytest.raises(ValidationError, match=f"{field}\n  Extra inputs are not permitted"):
+        parse(steps=[one_qubit(**{field: value})])
+
+
+def test_step_ids_default_to_the_step_type_and_must_be_unique() -> None:
     with pytest.raises(ValidationError, match="reuses step_id 'a'"):
-        parse(
-            steps=[
-                {"type": "CustomOneQubit", "step_name": "a", "tasks": [{"name": "CheckT1"}]},
-                {"type": "CustomOneQubit", "step_name": "a", "tasks": [{"name": "CheckT2Echo"}]},
-            ]
-        )
-    parsed = parse(
-        steps=[
-            {"type": "CustomOneQubit", "step_name": "coh", "tasks": [{"name": "CheckT1"}]},
-            {"type": "CustomOneQubit", "tasks": [{"name": "CheckRamsey"}]},
-        ]
-    )
-    custom_steps = [step for step in parsed.steps if isinstance(step, CustomOneQubitStep)]
-    assert len(custom_steps) == len(parsed.steps)
-    assert [step.step_name for step in custom_steps] == ["coh", "custom_one_qubit"]
+        parse(steps=[one_qubit("CheckT1", step_id="a"), one_qubit("CheckT2Echo", step_id="a")])
+    with pytest.raises(ValidationError, match="reuses step_id 'one_qubit'"):
+        parse(steps=[one_qubit(), one_qubit()])
+    parsed = parse(steps=[one_qubit("CheckT1", step_id="coh"), one_qubit("CheckRamsey")])
+    assert [step_id(step) for step in parsed.steps] == ["coh", "one_qubit"]
+    assert [step["step_id"] for step in parsed.plan()["steps"]] == ["coh", "one_qubit"]
 
 
 def test_task_names_are_not_calls() -> None:
     with pytest.raises(ValidationError, match=r"is the task name 'CheckT1'.*TaskCall"):
-        parse(steps=[{"type": "CustomOneQubit", "tasks": ["CheckT1"]}])
-
-
-def test_repeated_builtin_steps_need_their_own_step_ids() -> None:
-    with pytest.raises(ValidationError, match="reuses step_id 'one_qubit_check'"):
-        parse(steps=[{"type": "OneQubitCheck"}, {"type": "OneQubitCheck"}])
-    parsed = parse(
-        steps=[
-            {"type": "OneQubitCheck", "step_id": "check_before"},
-            {"type": "OneQubitCheck", "step_id": "check_after"},
-        ]
-    )
-    assert [step["step_id"] for step in parsed.plan()["steps"]] == ["check_before", "check_after"]
+        parse(steps=[{"type": "OneQubit", "tasks": ["CheckT1"]}])
 
 
 # ---------------------------------------------------------------- task calls
@@ -258,8 +281,8 @@ def test_the_same_task_runs_twice_in_one_step_with_its_own_settings() -> None:
     parsed = parse(
         steps=[
             {
-                "type": "CustomOneQubit",
-                "step_name": "ramsey",
+                "type": "OneQubit",
+                "step_id": "ramsey",
                 "tasks": [
                     {"name": "CheckRamsey", "call_id": "coarse", "run": {"detuning": 0.001}},
                     {"name": "CheckRamsey", "call_id": "fine", "run": {"detuning": 0.0002}},
@@ -298,7 +321,7 @@ def test_the_same_task_runs_twice_in_one_step_with_its_own_settings() -> None:
 )
 def test_call_id_rules(tasks: list[dict[str, Any]], message: str) -> None:
     with pytest.raises(ValidationError, match=message):
-        parse(steps=[{"type": "CustomOneQubit", "tasks": tasks}])
+        parse(steps=[{"type": "OneQubit", "tasks": tasks}])
 
 
 def test_call_ids_accept_task_style_names() -> None:
@@ -380,19 +403,21 @@ def test_task_parameters_are_typed_per_task_defaults() -> None:
 
 # ---------------------------------------------------------------- references
 
+RAMSEY: dict[str, Any] = {
+    "type": "OneQubit",
+    "step_id": "ramsey",
+    "tasks": [
+        {"name": "CheckRamsey", "call_id": "coarse"},
+        {"name": "CheckRamsey", "call_id": "fine"},
+    ],
+}
 
-def test_filters_can_reference_a_custom_steps_call() -> None:
+
+def test_filters_can_reference_a_steps_call() -> None:
     parsed = parse(
         steps=[
-            {"type": "OneQubitCheck"},
-            {
-                "type": "CustomOneQubit",
-                "step_name": "ramsey",
-                "tasks": [
-                    {"name": "CheckRamsey", "call_id": "coarse"},
-                    {"name": "CheckRamsey", "call_id": "fine"},
-                ],
-            },
+            one_qubit(step_id="check"),
+            RAMSEY,
             {"type": "FilterByStatus", "step": "ramsey", "call_id": "fine"},
             {
                 "type": "FilterByMetric",
@@ -401,25 +426,47 @@ def test_filters_can_reference_a_custom_steps_call() -> None:
                 "metric": "t2_star",
                 "threshold": 5.0,
             },
+            {"type": "FilterByStatus", "step": "check", "call_id": "CheckRabi"},
         ]
     )
     assert parsed.plan()["steps"][2]["type"] == "FilterByStatus"
 
 
-def test_a_custom_step_alone_satisfies_an_explicit_filter() -> None:
-    parse(
+def test_filter_without_step_reads_the_latest_earlier_one_qubit_or_bringup_step() -> None:
+    # The latest one-qubit step is ramsey, so its calls resolve and check's do not.
+    parse(steps=[one_qubit(step_id="check"), RAMSEY, {"type": "FilterByStatus", "call_id": "fine"}])
+    with pytest.raises(
+        ValidationError,
+        match="references call 'CheckRabi', which the latest earlier one-qubit step 'ramsey'",
+    ):
+        parse(
+            steps=[
+                one_qubit(step_id="check"),
+                RAMSEY,
+                {"type": "FilterByStatus", "call_id": "CheckRabi"},
+            ]
+        )
+    # BringUp counts as a one-qubit step, and its step-level metrics need no call_id.
+    parsed = parse(
         steps=[
-            {"type": "CustomOneQubit", "step_name": "coh", "tasks": [{"name": "CheckT1"}]},
-            {"type": "FilterByStatus", "step": "coh"},
+            RAMSEY,
+            {"type": "BringUp"},
+            {"type": "FilterByMetric", "metric": "qubit_frequency", "threshold": 0.0},
         ]
     )
+    assert pipeline_warnings(parsed) == []
+    with pytest.raises(ValidationError, match="references call 'fine'"):
+        parse(steps=[RAMSEY, {"type": "BringUp"}, {"type": "FilterByStatus", "call_id": "fine"}])
 
 
 @pytest.mark.parametrize(
     ("filter_step", "message"),
     [
         ({"type": "FilterByStatus", "step": "later"}, "references step 'later', which is not an"),
-        ({"type": "FilterByStatus", "call_id": "fine"}, "without the step it belongs to"),
+        (
+            {"type": "FilterByStatus", "call_id": "medium"},
+            "references call 'medium', which the latest earlier one-qubit step 'ramsey' does not",
+        ),
         (
             {"type": "FilterByStatus", "step": "ramsey", "call_id": "medium"},
             "references call 'medium', which step 'ramsey' does not run",
@@ -429,65 +476,75 @@ def test_a_custom_step_alone_satisfies_an_explicit_filter() -> None:
             "set call_id to read an output parameter",
         ),
         (
-            {"type": "FilterByStatus", "step": "two_qubit_calibration"},
+            {"type": "FilterByStatus", "step": "two_qubit"},
             "without qubit results",
         ),
     ],
 )
 def test_bad_filter_references_are_rejected(filter_step: dict[str, Any], message: str) -> None:
     steps: list[dict[str, Any]] = [
-        {
-            "type": "CustomOneQubit",
-            "step_name": "ramsey",
-            "tasks": [
-                {"name": "CheckRamsey", "call_id": "coarse"},
-                {"name": "CheckRamsey", "call_id": "fine"},
-            ],
-        },
+        RAMSEY,
         {"type": "GenerateCRSchedule"},
-        {"type": "TwoQubitCalibration"},
+        two_qubit(),
         filter_step,
-        {"type": "CustomOneQubit", "step_name": "later", "tasks": [{"name": "CheckT1"}]},
+        one_qubit("CheckT1", step_id="later"),
     ]
     with pytest.raises(ValidationError, match=message):
         parse(steps=steps)
 
 
-def test_builtin_step_metric_is_read_from_the_step() -> None:
+@pytest.mark.parametrize(
+    ("metric", "hint"),
+    [
+        (
+            "x90_fidelity",
+            "call_id 'X90InterleavedRandomizedBenchmarking' with metric 'x90_gate_fidelity'",
+        ),
+        ("t1_average", "call_id 'CheckT1Average' with metric 't1_average'"),
+        ("t2_star", "X90InterleavedRandomizedBenchmarking"),
+    ],
+)
+def test_filter_by_metric_on_one_qubit_needs_call_id(metric: str, hint: str) -> None:
+    with pytest.raises(ValidationError, match="set call_id") as caught:
+        parse(
+            steps=[
+                one_qubit("X90InterleavedRandomizedBenchmarking"),
+                {"type": "FilterByMetric", "metric": metric, "threshold": 0.9},
+            ]
+        )
+    assert hint in str(caught.value)
     parse(
         steps=[
-            {"type": "OneQubitFineTune", "step_id": "fine"},
-            {"type": "FilterByMetric", "step": "fine", "metric": "x90_fidelity", "threshold": 0.9},
+            one_qubit("X90InterleavedRandomizedBenchmarking"),
+            {
+                "type": "FilterByMetric",
+                "call_id": "X90InterleavedRandomizedBenchmarking",
+                "metric": "x90_gate_fidelity",
+                "threshold": 0.9,
+            },
         ]
     )
 
 
-def test_warning_when_a_reference_free_filter_skips_a_custom_step() -> None:
-    parsed = parse(
+def test_bringup_step_metric_is_read_from_the_step() -> None:
+    parse(
         steps=[
-            {"type": "OneQubitCheck"},
-            {"type": "CustomOneQubit", "step_name": "ramsey", "tasks": [{"name": "CheckRamsey"}]},
-            {"type": "FilterByStatus"},
+            {"type": "BringUp", "step_id": "bring"},
+            {
+                "type": "FilterByMetric",
+                "step": "bring",
+                "metric": "qubit_frequency",
+                "threshold": 0,
+            },
         ]
     )
-    [(path, message)] = pipeline_warnings(parsed)
-    assert path == "steps[2]"
-    assert "ignores ramsey" in message
-    explicit = parse(
-        steps=[
-            {"type": "OneQubitCheck"},
-            {"type": "CustomOneQubit", "step_name": "ramsey", "tasks": [{"name": "CheckRamsey"}]},
-            {"type": "FilterByStatus", "step": "ramsey"},
-        ]
-    )
-    assert pipeline_warnings(explicit) == []
 
 
 def test_deprecated_task_parameters_is_reported_but_still_applied() -> None:
     parsed = parse(
         steps=[
             {
-                "type": "CustomOneQubit",
+                "type": "OneQubit",
                 "tasks": [
                     {"name": "CheckRamsey", "call_id": "coarse"},
                     {
@@ -530,7 +587,7 @@ def test_task_call_settings_without_task_parameters_do_not_warn() -> None:
     parsed = parse(
         steps=[
             {
-                "type": "CustomOneQubit",
+                "type": "OneQubit",
                 "tasks": [{"name": "CheckRamsey", "run": {"shots": 1024}}],
             }
         ],
@@ -539,226 +596,117 @@ def test_task_call_settings_without_task_parameters_do_not_warn() -> None:
     assert pipeline_warnings(parsed) == []
 
 
-# ---------------------------------------------------------------- plan and migration
+# ---------------------------------------------------------------- plan and older versions
 
 
 def test_plan_lists_resolved_calls_and_digest_is_stable() -> None:
-    parsed = parse(steps=[{"type": "OneQubitCheck", "configure": True}])
+    configured = one_qubit("Configure", "CheckRabi")
+    parsed = parse(steps=[configured])
     plan = parsed.plan()
+    assert plan["spec_version"] == 3
     assert plan["steps"][0]["calls"][0] == {"name": "Configure", "call_id": "Configure"}
-    assert (
-        parsed.plan_digest()
-        == parse(steps=[{"type": "OneQubitCheck", "configure": True}]).plan_digest()
-    )
-    assert parsed.plan_digest() != parse(steps=[{"type": "OneQubitCheck"}]).plan_digest()
+    assert parsed.plan_digest() == parse(steps=[configured]).plan_digest()
+    assert parsed.plan_digest() != parse(steps=[one_qubit("CheckRabi")]).plan_digest()
 
 
-@pytest.mark.parametrize("step_type", ["OneQubitCheck", "OneQubitFineTune"])
-@pytest.mark.parametrize(
-    "tasks",
-    [
-        [{"name": "Configure"}],
-        [{"name": "Configure", "call_id": "explicit"}],
-        [{"name": "CheckRabi", "call_id": "Configure"}],
-    ],
-)
-def test_configure_flag_rejects_a_conflicting_call(
-    step_type: str, tasks: list[dict[str, Any]]
+@pytest.mark.parametrize("version", [None, 1, 2, 4])
+def test_other_spec_versions_are_rejected_not_converted(version: int | None) -> None:
+    raw = spec()
+    if version is None:
+        del raw["spec_version"]
+    else:
+        raw["spec_version"] = version
+    stated = 1 if version is None else version
+    [(path, message)] = legacy_spec_problems(raw)
+    assert path == "spec_version"
+    assert f"spec_version {stated} is no longer accepted" in message
+    with pytest.raises(UnsupportedPipelineSpecError) as caught:
+        check_spec_version(raw)
+    assert caught.value.problems == [(path, message)]
+    assert SPEC_V3_CHANGES in str(caught.value)
+    # The rejection is a ValueError, so callers that only catch that still stop.
+    assert isinstance(caught.value, ValueError)
+    with pytest.raises(ValidationError, match=f"spec_version {stated} is no longer accepted"):
+        CalibrationPipelineSpec.model_validate(raw)
+
+
+MALFORMED_STEPS = [
+    {"type": []},
+    {"type": {}},
+    {"type": 3},
+    {"type": "FilterByMetric", "metric": [], "threshold": 0.9},
+    {"type": "FilterByMetric", "metric": {}, "threshold": 0.9},
+]
+
+
+@pytest.mark.parametrize("version", [2, 3])
+@pytest.mark.parametrize("step", MALFORMED_STEPS)
+def test_malformed_step_values_are_validation_errors_not_crashes(
+    version: int, step: dict[str, Any]
 ) -> None:
-    # configure=True prepends Configure with call_id "Configure"; a step that
-    # also lists Configure, or reuses that id, is a validation problem of the step.
-    with pytest.raises(ValidationError, match="configure=True already runs Configure"):
-        parse(steps=[{"type": step_type, "configure": True, "tasks": tasks}])
-    without_flag = parse(steps=[{"type": step_type, "tasks": tasks}])
-    assert [call.resolved_call_id for call in step_calls(without_flag.steps[0])] == [
-        task.get("call_id", task["name"]) for task in tasks
-    ]
+    raw = spec(spec_version=version, steps=[one_qubit(), step])
+    paths = [path for path, _ in legacy_spec_problems(raw)]
+    assert paths == (["spec_version"] if version == 2 else [])
+    with pytest.raises(ValidationError):
+        CalibrationPipelineSpec.model_validate(raw)
 
 
-@pytest.mark.parametrize("step_type", ["OneQubitCheck", "OneQubitFineTune"])
-def test_configure_flag_prepends_one_configure_call(step_type: str) -> None:
-    parsed = parse(steps=[{"type": step_type, "configure": True, "tasks": [{"name": "CheckRabi"}]}])
-    assert [(call.name, call.call_id) for _, call in parsed.all_calls()] == [
-        ("Configure", "Configure"),
-        ("CheckRabi", "CheckRabi"),
-    ]
-
-
-def test_version_1_spec_migrates_without_changing_what_runs() -> None:
-    v1 = {
-        "name": "legacy",
-        "targets": {"qids": ["0"]},
-        "steps": [
-            {"type": "OneQubitCheck", "tasks": ["CheckRabi", "CreateHPIPulse"]},
-            {"type": "FilterByStatus"},
-            {"type": "CustomOneQubit", "step_name": "coh", "tasks": ["CheckT1", "CheckT1"]},
-        ],
-        "task_run_parameters": {
-            "CheckT1": {"shots": 512, "update_calibration_parameters": False},
-        },
-        "default_run_parameters": {"interval": 1024},
-    }
-    migration = migrate_pipeline_spec(v1)
-
-    assert migration.from_version == 1
-    assert migration.changed
-    migrated = CalibrationPipelineSpec.model_validate(migration.spec)
-    assert migrated.all_tasks() == ["CheckRabi", "CreateHPIPulse", "CheckT1", "CheckT1"]
-    assert [call.call_id for call in step_calls(migrated.steps[2])] == ["CheckT1", "CheckT1_2"]
-    assert migrated.canonical_task_parameters() == {
-        "CheckT1": {
-            "run": {"shots": {"value": 512}},
-            "input": {},
-            "update_calibration_parameters": False,
-        }
-    }
-    assert migrated.default_run_parameters == {"interval": 1024}
-    assert any("CheckT1_2" in note for note in migration.notes)
-    # The input is not modified, and the conversion is deterministic.
-    assert v1["steps"][0]["tasks"] == ["CheckRabi", "CreateHPIPulse"]
-    assert migrate_pipeline_spec(v1).spec == migration.spec
-
-
-def test_migration_call_ids_skip_ids_the_step_already_uses() -> None:
-    v1 = {
-        "targets": {"qids": ["0"]},
-        "steps": [
-            {
-                "type": "CustomOneQubit",
-                "step_name": "x",
-                "tasks": [
-                    "CheckT1",
-                    "CheckT1",
-                    "CheckT1_2",
-                    {"name": "CheckRabi", "call_id": "CheckT1_3"},
-                ],
-            }
-        ],
-    }
-    migration = migrate_pipeline_spec(v1)
-    migrated = CalibrationPipelineSpec.model_validate(migration.spec)
-    assert [call.call_id for call in step_calls(migrated.steps[0])] == [
-        "CheckT1",
-        "CheckT1_4",
-        "CheckT1_2",
-        "CheckT1_3",
-    ]
-    assert any("CheckT1, CheckT1_4" in note for note in migration.notes)
-
-
-def test_migration_gives_repeated_builtin_steps_unique_step_ids() -> None:
-    v1 = {
-        "targets": {"qids": ["0"]},
-        "steps": [
-            {"type": "OneQubitCheck"},
-            {"type": "CustomOneQubit", "step_name": "one_qubit_check_2", "tasks": ["CheckT1"]},
-            {"type": "OneQubitCheck", "tasks": ["CheckRabi"]},
-            {"type": "FilterByStatus"},
-            {"type": "OneQubitCheck"},
-            {"type": "FilterByMetric", "metric": "t1_average", "threshold": 0.0},
-        ],
-    }
-    migration = migrate_pipeline_spec(v1)
-    migrated = CalibrationPipelineSpec.model_validate(migration.spec)
-    assert [step_id(step) for step in migrated.steps] == [
-        "one_qubit_check",
-        "one_qubit_check_2",
-        "one_qubit_check_3",
-        None,
-        "one_qubit_check_4",
-        None,
-    ]
-    # Filters keep reading the latest built-in one-qubit step, as in version 1.
-    status_filter = migrated.steps[3]
-    assert isinstance(status_filter, FilterByStatusStep)
-    assert status_filter.step is None
-    assert sum("assigned step_id" in note for note in migration.notes) == 2
-    assert migrate_pipeline_spec(v1).spec == migration.spec
-
-
-def test_migration_keeps_unique_builtin_steps_on_their_default_ids() -> None:
-    v1 = {
-        "targets": {"qids": ["0"]},
-        "steps": [{"type": "OneQubitCheck"}, {"type": "OneQubitFineTune"}],
-    }
-    migration = migrate_pipeline_spec(v1)
-    assert all("step_id" not in step for step in migration.spec["steps"])
-    assert migration.notes == []
+def test_version_3_spec_has_no_legacy_problems() -> None:
+    assert legacy_spec_problems(spec()) == []
+    check_spec_version(spec())
 
 
 @pytest.mark.parametrize(
     ("step", "replacement"),
     [
-        ({"type": "OneQubitCheck", "mode": "synchronized"}, "'parallel_by_round'"),
-        ({"type": "OneQubitFineTune", "mode": "scheduled"}, "'parallel_by_mux'"),
-        (
-            {"type": "CustomOneQubit", "step_name": "t1", "tasks": ["CheckT1"], "mode": "serial"},
-            "'sequential'",
-        ),
-        (
-            {"type": "OneQubitCheck", "mode": "simultaneous_spectroscopy"},
-            "'simultaneous_spectroscopy'",
-        ),
-        ({"type": "OneQubitCheck", "execution_mode": "scheduled"}, "'parallel_by_mux'"),
-        ({"type": "OneQubitCheck", "mode": "bogus"}, "one of parallel_by_round"),
-        ({"type": "OneQubitCheck", "mode": ["synchronized"]}, "one of parallel_by_round"),
+        ({"type": "OneQubitCheck"}, "OneQubit"),
+        ({"type": "OneQubitFineTune"}, "OneQubit"),
+        ({"type": "CustomOneQubit", "tasks": [{"name": "CheckT1"}]}, "OneQubit"),
+        ({"type": "TwoQubitCalibration"}, "TwoQubit"),
+        ({"type": "CustomTwoQubit", "tasks": [{"name": "CreateZX90"}]}, "TwoQubit"),
     ],
 )
-def test_version_1_legacy_mode_is_rejected_not_migrated(
-    step: dict[str, object], replacement: str
+def test_every_removed_step_type_is_rejected_with_its_replacement(
+    step: dict[str, Any], replacement: str
 ) -> None:
-    v1 = {
-        "targets": {"qids": ["0"]},
-        "steps": [{"type": "FilterByStatus"}, step],
-    }
-    with pytest.raises(LegacyExecutionModeError) as caught:
-        migrate_pipeline_spec(v1)
-    [(path, message)] = caught.value.problems
+    assert step["type"] in REMOVED_STEP_TYPES
+    # Rejected even in a spec that states version 3.
+    raw = spec(steps=[one_qubit(), step])
+    [(path, message)] = legacy_spec_problems(raw)
     assert path == "steps[1]"
-    assert "steps[1].execution_mode" in message
-    assert replacement in message
-    assert "not converted" in message
-    # The rejection is a ValueError, so callers that only catch that still stop.
-    assert isinstance(caught.value, ValueError)
+    assert f"step type {step['type']!r} was removed in spec_version 3" in message
+    assert f"with {replacement!r}" in message
+    with pytest.raises(ValidationError, match=f"step type '{step['type']}' was removed"):
+        CalibrationPipelineSpec.model_validate(raw)
 
 
-def test_version_1_legacy_mode_reports_every_step() -> None:
-    v1 = {
+def test_removed_step_problems_name_each_change_the_step_needs() -> None:
+    raw = {
+        "spec_version": 2,
         "targets": {"qids": ["0"]},
         "steps": [
-            {"type": "OneQubitCheck", "mode": "scheduled"},
-            {"type": "FilterByStatus"},
-            {"type": "OneQubitFineTune", "step_id": "fine", "mode": "serial"},
+            {"type": "OneQubitCheck", "configure": True},
+            {"type": "FilterByMetric", "metric": "x90_fidelity", "threshold": 0.9},
+            {"type": "CustomOneQubit", "step_name": "coh", "tasks": [{"name": "CheckT1"}]},
         ],
     }
-    with pytest.raises(LegacyExecutionModeError) as caught:
-        migrate_pipeline_spec(v1)
-    assert [path for path, _ in caught.value.problems] == ["steps[0]", "steps[2]"]
-
-
-def test_version_1_current_execution_mode_still_migrates() -> None:
-    v1 = {
-        "targets": {"qids": ["0"]},
-        "steps": [{"type": "OneQubitCheck", "execution_mode": "parallel_by_mux"}],
-    }
-    migration = migrate_pipeline_spec(v1)
-    migrated = CalibrationPipelineSpec.model_validate(migration.spec)
-    step = migrated.steps[0]
-    assert isinstance(step, OneQubitCheckStep)
-    assert step.execution_mode == "parallel_by_mux"
-
-
-def test_version_2_spec_is_returned_unchanged() -> None:
-    current = spec()
-    migration = migrate_pipeline_spec(current)
-    assert migration.from_version == 2
-    assert not migration.changed
-    assert migration.spec == current
-
-
-def test_unknown_spec_version_is_rejected() -> None:
-    with pytest.raises(ValueError, match="unknown spec_version 3"):
-        migrate_pipeline_spec({"spec_version": 3})
+    problems = dict(legacy_spec_problems(raw))
+    assert list(problems) == ["spec_version", "steps[0]", "steps[1]", "steps[2]"]
+    assert "spec_version 2 is no longer accepted" in problems["spec_version"]
+    check = problems["steps[0]"]
+    assert "set step_id 'one_qubit_check'" in check
+    assert "list its former default tasks (" + ", ".join(names(CHECK_1Q_TASKS)) + ")" in check
+    assert 'replace configure=true with a {"name": "Configure"} call first in tasks' in check
+    assert "call_id 'X90InterleavedRandomizedBenchmarking'" in problems["steps[1]"]
+    assert "'x90_gate_fidelity'" in problems["steps[1]"]
+    assert "rename step_name to step_id ('coh')" in problems["steps[2]"]
+    with pytest.raises(UnsupportedPipelineSpecError) as caught:
+        check_spec_version(raw)
+    assert [path for path, _ in caught.value.problems] == list(problems)
+    with pytest.raises(ValidationError) as invalid:
+        CalibrationPipelineSpec.model_validate(raw)
+    assert "spec_version 2 is no longer accepted" in str(invalid.value)
+    assert "step type 'OneQubitCheck' was removed in spec_version 3" in str(invalid.value)
 
 
 def test_json_schema_lists_every_step_type_and_task_call() -> None:

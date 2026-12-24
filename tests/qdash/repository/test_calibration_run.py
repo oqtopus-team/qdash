@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import Any
 
 import pytest
 
@@ -167,10 +167,7 @@ def _adopt(identity: CalibrationRunIdentity, **overrides: Any) -> CalibrationRun
 
 
 def _bound() -> str | None:
-    run = cast(
-        "CalibrationPipelineRunDocument | None",
-        CalibrationPipelineRunDocument.find_one({"run_id": "cpr-1"}).run(),
-    )
+    run = CalibrationPipelineRunDocument.find_one({"run_id": "cpr-1"}).run()
     assert run is not None
     return run.flow_run_id
 
@@ -240,7 +237,7 @@ class TestAdoptRecordedRun:
         with pytest.raises(CalibrationRunMismatch, match="without its dispatch token"):
             _adopt(identity)
         assert _bound() is None
-        CalibrationPipelineRunDocument.get_motor_collection().update_one(
+        CalibrationPipelineRunDocument.get_collection().update_one(
             {"run_id": "cpr-1"}, {"$set": {"flow_run_id": "fr-1", "status": "dispatched"}}
         )
         assert _adopt(identity) == identity
@@ -305,17 +302,14 @@ class TestAdoptRecordedRun:
 class TestLateSettlement:
     @staticmethod
     def _claim() -> CalibrationPipelineRunDocument:
-        run = cast(
-            "CalibrationPipelineRunDocument | None",
-            CalibrationPipelineRunDocument.find_one({"run_id": "cpr-1"}).run(),
-        )
+        run = CalibrationPipelineRunDocument.find_one({"run_id": "cpr-1"}).run()
         assert run is not None
         return run
 
     def test_the_api_settles_a_run_the_worker_already_bound_to_the_same_flow_run(
         self, init_db: Any
     ) -> None:
-        from qdash.api.services.run_ledger import RunLedger
+        from qdash.api.services.run_ledger.ledger import RunLedger
 
         identity = _api_run()
         claim = self._claim()
@@ -327,7 +321,7 @@ class TestLateSettlement:
     def test_a_launch_reporting_another_flow_run_never_replaces_the_binding(
         self, init_db: Any
     ) -> None:
-        from qdash.api.services.run_ledger import RunLedger
+        from qdash.api.services.run_ledger.ledger import RunLedger
 
         identity = _api_run()
         claim = self._claim()
@@ -360,7 +354,7 @@ def test_cached_flow_identity_rejects_owner_changes_between_steps(
     context = {CALIBRATION_RUN_CONTEXT_KEY: {UNGROUPED_MARKER: True}} if ungrouped else {}
     flow_run = SimpleNamespace(id="cached-owner-flow", name="nightly", context=context)
     monkeypatch.setattr(
-        run_identity, "_flow_run_context", lambda: (flow_run, SimpleNamespace(name="nightly"))
+        run_identity, "flow_run_context", lambda: (flow_run, SimpleNamespace(name="nightly"))
     )
     first = run_identity.calibration_note(
         project_id="p", chip_id="c", username="alice", run_name="first step"

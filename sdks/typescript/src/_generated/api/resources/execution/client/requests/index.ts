@@ -3,9 +3,12 @@ export type { DownloadArtifactByPathRequest } from "./DownloadArtifactByPathRequ
 export type { DownloadArtifactsAsArchiveRequest } from "./DownloadArtifactsAsArchiveRequest.js";
 export type { ExecutionAvailabilityRequest } from "./ExecutionAvailabilityRequest.js";
 export type { GetAgentSessionGraphRequest } from "./GetAgentSessionGraphRequest.js";
+export type { GetArtifactMetadataRequest } from "./GetArtifactMetadataRequest.js";
 export type { GetExecutionActivityRequest } from "./GetExecutionActivityRequest.js";
 export type { GetExecutionRequest } from "./GetExecutionRequest.js";
+export type { GetExecutionTriageRequest } from "./GetExecutionTriageRequest.js";
 export type { GetFigureByPathRequest } from "./GetFigureByPathRequest.js";
 export type { ListExecutionGroupsRequest } from "./ListExecutionGroupsRequest.js";
 export type { ListExecutionsRequest } from "./ListExecutionsRequest.js";
 export type { PreviewArtifactByPathRequest } from "./PreviewArtifactByPathRequest.js";
+export type { TriageExecutionBody } from "./TriageExecutionBody.js";

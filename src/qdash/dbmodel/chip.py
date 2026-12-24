@@ -1,13 +1,13 @@
 from datetime import datetime
-from typing import Annotated, ClassVar, Literal, cast
+from typing import Annotated, ClassVar, Literal
 
-from bunnet import Document
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
 
 from qdash.common.utils.datetime import now
 from qdash.datamodel.note import NoteModel
 from qdash.datamodel.system_info import SystemInfoModel
+from qdash.dbmodel.odm import Document
 
 
 class ChipDocument(Document):
@@ -85,10 +85,7 @@ class ChipDocument(Document):
 
     @classmethod
     def get_current_chip(cls, username: str) -> "ChipDocument":
-        chip = cast(
-            "ChipDocument | None",
-            cls.find_one({"username": username}, sort=[("installed_at", DESCENDING)]).run(),
-        )
+        chip = cls.find_one({"username": username}, sort=[("installed_at", DESCENDING)]).run()
         if chip is None:
             raise ValueError(f"Chip not found for user {username}")
         return chip
@@ -108,6 +105,4 @@ class ChipDocument(Document):
             ChipDocument if found, None otherwise
 
         """
-        return cast(
-            "ChipDocument | None", cls.find_one({"username": username, "chip_id": chip_id}).run()
-        )
+        return cls.find_one({"username": username, "chip_id": chip_id}).run()

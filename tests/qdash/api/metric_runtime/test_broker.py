@@ -12,12 +12,12 @@ import pytest
 from pymongo import _csot
 from pymongo.errors import ExecutionTimeout, NetworkTimeout, OperationFailure
 
-from qdash.api.metric_runtime import executor
 from qdash.api.metric_runtime.broker import (
     DATA_TIMEOUT_MESSAGE,
     BrokerTimeoutError,
     MetricDataBroker,
 )
+from qdash.api.metric_runtime.executor import protocol
 from qdash.api.services.metrics_service import MetricsService
 
 END = datetime(2026, 11, 20, tzinfo=UTC)
@@ -92,7 +92,7 @@ def test_history_timeout_becomes_a_time_limit_error(error):
     broker = make_broker(FakeTaskResults(error))
     with pytest.raises(BrokerTimeoutError, match="time limit"):
         broker.handle("history", HISTORY_ARGS, timeout=2.0)
-    answer = executor._answer(
+    answer = protocol.answer(
         make_broker(FakeTaskResults(error)),
         {"op": "history", "args": HISTORY_ARGS},
         deadline=time.monotonic() + 2,

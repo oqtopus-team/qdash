@@ -1,36 +1,55 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ProjectProvider, useProject } from "@/contexts/ProjectContext";
+import { getProjectId, setActiveProjectId } from "@/lib/auth/session";
+import { renderWithRouter } from "@/test/router";
 
 const PROJECT_STORAGE_KEY = "qdash_current_project_id";
 
-vi.mock("next/navigation", () => ({
-  usePathname: () => "/chip",
+const SIGNED_IN_USER = { username: "alice", default_project_id: null as string | null };
+
+const authState = vi.hoisted(() => ({
+  accessToken: "token" as string | null,
+  loading: false,
+  // The signed-in user arrives from `/auth/me` after the token; null until then.
+  user: null as { username: string; default_project_id: string | null } | null,
+  // Whether `/auth/me` is still on its way; false once it answered or failed.
+  userLoading: false,
 }));
 
 vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({
-    user: { username: "alice", default_project_id: null },
-    accessToken: "token",
+    user: authState.user,
+    accessToken: authState.accessToken,
+    loading: authState.loading,
+    userLoading: authState.userLoading,
   }),
 }));
 
+/** Projects the server lists; a test adds one to stand for a project created meanwhile. */
+const listState = vi.hoisted(() => ({
+  projects: [] as Array<{ project_id: string; name: string; role?: string }>,
+}));
+
+function listedProjects() {
+  return [
+    { project_id: "project-1", name: "One", role: "owner" },
+    { project_id: "project-2", name: "Two", role: "viewer" },
+    ...listState.projects,
+  ];
+}
+
 vi.mock("@/client/projects/projects", () => ({
+  // Like the generated hook, which is disabled until there is a token.
   useListProjects: () => ({
-    data: {
-      data: {
-        projects: [
-          { project_id: "project-1", name: "One" },
-          { project_id: "project-2", name: "Two" },
-        ],
-      },
-    },
+    data: authState.accessToken ? { data: { projects: listedProjects() } } : undefined,
     isLoading: false,
-    refetch: vi.fn(),
+    // The server answers after the request, so the answer includes what was created meanwhile.
+    refetch: () =>
+      Promise.resolve().then(() => ({ data: { data: { projects: listedProjects() } } })),
   }),
-  useListProjectMembers: () => ({ data: undefined }),
 }));
 
 /** One request of the probe: the project header it carried, answered by the test. */
@@ -44,13 +63,13 @@ let projectListRequests = 0;
 
 /** A project-scoped query and a project-independent one, like the app's generated hooks. */
 function Probe() {
-  const { projectId, switchProject } = useProject();
+  const { projectId, role, isOwner, loading, switchProject } = useProject();
   const chips = useQuery({
     queryKey: ["/chips"],
-    // Like the axios interceptor, the project header is read from storage per request.
+    // Like the axios interceptor, the project header is read per request.
     queryFn: () =>
       new Promise<string>((resolve) => {
-        chipRequests.push({ project: window.localStorage.getItem(PROJECT_STORAGE_KEY), resolve });
+        chipRequests.push({ project: getProjectId(), resolve });
       }),
   });
   const projects = useQuery({
@@ -63,25 +82,31 @@ function Probe() {
   return (
     <div>
       <p data-testid="project">{projectId ?? "none"}</p>
+      <p data-testid="loading">{loading ? "loading" : "ready"}</p>
+      <p data-testid="role">{`${role ?? "none"}${isOwner ? " (owner)" : ""}`}</p>
       <p data-testid="chips">{chips.data ?? "loading"}</p>
       <p data-testid="projects">{projects.data ?? "loading"}</p>
       <button type="button" onClick={() => switchProject("project-2")}>
         Switch
       </button>
+      <button type="button" onClick={() => switchProject("project-3")}>
+        Switch to new
+      </button>
     </div>
   );
 }
 
-function renderProvider() {
+function renderProvider(url = "/chip") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+  const tree = () => (
     <QueryClientProvider client={client}>
       <ProjectProvider>
         <Probe />
       </ProjectProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
-  return client;
+  const { rerender, setUrl } = renderWithRouter(tree(), { url });
+  return { client, rerender: () => rerender(tree()), setUrl };
 }
 
 function answer(project: string, chips: string) {
@@ -98,11 +123,17 @@ describe("ProjectProvider project switch", () => {
   beforeEach(() => {
     chipRequests = [];
     projectListRequests = 0;
+    authState.user = SIGNED_IN_USER;
     window.localStorage.setItem(PROJECT_STORAGE_KEY, "project-1");
   });
 
   afterEach(() => {
     cleanup();
+    authState.accessToken = "token";
+    authState.loading = false;
+    authState.userLoading = false;
+    listState.projects = [];
+    setActiveProjectId(null);
     window.localStorage.clear();
     window.history.replaceState(null, "", "/");
   });
@@ -139,7 +170,7 @@ describe("ProjectProvider project switch", () => {
       "",
       "/chip?project=project-1&chip=chip-a&cooldown=cd-1&date=20261101&view=2q&task=CheckT1",
     );
-    const client = renderProvider();
+    const { client } = renderProvider();
     await waitFor(() => expect(screen.getByTestId("project").textContent).toBe("project-1"));
     answer("project-1", "chips of project-1");
     await waitFor(() => expect(screen.getByTestId("chips").textContent).toBe("chips of project-1"));
@@ -179,6 +210,50 @@ describe("ProjectProvider project switch", () => {
     expect(projectListRequests).toBe(1);
   });
 
+  it("selects a project created after the list loaded once the refetched list has it", async () => {
+    window.history.replaceState(null, "", "/chip?project=project-1");
+    const { rerender } = renderProvider();
+    await waitFor(() => expect(screen.getByTestId("project").textContent).toBe("project-1"));
+
+    act(() => screen.getByRole("button", { name: "Switch to new" }).click());
+    // Until the list has it, the current project stays instead of falling back elsewhere.
+    expect(screen.getByTestId("project").textContent).toBe("project-1");
+    expect(query().get("project")).toBe("project-1");
+    listState.projects = [{ project_id: "project-3", name: "Three" }];
+    rerender();
+
+    await waitFor(() => expect(screen.getByTestId("project").textContent).toBe("project-3"));
+    expect(query().get("project")).toBe("project-3");
+    expect(window.localStorage.getItem(PROJECT_STORAGE_KEY)).toBe("project-3");
+  });
+
+  it("keeps a loaded project chosen while a new project was still pending", async () => {
+    window.history.replaceState(null, "", "/chip?project=project-1");
+    const { rerender } = renderProvider();
+    await waitFor(() => expect(screen.getByTestId("project").textContent).toBe("project-1"));
+
+    act(() => screen.getByRole("button", { name: "Switch to new" }).click());
+    act(() => screen.getByRole("button", { name: "Switch" }).click());
+    listState.projects = [{ project_id: "project-3", name: "Three" }];
+    await act(async () => rerender());
+
+    expect(screen.getByTestId("project").textContent).toBe("project-2");
+    expect(query().get("project")).toBe("project-2");
+    expect(window.localStorage.getItem(PROJECT_STORAGE_KEY)).toBe("project-2");
+  });
+
+  it("stays on the current project when the requested one never appears", async () => {
+    window.history.replaceState(null, "", "/chip?project=project-1");
+    const { rerender } = renderProvider();
+    await waitFor(() => expect(screen.getByTestId("project").textContent).toBe("project-1"));
+
+    await act(async () => screen.getByRole("button", { name: "Switch to new" }).click());
+    rerender();
+
+    expect(screen.getByTestId("project").textContent).toBe("project-1");
+    expect(query().get("project")).toBe("project-1");
+  });
+
   it("returns to the previous project and its chip with Back", async () => {
     window.history.replaceState(null, "", "/chip?project=project-1&chip=chip-a");
     renderProvider();
@@ -200,5 +275,124 @@ describe("ProjectProvider project switch", () => {
     await waitFor(() =>
       expect(screen.getByTestId("chips").textContent).toBe("chips of project-1 again"),
     );
+  });
+
+  it("keeps the stored project and in-flight queries while auth is still reading the cookie", async () => {
+    authState.accessToken = null;
+    authState.loading = true;
+    window.history.replaceState(null, "", "/chip?project=project-1");
+    const { rerender } = renderProvider();
+    expect(window.localStorage.getItem(PROJECT_STORAGE_KEY)).toBe("project-1");
+
+    authState.accessToken = "token";
+    authState.loading = false;
+    rerender();
+    await waitFor(() => expect(screen.getByTestId("project").textContent).toBe("project-1"));
+    // The first request carried the stored project, so it is kept rather than reset and refetched.
+    expect(chipRequests).toHaveLength(1);
+    answer("project-1", "chips of project-1");
+    await waitFor(() => expect(screen.getByTestId("chips").textContent).toBe("chips of project-1"));
+  });
+
+  it("forgets the stored project once auth has finished without a token", async () => {
+    authState.accessToken = null;
+    authState.loading = false;
+    renderProvider();
+    await waitFor(() => expect(window.localStorage.getItem(PROJECT_STORAGE_KEY)).toBeNull());
+  });
+
+  it("waits for the user's default project instead of taking the first listed one", async () => {
+    window.localStorage.clear();
+    authState.user = null;
+    authState.userLoading = true;
+    const { rerender } = renderProvider();
+    await act(async () => {});
+    expect(screen.getByTestId("project").textContent).toBe("none");
+
+    authState.user = { username: "alice", default_project_id: "project-2" };
+    authState.userLoading = false;
+    rerender();
+
+    await waitFor(() => expect(screen.getByTestId("project").textContent).toBe("project-2"));
+    expect(query().get("project")).toBe("project-2");
+    expect(window.localStorage.getItem(PROJECT_STORAGE_KEY)).toBe("project-2");
+  });
+
+  it("reports loading while the first project waits for /auth/me", async () => {
+    window.localStorage.clear();
+    authState.user = null;
+    authState.userLoading = true;
+    const { rerender } = renderProvider();
+    await act(async () => {});
+    // The list has loaded, but without a project yet the tab is not ready to show anything.
+    expect(screen.getByTestId("project").textContent).toBe("none");
+    expect(screen.getByTestId("loading").textContent).toBe("loading");
+
+    authState.user = { username: "alice", default_project_id: "project-2" };
+    authState.userLoading = false;
+    rerender();
+
+    await waitFor(() => expect(screen.getByTestId("project").textContent).toBe("project-2"));
+    expect(screen.getByTestId("loading").textContent).toBe("ready");
+  });
+
+  it("falls back to the first project when /auth/me has failed", async () => {
+    window.localStorage.clear();
+    authState.user = null;
+    authState.userLoading = true;
+    const { rerender } = renderProvider();
+    await act(async () => {});
+    expect(screen.getByTestId("project").textContent).toBe("none");
+    expect(screen.getByTestId("loading").textContent).toBe("loading");
+
+    // The request failed (a 500 or a network error): no user will come.
+    authState.userLoading = false;
+    rerender();
+
+    await waitFor(() => expect(screen.getByTestId("project").textContent).toBe("project-1"));
+    expect(screen.getByTestId("loading").textContent).toBe("ready");
+    expect(screen.getByTestId("role").textContent).toBe("owner (owner)");
+    expect(query().get("project")).toBe("project-1");
+  });
+
+  it("keeps this tab's requests on its project when another tab switches", async () => {
+    window.history.replaceState(null, "", "/chip?project=project-1");
+    const { client, rerender } = renderProvider();
+    await waitFor(() => expect(screen.getByTestId("project").textContent).toBe("project-1"));
+    answer("project-1", "chips of project-1");
+
+    // Another tab saves its own choice; only new tabs start from it.
+    window.localStorage.setItem(PROJECT_STORAGE_KEY, "project-2");
+    act(() => {
+      void client.invalidateQueries({ queryKey: ["/chips"] });
+    });
+    rerender();
+
+    expect(chipRequests[chipRequests.length - 1]?.project).toBe("project-1");
+    expect(screen.getByTestId("project").textContent).toBe("project-1");
+  });
+
+  it("takes the role from the user's entry in the project list", async () => {
+    window.history.replaceState(null, "", "/chip?project=project-1");
+    renderProvider();
+    await waitFor(() => expect(screen.getByTestId("role").textContent).toBe("owner (owner)"));
+
+    act(() => screen.getByRole("button", { name: "Switch" }).click());
+
+    await waitFor(() => expect(screen.getByTestId("role").textContent).toBe("viewer"));
+  });
+
+  it("puts the project back when a navigation on the same page drops it", async () => {
+    window.history.replaceState(null, "", "/settings?project=project-2&tab=agent");
+    const { setUrl } = renderProvider("/settings?project=project-2&tab=agent");
+    await waitFor(() => expect(screen.getByTestId("project").textContent).toBe("project-2"));
+
+    // As a link to `/settings?tab=project` would, from Settings.
+    window.history.replaceState(null, "", "/settings?tab=project");
+    await setUrl("/settings?tab=project");
+
+    await waitFor(() => expect(query().get("project")).toBe("project-2"));
+    expect(query().get("tab")).toBe("project");
+    expect(screen.getByTestId("project").textContent).toBe("project-2");
   });
 });

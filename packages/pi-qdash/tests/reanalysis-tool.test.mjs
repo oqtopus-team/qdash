@@ -9,20 +9,19 @@ import { join } from "node:path";
 import test from "node:test";
 
 import qdashExtension from "../.test-dist/qdash.js";
-import { selectEvaluationFigures } from "../.test-dist/lib/qcal-hydration.js";
+import { selectEvaluationFigures } from "../.test-dist/lib/qcal/qcal-hydration.js";
 import {
   DEFERRED_TOOL_NAMES,
   NESTED_READ_TOOL_NAMES,
   REVIEWED_WRITE_TOOL_NAMES,
   SESSION_GRANTED_WRITE_TOOL_NAMES,
   scriptDataOf,
-} from "../.test-dist/lib/tool-policy.js";
-import { toolIntents } from "../.test-dist/lib/tool-intents.js";
+} from "../.test-dist/lib/policy/tool-policy.js";
+import { toolIntents } from "../.test-dist/lib/guidance/tool-intents.js";
 import { missingImageNote, REANALYZE_QUBIT_TOOL, REANALYZE_RESONATOR_TOOL } from "../.test-dist/tools/reanalysis.js";
 
 // A real 1x1 PNG, so the image passes the evaluation hosts' signature check.
-const PNG_BASE64 =
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+const PNG_BASE64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
 function qubitResponse(body) {
   return {
@@ -76,7 +75,8 @@ async function fakeQDash(t, { defaultChip = "64Qv3" } = {}) {
         response.writeHead(status, { "content-type": "application/json" });
         response.end(JSON.stringify(payload));
       };
-      if (url.pathname === "/chips") return send(200, { chips: [{ chip_id: defaultChip, size: 64, activity_status: "active" }] });
+      if (url.pathname === "/chips")
+        return send(200, { chips: [{ chip_id: defaultChip, size: 64, activity_status: "active" }] });
       if (url.pathname.endsWith("/reanalyze/qubit-spectroscopy")) return send(200, qubitResponse(body));
       if (url.pathname.endsWith("/reanalyze/resonator-spectroscopy")) return send(200, resonatorResponse(body));
       return send(404, { detail: `no ${url.pathname}` });
@@ -87,14 +87,23 @@ async function fakeQDash(t, { defaultChip = "64Qv3" } = {}) {
   const directory = await mkdtemp(join(tmpdir(), "pi-qdash-reanalysis-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const configPath = join(directory, "config.ini");
-  await writeFile(configPath, `[runtime]\nbase_url = "http://127.0.0.1:${server.address().port}"\napi_token = "user-token"\n`, { mode: 0o600 });
+  await writeFile(
+    configPath,
+    `[runtime]\nbase_url = "http://127.0.0.1:${server.address().port}"\napi_token = "user-token"\n`,
+    { mode: 0o600 },
+  );
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
   return { requests, baseUrl, connection: { profile: "runtime", configPath, useEnv: false } };
 }
 
 function extensionTools(handlers = new Map()) {
   const tools = new Map();
-  qdashExtension({ registerTool: (tool) => tools.set(tool.name, tool), registerCommand() {}, on: (event, handler) => handlers.set(event, handler), appendEntry() {} });
+  qdashExtension({
+    registerTool: (tool) => tools.set(tool.name, tool),
+    registerCommand() {},
+    on: (event, handler) => handlers.set(event, handler),
+    appendEntry() {},
+  });
   return tools;
 }
 
@@ -187,7 +196,10 @@ test("includeImage false asks for no image and returns text only", async (t) => 
   const result = await tool.execute("call-2", { ...connection, chipId: "64Qv3", qid: "1", includeImage: false });
 
   assert.deepEqual(requests[0].body, { include_image: false });
-  assert.deepEqual(result.content.map((block) => block.type), ["text"]);
+  assert.deepEqual(
+    result.content.map((block) => block.type),
+    ["text"],
+  );
   assert.deepEqual(result.details.data.image, { requested: false, included: false });
   assert.match(result.content[0].text, /overrides: none/);
   // Not asking for an image is not a rendering failure.
@@ -210,7 +222,10 @@ test("resonator reanalysis uses the default chip and reports a missing image", a
     parameters: { bare_shift_estimator_type: "config", resonator_assignment_order: [0, 3, 1, 2] },
     include_image: true,
   });
-  assert.deepEqual(result.content.map((block) => block.type), ["text"]);
+  assert.deepEqual(
+    result.content.map((block) => block.type),
+    ["text"],
+  );
   assert.match(result.content[0].text, /optimal_power=-35 dB/);
   assert.match(result.content[0].text, /image: unavailable: Preview image rendering failed\./);
   // Without the reanalyzed figure, qcal_evaluate would hydrate an older stored figure of the task.
@@ -224,12 +239,28 @@ test("resonator reanalysis uses the default chip and reports a missing image", a
 test("an inline figure is forwarded and its result is still routed to qcal_evaluate", async (t) => {
   const { requests, connection } = await fakeQDash(t);
   const tool = extensionTools().get(REANALYZE_QUBIT_TOOL);
-  const figure = { data: [{ type: "heatmap", x: [7.0, 7.1], y: [-60, -55], z: [[0, 1], [1, 0]] }], layout: {} };
+  const figure = {
+    data: [
+      {
+        type: "heatmap",
+        x: [7.0, 7.1],
+        y: [-60, -55],
+        z: [
+          [0, 1],
+          [1, 0],
+        ],
+      },
+    ],
+    layout: {},
+  };
 
   const result = await tool.execute("call-4", { ...connection, chipId: "64Qv3", qid: "1", figure });
 
   assert.deepEqual(requests[0].body, { figure, include_image: true });
-  assert.match(result.content[0].text, /^Reanalyzed an inline CheckQubitSpectroscopy figure \(no stored task result\) for qubit 1/);
+  assert.match(
+    result.content[0].text,
+    /^Reanalyzed an inline CheckQubitSpectroscopy figure \(no stored task result\) for qubit 1/,
+  );
   assert.equal(result.details.data.source_task_id, null);
   assert.deepEqual(result.details.data.links, {});
   // No task result to name, but the task name keeps qcal_evaluate on this figure.
@@ -261,7 +292,10 @@ test("the session's chip is used only for the session's connection; another one 
   const handlers = new Map();
   const tool = extensionTools(handlers).get(REANALYZE_RESONATOR_TOOL);
   // The session's context: profile lab with its chip SESSION_CHIP.
-  const session = (data) => ({ sessionManager: { getEntries: () => [{ type: "custom", customType: "qdash-context", data }] }, ui: { setStatus() {} } });
+  const session = (data) => ({
+    sessionManager: { getEntries: () => [{ type: "custom", customType: "qdash-context", data }] },
+    ui: { setStatus() {} },
+  });
   await handlers.get("session_start")({}, session({ profile: "lab", chipId: "SESSION_CHIP" }));
   t.after(() => handlers.get("session_start")({}, session({})));
   const reanalyzedChip = async (server, params) => {
@@ -345,10 +379,22 @@ test("an unusable frequency window is refused before any request", async (t) => 
 
   for (const name of [REANALYZE_QUBIT_TOOL, REANALYZE_RESONATOR_TOOL]) {
     const tool = tools.get(name);
-    await assert.rejects(tool.execute("call-9", { ...base, frequencyMin: 7.9, frequencyMax: 7.3 }), /minimum \(7\.9 GHz\) must be less than its maximum \(7\.3 GHz\)/);
-    await assert.rejects(tool.execute("call-10", { ...base, frequencyMin: 7.3, frequencyMax: 7.3 }), /must be less than its maximum/);
-    await assert.rejects(tool.execute("call-11", { ...base, frequencyMax: Number.NaN }), /frequencyMax must be a finite frequency in GHz/);
-    await assert.rejects(tool.execute("call-12", { ...base, frequencyMin: Number.POSITIVE_INFINITY }), /frequencyMin must be a finite frequency in GHz/);
+    await assert.rejects(
+      tool.execute("call-9", { ...base, frequencyMin: 7.9, frequencyMax: 7.3 }),
+      /minimum \(7\.9 GHz\) must be less than its maximum \(7\.3 GHz\)/,
+    );
+    await assert.rejects(
+      tool.execute("call-10", { ...base, frequencyMin: 7.3, frequencyMax: 7.3 }),
+      /must be less than its maximum/,
+    );
+    await assert.rejects(
+      tool.execute("call-11", { ...base, frequencyMax: Number.NaN }),
+      /frequencyMax must be a finite frequency in GHz/,
+    );
+    await assert.rejects(
+      tool.execute("call-12", { ...base, frequencyMin: Number.POSITIVE_INFINITY }),
+      /frequencyMin must be a finite frequency in GHz/,
+    );
   }
   assert.equal(requests.length, 0);
 });
@@ -360,7 +406,10 @@ test("both tools describe the frequency window", () => {
     assert.equal(properties.frequencyMin.type, "number", name);
     assert.equal(properties.frequencyMax.type, "number", name);
     assert.match(properties.frequencyMin.description, /GHz/);
-    assert.ok(tools.get(name).promptGuidelines.some((line) => line.includes("frequencyMin")), name);
+    assert.ok(
+      tools.get(name).promptGuidelines.some((line) => line.includes("frequencyMin")),
+      name,
+    );
   }
 });
 
@@ -391,6 +440,8 @@ test("the merged frequency window is checked, whichever field each edge came fro
   assert.equal(requests.length, 0);
 
   // An override that repairs the window is accepted.
-  await tools.get(REANALYZE_QUBIT_TOOL).execute("call-17", { ...base, frequencyMin: 6.9, parameters: { frequency_min: 7.4, frequency_max: 7.0 } });
+  await tools
+    .get(REANALYZE_QUBIT_TOOL)
+    .execute("call-17", { ...base, frequencyMin: 6.9, parameters: { frequency_min: 7.4, frequency_max: 7.0 } });
   assert.deepEqual(requests[0].body.parameters, { frequency_min: 6.9, frequency_max: 7.0 });
 });

@@ -12,8 +12,10 @@ Only the forms below are understood; anything else is skipped:
   duration parameter.
 - ``**required_rabi_normalization_inputs(prefix=..., qid_role=...)`` expands to
   the Rabi normalization inputs in ``RABI_NORMALIZATION_INPUT_UNITS``.
-- ``unit=Unit.<MEMBER>`` publishes the value of that ``qdash.common.units.Unit`` member.
-- ``inputs(...)`` and ``outputs(...)`` calls (``qdash.datamodel.parameter_spec``) are
+- ``unit=Unit.<MEMBER>`` publishes the value of that ``qdash.plugin_sdk.Unit`` member, and
+  a string literal is normalized with ``normalize_unit_label``: ``unit="us"`` publishes
+  ``"μs"``, ``unit="dBm"`` publishes ``"dBm"``, and a label the SDK rejects is omitted.
+- ``inputs(...)`` and ``outputs(...)`` calls (``qdash.plugin_sdk``) are
   read like the dict displays they return. Their entries are keyword values of the
   forms above, ``**required_rabi_normalization_inputs(...)``, or a shared definition
   ``<alias>.<name>`` from a registry module (see ``registry``), optionally followed by
@@ -42,10 +44,8 @@ from qdash.api.lib.task_catalog.expressions import (
     evaluate_expression,
     validate_value,
 )
-from qdash.api.lib.task_catalog.registry import unit_member
-from qdash.common.config.calibration import DEFAULT_READOUT_DURATION
-from qdash.common.units import Unit
-from qdash.datamodel.parameter_spec import InputOverrides
+from qdash.api.lib.task_catalog.registry import unit_label
+from qdash.plugin_sdk import InputOverrides, Unit
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -69,6 +69,9 @@ RABI_NORMALIZATION_INPUT_UNITS: Final[dict[str, Unit]] = {
 _LITERAL_ERRORS: Final = (ValueError, TypeError, MemoryError, RecursionError)
 RABI_NORMALIZATION_HELPER: Final = "required_rabi_normalization_inputs"
 READOUT_DURATION_HELPER: Final = "readout_duration_run_parameter"
+# The default ``qdash_qubex.tasks.base.readout_duration_run_parameter`` declares; the generator
+# parses that helper call without importing the plugin, so the value is mirrored here.
+_QUBEX_DEFAULT_READOUT_DURATION: Final = 1024
 INPUTS_BUILDER: Final = "inputs"
 OUTPUTS_BUILDER: Final = "outputs"
 INPUT_OVERRIDE_KEYS: Final = InputOverrides.__optional_keys__
@@ -383,12 +386,24 @@ def _constructor_defaults(func: ast.expr) -> dict[str, object]:
         return {
             "unit": Unit.ns.value,
             "value_type": "float",
-            "default_value": DEFAULT_READOUT_DURATION,
+            "default_value": _QUBEX_DEFAULT_READOUT_DURATION,
             "description": "Readout pulse duration shared by the Qubex calibration session.",
         }
     if isinstance(func, ast.Attribute):
         return dict(FACTORY_METADATA.get(func.attr, {}))
     return {}
+
+
+def _unit_value(node: ast.expr, namespace: Mapping[str, object]) -> str | None:
+    """Return the normalized unit a ``unit=`` keyword publishes, or ``None`` to omit it."""
+    if isinstance(node, (ast.Attribute, ast.Constant)):
+        return unit_label(node)
+    value: object = None
+    with contextlib.suppress(*EVALUATION_ERRORS):
+        value = evaluate_expression(node, namespace)
+    if not isinstance(value, str):
+        return None
+    return unit_label(ast.Constant(value))
 
 
 def _apply_keyword(
@@ -397,10 +412,10 @@ def _apply_keyword(
     metadata_key = "default_value" if keyword.arg == "default" else keyword.arg
     if metadata_key is None or metadata_key not in METADATA_KEYS:
         return
-    if metadata_key == "unit" and isinstance(keyword.value, ast.Attribute):
-        unit = unit_member(keyword.value)
+    if metadata_key == "unit":
+        unit = _unit_value(keyword.value, namespace)
         if unit is not None:
-            metadata[metadata_key] = unit.value
+            metadata[metadata_key] = unit
         return
     try:
         value = ast.literal_eval(keyword.value)

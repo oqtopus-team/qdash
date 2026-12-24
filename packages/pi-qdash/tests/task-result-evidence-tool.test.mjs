@@ -2,17 +2,23 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { QDash } from "@oqtopus-team/qdash-sdk";
 
-import { QDashConnection } from "../.test-dist/lib/qdash-connection.js";
+import { QDashConnection } from "../.test-dist/lib/connection/qdash-connection.js";
 
-import { EVIDENCE_BOUNDS, evidenceText, presentEvidence, registerTaskResultEvidenceTool, TASK_RESULT_EVIDENCE_TOOL } from "../.test-dist/tools/task-result-evidence.js";
-import { applyToolPolicy } from "../.test-dist/lib/script-policy.js";
+import {
+  EVIDENCE_BOUNDS,
+  evidenceText,
+  presentEvidence,
+  registerTaskResultEvidenceTool,
+  TASK_RESULT_EVIDENCE_TOOL,
+} from "../.test-dist/tools/task-result-evidence.js";
+import { applyToolPolicy } from "../.test-dist/lib/scripts/script-policy.js";
 import {
   DEFERRED_TOOL_NAMES,
   isDeferredTool,
   isNestedReadTool,
   isReviewedWriteTool,
   isSessionGrantedWriteTool,
-} from "../.test-dist/lib/tool-policy.js";
+} from "../.test-dist/lib/policy/tool-policy.js";
 import { sdkOver } from "./helpers/sdk-session.mjs";
 
 const RESULT = {
@@ -41,28 +47,41 @@ const RESULT = {
 /** The tool over a QDash client whose fetch answers from `routes` by path; anything else is a 404. */
 function toolWith(routes) {
   const requests = [];
-  const client = new QDashConnection(new QDash({ baseUrl: "http://qdash.test/api", apiToken: "token", readAttempts: 1 }, {
-    fetch: async (input, init) => {
-      const request = new Request(input, init);
-      const path = new URL(request.url).pathname;
-      requests.push(`${request.method} ${path}`);
-      const body = routes[path];
-      const status = body === undefined ? 404 : body.__status ?? 200;
-      return new Response(JSON.stringify(status === 200 ? body : { detail: "unavailable" }), {
-        status,
-        headers: { "Content-Type": "application/json" },
-      });
-    },
-  }));
+  const client = new QDashConnection(
+    new QDash(
+      { baseUrl: "http://qdash.test/api", apiToken: "token", readAttempts: 1 },
+      {
+        fetch: async (input, init) => {
+          const request = new Request(input, init);
+          const path = new URL(request.url).pathname;
+          requests.push(`${request.method} ${path}`);
+          const body = routes[path];
+          const status = body === undefined ? 404 : (body.__status ?? 200);
+          return new Response(JSON.stringify(status === 200 ? body : { detail: "unavailable" }), {
+            status,
+            headers: { "Content-Type": "application/json" },
+          });
+        },
+      },
+    ),
+  );
   const tools = new Map();
-  registerTaskResultEvidenceTool({ registerTool: (tool) => tools.set(tool.name, tool) }, { sdk: sdkOver, makeClient: async () => client });
+  registerTaskResultEvidenceTool(
+    { registerTool: (tool) => tools.set(tool.name, tool) },
+    { sdk: sdkOver, makeClient: async () => client },
+  );
   return { tool: tools.get(TASK_RESULT_EVIDENCE_TOOL), requests };
 }
 
 test("the tool adapts the SDK evidence with links, bounds, and redaction, reading only", async () => {
   const { tool, requests } = toolWith({
     "/api/tasks/t-1/result": RESULT,
-    "/api/executions/e-1": { name: "run", status: "failed", chip_id: "C", task: [{ task_id: "t-1", status: "failed", task_type: "qubit" }] },
+    "/api/executions/e-1": {
+      name: "run",
+      status: "failed",
+      chip_id: "C",
+      task: [{ task_id: "t-1", status: "failed", task_type: "qubit" }],
+    },
     "/api/chips/C/qubits/6": { qid: "6", chip_id: "C", status: "active", data: { t1: { value: 24, task_id: "t-1" } } },
   });
   const result = await tool.execute("call", { taskId: "t-1" });
@@ -74,7 +93,10 @@ test("the tool adapts the SDK evidence with links, bounds, and redaction, readin
   assert.equal(data.execution.status, "ok");
   assert.equal(data.execution.execution_status, "failed");
   assert.equal(data.execution.this_task.task_type, "qubit");
-  assert.deepEqual(data.target.stored_values_for_outputs.t1, { stored: { value: 24, task_id: "t-1" }, from_this_result: true });
+  assert.deepEqual(data.target.stored_values_for_outputs.t1, {
+    stored: { value: 24, task_id: "t-1" },
+    from_this_result: true,
+  });
   assert.equal(data.cooldown.status, "not_associated");
   assert.equal(data.links.task_result, "http://qdash.test/task-results/t-1");
   assert.equal(data.links.execution, "http://qdash.test/execution/C/e-1");
@@ -108,7 +130,12 @@ test("a failed result read fails the tool, as qdash_get_task_result does", async
 test("large values are bounded", async () => {
   const outputs = Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`p${i}`, { value: "x".repeat(2000) }]));
   const { tool } = toolWith({
-    "/api/tasks/t-1/result": { ...RESULT, output_parameters: outputs, output_parameter_names: Object.keys(outputs), execution_id: "" },
+    "/api/tasks/t-1/result": {
+      ...RESULT,
+      output_parameters: outputs,
+      output_parameter_names: Object.keys(outputs),
+      execution_id: "",
+    },
     "/api/chips/C/qubits/6": { qid: "6", chip_id: "C", status: "active", data: outputs },
   });
   const result = await tool.execute("call", { taskId: "t-1" });
@@ -123,7 +150,15 @@ test("the evidence tool is a deferred, script-callable read and never a write", 
   assert.ok(!isReviewedWriteTool(TASK_RESULT_EVIDENCE_TOOL));
   assert.ok(!isSessionGrantedWriteTool(TASK_RESULT_EVIDENCE_TOOL));
   const tools = new Map();
-  registerTaskResultEvidenceTool({ registerTool: (tool) => tools.set(tool.name, applyToolPolicy(tool)) }, { sdk: sdkOver, makeClient: async () => { throw new Error("unused"); } });
+  registerTaskResultEvidenceTool(
+    { registerTool: (tool) => tools.set(tool.name, applyToolPolicy(tool)) },
+    {
+      sdk: sdkOver,
+      makeClient: async () => {
+        throw new Error("unused");
+      },
+    },
+  );
   const applied = tools.get(TASK_RESULT_EVIDENCE_TOOL);
   assert.equal(applied.exposure, "deferred");
   assert.equal(applied.annotations.readOnlyHint, true);
@@ -136,7 +171,13 @@ test("the final byte budget covers context errors, metadata, keys, and Unicode",
   const base = { taskId: "t-1", result: RESULT, execution: missing, target: missing, cooldown: missing };
   const cases = [
     { ...base, execution: { status: "failed", error: "x".repeat(30000), statusCode: 503 } },
-    { ...base, execution: { status: "ok", value: { execution: { pipeline: largeBlock, agent_session: largeBlock }, task: null, chipMatches: true } } },
+    {
+      ...base,
+      execution: {
+        status: "ok",
+        value: { execution: { pipeline: largeBlock, agent_session: largeBlock }, task: null, chipMatches: true },
+      },
+    },
     { ...base, result: { ...RESULT, tags: { ["巨大🔬".repeat(10000)]: "value" } } },
     { ...base, execution: { status: "failed", error: "🔬".repeat(10000) } },
     { ...base, taskId: "🔬".repeat(10000) },
@@ -161,13 +202,16 @@ test("compact evidence retains whole result identifiers or omits them", () => {
   const keys = ["task_id", "execution_id", "chip_id", "qid"];
   for (const length of [600, 3000]) {
     const id = "x".repeat(length);
-    const data = presentEvidence({
-      taskId: id,
-      result: { ...RESULT, ...Object.fromEntries(keys.map((key) => [key, id])) },
-      execution: { status: "failed", error: "failure".repeat(10000) },
-      target: { status: "not_applicable", reason: "No target" },
-      cooldown: { status: "not_associated", reason: "No association" },
-    }, {});
+    const data = presentEvidence(
+      {
+        taskId: id,
+        result: { ...RESULT, ...Object.fromEntries(keys.map((key) => [key, id])) },
+        execution: { status: "failed", error: "failure".repeat(10000) },
+        target: { status: "not_applicable", reason: "No target" },
+        cooldown: { status: "not_associated", reason: "No association" },
+      },
+      {},
+    );
     assert.ok(Buffer.byteLength(JSON.stringify(data)) <= EVIDENCE_BOUNDS.maxBytes);
     for (const key of keys) assert.equal(data.result[key], length <= 2048 ? id : undefined);
     assert.doesNotMatch(JSON.stringify(data.result), /…|chars/);

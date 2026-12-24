@@ -15,6 +15,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 if TYPE_CHECKING:
     from qdash.agent.config import ModelConfig
 
+# How much the planner thinks before answering; unset keeps the model's reasoning_effort.
+ChatThinkingLevel = Literal["off", "minimal", "low", "medium", "high"]
+
 
 @dataclass
 class TaskContextBundle:
@@ -370,7 +373,7 @@ class ChatRequest(ImageAttachmentsRequest):
             "When unset, the configured chat_models[0]/model selection is used."
         ),
     )
-    thinking_level: Literal["off", "minimal", "low", "medium", "high"] | None = Field(
+    thinking_level: ChatThinkingLevel | None = Field(
         default=None,
         description=(
             "How much the planner thinks before answering, for this turn. "

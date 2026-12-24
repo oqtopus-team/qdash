@@ -23,7 +23,9 @@ def _document(entries: dict[str, object], *, version: int = 1) -> dict[str, obje
 
 
 @pytest.fixture
-def knowledge_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def knowledge_repo(
+    isolated_config_caches: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Path:
     repo = tmp_path / "task-knowledge"
     repo.mkdir()
     (repo / "task-knowledge.json").write_text(

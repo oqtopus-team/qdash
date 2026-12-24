@@ -7,6 +7,6 @@
  */
 
 /**
- * step_id of an earlier one-qubit step to read. Omitted: the latest of OneQubitFineTune and OneQubitCheck, as in version 1.
+ * step_id of an earlier OneQubit or BringUp step to read. Omitted: the latest OneQubit or BringUp step before this filter.
  */
 export type FilterByStatusStepStep = string | null;

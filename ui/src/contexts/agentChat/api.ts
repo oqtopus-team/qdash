@@ -1,10 +1,10 @@
-import type { ChatThinkingLevel } from "@/lib/chatThinking";
-import type { ModelOverride } from "@/lib/agentModels";
-import { buildHeaders, readErrorResponse } from "@/lib/sse-utils";
+import type { ChatThinkingLevel } from "@/lib/agentChat/chatThinking";
+import type { ModelOverride } from "@/lib/agentChat/agentModels";
+import { buildHeaders, readErrorResponse } from "@/lib/agentChat/sseUtils";
 import { toInvestigationRequest } from "@/lib/agentInvestigation";
 import { createRequestId } from "@/lib/utils/requestId";
-import { steerReplyStatus, type SteerReply } from "@/lib/agentSteer";
-import type { TurnStart } from "@/lib/agentObservedTurn";
+import { steerReplyStatus, type SteerReply } from "@/lib/agentChat/agentSteer";
+import type { TurnStart } from "@/lib/agentChat/agentObservedTurn";
 import type { CreateAgentChatBranchRequest } from "@/schemas";
 import { toServerContext } from "@/contexts/agentChat/wire";
 import type { ChatImageAttachment, ChatMessage, PageContext } from "@/types/agentChat";

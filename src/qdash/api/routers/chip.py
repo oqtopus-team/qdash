@@ -12,16 +12,11 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from qdash.api.dependencies import (
-    get_chip_config_scaffolder,
-    get_chip_service,
-    get_reanalysis_service,
-)
-from qdash.api.lib.project import (
-    ProjectContext,
-    get_project_context,
-    get_project_context_editor,
-)
+from qdash.api.dependencies import get_chip_config_setup, get_reanalysis_service
+from qdash.api.dependencies.aliases import ChipServiceDep
+from qdash.api.dependencies.concurrency import HeavyRenderSlot
+from qdash.api.lib.errors import OperationFailedError
+from qdash.api.lib.project import EditorProjectContextDep, ProjectContextDep
 from qdash.api.schemas.chip import (
     ChipConfigResult,
     ChipDatesResponse,
@@ -43,6 +38,7 @@ from qdash.api.schemas.chip import (
     QubitResponse,
     UpdateChipRequest,
 )
+from qdash.api.schemas.error import OperationErrorDetail
 from qdash.api.schemas.note import NoteUpsertRequest
 from qdash.api.schemas.reanalysis import (
     ReanalyzeQubitSpectroscopyRequest,
@@ -50,14 +46,9 @@ from qdash.api.schemas.reanalysis import (
     ReanalyzeResponse,
 )
 from qdash.api.schemas.success import SuccessResponse
-from qdash.api.services.chip import (
-    ChipConfigError,
-    ChipConfigScaffolder,
-    ChipInitializer,
-    ChipService,
-)
+from qdash.api.services.chip import ChipConfigError, ChipConfigSetup, ChipInitializer
 from qdash.api.services.chip.initializer import ChipAlreadyExistsError
-from qdash.api.services.reanalysis_service import ReanalysisService
+from qdash.api.services.reanalysis import ReanalysisService
 from qdash.datamodel.note import NoteModel
 
 router = APIRouter()
@@ -77,8 +68,8 @@ logger = logging.getLogger(__name__)
     operation_id="listChips",
 )
 def list_chips(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    chip_service: Annotated[ChipService, Depends(get_chip_service)],
+    ctx: ProjectContextDep,
+    chip_service: ChipServiceDep,
 ) -> ListChipsResponse:
     """List all chips with summary information.
 
@@ -97,25 +88,41 @@ def list_chips(
     operation_id="listChipConfigSources",
 )
 def list_chip_config_sources(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    scaffolder: Annotated[ChipConfigScaffolder, Depends(get_chip_config_scaffolder)],
+    ctx: ProjectContextDep,
+    config_setup: Annotated[ChipConfigSetup, Depends(get_chip_config_setup)],
+    backend: Annotated[
+        str | None,
+        Query(
+            description=(
+                "Deployment backend whose configuration sources and presets to inspect; "
+                "defaults to the configured default backend"
+            )
+        ),
+    ] = None,
 ) -> ListConfigSourcesResponse:
-    """List the systems in the Qubex configuration tree that have a wiring file.
+    """List the systems in the backend's configuration tree a new chip can copy.
 
     QDash runs every chip with ``system_id == chip_id``, so each entry is also a
-    chip directory of the tree.
+    chip directory of the tree. The response also lists the controller backends a new
+    chip may run and the presets of the deployment backend.
     """
+    try:
+        active_setup = config_setup.for_backend(backend)
+    except ChipConfigError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
     return ListConfigSourcesResponse(
-        available=scaffolder.available,
-        deployment_backend=scaffolder.deployment_backend,
+        available=active_setup.available,
+        deployment_backend=active_setup.deployment_backend,
+        controller_backends=list(active_setup.controller_backends),
+        default_controller_backend=active_setup.default_controller_backend,
         sources=[
             ConfigSourceResponse(
                 system_id=source.system_id,
-                backend=source.backend,
+                backend=source.controller_backend,
                 mux_count=source.mux_count,
-                files=source.files,
+                files=list(source.files),
             )
-            for source in scaffolder.list_sources()
+            for source in active_setup.list_sources()
         ],
         presets=[
             ConfigPresetResponse(
@@ -127,16 +134,14 @@ def list_chip_config_sources(
                 mux_count=preset.mux_count,
                 workflow_template_id=preset.workflow_template_id,
             )
-            for preset in scaffolder.list_presets()
+            for preset in active_setup.list_presets()
         ],
     )
 
 
-def _check_preset_topology(
-    scaffolder: ChipConfigScaffolder, preset_id: str, topology_id: str
-) -> None:
+def _check_preset_topology(config_setup: ChipConfigSetup, preset_id: str, topology_id: str) -> None:
     """Raise ``ChipConfigError`` unless the preset targets the chip's topology."""
-    preset = scaffolder.resolve_preset(preset_id)
+    preset = config_setup.resolve_preset(preset_id)
     if topology_id != preset.topology_id:
         raise ChipConfigError(f"The '{preset_id}' preset needs the {preset.topology_id} topology")
 
@@ -146,21 +151,26 @@ def _check_preset_topology(
     response_model=CreateChipResponse,
     summary="Create a new chip",
     operation_id="createChip",
+    responses={
+        500: {"model": OperationErrorDetail, "description": "The chip could not be created"},
+    },
 )
 def create_chip(
     request: CreateChipRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    scaffolder: Annotated[ChipConfigScaffolder, Depends(get_chip_config_scaffolder)],
+    ctx: EditorProjectContextDep,
+    config_setup: Annotated[ChipConfigSetup, Depends(get_chip_config_setup)],
 ) -> CreateChipResponse:
     """Create a new chip in the current project.
 
-    Besides the database records, this creates ``<chip_id>/`` in the Qubex
-    configuration tree (``system_id == chip_id``) unless ``config.create`` is
-    false or the directory already exists. Wiring and hardware files are copied
-    from ``config.source_system_id`` when given; parameter files always start
-    from QDash's templates. ``config.preset`` writes a complete virtual
-    configuration instead; the ``fake`` preset is accepted only when the
-    deployment backend is fake and the chip uses the preset's topology.
+    Besides the database records, this has the deployment backend create
+    ``<chip_id>/`` in its configuration tree (``system_id == chip_id``) unless
+    ``config.create`` is false, the backend keeps chips in the database only, or the
+    directory already exists. Hardware files are copied from
+    ``config.source_system_id`` when given; parameter files always start from the
+    backend's templates. ``config.preset`` writes a complete virtual
+    configuration instead; a preset is accepted only when the deployment backend
+    publishes it and the chip uses the preset's topology. ``config.deployment_backend``
+    selects another backend's configuration tree and presets.
 
     Parameters
     ----------
@@ -168,8 +178,8 @@ def create_chip(
         Chip creation request containing chip_id, size and configuration options
     ctx : ProjectContext
         Project context with editor permission
-    scaffolder : ChipConfigScaffolder
-        Writer of the chip's configuration directory
+    config_setup : ChipConfigSetup
+        Creator of the chip's configuration directory
 
     Returns
     -------
@@ -181,6 +191,8 @@ def create_chip(
     HTTPException
         If chip_id already exists, size is invalid, or the configuration
         source cannot be used
+    HTTP 500 with code ``chip_create_failed``
+        If the chip cannot be created for an unexpected reason
 
     """
     logger.debug("Creating chip %s for project: %s", request.chip_id, ctx.project_id)
@@ -188,14 +200,15 @@ def create_chip(
     create_config = options is None or options.create
 
     try:
+        active_setup = config_setup.for_backend(options.deployment_backend if options else None)
         ChipInitializer.check_chip_available(request.chip_id, ctx.project_id)
         topology_id, topology = ChipInitializer._load_topology(request.topology_id, request.size)
         preset_id = options.preset if options else None
         if preset_id is not None:
-            _check_preset_topology(scaffolder, preset_id, topology_id)
+            _check_preset_topology(active_setup, preset_id, topology_id)
         config_result = None
         if create_config:
-            outcome = scaffolder.scaffold(
+            outcome = active_setup.create(
                 chip_id=request.chip_id,
                 n_qubits=topology.num_qubits,
                 source_system_id=options.source_system_id if options else None,
@@ -225,7 +238,7 @@ def create_chip(
             raise
         except Exception:
             if config_result is not None and config_result.status == "created":
-                scaffolder.remove(request.chip_id)
+                active_setup.remove(request.chip_id)
             raise
 
         # qubit_count and coupling_count are derived from topology
@@ -245,8 +258,9 @@ def create_chip(
         logger.warning("Validation error creating chip %s: %s", request.chip_id, e)
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
-        logger.exception("Error creating chip %s", request.chip_id)
-        raise HTTPException(status_code=500, detail=f"Failed to create chip: {e!s}") from e
+        raise OperationFailedError(
+            code="chip_create_failed", message="Failed to create chip"
+        ) from e
 
 
 @router.patch(
@@ -258,8 +272,8 @@ def create_chip(
 def update_chip(
     chip_id: str,
     body: UpdateChipRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[ChipService, Depends(get_chip_service)],
+    ctx: EditorProjectContextDep,
+    service: ChipServiceDep,
 ) -> ChipResponse:
     return service.update_chip(
         project_id=ctx.project_id,
@@ -277,8 +291,8 @@ def update_chip(
 )
 def get_chip_deletion_impact(
     chip_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    service: Annotated[ChipService, Depends(get_chip_service)],
+    ctx: ProjectContextDep,
+    service: ChipServiceDep,
 ) -> ChipDeletionImpactResponse:
     return service.get_deletion_impact(project_id=ctx.project_id, chip_id=chip_id)
 
@@ -291,8 +305,8 @@ def get_chip_deletion_impact(
 )
 def delete_chip(
     chip_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    service: Annotated[ChipService, Depends(get_chip_service)],
+    ctx: EditorProjectContextDep,
+    service: ChipServiceDep,
     force: Annotated[
         bool,
         Query(
@@ -311,8 +325,8 @@ def delete_chip(
 )
 def get_chip_dates(
     chip_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    chip_service: Annotated[ChipService, Depends(get_chip_service)],
+    ctx: ProjectContextDep,
+    chip_service: ChipServiceDep,
 ) -> ChipDatesResponse:
     """Fetch available dates for a chip from execution counter.
 
@@ -350,8 +364,8 @@ def get_chip_dates(
 def get_chip_mux(
     chip_id: str,
     mux_id: int,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    chip_service: Annotated[ChipService, Depends(get_chip_service)],
+    ctx: ProjectContextDep,
+    chip_service: ChipServiceDep,
 ) -> MuxDetailResponse:
     """Get the multiplexer details.
 
@@ -390,8 +404,8 @@ def get_chip_mux(
 )
 def list_chip_muxes(
     chip_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    chip_service: Annotated[ChipService, Depends(get_chip_service)],
+    ctx: ProjectContextDep,
+    chip_service: ChipServiceDep,
 ) -> ListMuxResponse:
     """List all multiplexers for a chip.
 
@@ -410,19 +424,7 @@ def list_chip_muxes(
         List of multiplexer details
 
     """
-    # Get chip size
-    chip_size = chip_service.get_chip_size(ctx.project_id, chip_id)
-    if chip_size is None:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Chip {chip_id} not found in project {ctx.project_id}",
-        )
-
-    muxes = chip_service.get_all_mux_details(
-        project_id=ctx.project_id,
-        chip_id=chip_id,
-        chip_size=chip_size,
-    )
+    muxes = chip_service.list_mux_details(ctx.project_id, chip_id)
 
     return ListMuxResponse(muxes=muxes)
 
@@ -440,8 +442,8 @@ def list_chip_muxes(
 )
 def get_chip(
     chip_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    chip_service: Annotated[ChipService, Depends(get_chip_service)],
+    ctx: ProjectContextDep,
+    chip_service: ChipServiceDep,
 ) -> ChipResponse:
     """Get chip details including metadata and counts.
 
@@ -478,8 +480,8 @@ def get_chip(
 )
 def get_chip_note(
     chip_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    chip_service: Annotated[ChipService, Depends(get_chip_service)],
+    ctx: ProjectContextDep,
+    chip_service: ChipServiceDep,
     cooldown_id: Annotated[str | None, Query()] = None,
     start_at: Annotated[dt.datetime | None, Query()] = None,
     end_at: Annotated[dt.datetime | None, Query()] = None,
@@ -502,8 +504,8 @@ def get_chip_note(
 def upsert_chip_note(
     chip_id: str,
     body: NoteUpsertRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    chip_service: Annotated[ChipService, Depends(get_chip_service)],
+    ctx: EditorProjectContextDep,
+    chip_service: ChipServiceDep,
     cooldown_id: Annotated[str | None, Query()] = None,
     start_at: Annotated[dt.datetime | None, Query()] = None,
     end_at: Annotated[dt.datetime | None, Query()] = None,
@@ -527,8 +529,8 @@ def upsert_chip_note(
 )
 def delete_chip_note(
     chip_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
-    chip_service: Annotated[ChipService, Depends(get_chip_service)],
+    ctx: EditorProjectContextDep,
+    chip_service: ChipServiceDep,
     cooldown_id: Annotated[str | None, Query()] = None,
     start_at: Annotated[dt.datetime | None, Query()] = None,
     end_at: Annotated[dt.datetime | None, Query()] = None,
@@ -550,8 +552,8 @@ def delete_chip_note(
 )
 def list_chip_qubits(
     chip_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    chip_service: Annotated[ChipService, Depends(get_chip_service)],
+    ctx: ProjectContextDep,
+    chip_service: ChipServiceDep,
     limit: Annotated[int, Query(le=256, ge=1)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
     qids: Annotated[list[str] | None, Query()] = None,
@@ -602,8 +604,8 @@ def list_chip_qubits(
 def get_chip_qubit(
     chip_id: str,
     qid: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    chip_service: Annotated[ChipService, Depends(get_chip_service)],
+    ctx: ProjectContextDep,
+    chip_service: ChipServiceDep,
 ) -> QubitResponse:
     """Get a single qubit by ID.
 
@@ -638,13 +640,20 @@ def get_chip_qubit(
     response_model=ReanalyzeResponse,
     summary="Re-run resonator spectroscopy analysis on a stored task result (preview)",
     operation_id="reanalyzeResonatorSpectroscopy",
+    responses={
+        500: {
+            "model": OperationErrorDetail,
+            "description": "The stored figure JSON could not be parsed",
+        },
+    },
 )
 def reanalyze_resonator_spectroscopy(
     chip_id: str,
     qid: str,
     request: ReanalyzeResonatorSpectroscopyRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     reanalysis_service: Annotated[ReanalysisService, Depends(get_reanalysis_service)],
+    _render_slot: HeavyRenderSlot,
 ) -> ReanalyzeResponse:
     """Re-run the resonator-spectroscopy analysis on a stored or inline figure.
 
@@ -672,13 +681,20 @@ def reanalyze_resonator_spectroscopy(
     response_model=ReanalyzeResponse,
     summary="Re-run qubit spectroscopy analysis on a stored task result (preview)",
     operation_id="reanalyzeQubitSpectroscopy",
+    responses={
+        500: {
+            "model": OperationErrorDetail,
+            "description": "The stored figure JSON could not be parsed",
+        },
+    },
 )
 def reanalyze_qubit_spectroscopy(
     chip_id: str,
     qid: str,
     request: ReanalyzeQubitSpectroscopyRequest,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     reanalysis_service: Annotated[ReanalysisService, Depends(get_reanalysis_service)],
+    _render_slot: HeavyRenderSlot,
 ) -> ReanalyzeResponse:
     """Re-run the qubit-spectroscopy analysis on a stored or inline figure.
 
@@ -710,8 +726,8 @@ def reanalyze_qubit_spectroscopy(
 )
 def list_chip_couplings(
     chip_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    chip_service: Annotated[ChipService, Depends(get_chip_service)],
+    ctx: ProjectContextDep,
+    chip_service: ChipServiceDep,
     limit: Annotated[int, Query(le=512, ge=1)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> ListCouplingsResponse:
@@ -757,8 +773,8 @@ def list_chip_couplings(
 def get_chip_coupling(
     chip_id: str,
     coupling_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    chip_service: Annotated[ChipService, Depends(get_chip_service)],
+    ctx: ProjectContextDep,
+    chip_service: ChipServiceDep,
 ) -> CouplingResponse:
     """Get a single coupling by ID.
 
@@ -798,8 +814,8 @@ def get_chip_coupling(
 )
 def get_chip_metrics_summary(
     chip_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    chip_service: Annotated[ChipService, Depends(get_chip_service)],
+    ctx: ProjectContextDep,
+    chip_service: ChipServiceDep,
 ) -> MetricsSummaryResponse:
     """Get aggregated metrics summary for a chip.
 
@@ -837,8 +853,8 @@ def get_chip_metrics_summary(
 def get_chip_metric_heatmap(
     chip_id: str,
     metric: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
-    chip_service: Annotated[ChipService, Depends(get_chip_service)],
+    ctx: ProjectContextDep,
+    chip_service: ChipServiceDep,
 ) -> MetricHeatmapResponse:
     """Get heatmap data for a single metric.
 

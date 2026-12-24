@@ -20,7 +20,7 @@ from qdash.sdk import (
     QDashTransportError,
     TaskResult,
 )
-from qdash.sdk.pipeline import CustomOneQubit, Pipeline, Qubits, TaskCall
+from qdash.sdk.pipeline import OneQubit, Pipeline, Qubits, TaskCall
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -454,7 +454,7 @@ def pipeline() -> Pipeline:
     return Pipeline(
         name="coherence",
         targets=Qubits(["0"]),
-        steps=[CustomOneQubit(step_name="coherence", tasks=[TaskCall(name="CheckT1")])],
+        steps=[OneQubit(step_id="coherence", tasks=[TaskCall(name="CheckT1")])],
     )
 
 

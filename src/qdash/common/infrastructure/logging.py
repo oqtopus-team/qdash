@@ -11,17 +11,53 @@ from pathlib import Path
 
 import yaml
 
+from qdash.common.config.paths import (
+    CONFIG_DIR_ENV,
+    env_dir,
+    resolve_config_dir,
+    resolve_config_override_dir,
+)
+
 _CONFIG_DIR = Path("/app/config/app/logging")
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 _LOCAL_CONFIG_DIR = _REPO_ROOT / "config" / "app" / "logging"
+_LOGGING_SUBDIR = Path("app") / "logging"
+_LOG_DIR_ENV = "QDASH_LOG_DIR"
 
 
 def _resolve_config_dir(config_dir: Path) -> Path:
-    if config_dir.exists():
+    """The logging config directory: ``config_dir``, or for the default the first that exists.
+
+    The default looks in ``$QDASH_CONFIG_DIR/app/logging``, then the container's
+    ``/app/config/app/logging``, then the repository's ``config/app/logging``.
+    """
+    if config_dir != _CONFIG_DIR:
         return config_dir
-    if config_dir == _CONFIG_DIR and _LOCAL_CONFIG_DIR.exists():
-        return _LOCAL_CONFIG_DIR
-    return config_dir
+    configured = env_dir(CONFIG_DIR_ENV)
+    candidates = [] if configured is None else [configured / _LOGGING_SUBDIR]
+    candidates += [_CONFIG_DIR, _LOCAL_CONFIG_DIR]
+    return next((candidate for candidate in candidates if candidate.exists()), config_dir)
+
+
+def _override_logging_yaml(config_name: str, config_dir: Path | None) -> Path | None:
+    """The override layer's ``app/logging/<config_name>.yaml``, or None.
+
+    Only the default logging directory is layered: a caller that passes its own
+    ``config_dir`` reads exactly that directory.
+    """
+    if config_dir is not None and config_dir != _CONFIG_DIR:
+        return None
+    override_dir = resolve_config_override_dir(resolve_config_dir())
+    if override_dir is None:
+        return None
+    path = override_dir / _LOGGING_SUBDIR / f"{config_name}.yaml"
+    return path if path.is_file() else None
+
+
+def _default_log_file(config_name: str) -> str:
+    """``<QDASH_LOG_DIR>/<config_name>.log`` when ``QDASH_LOG_DIR`` is set, else under /app/logs."""
+    log_dir = env_dir(_LOG_DIR_ENV)
+    return str((log_dir or Path("/app/logs")) / f"{config_name}.log")
 
 
 def _resolve_log_file(log_file: str) -> str:
@@ -56,12 +92,17 @@ def setup_logging(
     log_file: str | None = None,
     config_dir: Path | None = None,
 ) -> None:
-    """Load a YAML logging config and apply it via ``logging.config.dictConfig``."""
-    config_dir = _resolve_config_dir(config_dir or _CONFIG_DIR)
-    yaml_path = config_dir / f"{config_name}.yaml"
+    """Load a YAML logging config and apply it via ``logging.config.dictConfig``.
+
+    A logging file in the configuration override layer replaces the bundled one of the
+    same name; logging files are not merged, since ``dictConfig`` reads one document.
+    """
+    yaml_path = _override_logging_yaml(config_name, config_dir) or (
+        _resolve_config_dir(config_dir or _CONFIG_DIR) / f"{config_name}.yaml"
+    )
 
     log_level = os.getenv("LOG_LEVEL", "INFO").upper()
-    log_file = _resolve_log_file(log_file or f"/app/logs/{config_name}.log")
+    log_file = _resolve_log_file(log_file or _default_log_file(config_name))
 
     raw = yaml_path.read_text()
     raw = raw.replace("${LOG_LEVEL}", log_level)

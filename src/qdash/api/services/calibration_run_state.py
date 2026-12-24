@@ -3,7 +3,7 @@
 A run's state is decided on every read and never cached: a dispatched run bound to a flow run
 is read from Prefect in the same request (one flow run, with the lifecycle reader's bounded
 timeout), so a flow run restarted or resumed after an earlier read ended is reported running
-again. ``RunDocument.flow_end_state``, recorded by the automatic-session lifecycle for display,
+again. ``RunRecord.flow_end_state``, recorded by the automatic-session lifecycle for display,
 is never trusted here, and neither is any step execution: the first step completing says
 nothing about the steps after it.
 
@@ -18,13 +18,13 @@ from dataclasses import dataclass
 from datetime import datetime  # noqa: TC003 - dataclass field type
 from typing import TYPE_CHECKING
 
-from qdash.api.services import calibration_session_lifecycle as lifecycle
-from qdash.api.services.run_ledger import dispatch_status
+from qdash.api.services.calibration_session import lifecycle
+from qdash.api.services.run_ledger.dispatch_state import dispatch_status
 from qdash.common.utils.datetime import now
 from qdash.datamodel.run import RunDispatchStatus, RunFlowEndState, RunFlowStatus
 
 if TYPE_CHECKING:
-    from qdash.dbmodel.run import RunDocument
+    from qdash.repository.run_dispatch import RunRecord
 
 logger = logging.getLogger("uvicorn.app")
 
@@ -47,7 +47,7 @@ class FlowObservation:
     end_state: RunFlowEndState | None = None
 
 
-def observe_run_flow(run: RunDocument) -> FlowObservation:
+def observe_run_flow(run: RunRecord) -> FlowObservation:
     """The run's whole flow run state now; Prefect is read only for a launched run.
 
     A Prefect read that fails or times out is ``unavailable``; a flow run Prefect does not

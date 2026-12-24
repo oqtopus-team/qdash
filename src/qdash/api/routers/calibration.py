@@ -1,16 +1,16 @@
 """Calibration router for QDash API."""
 
 from logging import getLogger
-from typing import Annotated, Any
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from qdash.api.dependencies import (
     get_calibration_service,
     get_manual_update_service,
     get_seed_import_service,
 )
-from qdash.api.lib.project import ProjectContext, get_project_context, get_project_context_editor
+from qdash.api.lib.project import EditorProjectContextDep, ProjectContextDep
 from qdash.api.schemas.calibration import (
     CalibrationGitHubSync,
     CalibrationNoteResponse,
@@ -18,6 +18,7 @@ from qdash.api.schemas.calibration import (
     ManualEditsResponse,
     ManualParameterUpdateRequest,
     ManualParameterUpdateResponse,
+    SeedCompareResponse,
     SeedImportRequest,
     SeedImportResponse,
 )
@@ -35,7 +36,7 @@ logger = getLogger("uvicorn.app")
 )
 def retry_calibration_github_sync(
     task_id: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
+    ctx: EditorProjectContextDep,
     service: Annotated[ManualUpdateService, Depends(get_manual_update_service)],
 ) -> CalibrationGitHubSync:
     """Publish current mapped YAML for a completed manual edit without changing DB values."""
@@ -48,7 +49,7 @@ def retry_calibration_github_sync(
     operation_id="getCalibrationNote",
 )
 def get_calibration_note(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     calibration_service: Annotated[CalibrationService, Depends(get_calibration_service)],
 ) -> CalibrationNoteResponse:
     """Get the latest calibration note for the master task.
@@ -85,19 +86,20 @@ def get_calibration_note(
 
 @router.post(
     "/calibrations/seed-import",
-    summary="Import seed parameters from qubex or manual input",
+    summary="Import seed parameters from the backend's parameter files or manual input",
     operation_id="importSeedParameters",
 )
 def import_seed_parameters(
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
+    ctx: EditorProjectContextDep,
     service: Annotated[SeedImportService, Depends(get_seed_import_service)],
     request: SeedImportRequest,
 ) -> SeedImportResponse:
-    """Import initial calibration parameters from qubex params or manual input.
+    """Import initial calibration parameters from the backend's parameter files or manual input.
 
-    This endpoint allows importing seed parameters that are typically loaded
-    from qubex's params directory (e.g., qubit_frequency, readout_amplitude)
-    into QDash's calibration database for tracking and provenance.
+    This endpoint imports seed parameters (e.g., qubit_frequency, readout_amplitude) from
+    the chip's parameter files in the deployment backend's configuration tree, or from the
+    request, into QDash's calibration database for tracking and provenance. The
+    ``backend_params`` source needs a backend whose manifest lists ``SeedImportSpec``.
 
     Parameters
     ----------
@@ -115,11 +117,11 @@ def import_seed_parameters(
 
     Examples
     --------
-    Import from qubex params:
+    Import from the backend's parameter files:
     ```json
     {
         "chip_id": "64Qv3",
-        "source": "qubex_params",
+        "source": "backend_params",
         "parameters": ["qubit_frequency", "readout_amplitude"]
     }
     ```
@@ -159,11 +161,11 @@ def import_seed_parameters(
     operation_id="getAvailableSeedParameters",
 )
 def get_available_seed_parameters(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     service: Annotated[SeedImportService, Depends(get_seed_import_service)],
     chip_id: str,
 ) -> list[str]:
-    """Get list of available parameter files in qubex params directory.
+    """List the parameters the chip's parameter files in the backend's tree hold.
 
     Parameters
     ----------
@@ -189,11 +191,11 @@ def get_available_seed_parameters(
     operation_id="compareSeedValues",
 )
 def compare_seed_values(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     service: Annotated[SeedImportService, Depends(get_seed_import_service)],
     chip_id: str,
     parameters: str | None = None,
-) -> dict[str, Any]:
+) -> SeedCompareResponse:
     """Compare seed parameter values from YAML files with current QDash values.
 
     This endpoint allows users to preview what will be imported and see
@@ -246,7 +248,7 @@ def compare_seed_values(
     operation_id="updateCalibrationParameters",
 )
 def update_calibration_parameters(
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
+    ctx: EditorProjectContextDep,
     service: Annotated[ManualUpdateService, Depends(get_manual_update_service)],
     request: ManualParameterUpdateRequest,
 ) -> ManualParameterUpdateResponse:
@@ -280,7 +282,7 @@ def delete_calibration_parameter(
     chip_id: str,
     qid: str,
     parameter_name: str,
-    ctx: Annotated[ProjectContext, Depends(get_project_context_editor)],
+    ctx: EditorProjectContextDep,
     service: Annotated[ManualUpdateService, Depends(get_manual_update_service)],
 ) -> CalibrationParameterDeleteResponse:
     """Delete one current qubit or coupling value without deleting its history."""
@@ -299,12 +301,17 @@ def delete_calibration_parameter(
     operation_id="getManualEdits",
 )
 def get_manual_edits(
-    ctx: Annotated[ProjectContext, Depends(get_project_context)],
+    ctx: ProjectContextDep,
     service: Annotated[ManualUpdateService, Depends(get_manual_update_service)],
     qid: str,
+    chip_id: Annotated[
+        str | None,
+        Query(description="Only edits recorded on this chip; omit to include every chip"),
+    ] = None,
 ) -> ManualEditsResponse:
     """Get the most recent manual edit for each parameter of a qid."""
     return service.get_manual_edits(
         project_id=ctx.project_id,
         qid=qid,
+        chip_id=chip_id,
     )

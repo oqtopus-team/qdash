@@ -10,8 +10,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from qdash.api.dependencies import get_user_avatar_service
-from qdash.api.lib.auth import get_current_active_user
-from qdash.api.schemas.auth import User
+from qdash.api.lib.auth import CurrentUserDep
 from qdash.api.schemas.error import Detail
 from qdash.api.schemas.user_avatar import (
     UserAvatarResponse,
@@ -50,7 +49,7 @@ def _avatar_response(avatar: ResolvedAvatar) -> UserAvatarResponse:
     operation_id="getCurrentUserAvatar",
 )
 def get_current_user_avatar(
-    current_user: Annotated[User, Depends(get_current_active_user)],
+    current_user: CurrentUserDep,
     avatar_service: Annotated[UserAvatarService, Depends(get_user_avatar_service)],
 ) -> UserAvatarResponse:
     """Return the current user's custom avatar spec, or the automatic spec if none is saved."""
@@ -70,7 +69,7 @@ def get_current_user_avatar(
 )
 def update_current_user_avatar(
     update: UserAvatarUpdate,
-    current_user: Annotated[User, Depends(get_current_active_user)],
+    current_user: CurrentUserDep,
     avatar_service: Annotated[UserAvatarService, Depends(get_user_avatar_service)],
 ) -> UserAvatarResponse:
     """Save a picker spec, or reset to the automatic avatar when ``spec`` is null.
@@ -93,7 +92,7 @@ def update_current_user_avatar(
     operation_id="listUserAvatars",
 )
 def list_user_avatars(
-    _current_user: Annotated[User, Depends(get_current_active_user)],
+    _current_user: CurrentUserDep,
     avatar_service: Annotated[UserAvatarService, Depends(get_user_avatar_service)],
     username: Annotated[
         list[str],

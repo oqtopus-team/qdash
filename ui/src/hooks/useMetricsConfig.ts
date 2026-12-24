@@ -7,58 +7,13 @@
 
 import { useMemo } from "react";
 
-import { useGetMetricsConfig } from "@/client/metrics/metrics";
+import type { QueryClient } from "@tanstack/react-query";
 
-interface EvaluationConfig {
-  mode: "maximize" | "minimize" | "none";
-}
+import { getGetMetricsConfigQueryOptions, useGetMetricsConfig } from "@/client/metrics/metrics";
+import type { ColorRange, ThresholdRange } from "@/schemas";
 
-interface ThresholdRange {
-  min: number;
-  max: number;
-  step: number;
-}
-
-interface ThresholdConfig {
-  value: number;
-  range: ThresholdRange;
-}
-
-interface ColorRangeConfig {
-  min: number;
-  max: number;
-}
-
-interface MetricMetadata {
-  title: string;
-  unit: string;
-  scale: number;
-  description?: string;
-  evaluation: EvaluationConfig;
-  threshold?: ThresholdConfig;
-  color_range?: ColorRangeConfig;
-}
-
-interface CdfGroup {
-  id: string;
-  title: string;
-  unit: string;
-  metrics: string[];
-}
-
-interface CdfGroupsConfig {
-  qubit: CdfGroup[];
-  coupling: CdfGroup[];
-}
-
-interface MetricsConfig {
-  qubit_metrics: Record<string, MetricMetadata>;
-  coupling_metrics: Record<string, MetricMetadata>;
-  color_scale: {
-    colors: string[];
-  };
-  cdf_groups?: CdfGroupsConfig;
-}
+/** The configuration rarely changes, so it is fetched once and kept for the whole session. */
+const METRICS_CONFIG_CACHE = { staleTime: Infinity, gcTime: Infinity } as const;
 
 interface CdfGroupConfig {
   id: string;
@@ -72,14 +27,14 @@ export interface MetricConfig {
   title: string;
   unit: string;
   scale: number;
-  description?: string;
+  description?: string | null;
   evaluationMode: "maximize" | "minimize" | "none";
   threshold?: {
     value: number;
     range: ThresholdRange;
   };
   /** Default heatmap color range in raw (unscaled) units, when the YAML sets one. */
-  colorRange?: ColorRangeConfig;
+  colorRange?: ColorRange | null;
 }
 
 /**
@@ -101,8 +56,7 @@ export function useMetricsConfig(enabled = true) {
     useGetMetricsConfig({
       query: {
         enabled,
-        staleTime: Infinity, // Config rarely changes, cache indefinitely
-        gcTime: Infinity, // Keep in cache forever
+        ...METRICS_CONFIG_CACHE,
       },
     });
 
@@ -118,7 +72,7 @@ export function useMetricsConfig(enabled = true) {
       };
     }
 
-    const config = data.data as unknown as MetricsConfig;
+    const config = data.data;
 
     // Transform qubit metrics to array
     // Note: Object.entries() preserves insertion order in modern JS (ES2015+)
@@ -186,4 +140,11 @@ export function useMetricsConfig(enabled = true) {
     isRetryingAfterError: isLoading && errorUpdateCount > 0,
     refetch,
   };
+}
+
+/** Fills the cache `useMetricsConfig` reads, for a route loader to start before the page. */
+export function prefetchMetricsConfig(queryClient: QueryClient): Promise<void> {
+  return queryClient.prefetchQuery(
+    getGetMetricsConfigQueryOptions({ query: METRICS_CONFIG_CACHE }),
+  );
 }

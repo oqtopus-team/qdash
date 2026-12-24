@@ -6,7 +6,7 @@ import type * as QDashApi from "../index.js";
  * A complete, runnable calibration pipeline.
  */
 export interface CalibrationPipelineSpec {
-    /** Spec format version. Convert a version 1 spec with migrate_pipeline_spec. */
+    /** Spec format version. Older versions are rejected with a description of the changes; QDash does not convert them. */
     spec_version: number;
     /** Optional display name of the run. Each step's execution is named <name>_<step name> when given, and after the step alone when omitted. */
     name?: string | undefined;

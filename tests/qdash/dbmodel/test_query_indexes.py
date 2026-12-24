@@ -1,0 +1,72 @@
+"""The compound indexes that back the hot read paths, as declared on their models."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+import pytest
+from pymongo import IndexModel
+
+from qdash.dbmodel.agent_session import AgentActionDocument
+from qdash.dbmodel.coupling import CouplingDocument
+from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.provenance import ParameterVersionDocument
+from qdash.dbmodel.qubit import QubitDocument
+from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+
+if TYPE_CHECKING:
+    from qdash.dbmodel.odm import Document
+
+
+def _specs(model: type[Document]) -> dict[tuple[tuple[str, int], ...], dict[str, Any]]:
+    specs: dict[tuple[tuple[str, int], ...], dict[str, Any]] = {}
+    for index in model.Settings.indexes:
+        document = dict(index.document if isinstance(index, IndexModel) else {"key": index})
+        specs[tuple(document.pop("key").items())] = document
+    return specs
+
+
+@pytest.mark.parametrize(
+    ("model", "key"),
+    [
+        (
+            TaskResultHistoryDocument,
+            (("project_id", 1), ("chip_id", 1), ("task_type", 1), ("status", 1), ("start_at", -1)),
+        ),
+        (TaskResultHistoryDocument, (("project_id", 1), ("execution_id", 1), ("start_at", 1))),
+        (TaskResultHistoryDocument, (("project_id", 1), ("start_at", -1))),
+        (ExecutionHistoryDocument, (("project_id", 1), ("start_at", -1))),
+        (ParameterVersionDocument, (("project_id", 1), ("valid_from", -1))),
+        (ParameterVersionDocument, (("project_id", 1), ("valid_until", 1), ("valid_from", -1))),
+    ],
+)
+def test_query_index_is_declared(model: type[Document], key: tuple[tuple[str, int], ...]) -> None:
+    assert key in _specs(model)
+
+
+@pytest.mark.parametrize(
+    ("model", "field"),
+    [
+        (AgentActionDocument, "operation_id"),
+        (AgentActionDocument, "execution_id"),
+        (ExecutionHistoryDocument, "note.flow_run_id"),
+    ],
+)
+def test_optional_lookup_keys_use_a_partial_string_index(model: type[Document], field: str) -> None:
+    """A compound sparse index still holds every row with a project_id; a partial one does not."""
+    spec = _specs(model)[(("project_id", 1), (field, 1))]
+
+    assert spec["partialFilterExpression"] == {field: {"$type": "string"}}
+    assert "sparse" not in spec
+
+
+def test_stale_metric_index_without_project_is_gone() -> None:
+    keys = _specs(TaskResultHistoryDocument)
+    assert all(key[0][0] == "project_id" or key == (("entity_id", 1),) for key in keys)
+
+
+@pytest.mark.parametrize(
+    "model", [QubitDocument, CouplingDocument, ExecutionHistoryDocument], ids=lambda m: m.__name__
+)
+def test_project_chip_prefix_index_is_not_declared_twice(model: type[Document]) -> None:
+    assert (("project_id", 1), ("chip_id", 1)) not in _specs(model)

@@ -4,8 +4,8 @@
  * Keep only the qubits whose referenced step or call succeeded.
  */
 export interface FilterByStatusStep {
-    /** step_id of an earlier one-qubit step to read. Omitted: the latest of OneQubitFineTune and OneQubitCheck, as in version 1. */
+    /** step_id of an earlier OneQubit or BringUp step to read. Omitted: the latest OneQubit or BringUp step before this filter. */
     step?: (string | null) | undefined;
-    /** call_id within `step` to read; requires `step`. */
+    /** call_id to read within `step`, or within the latest earlier OneQubit or BringUp step when `step` is omitted. */
     call_id?: (string | null) | undefined;
 }

@@ -6,9 +6,11 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Form, Header, HTTPException, Response, status
 
 from qdash.api.dependencies import get_auth_service
-from qdash.api.lib.auth import authenticate_user, get_admin_user, get_current_active_user
+from qdash.api.dependencies.aliases import ProjectServiceDep
+from qdash.api.lib.auth import AdminUserDep, CurrentUserDep, authenticate_user
 from qdash.api.lib.prefect_access import is_prefect_read_request
 from qdash.api.schemas.auth import (
+    DefaultProjectUpdate,
     PasswordChange,
     PasswordReset,
     PasswordResetResponse,
@@ -18,6 +20,7 @@ from qdash.api.schemas.auth import (
     UserProfileUpdate,
     UserWithToken,
 )
+from qdash.api.schemas.success import SuccessResponse
 from qdash.api.services.auth_service import AuthService
 from qdash.datamodel.user import SystemRole
 
@@ -80,7 +83,7 @@ def login(
 )
 def register_user(
     user_data: UserCreate,
-    current_user: Annotated[User, Depends(get_current_active_user)],
+    current_user: CurrentUserDep,
     auth_service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> UserWithToken:
     """Register a new user account (admin only).
@@ -133,7 +136,7 @@ def register_user(
 
 
 @router.get("/me", summary="Get current user", operation_id="getCurrentUser")
-def get_current_user(current_user: Annotated[User, Depends(get_current_active_user)]) -> User:
+def get_current_user(current_user: CurrentUserDep) -> User:
     """Get current authenticated user information.
 
     Parameters
@@ -157,7 +160,7 @@ def get_current_user(current_user: Annotated[User, Depends(get_current_active_us
     status_code=status.HTTP_204_NO_CONTENT,
 )
 def check_prefect_access(
-    current_user: Annotated[User, Depends(get_current_active_user)],
+    current_user: CurrentUserDep,
     x_forwarded_method: Annotated[str | None, Header()] = None,
     x_forwarded_uri: Annotated[str | None, Header()] = None,
     x_forwarded_upgrade: Annotated[str | None, Header()] = None,
@@ -216,7 +219,7 @@ def check_prefect_access(
 )
 def update_current_user_profile(
     profile_data: UserProfileUpdate,
-    current_user: Annotated[User, Depends(get_current_active_user)],
+    current_user: CurrentUserDep,
     auth_service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> User:
     """Update the current user's editable profile fields."""
@@ -224,17 +227,36 @@ def update_current_user_profile(
     return User.model_validate(user, from_attributes=True)
 
 
+@router.put(
+    "/me/default-project",
+    summary="Set the current user's default project",
+    operation_id="setCurrentUserDefaultProject",
+)
+def set_current_user_default_project(
+    request: DefaultProjectUpdate,
+    current_user: CurrentUserDep,
+    service: ProjectServiceDep,
+) -> User:
+    """Make a project the current user belongs to their default project.
+
+    The default project is used when a request names no project with the ``X-Project-Id``
+    header. Returns 403 when the user is not an active member of the project.
+    """
+    user = service.set_default_project(current_user, request.project_id)
+    return User.model_validate(user, from_attributes=True)
+
+
 @router.post("/logout", summary="Logout user", operation_id="logout")
-def logout() -> dict[str, str]:
+def logout() -> SuccessResponse:
     """Logout the current user.
 
     Returns
     -------
-    dict[str, str]
+    SuccessResponse
         Success message confirming logout
 
     """
-    return {"message": "Successfully logged out"}
+    return SuccessResponse(message="Successfully logged out")
 
 
 @router.post(
@@ -244,9 +266,9 @@ def logout() -> dict[str, str]:
 )
 def change_password(
     password_data: PasswordChange,
-    current_user: Annotated[User, Depends(get_current_active_user)],
+    current_user: CurrentUserDep,
     auth_service: Annotated[AuthService, Depends(get_auth_service)],
-) -> dict[str, str]:
+) -> SuccessResponse:
     """Change the current user's password.
 
     Parameters
@@ -260,7 +282,7 @@ def change_password(
 
     Returns
     -------
-    dict[str, str]
+    SuccessResponse
         Success message confirming password change
 
     """
@@ -274,7 +296,7 @@ def change_password(
 )
 def reset_password(
     password_data: PasswordReset,
-    admin: Annotated[User, Depends(get_admin_user)],
+    admin: AdminUserDep,
     auth_service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> PasswordResetResponse:
     """Reset a user's password (admin only).

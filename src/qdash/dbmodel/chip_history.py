@@ -1,17 +1,13 @@
-import logging
 from datetime import datetime, timedelta
-from typing import Annotated, ClassVar, cast
+from typing import Annotated, ClassVar
 
-from bunnet import Document
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
-from pymongo.errors import DuplicateKeyError
 
 from qdash.common.utils.datetime import local_now
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.chip import ChipDocument
-
-logger = logging.getLogger(__name__)
+from qdash.dbmodel.odm import Document
 
 
 class ChipHistoryDocument(Document):
@@ -94,76 +90,42 @@ class ChipHistoryDocument(Document):
 
         """
         yesterday = (local_now() - timedelta(days=1)).strftime("%Y%m%d")
-        return cast(
-            "ChipHistoryDocument | None",
-            cls.find_one(
-                {
-                    "project_id": project_id,
-                    "chip_id": chip_id,
-                    "recorded_date": yesterday,
-                }
-            ).run(),
-        )
+        return cls.find_one(
+            {
+                "project_id": project_id,
+                "chip_id": chip_id,
+                "recorded_date": yesterday,
+            }
+        ).run()
 
     @classmethod
     def create_history(cls, chip_doc: ChipDocument) -> "ChipHistoryDocument":
-        """Create a history record from a ChipDocument using atomic upsert.
+        """Record today's history for ``chip_doc`` with one atomic upsert.
 
-        This method performs an atomic upsert operation to handle concurrent writes.
-        If a record already exists for today, it updates the existing record.
-        Otherwise, it creates a new record.
+        The first call of the day creates the record; later calls refresh its chip
+        metadata and keep the creator ``username`` instead of adding another record.
+        The declared unique ``(project_id, chip_id, recorded_date)`` index is shadowed by
+        ``init_odm`` (see ``_created_indexes``), so two first-of-day calls that run at the
+        same instant can still each insert; executions call this once, when they finish.
 
         Args:
             chip_doc: The ChipDocument to create history from
 
         Returns:
             ChipHistoryDocument: The created or updated history record
-
-        Raises:
-            Exception: If database operation fails
         """
         today = local_now().strftime("%Y%m%d")
-
-        try:
-            # Try to insert a new document
-            history_doc = cls(
-                project_id=chip_doc.project_id,
-                chip_id=chip_doc.chip_id,
-                user_id=chip_doc.user_id,
-                username=chip_doc.username,
-                size=chip_doc.size,
-                topology_id=chip_doc.topology_id,
-                installed_at=chip_doc.installed_at,
-                system_info=chip_doc.system_info,
-                recorded_date=today,
-            )
-            return cast("ChipHistoryDocument", history_doc.insert())
-
-        except DuplicateKeyError as exc:
-            # If duplicate key error occurs, find and update the existing document
-            logger.info(
-                "History record already exists for chip %s, updating existing record",
-                chip_doc.chip_id,
-            )
-            existing_doc = cls.find_one(
-                {
-                    "project_id": chip_doc.project_id,
-                    "chip_id": chip_doc.chip_id,
-                    "recorded_date": today,
-                }
-            ).run()
-
-            if existing_doc:
-                # Update the existing document
-                existing_doc.size = chip_doc.size
-                existing_doc.user_id = chip_doc.user_id
-                existing_doc.topology_id = chip_doc.topology_id
-                existing_doc.installed_at = chip_doc.installed_at
-                existing_doc.system_info = chip_doc.system_info
-                return cast("ChipHistoryDocument", existing_doc.save())
-            # This shouldn't happen, but handle it gracefully
-            raise RuntimeError("Document not found after DuplicateKeyError") from exc
-
-        except Exception:
-            logger.exception("Failed to create/update chip history")
-            raise
+        history = cls(
+            project_id=chip_doc.project_id,
+            chip_id=chip_doc.chip_id,
+            user_id=chip_doc.user_id,
+            username=chip_doc.username,
+            size=chip_doc.size,
+            topology_id=chip_doc.topology_id,
+            installed_at=chip_doc.installed_at,
+            system_info=chip_doc.system_info,
+            recorded_date=today,
+        )
+        return history.upsert_by(
+            ("project_id", "chip_id", "recorded_date"), insert_only=("username",)
+        )

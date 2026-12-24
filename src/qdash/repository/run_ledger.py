@@ -207,7 +207,7 @@ def bind_flow_run(
             f"The launch of run {identity.run_id} was not admitted; flow run {flow_run_id} "
             "cannot carry it out"
         )
-    result = RunDocument.get_motor_collection().update_one(
+    result = RunDocument.get_collection().update_one(
         {
             "project_id": project_id,
             "run_id": identity.run_id,

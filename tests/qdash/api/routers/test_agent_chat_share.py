@@ -8,8 +8,9 @@ from typing import Any
 
 import pytest
 
-from qdash.api.services.agent_chat_session_service import AgentChatSessionService
-from qdash.api.services.agent_chat_share_service import AgentChatShareService
+from qdash.api.services.agent.chat import removal
+from qdash.api.services.agent.chat.service import AgentChatSessionService
+from qdash.api.services.agent.chat.share_service import AgentChatShareService
 from qdash.common.utils.datetime import now
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
@@ -342,7 +343,7 @@ def test_deleting_the_chat_removes_its_shares(test_client, people, monkeypatch):
 
 def _tombstone(username: str, session_id: str) -> None:
     """Hide a chat as the delete route does first, keeping it as a tombstone."""
-    AgentChatSessionDocument.get_motor_collection().update_one(
+    AgentChatSessionDocument.get_collection().update_one(
         {"username": username, "session_id": session_id}, {"$set": {"deleted_at": now()}}
     )
 
@@ -412,7 +413,7 @@ def test_a_chat_deleted_after_its_snapshot_is_written_is_cleaned_by_the_deletion
 
 
 def test_snapshot_message_handles_plain_malformed_and_unfinished_answers():
-    from qdash.api.services.agent_chat_share_service import snapshot_message
+    from qdash.api.services.agent.chat.share_service import snapshot_message
 
     plain = snapshot_message(AgentChatMessage(role="assistant", content="{not json"))
     assert plain is not None
@@ -549,14 +550,14 @@ def test_a_deletion_failing_after_hiding_the_chat_still_removes_its_shares(
 ):
     """Stopping the turn or removing the store may fail once the chat is hidden."""
 
-    async def no_stop(self: Any, doc: Any, stop_chat: Any) -> None:
+    async def no_stop(doc: Any, stop_chat: Any) -> None:
         return None
 
-    async def failing_settle(self: Any, *args: Any) -> bool:
+    async def failing_settle(*args: Any) -> bool:
         raise RuntimeError("store removal failed")
 
-    monkeypatch.setattr(AgentChatSessionService, "_stop_deleted", no_stop)
-    monkeypatch.setattr(AgentChatSessionService, "_settle_store", failing_settle)
+    monkeypatch.setattr(removal, "stop_deleted", no_stop)
+    monkeypatch.setattr(removal, "settle_store", failing_settle)
     _chat()
     share_id = _share(test_client)["share_id"]
     with pytest.raises(RuntimeError, match="store removal failed"):

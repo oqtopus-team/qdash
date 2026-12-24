@@ -2,28 +2,23 @@
 
 import sys
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 import pytest
 from pydantic import ValidationError
 
 from qdash.datamodel.flow_targets import TARGET_CONTEXT_KEY, FlowTargetOverride
 from qdash.workflow import TaskCall
-from qdash.workflow.service._internal.session import ExecutionRuntime
-from qdash.workflow.service._internal.settings import SessionSettings
-from qdash.workflow.service.flow_targets import (
+from qdash.workflow.service._internal.flow_targets import (
     override_pipeline,
     override_target,
     read_target_override,
 )
-from qdash.workflow.service.steps import (
-    CustomOneQubit,
-    CustomTwoQubit,
-    GenerateCRSchedule,
-    TwoQubitCalibration,
-)
+from qdash.workflow.service._internal.settings import RuntimeSettings
+from qdash.workflow.service.steps import GenerateCRSchedule, OneQubit, TwoQubit
 from qdash.workflow.service.targets import AllMuxTargets, CouplingTargets, MuxTargets, QubitTargets
 
+CR = [TaskCall(name="CheckCrossResonance")]
 SELECTED = FlowTargetOverride(coupling_pairs=[["63", "85"], ["85", "63"], ["64", "42"]])
 
 
@@ -77,9 +72,11 @@ def test_context_override_replaces_the_pipeline_targets(monkeypatch):
         flow_run=SimpleNamespace(context={TARGET_CONTEXT_KEY: override.model_dump()})
     )
     run_pipeline = MagicMock(return_value={})
-    monkeypatch.setattr(ExecutionRuntime, "run_pipeline", run_pipeline)
-    settings = SessionSettings(
-        username="user", chip_id="chip", project_id="project", backend_name="fake"
+    monkeypatch.setattr(
+        "qdash.workflow.service._internal.pipeline_runner.run_pipeline", run_pipeline
+    )
+    settings = RuntimeSettings(
+        username="user", chip_id="chip", project_id="project", backend_name="qubex_emulator"
     )
     with patch.dict(
         sys.modules,
@@ -87,14 +84,14 @@ def test_context_override_replaces_the_pipeline_targets(monkeypatch):
     ):
         runs.run_calibration(settings, MuxTargets([0]), [])
 
-    run_pipeline.assert_called_once_with(QubitTargets(["9"]), [])
+    run_pipeline.assert_called_once_with(ANY, QubitTargets(["9"]), [])
 
 
 def test_workers_never_read_the_override():
     """Workers keep their scheduled subset: borrowing never consults the run context."""
     import inspect
 
-    from qdash.workflow.service._internal import session
+    from qdash.workflow.service._internal.runtime import runtime as session
 
     assert "read_target_override" not in inspect.getsource(session)
 
@@ -118,7 +115,7 @@ def test_qubit_override_rejects_coupling_targets():
 def test_coupling_override_replaces_only_the_targets():
     """The selected pairs replace the targets; the steps are passed on unchanged."""
     generate = GenerateCRSchedule(max_parallel_ops=4)
-    calibration = TwoQubitCalibration()
+    calibration = TwoQubit(tasks=CR)
 
     target, steps = override_pipeline(
         CouplingTargets([("0", "1"), ("4", "5"), ("2", "3")]),
@@ -133,7 +130,7 @@ def test_coupling_override_replaces_only_the_targets():
 
 def test_missing_override_preserves_targets_and_steps():
     target = CouplingTargets([("0", "1")])
-    steps = [TwoQubitCalibration()]
+    steps = [TwoQubit(tasks=CR)]
 
     new_target, new_steps = override_pipeline(target, steps, None)
 
@@ -141,17 +138,17 @@ def test_missing_override_preserves_targets_and_steps():
     assert all(new is old for new, old in zip(new_steps, steps, strict=True))
 
 
-class _CustomPairStep(CustomTwoQubit):
+class _CustomPairStep(TwoQubit):
     """A subclass may run pairs other than the targets."""
 
 
 @pytest.mark.parametrize(
     ("steps", "message"),
     [
-        ([GenerateCRSchedule()], "CustomTwoQubit or TwoQubitCalibration"),
-        ([CustomOneQubit()], "CustomTwoQubit or TwoQubitCalibration"),
+        ([GenerateCRSchedule()], "a TwoQubit step"),
+        ([OneQubit(tasks=[TaskCall(name="CheckRabi")])], "a TwoQubit step"),
         ([_CustomPairStep(tasks=[TaskCall(name="CheckCrossResonance")])], "_CustomPairStep"),
-        ([TwoQubitCalibration(), MagicMock()], "built-in steps only"),
+        ([TwoQubit(tasks=CR), MagicMock()], "built-in steps only"),
     ],
 )
 def test_coupling_override_rejects_pipelines_that_could_change_pairs(steps, message):
@@ -160,9 +157,9 @@ def test_coupling_override_rejects_pipelines_that_could_change_pairs(steps, mess
 
 
 def test_coupling_override_rejects_manual_steps():
-    manual = TwoQubitCalibration(execution_mode="manual", rounds=[[("0", "1")]])
+    manual = TwoQubit(tasks=CR, execution_mode="manual", rounds=[[("0", "1")]])
 
-    with pytest.raises(ValueError, match="two_qubit_calibration"):
+    with pytest.raises(ValueError, match="two_qubit"):
         override_pipeline(CouplingTargets([("0", "1")]), [manual], SELECTED)
 
 
@@ -174,8 +171,8 @@ def test_invalid_overrides_stop_the_run_before_a_session_exists(monkeypatch):
     )
     created = MagicMock()
     monkeypatch.setattr(runs, "ExecutionRuntime", created)
-    settings = SessionSettings(
-        username="user", chip_id="chip", project_id="project", backend_name="fake"
+    settings = RuntimeSettings(
+        username="user", chip_id="chip", project_id="project", backend_name="qubex_emulator"
     )
     with (
         patch.dict(
@@ -188,7 +185,7 @@ def test_invalid_overrides_stop_the_run_before_a_session_exists(monkeypatch):
         ),
         pytest.raises(ValueError, match="CouplingTargets"),
     ):
-        runs.run_calibration(settings, QubitTargets(["0", "1"]), [TwoQubitCalibration()])
+        runs.run_calibration(settings, QubitTargets(["0", "1"]), [TwoQubit(tasks=CR)])
 
     created.assert_not_called()
 
@@ -200,11 +197,13 @@ def test_selected_pairs_reach_the_pipeline_as_targets(monkeypatch):
         flow_run=SimpleNamespace(context={TARGET_CONTEXT_KEY: SELECTED.model_dump()})
     )
     run_pipeline = MagicMock(return_value={})
-    monkeypatch.setattr(ExecutionRuntime, "run_pipeline", run_pipeline)
-    settings = SessionSettings(
-        username="user", chip_id="chip", project_id="project", backend_name="fake"
+    monkeypatch.setattr(
+        "qdash.workflow.service._internal.pipeline_runner.run_pipeline", run_pipeline
     )
-    steps = [TwoQubitCalibration()]
+    settings = RuntimeSettings(
+        username="user", chip_id="chip", project_id="project", backend_name="qubex_emulator"
+    )
+    steps = [TwoQubit(tasks=CR)]
     with patch.dict(
         sys.modules,
         {"prefect.context": SimpleNamespace(FlowRunContext=SimpleNamespace(get=lambda: context))},
@@ -212,5 +211,5 @@ def test_selected_pairs_reach_the_pipeline_as_targets(monkeypatch):
         runs.run_calibration(settings, CouplingTargets([("0", "1")]), steps)
 
     run_pipeline.assert_called_once_with(
-        CouplingTargets([("63", "85"), ("85", "63"), ("64", "42")]), steps
+        ANY, CouplingTargets([("63", "85"), ("85", "63"), ("64", "42")]), steps
     )

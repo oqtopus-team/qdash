@@ -1,0 +1,11 @@
+[
+  {
+    "id": "qubex_emulator_calibration",
+    "name": "Qubex Emulator Calibration",
+    "description": "Short calibration on the Qubex emulator backend: QubexEmulatorBringUp seeds the simulator's device parameters, then the qubex CheckChevron, CheckRabi, pulse and coherence tasks run on the simulator. Customize the tasks list to rerun a subset.",
+    "category": "testing",
+    "backend": "qubex_emulator",
+    "filename": "qubex_emulator.py",
+    "function_name": "qubex_emulator_calibration"
+  }
+]

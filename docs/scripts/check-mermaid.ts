@@ -1,26 +1,30 @@
 // Render every Mermaid diagram of the built documentation site in headless Chromium.
 //
-// `vitepress build` does not parse Mermaid: vitepress-plugin-mermaid renders diagrams in the
-// browser, and a syntax error leaves an empty block on the published page. This check serves
-// `.vitepress/dist` under the production base path, opens each page that contains a Mermaid
-// fence, and fails unless that page renders one SVG for every fence in its Markdown source.
+// `astro build` does not parse Mermaid: src/scripts/mermaid.ts renders each `pre.mermaid` block
+// in the browser, and a syntax error leaves a "Diagram failed to render." placeholder on the
+// published page. This check serves `dist` under the production base path, opens each page whose
+// source contains a Mermaid fence, and fails unless that page renders one SVG for every fence.
+// It covers `latest` (src/content/docs/) and every docs version (src/content/docs-<version>/,
+// served under /<version>/).
 //
 // Usage (from docs/, after `bun run docs:build`): bun run docs:check-mermaid
 
-import { readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { chromium } from "playwright";
 
 const DOCS_ROOT = resolve(import.meta.dir, "..");
-const DIST_ROOT = join(DOCS_ROOT, ".vitepress", "dist");
+const CONTENT_DIR = join(DOCS_ROOT, "src", "content");
+const DIST_ROOT = join(DOCS_ROOT, "dist");
+// Matches `base` in astro.config.ts.
 const BASE = "/qdash/";
 const RENDER_TIMEOUT_MS = 30_000;
-// Matches `mermaidPlugin.class` in .vitepress/config.mts.
-const BLOCK_SELECTOR = ".vp-doc div.mermaid-diagram";
+// src/lib/mermaid-fences.ts turns each fence into this block.
+const BLOCK_SELECTOR = "#main-content pre.mermaid";
 
 type Page = { source: string; path: string; expected: number };
 
-/** Count the fences that vitepress-plugin-mermaid renders: info string exactly `mermaid`. */
+/** Count the fences that src/lib/mermaid-fences.ts renders: info string exactly `mermaid`. */
 function countMermaidFences(markdown: string): number {
   let count = 0;
   let open: { char: string; length: number } | null = null;
@@ -38,20 +42,35 @@ function countMermaidFences(markdown: string): number {
   return count;
 }
 
+/** Each docs collection's folder and the URL prefix its pages are served under. */
+function collections(): { dir: string; prefix: string }[] {
+  return readdirSync(CONTENT_DIR, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && /^docs(-.+)?$/.test(entry.name))
+    .map((entry) => ({
+      dir: join(CONTENT_DIR, entry.name),
+      prefix: entry.name === "docs" ? "" : `${entry.name.slice("docs-".length)}/`,
+    }));
+}
+
+/** The page a content file builds: `a/b.md` and `a/b/index.md` both serve `a/b/`. */
+function pagePath(file: string): string {
+  const slug = file.replace(/\.mdx?$/, "").replace(/(^|\/)index$/, "");
+  return slug === "" ? "" : `${slug}/`;
+}
+
 function collectPages(): Page[] {
   const pages: Page[] = [];
-  const glob = new Bun.Glob("**/*.md");
-  for (const file of glob.scanSync({ cwd: DOCS_ROOT })) {
-    if (file.startsWith("node_modules/") || file.split("/").some((part) => part.startsWith("."))) {
-      continue;
+  const glob = new Bun.Glob("**/*.{md,mdx}");
+  for (const { dir, prefix } of collections()) {
+    for (const file of glob.scanSync({ cwd: dir })) {
+      const expected = countMermaidFences(readFileSync(join(dir, file), "utf8"));
+      if (expected === 0) continue;
+      const path = `${prefix}${pagePath(file)}`;
+      if (!Bun.file(join(DIST_ROOT, path, "index.html")).size) {
+        throw new Error(`${file}: built page ${path}index.html is missing; run \`bun run docs:build\` first`);
+      }
+      pages.push({ source: relative(CONTENT_DIR, join(dir, file)), path: `${BASE}${path}`, expected });
     }
-    const expected = countMermaidFences(readFileSync(join(DOCS_ROOT, file), "utf8"));
-    if (expected === 0) continue;
-    const html = file.replace(/\.md$/, ".html");
-    if (!Bun.file(join(DIST_ROOT, html)).size) {
-      throw new Error(`${file}: built page ${html} is missing; run \`bun run docs:build\` first`);
-    }
-    pages.push({ source: file, path: `${BASE}${html}`, expected });
   }
   return pages.sort((a, b) => a.source.localeCompare(b.source));
 }
@@ -103,7 +122,11 @@ async function main(): Promise<number> {
             const blocks = [...document.querySelectorAll(selector)];
             const done = blocks.filter((block) => {
               const svg = block.querySelector("svg");
-              return svg !== null && svg.getAttribute("aria-roledescription") !== "error";
+              return (
+                !block.hasAttribute("data-error") &&
+                svg !== null &&
+                svg.getAttribute("aria-roledescription") !== "error"
+              );
             });
             return done.length >= expected;
           },
@@ -116,7 +139,11 @@ async function main(): Promise<number> {
       const blocks = await tab.$$eval(BLOCK_SELECTOR, (elements) =>
         elements.map((element) => {
           const svg = element.querySelector("svg");
-          return svg !== null && svg.getAttribute("aria-roledescription") !== "error";
+          return (
+            !element.hasAttribute("data-error") &&
+            svg !== null &&
+            svg.getAttribute("aria-roledescription") !== "error"
+          );
         }),
       );
       const ok = blocks.filter(Boolean).length;

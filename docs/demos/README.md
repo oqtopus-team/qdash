@@ -57,7 +57,7 @@ task docs-record SCRIPT=user-guide/first-calibration
 task docs-record SCRIPT=first-calibration GIF=first-calibration-start PREVIEW=1
 ```
 
-`SCRIPT` also accepts the bare page name, the `docs/...md` path or the published URL.
+`SCRIPT` also accepts the bare page name, the source path under `docs/src/content/docs/` or the published URL.
 `GIF` limits the run to comma-separated stems. `PREVIEW=1` passes `--preview`; a macro that
 supports it stops before its final action and writes `<stem>-preview.gif`. `HEADLESS=1` hides
 the browser, `VIEWPORT` sets the size (default `1376x860`), and `ARGS` passes macro options such

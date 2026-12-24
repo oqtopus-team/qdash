@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { TurnFeed } from "../src/turn-feed.ts";
+import { TurnFeed } from "../src/chat/turn-feed.ts";
 
 test("a late subscriber gets the turn so far, merged, then the live events; pings are not replayed", () => {
   const feed = new TurnFeed();

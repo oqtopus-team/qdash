@@ -4,12 +4,12 @@ from pathlib import Path
 
 import pytest
 
-from qdash.api.services.flow_service.templates import TemplateCatalog
+from qdash.api.services.flow.templates import TemplateCatalog
 from qdash.workflow import sweep
 from qdash.workflow.service.calibration_flow import session_name_of
-from qdash.workflow.templates import qubit_health_check
+from qdash_qubex.templates import qubit_health_check
 from tests.qdash.workflow.calibration_session_fake import install_fake_session
-from tests.qdash.workflow.task_call_helpers import settings
+from tests.qdash.workflow.task_call_helpers import effective_settings, settings
 
 
 def test_health_check_appends_measurement_only_ef_after_coherence_calls(
@@ -25,6 +25,9 @@ def test_health_check_appends_measurement_only_ef_after_coherence_calls(
     ramsey, configure, chevron = health_step.tasks[-3:]
     assert ramsey.name == "CheckRamsey"
     assert ramsey.call_id == "ramsey_long"
+    calls = dict(effective_settings(health_step.tasks))
+    assert calls["ramsey_short"]["run"]["interval"]["value"] == 384 * 1024
+    assert calls["ramsey_long"]["run"]["interval"]["value"] == 384 * 1024
     assert configure.name == "ConfigureEF"
     assert configure.settings() == settings(run={"configuration_mode": "ge-ef-cr"})
     assert chevron.name == "CheckEFChevron"
@@ -33,6 +36,7 @@ def test_health_check_appends_measurement_only_ef_after_coherence_calls(
             "detuning_range": sweep.linspace(-0.05, 0.05, 41),
             "time_range": sweep.range(0, 257, 8),
             "shots": 256,
+            "interval": 256 * 1024,
         },
         update_calibration_parameters=False,
     )

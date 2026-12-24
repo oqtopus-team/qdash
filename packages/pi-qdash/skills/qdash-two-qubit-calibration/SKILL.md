@@ -45,13 +45,13 @@ Both qubits of a pair need current single-qubit calibration in the same cooldown
   the chip's checkerboard pattern: forward by default, reverse with `inverse=true`. The schedule
   keeps one direction per coupling and can leave couplings out.
 - `full_calibration` and `fast_full_calibration` take `mux_ids`, keep qubits that pass the
-  single-qubit stages and the `x90_fidelity` threshold, and then schedule couplings among them
+  single-qubit stages and the `x90_gate_fidelity` threshold, and then schedule couplings among them
   the way `two_qubit` does.
 
 When the user names pairs, do not substitute `two_qubit` or a schedule generated from their
 qubits: the schedule may drop a pair or run it in the other direction. In a pipeline,
-exact pairs need a `TwoQubitCalibration` step with `execution_mode` `manual` and the rounds the
-user approved; an automatic step generates its own schedule. Running exact pairs with automatic
+exact pairs need a `TwoQubit` step with `execution_mode` `manual`, an explicit `tasks` list, and
+the rounds the user approved; an automatic step generates its own schedule. Running exact pairs with automatic
 grouping needs a flow saved from `two_qubit_pairs`.
 
 ## Retrieve and prepare

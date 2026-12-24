@@ -2,8 +2,8 @@
 """Print the pytest test files of one CI shard, one POSIX path per line.
 
 Usage: ``pytest_shard.py --shard K --total N ROOT...``. Every ``test_*.py`` file under the
-roots, the pattern of ``python_files`` in pytest.ini, goes to exactly one of the N shards. The Caddy proxy tests always go to
-shard 1, so only that shard needs Caddy. The other files are spread so the shards take about
+roots, the pattern of ``python_files`` in pyproject.toml, goes to exactly one of the N
+shards. The Caddy proxy tests always go to shard 1, so only that shard needs Caddy. The other files are spread so the shards take about
 the same time: each file is weighted by an estimate of its run time and handed, longest
 first, to the shard with the least estimated time. Stdlib only.
 """
@@ -24,7 +24,7 @@ MEASURED_SECONDS = {
     "tests/qdash/api/routers/test_metric_script.py": 15.0,
     "tests/qdash/api/metric_runtime/test_worker.py": 10.0,
     "tests/scripts/test_scan_local_leaks.py": 9.0,
-    "tests/qdash/workflow/test_calibration_run_grouping_fake_e2e.py": 7.0,
+    "tests/qdash/workflow/test_calibration_run_grouping_emulator_e2e.py": 7.0,
     "tests/qdash/api/metric_runtime/test_series.py": 7.0,
     "tests/qdash/workflow/test_task_call_flow_parameters.py": 5.5,
     "tests/scripts/test_generate_python_client_models.py": 4.0,

@@ -1,4 +1,9 @@
 name: Release
+
+# Creates a draft GitHub Release for a QDash tag. publish-images.yml pushes the release's
+# images to GHCR in parallel, so the release stays a draft until a maintainer has confirmed
+# that every image is published, then publishes it, so GitHub never lists a release as
+# latest before its images can be pulled.
 on:
   push:
     tags:
@@ -20,7 +25,19 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - run: |
-          gh release create "${VERSION}" --title "${VERSION}" --generate-notes
+          fetch-depth: 0
+
+      # The same rule publish-images.yml applies before it publishes a release's images.
+      - name: Verify the tag is on main
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "tag ${VERSION} (${GITHUB_SHA}) is not on main" >&2
+            exit 1
+          fi
+
+      - name: Create draft release
+        run: |
+          gh release create "${VERSION}" --draft --title "${VERSION}" --generate-notes
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

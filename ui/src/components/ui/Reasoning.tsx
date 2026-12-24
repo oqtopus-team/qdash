@@ -1,5 +1,3 @@
-"use client";
-
 /**
  * Collapsible "reasoning" block: a trigger row and content that animates its
  * height open and closed, and that opens by itself while something streams
@@ -13,13 +11,19 @@ import {
   createContext,
   useContext,
   useEffect,
-  useRef,
   useState,
   type ButtonHTMLAttributes,
-  type HTMLAttributes,
   type ReactNode,
 } from "react";
 import { ChevronRight } from "lucide-react";
+import {
+  LazyMotion,
+  domAnimation,
+  m,
+  type HTMLMotionProps,
+  type Transition,
+  type Variants,
+} from "motion/react";
 import { twMerge } from "tailwind-merge";
 
 type ReasoningContextValue = { isOpen: boolean; setOpen: (open: boolean) => void };
@@ -115,10 +119,35 @@ export function ReasoningTrigger({
   );
 }
 
-export type ReasoningContentProps = HTMLAttributes<HTMLDivElement> & {
+// Props the content element owns: its animation, and the gesture and animation handlers
+// whose motion signatures differ from React's DOM ones.
+type MotionOwnedProps =
+  | "animate"
+  | "initial"
+  | "exit"
+  | "variants"
+  | "transition"
+  | "style"
+  | "onAnimationStart"
+  | "onAnimationComplete"
+  | "onDrag"
+  | "onDragStart"
+  | "onDragEnd";
+
+export type ReasoningContentProps = Omit<HTMLMotionProps<"div">, MotionOwnedProps | "children"> & {
   children: ReactNode;
   className?: string;
   contentClassName?: string;
+};
+
+const CONTENT_VARIANTS: Variants = {
+  open: { height: "auto", opacity: 1 },
+  closed: { height: 0, opacity: 0 },
+};
+
+const CONTENT_TRANSITION: Transition = {
+  height: { duration: 0.2, ease: [0.2, 0, 0, 1] },
+  opacity: { duration: 0.15, ease: "easeOut" },
 };
 
 export function ReasoningContent({
@@ -127,46 +156,24 @@ export function ReasoningContent({
   contentClassName,
   ...props
 }: ReasoningContentProps) {
-  const outerRef = useRef<HTMLDivElement>(null);
-  const innerRef = useRef<HTMLDivElement>(null);
   const { isOpen } = useReasoning();
 
-  // Animate max-height to the content's real height, and follow it as the
-  // content grows while streaming.
-  useEffect(() => {
-    const outer = outerRef.current;
-    const inner = innerRef.current;
-    if (!outer || !inner) return;
-    const apply = () => {
-      if (!isOpen) {
-        outer.style.maxHeight = "0px";
-        return;
-      }
-      // A content height of 0 means it could not be measured (hidden ancestor,
-      // test DOM); never clamp open content to nothing.
-      const height = inner.scrollHeight;
-      outer.style.maxHeight = height > 0 ? `${height}px` : "none";
-    };
-    apply();
-    const observer = new ResizeObserver(apply);
-    observer.observe(inner);
-    return () => observer.disconnect();
-  }, [isOpen]);
-
+  // Height animates to "auto" and stays there once open, so content that streams in keeps
+  // growing the block without measuring it. The animation features come from the app's
+  // LazyMotion; this one also covers a block rendered on its own.
   return (
-    <div
-      ref={outerRef}
-      className={twMerge(
-        "overflow-hidden transition-[max-height] duration-200 ease-out",
-        className,
-      )}
-      style={{ maxHeight: isOpen ? undefined : "0px" }}
-      aria-hidden={!isOpen}
-      {...props}
-    >
-      <div ref={innerRef} className={contentClassName}>
-        {children}
-      </div>
-    </div>
+    <LazyMotion features={domAnimation}>
+      <m.div
+        initial={false}
+        animate={isOpen ? "open" : "closed"}
+        variants={CONTENT_VARIANTS}
+        transition={CONTENT_TRANSITION}
+        className={twMerge("overflow-hidden", className)}
+        aria-hidden={!isOpen}
+        {...props}
+      >
+        <div className={contentClassName}>{children}</div>
+      </m.div>
+    </LazyMotion>
   );
 }

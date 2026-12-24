@@ -23,6 +23,7 @@ import type { TaskResultStartAt } from './taskResultStartAt';
 import type { TaskResultTaskId } from './taskResultTaskId';
 import type { TaskResultTaskType } from './taskResultTaskType';
 import type { TaskResultUpstreamId } from './taskResultUpstreamId';
+import type { TaskWarning } from './taskWarning';
 
 /**
  * TaskResult is a Pydantic model that represents a task result.
@@ -49,5 +50,9 @@ export interface TaskResult {
   task_type?: TaskResultTaskType;
   /** Planned step and call this result executed; null for older results. */
   invocation?: TaskResultInvocation;
+  /** Borderline quality warnings the task reported; empty for clean or older results. */
+  warnings?: TaskWarning[];
+  /** Whether the backend this result was measured on can re-analyze it (previews under /reanalysis) */
+  reanalyzable?: boolean;
   default_view?: boolean;
 }

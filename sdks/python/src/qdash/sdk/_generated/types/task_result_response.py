@@ -9,6 +9,7 @@ from .re_execution_entry import ReExecutionEntry
 from .task_invocation import TaskInvocation
 from .task_result_response_input_parameters_value import TaskResultResponseInputParametersValue
 from .task_result_response_output_parameters_value import TaskResultResponseOutputParametersValue
+from .task_warning import TaskWarning
 
 
 class TaskResultResponse(UniversalBaseModel):
@@ -61,8 +62,18 @@ class TaskResultResponse(UniversalBaseModel):
     tags: typing.Optional[typing.List[str]] = None
     message: typing.Optional[str] = None
     stack_trace: typing.Optional[str] = None
+    warnings: typing.Optional[typing.List[TaskWarning]] = pydantic.Field(default=None)
+    """
+    Borderline quality warnings the task reported; empty for clean or older results.
+    """
+
     source_task_id: typing.Optional[str] = None
     re_executions: typing.Optional[typing.List[ReExecutionEntry]] = None
+    reanalyzable: typing.Optional[bool] = pydantic.Field(default=None)
+    """
+    Whether the backend this result was measured on can re-analyze it (previews under /reanalysis)
+    """
+
     start_at: typing.Optional[dt.datetime] = None
     end_at: typing.Optional[dt.datetime] = None
     elapsed_time: typing.Optional[str] = None

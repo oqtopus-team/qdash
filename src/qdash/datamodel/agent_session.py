@@ -64,16 +64,6 @@ class AgentInterventionDecision(StrEnum):
     STOP = "stop"
 
 
-class AgentNotificationStatus(StrEnum):
-    """Delivery state of the Slack root message for one intervention."""
-
-    DISABLED = "disabled"  # Slack agent notifications are not configured
-    PENDING = "pending"  # waiting for the first or next attempt
-    SENDING = "sending"  # an attempt holds the lease
-    SENT = "sent"
-    FAILED = "failed"  # automatic attempts are used up; an explicit retry is needed
-
-
 class AgentAutonomy(StrEnum):
     """How much of a plan the agent may run without a person confirming each step."""
 
@@ -322,6 +312,25 @@ class AgentSessionPolicy(BaseModel):
         le=20,
         description="How many times an autonomous plan may run the same node on one target",
     )
+    allowed_tasks_by_qubit: dict[str, list[str]] | None = Field(
+        default=None,
+        description=(
+            "Qubit -> the tasks a run_task may run on it. Null (the default) allows every "
+            "allowed task on every qubit; when set, a run_task is allowed only for a task "
+            "listed for each of its qubits. Each qubit must be in qids and each task in "
+            "allowed_tasks"
+        ),
+    )
+    max_rounds_per_qubit: int | None = Field(
+        default=None,
+        ge=1,
+        le=100,
+        description=(
+            "How many authorized run_task actions may target one qubit, across all tasks; "
+            "null (the default) sets no per-qubit cap beyond max_actions and "
+            "max_rounds_per_target"
+        ),
+    )
     parameter_updates: AgentParameterUpdatePolicy | None = Field(
         default=None,
         description=(
@@ -353,6 +362,24 @@ class AgentSessionPolicy(BaseModel):
         if empty:
             raise ValueError(
                 f"task_quality_gates needs at least one metric for: {', '.join(empty)}"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def validate_allowed_tasks_by_qubit(self) -> AgentSessionPolicy:
+        """Keep per-qubit tasks inside the session's qubits and allowed tasks."""
+        if self.allowed_tasks_by_qubit is None:
+            return self
+        outside_qids = sorted(set(self.allowed_tasks_by_qubit) - set(self.qids))
+        if outside_qids:
+            raise ValueError(
+                f"allowed_tasks_by_qubit qubits must be session qids: {', '.join(outside_qids)}"
+            )
+        listed = {task for tasks in self.allowed_tasks_by_qubit.values() for task in tasks}
+        outside_tasks = sorted(listed - set(self.allowed_tasks))
+        if outside_tasks:
+            raise ValueError(
+                f"allowed_tasks_by_qubit tasks must be allowed tasks: {', '.join(outside_tasks)}"
             )
         return self
 
@@ -553,21 +580,6 @@ class AgentResumeOutcomeRecord(BaseModel):
     recorded_at: datetime
 
 
-class AgentNotificationDelivery(BaseModel):
-    """Slack delivery state of an intervention's root message and thread replies."""
-
-    status: AgentNotificationStatus = AgentNotificationStatus.DISABLED
-    attempts: int = 0
-    last_error: str = ""
-    last_attempt_at: datetime | None = None
-    next_attempt_at: datetime | None = None
-    lease_until: datetime | None = None
-    channel_id: str | None = None
-    message_ts: str | None = None
-    sent_at: datetime | None = None
-    last_reply_error: str = ""
-
-
 class AgentForumThreadStatus(StrEnum):
     """Progress of the Forum thread QDash opens for one intervention."""
 
@@ -597,23 +609,12 @@ class AgentInterventionForumThread(BaseModel):
 
 
 class AgentSessionLifecycleEvent(StrEnum):
-    """A session lifecycle event announced in the agent Slack channel."""
+    """A session lifecycle event, emitted to plugin hooks as ``agent.session``."""
 
     STARTED = "started"  # the approved session was created
     COMPLETED = "completed"  # an authorized complete_session ended it
     CANCELLED = "cancelled"  # a person stopped it: an expert's stop answer or a stop request
     EXPIRED = "expired"  # its expiry passed while it was active or paused
-
-
-class AgentSessionNotification(AgentNotificationDelivery):
-    """Slack delivery of one session lifecycle message.
-
-    It is stored by the same update that makes the transition, so a crash between the
-    transition and the post leaves a pending delivery the sweeper finishes, never a lost one.
-    """
-
-    event: AgentSessionLifecycleEvent
-    actor: str = Field(default="", description="Who caused the event, from QDash's records")
 
 
 class AgentSessionStopRecord(BaseModel):
