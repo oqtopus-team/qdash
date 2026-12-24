@@ -125,7 +125,7 @@ class CheckAdaptiveEFChevron(QubexTask):
         label = exp.ctx.resolve_ef_label(self.get_qubit_label(backend, qid))
         result = run_result.raw_result
         frequency = result.data["resonant_frequencies"].get(label)
-        ge_frequency = self._get_calibration_value("control_frequency")
+        ge_frequency = self.inputs[params.control_frequency]
         anharmonicity = None if frequency is None else frequency - ge_frequency
         threshold = self.run_parameters["minimum_peak_background_rms_ratio"].get_value()
         threshold_error = finite_value_error(
@@ -160,16 +160,16 @@ class CheckAdaptiveEFChevron(QubexTask):
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         require_ef_configuration(exp, label)
-        control_amplitude = self._get_calibration_value("control_amplitude")
-        ge_frequency = self._get_calibration_value("control_frequency")
+        control_amplitude = self.inputs[params.control_amplitude]
+        ge_frequency = self.inputs[params.control_frequency]
         ef_frequency = resolve_ef_seed_frequency(exp, label, ge_frequency)
         with self.session_overrides(
             backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            readout_amplitude={label: self.inputs[params.readout_amplitude]},
             control_amplitude={label: control_amplitude},
             frequencies={
                 exp.ctx.resolve_ge_label(label): ge_frequency,
-                exp.ctx.resolve_read_label(label): self._get_calibration_value("readout_frequency"),
+                exp.ctx.resolve_read_label(label): self.inputs[params.readout_frequency],
             },
         ):
             result = estimate_ef_frequency_from_chevron_adaptive(

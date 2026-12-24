@@ -111,9 +111,7 @@ class CheckT1(QubexTask):
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         label = self.get_qubit_label(backend, qid)
-        result = self._measure_t1(
-            backend, {label: self._get_calibration_value("readout_amplitude")}
-        )
+        result = self._measure_t1(backend, {label: self.inputs[params.readout_amplitude]})
         return RunResult(raw_result=result)
 
     @cached_property

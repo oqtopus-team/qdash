@@ -105,7 +105,7 @@ class CheckDRAGHPIPulse(QubexTask):
         labels = [label]
         with self.session_overrides(
             backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            readout_amplitude={label: self.inputs[params.readout_amplitude]},
         ):
             drag_hpi_pulse = {qubit: exp.drag_hpi_pulse[qubit] for qubit in labels}
             result = exp.repeat_sequence(

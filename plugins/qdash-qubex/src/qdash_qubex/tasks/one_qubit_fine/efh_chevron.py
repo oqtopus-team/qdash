@@ -11,6 +11,7 @@ import numpy as np
 from numpy.linalg import LinAlgError
 
 from qdash.plugin_sdk import run_logger
+from qdash_qubex import params
 from qdash_qubex.analysis.transmon_harmonics import TransmonHarmonicsFit, fit_transmon_harmonics
 from qdash_qubex.tasks._runtime.validation import finite_value_error
 
@@ -21,6 +22,7 @@ if TYPE_CHECKING:
     from qubex import Experiment
     from qubex.experiment.models.result import Result
 
+    from qdash.plugin_sdk import ParameterDef
     from qdash_qubex.backend import QubexBackend
     from qdash_qubex.tasks.base import QubexTask
 
@@ -74,7 +76,7 @@ def fixed_chevron_inputs(
     temporary preparation pulses or drive amplitudes once the measurement finishes.
     """
     exp = cast("Experiment", task.get_experiment(backend))
-    readout_amplitude = task._get_calibration_value("readout_amplitude")
+    readout_amplitude = task.inputs[params.readout_amplitude]
     with ExitStack() as stack:
         note = exp.calib_note
         stack.enter_context(_restore_entry(lambda: note.hpi_params, label))
@@ -225,15 +227,17 @@ def restore_fh_harmonic_fit_limit(task: QubexTask) -> None:
         task.run_parameters[HARMONIC_FIT_LIMIT] = task.run_spec[HARMONIC_FIT_LIMIT].create_model()
 
 
-def _harmonic_fit_frequency(task: QubexTask, measured_name: str, drive_name: str) -> float:
+def _harmonic_fit_frequency(
+    task: QubexTask, measured_name: str, drive: ParameterDef[float]
+) -> float:
     measured = measured_frequency(task.input_parameters, measured_name)
     if measured is not None:
         return measured
     if task.input_parameters_from_snapshot:
         raise ValueError(f"the snapshot lacks a valid {measured_name} resonance")
-    if drive_name in task.input_overrides:
-        raise ValueError(f"{measured_name} is unavailable and {drive_name} was overridden")
-    return task._get_calibration_value(drive_name)
+    if drive.name in task.input_overrides:
+        raise ValueError(f"{measured_name} is unavailable and {drive.name} was overridden")
+    return task.inputs[drive]
 
 
 def _accepted_harmonics_fit(
@@ -249,8 +253,8 @@ def _accepted_harmonics_fit(
         raise ValueError(limit_error)
     limit = float(raw_limit)
     fit = fit_transmon_harmonics(
-        ge_frequency=_harmonic_fit_frequency(task, "qubit_frequency", "control_frequency"),
-        ef_frequency=_harmonic_fit_frequency(task, "ef_frequency", "control_frequency_ef"),
+        ge_frequency=_harmonic_fit_frequency(task, "qubit_frequency", params.control_frequency),
+        ef_frequency=_harmonic_fit_frequency(task, "ef_frequency", params.control_frequency_ef),
         fh_frequency=fh_frequency,
     )
     if fit.active_bounds:

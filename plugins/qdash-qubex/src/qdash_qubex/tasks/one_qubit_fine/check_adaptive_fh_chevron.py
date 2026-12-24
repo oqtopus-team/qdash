@@ -155,7 +155,7 @@ class CheckAdaptiveFHChevron(QubexTask):
         frequency = result.data["resonant_frequencies"].get(label)
         ef_frequency = measured_frequency(self.input_parameters, "ef_frequency")
         if ef_frequency is None:
-            ef_frequency = self._get_calibration_value("control_frequency_ef")
+            ef_frequency = self.inputs[params.control_frequency_ef]
         threshold = self.run_parameters["minimum_peak_background_rms_ratio"].get_value()
         threshold_error = finite_value_error(
             threshold, "minimum_peak_background_rms_ratio", minimum=0
@@ -190,19 +190,19 @@ class CheckAdaptiveFHChevron(QubexTask):
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         require_fh_configuration(exp, label)
-        control_amplitude = self._get_calibration_value("control_amplitude")
-        ge_frequency = self._get_calibration_value("control_frequency")
-        ef_frequency = self._get_calibration_value("control_frequency_ef")
+        control_amplitude = self.inputs[params.control_amplitude]
+        ge_frequency = self.inputs[params.control_frequency]
+        ef_frequency = self.inputs[params.control_frequency_ef]
         fh_frequency = resolve_fh_seed_frequency(exp, label, ge_frequency, ef_frequency)
         ef_label = exp.ctx.resolve_ef_label(label)
         with self.session_overrides(
             backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            readout_amplitude={label: self.inputs[params.readout_amplitude]},
             control_amplitude={label: control_amplitude},
             frequencies={
                 exp.ctx.resolve_ge_label(label): ge_frequency,
                 ef_label: ef_frequency,
-                exp.ctx.resolve_read_label(label): self._get_calibration_value("readout_frequency"),
+                exp.ctx.resolve_read_label(label): self.inputs[params.readout_frequency],
             },
         ):
             result = estimate_fh_frequency_from_chevron_adaptive(

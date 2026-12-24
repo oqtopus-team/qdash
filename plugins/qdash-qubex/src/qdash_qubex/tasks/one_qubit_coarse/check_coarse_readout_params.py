@@ -168,8 +168,8 @@ class CheckCoarseReadoutParams(QubexTask):
     )
 
     def _readout_sweep(self) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-        frequency = self._get_calibration_value("readout_frequency")
-        amplitude = self._get_calibration_value("readout_amplitude")
+        frequency = self.inputs[params.readout_frequency]
+        amplitude = self.inputs[params.readout_amplitude]
         if not math.isfinite(frequency) or frequency <= 0:
             raise ValueError("readout_frequency must be finite and positive")
         if not math.isfinite(amplitude) or not 0 < amplitude <= 1:

@@ -251,7 +251,7 @@ class CheckRabi(QubexTask):
             return self.reject(validation_error, figures=figures, warnings=warnings)
 
         rabi_param = result.rabi_params[label]
-        default_amp = self.input_float("control_amplitude")
+        default_amp = self.inputs.get(params.control_amplitude)
         if default_amp is None:
             raise ValueError("Rabi parameters were not resolved by resolve_inputs")
         fit = result.data[label].fit()
@@ -295,7 +295,7 @@ class CheckRabi(QubexTask):
         if readout_amplitude_param is None:
             raise RuntimeError("readout_amplitude_param is not set")
 
-        readout_amp = self._get_calibration_value("readout_amplitude")
+        readout_amp = self.inputs[params.readout_amplitude]
 
         run_logger(logger).info(
             f"[run] CheckRabi params for {label}: "

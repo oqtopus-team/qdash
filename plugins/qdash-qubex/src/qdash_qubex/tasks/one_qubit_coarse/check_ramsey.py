@@ -361,7 +361,7 @@ class CheckRamsey(QubexTask):
         label = self.get_qubit_label(backend, qid)
         with self.session_overrides(
             backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            readout_amplitude={label: self.inputs[params.readout_amplitude]},
             frequencies=self._control_frequency_override(backend, qid),
         ):
             result_y = exp.ramsey_experiment(
