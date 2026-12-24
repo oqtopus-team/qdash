@@ -126,6 +126,30 @@ loopback ports: `MONGO_PORT`, `PREFECT_PORT`, and `AGENT_RUNTIME_PORT`. See
 [development routing](/developer-guide/architecture/#development-routing) for bind-address settings
 and Caddy 502 troubleshooting.
 
+## Run Natively Without Docker
+
+`qdash server start --dev` runs the managed local instance of
+[Run Without Docker](/user-guide/setup/native/) from the checkout, with no images to rebuild:
+
+```bash
+uv run qdash server start --dev --demo
+```
+
+The API runs as one process that restarts when a file changes under `src/` or under the source
+directory of any editable-installed distribution that publishes a `qdash.plugins` entry point,
+such as `plugins/qdash-qubex/src`; `--dev` refuses `--workers`. Each flow run starts a new worker
+process, so workflow and task changes apply to the next run. The startup summary prints the
+command for UI hot reload, which needs Bun only when you run it:
+
+```bash
+API_URL=http://127.0.0.1:5715/api bun run --cwd ui dev
+```
+
+Open `http://localhost:5713`. `--dev` allows that origin through `API_CORS_ORIGINS` unless
+`API_CORS_ORIGINS` or `CLIENT_URL` is set. The first start creates the `admin` user; its password
+is in the **Admin login** file the summary names. The Agent Runtime (`/mcp`) and the isolated
+metric runner stay unavailable natively; use `task dev-local` when you work on them.
+
 ## Secret Scanning Tools
 
 On the host, run checks and commits inside Nix (`nix develop -c task check`,

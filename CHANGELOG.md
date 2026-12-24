@@ -158,6 +158,9 @@ Database migrations of 1.12.0, including the saved-flow import, are not reversed
 - Build backend, task, and notification plugins on the published `qdash-plugin-sdk`, with a
   conformance kit, plugin-contributed topologies, metrics, units, and Prefect work pools.
 - Run QDash and its plugins on Python 3.13.
+- Try QDash without Docker: `pip install qdash` and `qdash server start --demo` create a local
+  admin and a demo chip on the built-in `demo_emulator` backend, which returns synthetic demo
+  data only. `--dev` reloads the API on source changes in a checkout.
 
 ## 1.11.0
 

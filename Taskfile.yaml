@@ -779,7 +779,7 @@ tasks:
   ci-typecheck:
     desc: Run ty type checking
     cmds:
-      - uv run ty check src/qdash/common src/qdash/datamodel src/qdash/dbmodel src/qdash/repository src/qdash/runtime src/qdash/api src/qdash/workflow clients/python/src/qdash/client sdks/python/src/qdash/sdk sdks/python/src/qdash/calibration sdks/plugin-python/src/qdash/plugin_sdk clients/python/tests sdks/python/tests sdks/plugin-python/tests tests
+      - uv run ty check src/qdash/common src/qdash/datamodel src/qdash/dbmodel src/qdash/repository src/qdash/runtime src/qdash/api src/qdash/workflow src/qdash_demo_emulator clients/python/src/qdash/client sdks/python/src/qdash/sdk sdks/python/src/qdash/calibration sdks/plugin-python/src/qdash/plugin_sdk clients/python/tests sdks/python/tests sdks/plugin-python/tests tests
       # The qdash-qubex plugin has its own ty settings (task override rules, test imports).
       - cd plugins/qdash-qubex && uv run --project ../.. ty check src tests
       - cd plugins/qdash-qubex-emulator && uv run --project ../.. ty check src tests

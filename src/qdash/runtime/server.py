@@ -8,17 +8,27 @@ this process, before uvicorn starts, as the API image runs
 
 When a built web UI is available, the server also serves it from the same origin through
 ``qdash.runtime.web`` (the UI at ``/``, the API at ``/api``), as Caddy does in the Docker
-Compose stack. The UI is the one bundled in the installed wheel or the one ``--ui-dir`` names;
+Compose stack. The UI is the one ``--ui-dir`` names, else the one bundled in the installed
+wheel, else, in an editable install from a source checkout, the checkout's built ``ui/dist``.
 ``--no-ui`` serves the API alone, and ``--ui`` makes a missing UI an error.
+
+``--dev`` is ``--reload`` for development: a single process that restarts when the QDash
+sources or the sources of an editable-installed ``qdash.plugins`` plugin change.
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 from dataclasses import dataclass
+from importlib.metadata import distributions
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+from urllib.parse import unquote, urlparse
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 APP_IMPORT_STRING = "qdash.api.main:app"
 WEB_APP_FACTORY = "qdash.runtime.web:create_web_app_from_environment"
@@ -29,8 +39,16 @@ DEFAULT_HOST = "127.0.0.1"
 # src/qdash, the package tree --reload watches instead of the working directory.
 _QDASH_PACKAGE_DIR = Path(__file__).resolve().parents[1]
 
+PLUGIN_ENTRY_POINT_GROUP = "qdash.plugins"
+CHECKOUT_PROJECT_NAME = "qdash"
+"""The ``[project].name`` of the root ``pyproject.toml`` of a QDash source checkout."""
+
 UI_DIR_ENV = "QDASH_UI_DIR"
 """As in ``qdash.runtime.web``; repeated so option checks import no web code."""
+
+UI_DEV_PORT = 5713
+"""The port of the Vite dev server (``bun run --cwd ui dev``), as in ``ui/vite.config.ts``."""
+CORS_ORIGINS_ENV = "API_CORS_ORIGINS"
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +70,8 @@ class ServerOptions:
     """True requires a built UI, False serves the API alone, None serves a UI when found."""
     ui_dir: Path | None = None
     """A built UI directory, such as a checkout's ``ui/dist``, instead of the bundled one."""
+    dev: bool = False
+    """Development mode: auto-reload on QDash and editable plugin source changes."""
 
 
 def default_port() -> int:
@@ -76,12 +96,59 @@ def uvicorn_options(options: ServerOptions) -> dict[str, Any]:
         "host": options.host,
         "port": options.port if options.port is not None else default_port(),
     }
-    if options.reload:
+    if options.reload or options.dev:
         kwargs["reload"] = True
-        kwargs["reload_dirs"] = [str(_QDASH_PACKAGE_DIR)]
+        watched = [_QDASH_PACKAGE_DIR, *(editable_plugin_dirs() if options.dev else [])]
+        kwargs["reload_dirs"] = [str(path) for path in _outermost(watched)]
     else:
         kwargs["workers"] = options.workers
     return kwargs
+
+
+def _outermost(paths: list[Path]) -> list[Path]:
+    """``paths`` without duplicates or directories inside another one, in order."""
+    kept: list[Path] = []
+    for path in paths:
+        if any(path == other or path.is_relative_to(other) for other in kept):
+            continue
+        kept = [other for other in kept if not other.is_relative_to(path)]
+        kept.append(path)
+    return kept
+
+
+def _editable_source_dir(direct_url: str) -> Path | None:
+    """The source directory of an editable install's ``direct_url.json``, or None."""
+    try:
+        record = json.loads(direct_url)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(record, dict) or not (record.get("dir_info") or {}).get("editable"):
+        return None
+    url = urlparse(str(record.get("url", "")))
+    if url.scheme != "file":
+        return None
+    project = Path(unquote(url.path))
+    source = project / "src"
+    directory = source if source.is_dir() else project
+    return directory.resolve() if directory.is_dir() else None
+
+
+def editable_plugin_dirs() -> list[Path]:
+    """The source directories of the editable-installed distributions with QDash plugins.
+
+    A distribution counts when it publishes a ``qdash.plugins`` entry point and its
+    ``direct_url.json`` marks an editable install; its ``src/`` directory is watched when
+    it has one, else its project directory. Nothing is imported.
+    """
+    found: list[Path] = []
+    for distribution in distributions():
+        if not any(ep.group == PLUGIN_ENTRY_POINT_GROUP for ep in distribution.entry_points):
+            continue
+        direct_url = distribution.read_text("direct_url.json")
+        directory = None if direct_url is None else _editable_source_dir(direct_url)
+        if directory is not None and directory not in found:
+            found.append(directory)
+    return sorted(found)
 
 
 def validate_options(options: ServerOptions) -> None:
@@ -92,16 +159,90 @@ def validate_options(options: ServerOptions) -> None:
     if options.reload and options.workers != 1:
         msg = "--reload runs a single process; it cannot be combined with --workers"
         raise ServerOptionsError(msg)
+    if options.dev and options.workers != 1:
+        msg = "--dev runs a single auto-reloading process; it cannot be combined with --workers"
+        raise ServerOptionsError(msg)
     if options.port is not None and not 0 < options.port < 65536:
         msg = "--port must be between 1 and 65535"
         raise ServerOptionsError(msg)
 
 
+def hmr_command(api_url: str) -> str:
+    """The command that runs the Vite dev server with hot reload against the API at ``api_url``."""
+    return f"API_URL={api_url}/api bun run --cwd ui dev"
+
+
+def dev_cors_environment(environ: Mapping[str, str] | None = None) -> dict[str, str]:
+    """The variables ``--dev`` adds so the Vite dev server's origin may call the API.
+
+    Nothing is added when ``API_CORS_ORIGINS`` or ``CLIENT_URL`` already chooses the origins.
+    The local defaults of ``qdash.config`` are kept next to the dev server's origins.
+    """
+    env = os.environ if environ is None else environ
+    if env.get(CORS_ORIGINS_ENV, "").strip() or env.get("CLIENT_URL", "").strip():
+        return {}
+    ui_port = env.get("UI_PORT", "").strip() or "5714"
+    origins = [
+        f"http://{host}:{port}"
+        for port in (str(UI_DEV_PORT), ui_port)
+        for host in ("localhost", "127.0.0.1")
+    ]
+    return {CORS_ORIGINS_ENV: json.dumps(list(dict.fromkeys(origins)))}
+
+
+def checkout_root(package_dir: Path | None = None) -> Path | None:
+    """The root of the QDash source checkout this ``qdash`` package runs from, or None.
+
+    Only an editable install runs from a checkout: ``<root>/src/qdash`` next to the root
+    ``pyproject.toml`` of the ``qdash`` project and the ``ui/package.json`` of its web UI.
+    An installed wheel lives in ``site-packages``, so this is None and nothing outside the
+    package is ever looked at.
+    """
+    package = (package_dir or _QDASH_PACKAGE_DIR).resolve()
+    if package.name != "qdash" or package.parent.name != "src":
+        return None
+    root = package.parent.parent
+    pyproject = root / "pyproject.toml"
+    if not pyproject.is_file() or not (root / "ui" / "package.json").is_file():
+        return None
+    import tomllib
+
+    try:
+        project = tomllib.loads(pyproject.read_text(encoding="utf-8")).get("project", {})
+    except (OSError, tomllib.TOMLDecodeError):
+        return None
+    return root if project.get("name") == CHECKOUT_PROJECT_NAME else None
+
+
+def checkout_ui_dir(root: Path | None = None) -> Path | None:
+    """The checkout's built ``ui/dist``, or None when there is no checkout or no build.
+
+    ``ui/`` must resolve inside the checkout and ``ui/dist`` inside the resolved ``ui/``, so
+    a symbolic link at either level cannot point the server at another directory, and the
+    directory must hold a built UI.
+    """
+    from qdash.runtime.web import has_built_ui
+
+    root = checkout_root() if root is None else root
+    if root is None:
+        return None
+    checkout = root.resolve()
+    ui_root = (root / "ui").resolve()
+    if ui_root == checkout or not ui_root.is_relative_to(checkout):
+        return None
+    candidate = (ui_root / "dist").resolve()
+    if candidate == ui_root or not candidate.is_relative_to(ui_root):
+        return None
+    return candidate if candidate.is_dir() and has_built_ui(candidate) else None
+
+
 def resolve_ui_dir(options: ServerOptions) -> Path | None:
     """The built UI directory to serve, or None to serve the API alone.
 
-    Raise :class:`ServerOptionsError` when ``--ui-dir`` holds no built UI, when ``--ui`` finds
-    none, or when ``--ui-dir`` is combined with ``--no-ui``.
+    ``--ui-dir`` wins, then the UI bundled in the installed wheel, then the built ``ui/dist``
+    of the source checkout an editable install runs from. Raise :class:`ServerOptionsError`
+    when ``--ui-dir`` holds no built UI, when ``--ui`` finds none, or when ``--ui-dir`` is
+    combined with ``--no-ui``.
     """
     from qdash.runtime.web import WEB_DIR, has_built_ui
 
@@ -118,6 +259,9 @@ def resolve_ui_dir(options: ServerOptions) -> Path | None:
         return ui_dir
     if has_built_ui(WEB_DIR):
         return WEB_DIR
+    checkout = checkout_ui_dir()
+    if checkout is not None:
+        return checkout
     if options.ui:
         msg = (
             "--ui needs a built UI, but this qdash installation bundles none; "
@@ -143,6 +287,9 @@ def start_server(options: ServerOptions) -> None:
 
     import uvicorn
 
+    if options.dev:
+        # The reloaded server process inherits these; set before uvicorn starts it.
+        os.environ.update(dev_cors_environment())
     if ui_dir is None:
         uvicorn.run(APP_IMPORT_STRING, **kwargs)
         return

@@ -42,7 +42,9 @@ OWNED_MODULES = (
     "qdash/repository/",
     "qdash/runtime/",
     "qdash/workflow/",
+    "qdash_demo_emulator/",
 )
+"""The server modules, and the built-in ``demo_emulator`` plugin, which only the SDK imports."""
 RESOURCE_DIRS = ("qdash/_resources/config/", "qdash/web/")
 """Package data hatch_build.py adds: the default configuration and the built web UI."""
 BUNDLED_CONFIG = (
@@ -187,6 +189,18 @@ def test_root_dependencies_are_publishable() -> None:
     assert not direct, f"a published distribution cannot require direct URLs: {direct}"
 
 
+@pytest.mark.parametrize("path", ["pyproject.toml", "src/qdash/workflow/pyproject.toml"])
+def test_the_plugin_sdk_floor_excludes_releases_with_the_older_task_contract(path: str) -> None:
+    """qdash-plugin-sdk 1.12.2 ships API 1.2.0, which core and demo_emulator cannot run on."""
+    [requirement] = [
+        requirement
+        for requirement in _requirements(_pyproject(path))
+        if canonicalize_name(requirement.name) == "qdash-plugin-sdk"
+    ]
+    assert not requirement.specifier.contains("1.12.2")
+    assert requirement.specifier.contains("1.12.3")
+
+
 def test_root_dependencies_cover_the_virtual_projects() -> None:
     """Root requires every package and extra the image projects install, so the wheel runs both."""
     required: dict[str, set[str]] = {}
@@ -244,6 +258,8 @@ def test_wheel_exposes_the_qdash_command(
         text = wheel.read(entry_points_file).decode("utf-8")
     assert "[console_scripts]" in text
     assert "qdash = qdash.runtime.cli:entrypoint" in text
+    assert "[qdash.plugins]" in text
+    assert "demo_emulator = qdash_demo_emulator.plugin:PLUGIN" in text
 
 
 def test_only_the_qdash_distribution_declares_the_qdash_command() -> None:

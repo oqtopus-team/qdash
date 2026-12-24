@@ -216,11 +216,11 @@ def test_public_api_is_exported_from_backend_package() -> None:
 
 
 def test_missing_backend_yaml_falls_back_to_plugins_and_registrations() -> None:
-    assert available_backends() == ("qubex", "qubex_emulator")
+    assert available_backends() == ("demo_emulator", "qubex", "qubex_emulator")
 
     register_backend("in_process", CustomBackend)
 
-    assert available_backends() == ("in_process", "qubex", "qubex_emulator")
+    assert available_backends() == ("demo_emulator", "in_process", "qubex", "qubex_emulator")
     assert isinstance(create_backend("in_process", {}), CustomBackend)
 
 
@@ -262,7 +262,7 @@ def test_entries_without_adapter_keep_the_default_sources(
         {"qubex": {"description": "hw"}, "qubex_emulator": {"tasks": {"One": ["CheckT1"]}}}
     )
 
-    assert available_backends() == ("qubex", "qubex_emulator")
+    assert available_backends() == ("demo_emulator", "qubex", "qubex_emulator")
     assert isinstance(create_backend("qubex_emulator", {}), QubexEmulatorBackend)
 
 
@@ -281,7 +281,7 @@ def test_default_backends_load_through_explicit_adapters(
     qubex = create_backend("qubex", {"chip_id": "chip-1"}, mux_mapping=mapping)
     emulator = create_backend("qubex_emulator", {"chip_id": "chip-1"}, mux_mapping=mapping)
 
-    assert available_backends() == ("qubex", "qubex_emulator")
+    assert available_backends() == ("demo_emulator", "qubex", "qubex_emulator")
     assert isinstance(qubex, MuxAwareBackend)
     assert qubex.mux_mapping is mapping
     assert isinstance(emulator, QubexEmulatorBackend)
@@ -303,6 +303,7 @@ def test_workspace_plugins_provide_the_qubex_backends() -> None:
         for backend in spec.backends
     )
     assert backends == [
+        ("demo_emulator", "demo_emulator", "qdash_demo_emulator.backend:DemoEmulatorBackend"),
         ("qubex", "qubex", "qdash_qubex.backend:QubexBackend"),
         (
             "qubex_emulator",
@@ -321,7 +322,7 @@ def test_adapter_replaces_default_source(write_backend_yaml: WriteBackendYaml, n
     backend = create_backend(name, {"chip_id": "chip-1"})
 
     assert isinstance(backend, CustomBackend)
-    assert available_backends() == ("qubex", "qubex_emulator")
+    assert available_backends() == ("demo_emulator", "qubex", "qubex_emulator")
 
 
 @pytest.mark.parametrize("name", ["qubex", "qubex_emulator"])
@@ -382,7 +383,7 @@ def test_registered_target_receives_mux_mapping_when_declared() -> None:
 def test_entries_without_adapter_are_not_backends(write_backend_yaml: WriteBackendYaml) -> None:
     write_backend_yaml({"tasks_only": {"description": "lists tasks, no adapter"}})
 
-    assert available_backends() == ("qubex", "qubex_emulator")
+    assert available_backends() == ("demo_emulator", "qubex", "qubex_emulator")
     with pytest.raises(ValueError, match="Unsupported BACKEND: 'tasks_only'"):
         create_backend("tasks_only", {})
 
@@ -394,7 +395,7 @@ def test_loads_backend_subclass_from_adapter(write_backend_yaml: WriteBackendYam
 
     assert isinstance(backend, CustomBackend)
     assert backend.config == {"chip_id": "chip-1"}
-    assert available_backends() == ("custom", "qubex", "qubex_emulator")
+    assert available_backends() == ("custom", "demo_emulator", "qubex", "qubex_emulator")
 
 
 def test_loads_factory_callable_from_adapter(write_backend_yaml: WriteBackendYaml) -> None:
@@ -427,7 +428,7 @@ def test_adapter_module_is_imported_only_when_selected(
     write_backend_yaml({"lazy": {"adapter": f"{module}:make"}})
 
     try:
-        assert available_backends() == ("lazy", "qubex", "qubex_emulator")
+        assert available_backends() == ("demo_emulator", "lazy", "qubex", "qubex_emulator")
         assert isinstance(create_backend("qubex_emulator", {}), QubexEmulatorBackend)
         assert module not in sys.modules
 
@@ -442,7 +443,7 @@ def test_unimportable_adapter_affects_only_its_backend(
 ) -> None:
     write_backend_yaml({"broken": {"adapter": "qdash_missing_adapter_module:Backend"}})
 
-    assert available_backends() == ("broken", "qubex", "qubex_emulator")
+    assert available_backends() == ("broken", "demo_emulator", "qubex", "qubex_emulator")
     assert isinstance(create_backend("qubex_emulator", {}), QubexEmulatorBackend)
     with pytest.raises(ImportError, match="'broken' could not be imported"):
         create_backend("broken", {})
@@ -621,7 +622,7 @@ def test_register_backend_requires_overwrite_to_replace() -> None:
 def test_register_backend_validates_target_eagerly(target: Any, message: str) -> None:
     with pytest.raises(BackendRegistrationError, match=message):
         register_backend("custom", target)
-    assert available_backends() == ("qubex", "qubex_emulator")
+    assert available_backends() == ("demo_emulator", "qubex", "qubex_emulator")
 
 
 def test_backends_are_listed_in_name_order(write_backend_yaml: WriteBackendYaml) -> None:
@@ -633,7 +634,14 @@ def test_backends_are_listed_in_name_order(write_backend_yaml: WriteBackendYaml)
     )
     register_backend("mid", CustomBackend)
 
-    assert available_backends() == ("alpha", "mid", "qubex", "qubex_emulator", "zeta")
+    assert available_backends() == (
+        "alpha",
+        "demo_emulator",
+        "mid",
+        "qubex",
+        "qubex_emulator",
+        "zeta",
+    )
 
 
 def test_unknown_backend_error_lists_available_backends(
@@ -646,7 +654,7 @@ def test_unknown_backend_error_lists_available_backends(
         create_backend("missing", {})
 
     assert str(exc_info.value).endswith(
-        "Available backends: 'from_yaml', 'in_process', 'qubex', 'qubex_emulator'."
+        "Available backends: 'demo_emulator', 'from_yaml', 'in_process', 'qubex', 'qubex_emulator'."
     )
     assert not isinstance(exc_info.value, BackendRegistrationError)
 
@@ -705,7 +713,9 @@ def test_concurrent_registration_and_discovery_do_not_race(
         for future in futures:
             future.result()
 
-    assert available_backends() == tuple(sorted([*names, "from_yaml", "qubex", "qubex_emulator"]))
+    assert available_backends() == tuple(
+        sorted([*names, "demo_emulator", "from_yaml", "qubex", "qubex_emulator"])
+    )
 
 
 def test_plugin_backend_is_discovered_and_built(install_plugins: InstallPlugins) -> None:
@@ -714,7 +724,7 @@ def test_plugin_backend_is_discovered_and_built(install_plugins: InstallPlugins)
 
     backend = create_backend("plugin", {"chip_id": "chip-1"}, mux_mapping=mapping)
 
-    assert available_backends() == ("plugin", "qubex", "qubex_emulator")
+    assert available_backends() == ("demo_emulator", "plugin", "qubex", "qubex_emulator")
     assert isinstance(backend, MuxAwareBackend)
     assert backend.mux_mapping is mapping
     assert registry.backend_class("plugin") is MuxAwareBackend
@@ -745,7 +755,7 @@ def test_plugin_adapter_module_is_imported_only_when_selected(
     install_plugins(("my-lab", {"lazy": f"{module}:LazyBackend"}))
 
     try:
-        assert available_backends() == ("lazy", "qubex", "qubex_emulator")
+        assert available_backends() == ("demo_emulator", "lazy", "qubex", "qubex_emulator")
         assert isinstance(create_backend("qubex_emulator", {}), QubexEmulatorBackend)
         assert module not in sys.modules
 
@@ -833,7 +843,7 @@ def test_backend_yaml_adapter_overrides_plugin(
 
     assert type(backend) is CustomBackend
     assert backend.config == {"from_factory": True}
-    assert available_backends() == ("plugin", "qubex", "qubex_emulator")
+    assert available_backends() == ("demo_emulator", "plugin", "qubex", "qubex_emulator")
 
 
 def test_backend_yaml_entry_without_adapter_keeps_plugin(

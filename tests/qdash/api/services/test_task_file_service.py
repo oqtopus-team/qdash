@@ -28,6 +28,7 @@ def test_uses_calib_tasks_path_from_environment(monkeypatch, tmp_path: Path) -> 
 
     assert service._base_path == calibtasks_dir.resolve()
     assert [backend.name for backend in service.list_backends().backends] == [
+        "demo_emulator",
         "qubex",
         "qubex_emulator",
     ]
@@ -58,6 +59,7 @@ def test_container_calibtasks_directory_does_not_select_the_sources(
 
     assert service._base_path is None
     assert [backend.name for backend in service.list_backends().backends] == [
+        "demo_emulator",
         "qubex",
         "qubex_emulator",
     ]
@@ -73,6 +75,7 @@ def test_the_legacy_core_task_path_serves_the_plugin_catalog(monkeypatch) -> Non
 
     assert service._base_path is None
     assert [backend.name for backend in service.list_backends().backends] == [
+        "demo_emulator",
         "qubex",
         "qubex_emulator",
     ]

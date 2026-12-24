@@ -33,6 +33,7 @@ TYPECHECK_ROOTS = (
     "src/qdash/runtime",
     "src/qdash/api",
     "src/qdash/workflow",
+    "src/qdash_demo_emulator",
     "clients/python/src/qdash/client",
     "sdks/python/src/qdash/sdk",
     "sdks/python/src/qdash/calibration",

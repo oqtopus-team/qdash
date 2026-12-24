@@ -113,7 +113,8 @@ def test_service_env_keeps_explicit_directories(tmp_path: Path) -> None:
 def test_steps_run_in_dependency_order(tmp_path: Path) -> None:
     steps = local.build_steps(_plan(tmp_path), ServerOptions(), LocalOptions())
     assert [step.name for step in steps] == [
-        "MongoDB", "Prefect server", "Database migrations", "QDash API/UI", "QDash worker",
+        "MongoDB", "Prefect server", "Database migrations", "First-run setup", "QDash API/UI",
+        "QDash worker",
     ]  # fmt: skip
     mongo = steps[0]
     assert isinstance(mongo, ServiceSpec)
@@ -131,7 +132,9 @@ def test_steps_without_worker_or_migrations(tmp_path: Path) -> None:
     steps = local.build_steps(
         _plan(tmp_path), ServerOptions(skip_migrations=True), LocalOptions(worker=False)
     )
-    assert [step.name for step in steps] == ["MongoDB", "Prefect server", "QDash API/UI"]
+    assert [step.name for step in steps] == [
+        "MongoDB", "Prefect server", "First-run setup", "QDash API/UI",
+    ]  # fmt: skip
 
 
 @pytest.mark.parametrize(
@@ -140,6 +143,7 @@ def test_steps_without_worker_or_migrations(tmp_path: Path) -> None:
         (ServerOptions(), None, ["--external", "--skip-migrations", "--no-banner"], ["--no-ui"]),
         (ServerOptions(ui=False), None, ["--no-ui"], ["--ui-dir"]),
         (ServerOptions(reload=True), Path("/ui/dist"), ["--reload", "--ui-dir", "/ui/dist"], []),
+        (ServerOptions(dev=True, reload=True), None, ["--dev"], ["--reload"]),
         (ServerOptions(host="0.0.0.0", workers=2), None, ["0.0.0.0", "2"], []),  # noqa: S104
     ],
 )

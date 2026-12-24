@@ -42,13 +42,17 @@ install. See [Pi Packages](/developer-guide/agent/packages/) for package setup a
 
 | Distribution | Project file | Owns |
 | --- | --- | --- |
-| `qdash` | `pyproject.toml` | `qdash/agent`, `api`, `common`, `config.py`, `datamodel`, `dbmodel`, `repository`, `workflow` |
+| `qdash` | `pyproject.toml` | `qdash/agent`, `api`, `common`, `config.py`, `datamodel`, `dbmodel`, `repository`, `runtime`, `workflow`, and the top-level `qdash_demo_emulator` plugin |
 | `qdash-sdk` | `sdks/python/pyproject.toml` | `qdash/sdk`, `qdash/calibration`, and the `qdash` command |
 | `qdash-plugin-sdk` | `sdks/plugin-python/pyproject.toml` | `qdash/plugin_sdk` |
 | `qdash-client` (legacy) | `clients/python/pyproject.toml` | `qdash/client` |
 
 The root `qdash` distribution requires the runtime of both the API and the worker, including
-`prefect[dask]`, and the plugins only through its `qubex` and `slack` extras. All four
+`prefect[dask]`, and the plugins only through its `qubex` and `slack` extras. It also ships
+`src/qdash_demo_emulator`, the synthetic-data backend behind `qdash server start --demo`. That
+package is an ordinary plugin: it registers through the root project's `qdash.plugins` entry
+point, imports only `qdash.plugin_sdk` and the standard library, and no core module imports it;
+`tests/qdash/runtime/test_demo_emulator.py` checks both. All four
 distributions take one version from the `v*` Git tag through `hatch-vcs`.
 
 `src/qdash/api/pyproject.toml` (`qdash-api`) and `src/qdash/workflow/pyproject.toml`
@@ -72,9 +76,13 @@ QDASH_REQUIRE_UI_BUILD=1 uv build --wheel
 ```
 
 Without that variable, a wheel built without `ui/dist` leaves the UI out and the server serves
-the API alone. Editable installs bundle neither tree. For UI work, keep using the Vite dev server
-(`task dev-ui`) for hot module replacement; to check the built UI against a source checkout, run
-`qdash server start --ui-dir ui/dist`. The Docker Compose stack still serves the UI through Caddy
+the API alone. Editable installs bundle neither tree, so `qdash server start` from a source
+checkout falls back to the checkout's built `ui/dist`; `--ui-dir` takes precedence over the
+bundled UI, which takes precedence over that fallback. The fallback applies only when the running
+`qdash` package is `src/qdash` of a checkout whose root `pyproject.toml` names the `qdash`
+project, and `ui/dist` must resolve inside `ui/`. `uv sync` never builds the UI; run
+`bun run --cwd ui build` first. For UI work with hot module replacement, see
+[native development](/developer-guide/setup/#run-natively-without-docker). The Docker Compose stack still serves the UI through Caddy
 and does not use `qdash/web`.
 
 ## Generated Files

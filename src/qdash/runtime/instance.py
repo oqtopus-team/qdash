@@ -2,7 +2,8 @@
 
 An instance lives in its home directory::
 
-    <home>/config/          generated local credentials (0600), never the SDK config.toml
+    <home>/config/          generated local credentials (0600), never the SDK config.toml:
+                            mongo-credentials.json and the local admin's admin-credentials.json
     <home>/data/mongo/db/   the mongod dbpath, with qdash-mongod.json next to it
     <home>/data/prefect/    PREFECT_HOME and the Prefect SQLite database
     <home>/data/calib/      calibration data, unless CALIB_DATA_PATH is set
@@ -52,6 +53,11 @@ class InstanceLayout:
     @property
     def credentials_file(self) -> Path:
         return self.config_dir / "mongo-credentials.json"
+
+    @property
+    def admin_credentials_file(self) -> Path:
+        """The local admin login that the first-run setup generates (0600)."""
+        return self.config_dir / "admin-credentials.json"
 
     @property
     def data_dir(self) -> Path:

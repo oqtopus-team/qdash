@@ -2,6 +2,7 @@
 
 import importlib.util
 import sys
+import tomllib
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -368,3 +369,15 @@ def test_typecheck_roots_match_task_ci_typecheck() -> None:
     command = next(line for line in block.splitlines() if "uv run ty check" in line)
 
     assert tuple(command.split("uv run ty check", 1)[1].split()) == cf.TYPECHECK_ROOTS
+
+
+def test_every_package_the_qdash_wheel_ships_beside_qdash_is_type_checked() -> None:
+    """A package beside src/qdash in the wheel, such as demo_emulator, is type checked too."""
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    shipped = pyproject["tool"]["hatch"]["build"]["targets"]["wheel"]["only-include"]
+    beside = [path for path in shipped if path.startswith("src/") and "/qdash/" not in path]
+    assert "src/qdash_demo_emulator" in beside
+    assert [path for path in beside if path not in cf.TYPECHECK_ROOTS] == []
+    plan = cf.build_plan(["src/qdash_demo_emulator/tasks.py"], lambda _path: True, list)
+    typecheck = next(step for step in plan.steps if "ty" in step.command)
+    assert "src/qdash_demo_emulator/tasks.py" in typecheck.command
