@@ -59,6 +59,24 @@ API's `prefect-client`; `tests/infra/test_qdash_distribution.py` checks that and
 contents. All three pin the locked Prefect release, which
 `tests/infra/test_prefect_version_alignment.py` checks.
 
+The build hook `hatch_build.py` adds two resource trees to the wheel. The default configuration
+files of `config/app` and `config/domain` go to `qdash/_resources/config`, the last fallback of
+`resolve_config_dir()`. The built UI in `ui/dist` goes to `qdash/web`, which `qdash server start`
+serves at `/` with the API at `/api`. Build the UI before the wheel; `QDASH_REQUIRE_UI_BUILD=1`
+fails the build when `ui/dist` is missing:
+
+```bash
+bun install --frozen-lockfile
+bun run --cwd ui build
+QDASH_REQUIRE_UI_BUILD=1 uv build --wheel
+```
+
+Without that variable, a wheel built without `ui/dist` leaves the UI out and the server serves
+the API alone. Editable installs bundle neither tree. For UI work, keep using the Vite dev server
+(`task dev-ui`) for hot module replacement; to check the built UI against a source checkout, run
+`qdash server start --ui-dir ui/dist`. The Docker Compose stack still serves the UI through Caddy
+and does not use `qdash/web`.
+
 ## Generated Files
 
 Never edit generated directories or files by hand:
@@ -88,7 +106,8 @@ configuration settings:
 
 - `CALIB_DATA_PATH` (`/app/calib_data` in containers): calibration artifacts and output files.
 - `QDASH_CONFIG_DIR` (`/app/config` in containers): QDash application config (`config/app`,
-  `config/domain`, `config/agent`), separate from `CONFIG_PATH`.
+  `config/domain`, `config/agent`), separate from `CONFIG_PATH`. Without it, `/app/config`, and a
+  source checkout's `config/`, an installed wheel reads the defaults it bundles.
 - `CONFIG_PATH` (`/app/config/qubex-config` in containers): Qubex backend configuration tree.
 - `CALIB_TASKS_EXTRA_PATHS`: container directories of custom tasks added alongside built-in plugin
   tasks; see [Add a custom task outside the package](/developer-guide/workflow/engine-architecture/#add-a-custom-task-outside-the-package).

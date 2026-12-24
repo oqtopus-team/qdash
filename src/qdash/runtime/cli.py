@@ -1,6 +1,7 @@
 """The ``qdash`` command: run the QDash server and worker from an installed package.
 
-- ``qdash server start`` applies pending database migrations and serves the API.
+- ``qdash server start`` applies pending database migrations and serves the API, and the
+  built web UI from the same origin when one is available.
 - ``qdash worker start`` sets up and starts the Prefect worker.
 - ``qdash version`` prints the QDash and Python versions and the installed plugins.
 - ``qdash config ...`` is the qdash-sdk command (``qdash config init``), run unchanged.
@@ -18,6 +19,7 @@ import os
 import platform
 import sys
 from importlib.metadata import PackageNotFoundError, entry_points, version
+from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 if TYPE_CHECKING:
@@ -94,6 +96,8 @@ def _server_start(args: argparse.Namespace) -> int:
         workers=args.workers,
         reload=args.reload,
         skip_migrations=args.skip_migrations,
+        ui=args.ui,
+        ui_dir=Path(args.ui_dir) if args.ui_dir else None,
     )
     _path_overrides(args)
     # Shows the migration progress; the API replaces this configuration when it starts.
@@ -165,6 +169,20 @@ def _parser() -> argparse.ArgumentParser:
         "--skip-migrations",
         action="store_true",
         help="start without applying pending database migrations",
+    )
+    server_start.add_argument(
+        "--ui",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help=(
+            "serve the built web UI at / and the API at /api (default: when a built UI is "
+            "bundled or --ui-dir is given); --no-ui serves the API alone"
+        ),
+    )
+    server_start.add_argument(
+        "--ui-dir",
+        metavar="DIR",
+        help="built web UI directory to serve, such as ui/dist, instead of the bundled one",
     )
     _add_path_options(server_start)
     server_start.set_defaults(handler=_server_start)

@@ -5,14 +5,22 @@ The root project publishes the server modules under ``src/qdash`` as the ``qdash
 ``qdash-client``, so the wheel must not ship ``qdash/__init__.py`` or a module another
 distribution owns. ``src/qdash/api`` and ``src/qdash/workflow`` keep their virtual dependency
 projects for the production images; those are repository files, not part of the wheel.
+
+``hatch_build.py`` adds the default configuration under ``qdash/_resources/config`` and, when
+``ui/dist`` is built, the web UI under ``qdash/web``; ``QDASH_REQUIRE_UI_BUILD=1`` makes a
+missing UI build fail.
 """
 
+import importlib.util
+import os
 import shutil
 import subprocess
+import sys
 import tarfile
 import tomllib
 import zipfile
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import pytest
@@ -35,11 +43,21 @@ OWNED_MODULES = (
     "qdash/runtime/",
     "qdash/workflow/",
 )
+RESOURCE_DIRS = ("qdash/_resources/config/", "qdash/web/")
+"""Package data hatch_build.py adds: the default configuration and the built web UI."""
+BUNDLED_CONFIG = (
+    "app/logging/api.yaml",
+    "app/logging/prefect.yaml",
+    "app/logging/workflow.yaml",
+    "app/plugins.yaml",
+    "app/settings.yaml",
+    "app/workflow.yaml",
+    "domain/metrics.yaml",
+)
 FOREIGN_MODULES = ("qdash/sdk/", "qdash/calibration/", "qdash/plugin_sdk/", "qdash/client/")
 REPOSITORY_ONLY_FILES = ("Dockerfile", "pyproject.toml", "AGENTS.md")
 SDIST_EXCLUDED_DIRS = (
     ".git",
-    "ui",
     "docs",
     "tests",
     "plugins",
@@ -47,7 +65,6 @@ SDIST_EXCLUDED_DIRS = (
     "clients",
     "agent-runtime",
     "packages",
-    "config",
     "calib_data",
     "mongo_data",
     "postgres_data",
@@ -62,21 +79,60 @@ def _requirements(data: dict[str, Any]) -> list[Requirement]:
     return [Requirement(str(dependency)) for dependency in data["project"]["dependencies"]]
 
 
-@pytest.fixture(scope="module")
-def built_distributions(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
-    """Build the sdist, then the wheel from it, as a release would."""
+def _uv() -> str:
     uv = shutil.which("uv")
     if uv is None:
         pytest.skip("uv is required to build the qdash distribution")
-    out_dir = tmp_path_factory.mktemp("qdash-dist")
-    subprocess.run(  # noqa: S603 - the uv executable on PATH with fixed arguments
-        [uv, "build", "--quiet", "--out-dir", str(out_dir), str(REPO_ROOT)],
-        check=True,
+    return uv
+
+
+def _build(
+    source: Path, out_dir: Path, *args: str, require_ui: bool = False
+) -> subprocess.CompletedProcess[str]:
+    env = {key: value for key, value in os.environ.items() if key != "QDASH_REQUIRE_UI_BUILD"}
+    if require_ui:
+        env["QDASH_REQUIRE_UI_BUILD"] = "1"
+    return subprocess.run(  # noqa: S603 - the uv executable on PATH with fixed arguments
+        [_uv(), "build", *args, "--out-dir", str(out_dir), str(source)],
+        check=False,
+        capture_output=True,
+        text=True,
         cwd=REPO_ROOT,
+        env=env,
     )
+
+
+@pytest.fixture(scope="module")
+def built_distributions(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path]:
+    """Build the sdist, then the wheel from it, as a release would."""
+    out_dir = tmp_path_factory.mktemp("qdash-dist")
+    result = _build(REPO_ROOT, out_dir)
+    assert result.returncode == 0, result.stderr
     (sdist,) = out_dir.glob("qdash-*.tar.gz")
     (wheel,) = out_dir.glob("qdash-*.whl")
     return sdist, wheel
+
+
+@pytest.fixture(scope="module")
+def sdist_tree(
+    built_distributions: tuple[Path, Path], tmp_path_factory: pytest.TempPathFactory
+) -> Path:
+    """The extracted sdist without a UI build."""
+    target = tmp_path_factory.mktemp("qdash-sdist")
+    with tarfile.open(built_distributions[0]) as sdist:
+        sdist.extractall(target, filter="data")
+    (root,) = target.iterdir()
+    shutil.rmtree(root / "ui", ignore_errors=True)
+    return root
+
+
+def _pack(tree: Path, out_dir: Path) -> Path:
+    """Pack ``tree`` as an sdist archive; uv builds an archive outside the uv workspace."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    archive = out_dir / f"{tree.name}.tar.gz"
+    with tarfile.open(archive, "w:gz") as sdist:
+        sdist.add(tree, arcname=tree.name)
+    return archive
 
 
 @pytest.fixture(scope="module")
@@ -154,7 +210,7 @@ def test_wheel_ships_only_the_modules_qdash_owns(wheel_entries: list[str]) -> No
     assert "qdash/__init__.py" not in modules, "qdash is a namespace package"
     for owned in OWNED_MODULES:
         assert any(entry.startswith(owned) for entry in modules), f"{owned} is missing"
-    unexpected = [entry for entry in modules if not entry.startswith(OWNED_MODULES)]
+    unexpected = [entry for entry in modules if not entry.startswith(OWNED_MODULES + RESOURCE_DIRS)]
     assert not unexpected, f"the wheel ships files qdash does not own: {unexpected}"
     for foreign in FOREIGN_MODULES:
         assert not any(entry.startswith(foreign) for entry in modules)
@@ -206,3 +262,144 @@ def test_sdist_carries_only_the_qdash_sources(sdist_entries: list[str]) -> None:
     assert "src/qdash/__init__.py" not in sdist_entries
     for foreign in FOREIGN_MODULES:
         assert not any(entry.startswith(f"src/{foreign}") for entry in sdist_entries)
+
+
+def test_wheel_bundles_the_default_configuration(wheel_entries: list[str]) -> None:
+    prefix = "qdash/_resources/config/"
+    bundled = sorted(
+        entry.removeprefix(prefix) for entry in wheel_entries if entry.startswith(prefix)
+    )
+    topologies = sorted(
+        path.relative_to(REPO_ROOT / "config").as_posix()
+        for path in (REPO_ROOT / "config" / "domain" / "topologies").glob("*.yaml")
+    )
+    assert topologies
+    assert bundled == sorted([*BUNDLED_CONFIG, *topologies])
+
+
+def test_wheel_leaves_deployment_configuration_out(wheel_entries: list[str]) -> None:
+    for excluded in ("qubex-config", "caddy", "agent", "qubex", "task-knowledge"):
+        leaked = [entry for entry in wheel_entries if f"/config/{excluded}/" in entry]
+        assert not leaked, f"the wheel ships config/{excluded}: {leaked}"
+
+
+def test_sdist_carries_the_configuration_and_the_build_hook(sdist_entries: list[str]) -> None:
+    assert "hatch_build.py" in sdist_entries
+    config = sorted(entry for entry in sdist_entries if entry.startswith("config/"))
+    assert config == sorted(
+        f"config/{name}"
+        for name in [
+            *BUNDLED_CONFIG,
+            *(
+                path.relative_to(REPO_ROOT / "config").as_posix()
+                for path in (REPO_ROOT / "config" / "domain" / "topologies").glob("*.yaml")
+            ),
+        ]
+    )
+    ui = [entry for entry in sdist_entries if entry.startswith("ui/")]
+    assert all(entry.startswith("ui/dist/") for entry in ui), "only a UI build may ship"
+    assert not any("node_modules" in entry for entry in sdist_entries)
+
+
+def test_a_wheel_without_a_ui_build_skips_the_ui(sdist_tree: Path, tmp_path: Path) -> None:
+    result = _build(_pack(sdist_tree, tmp_path / "src"), tmp_path, "--wheel")
+    assert result.returncode == 0, result.stderr
+    (wheel,) = tmp_path.glob("qdash-*.whl")
+    with zipfile.ZipFile(wheel) as archive:
+        names = archive.namelist()
+    assert not any(name.startswith("qdash/web/") for name in names)
+    assert "qdash/_resources/config/app/settings.yaml" in names
+
+
+def test_a_required_ui_build_fails_without_ui_dist(sdist_tree: Path, tmp_path: Path) -> None:
+    result = _build(_pack(sdist_tree, tmp_path / "src"), tmp_path, "--wheel", require_ui=True)
+    assert result.returncode != 0
+    assert "QDASH_REQUIRE_UI_BUILD is set" in result.stdout + result.stderr
+    assert "bun run --cwd ui build" in result.stdout + result.stderr
+    assert not list(tmp_path.glob("qdash-*.whl"))
+
+
+def _add_unsafe_files(dist: Path) -> None:
+    """Files that must never be published under qdash/web, whatever ui/dist holds."""
+    (dist / ".env").write_text("SECRET=1", encoding="utf-8")
+    (dist / ".DS_Store").write_bytes(b"")
+    (dist / ".git").mkdir()
+    (dist / ".git" / "config").write_text("[core]", encoding="utf-8")
+    (dist / "assets" / ".hidden.js").write_text("", encoding="utf-8")
+    (dist / "node_modules" / "pkg").mkdir(parents=True)
+    (dist / "node_modules" / "pkg" / "index.js").write_text("", encoding="utf-8")
+    (dist / "__pycache__").mkdir()
+    (dist / "__pycache__" / "x.pyc").write_bytes(b"")
+    # A link inside ui/dist: symbolic links are never bundled, wherever they point.
+    (dist / "assets" / "alias.js").symlink_to("index-abc123.js")
+
+
+def _hatch_build(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    """Load hatch_build.py; a stand-in base class replaces hatchling when it is absent."""
+    interface = "hatchling.builders.hooks.plugin.interface"
+    if importlib.util.find_spec("hatchling") is None:
+        stub = ModuleType(interface)
+        stub.__dict__["BuildHookInterface"] = type("BuildHookInterface", (), {})
+        monkeypatch.setitem(sys.modules, interface, stub)
+    spec = importlib.util.spec_from_file_location("qdash_hatch_build", REPO_ROOT / "hatch_build.py")
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_ui_files_skip_hidden_dependency_and_linked_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "secret.txt").write_text("secret", encoding="utf-8")
+    dist = tmp_path / "root" / "ui" / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text("<!doctype html>", encoding="utf-8")
+    (dist / "assets" / "index-abc123.js").write_text("export {};", encoding="utf-8")
+    _add_unsafe_files(dist)
+    (dist / "leak.txt").symlink_to(tmp_path / "secret.txt")
+    (dist / "linked").symlink_to(tmp_path, target_is_directory=True)
+
+    files = _hatch_build(monkeypatch).ui_files(tmp_path / "root", required=True)
+
+    assert files == ["assets/index-abc123.js", "index.html"]
+
+
+def test_ui_files_refuse_a_linked_index(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "secret.html").write_text("secret", encoding="utf-8")
+    dist = tmp_path / "root" / "ui" / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "assets" / "index-abc123.js").write_text("export {};", encoding="utf-8")
+    (dist / "index.html").symlink_to(tmp_path / "secret.html")
+    hatch_build = _hatch_build(monkeypatch)
+
+    assert hatch_build.ui_files(tmp_path / "root", required=False) == []
+    with pytest.raises(hatch_build.UIBuildMissingError):
+        hatch_build.ui_files(tmp_path / "root", required=True)
+
+
+def test_a_required_ui_build_bundles_ui_dist(sdist_tree: Path, tmp_path: Path) -> None:
+    source = tmp_path / "tree" / sdist_tree.name
+    shutil.copytree(sdist_tree, source)
+    dist = source / "ui" / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text("<!doctype html>", encoding="utf-8")
+    (dist / "favicon.png").write_bytes(b"\x89PNG")
+    (dist / "assets" / "index-abc123.js").write_text("export {};", encoding="utf-8")
+    (dist / "assets" / "index-abc123.js.map").write_text("{}", encoding="utf-8")
+    (dist / "assets" / "index-abc123.js.gz").write_bytes(b"")
+    _add_unsafe_files(dist)
+    out_dir = tmp_path / "out"
+
+    result = _build(_pack(source, tmp_path / "src"), out_dir, "--wheel", require_ui=True)
+
+    assert result.returncode == 0, result.stderr
+    (wheel,) = out_dir.glob("qdash-*.whl")
+    with zipfile.ZipFile(wheel) as archive:
+        web = sorted(name for name in archive.namelist() if name.startswith("qdash/web/"))
+    assert web == [
+        "qdash/web/assets/index-abc123.js",
+        "qdash/web/favicon.png",
+        "qdash/web/index.html",
+    ]

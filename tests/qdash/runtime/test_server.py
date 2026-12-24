@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -28,7 +29,19 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any]]:
         "qdash.dbmodel.migration.run_pending_migrations_from_environment", migrations
     )
     monkeypatch.delenv("API_PORT", raising=False)
+    # start_server exports QDASH_UI_DIR; setenv first so the variable is restored.
+    monkeypatch.setenv("QDASH_UI_DIR", "")
+    monkeypatch.delenv("QDASH_UI_DIR")
+    monkeypatch.setattr("qdash.runtime.web.WEB_DIR", Path("/nonexistent/qdash/web"))
     return recorded
+
+
+@pytest.fixture
+def built_ui(tmp_path: Path) -> Path:
+    ui_dir = tmp_path / "dist"
+    ui_dir.mkdir()
+    (ui_dir / "index.html").write_text("<!doctype html>", encoding="utf-8")
+    return ui_dir
 
 
 def test_migrations_run_before_the_server(calls: list[tuple[str, Any]]) -> None:
@@ -102,4 +115,68 @@ def test_a_failed_migration_never_starts_the_server(
     monkeypatch.setattr("qdash.dbmodel.migration.run_pending_migrations_from_environment", failing)
     with pytest.raises(RuntimeError, match="migration failed"):
         server.start_server(ServerOptions())
+    assert calls == []
+
+
+def test_without_a_built_ui_the_api_is_served_alone(calls: list[tuple[str, Any]]) -> None:
+    server.start_server(ServerOptions(skip_migrations=True))
+    app, kwargs = calls[0][1]
+    assert app == "qdash.api.main:app"
+    assert "factory" not in kwargs
+    assert "QDASH_UI_DIR" not in os.environ
+
+
+def test_a_bundled_ui_is_served_by_default(
+    calls: list[tuple[str, Any]], built_ui: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("qdash.runtime.web.WEB_DIR", built_ui)
+    server.start_server(ServerOptions(skip_migrations=True))
+    app, kwargs = calls[0][1]
+    assert app == "qdash.runtime.web:create_web_app_from_environment"
+    assert kwargs["factory"] is True
+    assert os.environ["QDASH_UI_DIR"] == str(built_ui)
+
+
+def test_ui_dir_is_served_and_exported_as_an_absolute_path(
+    calls: list[tuple[str, Any]], built_ui: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(built_ui.parent)
+    server.start_server(ServerOptions(ui=True, ui_dir=Path("dist"), skip_migrations=True))
+    assert calls[0][1][0] == server.WEB_APP_FACTORY
+    assert os.environ["QDASH_UI_DIR"] == str(built_ui.resolve())
+
+
+def test_no_ui_serves_the_api_even_with_a_bundled_ui(
+    calls: list[tuple[str, Any]], built_ui: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("qdash.runtime.web.WEB_DIR", built_ui)
+    server.start_server(ServerOptions(ui=False, skip_migrations=True))
+    assert calls[0][1][0] == "qdash.api.main:app"
+
+
+@pytest.mark.parametrize(
+    ("options", "message"),
+    [
+        (ServerOptions(ui=True), "--ui needs a built UI"),
+        (ServerOptions(ui_dir=Path("/nonexistent/dist")), "holds no built UI"),
+        (ServerOptions(ui=False, ui_dir=Path("/nonexistent/dist")), "--no-ui"),
+    ],
+)
+def test_ui_errors_fail_before_migrations(
+    calls: list[tuple[str, Any]], options: ServerOptions, message: str
+) -> None:
+    with pytest.raises(ServerOptionsError, match=message):
+        server.start_server(options)
+    assert calls == []
+
+
+def test_a_ui_dir_whose_index_escapes_is_refused(
+    calls: list[tuple[str, Any]], tmp_path: Path
+) -> None:
+    (tmp_path / "secret.html").write_text("secret", encoding="utf-8")
+    ui_dir = tmp_path / "dist"
+    ui_dir.mkdir()
+    (ui_dir / "index.html").symlink_to(tmp_path / "secret.html")
+    with pytest.raises(ServerOptionsError, match="holds no built UI"):
+        server.start_server(ServerOptions(ui_dir=ui_dir, skip_migrations=True))
     assert calls == []

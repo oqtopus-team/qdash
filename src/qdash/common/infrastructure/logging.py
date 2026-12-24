@@ -12,6 +12,7 @@ from pathlib import Path
 import yaml
 
 from qdash.common.config.paths import (
+    BUNDLED_CONFIG_DIR,
     CONFIG_DIR_ENV,
     env_dir,
     resolve_config_dir,
@@ -22,6 +23,7 @@ _CONFIG_DIR = Path("/app/config/app/logging")
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 _LOCAL_CONFIG_DIR = _REPO_ROOT / "config" / "app" / "logging"
 _LOGGING_SUBDIR = Path("app") / "logging"
+_BUNDLED_CONFIG_DIR = BUNDLED_CONFIG_DIR / _LOGGING_SUBDIR
 _LOG_DIR_ENV = "QDASH_LOG_DIR"
 
 
@@ -29,13 +31,14 @@ def _resolve_config_dir(config_dir: Path) -> Path:
     """The logging config directory: ``config_dir``, or for the default the first that exists.
 
     The default looks in ``$QDASH_CONFIG_DIR/app/logging``, then the container's
-    ``/app/config/app/logging``, then the repository's ``config/app/logging``.
+    ``/app/config/app/logging``, then the repository's ``config/app/logging``, then the
+    defaults bundled in the installed package.
     """
     if config_dir != _CONFIG_DIR:
         return config_dir
     configured = env_dir(CONFIG_DIR_ENV)
     candidates = [] if configured is None else [configured / _LOGGING_SUBDIR]
-    candidates += [_CONFIG_DIR, _LOCAL_CONFIG_DIR]
+    candidates += [_CONFIG_DIR, _LOCAL_CONFIG_DIR, _BUNDLED_CONFIG_DIR]
     return next((candidate for candidate in candidates if candidate.exists()), config_dir)
 
 
