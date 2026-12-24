@@ -481,10 +481,7 @@ class TestQualityWarnings:
 
 
 class TestIncompleteEstimates:
-    """An estimate without every output still returns all declared outputs, as it always has.
-
-    The outputs the estimate lacks keep their declared default.
-    """
+    """An incomplete estimate stores only what was measured, never a declared default."""
 
     def _postprocess(self, monkeypatch, task: CheckControlAmplitude, fit: dict[str, Any]) -> Any:
         monkeypatch.setattr(task, "get_qubit_label", lambda _backend, _qid: "Q00")
@@ -494,26 +491,35 @@ class TestIncompleteEstimates:
             run_result=RunResult(raw_result={"Q00": {**fit, "fig": go.Figure()}}),
         )
 
-    def test_a_missing_fit_without_coarse_inputs_keeps_both_declared_outputs(
-        self, monkeypatch
-    ) -> None:
+    def test_a_missing_fit_without_coarse_inputs_stores_no_outputs(self, monkeypatch) -> None:
         task = CheckControlAmplitude()
-        declared = {name: param.value for name, param in task.output_parameters.items()}
 
         result = self._postprocess(monkeypatch, task, {"estimated_amplitude": None, "f0": None})
 
         assert result.validation_error is None
-        assert {name: param.value for name, param in result.output_parameters.items()} == declared
+        assert result.output_parameters == {}
 
-    def test_a_fit_without_a_center_keeps_the_declared_frequency_output(self, monkeypatch) -> None:
+    def test_a_fit_without_a_center_omits_the_frequency_output(self, monkeypatch) -> None:
         task = CheckControlAmplitude()
         task.input_parameters["coarse_control_amplitude"] = ParameterModel(value=0.02, unit="a.u.")
-        declared = task.output_parameters["coarse_qubit_frequency"].value
 
         result = self._postprocess(
             monkeypatch, task, {"estimated_amplitude": 0.035, "rabi_rate": 0.012, "f0": None}
         )
 
         assert result.validation_error is None
-        assert result.output_parameters["coarse_control_amplitude"].value == 0.035
-        assert result.output_parameters["coarse_qubit_frequency"].value == declared
+        assert {name: param.value for name, param in result.output_parameters.items()} == {
+            "coarse_control_amplitude": 0.035
+        }
+
+    def test_a_measured_zero_amplitude_is_stored(self, monkeypatch) -> None:
+        task = CheckControlAmplitude()
+
+        result = self._postprocess(
+            monkeypatch, task, {"estimated_amplitude": 0.0, "rabi_rate": 0.012, "f0": None}
+        )
+
+        assert result.validation_error is None
+        assert {name: param.value for name, param in result.output_parameters.items()} == {
+            "coarse_control_amplitude": 0.0
+        }

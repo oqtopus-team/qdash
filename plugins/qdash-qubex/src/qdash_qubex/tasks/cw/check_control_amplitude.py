@@ -57,7 +57,6 @@ from qdash_qubex.tasks.cw._control_amplitude.quality import (
     quality_warnings,
     rejected_fit_warning,
 )
-from qdash_qubex.tasks.cw._outputs import accept_estimate
 
 if TYPE_CHECKING:
     import plotly.graph_objs as go
@@ -330,7 +329,7 @@ class CheckControlAmplitude(QubexTask):
         warnings = quality_warnings(amplitude, fitted_frequency, sweep)
         if not fit_accepted:
             warnings.insert(0, rejected_fit_warning(result))
-        return accept_estimate(self, values, figures=figures, warnings=warnings)
+        return self.accept(outputs=values, figures=figures, warnings=warnings)
 
     def _coarse_inputs(self, qid: str) -> tuple[float | None, float | None]:
         """``qid``'s seed amplitude and control frequency: its own in a batch."""

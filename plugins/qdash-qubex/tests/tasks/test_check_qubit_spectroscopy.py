@@ -109,31 +109,42 @@ def test_check_qubit_spectroscopy_does_not_output_invalid_frequency(monkeypatch)
     assert result.validation_error is not None
 
 
-def test_an_f01_without_its_power_keeps_every_declared_output(monkeypatch) -> None:
-    """An estimate lacking repr_db and quality still returns all outputs, as it always has."""
+def _postprocess_estimate(monkeypatch, estimate: F01Estimate) -> PostProcessResult:
     task = CheckQubitSpectroscopy()
-    declared = {name: param.value for name, param in task.output_parameters.items()}
     raw_fig = go.Figure(go.Heatmap(x=[4.0, 4.1], y=[-20.0, -10.0], z=[[0.0, 1.0], [1.0, 0.0]]))
     monkeypatch.setattr(task, "get_qubit_label", lambda _backend, _qid: "Q00")
-    monkeypatch.setattr(
-        task,
-        "_estimate_f01",
-        lambda _fig, _qid: F01Estimate(
-            marked_fig=None, frequency=4.321, repr_db=None, quality_level=None
-        ),
-    )
-
-    result = task.postprocess(
+    monkeypatch.setattr(task, "_estimate_f01", lambda _fig, _qid: estimate)
+    return task.postprocess(
         backend=cast("QubexBackend", object()),
         qid="0",
         run_result=RunResult(raw_result={"Q00": {"fig": raw_fig}}),
     )
 
+
+def test_an_f01_without_its_power_stores_only_the_frequency(monkeypatch) -> None:
+    """Outputs the estimate lacks are omitted instead of stored at their declared 0."""
+    result = _postprocess_estimate(
+        monkeypatch,
+        F01Estimate(marked_fig=None, frequency=4.321, repr_db=None, quality_level=None),
+    )
+
     assert result.validation_error is None
     assert {name: param.value for name, param in result.output_parameters.items()} == {
-        **declared,
-        "coarse_qubit_frequency": 4.321,
+        "coarse_qubit_frequency": 4.321
     }
+
+
+def test_an_f01_measured_at_zero_db_keeps_its_power(monkeypatch) -> None:
+    """A measured 0 dB is a value, so it is stored along with the amplitude it implies."""
+    result = _postprocess_estimate(
+        monkeypatch,
+        F01Estimate(marked_fig=None, frequency=4.321, repr_db=0.0, quality_level=None),
+    )
+
+    assert result.validation_error is None
+    outputs = result.output_parameters
+    assert set(outputs) == {"coarse_qubit_frequency", "f01_repr_db", "coarse_control_amplitude"}
+    assert outputs["f01_repr_db"].value == 0.0
 
 
 def test_check_qubit_spectroscopy_enables_trim_retry(monkeypatch) -> None:

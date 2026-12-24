@@ -12,8 +12,9 @@ from qdash.plugin_sdk import (
     RunParameterSpec,
     RunResult,
     TaskDocumentation,
-    Unit,
+    outputs,
 )
+from qdash_qubex import params
 from qdash_qubex_emulator.backend import QubexEmulatorBackend
 from qdash_qubex_emulator.tasks.base import QubexEmulatorTask
 
@@ -47,23 +48,17 @@ class QubexEmulatorBringUp(QubexEmulatorTask):
 
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {}
-    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {
-        "qubit_frequency": OutputParameterSpec(
-            unit=Unit.GHz, description="Qubit frequency of the simulated device"
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
+        params.qubit_frequency.with_description("Qubit frequency of the simulated device"),
+        params.resonator_frequency.with_description(
+            "Readout resonator frequency of the simulated device"
         ),
-        "resonator_frequency": OutputParameterSpec(
-            unit=Unit.GHz, description="Readout resonator frequency of the simulated device"
+        params.readout_frequency.with_description(
+            "Readout frequency, equal to the resonator frequency"
         ),
-        "readout_frequency": OutputParameterSpec(
-            unit=Unit.GHz, description="Readout frequency, equal to the resonator frequency"
-        ),
-        "readout_amplitude": OutputParameterSpec(
-            unit=Unit.au, description="Readout amplitude the simulator expects"
-        ),
-        "control_amplitude": OutputParameterSpec(
-            unit=Unit.au, description="Control amplitude the simulator expects"
-        ),
-    }
+        params.readout_amplitude.with_description("Readout amplitude the simulator expects"),
+        params.control_amplitude.with_description("Control amplitude the simulator expects"),
+    )
 
     @override
     def resolve_inputs(self, backend: QubexEmulatorBackend, qid: str) -> None:
@@ -95,10 +90,6 @@ class QubexEmulatorBringUp(QubexEmulatorTask):
     ) -> PostProcessResult:
         """Publish the parameters and summarise them in one table figure."""
         result = run_result.raw_result
-        for name in self.output_spec:
-            self.output_parameters[name].value = result[name]
-        output_parameters = self.output_parameters
-
         names = list(self.output_spec)
         fig = go.Figure(
             data=go.Table(
@@ -117,4 +108,4 @@ class QubexEmulatorBringUp(QubexEmulatorTask):
             width=600,
             height=320,
         )
-        return PostProcessResult(output_parameters=output_parameters, figures=[fig])
+        return self.accept(outputs={name: result[name] for name in names}, figures=[fig])
