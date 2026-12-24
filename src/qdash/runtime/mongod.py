@@ -22,6 +22,7 @@ platform the resolver fails and names ``--mongod-path`` and ``--external`` as th
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import platform
@@ -31,12 +32,14 @@ import stat
 import subprocess
 import tarfile
 import tempfile
+import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Mapping
 
 MONGODB_VERSION = "9.0.8"
 """The MongoDB Community Server release the local runtime downloads; see ``.env.example``."""
@@ -146,6 +149,10 @@ class MongodError(RuntimeError):
 
 class UnsupportedPlatformError(MongodError):
     """No official MongoDB build is pinned for this operating system and architecture."""
+
+
+class DownloadCancelledError(MongodError):
+    """The user interrupted a download; nothing was cached."""
 
 
 class ChecksumMismatchError(MongodError):
@@ -302,17 +309,82 @@ def find_mongod(root: Path) -> Path | None:
     return None
 
 
-def download(url: str, destination: Path) -> None:
-    """Stream ``url`` into ``destination`` over HTTPS."""
+Cancelled = Callable[[], bool]
+"""Asked between download chunks and while waiting for the cache lock; True aborts."""
+Fetch = Callable[[str, Path, Cancelled], None]
+
+
+def _never() -> bool:
+    return False
+
+
+CANCEL_POLL_SECONDS = 0.1
+
+
+def _abort_reply(replies: list[Any]) -> None:
+    """Unblock a read stalled on ``replies``: shut the socket down, then close the reply."""
+    import socket
+
+    for reply in replies:
+        with contextlib.suppress(Exception):
+            stream = reply.extensions.get("network_stream")
+            sock = stream.get_extra_info("socket") if stream is not None else None
+            if sock is not None:
+                sock.shutdown(socket.SHUT_RDWR)
+        with contextlib.suppress(Exception):
+            reply.close()
+
+
+def download(url: str, destination: Path, cancelled: Cancelled = _never) -> None:
+    """Stream ``url`` into ``destination`` over HTTPS; stop promptly when ``cancelled()``.
+
+    The transfer runs in a worker thread while this thread polls ``cancelled``. A server
+    that stalls mid-response would otherwise block a socket read for the whole timeout, so
+    a cancellation shuts the connection down and raises :class:`DownloadCancelledError` at
+    once; the caller's scratch directory, with any partial archive, is then removed.
+    """
     import httpx
 
-    with (
-        httpx.stream("GET", url, follow_redirects=True, timeout=DOWNLOAD_TIMEOUT_SECONDS) as reply,
-        destination.open("wb") as handle,
-    ):
-        reply.raise_for_status()
-        for chunk in reply.iter_bytes():
-            handle.write(chunk)
+    replies: list[Any] = []
+    errors: list[BaseException] = []
+    done = threading.Event()
+
+    def transfer() -> None:
+        try:
+            with httpx.stream(
+                "GET", url, follow_redirects=True, timeout=DOWNLOAD_TIMEOUT_SECONDS
+            ) as reply:
+                replies.append(reply)
+                reply.raise_for_status()
+                with destination.open("wb") as handle:
+                    for chunk in reply.iter_bytes():
+                        if cancelled():
+                            return
+                        handle.write(chunk)
+        except BaseException as exc:  # handed to the waiting thread
+            errors.append(exc)
+        finally:
+            done.set()
+
+    worker = threading.Thread(target=transfer, name="qdash-mongod-download", daemon=True)
+    worker.start()
+    while not done.wait(CANCEL_POLL_SECONDS):
+        if cancelled():
+            break
+    if cancelled():
+        _abort_reply(replies)
+        worker.join(timeout=2.0)
+        msg = f"the download of {url} was cancelled"
+        raise DownloadCancelledError(msg)
+    if errors:
+        error = errors[0]
+        if isinstance(error, httpx.HTTPError):
+            msg = (
+                f"could not download {url}: {type(error).__name__}: {error}. "
+                "Retry, or pass --mongod-path."
+            )
+            raise MongodError(msg) from error
+        raise error
 
 
 @dataclass(frozen=True)
@@ -338,7 +410,8 @@ def install_release(
     release: Release,
     entry: Path,
     *,
-    fetch: Callable[[str, Path], None] = download,
+    fetch: Fetch = download,
+    cancelled: Cancelled = _never,
 ) -> Path:
     """Download, verify, and extract ``release`` into the cache directory ``entry``.
 
@@ -348,7 +421,7 @@ def install_release(
     entry.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".download-", dir=entry.parent) as scratch:
         archive = Path(scratch) / release.filename
-        fetch(release.url, archive)
+        fetch(release.url, archive, cancelled)
         actual = sha256_file(archive)
         if actual != release.sha256:
             msg = (
@@ -376,23 +449,38 @@ def resolve_mongod(
     *,
     environ: Mapping[str, str] | None = None,
     host: HostPlatform | None = None,
-    fetch: Callable[[str, Path], None] = download,
+    fetch: Fetch = download,
     on_download: Callable[[Release], None] | None = None,
+    cancelled: Cancelled = _never,
 ) -> ResolvedMongod:
-    """The ``mongod`` to run: the override, else the cache, else a verified download."""
+    """The ``mongod`` to run: the override, else the cache, else a verified download.
+
+    ``cancelled`` (Ctrl-C in ``qdash server start``) aborts a download or a wait for another
+    process's download with :class:`DownloadCancelledError`.
+    """
     env = os.environ if environ is None else environ
     explicit = override or env.get(MONGOD_PATH_ENV, "").strip()
     if explicit:
         origin = "--mongod-path" if override is not None and override else MONGOD_PATH_ENV
         return ResolvedMongod(_check_executable(Path(explicit), origin), "override")
 
-    from filelock import FileLock
+    from filelock import FileLock, Timeout
 
     target = release_target(host or current_platform())
     release = RELEASES[target]
     entry = cache_root(env) / MONGODB_VERSION / target
     entry.parent.mkdir(parents=True, exist_ok=True)
-    with FileLock(str(entry.parent / f"{target}.lock")):
+    lock = FileLock(str(entry.parent / f"{target}.lock"))
+    while True:
+        if cancelled():
+            msg = "cancelled while waiting for another download of mongod"
+            raise DownloadCancelledError(msg)
+        try:
+            lock.acquire(timeout=0.25)
+            break
+        except Timeout:
+            continue
+    try:
         cached = find_mongod(entry) if entry.is_dir() else None
         if cached is not None:
             return ResolvedMongod(cached, "cache")
@@ -400,7 +488,10 @@ def resolve_mongod(
             shutil.rmtree(entry)
         if on_download is not None:
             on_download(release)
-        return ResolvedMongod(install_release(release, entry, fetch=fetch), "download")
+        installed = install_release(release, entry, fetch=fetch, cancelled=cancelled)
+        return ResolvedMongod(installed, "download")
+    finally:
+        lock.release()
 
 
 _VERSION_PATTERN = re.compile(r"db version v(\d+)\.(\d+)\.(\d+)")
@@ -465,9 +556,18 @@ def read_data_marker(path: Path) -> DataMarker | None:
     except (OSError, ValueError) as exc:
         msg = f"{path} is unreadable; restore it or move the data directory aside"
         raise MongodError(msg) from exc
-    return DataMarker(
-        version=str(raw["version"]), auth_initialized=bool(raw.get("auth_initialized"))
-    )
+    version = raw.get("version") if isinstance(raw, dict) else None
+    auth = raw.get("auth_initialized", False) if isinstance(raw, dict) else None
+    if not isinstance(version, str) or _VERSION_PATTERN.search(f"db version v{version}") is None:
+        version = None
+    if version is None or not isinstance(auth, bool):
+        msg = (
+            f"{path} is not a valid QDash data marker (it needs a version such as "
+            '"9.0.8" and a boolean auth_initialized); restore it or move the data '
+            "directory aside"
+        )
+        raise MongodError(msg)
+    return DataMarker(version=version, auth_initialized=auth)
 
 
 def write_data_marker(path: Path, marker: DataMarker) -> None:

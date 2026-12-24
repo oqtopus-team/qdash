@@ -55,6 +55,7 @@ class InstanceSummary:
 
 
 REDACTED = "***"
+WHOLLY_REDACTED = "<redacted>"
 
 
 def redact(text: str) -> str:
@@ -74,6 +75,9 @@ def redact(text: str) -> str:
     except ValueError:
         return REDACTED
     netloc = parts.netloc
+    if not netloc and (parts.scheme in {"http", "https"} or "@" in parts.path):
+        # A malformed URL such as https:///user:pass@host puts the credentials in the path.
+        return WHOLLY_REDACTED
     if "@" in netloc:
         netloc = f"{REDACTED}@{netloc.rsplit('@', 1)[1]}"
     query = parts.query
@@ -194,7 +198,8 @@ def print_summary(console: Console, summary: InstanceSummary, *, title: str = ""
         padding=(0, 1),
     )
     table.add_column("Service", no_wrap=True)
-    table.add_column("Address", no_wrap=True, style="bold" if styled else "")
+    # Fold rather than truncate: a narrow terminal must still show every endpoint in full.
+    table.add_column("Address", overflow="fold", no_wrap=False, style="bold" if styled else "")
     table.add_column("PID", justify="right", no_wrap=True)
     if has_state:
         table.add_column("State", no_wrap=True)

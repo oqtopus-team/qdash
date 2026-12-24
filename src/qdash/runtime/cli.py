@@ -182,10 +182,14 @@ def _print_external_banner(options: ServerOptions) -> None:
         print_summary,
         redact,
     )
-    from qdash.runtime.local import connect_host
+    from qdash.runtime.local import api_port_from_env, url_host
+    from qdash.runtime.server import ServerOptionsError
 
-    port = options.port or int(os.environ.get("API_PORT", "").strip() or 5715)
-    url = f"http://{connect_host(options.host)}:{port}"
+    try:
+        port = options.port or api_port_from_env() or 5715
+    except ServerOptionsError:
+        port = 5715  # the server itself reports the invalid API_PORT
+    url = f"http://{url_host(options.host)}:{port}"
     mongo = f"{os.environ.get('MONGO_HOST', 'mongo')}:{os.environ.get('MONGO_PORT', '27017')}"
     # print_summary redacts every address too; these come from the environment and may embed
     # credentials, so they are redacted here as well.

@@ -6,29 +6,28 @@ import contextlib
 import os
 import signal
 import socket
-import subprocess
 import sys
 import threading
-import time
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from qdash.runtime import processes as procs
 from qdash.runtime import supervisor as sv
 from qdash.runtime.supervisor import (
-    InstanceLayout,
-    InstanceState,
-    ProcessRecord,
     ServiceSpec,
     StartupAborted,
     StartupError,
     Supervisor,
     TaskSpec,
 )
+from tests.qdash.runtime.conftest import IGNORE_TERM, LEADER, Recorder, wait_dead
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Sequence
     from pathlib import Path
+
+    from qdash.runtime.instance import InstanceLayout
 
 CHILD = """
 import pathlib, signal, sys, time
@@ -51,30 +50,6 @@ if mode == "crash":
 while True:
     time.sleep(0.05)
 """
-
-
-class Recorder:
-    def __init__(self) -> None:
-        self.lines: list[tuple[str, str]] = []
-
-    def step(self, message: str) -> None:
-        self.lines.append(("step", message))
-
-    def ok(self, message: str, detail: str = "") -> None:
-        self.lines.append(("ok", message))
-
-    def warn(self, message: str) -> None:
-        self.lines.append(("warn", message))
-
-    def fail(self, message: str) -> None:
-        self.lines.append(("fail", message))
-
-
-@pytest.fixture
-def layout(tmp_path: Path) -> InstanceLayout:
-    result = InstanceLayout(tmp_path / "home")
-    result.create()
-    return result
 
 
 @pytest.fixture
@@ -153,7 +128,13 @@ def test_starts_in_order_and_stops_in_reverse(layout: InstanceLayout, child: Pat
     assert _events(layout) == [
         "start:mongo", "start:prefect", "start:api", "stop:api", "stop:prefect", "stop:mongo",
     ]  # fmt: skip
-    assert changes[:3] == [["mongo"], ["mongo", "prefect"], ["mongo", "prefect", "api"]]
+    assert changes[:5] == [
+        ["mongo"],
+        ["mongo", "prefect"],
+        ["mongo", "prefect", "migrate"],
+        ["mongo", "prefect"],
+        ["mongo", "prefect", "api"],
+    ], "the migration task is recorded while it runs and removed once it is reaped"
     assert changes[-1] == []
 
 
@@ -252,7 +233,7 @@ def test_a_stubborn_child_is_killed_after_the_timeout(layout: InstanceLayout, ch
     supervisor.start()
     pid = supervisor.records()[0].pid
     supervisor.shutdown()
-    assert not sv.pid_alive(pid) or sv.process_started(pid) is None
+    assert not procs.pid_alive(pid) or procs.process_started(pid) is None
     reporter = supervisor.reporter
     assert isinstance(reporter, Recorder)
     assert ("warn", "stubborn did not stop in time and was killed") in reporter.lines
@@ -296,193 +277,14 @@ def _listening_socket() -> tuple[socket.socket, int]:
 def test_port_conflicts_are_detected() -> None:
     listener, port = _listening_socket()
     with listener:
-        assert sv.port_in_use(port)
+        assert procs.port_in_use(port)
         with pytest.raises(StartupError, match=f"port {port} for MongoDB is already in use"):
             sv.check_ports({"MongoDB": port})
-    free = sv.free_port()
+    free = procs.free_port()
     with pytest.raises(StartupError, match="cannot both use port"):
         sv.check_ports({"API": free, "Prefect": free})
     with pytest.raises(StartupError, match="not between 1 and 65535"):
         sv.check_ports({"API": 70000})
-
-
-def test_concurrent_startups_on_one_home_are_rejected(layout: InstanceLayout) -> None:
-    assert not sv.lock_is_held(layout)
-    with sv.instance_lock(layout):
-        with (
-            pytest.raises(sv.InstanceLockedError, match="already running"),
-            sv.instance_lock(layout),
-        ):
-            pass
-        holder = subprocess.run(  # noqa: S603 - this interpreter, fixed code
-            [
-                sys.executable,
-                "-c",
-                "import sys; from qdash.runtime import supervisor as s;"
-                "print(s.lock_is_held(s.InstanceLayout(__import__('pathlib').Path(sys.argv[1]))))",
-                str(layout.home),
-            ],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        assert holder.stdout.strip() == "True"
-    assert not sv.lock_is_held(layout)
-
-
-def test_state_round_trip_and_unreadable_state(layout: InstanceLayout) -> None:
-    state = InstanceState(
-        mode="local persistent",
-        home=str(layout.home),
-        ephemeral=False,
-        started_at=1.0,
-        supervisor=ProcessRecord("Supervisor", 10, "Mon Jan  1 00:00:00 2026"),
-        services=[ProcessRecord("MongoDB", 11, "x", "127.0.0.1:27018", "/logs/mongod.log")],
-        ports={"mongo": 27018},
-        paths={"Home": str(layout.home)},
-        ui=True,
-    )
-    sv.write_state(layout.state_file, state)
-    assert sv.read_state(layout.state_file) == state
-    layout.state_file.write_text("{broken")
-    assert sv.read_state(layout.state_file) is None
-    assert sv.read_state(layout.home / "missing.json") is None
-
-
-@pytest.fixture
-def sleeper() -> Iterator[subprocess.Popen[bytes]]:
-    process = subprocess.Popen(
-        [sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True
-    )
-    # Reap it as soon as it exits, as its real parent would, so no zombie looks alive.
-    threading.Thread(target=process.wait, daemon=True).start()
-    yield process
-    if process.poll() is None:
-        process.kill()
-    process.wait()
-
-
-def _wait_started(pid: int) -> str:
-    for _ in range(50):
-        started = sv.process_started(pid)
-        if started is not None:
-            return started
-        time.sleep(0.05)
-    pytest.fail("ps did not report the process")
-
-
-def test_ownership_requires_the_recorded_start_time(sleeper: subprocess.Popen[bytes]) -> None:
-    started = _wait_started(sleeper.pid)
-    assert sv.owns(ProcessRecord("x", sleeper.pid, started))
-    assert not sv.owns(ProcessRecord("x", sleeper.pid, "Thu Jan  1 00:00:00 1970"))
-    assert not sv.owns(ProcessRecord("x", sleeper.pid, None))
-    assert not sv.owns(ProcessRecord("x", 0, started))
-
-
-def test_stop_never_signals_a_reused_pid(
-    layout: InstanceLayout, sleeper: subprocess.Popen[bytes]
-) -> None:
-    """A PID whose start time no longer matches belongs to someone else."""
-    _wait_started(sleeper.pid)
-    state = InstanceState(
-        mode="local persistent",
-        home=str(layout.home),
-        ephemeral=False,
-        started_at=1.0,
-        supervisor=ProcessRecord("Supervisor", 999_999_9, "gone"),
-        services=[ProcessRecord("API", sleeper.pid, "Thu Jan  1 00:00:00 1970")],
-    )
-    sv.write_state(layout.state_file, state)
-    reporter = Recorder()
-    assert sv.stop_instance(layout, reporter, timeout=2.0)
-    time.sleep(0.2)
-    assert sleeper.poll() is None, "an unrelated process must survive"
-    assert any("left untouched" in message for kind, message in reporter.lines if kind == "warn")
-    assert not layout.state_file.exists()
-
-
-def test_stop_cleans_up_children_of_a_dead_supervisor(
-    layout: InstanceLayout, sleeper: subprocess.Popen[bytes]
-) -> None:
-    started = _wait_started(sleeper.pid)
-    state = InstanceState(
-        mode="local persistent",
-        home=str(layout.home),
-        ephemeral=False,
-        started_at=1.0,
-        supervisor=ProcessRecord("Supervisor", 999_999_9, "gone"),
-        services=[ProcessRecord("API", sleeper.pid, started)],
-    )
-    sv.write_state(layout.state_file, state)
-    assert sv.stop_instance(layout, Recorder(), timeout=2.0)
-    assert sleeper.wait(timeout=10) is not None
-
-
-def test_stop_asks_a_live_supervisor_to_shut_down(
-    layout: InstanceLayout, sleeper: subprocess.Popen[bytes]
-) -> None:
-    started = _wait_started(sleeper.pid)
-    state = InstanceState(
-        mode="local persistent",
-        home=str(layout.home),
-        ephemeral=False,
-        started_at=1.0,
-        supervisor=ProcessRecord("Supervisor", sleeper.pid, started),
-    )
-    sv.write_state(layout.state_file, state)
-    assert sv.stop_instance(layout, Recorder(), timeout=10.0)
-    assert sleeper.wait(timeout=10) == -signal.SIGTERM
-
-
-def test_stop_without_state_reports_nothing_running(layout: InstanceLayout) -> None:
-    assert sv.stop_instance(layout, Recorder()) is False
-
-
-def test_service_states(layout: InstanceLayout, sleeper: subprocess.Popen[bytes]) -> None:
-    started = _wait_started(sleeper.pid)
-    state = InstanceState(
-        mode="m",
-        home=str(layout.home),
-        ephemeral=False,
-        started_at=1.0,
-        supervisor=ProcessRecord("Supervisor", sleeper.pid, started),
-        services=[
-            ProcessRecord("reused", sleeper.pid, "other"),
-            ProcessRecord("gone", 999_999_9, "x"),
-        ],
-    )
-    assert sv.service_states(state) == {
-        "Supervisor": "running",
-        "reused": "unknown",
-        "gone": "stopped",
-    }
-
-
-IGNORE_TERM = (
-    "import os, pathlib, signal, sys, time\n"
-    "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
-    "ready = pathlib.Path(sys.argv[1])\n"
-    "ready.with_suffix('.tmp').write_text(str(os.getpid()))\n"
-    "ready.with_suffix('.tmp').rename(ready)\n"
-    "time.sleep(120)\n"
-)
-LEADER = """
-import pathlib, signal, subprocess, sys, time
-pid_file, trigger, code = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3]
-subprocess.Popen([sys.executable, "-c", code, str(pid_file)])
-signal.signal(signal.SIGTERM, lambda _signum, _frame: sys.exit(0))
-while not trigger.exists():
-    time.sleep(0.05)
-"""
-
-
-def _wait_dead(pid: int, timeout: float = 10.0) -> bool:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        if not sv.pid_alive(pid):
-            return True
-        time.sleep(0.05)
-    return False
 
 
 @pytest.mark.parametrize("leader_exits_first", [False, True])
@@ -508,9 +310,9 @@ def test_shutdown_kills_descendants_that_survive_sigterm(
         if leader_exits_first:
             trigger.touch()
             assert supervisor.running[0].popen.wait(timeout=10) == 0
-            assert sv.group_alive(supervisor.records()[0].pid)
+            assert procs.group_alive(supervisor.records()[0].pid)
         supervisor.shutdown()
-        assert _wait_dead(grandchild), "the SIGTERM-ignoring grandchild must be killed"
+        assert wait_dead(grandchild), "the SIGTERM-ignoring grandchild must be killed"
     finally:
         with contextlib.suppress(ProcessLookupError):
             os.kill(grandchild, signal.SIGKILL)
@@ -519,105 +321,53 @@ def test_shutdown_kills_descendants_that_survive_sigterm(
     assert ("warn", "api did not stop in time and was killed") in reporter.lines
 
 
-def test_stop_cleans_up_a_group_whose_leader_is_gone(
-    layout: InstanceLayout, tmp_path: Path
+class DiskFull:
+    """An ``on_change`` that fails from its ``fail_from``-th call on, like a full disk."""
+
+    def __init__(self, fail_from: int) -> None:
+        self.calls = 0
+        self.fail_from = fail_from
+
+    def __call__(self, _records: list[procs.ProcessRecord]) -> None:
+        self.calls += 1
+        if self.calls >= self.fail_from:
+            msg = f"No space left on device (call {self.calls})"
+            raise OSError(28, msg)
+
+
+def test_shutdown_stops_every_service_even_when_on_change_fails(
+    layout: InstanceLayout, child: Path
 ) -> None:
-    leader = tmp_path / "leader.py"
-    leader.write_text(LEADER, encoding="utf-8")
-    pid_file, trigger = tmp_path / "grandchild.pid", tmp_path / "trigger"
-    process = subprocess.Popen(  # noqa: S603 - this interpreter, fixed code
-        [sys.executable, str(leader), str(pid_file), str(trigger), IGNORE_TERM],
-        start_new_session=True,
+    on_change = DiskFull(fail_from=4)  # the three starts succeed, every shutdown write fails
+    supervisor = Supervisor(
+        layout,
+        [_service(child, layout, name) for name in ("mongo", "prefect", "api")],
+        Recorder(),
+        threading.Event(),
+        on_change=on_change,
     )
-    for _ in range(200):
-        if pid_file.exists():
-            break
-        time.sleep(0.05)
-    grandchild = int(pid_file.read_text())
-    try:
-        trigger.touch()
-        process.wait(timeout=10)
-        record = ProcessRecord("API", process.pid, "long gone")
-        sv.stop_records([record], Recorder(), timeout=0.5)
-        assert _wait_dead(grandchild)
-    finally:
-        with contextlib.suppress(ProcessLookupError):
-            os.kill(grandchild, signal.SIGKILL)
+    supervisor.start()
+    runs = list(supervisor.running)
+    with pytest.raises(OSError, match=r"call 4\)"):
+        supervisor.shutdown()
+    assert supervisor.running == []
+    assert all(run.popen.poll() is not None for run in runs), "every service is stopped"
+    assert all(run.log.closed for run in runs), "every log is closed"
+    assert _events(layout)[-3:] == ["stop:api", "stop:prefect", "stop:mongo"]
+    assert on_change.calls == 6
 
 
-@pytest.fixture
-def term_ignorer(tmp_path: Path) -> Iterator[int]:
-    ready = tmp_path / "ignorer.pid"
-    process = subprocess.Popen(  # noqa: S603 - this interpreter, fixed code
-        [sys.executable, "-c", IGNORE_TERM, str(ready)], start_new_session=True
-    )
-    threading.Thread(target=process.wait, daemon=True).start()
-    for _ in range(200):
-        if ready.exists():
-            break
-        time.sleep(0.05)
-    yield process.pid
-    with contextlib.suppress(ProcessLookupError):
-        os.killpg(process.pid, signal.SIGKILL)
-
-
-def test_identity_is_checked_again_before_sigkill(
-    term_ignorer: int, monkeypatch: pytest.MonkeyPatch
+def test_rollback_completes_and_keeps_the_startup_error_when_on_change_fails(
+    layout: InstanceLayout, child: Path
 ) -> None:
-    """A PID recycled during the graceful wait is never killed."""
-    real = _wait_started(term_ignorer)
-    answers = iter([real])
-    calls: list[int] = []
-
-    def started(pid: int) -> str | None:
-        calls.append(pid)
-        return next(answers, "Thu Jan  1 00:00:00 1970")
-
-    monkeypatch.setattr(sv, "process_started", started)
-    reporter = Recorder()
-    sv.stop_records([ProcessRecord("API", term_ignorer, real)], reporter, timeout=0.5)
-    assert len(calls) >= 2, "the start time is read before SIGTERM and again before SIGKILL"
-    time.sleep(0.2)
-    assert sv.pid_alive(term_ignorer), "a mismatched start time aborts the escalation"
-    assert any("changed identity" in message for kind, message in reporter.lines if kind == "warn")
-
-
-def test_sigkill_follows_when_the_identity_still_matches(term_ignorer: int) -> None:
-    real = _wait_started(term_ignorer)
-    reporter = Recorder()
-    sv.stop_records([ProcessRecord("API", term_ignorer, real)], reporter, timeout=0.5)
-    assert _wait_dead(term_ignorer)
-    assert ("warn", "API did not stop in time and was killed") in reporter.lines
-
-
-def _dead_instance(layout: InstanceLayout, instance_id: str) -> InstanceState:
-    return InstanceState(
-        mode="local persistent",
-        home=str(layout.home),
-        ephemeral=False,
-        started_at=1.0,
-        supervisor=ProcessRecord("Supervisor", 999_999_9, "gone"),
-        instance_id=instance_id,
-    )
-
-
-def test_stop_preserves_the_state_of_a_replacement_instance(layout: InstanceLayout) -> None:
-    sv.write_state(layout.state_file, _dead_instance(layout, "old"))
-    replacement = _dead_instance(layout, "new")
-
-    def replacement_starts() -> None:
-        sv.write_state(layout.state_file, replacement)
-
-    assert sv.stop_instance(layout, Recorder(), on_supervisor_exit=replacement_starts)
-    assert sv.read_state(layout.state_file) == replacement
-
-
-def test_stop_leaves_the_state_alone_while_another_supervisor_holds_the_lock(
-    layout: InstanceLayout,
-) -> None:
-    sv.write_state(layout.state_file, _dead_instance(layout, "old"))
-    with sv.instance_lock(layout):
-        assert sv.stop_instance(layout, Recorder())
-        assert layout.state_file.exists()
-    assert sv.remove_state_if_current(layout, "old")
-    assert not layout.state_file.exists()
+    on_change = DiskFull(fail_from=3)  # fails once the crashing service is being rolled back
+    steps = [
+        _service(child, layout, "mongo"),
+        _service(child, layout, "api", "crash"),
+    ]
+    supervisor = Supervisor(layout, steps, Recorder(), threading.Event(), on_change=on_change)
+    with pytest.raises(StartupError, match="api exited with status 3") as exc:
+        supervisor.start()
+    assert supervisor.running == []
+    assert "stop:mongo" in _events(layout)
+    assert any("rollback also failed" in note for note in exc.value.__notes__)

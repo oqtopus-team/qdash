@@ -1,0 +1,234 @@
+"""The home directory, state file, and lock of one local QDash instance.
+
+An instance lives in its home directory::
+
+    <home>/config/          generated local credentials (0600), never the SDK config.toml
+    <home>/data/mongo/db/   the mongod dbpath, with qdash-mongod.json next to it
+    <home>/data/prefect/    PREFECT_HOME and the Prefect SQLite database
+    <home>/data/calib/      calibration data, unless CALIB_DATA_PATH is set
+    <home>/logs/            one log file per service
+    <home>/run/server.lock  held by the running supervisor; a second start fails fast
+    <home>/run/server.json  PIDs, process start times, addresses, and paths; no secrets
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+from dataclasses import asdict, dataclass, field
+from typing import TYPE_CHECKING, Any
+
+from qdash.runtime.processes import ProcessRecord
+
+if TYPE_CHECKING:
+    from collections.abc import Generator
+    from pathlib import Path
+
+STATE_VERSION = 1
+
+
+class SupervisorError(RuntimeError):
+    """The instance could not be started, or is already running."""
+
+
+class StateReadError(SupervisorError):
+    """``server.json`` exists but cannot be read or parsed."""
+
+
+class InstanceLockedError(SupervisorError):
+    """Another supervisor holds the instance lock of this home."""
+
+
+@dataclass(frozen=True)
+class InstanceLayout:
+    """The directories and files of the instance in ``home``."""
+
+    home: Path
+
+    @property
+    def config_dir(self) -> Path:
+        return self.home / "config"
+
+    @property
+    def credentials_file(self) -> Path:
+        return self.config_dir / "mongo-credentials.json"
+
+    @property
+    def data_dir(self) -> Path:
+        return self.home / "data"
+
+    @property
+    def mongo_dir(self) -> Path:
+        return self.data_dir / "mongo"
+
+    @property
+    def mongo_dbpath(self) -> Path:
+        return self.mongo_dir / "db"
+
+    @property
+    def prefect_dir(self) -> Path:
+        return self.data_dir / "prefect"
+
+    @property
+    def calib_dir(self) -> Path:
+        return self.data_dir / "calib"
+
+    @property
+    def logs_dir(self) -> Path:
+        return self.home / "logs"
+
+    @property
+    def run_dir(self) -> Path:
+        return self.home / "run"
+
+    @property
+    def state_file(self) -> Path:
+        return self.run_dir / "server.json"
+
+    @property
+    def lock_file(self) -> Path:
+        return self.run_dir / "server.lock"
+
+    def create(self) -> None:
+        """Create the directories; the config directory is private to the user."""
+        for directory in (
+            self.home,
+            self.mongo_dbpath,
+            self.prefect_dir,
+            self.logs_dir,
+            self.run_dir,
+        ):
+            directory.mkdir(parents=True, exist_ok=True)
+        self.config_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.config_dir.chmod(0o700)
+
+
+@dataclass
+class InstanceState:
+    """The contents of ``run/server.json``. It never holds a credential."""
+
+    mode: str
+    home: str
+    ephemeral: bool
+    started_at: float
+    supervisor: ProcessRecord
+    services: list[ProcessRecord] = field(default_factory=list)
+    ports: dict[str, int] = field(default_factory=dict)
+    paths: dict[str, str] = field(default_factory=dict)
+    ui: bool = False
+    instance_id: str = ""
+    """Unique per run, so ``stop`` never deletes the state of a replacement instance."""
+    version: int = STATE_VERSION
+
+    def to_json(self) -> str:
+        return json.dumps(asdict(self), indent=2) + "\n"
+
+    @classmethod
+    def from_json(cls, text: str) -> InstanceState:
+        raw: dict[str, Any] = json.loads(text)
+        return cls(
+            mode=str(raw["mode"]),
+            home=str(raw["home"]),
+            ephemeral=bool(raw.get("ephemeral", False)),
+            started_at=float(raw.get("started_at", 0.0)),
+            supervisor=ProcessRecord(**raw["supervisor"]),
+            services=[ProcessRecord(**record) for record in raw.get("services", [])],
+            ports={str(key): int(value) for key, value in raw.get("ports", {}).items()},
+            paths={str(key): str(value) for key, value in raw.get("paths", {}).items()},
+            ui=bool(raw.get("ui", False)),
+            instance_id=str(raw.get("instance_id", "")),
+            version=int(raw.get("version", STATE_VERSION)),
+        )
+
+
+def write_state(path: Path, state: InstanceState) -> None:
+    """Write ``state`` atomically."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(state.to_json(), encoding="utf-8")
+    temporary.replace(path)
+
+
+def read_state(path: Path) -> InstanceState | None:
+    """The state at ``path``, or None when there is none.
+
+    Raises :class:`StateReadError` when the file exists but cannot be read or parsed, so a
+    corrupt file is never mistaken for a stopped instance.
+    """
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+    except UnicodeDecodeError as exc:
+        msg = f"{path} is corrupt (not UTF-8)"
+        raise StateReadError(msg) from exc
+    except OSError as exc:
+        msg = f"{path} cannot be read: {exc.strerror or exc}"
+        raise StateReadError(msg) from exc
+    try:
+        return InstanceState.from_json(text)
+    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+        msg = f"{path} is corrupt ({type(exc).__name__})"
+        raise StateReadError(msg) from exc
+
+
+@contextlib.contextmanager
+def instance_lock(layout: InstanceLayout) -> Generator[None]:
+    """Hold ``run/server.lock`` for the life of the supervisor; fail if another holds it."""
+    from filelock import FileLock, Timeout
+
+    layout.run_dir.mkdir(parents=True, exist_ok=True)
+    lock = FileLock(str(layout.lock_file))
+    try:
+        lock.acquire(timeout=0)
+    except Timeout as exc:
+        msg = (
+            f"another qdash server is already running with home {layout.home}; "
+            "see `qdash server status` or stop it with `qdash server stop`"
+        )
+        raise InstanceLockedError(msg) from exc
+    try:
+        yield
+    finally:
+        lock.release()
+
+
+def lock_is_held(layout: InstanceLayout) -> bool:
+    """Whether a running supervisor holds the instance lock."""
+    from filelock import FileLock, Timeout
+
+    if not layout.lock_file.exists():
+        return False
+    lock = FileLock(str(layout.lock_file))
+    try:
+        lock.acquire(timeout=0)
+    except Timeout:
+        return True
+    lock.release()
+    return False
+
+
+def remove_state_if_current(layout: InstanceLayout, instance_id: str) -> bool:
+    """Delete ``server.json`` only if it still describes ``instance_id``; True if deleted.
+
+    A replacement instance that started meanwhile holds the lock and owns the file, so the
+    check runs under a non-blocking lock and leaves the file alone when another holds it.
+    """
+    from filelock import FileLock, Timeout
+
+    lock = FileLock(str(layout.lock_file))
+    try:
+        lock.acquire(timeout=0)
+    except Timeout:
+        return False
+    try:
+        try:
+            current = read_state(layout.state_file)
+        except StateReadError:
+            return False
+        if current is None or current.instance_id != instance_id:
+            return False
+        layout.state_file.unlink(missing_ok=True)
+        return True
+    finally:
+        lock.release()

@@ -27,6 +27,7 @@ if TYPE_CHECKING:
 
 LOCAL_USERNAME = "qdash-local"
 LOOPBACK = "127.0.0.1"
+SOCKET_TIMEOUT_MS = 5000
 
 
 @dataclass(frozen=True)
@@ -80,6 +81,9 @@ def _client(port: int, credentials: MongoCredentials | None = None) -> Any:
         "directConnection": True,
         "serverSelectionTimeoutMS": 1000,
         "connectTimeoutMS": 1000,
+        # Bound every read, so a mongod that accepts the connection but stalls cannot hang
+        # the startup (a readiness probe or the auth bootstrap) indefinitely.
+        "socketTimeoutMS": SOCKET_TIMEOUT_MS,
     }
     if credentials is not None:
         options |= {
@@ -124,7 +128,7 @@ def bootstrap_auth(
     port: int, credentials: MongoCredentials, marker_path: Path, version: str
 ) -> None:
     """Create the root user on first start, then require that the credentials work."""
-    from pymongo.errors import OperationFailure
+    from pymongo.errors import OperationFailure, PyMongoError
 
     marker = read_data_marker(marker_path)
     if marker is None or not marker.auth_initialized:
@@ -143,6 +147,9 @@ def bootstrap_auth(
                     f"{marker_path.parent.parent.parent / 'config'} do not match them"
                 )
                 raise MongodError(msg) from exc
+        except PyMongoError as exc:
+            msg = f"could not create the local MongoDB user: {type(exc).__name__}"
+            raise MongodError(msg) from exc
         finally:
             client.close()
     if not _authenticates(port, credentials):

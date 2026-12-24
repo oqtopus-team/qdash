@@ -22,6 +22,7 @@ import contextlib
 import os
 import shutil
 import signal
+import subprocess
 import sys
 import tempfile
 import threading
@@ -32,25 +33,25 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from qdash.runtime import console as ui
-from qdash.runtime.supervisor import (
+from qdash.runtime.instance import (
     InstanceLayout,
     InstanceState,
-    ProcessRecord,
+    StateReadError,
+    SupervisorError,
+    instance_lock,
+    lock_is_held,
+    read_state,
+    write_state,
+)
+from qdash.runtime.processes import ProcessRecord, free_port, port_in_use, process_started
+from qdash.runtime.supervisor import (
     ServiceSpec,
     Step,
     Supervisor,
-    SupervisorError,
     TaskSpec,
     check_ports,
-    free_port,
-    instance_lock,
-    lock_is_held,
-    port_in_use,
-    process_started,
-    read_state,
     service_states,
     stop_instance,
-    write_state,
 )
 
 if TYPE_CHECKING:
@@ -115,6 +116,24 @@ class ConsoleReporter:
         ui.fail(self.console, message)
 
 
+def api_port_from_env(environ: Mapping[str, str] | None = None) -> int | None:
+    """``API_PORT`` as a port, or None when it is unset or blank.
+
+    Raises :class:`qdash.runtime.server.ServerOptionsError` for any other value that is not
+    a port between 1 and 65535, instead of silently serving on the default.
+    """
+    from qdash.runtime.server import ServerOptionsError
+
+    env = os.environ if environ is None else environ
+    value = env.get("API_PORT", "").strip()
+    if not value:
+        return None
+    if not value.isdigit() or not 0 < int(value) < 65536:
+        msg = f"API_PORT must be a port between 1 and 65535, not {value!r}"
+        raise ServerOptionsError(msg)
+    return int(value)
+
+
 def resolve_ports(
     server: ServerOptions,
     local: LocalOptions,
@@ -124,13 +143,13 @@ def resolve_ports(
 ) -> Ports:
     """Explicit ports win. Ephemeral instances pick free ports, persistent ones the defaults.
 
-    The API port of a persistent instance also follows ``API_PORT``; ``MONGO_PORT`` is not
-    read, because in an existing ``.env`` it names the Compose MongoDB.
+    The API port also follows ``API_PORT``, in both modes; ``MONGO_PORT`` is not read,
+    because in an existing ``.env`` it names the Compose MongoDB.
     """
-    env = os.environ if environ is None else environ
+    api_port = server.port if server.port is not None else api_port_from_env(environ)
     if local.ephemeral:
         taken = {
-            port for port in (server.port, local.prefect_port, local.mongo_port) if port is not None
+            port for port in (api_port, local.prefect_port, local.mongo_port) if port is not None
         }
 
         def unique() -> int:
@@ -143,13 +162,12 @@ def resolve_ports(
             raise SupervisorError(msg)
 
         return Ports(
-            api=server.port or unique(),
+            api=api_port or unique(),
             prefect=local.prefect_port or unique(),
             mongo=local.mongo_port or unique(),
         )
-    api_env = env.get("API_PORT", "").strip()
     return Ports(
-        api=server.port or (int(api_env) if api_env.isdigit() else DEFAULT_API_PORT),
+        api=api_port or DEFAULT_API_PORT,
         prefect=local.prefect_port or DEFAULT_PREFECT_PORT,
         mongo=local.mongo_port or DEFAULT_MONGO_PORT,
     )
@@ -163,7 +181,6 @@ def explicit_ports(
     server: ServerOptions, local: LocalOptions, environ: Mapping[str, str] | None = None
 ) -> set[str]:
     """The names in :meth:`Ports.by_name` the user chose: an option, or ``API_PORT``."""
-    env = os.environ if environ is None else environ
     explicit = {
         name
         for name, value in (
@@ -173,7 +190,7 @@ def explicit_ports(
         )
         if value is not None
     }
-    if env.get("API_PORT", "").strip().isdigit():
+    if api_port_from_env(environ) is not None:
         explicit.add("api")
     return explicit
 
@@ -213,6 +230,14 @@ def avoid_busy_defaults(
 def connect_host(host: str) -> str:
     """The address a local client uses for a server bound to ``host``."""
     return LOOPBACK if host in {"0.0.0.0", "::", ""} else host  # noqa: S104 - comparison
+
+
+def url_host(host: str) -> str:
+    """The host part of a URL for a server bound to ``host``: IPv6 literals in brackets."""
+    address = connect_host(host)
+    if ":" in address and not address.startswith("["):
+        return f"[{address}]"
+    return address
 
 
 def _with_own_bin(env: dict[str, str]) -> dict[str, str]:
@@ -339,7 +364,7 @@ def build_steps(plan: Plan, server: ServerOptions, local: LocalOptions) -> list[
     layout, ports = plan.layout, plan.ports
     plain_env = service_env(layout, ports, None)
     db_env = service_env(layout, ports, plan.credentials)
-    api_url = f"http://{connect_host(server.host)}:{ports.api}"
+    api_url = f"http://{url_host(server.host)}:{ports.api}"
     steps: list[Step] = [
         ServiceSpec(
             name="MongoDB",
@@ -457,8 +482,12 @@ def prepare(
     layout: InstanceLayout,
     ports: Ports,
     reporter: ConsoleReporter,
+    cancelled: Callable[[], bool] = lambda: False,
 ) -> Plan:
-    """Check the options and ports, resolve ``mongod``, and check its data directory."""
+    """Check the options and ports, resolve ``mongod``, and check its data directory.
+
+    ``cancelled`` is the stop request (Ctrl-C): a mongod download stops at the next chunk.
+    """
     from qdash.runtime.local_mongo import load_or_create_credentials
     from qdash.runtime.mongod import (
         DATA_MARKER_NAME,
@@ -480,6 +509,7 @@ def prepare(
     resolved = resolve_mongod(
         local.mongod_path,
         on_download=lambda release: reporter.step(f"Downloading {release.url}"),
+        cancelled=cancelled,
     )
     version = mongod_version(resolved.path)
     reporter.ok(f"mongod {format_version(version)}", f"{resolved.source}: {resolved.path}")
@@ -518,9 +548,20 @@ def _state(
     )
 
 
-def _remove_state(layout: InstanceLayout) -> None:
+def _finish(layout: InstanceLayout, supervisor: Supervisor, reporter: ConsoleReporter) -> bool:
+    """Remove ``server.json`` unless a process outlived SIGKILL; True when it was removed.
+
+    A survivor, a service or the one-shot task the supervisor still retains, stays recorded
+    in its records, so a later ``qdash server stop`` can find and stop it.
+    """
+    alive = [*supervisor.survivors, *([supervisor.task] if supervisor.task else [])]
+    if alive:
+        names = ", ".join(record.name for record in alive)
+        reporter.fail(f"{names} still running; {layout.state_file} was kept")
+        return False
     with contextlib.suppress(FileNotFoundError):
         layout.state_file.unlink()
+    return True
 
 
 def run_local_server(
@@ -549,6 +590,7 @@ def run_local_server(
     layout = InstanceLayout(home)
     reporter = ConsoleReporter(console)
     instance_id = uuid.uuid4().hex
+    keep_home = False
     ui.print_banner(console, version, mode)
     try:
         with stop_on_signals(event), instance_lock(layout):
@@ -558,9 +600,12 @@ def run_local_server(
             for notice in notices:
                 reporter.warn(notice)
             try:
-                plan = prepare(server, local, layout, ports, reporter)
-            except (MongodError, SupervisorError) as exc:
-                reporter.fail(str(exc))
+                plan = prepare(server, local, layout, ports, reporter, cancelled=event.is_set)
+            except (MongodError, SupervisorError, OSError, subprocess.TimeoutExpired) as exc:
+                reporter.fail(str(exc) or type(exc).__name__)
+                return 1
+            if event.is_set():
+                reporter.fail("interrupted before the services started")
                 return 1
 
             def record(records: list[ProcessRecord]) -> None:
@@ -573,11 +618,11 @@ def run_local_server(
             try:
                 supervisor.start()
             except (SupervisorError, MongodError):
-                _remove_state(layout)
+                keep_home = not _finish(layout, supervisor, reporter)
                 return 1
             except Exception as exc:  # reported; start() has already rolled back
                 reporter.fail(f"unexpected error: {type(exc).__name__}: {exc}")
-                _remove_state(layout)
+                keep_home = not _finish(layout, supervisor, reporter)
                 return 1
             # From here on the services run: whatever happens, they are stopped while the
             # lock is still held, before an ephemeral home is deleted.
@@ -600,28 +645,55 @@ def run_local_server(
                 status = 1
             finally:
                 reporter.step("Shutting down")
-                supervisor.shutdown()
-                _remove_state(layout)
+                try:
+                    supervisor.shutdown()
+                except Exception as exc:  # every service was still stopped; see shutdown()
+                    reporter.fail(f"shutdown: {type(exc).__name__}: {exc}")
+                    status = 1
+                finished = _finish(layout, supervisor, reporter)
+            if not finished:
+                keep_home = True
+                return 1
             reporter.ok("QDash stopped")
             return status
     except SupervisorError as exc:
         reporter.fail(str(exc))
         return 1
     finally:
-        if local.ephemeral:
+        if local.ephemeral and keep_home:
+            ui.warn(console, f"Ephemeral data kept in {home}: QDash processes are still running")
+        elif local.ephemeral:
             shutil.rmtree(home, ignore_errors=True)
             ui.ok(console, "Ephemeral data deleted", str(home))
 
 
 def server_status(home: Path, console: Console) -> int:
-    """Print the instance in ``home``; 0 when it runs, 3 when it does not."""
+    """Print the instance in ``home``; 0 when it runs or is starting, 3 when it does not run.
+
+    An unreadable ``server.json`` returns 1, whether or not a supervisor holds the lock.
+    """
     layout = InstanceLayout(home)
-    state = read_state(layout.state_file)
+    held = lock_is_held(layout)
+    try:
+        state = read_state(layout.state_file)
+    except StateReadError as exc:
+        if held:
+            ui.fail(console, f"{exc}, while a QDash supervisor holds {layout.lock_file}")
+        else:
+            ui.fail(console, f"{exc}; no QDash supervisor is running")
+        return 1
     if state is None:
+        if held:
+            ui.warn(
+                console,
+                f"A QDash server in {home} is starting (for example, downloading mongod) and "
+                "has not recorded its processes yet",
+            )
+            return 0
         ui.warn(console, f"No local QDash server is recorded in {home}")
         return 3
     states = service_states(state)
-    running = states.get(state.supervisor.name) == "running" or lock_is_held(layout)
+    running = states.get(state.supervisor.name) == "running" or held
     ui.print_summary(
         console,
         summary_from_state(state, states),
@@ -631,9 +703,14 @@ def server_status(home: Path, console: Console) -> int:
 
 
 def server_stop(home: Path, console: Console, *, timeout: float = 60.0) -> int:
-    """Stop the instance in ``home``; 0 when it stopped or none was running."""
+    """Stop the instance in ``home``; 0 when it stopped or none was recorded, else 1."""
     layout = InstanceLayout(home)
-    if not stop_instance(layout, ConsoleReporter(console), timeout=timeout):
+    try:
+        stopped = stop_instance(layout, ConsoleReporter(console), timeout=timeout)
+    except SupervisorError as exc:
+        ui.fail(console, str(exc))
+        return 1
+    if not stopped:
         ui.warn(console, f"No local QDash server is recorded in {home}")
         return 0
     ui.ok(console, "QDash stopped")

@@ -6,11 +6,14 @@ import hashlib
 import io
 import stat
 import tarfile
+import threading
+import time
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
+from typing_extensions import override
 
 from qdash.runtime import mongod
 from qdash.runtime.mongod import (
@@ -25,7 +28,7 @@ from qdash.runtime.mongod import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
 MAC_ARM = HostPlatform("Darwin", "arm64", {})
 UBUNTU_X86 = HostPlatform("Linux", "x86_64", {"ID": "ubuntu", "VERSION_ID": "24.04"})
@@ -62,8 +65,8 @@ def _release(data: bytes) -> Release:
     return replace(mongod.RELEASES["macos-arm64"], sha256=hashlib.sha256(data).hexdigest())
 
 
-def _fetcher(data: bytes, calls: list[str]) -> Callable[[str, Path], None]:
-    def fetch(url: str, destination: Path) -> None:
+def _fetcher(data: bytes, calls: list[str]) -> mongod.Fetch:
+    def fetch(url: str, destination: Path, _cancelled: Callable[[], bool]) -> None:
         calls.append(url)
         destination.write_bytes(data)
 
@@ -212,7 +215,7 @@ def _executable(path: Path) -> Path:
 def test_override_wins_over_cache_and_download(tmp_path: Path) -> None:
     binary = _executable(tmp_path / "mongod")
 
-    def never(_url: str, _destination: Path) -> None:
+    def never(_url: str, _destination: Path, _cancelled: Callable[[], bool]) -> None:
         pytest.fail("an override never downloads")
 
     windows = HostPlatform("Windows", "AMD64", {})
@@ -271,3 +274,173 @@ def test_cache_root_defaults_to_home_cache(monkeypatch: pytest.MonkeyPatch) -> N
     assert mongod.cache_root({"XDG_CACHE_HOME": "/x"}) == Path("/x/qdash/mongod")
     expected = Path("~").expanduser() / ".cache" / "qdash" / "mongod"
     assert mongod.cache_root({}) == expected
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "[]",
+        "{}",
+        '"9.0.8"',
+        '{"auth_initialized": true}',
+        '{"version": 9}',
+        '{"version": "nine"}',
+        '{"version": "9.0.8", "auth_initialized": "yes"}',
+    ],
+)
+def test_invalid_data_markers_are_a_clean_mongod_error(tmp_path: Path, content: str) -> None:
+    path = tmp_path / mongod.DATA_MARKER_NAME
+    path.write_text(content)
+    with pytest.raises(MongodError, match="not a valid QDash data marker"):
+        mongod.read_data_marker(path)
+
+
+def test_a_marker_without_auth_flag_defaults_to_false(tmp_path: Path) -> None:
+    path = tmp_path / mongod.DATA_MARKER_NAME
+    path.write_text('{"version": "9.0.8"}')
+    assert mongod.read_data_marker(path) == DataMarker("9.0.8", auth_initialized=False)
+
+
+class _FakeReply:
+    def __init__(self, chunks: list[bytes], seen: list[int]) -> None:
+        self.chunks = chunks
+        self.seen = seen
+
+    def __enter__(self) -> _FakeReply:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        return None
+
+    def raise_for_status(self) -> None:
+        return None
+
+    def iter_bytes(self) -> Iterator[bytes]:
+        for chunk in self.chunks:
+            self.seen.append(len(chunk))
+            yield chunk
+
+
+def test_a_download_stops_at_the_next_chunk_when_cancelled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import httpx
+
+    seen: list[int] = []
+    monkeypatch.setattr(httpx, "stream", lambda *_a, **_k: _FakeReply([b"a"] * 1000, seen))
+    asked: list[bool] = []
+
+    def cancelled() -> bool:
+        asked.append(True)
+        return len(asked) > 2
+
+    with pytest.raises(mongod.DownloadCancelledError, match="cancelled"):
+        mongod.download("https://fastdl.mongodb.org/x.tgz", tmp_path / "x.tgz", cancelled)
+    assert len(seen) <= 3, "the download stops promptly instead of running to completion"
+
+
+def test_http_failures_are_mongod_errors(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+
+    def refused(*_args: object, **_kwargs: object) -> object:
+        raise httpx.ConnectError("connection refused")
+
+    monkeypatch.setattr(httpx, "stream", refused)
+    with pytest.raises(MongodError, match=r"could not download .*ConnectError"):
+        mongod.download("https://fastdl.mongodb.org/x.tgz", tmp_path / "x.tgz")
+
+
+def test_a_cancelled_install_leaves_no_cache_entry(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setitem(mongod.RELEASES, "macos-arm64", _release(GOOD_ARCHIVE))
+
+    def interrupted(_url: str, destination: Path, cancelled: Callable[[], bool]) -> None:
+        destination.write_bytes(GOOD_ARCHIVE[:10])
+        assert cancelled()
+        raise mongod.DownloadCancelledError("cancelled")
+
+    with pytest.raises(mongod.DownloadCancelledError):
+        mongod.resolve_mongod(host=MAC_ARM, fetch=interrupted, cancelled=lambda: True)
+    entry_parent = tmp_path / "cache" / "qdash" / "mongod" / mongod.MONGODB_VERSION
+    assert not (entry_parent / "macos-arm64").exists()
+    assert not list(entry_parent.glob(".download-*")), "the partial archive is deleted"
+
+
+def test_cancel_while_another_process_downloads(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from filelock import FileLock
+
+    entry_parent = tmp_path / "cache" / "qdash" / "mongod" / mongod.MONGODB_VERSION
+    entry_parent.mkdir(parents=True)
+    other = FileLock(str(entry_parent / "macos-arm64.lock"), thread_local=False)
+    other.acquire()
+    try:
+        asked: list[bool] = []
+
+        def cancelled() -> bool:
+            asked.append(True)
+            return len(asked) > 2
+
+        with pytest.raises(mongod.DownloadCancelledError, match="waiting for another download"):
+            mongod.resolve_mongod(host=MAC_ARM, cancelled=cancelled)
+    finally:
+        other.release()
+
+
+class _StallingServer:
+    """A local HTTP server that sends headers and one chunk, then stalls until released."""
+
+    def __init__(self) -> None:
+        import http.server
+
+        release = threading.Event()
+        self.release = release
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                self.send_response(200)
+                self.send_header("Content-Length", str(10_000_000))
+                self.end_headers()
+                self.wfile.write(b"x" * 1024)
+                self.wfile.flush()
+                release.wait(30)
+
+            @override
+            def log_message(self, format: str, *args: Any) -> None:
+                return None
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server.daemon_threads = True
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+
+    @property
+    def base_url(self) -> str:
+        return f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def __enter__(self) -> _StallingServer:
+        self.thread.start()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.release.set()
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def test_cancel_interrupts_a_stalled_download_promptly(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    stop = threading.Event()
+    with _StallingServer() as server:
+        monkeypatch.setattr(mongod, "DOWNLOAD_BASE_URL", server.base_url)
+        threading.Timer(0.5, stop.set).start()
+        started = time.monotonic()
+        with pytest.raises(mongod.DownloadCancelledError, match="cancelled"):
+            mongod.resolve_mongod(host=MAC_ARM, cancelled=stop.is_set)
+        elapsed = time.monotonic() - started
+    assert elapsed < 2.0, f"cancellation took {elapsed:.1f}s"
+    entry_parent = tmp_path / "cache" / "qdash" / "mongod" / mongod.MONGODB_VERSION
+    assert not (entry_parent / "macos-arm64").exists()
+    assert not list(entry_parent.glob(".download-*")), "no partial archive is left behind"

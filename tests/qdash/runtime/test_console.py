@@ -111,6 +111,7 @@ LEAKY_URL = "https://review-user:review-password@prefect.example/api?token=secre
         ("http://h/api?a=1&b=2", "http://h/api?a=***&b=***"),
         ("mongo-user:mongo-pass@db.example:27017", "***@db.example:27017"),
         ("127.0.0.1:27018", "127.0.0.1:27018"),
+        ("https:user:pass@host/api", "***@host/api"),
         ("pool user-flows-pool", "pool user-flows-pool"),
     ],
 )
@@ -132,3 +133,39 @@ def test_rendered_addresses_hide_url_credentials(colour: bool) -> None:
     assert "review-user" not in out
     assert "secret" not in out
     assert "prefect.example/api" in out
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "https:///user:pass@host/api",
+        "http:///user:pass@host",
+        "mongodb:///user:pass@host",
+    ],
+)
+def test_malformed_urls_are_redacted_entirely(text: str) -> None:
+    assert ui.redact(text) == ui.WHOLLY_REDACTED
+
+
+@pytest.mark.parametrize("colour", [False, True])
+def test_long_addresses_fold_instead_of_being_truncated(colour: bool) -> None:
+    url = "http://127.0.0.1:5715/api/" + "segment-" * 12 + "END-OF-URL"
+    stream = io.StringIO()
+    console = ui.make_console(stream, colour=colour)
+    console.width = 80
+    summary = ui.InstanceSummary(
+        mode=ui.MODE_PERSISTENT, endpoints=(ui.Endpoint("API", url, 4242, "running"),)
+    )
+    ui.print_summary(console, summary)
+    out = stream.getvalue()
+    assert "…" not in out
+    assert "END-OF-URL" in out
+    assert "http://127.0.0.1:5715/api/" in out
+    assert all(len(line) <= 80 for line in out.splitlines() if "\x1b" not in line)
+    folded = "".join(
+        part
+        for line in out.splitlines()
+        for part in line.split()
+        if "segment" in part or "END" in part
+    )
+    assert folded.replace("│", "").endswith("END-OF-URL")
