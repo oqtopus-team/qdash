@@ -16,10 +16,11 @@ from qdash.plugin_sdk import (
     PreFitRawData,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
     inputs,
-    int_param,
     outputs,
+    run_param,
 )
 from qdash_qm.analysis.fitting import FitError, IQClassification, classify_iq_blobs
 from qdash_qm.analysis.plotting import iq_blobs_figures
@@ -131,12 +132,15 @@ class ReadoutClassification(QMTask):
         params.qubit_frequency.optional(),
         params.readout_frequency.optional(),
     )
-    n_shots = int_param(default=1_000, description="Single shots per prepared state")
-    relaxation_ns = int_param(
-        default=500_000,
-        unit=Unit.ns,
-        description="Wait after each readout for the qubit to relax",
-    )
+
+    class RunParams(TaskRunParams):
+        n_shots: int = run_param(1_000, description="Single shots per prepared state")
+        relaxation_ns: int = run_param(
+            500_000, unit=Unit.ns, description="Wait after each readout for the qubit to relax"
+        )
+
+    run_params = RunParams.bind()
+
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.average_readout_fidelity,
         params.readout_fidelity_0,
@@ -152,12 +156,13 @@ class ReadoutClassification(QMTask):
             ValueError: If there are fewer than two shots or the relaxation is not a QUA wait.
 
         """
-        n_shots = check_count("n_shots", self.n_shots)
+        run_params = self.run_params
+        n_shots = check_count("n_shots", run_params.n_shots)
         if n_shots < MIN_SHOTS:
             raise ValueError(
                 f"n_shots must be at least {MIN_SHOTS} to estimate each state's spread"
             )
-        relaxation_ns = check_wait_ns("relaxation_ns", self.relaxation_ns)
+        relaxation_ns = check_wait_ns("relaxation_ns", run_params.relaxation_ns)
         drive_hz = self.inputs.get(params.qubit_frequency, unit=Unit.Hz)
         readout_hz = self.inputs.get(params.readout_frequency, unit=Unit.Hz)
         return QuaProgramRequest(

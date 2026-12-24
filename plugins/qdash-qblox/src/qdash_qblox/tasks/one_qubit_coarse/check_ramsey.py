@@ -14,11 +14,11 @@ from qdash.plugin_sdk import (
     PostProcessResult,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
-    float_param,
     inputs,
-    int_param,
     outputs,
+    run_param,
     sweep_param,
 )
 from qdash_qblox.analysis.fitting import FitError, FitResult, fit_damped_cosine, project_iq
@@ -95,19 +95,23 @@ class CheckRamsey(QbloxTask):
         params.qubit_frequency.optional(),
         params.readout_frequency.optional(),
     )
-    delay_range = sweep_param(
-        value_type="np.arange",
-        default=(16, 20_016, 100),
-        dtype=int,
-        unit=Unit.ns,
-        description="Idle time between the X90 gates as [start, stop, step]",
-    )
-    detuning = float_param(
-        default=500_000.0,
-        unit=Unit.Hz,
-        description="Offset of the drive clock from the qubit frequency",
-    )
-    repetitions = int_param(default=1024, description="Repetitions averaged per delay")
+
+    class RunParams(TaskRunParams):
+        delay_range: tuple[int, ...] = sweep_param(
+            "np.arange",
+            (16, 20_016, 100),
+            unit=Unit.ns,
+            description="Idle time between the X90 gates as [start, stop, step]",
+        )
+        detuning: float = run_param(
+            500_000.0,
+            unit=Unit.Hz,
+            description="Offset of the drive clock from the qubit frequency",
+        )
+        repetitions: int = run_param(1024, description="Repetitions averaged per delay")
+
+    run_params = RunParams.bind()
+
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.t2_star.with_description("T2* fitted from the decay of the Ramsey fringes"),
         params.ramsey_frequency.with_description("Frequency of the fitted Ramsey fringes"),
@@ -122,8 +126,9 @@ class CheckRamsey(QbloxTask):
                 Nyquist frequency of the delay step, or the count is invalid.
 
         """
-        delays_ns = check_delays_ns("delay_range", self.delay_range)
-        detuning = self.detuning
+        run_params = self.run_params
+        delays_ns = check_delays_ns("delay_range", run_params.delay_range)
+        detuning = run_params.detuning
         step_s = (delays_ns[1] - delays_ns[0]) / _NS_PER_S
         nyquist = 0.5 / step_s
         if detuning == 0 or abs(detuning) >= nyquist:
@@ -131,7 +136,7 @@ class CheckRamsey(QbloxTask):
                 f"detuning must be non-zero and below the {nyquist / _HZ_PER_MHZ:.3f} MHz "
                 "Nyquist frequency of the delay step"
             )
-        repetitions = check_count("repetitions", self.repetitions)
+        repetitions = check_count("repetitions", run_params.repetitions)
         qubit = self.frequency_hz(params.qubit_frequency, config, element, "f01")
         readout = self.input_hz(params.readout_frequency)
         return ScheduleRequest(

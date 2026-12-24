@@ -13,10 +13,10 @@ from qdash.plugin_sdk import (
     RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
-    float_param,
-    int_param,
     outputs,
+    run_param,
 )
 from qdash_qibocal_emulator.tasks import params
 from qdash_qibocal_emulator.tasks.base import (
@@ -68,22 +68,23 @@ class CheckResonatorSpectroscopy(QibocalEmulatorTask):
             ),
         ),
     }
-    frequency_width = float_param(
-        default=20.0,
-        unit=Unit.MHz,
-        description="Sweep width around the probe frequency when frequency_range is blank",
-    )
-    frequency_step = float_param(
-        default=0.2,
-        unit=Unit.MHz,
-        description="Sweep step when frequency_range is blank",
-    )
-    readout_amplitude = float_param(
-        default=0.1,
-        unit=Unit.au,
-        description="Readout probe amplitude",
-    )
-    shots = int_param(default=1024, description="Number of shots per frequency point")
+
+    class RunParams(TaskRunParams):
+        frequency_width: float = run_param(
+            20.0,
+            unit=Unit.MHz,
+            description="Sweep width around the probe frequency when frequency_range is blank",
+        )
+        frequency_step: float = run_param(
+            0.2, unit=Unit.MHz, description="Sweep step when frequency_range is blank"
+        )
+        readout_amplitude: float = run_param(
+            0.1, unit=Unit.au, description="Readout probe amplitude"
+        )
+        shots: int = run_param(1024, description="Number of shots per frequency point")
+
+    run_params = RunParams.bind()
+
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.readout_frequency.with_description(
             "Readout frequency fitted by Qibocal resonator spectroscopy"
@@ -92,15 +93,16 @@ class CheckResonatorSpectroscopy(QibocalEmulatorTask):
 
     @override
     def build_request(self) -> ProtocolRequest:
+        run_params = self.run_params
         return self.protocol_request(
             {
                 "frequency": frequency_sweep(
                     self.optional_run_bounds("frequency_range"),
-                    self.frequency_width,
-                    self.frequency_step,
+                    run_params.frequency_width,
+                    run_params.frequency_step,
                 ),
-                "amplitude": self.readout_amplitude,
-                "nshots": self.shots,
+                "amplitude": run_params.readout_amplitude,
+                "nshots": run_params.shots,
             },
         )
 

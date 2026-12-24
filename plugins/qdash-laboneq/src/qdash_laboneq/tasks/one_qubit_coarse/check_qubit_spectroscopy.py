@@ -14,10 +14,11 @@ from qdash.plugin_sdk import (
     PostProcessResult,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
     inputs,
-    int_param,
     outputs,
+    run_param,
     sweep_param,
 )
 from qdash_laboneq.analysis.fitting import FitError, FitResult, fit_lorentzian
@@ -56,13 +57,18 @@ class CheckQubitSpectroscopy(LabOneQTask):
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
         params.readout_frequency.optional(),
     )
-    detuning_range = sweep_param(
-        value_type="np.arange",
-        default=(-5_000_000, 5_000_000, 100_000),
-        unit=Unit.Hz,
-        description="Detuning from the baseline qubit frequency as [start, stop, step]",
-    )
-    count = int_param(default=DEFAULT_COUNT, description="Averages per frequency")
+
+    class RunParams(TaskRunParams):
+        detuning_range: tuple[float, ...] = sweep_param(
+            "np.arange",
+            (-5_000_000, 5_000_000, 100_000),
+            unit=Unit.Hz,
+            description="Detuning from the baseline qubit frequency as [start, stop, step]",
+        )
+        count: int = run_param(DEFAULT_COUNT, description="Averages per frequency")
+
+    run_params = RunParams.bind()
+
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.qubit_frequency.with_description("Center of the fitted qubit spectroscopy line"),
     )
@@ -79,14 +85,15 @@ class CheckQubitSpectroscopy(LabOneQTask):
             ValueError: If the sweep, count, or an input is invalid.
 
         """
+        run_params = self.run_params
         temporary = self.temporary_parameters()
         center = self.native_or_baseline({}, baseline, "resonance_frequency_ge")
         return ExperimentRequest(
             experiment="qubit_spectroscopy",
             qubit=uid,
-            sweep=center + self.increasing_points("detuning_range", self.detuning_range),
+            sweep=center + self.increasing_points("detuning_range", run_params.detuning_range),
             temporary_parameters=temporary,
-            options={"count": self.positive_count("count", self.count)},
+            options={"count": self.positive_count("count", run_params.count)},
         )
 
     @override

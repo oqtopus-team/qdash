@@ -14,11 +14,11 @@ from qdash.plugin_sdk import (
     PostProcessResult,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
     inputs,
-    int_param,
     outputs,
-    str_param,
+    run_param,
     sweep_param,
 )
 from qdash_qm.analysis.fitting import FitError, FitResult, fit_cosine_rabi, project_iq
@@ -139,24 +139,25 @@ class CheckRabi(QMTask):
         params.qubit_frequency.optional(),
         params.readout_frequency.optional(),
     )
-    amplitude_range = sweep_param(
-        value_type="np.linspace",
-        default=(0.0, 1.99, 41),
-        description="QUA amplitude_scale of the x180 pulse as [start, stop, num]",
-    )
-    pi_operation = str_param(
-        default="x180",
-        description="QuAM xy operation whose amplitude is swept",
-    )
-    n_avg = int_param(
-        default=200,
-        description="Repetitions averaged on the controller per amplitude",
-    )
-    relaxation_ns = int_param(
-        default=500_000,
-        unit=Unit.ns,
-        description="Wait after each readout for the qubit to relax",
-    )
+
+    class RunParams(TaskRunParams):
+        amplitude_range: tuple[float, ...] = sweep_param(
+            "np.linspace",
+            (0.0, 1.99, 41),
+            description="QUA amplitude_scale of the x180 pulse as [start, stop, num]",
+        )
+        pi_operation: str = run_param(
+            "x180", description="QuAM xy operation whose amplitude is swept"
+        )
+        n_avg: int = run_param(
+            200, description="Repetitions averaged on the controller per amplitude"
+        )
+        relaxation_ns: int = run_param(
+            500_000, unit=Unit.ns, description="Wait after each readout for the qubit to relax"
+        )
+
+    run_params = RunParams.bind()
+
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.pi_scale,
         params.pi_amplitude.with_description(
@@ -176,7 +177,8 @@ class CheckRabi(QMTask):
                 ``amplitude_scale`` range, steps below its resolution, or a count is invalid.
 
         """
-        scales = check_amplitude_scales("amplitude_range", self.amplitude_range)
+        run_params = self.run_params
+        scales = check_amplitude_scales("amplitude_range", run_params.amplitude_range)
         if len(scales) < 2:
             raise ValueError("amplitude_range needs at least two points")
         steps = np.diff(scales)
@@ -184,9 +186,9 @@ class CheckRabi(QMTask):
             raise ValueError("amplitude_range must be strictly increasing")
         if float(np.min(steps)) < QUA_AMPLITUDE_STEP:
             raise ValueError("amplitude_range steps below the QUA amplitude resolution 2^-16")
-        n_avg = check_count("n_avg", self.n_avg)
-        relaxation_ns = check_wait_ns("relaxation_ns", self.relaxation_ns)
-        pi_operation = check_name("pi_operation", self.pi_operation)
+        n_avg = check_count("n_avg", run_params.n_avg)
+        relaxation_ns = check_wait_ns("relaxation_ns", run_params.relaxation_ns)
+        pi_operation = check_name("pi_operation", run_params.pi_operation)
         drive_hz = self.inputs.get(params.qubit_frequency, unit=Unit.Hz)
         readout_hz = self.inputs.get(params.readout_frequency, unit=Unit.Hz)
         return QuaProgramRequest(

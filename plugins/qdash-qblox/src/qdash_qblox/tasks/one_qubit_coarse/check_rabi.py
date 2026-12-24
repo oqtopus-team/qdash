@@ -14,10 +14,11 @@ from qdash.plugin_sdk import (
     PostProcessResult,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
     inputs,
-    int_param,
     outputs,
+    run_param,
     sweep_param,
 )
 from qdash_qblox.analysis.fitting import FitError, FitResult, fit_cosine_rabi, project_iq
@@ -100,13 +101,18 @@ class CheckRabi(QbloxTask):
         params.qubit_frequency.optional(),
         params.readout_frequency.optional(),
     )
-    amplitude_range = sweep_param(
-        value_type="np.linspace",
-        default=(0.0, 0.3, 61),
-        unit=Unit.au,
-        description="amp180 of the X gate as [start, stop, num], a fraction of full scale",
-    )
-    repetitions = int_param(default=1024, description="Repetitions averaged per amplitude")
+
+    class RunParams(TaskRunParams):
+        amplitude_range: tuple[float, ...] = sweep_param(
+            "np.linspace",
+            (0.0, 0.3, 61),
+            unit=Unit.au,
+            description="amp180 of the X gate as [start, stop, num], a fraction of full scale",
+        )
+        repetitions: int = run_param(1024, description="Repetitions averaged per amplitude")
+
+    run_params = RunParams.bind()
+
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.pi_amplitude.with_description("amp180 of the X gate that makes a pi rotation"),
         params.rabi_amplitude.with_description("Amplitude of the fitted Rabi oscillation (V)"),
@@ -121,11 +127,12 @@ class CheckRabi(QbloxTask):
                 is invalid.
 
         """
+        run_params = self.run_params
         amplitudes = check_amplitudes(
             "amplitude_range",
-            check_uniform_sweep("amplitude_range", self.amplitude_range),
+            check_uniform_sweep("amplitude_range", run_params.amplitude_range),
         )
-        repetitions = check_count("repetitions", self.repetitions)
+        repetitions = check_count("repetitions", run_params.repetitions)
         qubit = self.input_hz(params.qubit_frequency)
         readout = self.input_hz(params.readout_frequency)
         return ScheduleRequest(

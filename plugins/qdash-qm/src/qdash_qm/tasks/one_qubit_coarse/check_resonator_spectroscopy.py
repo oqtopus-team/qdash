@@ -13,9 +13,10 @@ from qdash.plugin_sdk import (
     PostProcessResult,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
-    int_param,
     outputs,
+    run_param,
     sweep_param,
 )
 from qdash_qm.analysis.fitting import FitError, FitResult, fit_lorentzian
@@ -135,22 +136,25 @@ class CheckResonatorSpectroscopy(QMTask):
             "A readout operation on the resonator with an RF frequency near the resonance.",
         ),
     )
-    detuning_range = sweep_param(
-        value_type="np.arange",
-        default=(-5_000_000, 5_000_000, 100_000),
-        dtype=int,
-        unit=Unit.Hz,
-        description="Offset from the resonator's configured frequency as [start, stop, step]",
-    )
-    n_avg = int_param(
-        default=1_000,
-        description="Repetitions averaged on the controller per frequency",
-    )
-    relaxation_ns = int_param(
-        default=10_000,
-        unit=Unit.ns,
-        description="Wait after each readout for the resonator to ring down",
-    )
+
+    class RunParams(TaskRunParams):
+        detuning_range: tuple[int, ...] = sweep_param(
+            "np.arange",
+            (-5_000_000, 5_000_000, 100_000),
+            unit=Unit.Hz,
+            description="Offset from the resonator's configured frequency as [start, stop, step]",
+        )
+        n_avg: int = run_param(
+            1_000, description="Repetitions averaged on the controller per frequency"
+        )
+        relaxation_ns: int = run_param(
+            10_000,
+            unit=Unit.ns,
+            description="Wait after each readout for the resonator to ring down",
+        )
+
+    run_params = RunParams.bind()
+
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.readout_frequency.with_description(
             "Resonance fitted with a Lorentzian to the IQ magnitude"
@@ -165,9 +169,10 @@ class CheckResonatorSpectroscopy(QMTask):
             ValueError: If the sweep is not strictly increasing integers or a count is invalid.
 
         """
-        detunings_hz = check_sweep("detuning_range", self.detuning_range)
-        n_avg = check_count("n_avg", self.n_avg)
-        relaxation_ns = check_wait_ns("relaxation_ns", self.relaxation_ns)
+        run_params = self.run_params
+        detunings_hz = check_sweep("detuning_range", run_params.detuning_range)
+        n_avg = check_count("n_avg", run_params.n_avg)
+        relaxation_ns = check_wait_ns("relaxation_ns", run_params.relaxation_ns)
         return QuaProgramRequest(
             name=PROGRAM_NAME,
             qubit=qubit,

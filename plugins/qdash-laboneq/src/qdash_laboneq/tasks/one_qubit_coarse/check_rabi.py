@@ -15,10 +15,11 @@ from qdash.plugin_sdk import (
     PostProcessResult,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
     inputs,
-    int_param,
     outputs,
+    run_param,
     sweep_param,
 )
 from qdash_laboneq.analysis.fitting import FitError, FitResult, fit_cosine_rabi
@@ -68,13 +69,18 @@ class CheckRabi(LabOneQTask):
         params.qubit_frequency.optional(),
         params.readout_frequency.optional(),
     )
-    amplitude_range = sweep_param(
-        value_type="np.linspace",
-        default=(0.0, 1.0, 41),
-        unit=Unit.au,
-        description="Drive amplitudes, as fractions of the output range, as [start, stop, num]",
-    )
-    count = int_param(default=DEFAULT_COUNT, description="Averages per amplitude")
+
+    class RunParams(TaskRunParams):
+        amplitude_range: tuple[float, ...] = sweep_param(
+            "np.linspace",
+            (0.0, 1.0, 41),
+            unit=Unit.au,
+            description="Drive amplitudes, as fractions of the output range, as [start, stop, num]",
+        )
+        count: int = run_param(DEFAULT_COUNT, description="Averages per amplitude")
+
+    run_params = RunParams.bind()
+
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.pi_amplitude.with_description("Drive amplitude of a ge pi rotation"),
         params.hpi_amplitude.with_description("Drive amplitude of a ge pi/2 rotation"),
@@ -96,7 +102,8 @@ class CheckRabi(LabOneQTask):
                 invalid.
 
         """
-        amplitudes = self.increasing_points("amplitude_range", self.amplitude_range)
+        run_params = self.run_params
+        amplitudes = self.increasing_points("amplitude_range", run_params.amplitude_range)
         if amplitudes[0] < 0 or amplitudes[-1] > 1:
             raise ValueError("amplitude_range must lie within [0, 1] of the drive output range")
         return ExperimentRequest(
@@ -104,7 +111,7 @@ class CheckRabi(LabOneQTask):
             qubit=uid,
             sweep=amplitudes,
             temporary_parameters=self.temporary_parameters(),
-            options={"count": self.positive_count("count", self.count)},
+            options={"count": self.positive_count("count", run_params.count)},
         )
 
     @override

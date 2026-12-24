@@ -13,11 +13,11 @@ from qdash.plugin_sdk import (
     RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
-    float_param,
     inputs,
-    int_param,
     outputs,
+    run_param,
 )
 from qdash_qibocal_emulator.tasks import params
 from qdash_qibocal_emulator.tasks.base import (
@@ -69,12 +69,15 @@ class CheckRabi(QibocalEmulatorTask):
             description="Drive amplitude sweep as [start, stop, step] in a.u.",
         ),
     }
-    pulse_duration = float_param(
-        default=40.0,
-        unit=Unit.ns,
-        description="Drive pulse duration held fixed during the sweep",
-    )
-    shots = int_param(default=1024, description="Number of shots per amplitude point")
+
+    class RunParams(TaskRunParams):
+        pulse_duration: float = run_param(
+            40.0, unit=Unit.ns, description="Drive pulse duration held fixed during the sweep"
+        )
+        shots: int = run_param(1024, description="Number of shots per amplitude point")
+
+    run_params = RunParams.bind()
+
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.pi_amplitude.with_description("Pi pulse amplitude fitted from the Rabi sweep"),
         params.pi_duration.with_description("Pi pulse duration used in the Rabi sweep"),
@@ -82,14 +85,15 @@ class CheckRabi(QibocalEmulatorTask):
 
     @override
     def build_request(self) -> ProtocolRequest:
+        run_params = self.run_params
         start, stop, step = self.run_bounds("amplitude_range")
         return self.protocol_request(
             {
                 "min_amp": start,
                 "max_amp": stop,
                 "step_amp": step,
-                "pulse_length": self.pulse_duration,
-                "nshots": self.shots,
+                "pulse_length": run_params.pulse_duration,
+                "nshots": run_params.shots,
             },
         )
 

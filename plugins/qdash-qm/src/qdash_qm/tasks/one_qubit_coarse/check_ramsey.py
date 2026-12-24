@@ -34,10 +34,11 @@ from qdash.plugin_sdk import (
     PostProcessResult,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
     inputs,
-    int_param,
     outputs,
+    run_param,
     sweep_param,
 )
 from qdash_qm.analysis.fitting import FitError, FitResult, fit_damped_cosine, project_iq
@@ -184,24 +185,26 @@ class CheckRamsey(QMTask):
         params.qubit_frequency.optional(),
         params.readout_frequency.optional(),
     )
-    delay_range = sweep_param(
-        value_type="np.arange",
-        default=(16, 40_016, 500),
-        dtype=int,
-        unit=Unit.ns,
-        description="Wait between the two x90 pulses as [start, stop, step]",
-    )
-    detuning = int_param(
-        default=250_000,
-        unit=Unit.Hz,
-        description="Virtual detuning applied by frame rotation, with either sign",
-    )
-    n_avg = int_param(default=200, description="Repetitions averaged on the controller per delay")
-    relaxation_ns = int_param(
-        default=500_000,
-        unit=Unit.ns,
-        description="Wait after each readout for the qubit to relax",
-    )
+
+    class RunParams(TaskRunParams):
+        delay_range: tuple[int, ...] = sweep_param(
+            "np.arange",
+            (16, 40_016, 500),
+            unit=Unit.ns,
+            description="Wait between the two x90 pulses as [start, stop, step]",
+        )
+        detuning: int = run_param(
+            250_000,
+            unit=Unit.Hz,
+            description="Virtual detuning applied by frame rotation, with either sign",
+        )
+        n_avg: int = run_param(200, description="Repetitions averaged on the controller per delay")
+        relaxation_ns: int = run_param(
+            500_000, unit=Unit.ns, description="Wait after each readout for the qubit to relax"
+        )
+
+    run_params = RunParams.bind()
+
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.ramsey_frequency.with_description(
             "Fringe frequency fitted with the virtual detuning added"
@@ -222,8 +225,9 @@ class CheckRamsey(QMTask):
                 invalid.
 
         """
-        delays_ns = check_delay_sweep("delay_range", self.delay_range)
-        detuning_hz = self.detuning
+        run_params = self.run_params
+        delays_ns = check_delay_sweep("delay_range", run_params.delay_range)
+        detuning_hz = run_params.detuning
         if detuning_hz <= 0:
             raise ValueError(f"detuning must be a positive number of Hz, got {detuning_hz}")
         largest_step_s = float(np.max(np.diff(delays_ns))) * _S_PER_NS
@@ -232,8 +236,8 @@ class CheckRamsey(QMTask):
                 f"detuning {detuning_hz} Hz is above the Nyquist frequency of the "
                 f"{largest_step_s / _S_PER_NS:.0f} ns delay step; shorten the step"
             )
-        n_avg = check_count("n_avg", self.n_avg)
-        relaxation_ns = check_wait_ns("relaxation_ns", self.relaxation_ns)
+        n_avg = check_count("n_avg", run_params.n_avg)
+        relaxation_ns = check_wait_ns("relaxation_ns", run_params.relaxation_ns)
         drive_hz = self.inputs.get(params.qubit_frequency, unit=Unit.Hz)
         readout_hz = self.inputs.get(params.readout_frequency, unit=Unit.Hz)
         signs = np.repeat(np.asarray(DETUNING_SIGNS, dtype=np.float64), len(delays_ns))

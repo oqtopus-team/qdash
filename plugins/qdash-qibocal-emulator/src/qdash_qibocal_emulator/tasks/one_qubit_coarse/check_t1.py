@@ -15,10 +15,11 @@ from qdash.plugin_sdk import (
     RunParameterSpec,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
     inputs,
-    int_param,
     outputs,
+    run_param,
 )
 from qdash_qibocal_emulator.tasks import params
 from qdash_qibocal_emulator.tasks.base import (
@@ -78,20 +79,26 @@ class CheckT1(QibocalEmulatorTask):
             description="Delay before readout as [start, stop, step] in ns",
         ),
     }
-    shots = int_param(default=1024, description="Number of shots per delay point")
+
+    class RunParams(TaskRunParams):
+        shots: int = run_param(1024, description="Number of shots per delay point")
+
+    run_params = RunParams.bind()
+
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.t1,
     )
 
     @override
     def build_request(self) -> ProtocolRequest:
+        run_params = self.run_params
         start, stop, step = self.integer_run_bounds("delay_range")
         return self.protocol_request(
             {
                 "delay_before_readout_start": start,
                 "delay_before_readout_end": stop,
                 "delay_before_readout_step": step,
-                "nshots": self.shots,
+                "nshots": run_params.shots,
             },
         )
 

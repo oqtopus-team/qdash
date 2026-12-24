@@ -14,11 +14,11 @@ from qdash.plugin_sdk import (
     PostProcessResult,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
-    float_param,
     inputs,
-    int_param,
     outputs,
+    run_param,
     sweep_param,
 )
 from qdash_qblox.analysis.fitting import FitError, FitResult, fit_lorentzian, project_iq
@@ -110,23 +110,26 @@ class CheckQubitSpectroscopy(QbloxTask):
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
         params.readout_frequency.optional(),
     )
-    detuning_range = sweep_param(
-        value_type="np.linspace",
-        default=(-5_000_000.0, 5_000_000.0, 201),
-        unit=Unit.Hz,
-        description="Offset from the element's f01 clock as [start, stop, num]",
-    )
-    spec_amplitude = float_param(
-        default=0.02,
-        unit=Unit.au,
-        description="Amplitude of the saturation pulse, a fraction of full scale",
-    )
-    spec_duration_ns = int_param(
-        default=4_000,
-        unit=Unit.ns,
-        description="Length of the saturation pulse",
-    )
-    repetitions = int_param(default=1024, description="Repetitions averaged per frequency")
+
+    class RunParams(TaskRunParams):
+        detuning_range: tuple[float, ...] = sweep_param(
+            "np.linspace",
+            (-5_000_000.0, 5_000_000.0, 201),
+            unit=Unit.Hz,
+            description="Offset from the element's f01 clock as [start, stop, num]",
+        )
+        spec_amplitude: float = run_param(
+            0.02,
+            unit=Unit.au,
+            description="Amplitude of the saturation pulse, a fraction of full scale",
+        )
+        spec_duration_ns: int = run_param(
+            4_000, unit=Unit.ns, description="Length of the saturation pulse"
+        )
+        repetitions: int = run_param(1024, description="Repetitions averaged per frequency")
+
+    run_params = RunParams.bind()
+
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.qubit_frequency.with_description(
             "Qubit frequency fitted from two-tone spectroscopy"
@@ -141,12 +144,13 @@ class CheckQubitSpectroscopy(QbloxTask):
             ValueError: If the sweep, the amplitude, the duration, or a count is invalid.
 
         """
-        detunings = check_uniform_sweep("detuning_range", self.detuning_range)
-        [amplitude] = check_amplitudes("spec_amplitude", [self.spec_amplitude])
-        duration_ns = check_count("spec_duration_ns", self.spec_duration_ns)
+        run_params = self.run_params
+        detunings = check_uniform_sweep("detuning_range", run_params.detuning_range)
+        [amplitude] = check_amplitudes("spec_amplitude", [run_params.spec_amplitude])
+        duration_ns = check_count("spec_duration_ns", run_params.spec_duration_ns)
         if duration_ns % TIME_GRID_NS:
             raise ValueError(f"spec_duration_ns must be a multiple of {TIME_GRID_NS} ns")
-        repetitions = check_count("repetitions", self.repetitions)
+        repetitions = check_count("repetitions", run_params.repetitions)
         center = self.element_hz(config, element, "f01")
         readout = self.input_hz(params.readout_frequency)
         frequencies = tuple(center + d for d in detunings)

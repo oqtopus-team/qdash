@@ -14,10 +14,11 @@ from qdash.plugin_sdk import (
     PostProcessResult,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
     inputs,
-    int_param,
     outputs,
+    run_param,
     sweep_param,
 )
 from qdash_qblox.analysis.fitting import FitError, FitResult, fit_exponential_decay, project_iq
@@ -75,14 +76,18 @@ class CheckT1(QbloxTask):
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
         params.readout_frequency.optional(),
     )
-    delay_range = sweep_param(
-        value_type="np.arange",
-        default=(16, 200_016, 4_000),
-        dtype=int,
-        unit=Unit.ns,
-        description="Idle time after the X gate as [start, stop, step]",
-    )
-    repetitions = int_param(default=1024, description="Repetitions averaged per delay")
+
+    class RunParams(TaskRunParams):
+        delay_range: tuple[int, ...] = sweep_param(
+            "np.arange",
+            (16, 200_016, 4_000),
+            unit=Unit.ns,
+            description="Idle time after the X gate as [start, stop, step]",
+        )
+        repetitions: int = run_param(1024, description="Repetitions averaged per delay")
+
+    run_params = RunParams.bind()
+
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.t1.with_description("T1 fitted from the decay of the projected IQ signal"),
     )
@@ -96,8 +101,9 @@ class CheckT1(QbloxTask):
                 invalid.
 
         """
-        delays_ns = check_delays_ns("delay_range", self.delay_range)
-        repetitions = check_count("repetitions", self.repetitions)
+        run_params = self.run_params
+        delays_ns = check_delays_ns("delay_range", run_params.delay_range)
+        repetitions = check_count("repetitions", run_params.repetitions)
         readout = self.input_hz(params.readout_frequency)
         return ScheduleRequest(
             name=PROGRAM_NAME,

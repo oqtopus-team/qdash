@@ -14,10 +14,11 @@ from qdash.plugin_sdk import (
     PostProcessResult,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
     inputs,
-    int_param,
     outputs,
+    run_param,
     sweep_param,
 )
 from qdash_laboneq.analysis.fitting import FitError, FitResult, fit_exponential_decay
@@ -58,13 +59,18 @@ class CheckT1(LabOneQTask):
         params.readout_frequency.optional(),
         params.pi_amplitude.optional(),
     )
-    delay_range = sweep_param(
-        value_type="np.linspace",
-        default=(0, 120_000, 61),
-        unit=Unit.ns,
-        description="Delay between the pi pulse and the readout as [start, stop, num]",
-    )
-    count = int_param(default=DEFAULT_COUNT, description="Averages per delay")
+
+    class RunParams(TaskRunParams):
+        delay_range: tuple[float, ...] = sweep_param(
+            "np.linspace",
+            (0, 120_000, 61),
+            unit=Unit.ns,
+            description="Delay between the pi pulse and the readout as [start, stop, num]",
+        )
+        count: int = run_param(DEFAULT_COUNT, description="Averages per delay")
+
+    run_params = RunParams.bind()
+
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.t1.with_description("T1 fitted from the decay of the excited-state population"),
     )
@@ -81,7 +87,8 @@ class CheckT1(LabOneQTask):
             ValueError: If a delay is negative, or the count or an input is invalid.
 
         """
-        delays_ns = self.increasing_points("delay_range", self.delay_range)
+        run_params = self.run_params
+        delays_ns = self.increasing_points("delay_range", run_params.delay_range)
         if delays_ns[0] < 0:
             raise ValueError("delay_range must not be negative")
         return ExperimentRequest(
@@ -89,7 +96,7 @@ class CheckT1(LabOneQTask):
             qubit=uid,
             sweep=delays_ns * _S_PER_NS,
             temporary_parameters=self.temporary_parameters(),
-            options={"count": self.positive_count("count", self.count)},
+            options={"count": self.positive_count("count", run_params.count)},
         )
 
     @override

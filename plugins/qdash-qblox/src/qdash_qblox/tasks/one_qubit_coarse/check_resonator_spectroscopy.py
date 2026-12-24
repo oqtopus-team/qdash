@@ -13,9 +13,10 @@ from qdash.plugin_sdk import (
     PostProcessResult,
     RunResult,
     TaskDocumentation,
+    TaskRunParams,
     Unit,
-    int_param,
     outputs,
+    run_param,
     sweep_param,
 )
 from qdash_qblox.analysis.fitting import FitError, FitResult, fit_lorentzian
@@ -84,13 +85,18 @@ class CheckResonatorSpectroscopy(QbloxTask):
             "The element's readout port wired in the hardware configuration.",
         ),
     )
-    detuning_range = sweep_param(
-        value_type="np.linspace",
-        default=(-4_000_000.0, 4_000_000.0, 161),
-        unit=Unit.Hz,
-        description="Offset from the element's readout clock as [start, stop, num]",
-    )
-    repetitions = int_param(default=1024, description="Repetitions averaged per frequency")
+
+    class RunParams(TaskRunParams):
+        detuning_range: tuple[float, ...] = sweep_param(
+            "np.linspace",
+            (-4_000_000.0, 4_000_000.0, 161),
+            unit=Unit.Hz,
+            description="Offset from the element's readout clock as [start, stop, num]",
+        )
+        repetitions: int = run_param(1024, description="Repetitions averaged per frequency")
+
+    run_params = RunParams.bind()
+
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.readout_frequency.with_description("Readout resonator frequency fitted from |S21|"),
     )
@@ -103,8 +109,9 @@ class CheckResonatorSpectroscopy(QbloxTask):
             ValueError: If the sweep is not evenly spaced or the count is invalid.
 
         """
-        detunings = check_uniform_sweep("detuning_range", self.detuning_range)
-        repetitions = check_count("repetitions", self.repetitions)
+        run_params = self.run_params
+        detunings = check_uniform_sweep("detuning_range", run_params.detuning_range)
+        repetitions = check_count("repetitions", run_params.repetitions)
         center = self.element_hz(config, element, "readout")
         frequencies = tuple(center + d for d in detunings)
         if frequencies[0] <= 0:
