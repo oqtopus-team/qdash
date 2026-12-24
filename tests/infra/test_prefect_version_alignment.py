@@ -1,8 +1,9 @@
 """Check that every Prefect pin in the repository names the same release.
 
-The worker, API and Prefect server must run one Prefect release. The workflow and API
-``pyproject.toml`` files pin ``prefect[dask]`` and ``prefect-client`` exactly, ``uv.lock``
-resolves those pins, and ``compose.yaml`` runs the matching ``prefecthq/prefect`` image.
+The worker, API and Prefect server must run one Prefect release. The root ``qdash``
+distribution and the workflow and API ``pyproject.toml`` files pin ``prefect[dask]`` and
+``prefect-client`` exactly, ``uv.lock`` resolves those pins, and ``compose.yaml`` runs the
+matching ``prefecthq/prefect`` image.
 Renovate updates all of them in one ``prefect`` group: the pep621 manager handles the pins
 and lock file, and a regex custom manager handles the compose image. Exact pins keep lock
 file maintenance (``uv lock --upgrade``) from moving Prefect on its own.
@@ -82,6 +83,7 @@ def test_prefect_and_prefect_client_are_locked_to_the_same_release() -> None:
 def test_pyproject_files_pin_the_locked_prefect_release() -> None:
     locked = locked_version("prefect")
     expected = {
+        "pyproject.toml": f"prefect[dask]=={locked}",
         "src/qdash/workflow/pyproject.toml": f"prefect[dask]=={locked}",
         "src/qdash/api/pyproject.toml": f"prefect-client=={locked}",
     }
