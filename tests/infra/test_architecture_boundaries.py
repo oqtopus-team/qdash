@@ -185,6 +185,12 @@ def test_workflow_does_not_import_api() -> None:
     )
 
 
+def test_api_and_workflow_do_not_import_the_runtime() -> None:
+    """``qdash.runtime`` starts the API and the worker; neither depends on it."""
+    violations = sorted(_import_counts(["src/qdash/api", "src/qdash/workflow"], ["qdash.runtime"]))
+    assert not violations, f"qdash.runtime imported from: {violations}"
+
+
 def test_workflow_backends_do_not_import_calibtasks() -> None:
     """`qdash.workflow.backends` never imports `qdash.workflow.calibtasks`.
 
