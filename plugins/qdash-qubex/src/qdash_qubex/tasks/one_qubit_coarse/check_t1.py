@@ -102,11 +102,11 @@ class CheckT1(QubexTask):
     ) -> PostProcessResult:
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
-        self.output_parameters["t1"].value = from_ns(result.data[label].t1, Unit.us)
-        self.output_parameters["t1"].error = from_ns(result.data[label].t1_err, Unit.us)
-        output_parameters = self.output_parameters
-        figures = [result.data[label].fit()["fig"]]
-        return PostProcessResult(output_parameters=output_parameters, figures=figures)
+        data = result.data[label]
+        return self.accept(
+            outputs={"t1": (from_ns(data.t1, Unit.us), from_ns(data.t1_err, Unit.us))},
+            figures=[data.fit()["fig"]],
+        )
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:

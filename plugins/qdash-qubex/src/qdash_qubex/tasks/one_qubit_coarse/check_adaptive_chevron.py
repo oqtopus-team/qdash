@@ -202,22 +202,20 @@ class CheckAdaptiveChevron(QubexTask):
         resonant_frequency_value, target_amplitude_value = fitted_outputs(
             result, label, amplitude_bounds=(CONTROL_AMPLITUDE_MIN, CONTROL_AMPLITUDE_MAX)
         )
-        # A batch postprocesses every qid with this one task, so build fresh outputs.
-        output_parameters = self.build_output_parameters(
-            {
-                "qubit_frequency": resonant_frequency_value,
-                "control_amplitude": target_amplitude_value,
-            },
-        )
-
         figures = build_figures(result, label, resonant_frequency_value)
         validation_error = self._validation_error(result, label)
         if validation_error is not None:
             run_logger(logger).error(validation_error)
-        return PostProcessResult(
-            output_parameters=output_parameters,
+            return self.reject(validation_error, figures=figures)
+        if resonant_frequency_value is None or target_amplitude_value is None:
+            raise RuntimeError("CheckAdaptiveChevron accepted a result without its outputs")
+        # accept() builds fresh outputs, so a batch's qids never share one model.
+        return self.accept(
+            outputs={
+                "qubit_frequency": resonant_frequency_value,
+                "control_amplitude": target_amplitude_value,
+            },
             figures=figures,
-            validation_error=validation_error,
         )
 
     @override

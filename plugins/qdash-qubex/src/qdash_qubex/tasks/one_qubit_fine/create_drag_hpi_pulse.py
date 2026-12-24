@@ -110,29 +110,27 @@ class CreateDRAGHPIPulse(QubexTask):
     ) -> PostProcessResult:
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
-        self.output_parameters["drag_hpi_beta"].value = result["beta"][label]
-        self.output_parameters["drag_hpi_amplitude"].value = result["amplitude"][label]["amplitude"]
-        self.output_parameters["drag_hpi_duration"].value = self.run_parameters[
-            "drag_hpi_duration"
-        ].get_value()
-        output_parameters = self.output_parameters
+        beta = result["beta"][label]
+        amplitude = result["amplitude"][label]["amplitude"]
         figures: list[go.Figure] = [result["amplitude"][label]["fig"]]
         validation_error = first_validation_error(
+            finite_value_error(beta, f"CreateDRAGHPIPulse drag_hpi_beta for {label}"),
             finite_value_error(
-                self.output_parameters["drag_hpi_beta"].value,
-                f"CreateDRAGHPIPulse drag_hpi_beta for {label}",
-            ),
-            finite_value_error(
-                self.output_parameters["drag_hpi_amplitude"].value,
+                amplitude,
                 f"CreateDRAGHPIPulse drag_hpi_amplitude for {label}",
                 minimum=0.0,
                 maximum=1.0,
             ),
         )
-        return PostProcessResult(
-            output_parameters=output_parameters,
+        if validation_error is not None:
+            return self.reject(validation_error, figures=figures)
+        return self.accept(
+            outputs={
+                "drag_hpi_beta": beta,
+                "drag_hpi_amplitude": amplitude,
+                "drag_hpi_duration": self.run_int("drag_hpi_duration"),
+            },
             figures=figures,
-            validation_error=validation_error,
         )
 
     @override

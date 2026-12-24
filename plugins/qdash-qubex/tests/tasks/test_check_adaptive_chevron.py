@@ -366,7 +366,7 @@ def test_check_chevron_postprocess_rejects_invalid_target_control_amplitude(
         ),
     )
 
-    assert result.output_parameters["control_amplitude"].value is None
+    assert result.output_parameters == {}
     assert result.validation_error is not None
     assert "target control amplitude for Q00" in result.validation_error
 
@@ -425,19 +425,18 @@ def test_check_chevron_postprocess_explains_a_lower_clamped_amplitude(
 
 
 @pytest.mark.parametrize(
-    ("resonant_frequencies", "expected_error", "expected_output"),
+    ("resonant_frequencies", "expected_error"),
     [
-        ({}, "qubit frequency for Q00 is missing", None),
-        ({"Q00": float("nan")}, "qubit frequency for Q00 is non-finite", None),
-        ({"Q00": "invalid"}, "qubit frequency for Q00 is not numeric", None),
-        ({"Q00": 2.49}, "qubit frequency for Q00 is below minimum 2.5", 2.49),
+        ({}, "qubit frequency for Q00 is missing"),
+        ({"Q00": float("nan")}, "qubit frequency for Q00 is non-finite"),
+        ({"Q00": "invalid"}, "qubit frequency for Q00 is not numeric"),
+        ({"Q00": 2.49}, "qubit frequency for Q00 is below minimum 2.5"),
     ],
 )
 def test_check_chevron_postprocess_rejects_invalid_qubit_frequency(
     monkeypatch: pytest.MonkeyPatch,
     resonant_frequencies: dict[str, object],
     expected_error: str,
-    expected_output: float | None,
 ) -> None:
     task = CheckAdaptiveChevron()
     monkeypatch.setattr(task, "get_qubit_label", lambda _backend, _qid: "Q00")
@@ -455,7 +454,8 @@ def test_check_chevron_postprocess_rejects_invalid_qubit_frequency(
         ),
     )
 
-    assert result.output_parameters["qubit_frequency"].value == expected_output
+    # A rejected result stores no outputs, also when the frequency itself is finite.
+    assert result.output_parameters == {}
     assert result.validation_error is not None
     assert expected_error in result.validation_error
 

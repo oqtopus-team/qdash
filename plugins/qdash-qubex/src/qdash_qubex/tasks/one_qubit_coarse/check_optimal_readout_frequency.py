@@ -81,11 +81,10 @@ class CheckOptimalReadoutFrequency(QubexTask):
     ) -> PostProcessResult:
         """Process the results of the task."""
         result = run_result.raw_result
-        self.output_parameters["readout_frequency"].value = result.data["optimal_frequency"]
-        output_parameters = self.output_parameters
-        fig = result.data["fig"]
-        figures = [fig]
-        return PostProcessResult(output_parameters=output_parameters, figures=figures)
+        return self.accept(
+            outputs={"readout_frequency": result.data["optimal_frequency"]},
+            figures=[result.data["fig"]],
+        )
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
@@ -129,8 +128,9 @@ class CheckOptimalReadoutFrequency(QubexTask):
 
     def _readout_amplitude(self) -> float | None:
         """The resolved readout amplitude, or ``None`` to use the Qubex session's."""
-        parameter = self.input_parameters.get(_READOUT_AMPLITUDE)
-        return None if parameter is None or parameter.value is None else float(parameter.value)
+        if _READOUT_AMPLITUDE not in self.input_parameters:
+            return None
+        return self.input_float(_READOUT_AMPLITUDE)
 
     @cached_property
     @override

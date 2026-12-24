@@ -185,6 +185,11 @@ class CheckEFRabi(QubexTask):
         ef_label = exp.ctx.resolve_ef_label(self.get_qubit_label(backend, qid))
         result = run_result.raw_result
         param = result.rabi_params[ef_label]
+        figures = [result.data[ef_label].fit()["fig"]]
+        quality_metrics = r2_quality_metrics(param.r2)
+        validation_error = self._validation_error(param, ef_label)
+        if validation_error is not None:
+            return self.reject(validation_error, figures=figures, quality_metrics=quality_metrics)
         values = {
             "ef_rabi_amplitude": param.amplitude,
             "ef_rabi_frequency": 1000.0 * param.frequency,
@@ -196,11 +201,8 @@ class CheckEFRabi(QubexTask):
             "ef_rabi_reference_phase": param.reference_phase,
             "ef_rabi_r2": param.r2,
         }
-        for name, value in values.items():
-            self.output_parameters[name].value = float(value)
-        return PostProcessResult(
-            output_parameters=self.output_parameters,
-            figures=[result.data[ef_label].fit()["fig"]],
-            validation_error=self._validation_error(param, ef_label),
-            quality_metrics=r2_quality_metrics(param.r2),
+        return self.accept(
+            outputs={name: float(value) for name, value in values.items()},
+            figures=figures,
+            quality_metrics=quality_metrics,
         )

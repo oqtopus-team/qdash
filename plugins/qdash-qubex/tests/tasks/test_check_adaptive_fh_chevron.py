@@ -184,7 +184,7 @@ def test_postprocess_rejects_invalid_measurements(frequency, ratio) -> None:
     with patch.object(efh_chevron, "fit_transmon_harmonics") as fit:
         result = _task().postprocess(_backend(), "0", _result(frequency, ratio))
     assert result.validation_error is not None
-    assert set(result.output_parameters) == {"fh_frequency"}
+    assert result.output_parameters == {}
     fit.assert_not_called()
 
 
@@ -195,7 +195,7 @@ def test_postprocess_rejects_fh_above_the_ef_resonance() -> None:
     result = task.postprocess(_backend(), "0", _result(4.44))
 
     assert result.validation_error == "fh_frequency is above maximum 4.42: 4.44"
-    assert set(result.output_parameters) == {"fh_frequency"}
+    assert result.output_parameters == {}
 
 
 def test_excessive_fit_residual_keeps_fh_without_reusing_earlier_energies(fit_logs) -> None:

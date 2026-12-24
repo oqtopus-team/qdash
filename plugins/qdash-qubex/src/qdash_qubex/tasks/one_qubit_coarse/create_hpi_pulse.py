@@ -105,22 +105,22 @@ class CreateHPIPulse(QubexTask):
     ) -> PostProcessResult:
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
-        self.output_parameters["hpi_amplitude"].value = result.data[label].calib_value
-        self.output_parameters["hpi_duration"].value = self.run_parameters[
-            "hpi_duration"
-        ].get_value()
-        output_parameters = self.output_parameters
+        hpi_amplitude = result.data[label].calib_value
         figures = [result.data[label].fit()["fig"]]
         validation_error = finite_value_error(
-            self.output_parameters["hpi_amplitude"].value,
+            hpi_amplitude,
             f"CreateHPIPulse hpi_amplitude for {label}",
             minimum=0.0,
             maximum=1.0,
         )
-        return PostProcessResult(
-            output_parameters=output_parameters,
+        if validation_error is not None:
+            return self.reject(validation_error, figures=figures)
+        return self.accept(
+            outputs={
+                "hpi_amplitude": hpi_amplitude,
+                "hpi_duration": self.run_int("hpi_duration"),
+            },
             figures=figures,
-            validation_error=validation_error,
         )
 
     @override

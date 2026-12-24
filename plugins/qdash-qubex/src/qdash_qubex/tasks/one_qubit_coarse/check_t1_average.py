@@ -174,12 +174,6 @@ class CheckT1Average(QubexTask):
 
         t1_mean, t1_std = mean_and_std(t1_values)
 
-        self.output_parameters["t1_average"].value = t1_mean
-        self.output_parameters["t1_average"].error = t1_std
-        self.output_parameters["t1_std"].value = t1_std
-
-        output_parameters = self.output_parameters
-
         # The fluctuation summary and the per-repetition fits are built apart so one
         # failing does not drop the other.
         fluctuation, fluctuation_warnings = build_figures(
@@ -200,8 +194,8 @@ class CheckT1Average(QubexTask):
             lambda: [r.data[label].fit()["fig"] for r in results], task_name=self.name, qid=qid
         )
 
-        return PostProcessResult(
-            output_parameters=output_parameters,
+        return self.accept(
+            outputs={"t1_average": (t1_mean, t1_std), "t1_std": t1_std},
             figures=[*fluctuation, *fits],
             warnings=[*fluctuation_warnings, *fit_warnings],
         )
