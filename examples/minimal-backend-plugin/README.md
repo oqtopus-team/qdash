@@ -1,106 +1,64 @@
-# qdash-minimal-backend
+# qdash-minimal-lab
 
-`qdash-minimal-backend` is the smallest complete QDash backend plugin, meant to be copied as the
-starting point for connecting your own control software. It adds the `minimal_lab` backend, which
-drives an in-memory mock controller, two calibration tasks, a chip topology template, and task
-knowledge for the QDash agent. Every module imports only the Python standard library,
-[`qdash-plugin-sdk`](../../sdks/plugin-python/README.md), and NumPy, which `tasks.py` uses to
-build raw data, so the package installs and tests without the QDash server, netCDF4, or Plotly.
+A QDash backend plugin for Minimal Lab, generated against `qdash-plugin-sdk` contract
+1.3.0. It runs offline against an in-memory mock controller until you wire in
+your own control software.
 
-| File | Holds |
+## Layout
+
+| Path | Purpose |
 | --- | --- |
-| `src/qdash_minimal_backend/plugin.py` | `REQUIRED_SDK_API_VERSION`, the plugin SDK contract version; the `PluginSpec` that the `qdash.plugins` entry point publishes; and the backend's `BackendManifest` |
-| `src/qdash_minimal_backend/backend.py` | `MinimalLabBackend` and the `MockController` it drives |
-| `src/qdash_minimal_backend/tasks.py` | `CheckResonator`, `CheckRabi`, and `TASK_CATALOG`, the declared task catalog |
-| `src/qdash_minimal_backend/topologies/minimal-2q.yaml` | A two-qubit chip topology on one MUX |
-| `src/qdash_minimal_backend/knowledge/one_qubit/CheckRabi/task.md` | Task knowledge: what `CheckRabi` measures and how its plot fails |
-| `tests/test_conformance.py` | The SDK conformance kit run against the plugin |
+| `src/qdash_minimal_lab/plugin.py` | The `qdash.plugins` entry point: `PLUGIN` and `REQUIRED_SDK_API_VERSION`. It imports only the plugin SDK, the standard library, and `manifest.py`. |
+| `src/qdash_minimal_lab/manifest.py` | `BACKEND_NAME` and `MANIFEST`, what the QDash API reads about the backend, including where its flow templates are. |
+| `src/qdash_minimal_lab/backend/__init__.py` | Re-exports `MinimalLabBackend`, which the spec names as `qdash_minimal_lab.backend:MinimalLabBackend`, and `MinimalLabConfig`. |
+| `src/qdash_minimal_lab/backend/config.py` | `MinimalLabConfig`, the typed configuration read from the session config and its `backend_options`. |
+| `src/qdash_minimal_lab/backend/session.py` | `MinimalLabSession`, which drives the controller through a runner its `runner_factory` builds, `MockController`, and `MinimalLabLease`, which claims the controller for each measurement through `ResourceLease`. |
+| `src/qdash_minimal_lab/backend/runtime.py` | The only module that imports the vendor SDK, loaded only to open a real controller. Without the `backend` extra it raises an `ImportError` that names the extra. |
+| `src/qdash_minimal_lab/backend/adapter.py` | `MinimalLabBackend`, the `BaseBackend` QDash drives. |
+| `src/qdash_minimal_lab/tasks/base.py` | `MinimalLabTask`, the base class of the backend's tasks, which saves each measurement as `PreFitRawData` before the fit. |
+| `src/qdash_minimal_lab/tasks/params.py` | The backend's own `ParameterDef` registry, which the tasks build their `input_spec` and `output_spec` from. |
+| `src/qdash_minimal_lab/tasks/registry.py` | `ALL_TASKS`, every task grouped by category; `tasks/__init__.py` publishes it as `TASK_CATALOG`. |
+| `src/qdash_minimal_lab/tasks/one_qubit_coarse/check_t1.py` | `CheckT1`, a complete measurement task. |
+| `src/qdash_minimal_lab/templates/` | The Workflow Editor flow templates and their `templates.json` index. |
+| `tests/test_plugin_conformance.py` | The SDK conformance kit and the plugin's own tests. |
 
-| Task | Written as | Reads | Writes |
-| --- | --- | --- | --- |
-| `CheckResonator` | A `BaseTask` subclass with no `preprocess` input | nothing | `readout_frequency` (GHz) |
-| `CheckRabi` | A `BaseTask` subclass whose `preprocess` reads a stored input | `readout_frequency`, 10.0 GHz when none is stored | `pi_amplitude` (a.u.) |
+## Wire in your control software
 
-Both tasks return their plot as a `FigureArtifact` built from Plotly JSON, which QDash saves
-without Plotly installed. A `FigureArtifact` can instead carry PNG bytes your own renderer made.
-Both also return their measured sweep as `PreFitRawData` from `extract_raw_data`, which QDash saves as a NetCDF file before
-`postprocess` runs, so the sweep is kept even when the fit is rejected.
+1. In `backend/runtime.py`, set `VENDOR_SDK_MODULE` to your SDK's package and fill in
+   `HardwareRunner` with your SDK's calls.
+2. In `pyproject.toml`, add your SDK to the `backend` extra.
+3. Set the `controller` backend option to the controller's address; a `mock://` address keeps
+   the mock.
 
-## Start your own plugin
+Tests pass a `runner_factory` to `MinimalLabBackend` to drive a fake runner instead, so they need
+neither the SDK nor hardware.
 
-1. Copy this directory out of the QDash repository and rename it.
-2. Rename the package `qdash_minimal_backend`, the plugin id `minimal-lab` (in `plugin.py` and
-   the entry point in `pyproject.toml`), and the backend name `minimal_lab` (in `plugin.py`,
-   `MinimalLabBackend.name`, and each task's `backend`).
-3. Replace `MockController` with the client of your control software. Keep its import inside
-   `backend.py` or the task modules, never in `plugin.py`: QDash imports every plugin's spec in
-   the API and the worker.
-4. Replace the tasks with your own `BaseTask` subclasses. When several tasks share steps, such
-   as `CheckRabi`'s `preprocess`, which reads the stored readout frequency, move those steps into
-   a task base class for your backend so each task declares only its parameters and measurement.
-   The backend names `TASK_CATALOG` as its `task_catalog`, so the API imports `tasks.py` to list
-   the tasks. Keep `TASK_CATALOG` listing every task the module defines; the conformance test
-   fails when it does not.
-5. Replace `topologies/minimal-2q.yaml` with your chip layouts. Each file's `id` must equal its
-   file name without the suffix. Delete the directory and `topologies_dir_resolver` if you add
-   no topology.
-6. Replace `knowledge/` with what the QDash agent should know about your tasks: one
-   `<category>/<TaskName>/task.md` per task, with an `## Expected plot` section. Delete the
-   directory and the `KnowledgeSpec` if you ship none.
-7. Keep `REQUIRED_SDK_API_VERSION` in `plugin.py` at the `qdash-plugin-sdk` contract you build
-   against, and raise it only when the plugin starts using a newer contract. The `PluginSpec`
-   declares it once; the backend and its manifest inherit it. QDash reads the version before it
-   imports your backend, refuses a plugin built for a newer contract or another major version,
-   and loads it on every later contract of the same major version.
+## Backend options
 
-To advertise an optional backend feature through `BackendCapability` without adding required
-methods, see
-[Add an optional backend feature](https://oqtopus-team.github.io/qdash/developer-guide/workflow/plugins/compatibility/#add-an-optional-backend-feature).
+Set them under the backend's `options` in QDash's `config/app/plugins.yaml`:
 
-## Install and enable
-
-Install the package in the environment of both the QDash API and the workflow worker, next to
-the `qdash-plugin-sdk` that QDash already installs:
-
-```bash
-uv pip install -e path/to/qdash-minimal-backend
-```
-
-Installing it registers the plugin through its `qdash.plugins` entry point, so the backend needs
-no `adapter` in `config/app/plugins.yaml`. List the tasks the UI may run:
-
-```yaml
-backends:
-  minimal_lab:
-    description: "Minimal lab backend (mock controller)"
-    tasks:
-      One Qubit:
-        - CheckResonator
-        - CheckRabi
-```
-
-Then check that QDash can load the plugin and find every module it names:
-
-```bash
-uv run python -m qdash.common.plugins doctor --check-modules
-```
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `controller` | `mock://minimal-lab` | Address of the controller. |
+| `lock_dir` | none | Shared directory for cross-process lock files. Without it, the lease locks only within one worker process. |
+| `lock_timeout_s` | `60` | Seconds a measurement waits for the controller before it fails. |
 
 ## Test
 
-`tests/test_conformance.py` runs `qdash.plugin_sdk.testing` against the plugin. It checks the
-`PluginSpec`, that importing `plugin.py` loads no QDash server module, heavy library, or the
-plugin's own backend and task modules, that the manifest's topology files resolve inside their
-directory, that the knowledge and the declared task catalog resolve as QDash reads them, that
-`MinimalLabBackend` follows the connect and disconnect lifecycle and reports its capabilities
-as a tuple, and that each task registers
-and runs `preprocess`, `run`, and `postprocess` on the backend with figures QDash can save and
-raw data that writes as NetCDF; `require_raw_data=True` makes an empty `extract_raw_data` fail:
+Install the plugin next to the QDash plugin SDK and run its tests:
 
 ```bash
-uv pip install -e ".[test]"
+pip install -e '.[test]'
 pytest
 ```
 
-Add your control software's packages to `FORBIDDEN` so the test fails if `plugin.py` ever
-imports them. In the QDash repository, run the same tests from this directory with
-`uv run --project ../.. pytest`.
+## Install next to QDash
+
+Install the package into the QDash API and worker environments, then check that QDash
+finds the plugin and can import its modules. A worker that drives a real controller installs
+the `backend` extra:
+
+```bash
+pip install -e '/path/to/qdash-minimal-lab[backend]'
+python -m qdash.common.plugins doctor --check-modules
+```

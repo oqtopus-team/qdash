@@ -275,8 +275,24 @@ invalid metric on its own, so one broken entry never hides the core metrics or a
 A backend adds chip topology templates with a directory that its manifest's
 `topologies_dir_resolver` returns. Each `*.yaml` or `*.yml` file holds one topology in the
 format of `config/domain/topologies/`, including `muxes: {}` for a chip without MUX, and its
-`id` must equal the file name without the suffix, as in
-`examples/minimal-backend-plugin/src/qdash_minimal_backend/topologies/minimal-2q.yaml`.
+`id` must equal the file name without the suffix:
+
+```yaml title="my_lab/topologies/two-qubit.yaml"
+# A two-qubit chip on one MUX; QDash offers it when a chip of the backend is created.
+id: two-qubit
+name: Two Qubit
+description: Two coupled qubits read out through one MUX
+grid_size: 2
+num_qubits: 2
+layout_type: grid
+qubits:
+  0: {row: 0, col: 0}
+  1: {row: 0, col: 1}
+couplings:
+  - [0, 1]
+muxes:
+  0: [0, 1]
+```
 
 The topology list and lookup include these templates while the plugin is enabled. A core
 topology keeps its ID over a plugin one, and the first backend in plugin ID order keeps an ID two

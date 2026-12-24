@@ -71,28 +71,29 @@ and run with `task test-plugin-sdk`.
 `AssertionError` that names the broken contract. `run_plugin_conformance` runs every check that
 applies to a spec and returns a `ConformanceReport` of what it checked:
 
-```python title="tests/test_conformance.py"
-from qdash_minimal_backend.backend import MinimalLabBackend
-from qdash_minimal_backend.plugin import PLUGIN
-
+```python title="tests/test_plugin_conformance.py"
 from qdash.plugin_sdk.testing import isolated_task_registry, run_plugin_conformance
 
-ENTRY_POINT = "qdash_minimal_backend.plugin:PLUGIN"
-FORBIDDEN = ("numpy", "qdash_minimal_backend.backend", "qdash_minimal_backend.tasks")
+from qdash_minimal_lab.backend import MinimalLabBackend
+from qdash_minimal_lab.plugin import BACKEND_NAME, PLUGIN
+
+ENTRY_POINT = "qdash_minimal_lab.plugin:PLUGIN"
+FORBIDDEN = ("numpy", "qdash_minimal_lab.backend", "qdash_minimal_lab.tasks")
 
 
 def test_plugin_conforms() -> None:
-    with isolated_task_registry("qdash_minimal_backend.tasks"):
+    with isolated_task_registry("qdash_minimal_lab"):
         report = run_plugin_conformance(
             PLUGIN,
             entry_point=ENTRY_POINT,
-            backend_factories={"minimal_lab": lambda: MinimalLabBackend({"chip_id": "lab-chip"})},
+            backend_factories={BACKEND_NAME: lambda: MinimalLabBackend({"chip_id": "lab-chip"})},
             extra_forbidden_prefixes=FORBIDDEN,
             check_references=True,
+            require_raw_data=True,
         )
 
-    assert report.tasks == (("minimal_lab", "CheckRabi"), ("minimal_lab", "CheckResonator"))
-    assert report.knowledge == ("minimal-lab-tasks",)
+    assert report.tasks == ((BACKEND_NAME, "CheckT1"),)
+    assert report.catalog_tasks == ((BACKEND_NAME, "CheckT1"),)
 ```
 
 `run_plugin_conformance` checks the spec, then the entry point's imports when `entry_point` is
@@ -130,8 +131,9 @@ the QDash server package. The frozen plugins that guard QDash itself against bre
 contract are described in
 [Run the compatibility checks](/developer-guide/workflow/plugins/compatibility/#run-the-compatibility-checks).
 
-`examples/minimal-backend-plugin/tests/test_conformance.py` is the starter's suite, and
-`tests/infra/test_minimal_backend_plugin_example.py` runs the kit on the starter from the QDash
-test suite. Each workspace plugin runs the kit in its own `tests/test_*_conformance.py`, such as
+`examples/minimal-backend-plugin/tests/test_plugin_conformance.py` is the suite
+[`task scaffold-plugin`](/developer-guide/workflow/plugins/#scaffold-a-new-plugin) generates for
+the starter, and `tests/infra/test_minimal_backend_plugin_example.py` runs the kit and the QDash
+API's declared task catalog on the starter from the QDash test suite. Each workspace plugin runs the kit in its own `tests/test_*_conformance.py`, such as
 `plugins/qdash-qubex/tests/test_qubex_conformance.py` and
 `plugins/qdash-slack/tests/test_slack_conformance.py`.

@@ -68,6 +68,17 @@ def _run(command: list[str], cwd: Path, **env: str) -> subprocess.CompletedProce
     )
 
 
+# The starter plugin is the scaffold's unedited output, so the two never drift apart.
+EXAMPLE = REPO_ROOT / "examples/minimal-backend-plugin"
+EXAMPLE_ARGS = ("--name", "minimal-lab")
+REGENERATE_EXAMPLE = (
+    "rm -rf examples/minimal-backend-plugin && uv run python scripts/scaffold_plugin.py "
+    f"{' '.join(EXAMPLE_ARGS)} --output examples/minimal-backend-plugin --force"
+)
+# Files a local run of the example's tests, Ruff, or an editable install leaves behind.
+_LOCAL_ARTIFACTS = frozenset({"__pycache__", ".pytest_cache", ".ruff_cache", ".venv", "build"})
+
+
 def _snapshot(root: Path) -> dict[str, bytes]:
     return {
         path.relative_to(root).as_posix(): path.read_bytes()
@@ -218,6 +229,32 @@ def test_output_is_deterministic(tmp_path: Path) -> None:
     scaffold.scaffold_plugin("my-lab", second)
 
     assert _snapshot(first) == _snapshot(second)
+
+
+def test_the_example_plugin_is_the_unedited_scaffold_output() -> None:
+    expected = {
+        path: content.encode("utf-8")
+        for path, content in scaffold.render_files(scaffold.plugin_names("minimal-lab")).items()
+    }
+    actual = {
+        path.relative_to(EXAMPLE).as_posix(): path.read_bytes()
+        for path in sorted(EXAMPLE.rglob("*"))
+        if path.is_file()
+        and not any(
+            part in _LOCAL_ARTIFACTS or part.endswith(".egg-info")
+            for part in path.relative_to(EXAMPLE).parts
+        )
+    }
+
+    missing = sorted(set(expected) - set(actual))
+    extra = sorted(set(actual) - set(expected))
+    changed = sorted(path for path in set(expected) & set(actual) if expected[path] != actual[path])
+    assert not (missing or extra or changed), (
+        "examples/minimal-backend-plugin/ must be the unedited output of "
+        f"scripts/scaffold_plugin.py; change the templates instead and regenerate it with:\n"
+        f"  {REGENERATE_EXAMPLE}\n"
+        f"missing: {missing}\nextra: {extra}\nchanged: {changed}"
+    )
 
 
 def test_layout_and_entry_point(generated: Path) -> None:

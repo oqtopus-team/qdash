@@ -1,0 +1,11 @@
+[
+  {
+    "id": "minimal_lab_calibration",
+    "name": "Minimal Lab Calibration",
+    "description": "One-qubit calibration on the minimal_lab backend: CheckT1 on each selected qubit. Targets qubits 0 and 1 by default, one at a time (sequential); pass mux_ids or qids to choose qubits, and customize the tasks list as the backend gains tasks.",
+    "category": "experimental",
+    "backend": "minimal_lab",
+    "filename": "minimal_lab_calibration.py",
+    "function_name": "minimal_lab_calibration"
+  }
+]

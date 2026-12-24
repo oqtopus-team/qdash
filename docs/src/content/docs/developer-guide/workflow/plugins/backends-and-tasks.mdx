@@ -5,7 +5,8 @@ description: "How a plugin implements BaseBackend, declares parameters and units
 
 A plugin backend is a `BaseBackend` subclass that opens a session to the hardware or simulator,
 and a plugin task is a `BaseTask` subclass that drives that session for one qubit or coupling. Both come from `qdash.plugin_sdk`. The examples follow
-`plugins/qdash-qibocal-emulator/` and `examples/minimal-backend-plugin/`; how the plugin
+`plugins/qdash-qibocal-emulator/` and `examples/minimal-backend-plugin/`, the output of
+[`task scaffold-plugin`](/developer-guide/workflow/plugins/#scaffold-a-new-plugin); how the plugin
 registers them is in [Manifest and Resources](/developer-guide/workflow/plugins/manifest-and-resources/).
 
 ## Implement the backend
