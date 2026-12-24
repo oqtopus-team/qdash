@@ -1003,6 +1003,9 @@
       "properties": {
         "batch_runner": {
           "abstract": false
+        },
+        "inputs": {
+          "abstract": false
         }
       },
       "stability": "stable"

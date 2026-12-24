@@ -14,15 +14,20 @@ so the unit, value type, and description live in one place. Tasks then build the
 
 Both return plain ``dict[str, InputParameterSpec]`` and ``dict[str, OutputParameterSpec]``
 values, the same declarations a task could write by hand.
+
+``ParameterDef`` and ``ParameterRef`` are generic in the Python type their value reads as,
+``float`` unless annotated otherwise (``ParameterDef[int]``). The type parameter is for
+static checkers only: at run time a task decodes an input with the definition's
+``value_type``, see :class:`~qdash.plugin_sdk.TaskInputs`.
 """
 
 from __future__ import annotations
 
 import dataclasses
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Literal, TypedDict, TypeVar, Unpack
+from typing import TYPE_CHECKING, Generic, Literal, TypedDict, Unpack
 
-from typing_extensions import override
+from typing_extensions import TypeVar, override
 
 from qdash.plugin_sdk.parameters import InputParameterSpec, OutputParameterSpec
 from qdash.plugin_sdk.units import normalize_unit_label
@@ -43,6 +48,10 @@ __all__ = [
 ]
 
 _Spec = TypeVar("_Spec", InputParameterSpec, OutputParameterSpec)
+# The Python type a parameter's value reads as. Covariant so a ``ParameterDef[int]`` is
+# usable wherever a ``ParameterDef[float]`` is expected; it defaults to ``float``, the
+# type of a definition declared without a type argument.
+_T_co = TypeVar("_T_co", covariant=True, default=float)
 
 DatabaseResolution = Literal["database_required", "database_optional", "database_or_default"]
 
@@ -61,54 +70,60 @@ class InputOverrides(TypedDict, total=False):
     ui_group_collapsed: bool
 
 
-class _Modifiers:
+class _Modifiers(Generic[_T_co]):
     """Fluent modifiers shared by ``ParameterDef`` and ``ParameterRef``.
 
-    Every modifier returns a new ``ParameterRef``; nothing is mutated.
+    Every modifier returns a new ``ParameterRef`` of the same value type; nothing is mutated.
     """
 
     __slots__ = ()
 
-    def _ref(self) -> ParameterRef:
+    def _ref(self) -> ParameterRef[_T_co]:
         raise NotImplementedError
 
-    def role(self, qid_role: str) -> ParameterRef:
+    def role(self, qid_role: str) -> ParameterRef[_T_co]:
         """Read or write the parameter on the qubit or coupling that ``qid_role`` names."""
         return dataclasses.replace(self._ref(), qid_role=qid_role)
 
-    def with_description(self, description: str) -> ParameterRef:
+    def with_description(self, description: str) -> ParameterRef[_T_co]:
         """Replace the shared description for this task."""
         return dataclasses.replace(self._ref(), description=description)
 
-    def required(self, **overrides: Unpack[InputOverrides]) -> ParameterRef:
+    def required(self, **overrides: Unpack[InputOverrides]) -> ParameterRef[_T_co]:
         """Declare an input that must exist in the calibration database."""
         return self._ref()._resolve("database_required", None, overrides)
 
-    def optional(self, **overrides: Unpack[InputOverrides]) -> ParameterRef:
+    def optional(self, **overrides: Unpack[InputOverrides]) -> ParameterRef[_T_co]:
         """Declare an input that stays ``None`` when absent from the database."""
         return self._ref()._resolve("database_optional", None, overrides)
 
-    def or_default(self, default: float | int, **overrides: Unpack[InputOverrides]) -> ParameterRef:
+    def or_default(
+        self, default: float | int, **overrides: Unpack[InputOverrides]
+    ) -> ParameterRef[_T_co]:
         """Declare a database input that falls back to ``default`` when absent."""
         return self._ref()._resolve("database_or_default", default, overrides)
 
-    def publish(self, *targets: str) -> ParameterRef:
+    def publish(self, *targets: str) -> ParameterRef[_T_co]:
         """Write the output to each database parameter in ``targets``."""
         return dataclasses.replace(self._ref(), publish_targets=targets)
 
-    def with_default(self, default: float | int | None) -> ParameterRef:
+    def with_default(self, default: float | int | None) -> ParameterRef[_T_co]:
         """Initialize the output to ``default`` instead of ``0``."""
         return dataclasses.replace(self._ref(), output_default=default, has_output_default=True)
 
 
 @dataclass(frozen=True, slots=True)
-class ParameterDef(_Modifiers):
+class ParameterDef(_Modifiers[_T_co]):
     """Shared definition of one calibration parameter.
 
     Used bare in ``inputs(...)`` it declares a required database input; used bare in
     ``outputs(...)`` it declares an output. The modifiers derive task-specific
     declarations from it. ``unit`` is a ``Unit`` or a custom unit label such as ``"mV"``,
     normalized with :func:`~qdash.plugin_sdk.units.normalize_unit_label`.
+
+    The optional type argument names the Python type the value reads as for static
+    checkers, ``float`` by default: annotate an integer parameter as
+    ``count: ParameterDef[int] = ParameterDef(..., value_type="int")``.
 
     Raises:
         ValueError: If ``unit`` is not a valid unit label.
@@ -124,15 +139,15 @@ class ParameterDef(_Modifiers):
         object.__setattr__(self, "unit", normalize_unit_label(self.unit))
 
     @override
-    def _ref(self) -> ParameterRef:
+    def _ref(self) -> ParameterRef[_T_co]:
         return ParameterRef(self)
 
 
 @dataclass(frozen=True, slots=True)
-class ParameterRef(_Modifiers):
+class ParameterRef(_Modifiers[_T_co]):
     """A ``ParameterDef`` with task-specific modifiers applied."""
 
-    parameter: ParameterDef
+    parameter: ParameterDef[_T_co]
     qid_role: str | None = None
     description: str | None = None
     resolution: DatabaseResolution | None = None
@@ -143,7 +158,7 @@ class ParameterRef(_Modifiers):
     has_output_default: bool = False
 
     @override
-    def _ref(self) -> ParameterRef:
+    def _ref(self) -> ParameterRef[_T_co]:
         return self
 
     def _resolve(
@@ -151,7 +166,7 @@ class ParameterRef(_Modifiers):
         resolution: DatabaseResolution,
         default: float | int | None,
         overrides: Mapping[str, object],
-    ) -> ParameterRef:
+    ) -> ParameterRef[_T_co]:
         unknown = set(overrides) - InputOverrides.__optional_keys__
         if unknown:
             raise TypeError(f"Unsupported input overrides: {', '.join(sorted(unknown))}")
