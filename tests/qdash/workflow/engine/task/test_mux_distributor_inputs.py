@@ -69,9 +69,7 @@ class _MappingProbe(CheckResonatorQubitMapping):
         return CheckResonatorQubitMapping.name
 
     @override
-    def postprocess(
-        self, backend: Any, execution_id: str, run_result: RunResult, qid: str
-    ) -> PostProcessResult:
+    def postprocess(self, backend: Any, qid: str, run_result: RunResult) -> PostProcessResult:
         if qid in self.rejected:
             return PostProcessResult(
                 output_parameters={}, validation_error=f"no response for qid={qid}"

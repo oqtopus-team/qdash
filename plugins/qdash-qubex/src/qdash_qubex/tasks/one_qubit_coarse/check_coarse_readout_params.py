@@ -207,13 +207,13 @@ class CheckCoarseReadoutParams(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Process the results of the task."""
         result = run_result.raw_result
         self.output_parameters["readout_frequency"].value = result.data["optimal_readout_frequency"]
         self.output_parameters["readout_amplitude"].value = result.data["optimal_readout_amplitude"]
-        output_parameters = self.attach_execution_id(execution_id)
+        output_parameters = self.output_parameters
         fig = result.figure
         figures = [fig]
         selected_r2 = run_result.r2.get(qid) if run_result.r2 is not None else None

@@ -34,7 +34,6 @@ from qdash.plugin_sdk import (
     OutputParameterSpec,
     PluginEvent,
     PostProcessResult,
-    PreProcessResult,
     RunParameterModel,
     RunResult,
     TaskCompletedEvent,
@@ -53,6 +52,7 @@ from qdash.workflow.engine.task.types import (
     TaskExecutionError,
     TaskPersistenceError,
 )
+from tests.qdash.workflow.engine.task.batch_fakes import MethodBatchRunner
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
@@ -150,7 +150,10 @@ class _Task:
     r2_threshold = 0.7
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
-    batch_runner: BatchRunner | None = None
+
+    @property
+    def batch_runner(self) -> BatchRunner | None:
+        return MethodBatchRunner(self)
 
     def __init__(
         self,
@@ -180,9 +183,8 @@ class _Task:
     def is_coupling_task(self) -> bool:
         return False
 
-    def preprocess(self, backend: Any, qid: str) -> PreProcessResult | None:
-        self.events.append("preprocess")
-        return PreProcessResult(input_parameters=self.input_parameters)
+    def resolve_inputs(self, backend: Any, qid: str) -> None:
+        self.events.append("resolve_inputs")
 
     def validate_run_snapshot(self, parameters: Mapping[str, Any]) -> None:
         return None
@@ -198,65 +200,58 @@ class _Task:
         self.run_inputs = {name: model.value for name, model in self.input_parameters.items()}
         return RunResult(raw_result={}, r2=self.r2)
 
-    def batch_run(self, backend: Any, qids: list[str]) -> RunResult:
-        self.events.append(f"batch_run:{','.join(qids)}")
+    def run_batch(self, backend: Any, qids: list[str]) -> RunResult:
+        self.events.append(f"run_batch:{','.join(qids)}")
         return RunResult(raw_result={}, r2=self.r2)
 
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, backend: Any, qid: str, run_result: RunResult) -> list[Any]:
         self.events.append("extract_raw_data")
         return [[1.0, 2.0]]
 
-    def extract_batch_raw_data(
-        self, backend: Any, run_result: RunResult, qids: list[str]
+    def batch_raw_data(
+        self, backend: Any, qids: list[str], run_result: RunResult
     ) -> dict[str, list[Any]]:
-        self.events.append(f"extract_batch_raw_data:{','.join(qids)}")
+        self.events.append(f"batch_raw_data:{','.join(qids)}")
         return {qid: [[1.0, 2.0]] for qid in qids}
 
-    def postprocess(
-        self, backend: Any, execution_id: str, run_result: RunResult, qid: str
-    ) -> PostProcessResult:
+    def postprocess(self, backend: Any, qid: str, run_result: RunResult) -> PostProcessResult:
         self.events.append(f"postprocess:{qid}")
         return self.results.get(qid, _result())
 
-    def attach_task_id(self, task_id: str) -> dict[str, OutputParameterModel]:
-        return {}
-
 
 class _InputTask(_Task):
-    """A task with two database inputs; its preprocess finds only ``readout_amplitude``."""
+    """A task with two database inputs; its resolve_inputs finds only ``readout_amplitude``."""
 
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {
         PARAM: InputParameterSpec.required_database(unit="GHz"),
         "readout_amplitude": InputParameterSpec.required_database(),
     }
 
-    def __init__(self, events: list[str], *, preprocess_raises: bool) -> None:
+    def __init__(self, events: list[str], *, resolve_inputs_raises: bool) -> None:
         super().__init__(events, r2={"0": 0.99})
         self.input_parameters = {
             PARAM: InputParameterModel(value=None, unit="GHz"),
             "readout_amplitude": InputParameterModel(value=None),
         }
-        self.preprocess_raises = preprocess_raises
+        self.resolve_inputs_raises = resolve_inputs_raises
 
     @override
-    def preprocess(self, backend: Any, qid: str) -> PreProcessResult | None:
-        self.events.append("preprocess")
+    def resolve_inputs(self, backend: Any, qid: str) -> None:
+        self.events.append("resolve_inputs")
         # Keep what the database had before reporting what it lacks, as QDash tasks do.
         self.input_parameters["readout_amplitude"].value = 0.05
-        if self.preprocess_raises:
+        if self.resolve_inputs_raises:
             raise ValueError(f"{PARAM} is missing from the database")
-        return PreProcessResult(input_parameters=self.input_parameters)
 
 
 class _SnapshotTask(_InputTask):
     """Reads the database only when its inputs did not come from a snapshot."""
 
     @override
-    def preprocess(self, backend: Any, qid: str) -> PreProcessResult | None:
-        self.events.append(f"preprocess:from_snapshot={self.input_parameters_from_snapshot}")
+    def resolve_inputs(self, backend: Any, qid: str) -> None:
+        self.events.append(f"resolve_inputs:from_snapshot={self.input_parameters_from_snapshot}")
         if not self.input_parameters_from_snapshot:
             backend.get_qubit_calibration_data(qid)
-        return PreProcessResult(input_parameters=self.input_parameters)
 
     @override
     def run(self, backend: Any, qid: str) -> RunResult:
@@ -391,7 +386,7 @@ def test_single_execution_runs_every_hook_in_order(monkeypatch: pytest.MonkeyPat
 
     assert run.events == [
         "BeforeTaskEvent:0",
-        "preprocess",
+        "resolve_inputs",
         "input_overrides",
         "validate_effective_inputs",
         "resolve_run_parameters",
@@ -407,17 +402,17 @@ def test_single_execution_runs_every_hook_in_order(monkeypatch: pytest.MonkeyPat
     assert run.db.data["0"][PARAM].value == 5.3
 
 
-@pytest.mark.parametrize("preprocess_raises", [False, True], ids=["partial", "raises"])
-def test_input_overrides_supply_inputs_preprocess_did_not_resolve(
-    monkeypatch: pytest.MonkeyPatch, preprocess_raises: bool
+@pytest.mark.parametrize("resolve_inputs_raises", [False, True], ids=["partial", "raises"])
+def test_input_overrides_supply_inputs_resolve_inputs_did_not_resolve(
+    monkeypatch: pytest.MonkeyPatch, resolve_inputs_raises: bool
 ) -> None:
     run = _Run(monkeypatch, ["0"])
-    task = _InputTask(run.events, preprocess_raises=preprocess_raises)
+    task = _InputTask(run.events, resolve_inputs_raises=resolve_inputs_raises)
     task.input_overrides = {PARAM: 5.2}
 
     run.execute(task)
 
-    # A preprocess that reports a missing input (ValueError) is logged, not fatal: the
+    # A resolve_inputs that reports a missing input (ValueError) is logged, not fatal: the
     # values it kept and the explicit override together make the effective inputs.
     assert task.run_inputs == {PARAM: 5.2, "readout_amplitude": 0.05}
     recorded = run.task("0").input_parameters
@@ -426,57 +421,57 @@ def test_input_overrides_supply_inputs_preprocess_did_not_resolve(
     assert run.task("0").status == TaskStatusModel.COMPLETED
 
 
-@pytest.mark.parametrize("preprocess_raises", [False, True], ids=["partial", "raises"])
+@pytest.mark.parametrize("resolve_inputs_raises", [False, True], ids=["partial", "raises"])
 def test_an_unresolved_input_without_an_override_fails_before_any_hardware_work(
-    monkeypatch: pytest.MonkeyPatch, preprocess_raises: bool
+    monkeypatch: pytest.MonkeyPatch, resolve_inputs_raises: bool
 ) -> None:
     run = _Run(monkeypatch, ["0"])
-    task = _InputTask(run.events, preprocess_raises=preprocess_raises)
+    task = _InputTask(run.events, resolve_inputs_raises=resolve_inputs_raises)
 
     with pytest.raises(ValueError, match=f"Input parameter '{PARAM}' was not resolved"):
         run.execute(task)
 
-    assert run.events == ["preprocess"]
+    assert run.events == ["resolve_inputs"]
     assert run.task("0").status == TaskStatusModel.FAILED
     assert run.saves == []
 
 
 class _UnavailableDatabaseTask(_InputTask):
-    """Its preprocess cannot reach the calibration database at all."""
+    """Its resolve_inputs cannot reach the calibration database at all."""
 
     @override
-    def preprocess(self, backend: Any, qid: str) -> PreProcessResult | None:
-        self.events.append("preprocess")
+    def resolve_inputs(self, backend: Any, qid: str) -> None:
+        self.events.append("resolve_inputs")
         raise RuntimeError("calibration database unavailable")
 
 
-def test_an_operational_preprocess_error_fails_the_task_even_with_overrides(
+def test_an_operational_resolve_inputs_error_fails_the_task_even_with_overrides(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     run = _Run(monkeypatch, ["0"])
-    task = _UnavailableDatabaseTask(run.events, preprocess_raises=False)
+    task = _UnavailableDatabaseTask(run.events, resolve_inputs_raises=False)
     task.input_overrides = {PARAM: 5.2, "readout_amplitude": 0.05}
 
     # Only a missing-input ValueError is left to the overrides; an outage is not hidden.
     with pytest.raises(TaskExecutionError, match="calibration database unavailable"):
         run.execute(task)
 
-    assert run.events == ["preprocess"]
+    assert run.events == ["resolve_inputs"]
     assert run.task("0").status == TaskStatusModel.FAILED
     assert run.saves == []
 
 
 class _RejectingPreprocessTask(_InputTask):
-    """Resolves its inputs (or not), then fails preprocess with ``error``."""
+    """Resolves its inputs (or not), then fails resolve_inputs with ``error``."""
 
     def __init__(self, events: list[str], error: Exception, *, resolve: bool) -> None:
-        super().__init__(events, preprocess_raises=False)
+        super().__init__(events, resolve_inputs_raises=False)
         self.error = error
         self.resolve = resolve
 
     @override
-    def preprocess(self, backend: Any, qid: str) -> PreProcessResult | None:
-        self.events.append("preprocess")
+    def resolve_inputs(self, backend: Any, qid: str) -> None:
+        self.events.append("resolve_inputs")
         if self.resolve:
             self.input_parameters[PARAM].value = 5.1
             self.input_parameters["readout_amplitude"].value = 0.05
@@ -484,11 +479,11 @@ class _RejectingPreprocessTask(_InputTask):
 
 
 class _NoInputRejectingTask(_Task):
-    """Declares no inputs; its preprocess rejects the device configuration."""
+    """Declares no inputs; its resolve_inputs rejects the device configuration."""
 
     @override
-    def preprocess(self, backend: Any, qid: str) -> PreProcessResult | None:
-        self.events.append("preprocess")
+    def resolve_inputs(self, backend: Any, qid: str) -> None:
+        self.events.append("resolve_inputs")
         raise ValueError("invalid device configuration")
 
 
@@ -501,7 +496,7 @@ def _validation_error() -> ValidationError:
 
 
 @pytest.mark.parametrize("resolve", [True, False], ids=["resolved", "unresolved"])
-def test_a_validation_error_in_preprocess_fails_the_task_before_it_runs(
+def test_a_validation_error_in_resolve_inputs_fails_the_task_before_it_runs(
     monkeypatch: pytest.MonkeyPatch, resolve: bool
 ) -> None:
     run = _Run(monkeypatch, ["0"])
@@ -512,7 +507,7 @@ def test_a_validation_error_in_preprocess_fails_the_task_before_it_runs(
     with pytest.raises(ValidationError):
         run.execute(task)
 
-    assert run.events == ["preprocess"]
+    assert run.events == ["resolve_inputs"]
     assert run.task("0").status == TaskStatusModel.FAILED
     assert run.saves == []
 
@@ -528,7 +523,7 @@ def test_a_value_error_with_every_input_resolved_fails_the_task_before_it_runs(
     with pytest.raises(ValueError, match="invalid device configuration"):
         run.execute(task)
 
-    assert run.events == ["preprocess"]
+    assert run.events == ["resolve_inputs"]
     assert run.task("0").status == TaskStatusModel.FAILED
     assert run.saves == []
 
@@ -542,7 +537,7 @@ def test_a_value_error_from_a_task_without_inputs_fails_it_before_it_runs(
     with pytest.raises(ValueError, match="invalid device configuration"):
         run.execute(task)
 
-    assert run.events == ["preprocess"]
+    assert run.events == ["resolve_inputs"]
     assert run.task("0").status == TaskStatusModel.FAILED
     assert run.saves == []
 
@@ -557,14 +552,14 @@ def test_snapshot_reexecution_keeps_snapshot_inputs_without_live_reads(
         {"shots": {"value": 512, "value_type": "int"}},
     )
     run = _Run(monkeypatch, ["0"], snapshot_loader=snapshot_loader)
-    task = _SnapshotTask(run.events, preprocess_raises=False)
+    task = _SnapshotTask(run.events, resolve_inputs_raises=False)
     task.run_parameters = {"shots": RunParameterModel(value=1024, value_type="int")}
 
     run.execute(task)
 
-    # The snapshot is applied before preprocess, which therefore never reads the
+    # The snapshot is applied before resolve_inputs, which therefore never reads the
     # database (the backend raises on a live read), and the flag holds through the run.
-    assert "preprocess:from_snapshot=True" in run.events
+    assert "resolve_inputs:from_snapshot=True" in run.events
     assert "run:from_snapshot=True" in run.events
     assert task.input_parameters_from_snapshot is True
     assert task.run_inputs == {PARAM: 5.1, "readout_amplitude": 0.04, "shots": 512}
@@ -621,7 +616,7 @@ def test_a_batch_validation_failure_fails_only_its_own_qid(
         TaskStatusModel.COMPLETED,
     ]
     assert sorted(run.db.data) == ["0", "2"]
-    assert [event for event in run.events if event.startswith("batch_run")] == ["batch_run:0,1,2"]
+    assert [event for event in run.events if event.startswith("run_batch")] == ["run_batch:0,1,2"]
 
 
 def test_a_batch_persistence_failure_stops_retries_after_saving_the_siblings(
@@ -637,7 +632,7 @@ def test_a_batch_persistence_failure_stops_retries_after_saving_the_siblings(
     # The hardware already measured every qid, so the batch must not be measured again.
     assert caught.value.abort_batch_retry is True
     assert aborts_batch_retry(caught.value)
-    assert [event for event in run.events if event.startswith("batch_run")] == ["batch_run:0,1,2"]
+    assert [event for event in run.events if event.startswith("run_batch")] == ["run_batch:0,1,2"]
     # The siblings after the failing qid are still postprocessed and saved.
     assert [run.task(qid).status for qid in ("0", "1", "2")] == [
         TaskStatusModel.COMPLETED,
@@ -665,8 +660,8 @@ def test_a_batch_checks_every_qid_before_its_single_measurement(
         "resolve_run_parameters",
         "BeforeTaskRunHook:0",
         "BeforeTaskRunHook:1",
-        "batch_run:0,1",
-        "extract_batch_raw_data:0,1",
+        "run_batch:0,1",
+        "batch_raw_data:0,1",
         "postprocess:0",
         "ResultSaver.save",
         "TaskCompletedEvent:0",

@@ -226,7 +226,6 @@ def validate_output_parameters(
         raise ValueError(str(e)) from e
 
     task_model = state_manager.get_task(task_name, task_type, qid)
-    task.attach_task_id(task_model.task_id)
     processed_params = result_processor.attach_metadata(
         output_parameters, execution_id, task_model.task_id
     )

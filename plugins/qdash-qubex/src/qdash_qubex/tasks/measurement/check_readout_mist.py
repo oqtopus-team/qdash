@@ -225,7 +225,7 @@ class CheckReadoutMIST(QubexTask):
         return asdict(cast("Any", value))
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, backend: QubexBackend, qid: str, run_result: RunResult) -> list[Any]:
         """Store processed measurements and fits while excluding raw IQ and schedules."""
         payload = self._payload(run_result)
         data = require_mapping(payload.result.data, "data", owner=_RESULT_NAME)
@@ -253,10 +253,10 @@ class CheckReadoutMIST(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Retain both diagnostic figures and require all requested fits to succeed."""
-        del backend, execution_id, qid
+        del backend, qid
         result = self._payload(run_result).result
         data = require_mapping(result.data, "data", owner=_RESULT_NAME)
         analysis = data["analysis"]

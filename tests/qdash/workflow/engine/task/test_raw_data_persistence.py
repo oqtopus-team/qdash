@@ -90,18 +90,18 @@ class _RawDataTask(MockTask):
         return RunResult(raw_result={})
 
     @override
-    def batch_run(self, backend: Any, qids: list[str]) -> RunResult:
+    def run_batch(self, backend: Any, qids: list[str]) -> RunResult:
         return RunResult(raw_result={})
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, backend: Any, qid: str, run_result: RunResult) -> list[Any]:
         if self._extract_error is not None:
             raise self._extract_error
         return next(iter(self._raw_data.values()))
 
     @override
-    def extract_batch_raw_data(
-        self, backend: Any, run_result: RunResult, qids: list[str]
+    def batch_raw_data(
+        self, backend: Any, qids: list[str], run_result: RunResult
     ) -> dict[str, list[Any]]:
         self.extract_calls.append(list(qids))
         failing = sorted(self._extract_failing_qids.intersection(qids))
@@ -110,9 +110,7 @@ class _RawDataTask(MockTask):
         return {qid: self._raw_data.get(qid, []) for qid in qids}
 
     @override
-    def postprocess(
-        self, backend: Any, execution_id: str, run_result: RunResult, qid: str
-    ) -> PostProcessResult:
+    def postprocess(self, backend: Any, qid: str, run_result: RunResult) -> PostProcessResult:
         self.postprocessed.append(qid)
         self.history_at_postprocess[qid] = list(_history_entry(self._history, qid).raw_data_path)
         error = self._postprocess_errors.get(qid)

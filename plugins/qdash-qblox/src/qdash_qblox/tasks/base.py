@@ -230,7 +230,7 @@ class QbloxTask(BaseTask):
         return {name: np.array(values) for name, values in result.request.axes.items()}
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, backend: BaseBackend, qid: str, run_result: RunResult) -> list[Any]:
         """Return the averaged complex signal and its axes, labeled live or replay.
 
         A JSON provenance record goes with it, so the replay digest, the recorded inputs, and

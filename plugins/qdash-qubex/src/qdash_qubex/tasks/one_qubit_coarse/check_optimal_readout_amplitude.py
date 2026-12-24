@@ -75,13 +75,13 @@ class CheckOptimalReadoutAmplitude(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Process the results of the task."""
         result = run_result.raw_result
         label = self.get_qubit_label(backend, qid)
         self.output_parameters["readout_amplitude"].value = result["optimal_amplitude"]
-        output_parameters = self.attach_execution_id(execution_id)
+        output_parameters = self.output_parameters
         fig1 = result.figures["readout_fidelity"]
         fig2 = result.figures[f"{label}_prepared_0"]
         fig3 = result.figures[f"{label}_prepared_1"]

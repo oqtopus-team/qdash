@@ -58,9 +58,8 @@ def test_check_qubit_spectroscopy_outputs_uplifted_coarse_control_amplitude_and_
 
     result = task.postprocess(
         backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
-        run_result=RunResult(raw_result={"Q00": {"fig": raw_fig}}),
         qid="0",
+        run_result=RunResult(raw_result={"Q00": {"fig": raw_fig}}),
     )
 
     assert result.output_parameters["coarse_qubit_frequency"].value == 4.321
@@ -101,9 +100,8 @@ def test_check_qubit_spectroscopy_does_not_output_invalid_frequency(monkeypatch)
 
     result = task.postprocess(
         backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
-        run_result=RunResult(raw_result={"Q00": {"fig": raw_fig}}),
         qid="0",
+        run_result=RunResult(raw_result={"Q00": {"fig": raw_fig}}),
     )
 
     assert result.output_parameters == {}
@@ -130,9 +128,8 @@ def test_check_qubit_spectroscopy_enables_trim_retry(monkeypatch) -> None:
 
     task.postprocess(
         backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
-        run_result=RunResult(raw_result={"Q00": {"fig": raw_fig}}),
         qid="0",
+        run_result=RunResult(raw_result={"Q00": {"fig": raw_fig}}),
     )
 
     estimate.assert_called_once_with(raw_fig, task._analysis_config, retry_with_trim=True)
@@ -498,9 +495,8 @@ def _postprocess_f01(
     )
     return task.postprocess(
         backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
-        run_result=RunResult(raw_result={"Q00": {"fig": raw_fig}}),
         qid="0",
+        run_result=RunResult(raw_result={"Q00": {"fig": raw_fig}}),
     )
 
 

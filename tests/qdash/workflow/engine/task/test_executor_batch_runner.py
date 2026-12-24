@@ -1,4 +1,4 @@
-"""TaskExecutor runs a task's batch through its ``BatchRunner`` and keeps legacy batch hooks."""
+"""TaskExecutor runs a task's batch through its ``BatchRunner``, which a batch requires."""
 
 from __future__ import annotations
 
@@ -16,13 +16,11 @@ from qdash.plugin_sdk import (
     OutputParameterModel,
     OutputParameterSpec,
     PostProcessResult,
-    PreProcessResult,
     RunParameterModel,
     RunResult,
 )
 from qdash.workflow.engine.task.artifacts import extract_batch_raw_data
 from qdash.workflow.engine.task.executor import TaskExecutor
-from qdash.workflow.engine.task.legacy_batch import LegacyBatchRunner, resolve_batch_runner
 from qdash.workflow.engine.task.types import TaskExecutionError
 
 if TYPE_CHECKING:
@@ -46,8 +44,8 @@ class RecordingRunner(BatchRunner):
         self.error: BaseException | None = None
 
     @override
-    def prepare_inputs(self, backend: Any, qid: str) -> None:
-        self.events.append(f"prepare_inputs:{qid}")
+    def resolve_inputs(self, backend: Any, qid: str) -> None:
+        self.events.append(f"resolve_inputs:{qid}")
 
     @override
     def input_parameters(self, qid: str) -> Mapping[str, InputParameterModel] | None:
@@ -78,14 +76,14 @@ class RecordingRunner(BatchRunner):
 
     @override
     def extract_raw_data(
-        self, backend: Any, run_result: RunResult, qids: list[str]
+        self, backend: Any, qids: list[str], run_result: RunResult
     ) -> dict[str, list[Any]] | None:
         self.events.append(f"extract_raw_data:{','.join(qids)}")
         return self.raw_data
 
 
 class RunnerTask:
-    """A task with a runner; its legacy batch hooks only record that they were called."""
+    """A task with a runner that records the task hooks a batch calls."""
 
     persist_calibration_note = True
     is_mux_level = False
@@ -118,8 +116,8 @@ class RunnerTask:
     def is_coupling_task(self) -> bool:
         return False
 
-    def preprocess(self, backend: Any, qid: str) -> PreProcessResult:
-        raise AssertionError("batch execution runs no preprocess")
+    def resolve_inputs(self, backend: Any, qid: str) -> None:
+        raise AssertionError("batch execution runs no resolve_inputs")
 
     def validate_run_snapshot(self, parameters: Mapping[str, Any]) -> None:
         pass
@@ -133,39 +131,17 @@ class RunnerTask:
     def run(self, backend: Any, qid: str) -> RunResult:
         raise AssertionError("batch execution runs no single run")
 
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
-        return []
+    def extract_raw_data(self, backend: Any, qid: str, run_result: RunResult) -> list[Any]:
+        self.events.append(f"extract_raw_data:{qid}")
+        return [{"fallback": qid}]
 
-    def postprocess(
-        self, backend: Any, execution_id: str, run_result: RunResult, qid: str
-    ) -> PostProcessResult:
+    def postprocess(self, backend: Any, qid: str, run_result: RunResult) -> PostProcessResult:
         self.events.append(f"postprocess:{qid}")
         return PostProcessResult(output_parameters={"f": OutputParameterModel(value=5.0)})
 
-    def attach_task_id(self, task_id: str) -> dict[str, OutputParameterModel]:
-        return {}
 
-    # Legacy hooks a runner supersedes.
-    def batch_run(self, backend: Any, qids: list[str]) -> RunResult:
-        self.events.append("legacy:batch_run")
-        return RunResult(raw_result={qid: {} for qid in qids})
-
-    def post_batch_run_parameters(self, qid: str) -> dict[str, RunParameterModel] | None:
-        self.events.append("legacy:post_batch_run_parameters")
-        return None
-
-    def prepare_batch_mux_participants(self, participants_by_rep: Mapping[str, list[str]]) -> None:
-        self.events.append("legacy:prepare_batch_mux_participants")
-
-    def extract_batch_raw_data(
-        self, backend: Any, run_result: RunResult, qids: list[str]
-    ) -> dict[str, list[Any]]:
-        self.events.append(f"extract_batch_raw_data:{','.join(qids)}")
-        return {qid: [{"fallback": qid}] for qid in qids}
-
-
-class LegacyTask(RunnerTask):
-    """A task built for contract 1.0: no runner, only ``batch_run`` and legacy hooks."""
+class TaskWithoutRunner(RunnerTask):
+    """A task that provides no ``BatchRunner``, so it supports only single runs."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -228,18 +204,18 @@ def test_the_executor_drives_every_runner_hook_in_order(
     )
 
     assert task.events == [
-        "prepare_inputs:0",
+        "resolve_inputs:0",
         "put_inputs:0:0.0",
         "resolve_run_parameters:0",
         "put_run:0:128",
         "record_run_parameters:0",
-        "prepare_inputs:4",
+        "resolve_inputs:4",
         "put_inputs:4:0.04",
         "resolve_run_parameters:4",
         "put_run:4:128",
         "record_run_parameters:4",
         # qid 8 has no resolved inputs, so none are recorded for it.
-        "prepare_inputs:8",
+        "resolve_inputs:8",
         "resolve_run_parameters:8",
         "put_run:8:128",
         "record_run_parameters:8",
@@ -330,10 +306,10 @@ def test_a_runner_without_raw_data_falls_back_to_the_tasks_extraction() -> None:
     task = RunnerTask()
     run_result = RunResult(raw_result={})
 
-    extracted = extract_batch_raw_data(task, task.batch_runner, MagicMock(), run_result, ["0", "4"])
+    extracted = extract_batch_raw_data(task, task.batch_runner, MagicMock(), ["0", "4"], run_result)
 
     assert extracted == {"0": [{"fallback": "0"}], "4": [{"fallback": "4"}]}
-    assert task.events == ["extract_raw_data:0,4", "extract_batch_raw_data:0,4"]
+    assert task.events == ["extract_raw_data:0,4", "extract_raw_data:0", "extract_raw_data:4"]
 
 
 def test_runner_raw_data_is_limited_to_the_requested_qids() -> None:
@@ -341,32 +317,11 @@ def test_runner_raw_data_is_limited_to_the_requested_qids() -> None:
     task.batch_runner.raw_data = {"0": [{"raw": 0}], "9": [{"raw": 9}]}
 
     extracted = extract_batch_raw_data(
-        task, task.batch_runner, MagicMock(), RunResult(raw_result={}), ["0", "4"]
+        task, task.batch_runner, MagicMock(), ["0", "4"], RunResult(raw_result={})
     )
 
     assert extracted == {"0": [{"raw": 0}], "4": []}
-    assert "extract_batch_raw_data:0,4" not in task.events
-
-
-def test_a_task_without_a_runner_runs_its_legacy_batch_hooks(
-    state_manager: MagicMock, data_saver: MagicMock
-) -> None:
-    task = LegacyTask()
-
-    _, results = _executor(state_manager, data_saver).execute_batch(
-        task,
-        _Session(),  # ty: ignore[invalid-argument-type]
-        ["0", "4"],
-    )
-
-    assert all(result.success for result in results.values())
-    assert [event for event in task.events if event.startswith(("legacy", "extract"))] == [
-        "legacy:prepare_batch_mux_participants",
-        "legacy:batch_run",
-        "legacy:post_batch_run_parameters",
-        "legacy:post_batch_run_parameters",
-        "extract_batch_raw_data:0,4",
-    ]
+    assert "extract_raw_data:0" not in task.events
 
 
 @pytest.mark.parametrize(
@@ -374,37 +329,24 @@ def test_a_task_without_a_runner_runs_its_legacy_batch_hooks(
     [None, MagicMock(), object()],
     ids=["none", "mock", "not-a-runner"],
 )
-def test_only_a_batch_runner_instance_counts_as_a_runner(value: object) -> None:
-    task: Any = LegacyTask()
+def test_a_batch_fails_before_any_hardware_work_without_a_batch_runner(
+    state_manager: MagicMock, data_saver: MagicMock, value: object
+) -> None:
+    task: Any = TaskWithoutRunner()
     task.batch_runner = value
 
-    assert isinstance(resolve_batch_runner(task), LegacyBatchRunner)
+    with pytest.raises(TaskExecutionError) as raised:
+        _executor(state_manager, data_saver).execute_batch(
+            task,
+            _Session(),  # ty: ignore[invalid-argument-type]
+            ["0", "4"],
+        )
 
-
-def test_a_task_with_a_runner_resolves_to_it() -> None:
-    task = RunnerTask()
-    assert resolve_batch_runner(task) is task.batch_runner
-
-
-def test_the_legacy_adapter_forwards_to_the_contract_1_0_hooks() -> None:
-    task = LegacyTask()
-    runner = resolve_batch_runner(task)
-
-    runner.prepare_inputs(MagicMock(), "0")
-    runner.record_run_parameters("0")
-    runner.prepare_mux_participants({"0": ["0", "1"]})
-    result = runner.run(MagicMock(), ["0", "4"])
-
-    assert runner.input_parameters("0") is None
-    assert runner.post_run_parameters("0") is None
-    assert runner.extract_raw_data(MagicMock(), RunResult(raw_result={}), ["0"]) is None
-    assert runner.postprocess(MagicMock(), "exec", RunResult(raw_result={}), "0") is None
-    assert result is not None
-    assert task.events == [
-        "legacy:prepare_batch_mux_participants",
-        "legacy:batch_run",
-        "legacy:post_batch_run_parameters",
-    ]
+    assert isinstance(raised.value.__cause__, NotImplementedError)
+    assert "does not support batch execution" in str(raised.value.__cause__)
+    assert task.events == []
+    failed = state_manager.update_task_status_to_failed.call_args_list
+    assert sorted(call.args[3] for call in failed) == ["0", "4"]
 
 
 class PostprocessingRunner(RecordingRunner):
@@ -412,7 +354,7 @@ class PostprocessingRunner(RecordingRunner):
 
     @override
     def postprocess(
-        self, backend: Any, execution_id: str, run_result: RunResult, qid: str
+        self, backend: Any, qid: str, run_result: RunResult
     ) -> PostProcessResult | None:
         self.events.append(f"runner.postprocess:{qid}")
         if qid != "0":
@@ -447,8 +389,8 @@ def test_a_single_run_never_calls_the_runner_postprocess(
 ) -> None:
     class SingleRunTask(RunnerTask):
         @override
-        def preprocess(self, backend: Any, qid: str) -> PreProcessResult:
-            return PreProcessResult()
+        def resolve_inputs(self, backend: Any, qid: str) -> None:
+            pass
 
         @override
         def prepare_run(self, backend: Any, qid: str) -> None:

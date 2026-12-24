@@ -188,7 +188,7 @@ class LabOneQTask(BaseTask):
         raise NotImplementedError
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, backend: BaseBackend, qid: str, run_result: RunResult) -> list[Any]:
         """Return the complex result and its calibration traces, tagged with their origin."""
         result = self.acquisition(run_result)
         request = result.request

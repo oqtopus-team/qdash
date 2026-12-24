@@ -126,7 +126,7 @@ class CheckThermalExcitation(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Publish the thermal excitation probability."""
         data = run_result.raw_result.data
@@ -151,6 +151,6 @@ class CheckThermalExcitation(QubexTask):
             ),
         )
         return PostProcessResult(
-            output_parameters=self.attach_execution_id(execution_id),
+            output_parameters=self.output_parameters,
             validation_error=validation_error,
         )

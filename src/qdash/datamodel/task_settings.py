@@ -10,7 +10,7 @@ A task settings entry holds the settings that apply to one task::
 
 ``run`` holds experiment configuration declared in the task's ``run_spec``.
 ``input`` holds overrides for calibration inputs declared in the task's
-``input_spec``; they replace the resolved baseline after preprocessing.
+``input_spec``; they replace the baseline ``resolve_inputs`` resolved.
 ``update_calibration_parameters`` is an execution policy, not a task parameter;
 when it is absent the next layer decides.
 

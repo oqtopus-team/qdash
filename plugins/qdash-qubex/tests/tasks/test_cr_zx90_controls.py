@@ -180,7 +180,7 @@ def _run_task(
     monkeypatch.setattr(task, "save_calibration", save)
     backend = _backend(exp)
     run_result = task.run(backend, "0-1")
-    return task.postprocess(backend, "exec", run_result, "0-1"), save
+    return task.postprocess(backend, "0-1", run_result), save
 
 
 def test_zx90_default_forwards_input_ramptime_and_default_bounds(

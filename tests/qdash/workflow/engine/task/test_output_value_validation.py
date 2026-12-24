@@ -28,9 +28,6 @@ VALID = [None, 0, 0.0, -1.5, 5.25]
 class _Task:
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
 
-    def __init__(self) -> None:
-        self.attached: list[str] = []
-
     @staticmethod
     def get_name() -> str:
         return "CheckProbe"
@@ -38,10 +35,6 @@ class _Task:
     @staticmethod
     def get_task_type() -> str:
         return "qubit"
-
-    def attach_task_id(self, task_id: str) -> dict[str, OutputParameterModel]:
-        self.attached.append(task_id)
-        return {}
 
 
 def _unvalidated(field: str, item: object) -> ParameterModel:
@@ -105,7 +98,6 @@ def test_postprocess_validates_outputs_exactly_once(monkeypatch: pytest.MonkeyPa
 
     values.assert_called_once()
     fidelity.assert_called_once()
-    assert task.attached == ["task-42"]
     assert validated.parameters["f"].execution_id == "exec-1"
     assert validated.parameters["f"].task_id == "task-42"
 
@@ -129,5 +121,4 @@ def test_postprocess_rejection_touches_no_task_state(monkeypatch: pytest.MonkeyP
     values.assert_called_once()
     fidelity.assert_not_called()
     state_manager.get_task.assert_not_called()
-    assert task.attached == []
     assert output.task_id == ""

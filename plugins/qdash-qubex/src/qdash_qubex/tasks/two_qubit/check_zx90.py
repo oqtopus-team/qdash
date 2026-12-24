@@ -124,11 +124,11 @@ class CheckZX90(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         control, target = self.get_coupling_labels(backend, qid)
         result = run_result.raw_result
-        output_parameters = self.attach_execution_id(execution_id)
+        output_parameters = self.output_parameters
         figures, warnings = build_figures(
             lambda: [
                 result.data[control].plot(normalize=True, return_figure=True),

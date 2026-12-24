@@ -126,7 +126,7 @@ class CheckChevron(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
@@ -200,7 +200,7 @@ class CheckChevron(QubexTask):
         )
         self.output_parameters["qubit_frequency"].value = resonant_frequency_value
         self.output_parameters["control_amplitude"].value = target_control_amplitude
-        output_parameters = self.attach_execution_id(execution_id)
+        output_parameters = self.output_parameters
 
         figures_map = getattr(result, "figures", None)
         figures: list[go.Figure] = []

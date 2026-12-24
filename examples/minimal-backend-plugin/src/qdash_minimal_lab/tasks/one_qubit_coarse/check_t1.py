@@ -223,7 +223,7 @@ class CheckT1(MinimalLabTask):
 
     @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         result = self.experiment_result(run_result)
         delays, signal = result.sweep, result.signal

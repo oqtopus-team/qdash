@@ -291,7 +291,7 @@ class QMTask(BaseTask):
     A subclass implements :meth:`program_request`, which validates its run parameters and
     inputs and returns the request its own QUA builder serves. :meth:`prepare_run` checks
     that request before the cluster is claimed, and :meth:`run` hands it to
-    :meth:`QMBackend.run_qua_program`. The SDK's default ``preprocess`` resolves the declared
+    :meth:`QMBackend.run_qua_program`. The SDK's default ``resolve_inputs`` resolves the declared
     inputs from the qubit's stored calibration; the QuAM state supplies the pulses and wiring,
     and an input only overrides what it names.
     """
@@ -364,7 +364,7 @@ class QMTask(BaseTask):
         return {name: np.array(values) for name, values in result.request.axes.items()}
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, backend: BaseBackend, qid: str, run_result: RunResult) -> list[Any]:
         """Return the averaged complex IQ and its sweep axes, saved before postprocessing."""
         result = self.program_result(run_result)
         return [

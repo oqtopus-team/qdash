@@ -12,7 +12,6 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterModel,
     ParameterModel,
-    PreProcessResult,
     RunParameterSpec,
     RunResult,
     Unit,
@@ -97,10 +96,10 @@ class QubexTask(BaseTask):
     # Only concrete subclasses with a name should be registered
 
     @override
-    def preprocess(self, backend: "QubexBackend", qid: str) -> PreProcessResult:
+    def resolve_inputs(self, backend: "QubexBackend", qid: str) -> None:
         """Resolve the declared inputs from the stored calibration, as ``BaseTask`` does.
 
-        This keeps its own resolver instead of ``BaseTask.preprocess`` because Qubex
+        This keeps its own resolver instead of ``BaseTask.resolve_inputs`` because Qubex
         tasks rely on behavior the SDK default does not have: a coupling task's
         ``control`` and ``target`` inputs fall back to the coupling record, a missing
         ``database_required`` input raises here (which the executor defers until input
@@ -114,19 +113,10 @@ class QubexTask(BaseTask):
             backend: Qubex backend object
             qid: Qubit ID (or "control-target" for coupling tasks)
 
-        Returns:
-        -------
-            PreProcessResult with populated input_parameters
-
         """
         reads_calibration = self.task_type != "system" and qid != ""
         if reads_calibration and self.input_parameters and not self.input_parameters_from_snapshot:
             self._load_parameters_from_db(backend, qid)
-
-        return PreProcessResult(
-            input_parameters=self.input_parameters,
-            run_parameters=self.run_parameters,
-        )
 
     @override
     def resolve_run_parameters(self, backend: "QubexBackend", qid: str) -> None:
@@ -301,7 +291,7 @@ class QubexTask(BaseTask):
         """Resolve one MUX member's inputs from its own stored calibration.
 
         Uses the same lookup, fallback names, and unit conversion as
-        ``preprocess`` but into fresh models, so the representative's
+        ``resolve_inputs`` but into fresh models, so the representative's
         ``input_parameters`` stay unchanged. Explicit input overrides are not
         applied: they set the representative's inputs, not each member's.
         """
@@ -346,15 +336,20 @@ class QubexTask(BaseTask):
             yield
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(
+        self, backend: "QubexBackend", qid: str, run_result: RunResult
+    ) -> list[Any]:
         """Return NetCDF-serializable artifacts from the unprocessed Qubex result."""
         return extract_qubex_raw_data(run_result.raw_result)
 
-    @override
-    def extract_batch_raw_data(
-        self, backend: "QubexBackend", run_result: RunResult, qids: list[str]
+    def batch_raw_data_by_qid(
+        self, backend: "QubexBackend", qids: list[str], run_result: RunResult
     ) -> dict[str, list[Any]]:
-        """Return NetCDF artifacts grouped by the qid represented in a batch result."""
+        """Return NetCDF artifacts grouped by the qid represented in a batch result.
+
+        The Qubex batch runners extract a batch's raw data with this, unless the task
+        gives its runner its own extraction step.
+        """
         raw_result = run_result.raw_result
         result_by_label = raw_result if isinstance(raw_result, Mapping) else None
         if result_by_label is None:
@@ -504,18 +499,17 @@ class QubexTask(BaseTask):
         return None if parameter.value is None else parameter.get_value()
 
     def build_output_parameters(
-        self, execution_id: str, values: Mapping[str, Any] | None = None
+        self, values: Mapping[str, Any] | None = None
     ) -> dict[str, OutputParameterModel]:
-        """Return a copy of ``output_parameters`` with ``values`` and ``execution_id`` set.
+        """Return a copy of ``output_parameters`` with ``values`` set.
 
         ``self.output_parameters`` is left unchanged, so a batch task can build each
-        qid's outputs without one qid's values leaking into the next.
+        qid's outputs without one qid's values leaking into the next. QDash stamps the
+        execution and task ids on the outputs a task returns.
         """
         output_parameters = copy.deepcopy(self.output_parameters)
         for name, value in (values or {}).items():
             output_parameters[name].value = value
-        for parameter in output_parameters.values():
-            parameter.execution_id = execution_id
         return output_parameters
 
     def _is_frequency_overridden(self, backend: "QubexBackend", qid: str) -> bool:
@@ -558,7 +552,7 @@ class QubexTask(BaseTask):
         """Apply readout_amplitude, control_amplitude, and control_frequency overrides.
 
         Overrides are declared on the workflow ``TaskCall`` input and applied to
-        ``input_parameters`` by TaskExecutor after preprocess. Modified amplitudes are
+        ``input_parameters`` by TaskExecutor after resolve_inputs. Modified amplitudes are
         restored on exit, even if an exception occurs.
 
         readout_frequency is not handled here because ``resonator.frequency`` is

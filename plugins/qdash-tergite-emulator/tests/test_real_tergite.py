@@ -45,11 +45,11 @@ def make_backend(store, **options):
 
 def execute(task_class, backend, store, qid):
     task = task_class()
-    task.preprocess(backend, qid)
+    task.resolve_inputs(backend, qid)
     task.prepare_run(backend, qid)
     run_result = task.run(backend, qid)
-    raw_data = task.extract_raw_data(run_result)
-    result = task.postprocess(backend, "exec", run_result, qid)
+    raw_data = task.extract_raw_data(backend, qid, run_result)
+    result = task.postprocess(backend, qid, run_result)
     assert result.validation_error is None, (task_class.name, result.validation_error)
     store.publish(qid, result.output_parameters)
     return raw_data, result
@@ -155,7 +155,7 @@ def test_a_node_without_its_upstream_calibration_fails(store, tmp_path):
     try:
         # QDash refuses to run a task whose required inputs are not stored.
         with pytest.raises(ValueError, match="Required input parameter 'readout_frequency'"):
-            CheckRabi().preprocess(backend, "0")
+            CheckRabi().resolve_inputs(backend, "0")
         # Run anyway, and Tergite cannot compile a schedule without the readout clock.
         task = CheckRabi()
         task.prepare_run(backend, "0")

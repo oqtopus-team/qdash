@@ -200,7 +200,7 @@ class CheckQuantumEfficiency(QubexTask):
         return RunResult(raw_result=result)
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, backend: QubexBackend, qid: str, run_result: RunResult) -> list[Any]:
         """Build a compact NetCDF artifact from stable numerical result fields."""
         data = require_mapping(run_result.raw_result.data, "data", owner=_RESULT_NAME)
         snr = require_mapping(data["snr"], "snr", owner=_RESULT_NAME)
@@ -256,7 +256,7 @@ class CheckQuantumEfficiency(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Publish the efficiency, retain values above one, and expose only overview."""
         del backend, qid
@@ -274,7 +274,7 @@ class CheckQuantumEfficiency(QubexTask):
             overview = result.figure
         figures = [] if overview is None else [overview]
         return PostProcessResult(
-            output_parameters=self.attach_execution_id(execution_id),
+            output_parameters=self.output_parameters,
             figures=figures,
             validation_error=finite_value_error(
                 efficiency,

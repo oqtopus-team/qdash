@@ -181,7 +181,7 @@ class CheckEFRabi(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         exp = self.get_experiment(backend)
         ef_label = exp.ctx.resolve_ef_label(self.get_qubit_label(backend, qid))
@@ -201,7 +201,7 @@ class CheckEFRabi(QubexTask):
         for name, value in values.items():
             self.output_parameters[name].value = float(value)
         return PostProcessResult(
-            output_parameters=self.attach_execution_id(execution_id),
+            output_parameters=self.output_parameters,
             figures=[result.data[ef_label].fit()["fig"]],
             validation_error=self._validation_error(param, ef_label),
         )

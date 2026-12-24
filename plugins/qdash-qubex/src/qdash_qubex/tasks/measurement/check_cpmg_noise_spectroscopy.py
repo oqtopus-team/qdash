@@ -244,7 +244,7 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
         return str(targets[0]), data
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, backend: QubexBackend, qid: str, run_result: RunResult) -> list[Any]:
         """Build a NetCDF artifact retaining CPMG curves and fit diagnostics."""
         target, data = self._target_payload(run_result.raw_result)
         time_range = data.get("time_range")
@@ -281,10 +281,10 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Retain summary and heatmap figures and require one successful fit."""
-        del backend, execution_id, qid
+        del backend, qid
         result = run_result.raw_result
         target, data = self._target_payload(result)
         figures_by_name = result.figures or {}

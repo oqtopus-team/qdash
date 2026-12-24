@@ -183,7 +183,7 @@ class CheckCouplingStrength(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         data = run_result.raw_result.data
         zeta = data.get("zeta")
@@ -205,7 +205,7 @@ class CheckCouplingStrength(QubexTask):
         self.output_parameters["qubit_qubit_coupling_strength"].value = from_ghz(strength, Unit.MHz)
 
         figure = data.get("fig")
-        output_parameters = dict(self.attach_execution_id(execution_id))
+        output_parameters = dict(self.output_parameters)
         if strength is None:
             output_parameters.pop("qubit_qubit_coupling_strength")
         return PostProcessResult(

@@ -253,7 +253,7 @@ class CheckQubitFrequencyWindow(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Estimate the narrowed search window and build the review figure."""
         del backend
@@ -293,8 +293,6 @@ class CheckQubitFrequencyWindow(QubexTask):
         output_parameters["qubit_frequency_window_min"].value = window.window_min
         output_parameters["qubit_frequency_window_max"].value = window.window_max
         output_parameters["window_center_frequency"].value = window.center_frequency
-        for parameter in output_parameters.values():
-            parameter.execution_id = execution_id
 
         run_logger(logger).info(f"[{self.name}] qid={qid} {window.reason}")
         return PostProcessResult(output_parameters=output_parameters, figures=[figure])

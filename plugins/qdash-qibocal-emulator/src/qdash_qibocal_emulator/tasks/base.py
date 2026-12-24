@@ -1,6 +1,6 @@
 """Shared behavior of the calibration tasks that run on the ``qibocal_emulator`` backend.
 
-A task resolves its ``input_spec`` from the QDash calibration database in preprocess,
+A task resolves its ``input_spec`` from the QDash calibration database in ``resolve_inputs``,
 applies the resolved values to the Qibolab platform just before it runs, runs one
 Qibocal protocol, and turns the protocol's fit into QDash outputs in QDash units.
 """
@@ -19,7 +19,6 @@ from qdash.plugin_sdk import (
     BaseBackend,
     BaseTask,
     PreFitRawData,
-    PreProcessResult,
     RunResult,
 )
 from qdash.plugin_sdk.input_resolution import resolve_database_inputs
@@ -146,19 +145,16 @@ class QibocalEmulatorTask(BaseTask):
         return backend
 
     @override
-    def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
+    def resolve_inputs(self, backend: BaseBackend, qid: str) -> None:
         """Resolve the declared inputs from the qubit's stored calibration."""
         declarations = self.__class__.input_spec
         if declarations and qid and not self.input_parameters_from_snapshot:
             stored = self.qibocal_backend(backend).calibration_data(qid)
             resolved = resolve_database_inputs(declarations, stored, self.input_parameters)
             # Keep what was stored before failing: QDash applies input overrides after a failed
-            # preprocess, and they may supply only the missing inputs.
+            # resolve_inputs, and they may supply only the missing inputs.
             self.input_parameters = resolved.inputs
             resolved.raise_for_missing()
-        return PreProcessResult(
-            input_parameters=self.input_parameters, run_parameters=self.run_parameters
-        )
 
     def platform_inputs(self) -> dict[str, float]:
         """Return the resolved inputs the platform takes, in QDash units."""
@@ -214,7 +210,7 @@ class QibocalEmulatorTask(BaseTask):
         return RunResult(raw_result=output)
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, backend: BaseBackend, qid: str, run_result: RunResult) -> list[Any]:
         """Return the acquired data of the task's qubit, saved before the fit runs.
 
         A single-qubit run records one target; any other output has no qubit to export.

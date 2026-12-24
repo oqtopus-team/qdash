@@ -82,11 +82,11 @@ class Check1QGateCoherenceLimit(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         result = run_result.raw_result
         self.output_parameters["one_qubit_gate_coherence_limit"].value = result["fidelity"]
-        output_parameters = self.attach_execution_id(execution_id)
+        output_parameters = self.output_parameters
         t1_ns = result["t1_ns"]
         t2_ns = result["t2_ns"]
         fig = make_gate_time_sweep_figure(

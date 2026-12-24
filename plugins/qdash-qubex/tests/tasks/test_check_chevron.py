@@ -106,16 +106,11 @@ def test_check_chevron_postprocess_extracts_frequency_and_figures(monkeypatch) -
     )
 
     result = task.postprocess(
-        backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
-        run_result=RunResult(raw_result=raw_result),
-        qid="0",
+        backend=cast("QubexBackend", object()), qid="0", run_result=RunResult(raw_result=raw_result)
     )
 
     assert result.output_parameters["qubit_frequency"].value == 4.321
     assert result.output_parameters["control_amplitude"].value == pytest.approx(0.0875)
-    assert result.output_parameters["qubit_frequency"].execution_id == "exec-1"
-    assert result.output_parameters["control_amplitude"].execution_id == "exec-1"
     assert len(result.figures) == 3
     assert result.validation_error is None
 
@@ -152,10 +147,7 @@ def test_check_chevron_clips_estimated_control_amplitude(
     )
 
     result = task.postprocess(
-        backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
-        run_result=RunResult(raw_result=raw_result),
-        qid="0",
+        backend=cast("QubexBackend", object()), qid="0", run_result=RunResult(raw_result=raw_result)
     )
 
     assert result.output_parameters["control_amplitude"].value == expected_amplitude
@@ -186,10 +178,7 @@ def test_check_chevron_rejects_invalid_peak_background_rms_ratio(
     )
 
     result = task.postprocess(
-        backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
-        run_result=RunResult(raw_result=raw_result),
-        qid="0",
+        backend=cast("QubexBackend", object()), qid="0", run_result=RunResult(raw_result=raw_result)
     )
 
     assert result.validation_error is not None
@@ -210,10 +199,7 @@ def test_check_chevron_rejects_zero_rabi_frequency(monkeypatch) -> None:
     )
 
     result = task.postprocess(
-        backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
-        run_result=RunResult(raw_result=raw_result),
-        qid="0",
+        backend=cast("QubexBackend", object()), qid="0", run_result=RunResult(raw_result=raw_result)
     )
 
     assert result.output_parameters["control_amplitude"].value is None
@@ -239,10 +225,7 @@ def test_check_chevron_rejects_invalid_peak_background_rms_ratio_threshold(
     )
 
     result = task.postprocess(
-        backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
-        run_result=RunResult(raw_result=raw_result),
-        qid="0",
+        backend=cast("QubexBackend", object()), qid="0", run_result=RunResult(raw_result=raw_result)
     )
 
     assert result.validation_error is not None
@@ -268,10 +251,7 @@ def test_check_chevron_rejects_invalid_target_omega_rabi(
     )
 
     result = task.postprocess(
-        backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
-        run_result=RunResult(raw_result=raw_result),
-        qid="0",
+        backend=cast("QubexBackend", object()), qid="0", run_result=RunResult(raw_result=raw_result)
     )
 
     assert result.output_parameters["control_amplitude"].value is None
@@ -307,10 +287,7 @@ def test_check_chevron_rejects_invalid_qubit_frequency(
     )
 
     result = task.postprocess(
-        backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
-        run_result=RunResult(raw_result=raw_result),
-        qid="0",
+        backend=cast("QubexBackend", object()), qid="0", run_result=RunResult(raw_result=raw_result)
     )
 
     assert result.output_parameters["qubit_frequency"].value == expected_output
@@ -328,7 +305,6 @@ def test_check_chevron_rejects_unsupported_result_type(monkeypatch) -> None:
     ):
         task.postprocess(
             backend=cast("QubexBackend", object()),
-            execution_id="exec-1",
-            run_result=RunResult(raw_result=object()),
             qid="0",
+            run_result=RunResult(raw_result=object()),
         )

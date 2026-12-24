@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-@pytest.mark.parametrize("name", ["BaseTask", "PreProcessResult", "PostProcessResult", "RunResult"])
+@pytest.mark.parametrize("name", ["BaseTask", "PostProcessResult", "RunResult"])
 def test_from_import_of_moved_symbol_points_to_plugin_sdk(tmp_path: Path, name: str) -> None:
     # Run a real from-import: that statement is what would turn an AttributeError into a bare
     # "cannot import name" message.

@@ -519,7 +519,7 @@ def test_coarse_control_amplitude_override_survives_database_resolution() -> Non
     task = ExecutionRunner(config)._create_task_instance("CheckAdaptiveChevron", None)
     assert isinstance(task, CheckAdaptiveChevron)
 
-    # What QubexTask.preprocess does for a fresh execution.
+    # What QubexTask.resolve_inputs does for a fresh execution.
     calibration_data = {
         "coarse_control_amplitude": {"value": 0.2},
         "control_frequency": {"value": 7.0, "unit": "GHz"},

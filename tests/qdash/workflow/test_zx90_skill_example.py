@@ -371,7 +371,7 @@ def _run_createzx90(
     monkeypatch.setattr(task, "save_calibration", save)
     backend = cast("QubexBackend", SimpleNamespace(get_instance=lambda: exp))
     run_result = task.run(backend, "0-1")
-    post = task.postprocess(backend, "exec", run_result, "0-1")
+    post = task.postprocess(backend, "0-1", run_result)
     return upstream, spy, previous, post, save
 
 

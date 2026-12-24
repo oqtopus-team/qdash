@@ -177,14 +177,12 @@ def test_build_output_parameters_leaves_the_task_outputs_unchanged() -> None:
     task = CheckAdaptiveChevron()
     before = {name: model.model_copy() for name, model in task.output_parameters.items()}
 
-    outputs = task.build_output_parameters("exec-1", {"qubit_frequency": 4.2})
+    outputs = task.build_output_parameters({"qubit_frequency": 4.2})
 
     assert outputs["qubit_frequency"].value == 4.2
-    assert {model.execution_id for model in outputs.values()} == {"exec-1"}
     assert outputs["qubit_frequency"] is not task.output_parameters["qubit_frequency"]
     for name, model in task.output_parameters.items():
         assert model.value == before[name].value
-        assert model.execution_id == before[name].execution_id
 
 
 def test_max_readout_span_prefers_the_explicit_value() -> None:

@@ -16,10 +16,10 @@ from typing_extensions import override
 from qdash.plugin_sdk import (
     BaseBackend,
     BaseTask,
+    BatchRunner,
     OutputParameterSpec,
     PostProcessResult,
     PreFitRawData,
-    PreProcessResult,
     RunResult,
     Unit,
 )
@@ -67,6 +67,23 @@ def sweep(qid: str) -> PreFitRawData:
     )
 
 
+class RawLabBatchRunner(BatchRunner):
+    """Measures every qid in one sweep and extracts each qid's raw data from it."""
+
+    def __init__(self, task: RawLabTask) -> None:
+        self._task = task
+
+    @override
+    def run(self, backend: Any, qids: list[str]) -> RunResult:
+        return RunResult(raw_result={"qids": qids})
+
+    @override
+    def extract_raw_data(
+        self, backend: Any, qids: list[str], run_result: RunResult
+    ) -> dict[str, list[Any]] | None:
+        return {qid: [sweep(qid)] if self._task.extracted else [] for qid in qids}
+
+
 class RawLabTask(BaseTask):
     """Measures a sweep; subclasses choose whether it extracts raw data and how postprocess ends."""
 
@@ -80,30 +97,25 @@ class RawLabTask(BaseTask):
     extracted: ClassVar[bool] = True
 
     @override
-    def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
-        return PreProcessResult()
+    def resolve_inputs(self, backend: BaseBackend, qid: str) -> None:
+        pass
 
     @override
     def run(self, backend: BaseBackend, qid: str) -> RunResult:
         return RunResult(raw_result={"qids": [qid]})
 
+    @property
     @override
-    def batch_run(self, backend: BaseBackend, qids: list[str]) -> RunResult:
-        return RunResult(raw_result={"qids": qids})
+    def batch_runner(self) -> BatchRunner | None:
+        return RawLabBatchRunner(self)
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, backend: BaseBackend, qid: str, run_result: RunResult) -> list[Any]:
         return [sweep(qid) for qid in run_result.raw_result["qids"]] if self.extracted else []
 
     @override
-    def extract_batch_raw_data(
-        self, backend: BaseBackend, run_result: RunResult, qids: list[str]
-    ) -> dict[str, list[Any]]:
-        return {qid: [sweep(qid)] if self.extracted else [] for qid in qids}
-
-    @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         if self.outcome == "raise":
             raise RuntimeError("fit diverged")

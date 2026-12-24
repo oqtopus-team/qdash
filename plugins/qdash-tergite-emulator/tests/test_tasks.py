@@ -29,11 +29,11 @@ CHAIN = (CheckResonatorSpectroscopy, CheckQubitSpectroscopy, CheckRabi, CheckRam
 def execute(task_class, backend, store, qid=QID):
     """Run one task the way TaskExecutor does and publish its outputs to the store."""
     task = task_class()
-    task.preprocess(backend, qid)
+    task.resolve_inputs(backend, qid)
     task.prepare_run(backend, qid)
     run_result = task.run(backend, qid)
-    raw_data = task.extract_raw_data(run_result)
-    result = task.postprocess(backend, "exec-1", run_result, qid)
+    raw_data = task.extract_raw_data(backend, qid, run_result)
+    result = task.postprocess(backend, qid, run_result)
     if result.validation_error is None:
         store.publish(qid, result.output_parameters)
     return task, raw_data, result
@@ -243,17 +243,17 @@ def test_a_task_without_its_upstream_calibration_fails_before_running(
 ):
     task = task_class()
     with pytest.raises(ValueError, match=f"Required input parameter {missing} was not found"):
-        task.preprocess(make_backend(), QID)
+        task.resolve_inputs(make_backend(), QID)
     assert sessions == []
 
 
 def test_stored_inputs_survive_a_missing_required_input(make_backend, sessions, store):
-    # QDash applies input overrides after a failed preprocess; an override may supply only
+    # QDash applies input overrides after a failed resolve_inputs; an override may supply only
     # qubit_frequency, so the stored readout_frequency must already be resolved.
     store.data[QID] = {"readout_frequency": {"value": 6150.0, "unit": "MHz", "task_id": "t-1"}}
     task = CheckRabi()
     with pytest.raises(ValueError, match="Required input parameter 'qubit_frequency' was not"):
-        task.preprocess(make_backend(), QID)
+        task.resolve_inputs(make_backend(), QID)
     readout = task.input_parameters["readout_frequency"]
     assert readout.value == pytest.approx(6.15)
     assert readout.unit == "GHz"
@@ -337,7 +337,7 @@ def test_rabi_rejects_a_result_without_the_pulse_duration(make_backend, sessions
 def test_a_node_that_cannot_compile_raises(make_backend):
     backend = make_backend()
     task = CheckRabi()
-    # Skipping preprocess leaves no applied readout or qubit frequency, as Tergite would see.
+    # Skipping resolve_inputs leaves no applied readout or qubit frequency, as Tergite would see.
     task.prepare_run(backend, QID)
     with pytest.raises(ValueError, match="undefined"):
         task.run(backend, QID)
@@ -419,6 +419,6 @@ def test_tasks_refuse_another_backend():
         CheckResonatorSpectroscopy().run(Other(), QID)  # ty: ignore[invalid-argument-type]
 
 
-def test_batch_execution_is_not_supported(make_backend):
-    with pytest.raises(NotImplementedError, match="does not implement batch_run"):
-        CheckT1().batch_run(make_backend(), ["0", "1"])
+def test_batch_execution_is_not_supported():
+    assert CheckT1().batch_runner is None
+    assert not CheckT1.supports_batch_run()

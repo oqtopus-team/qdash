@@ -129,11 +129,10 @@ class ZX90InterleavedRandomizedBenchmarking(InterleavedRBTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         label = self.get_coupling_label(backend, qid)
         return self._postprocess_interleaved_rb(
-            execution_id,
             run_result,
             label,
             fidelity_name="zx90_gate_fidelity",

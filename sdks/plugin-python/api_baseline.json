@@ -628,69 +628,20 @@
             }
           ]
         },
-        "attach_execution_id": {
-          "abstract": false,
-          "kind": "method",
-          "parameters": [
-            {
-              "kind": "positional_or_keyword",
-              "name": "execution_id",
-              "required": true
-            }
-          ]
-        },
-        "attach_task_id": {
-          "abstract": false,
-          "kind": "method",
-          "parameters": [
-            {
-              "kind": "positional_or_keyword",
-              "name": "task_id",
-              "required": true
-            }
-          ]
-        },
-        "batch_run": {
-          "abstract": false,
-          "kind": "method",
-          "parameters": [
-            {
-              "kind": "positional_or_keyword",
-              "name": "backend",
-              "required": true
-            },
-            {
-              "kind": "positional_or_keyword",
-              "name": "qids",
-              "required": true
-            }
-          ]
-        },
-        "extract_batch_raw_data": {
-          "abstract": false,
-          "kind": "method",
-          "parameters": [
-            {
-              "kind": "positional_or_keyword",
-              "name": "backend",
-              "required": true
-            },
-            {
-              "kind": "positional_or_keyword",
-              "name": "run_result",
-              "required": true
-            },
-            {
-              "kind": "positional_or_keyword",
-              "name": "qids",
-              "required": true
-            }
-          ]
-        },
         "extract_raw_data": {
           "abstract": false,
           "kind": "method",
           "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "backend",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "qid",
+              "required": true
+            },
             {
               "kind": "positional_or_keyword",
               "name": "run_result",
@@ -808,38 +759,17 @@
             },
             {
               "kind": "positional_or_keyword",
-              "name": "execution_id",
+              "name": "qid",
               "required": true
             },
             {
               "kind": "positional_or_keyword",
               "name": "run_result",
               "required": true
-            },
-            {
-              "kind": "positional_or_keyword",
-              "name": "qid",
-              "required": true
             }
           ]
         },
         "prepare_run": {
-          "abstract": false,
-          "kind": "method",
-          "parameters": [
-            {
-              "kind": "positional_or_keyword",
-              "name": "backend",
-              "required": true
-            },
-            {
-              "kind": "positional_or_keyword",
-              "name": "qid",
-              "required": true
-            }
-          ]
-        },
-        "preprocess": {
           "abstract": false,
           "kind": "method",
           "parameters": [
@@ -898,6 +828,22 @@
           ]
         },
         "resolve_distributed_inputs": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "backend",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "qid",
+              "required": true
+            }
+          ]
+        },
+        "resolve_inputs": {
           "abstract": false,
           "kind": "method",
           "parameters": [
@@ -1044,12 +990,12 @@
             },
             {
               "kind": "positional_or_keyword",
-              "name": "run_result",
+              "name": "qids",
               "required": true
             },
             {
               "kind": "positional_or_keyword",
-              "name": "qids",
+              "name": "run_result",
               "required": true
             }
           ]
@@ -1087,33 +1033,12 @@
             },
             {
               "kind": "positional_or_keyword",
-              "name": "execution_id",
+              "name": "qid",
               "required": true
             },
             {
               "kind": "positional_or_keyword",
               "name": "run_result",
-              "required": true
-            },
-            {
-              "kind": "positional_or_keyword",
-              "name": "qid",
-              "required": true
-            }
-          ]
-        },
-        "prepare_inputs": {
-          "abstract": false,
-          "kind": "method",
-          "parameters": [
-            {
-              "kind": "positional_or_keyword",
-              "name": "backend",
-              "required": true
-            },
-            {
-              "kind": "positional_or_keyword",
-              "name": "qid",
               "required": true
             }
           ]
@@ -1133,6 +1058,22 @@
           "abstract": false,
           "kind": "method",
           "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "qid",
+              "required": true
+            }
+          ]
+        },
+        "resolve_inputs": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "backend",
+              "required": true
+            },
             {
               "kind": "positional_or_keyword",
               "name": "qid",
@@ -3656,28 +3597,6 @@
       "properties": {},
       "stability": "stable"
     },
-    "PreProcessResult": {
-      "abstract_methods": [],
-      "bases": [],
-      "class_attributes": {},
-      "extra": null,
-      "fields": {
-        "input_parameters": {
-          "alias": null,
-          "required": false
-        },
-        "run_parameters": {
-          "alias": null,
-          "required": false
-        }
-      },
-      "frozen": false,
-      "is_protocol": false,
-      "kind": "pydantic_model",
-      "methods": {},
-      "properties": {},
-      "stability": "stable"
-    },
     "PreflightCalibrationCallInfo": {
       "abstract_methods": [],
       "bases": [],
@@ -4817,17 +4736,6 @@
         }
       },
       "properties": {},
-      "stability": "stable"
-    },
-    "batch_run_stub": {
-      "kind": "function",
-      "parameters": [
-        {
-          "kind": "positional_or_keyword",
-          "name": "method",
-          "required": true
-        }
-      ],
       "stability": "stable"
     },
     "convert_unit": {

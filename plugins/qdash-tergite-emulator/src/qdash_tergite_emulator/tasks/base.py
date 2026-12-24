@@ -1,6 +1,6 @@
 """Shared behavior of the calibration tasks that run on the ``tergite_emulator`` backend.
 
-A task resolves its ``input_spec`` from the QDash calibration database in preprocess, supplies
+A task resolves its ``input_spec`` from the QDash calibration database in ``resolve_inputs``, supplies
 the resolved values as the qubit's Tergite device state just before it runs, runs one Tergite
 node, and turns the values the node stored into QDash outputs in QDash units. A concrete task
 only declares its node, its parameters, and how its figure is drawn.
@@ -21,7 +21,6 @@ from qdash.plugin_sdk import (
     FigureArtifact,
     PostProcessResult,
     PreFitRawData,
-    PreProcessResult,
     RunResult,
 )
 from qdash.plugin_sdk.input_resolution import resolve_database_inputs
@@ -138,19 +137,16 @@ class TergiteEmulatorTask(BaseTask):
         return backend
 
     @override
-    def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
+    def resolve_inputs(self, backend: BaseBackend, qid: str) -> None:
         """Resolve the declared inputs from the qubit's stored calibration."""
         declarations = self.__class__.input_spec
         if declarations and qid and not self.input_parameters_from_snapshot:
             stored = self.tergite_backend(backend).calibration_data(qid)
             resolved = resolve_database_inputs(declarations, stored, self.input_parameters)
             # Keep what was stored before failing: QDash applies input overrides after a failed
-            # preprocess, and they may supply only the missing inputs.
+            # resolve_inputs, and they may supply only the missing inputs.
             self.input_parameters = resolved.inputs
             resolved.raise_for_missing()
-        return PreProcessResult(
-            input_parameters=self.input_parameters, run_parameters=self.run_parameters
-        )
 
     def tergite_inputs(self) -> dict[str, float]:
         """Return the resolved inputs that have a Tergite field, in QDash units."""
@@ -200,7 +196,7 @@ class TergiteEmulatorTask(BaseTask):
         return output
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, backend: BaseBackend, qid: str, run_result: RunResult) -> list[Any]:
         """Return the node's complex S21 and its sweeps, saved before postprocessing."""
         output = self.node_output(run_result)
         return [
@@ -255,7 +251,7 @@ class TergiteEmulatorTask(BaseTask):
 
     @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Turn the node's stored values into outputs and draw its figure.
 

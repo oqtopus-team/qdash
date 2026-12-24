@@ -10,9 +10,9 @@ from typing_extensions import override
 from qdash.plugin_sdk import (
     BaseBackend,
     BaseTask,
+    BatchRunner,
     OutputParameterSpec,
     PostProcessResult,
-    PreProcessResult,
     RunResult,
 )
 from qdash.plugin_sdk.testing import assert_task_conforms, isolated_task_registry
@@ -102,37 +102,41 @@ def raw_task(
         output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = dict[str, OutputParameterSpec]()
 
         @override
-        def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
-            return PreProcessResult()
+        def resolve_inputs(self, backend: BaseBackend, qid: str) -> None:
+            pass
 
         @override
         def run(self, backend: BaseBackend, qid: str) -> RunResult:
             return RunResult(raw_result=None)
 
         @override
-        def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+        def extract_raw_data(
+            self, backend: BaseBackend, qid: str, run_result: RunResult
+        ) -> list[Any]:
             return raw_data  # ty: ignore[invalid-explicit-return]
 
         @override
         def postprocess(
-            self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+            self, backend: BaseBackend, qid: str, run_result: RunResult
         ) -> PostProcessResult:
             return PostProcessResult(output_parameters={}, raw_data=post_raw_data or [])
 
     if batch_raw_data is not None:
 
-        class BatchRawTask(RawTask):
-            name = "BatchRawTask"
-
+        class BatchRawRunner(BatchRunner):
             @override
-            def batch_run(self, backend: BaseBackend, qids: list[str]) -> RunResult:
+            def run(self, backend: Any, qids: list[str]) -> RunResult:
                 return RunResult(raw_result=None)
 
             @override
-            def extract_batch_raw_data(
-                self, backend: BaseBackend, run_result: RunResult, qids: list[str]
+            def extract_raw_data(
+                self, backend: Any, qids: list[str], run_result: RunResult
             ) -> dict[str, list[Any]]:
                 return batch_raw_data  # ty: ignore[invalid-explicit-return]
+
+        class BatchRawTask(RawTask):
+            name = "BatchRawTask"
+            batch_runner = BatchRawRunner()
 
         return BatchRawTask
     return RawTask
@@ -313,7 +317,7 @@ def test_run_batch_false_skips_the_batch_check() -> None:
         pytest.param(
             "batch",
             {"qid": "0"},
-            r"extract_batch_raw_data\(\)\['0'\] item 0 save_netcdf",
+            r"batch_runner\.extract_raw_data\(\)\['0'\] item 0 save_netcdf",
             id="batch",
         ),
     ],

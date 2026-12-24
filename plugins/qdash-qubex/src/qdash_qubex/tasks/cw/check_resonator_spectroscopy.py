@@ -270,7 +270,7 @@ class CheckResonatorSpectroscopy(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Process the results of the task.
 
@@ -412,8 +412,6 @@ class CheckResonatorSpectroscopy(QubexTask):
             output_params_copy["optimal_power"].value = optimal_power
         if readout_amplitude is not None:
             output_params_copy["readout_amplitude"].value = readout_amplitude
-        for value in output_params_copy.values():
-            value.execution_id = execution_id
 
         error_msg: str | None = None
         if analysis_error is not None:
@@ -564,7 +562,7 @@ class CheckResonatorSpectroscopy(QubexTask):
     @override
     def batch_runner(self) -> CallableBatchRunner:
         """Sweeps each MUX of a batch once (see :meth:`_run_batch`)."""
-        return CallableBatchRunner(self._run_batch)
+        return CallableBatchRunner(self, self._run_batch)
 
     def _run_batch(self, backend: QubexBackend, qids: list[str]) -> RunResult:
         """Run the task for a batch of qubits.

@@ -225,14 +225,14 @@ def test_postprocess_reads_each_qubit_from_the_batch_result(monkeypatch) -> None
     backend = cast("QubexBackend", FakeBackend(FakeExperiment()))
     run_result = task.batch_runner.run(backend, ["0", "1"])
 
-    passed = task.postprocess(backend, "exec-1", run_result, "0")
+    passed = task.postprocess(backend, "0", run_result)
     assert passed.validation_error is None
     assert passed.output_parameters["qubit_frequency"].value == pytest.approx(4.001)
     assert passed.output_parameters["control_amplitude"].value == pytest.approx(0.06)
     # The marked measurement figure is added; Q01's figures are left out.
     assert len(passed.figures) == 4
 
-    failed = task.postprocess(backend, "exec-1", run_result, "1")
+    failed = task.postprocess(backend, "1", run_result)
     assert failed.validation_error is not None
     assert "peak/background RMS ratio for Q01 is below minimum 5.0" in failed.validation_error
     assert failed.output_parameters["qubit_frequency"].value == pytest.approx(4.101)
@@ -246,8 +246,8 @@ def test_postprocess_builds_separate_outputs_for_each_batch_qid(monkeypatch) -> 
     run_result = task.batch_runner.run(backend, ["0", "1"])
     shared_before = task.output_parameters["qubit_frequency"].model_copy()
 
-    first = task.postprocess(backend, "exec-1", run_result, "0")
-    second = task.postprocess(backend, "exec-1", run_result, "1")
+    first = task.postprocess(backend, "0", run_result)
+    second = task.postprocess(backend, "1", run_result)
 
     # The executor may keep qid 0's result while qid 1 is postprocessed.
     assert first.output_parameters["qubit_frequency"].value == pytest.approx(4.001)
@@ -270,11 +270,11 @@ def test_qubit_without_inputs_fails_alone(monkeypatch) -> None:
     run_result = task.batch_runner.run(backend, ["0", "1", "2"])
 
     assert [call["targets"] for call in calls] == [["Q00", "Q02"]]
-    failed = task.postprocess(backend, "exec-1", run_result, "1")
+    failed = task.postprocess(backend, "1", run_result)
     assert failed.validation_error is not None
     assert "coarse_control_amplitude" in failed.validation_error
     assert failed.output_parameters["qubit_frequency"].value is None
-    assert task.postprocess(backend, "exec-1", run_result, "2").validation_error is None
+    assert task.postprocess(backend, "2", run_result).validation_error is None
 
 
 def test_snapshot_inputs_cannot_be_replayed_as_a_batch(monkeypatch) -> None:
@@ -287,7 +287,7 @@ def test_snapshot_inputs_cannot_be_replayed_as_a_batch(monkeypatch) -> None:
     run_result = task.batch_runner.run(backend, ["0", "1"])
 
     assert calls == []
-    failed = task.postprocess(backend, "exec-1", run_result, "0")
+    failed = task.postprocess(backend, "0", run_result)
     assert failed.validation_error is not None
     assert "snapshot" in failed.validation_error
 
@@ -360,8 +360,8 @@ def test_sequential_batch_across_muxes_reads_each_qubits_stored_inputs(monkeypat
         exp.modified_frequency_calls
     )
     assert result.raw_result["resonant_frequencies"] == {"Q00": 4.5, "Q05": 4.5}
-    assert task.postprocess(backend, "exec-1", result, "4").validation_error is not None
-    assert task.postprocess(backend, "exec-1", result, "5").validation_error is None
+    assert task.postprocess(backend, "4", result).validation_error is not None
+    assert task.postprocess(backend, "5", result).validation_error is None
 
 
 def test_a_qubit_keeps_one_payload_across_retry_rounds() -> None:

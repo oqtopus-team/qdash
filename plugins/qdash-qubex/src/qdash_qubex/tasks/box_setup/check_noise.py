@@ -24,7 +24,7 @@ class CheckNoise(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         return PostProcessResult(output_parameters={})
 

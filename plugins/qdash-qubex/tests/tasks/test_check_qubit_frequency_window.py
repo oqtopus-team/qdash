@@ -125,7 +125,7 @@ def test_window_task_resolves_coarse_range_and_publishes_narrowed_bounds(monkeyp
     assert task.run_parameters["frequency_range"].value == (6.5, 9.75, 0.01)
 
     run_result = task.run(backend, "32")
-    post = task.postprocess(backend, "exec-1", run_result, "32")
+    post = task.postprocess(backend, "32", run_result)
 
     assert post.validation_error is None
     assert len(post.figures) == 1
@@ -147,7 +147,7 @@ def test_window_task_returns_validation_error_when_no_signal(monkeypatch) -> Non
     monkeypatch.setattr(task, "save_calibration", lambda _b: None)
 
     run_result = task.run(backend, "32")
-    post = task.postprocess(backend, "exec-2", run_result, "32")
+    post = task.postprocess(backend, "32", run_result)
 
     assert post.validation_error is not None
     assert post.output_parameters == {}
@@ -232,7 +232,7 @@ def test_check_qubit_spectroscopy_batch_run_uses_per_qid_windows(monkeypatch) ->
     }
     monkeypatch.setattr(batch_inputs, "stored_calibration", lambda _backend, qid: stored[qid])
     for qid in ("32", "33", "34"):
-        task.batch_runner.prepare_inputs(backend, qid)
+        task.batch_runner.resolve_inputs(backend, qid)
         task.resolve_run_parameters(backend, qid)
 
     task.batch_runner.run(backend, ["32", "33", "34"])

@@ -30,7 +30,6 @@ from qdash.plugin_sdk import (
     OutputParameterSpec,
     ParameterModel,
     PostProcessResult,
-    PreProcessResult,
     RunResult,
 )
 from qdash.workflow.engine.task.postprocess_policy import evaluate_r2, store_output_parameters
@@ -125,21 +124,17 @@ class _ProbeTask(BaseTask):
     }
 
     @override
-    def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
+    def resolve_inputs(self, backend: BaseBackend, qid: str) -> None:
         raise NotImplementedError
 
     @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         raise NotImplementedError
 
     @override
     def run(self, backend: BaseBackend, qid: str) -> RunResult:
-        raise NotImplementedError
-
-    @override
-    def batch_run(self, backend: BaseBackend, qids: list[str]) -> RunResult:
         raise NotImplementedError
 
 
@@ -245,16 +240,6 @@ class TestPostProcessResult:
         assert getattr(output, field) is None
         other = "error" if field == "value" else "value"
         assert getattr(output, other) == {"value": 5.0, "error": 0.1}[other]
-
-    @pytest.mark.parametrize("item", [math.nan, True, "inf"], ids=_stable_id)
-    def test_pre_process_result_rejects_an_input_changed_after_validation(
-        self, item: object
-    ) -> None:
-        parameter = InputParameterModel(value=5.0, unit="GHz")
-        parameter.value = item  # ty: ignore[invalid-assignment]
-
-        with pytest.raises(ValidationError):
-            PreProcessResult(input_parameters={"qubit_frequency": parameter})
 
     def test_rejected_result_keeps_a_measured_zero(self) -> None:
         result = PostProcessResult(

@@ -161,10 +161,9 @@ def test_postprocess_uses_final_frequency_and_prioritizes_final_chevron_figure()
         "Q00-fh_measurement": go.Figure(),
         "Q00-fh_transform": go.Figure(),
     }
-    result = _task().postprocess(_backend(), "exec-1", _result(figures=figures), "0")
+    result = _task().postprocess(_backend(), "0", _result(figures=figures))
     assert result.validation_error is None
     assert result.output_parameters["fh_frequency"].value == 4.44
-    assert result.output_parameters["fh_frequency"].execution_id == "exec-1"
     expected_keys = [
         "Q00-fh_measurement",
         "Q00-fh_transform",
@@ -183,7 +182,7 @@ def test_postprocess_uses_final_frequency_and_prioritizes_final_chevron_figure()
 )
 def test_postprocess_rejects_invalid_measurements(frequency, ratio) -> None:
     with patch.object(efh_chevron, "fit_transmon_harmonics") as fit:
-        result = _task().postprocess(_backend(), "exec-1", _result(frequency, ratio), "0")
+        result = _task().postprocess(_backend(), "0", _result(frequency, ratio))
     assert result.validation_error is not None
     assert set(result.output_parameters) == {"fh_frequency"}
     fit.assert_not_called()
@@ -193,7 +192,7 @@ def test_postprocess_rejects_fh_above_the_ef_resonance() -> None:
     task = _task()
     task.input_parameters["ef_frequency"].value = 4.42
 
-    result = task.postprocess(_backend(), "exec-1", _result(4.44), "0")
+    result = task.postprocess(_backend(), "0", _result(4.44))
 
     assert result.validation_error == "fh_frequency is above maximum 4.42: 4.44"
     assert set(result.output_parameters) == {"fh_frequency"}
@@ -203,11 +202,11 @@ def test_excessive_fit_residual_keeps_fh_without_reusing_earlier_energies(fit_lo
     task = _task()
     limit = task.run_parameters["maximum_harmonic_fit_residual"]
     limit.value = 0.1
-    earlier = task.postprocess(_backend(), "exec-1", _result(4.3), "0")
+    earlier = task.postprocess(_backend(), "0", _result(4.3))
     assert len(earlier.output_parameters) == 4
 
     limit.value = 0.005
-    result = task.postprocess(_backend(), "exec-2", _result(4.3), "0")
+    result = task.postprocess(_backend(), "0", _result(4.3))
     assert result.validation_error is None
     assert set(result.output_parameters) == {"fh_frequency"}
     assert result.output_parameters["fh_frequency"].value == 4.3
@@ -220,7 +219,7 @@ def test_harmonic_solver_error_keeps_fh(fit_logs) -> None:
         "fit_transmon_harmonics",
         side_effect=LinAlgError("no eigenvalues"),
     ):
-        result = _task().postprocess(_backend(), "exec-1", _result(), "0")
+        result = _task().postprocess(_backend(), "0", _result())
 
     assert result.validation_error is None
     assert set(result.output_parameters) == {"fh_frequency"}
@@ -235,7 +234,7 @@ def test_malformed_harmonic_fit_limit_keeps_fh(fit_logs) -> None:
     limit.value = [0.005]
 
     with patch.object(efh_chevron, "fit_transmon_harmonics") as fit:
-        result = task.postprocess(_backend(), "exec-1", _result(), "0")
+        result = task.postprocess(_backend(), "0", _result())
 
     assert result.validation_error is None
     assert set(result.output_parameters) == {"fh_frequency"}
@@ -251,7 +250,7 @@ def test_ambiguous_transition_spectrum_keeps_fh_without_energies(fit_logs) -> No
     task.input_parameters["control_frequency_ef"].value = 5.391538445141619
     fh_frequency = 4.975854018794853
 
-    result = task.postprocess(_backend(), "exec-1", _result(fh_frequency), "0")
+    result = task.postprocess(_backend(), "0", _result(fh_frequency))
 
     assert result.validation_error is None
     assert set(result.output_parameters) == {"fh_frequency"}
@@ -262,7 +261,7 @@ def test_missing_resonance_keeps_fh_when_its_drive_was_overridden(fit_logs) -> N
     task = _task()
     task.input_overrides = {"control_frequency": 5.001}
 
-    result = task.postprocess(_backend(), "exec-1", _result(), "0")
+    result = task.postprocess(_backend(), "0", _result())
 
     assert result.validation_error is None
     assert set(result.output_parameters) == {"fh_frequency"}
@@ -285,7 +284,7 @@ def test_snapshot_without_resonance_keeps_fh_without_using_an_old_drive_override
     task.input_parameters["control_frequency_ef"].value = 4.790137608156511
     fh_frequency = 4.51613726529097
 
-    result = task.postprocess(_backend(), "exec-2", _result(fh_frequency), "0")
+    result = task.postprocess(_backend(), "0", _result(fh_frequency))
 
     assert result.validation_error is None
     assert set(result.output_parameters) == {"fh_frequency"}
@@ -307,7 +306,7 @@ def test_registered_task_publishes_fh_and_fitted_energies(from_snapshot: bool) -
     for name, value in task.input_overrides.items():
         task.input_parameters[name].value = value
     fh_frequency = 4.51613726529097
-    result = task.postprocess(_backend(), "exec-1", _result(fh_frequency), "0")
+    result = task.postprocess(_backend(), "0", _result(fh_frequency))
     assert result.validation_error is None
     output = result.output_parameters
     state_manager = MagicMock()
@@ -333,7 +332,6 @@ def test_registered_task_publishes_fh_and_fitted_energies(from_snapshot: bool) -
         ("josephson_energy_first_harmonic", "EJ1", 15.0),
         ("josephson_energy_second_harmonic", "EJ2", -0.15),
     ):
-        assert output[key].execution_id == "exec-1"
         assert output[key].unit == "GHz"
         assert persisted[key].value == pytest.approx(expected, abs=1e-5)
         assert metrics[key].title == title

@@ -19,12 +19,13 @@ from qdash.plugin_sdk import (
     BackendCapability,
     BaseBackend,
     BaseTask,
+    BatchRunner,
     ConfigPersistenceCapability,
     ConfigRepositoryLayout,
     MuxMappingProtocol,
+    RunResult,
     SessionModeCapability,
     WiringCapability,
-    batch_run_stub,
 )
 from qdash.workflow.backends import registry
 from qdash.workflow.backends.adapters import (
@@ -342,16 +343,18 @@ class _StubBatchTask(BaseTask):
     backend = "lab"
     name = ""  # unregistered intermediate base
 
+
+class _NoopBatchRunner(BatchRunner):
     @override
-    @batch_run_stub
-    def batch_run(self, backend: BaseBackend, qids: list[str]) -> Any:
-        raise NotImplementedError
+    def run(self, backend: Any, qids: list[str]) -> RunResult:
+        return RunResult(raw_result=None)
 
 
 class _BatchTask(_StubBatchTask):
+    @property
     @override
-    def batch_run(self, backend: BaseBackend, qids: list[str]) -> Any:
-        return None
+    def batch_runner(self) -> BatchRunner | None:
+        return _NoopBatchRunner()
 
 
 def test_batch_capability_is_read_from_the_task(monkeypatch: pytest.MonkeyPatch) -> None:

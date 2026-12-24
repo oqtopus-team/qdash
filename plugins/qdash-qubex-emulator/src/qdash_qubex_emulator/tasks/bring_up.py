@@ -9,7 +9,6 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    PreProcessResult,
     RunParameterSpec,
     RunResult,
     TaskDocumentation,
@@ -67,9 +66,8 @@ class QubexEmulatorBringUp(QubexEmulatorTask):
     }
 
     @override
-    def preprocess(self, backend: QubexEmulatorBackend, qid: str) -> PreProcessResult:
+    def resolve_inputs(self, backend: QubexEmulatorBackend, qid: str) -> None:
         """Nothing to resolve: the seed task has no inputs."""
-        return PreProcessResult(input_parameters=self.input_parameters)
 
     @override
     def run(self, backend: QubexEmulatorBackend, qid: str) -> RunResult:
@@ -93,13 +91,13 @@ class QubexEmulatorBringUp(QubexEmulatorTask):
 
     @override
     def postprocess(
-        self, backend: QubexEmulatorBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexEmulatorBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Publish the parameters and summarise them in one table figure."""
         result = run_result.raw_result
         for name in self.output_spec:
             self.output_parameters[name].value = result[name]
-        output_parameters = self.attach_execution_id(execution_id)
+        output_parameters = self.output_parameters
 
         names = list(self.output_spec)
         fig = go.Figure(

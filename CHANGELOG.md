@@ -45,9 +45,26 @@ before starting anything while `DEFAULT_BACKEND` is `fake`.
   `qdash.workflow.engine.backend.*` must import `qdash.plugin_sdk` (for example `BaseBackend`)
   or the plugin modules, such as `qdash_qubex.tasks` and
   `qdash_qubex.backend.adapter:QubexBackend`.
-- `qdash.workflow.calibtasks` no longer re-exports `BaseTask`, `PreProcessResult`,
-  `PostProcessResult`, `RunResult`, or the built-in tasks. Import the task contract from
-  `qdash.plugin_sdk`.
+- `qdash.workflow.calibtasks` no longer re-exports `BaseTask`, `PostProcessResult`,
+  `RunResult`, or the built-in tasks. Import the task contract from `qdash.plugin_sdk`.
+- Custom tasks written against an earlier `qdash-plugin-sdk` preview follow the new task
+  lifecycle; a task class that still defines `preprocess`, `batch_run`, or
+  `extract_batch_raw_data` raises `TypeError` when it is defined:
+  - Rename `preprocess(backend, qid)` to `resolve_inputs(backend, qid)`, leave the resolved
+    inputs in `self.input_parameters`, and return `None`. `PreProcessResult` is removed. The
+    default `resolve_inputs` already resolves `input_spec` from stored calibration.
+  - Change `postprocess(backend, execution_id, run_result, qid)` to
+    `postprocess(backend, qid, run_result)` and `extract_raw_data(run_result)` to
+    `extract_raw_data(backend, qid, run_result)`. Return `self.output_parameters` instead of
+    `attach_execution_id(...)`; QDash stamps the execution and task ids. `attach_execution_id`
+    and `attach_task_id` are removed.
+  - Move a `batch_run` into a `BatchRunner` returned from the task's `batch_runner` property; a
+    task without one no longer runs in a batch. `batch_run_stub` and `extract_batch_raw_data`
+    are removed: rename `BatchRunner.prepare_inputs` to `resolve_inputs`, and reorder
+    `BatchRunner.extract_raw_data` to `(backend, qids, run_result)` and
+    `BatchRunner.postprocess` to `(backend, qid, run_result)`. When the runner's
+    `extract_raw_data` returns `None`, QDash calls the task's `extract_raw_data` for each qid.
+  - `assert_task_conforms` in `qdash.plugin_sdk.testing` no longer takes `execution_id`.
 
 #### Slack notifications move to the `qdash-slack` plugin
 

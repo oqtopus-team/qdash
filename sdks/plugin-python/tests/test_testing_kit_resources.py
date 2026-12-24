@@ -22,7 +22,6 @@ from qdash.plugin_sdk import (
     OutputParameterSpec,
     PluginSpec,
     PostProcessResult,
-    PreProcessResult,
     RunResult,
     TaskCatalogEntry,
     TaskSpec,
@@ -289,8 +288,8 @@ with isolated_task_registry():
         output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = {"t1": OutputParameterSpec()}
 
         @override
-        def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
-            return PreProcessResult()
+        def resolve_inputs(self, backend: BaseBackend, qid: str) -> None:
+            pass
 
         @override
         def run(self, backend: BaseBackend, qid: str) -> RunResult:
@@ -298,13 +297,9 @@ with isolated_task_registry():
 
         @override
         def postprocess(
-            self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+            self, backend: BaseBackend, qid: str, run_result: RunResult
         ) -> PostProcessResult:
             return PostProcessResult(output_parameters={})
-
-        @override
-        def batch_run(self, backend: BaseBackend, qids: list[str]) -> RunResult:
-            raise NotImplementedError
 
 
 @pytest.fixture

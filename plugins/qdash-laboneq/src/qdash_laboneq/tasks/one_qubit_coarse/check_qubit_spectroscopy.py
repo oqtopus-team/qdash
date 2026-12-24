@@ -97,7 +97,7 @@ class CheckQubitSpectroscopy(LabOneQTask):
 
     @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Fit the line and store the qubit frequency, or reject an untrustworthy fit."""
         result = self.acquisition(run_result)

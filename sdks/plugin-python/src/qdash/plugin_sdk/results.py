@@ -1,7 +1,7 @@
 """Task execution result types.
 
-These classes are used for communication between task preprocessing,
-execution, and postprocessing phases.
+These classes carry a task's measurement from ``run`` to ``postprocess`` and the
+accepted or rejected result back to QDash.
 """
 
 import math
@@ -13,10 +13,8 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from qdash.plugin_sdk.figures import FigureLike
 from qdash.plugin_sdk.parameters import (
-    InputParameterModel,
     OutputParameterModel,
     ParameterModel,
-    RunParameterModel,
     TaskWarning,
     _is_bool_like,
     _measurement_problem,
@@ -24,7 +22,6 @@ from qdash.plugin_sdk.parameters import (
 
 __all__ = [
     "PostProcessResult",
-    "PreProcessResult",
     "RunResult",
 ]
 
@@ -64,29 +61,6 @@ def _is_finite_real(value: object) -> bool:
         return math.isfinite(value)
     except OverflowError:
         return False
-
-
-class PreProcessResult(BaseModel):
-    """Result class for task preprocessing.
-
-    Attributes
-    ----------
-    input_parameters : dict[str, InputParameterModel]
-        Calibration parameters loaded from backend (for provenance tracking).
-    run_parameters : dict[str, RunParameterModel]
-        Experiment configuration parameters (shots, ranges, etc.).
-    """
-
-    input_parameters: dict[str, InputParameterModel] = Field(default_factory=dict)
-    run_parameters: dict[str, RunParameterModel] = Field(default_factory=dict)
-
-    @field_validator("input_parameters", mode="before")
-    @classmethod
-    def convert_input_models(cls, values: Any) -> Any:
-        """Accept persisted base models while normalizing to the input role."""
-        if isinstance(values, dict):
-            return {name: _revalidation_input(value) for name, value in values.items()}
-        return values
 
 
 class PostProcessResult(BaseModel):

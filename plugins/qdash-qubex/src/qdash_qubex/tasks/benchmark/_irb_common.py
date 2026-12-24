@@ -72,7 +72,6 @@ class InterleavedRBTask(RBTask):
 
     def _postprocess_interleaved_rb(
         self,
-        execution_id: str,
         run_result: RunResult,
         label: str,
         *,
@@ -85,7 +84,7 @@ class InterleavedRBTask(RBTask):
         self.output_parameters[depolarizing_rate_name].value = result["rb_fit_result"][
             "depolarizing_rate"
         ]
-        output_parameters = self.attach_execution_id(execution_id)
+        output_parameters = self.output_parameters
         return PostProcessResult(output_parameters=output_parameters, figures=[result["fig"]])
 
 

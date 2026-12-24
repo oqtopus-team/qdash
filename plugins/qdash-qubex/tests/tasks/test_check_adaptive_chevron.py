@@ -222,10 +222,7 @@ def test_check_chevron_postprocess_handles_adaptive_search_figures(monkeypatch) 
     )
 
     result = task.postprocess(
-        backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
-        run_result=run_result,
-        qid="0",
+        backend=cast("QubexBackend", object()), qid="0", run_result=run_result
     )
 
     assert result.output_parameters["qubit_frequency"].value == 4.321
@@ -254,7 +251,7 @@ def test_check_chevron_postprocess_rejects_invalid_peak_background_rms_ratio(
 
     result = task.postprocess(
         backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
+        qid="0",
         run_result=RunResult(
             raw_result={
                 "resonant_frequencies": {"Q00": 4.321},
@@ -262,7 +259,6 @@ def test_check_chevron_postprocess_rejects_invalid_peak_background_rms_ratio(
                 "target_amplitudes": {"Q00": 0.086},
             }
         ),
-        qid="0",
     )
 
     assert result.validation_error is not None
@@ -277,7 +273,7 @@ def test_check_chevron_postprocess_accepts_peak_background_rms_ratio_at_threshol
 
     result = task.postprocess(
         backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
+        qid="0",
         run_result=RunResult(
             raw_result={
                 "resonant_frequencies": {"Q00": 4.321},
@@ -285,7 +281,6 @@ def test_check_chevron_postprocess_accepts_peak_background_rms_ratio_at_threshol
                 "target_amplitudes": {"Q00": 0.086},
             }
         ),
-        qid="0",
     )
 
     assert result.validation_error is None
@@ -300,7 +295,7 @@ def test_check_chevron_postprocess_uses_configured_peak_background_rms_ratio_thr
 
     result = task.postprocess(
         backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
+        qid="0",
         run_result=RunResult(
             raw_result={
                 "resonant_frequencies": {"Q00": 4.321},
@@ -308,7 +303,6 @@ def test_check_chevron_postprocess_uses_configured_peak_background_rms_ratio_thr
                 "target_amplitudes": {"Q00": 0.086},
             }
         ),
-        qid="0",
     )
 
     assert result.validation_error is not None
@@ -326,7 +320,7 @@ def test_check_chevron_postprocess_rejects_invalid_peak_background_rms_ratio_thr
 
     result = task.postprocess(
         backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
+        qid="0",
         run_result=RunResult(
             raw_result={
                 "resonant_frequencies": {"Q00": 4.321},
@@ -334,7 +328,6 @@ def test_check_chevron_postprocess_rejects_invalid_peak_background_rms_ratio_thr
                 "target_amplitudes": {"Q00": 0.086},
             }
         ),
-        qid="0",
     )
 
     assert result.validation_error is not None
@@ -363,7 +356,7 @@ def test_check_chevron_postprocess_rejects_invalid_target_control_amplitude(
 
     result = task.postprocess(
         backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
+        qid="0",
         run_result=RunResult(
             raw_result={
                 "resonant_frequencies": {"Q00": 4.321},
@@ -371,7 +364,6 @@ def test_check_chevron_postprocess_rejects_invalid_target_control_amplitude(
                 "target_amplitudes": target_amplitudes,
             }
         ),
-        qid="0",
     )
 
     assert result.output_parameters["control_amplitude"].value is None
@@ -393,7 +385,7 @@ def test_check_chevron_postprocess_clips_target_control_amplitude(
 
     result = task.postprocess(
         backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
+        qid="0",
         run_result=RunResult(
             raw_result={
                 "resonant_frequencies": {"Q00": 4.321},
@@ -401,7 +393,6 @@ def test_check_chevron_postprocess_clips_target_control_amplitude(
                 "target_amplitudes": {"Q00": target_amplitude},
             }
         ),
-        qid="0",
     )
 
     assert result.output_parameters["control_amplitude"].value == expected_amplitude
@@ -417,7 +408,7 @@ def test_check_chevron_postprocess_explains_a_lower_clamped_amplitude(
 
     result = task.postprocess(
         backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
+        qid="0",
         run_result=RunResult(
             raw_result={
                 "resonant_frequencies": {"Q00": 4.321},
@@ -425,7 +416,6 @@ def test_check_chevron_postprocess_explains_a_lower_clamped_amplitude(
                 "target_amplitudes": {"Q00": 1e-4},
             }
         ),
-        qid="0",
     )
 
     assert result.validation_error == (
@@ -454,7 +444,7 @@ def test_check_chevron_postprocess_rejects_invalid_qubit_frequency(
 
     result = task.postprocess(
         backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
+        qid="0",
         run_result=RunResult(
             raw_result={
                 "resonant_frequencies": resonant_frequencies,
@@ -463,7 +453,6 @@ def test_check_chevron_postprocess_rejects_invalid_qubit_frequency(
                 "figures": {"Q00_measurement": go.Figure()},
             }
         ),
-        qid="0",
     )
 
     assert result.output_parameters["qubit_frequency"].value == expected_output
@@ -481,9 +470,8 @@ def test_check_chevron_postprocess_rejects_unsupported_result_type(monkeypatch) 
     ):
         task.postprocess(
             backend=cast("QubexBackend", object()),
-            execution_id="exec-1",
-            run_result=RunResult(raw_result=object()),
             qid="0",
+            run_result=RunResult(raw_result=object()),
         )
 
 
@@ -538,10 +526,7 @@ def _retry_task(
 def _run_and_postprocess(task: CheckAdaptiveChevron) -> tuple[dict[str, Any], Any]:
     run_result = task.run(backend=cast("QubexBackend", object()), qid="0")
     result = task.postprocess(
-        backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
-        run_result=run_result,
-        qid="0",
+        backend=cast("QubexBackend", object()), qid="0", run_result=run_result
     )
     return run_result.raw_result, result
 

@@ -34,11 +34,12 @@ A working plugin needs only a few names; everything else in `qdash.plugin_sdk` i
 | --- | --- | --- |
 | Registration | A `PluginSpec` with `id`, `name`, `version`, a literal `sdk_api_version`, and one `BackendSpec` or `TaskSpec` | `HookSpec`, `KnowledgeSpec`, and the experimental `BeforeHookSpec`, `ExporterSpec`, `ApiRouteSpec`, `AgentToolSpec`, `SchedulerSpec` |
 | Backend (`BaseBackend`) | `name`, `connect()`, `get_instance()` | `disconnect()`, `is_connected`, a `BackendManifest`, `load_wiring_ir()`, the scheduler hooks, and `capabilities` such as `WiringCapability`, `ConfigPersistenceCapability`, `SessionModeCapability`, `BeforeTaskRunHook`, and `CalibrationNoteCapability` |
-| Task (`BaseTask`) | `name`, `backend`, `task_type`, `preprocess()`, `run()`, `postprocess()` | `input_spec`, `run_spec`, `output_spec`, `documentation`, `extract_raw_data()`, and `batch_runner`, a `BatchRunner` that runs a batch of qids (contract 1.2.0); `batch_run()` remains for tasks without one and by default raises `NotImplementedError` |
+| Task (`BaseTask`) | `name`, `backend`, `task_type`, `run()`, `postprocess()` | `input_spec`, `run_spec`, `output_spec`, `documentation`, `resolve_inputs()`, `prepare_run()`, `extract_raw_data()`, and `batch_runner`, a `BatchRunner` that runs a batch of qids; without one a task runs one qid at a time |
 
-Declare parameters with `ParameterDef`, `inputs(...)`, and `outputs(...)`, resolve stored inputs
-in `preprocess()` with `resolve_database_inputs(...)`, and return `PreProcessResult`,
-`RunResult`, and `PostProcessResult`. A backend can ship its own `BaseTask` subclass that
+Declare parameters with `ParameterDef`, `inputs(...)`, and `outputs(...)`; the default
+`resolve_inputs()` reads the declared inputs from stored calibration, and an override can use
+`resolve_database_inputs(...)` and leave the result in `input_parameters`. `run()` returns a
+`RunResult`, and `postprocess(backend, qid, run_result)` returns a `PostProcessResult`. A backend can ship its own `BaseTask` subclass that
 implements the shared lifecycle steps, so each task only declares its parameters and its
 measurement.
 

@@ -83,7 +83,7 @@ class CheckJAZZ(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         data = run_result.raw_result.data
         zeta = data.get("zeta")
@@ -91,7 +91,7 @@ class CheckJAZZ(QubexTask):
         self.output_parameters["static_zz_interaction"].value = from_ghz(zeta, Unit.kHz)
         figure = data.get("fig")
         return PostProcessResult(
-            output_parameters=self.attach_execution_id(execution_id),
+            output_parameters=self.output_parameters,
             figures=[figure] if figure is not None else [],
             validation_error=finite_value_error(zeta, "static_zz_interaction"),
         )

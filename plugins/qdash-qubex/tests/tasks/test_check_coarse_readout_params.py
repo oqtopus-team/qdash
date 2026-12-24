@@ -90,7 +90,7 @@ def coarse_readout(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setattr(task, "get_qubit_label", lambda _backend, _qid: "Q00")
     monkeypatch.setattr(task, "save_calibration", save_calibration)
     monkeypatch.setattr(task, "prepare_run", lambda *_args: None)
-    monkeypatch.setattr(task, "preprocess", lambda *_args: None)
+    monkeypatch.setattr(task, "resolve_inputs", lambda *_args: None)
     monkeypatch.setattr(qubex.contrib, "characterize_coarse_readout_parameters", characterize)
     return SimpleNamespace(
         task=task,
@@ -110,7 +110,7 @@ def test_selected_r2_ignores_unselected_poor_fits(coarse_readout: SimpleNamespac
     coarse_readout.rabi_results[4].rabi_params["Q00"].r2 = np.float64(0.61)
 
     run_result = coarse_readout.task.run(coarse_readout.backend, "0")
-    postprocess = coarse_readout.task.postprocess(coarse_readout.backend, "exec-1", run_result, "0")
+    postprocess = coarse_readout.task.postprocess(coarse_readout.backend, "0", run_result)
 
     assert coarse_readout.task.r2_threshold == CheckRabi.r2_threshold == 0.6
     assert run_result.r2 == {"0": 0.61}
@@ -264,7 +264,7 @@ def test_missing_selection_metadata_fails_after_postprocess(
 ) -> None:
     del coarse_readout.result.data[missing]
     run_result = coarse_readout.task.run(coarse_readout.backend, "0")
-    postprocess = coarse_readout.task.postprocess(coarse_readout.backend, "exec-1", run_result, "0")
+    postprocess = coarse_readout.task.postprocess(coarse_readout.backend, "0", run_result)
 
     assert run_result.r2 == {"0": None}
     assert postprocess.validation_error == "Selected readout point R² is missing"

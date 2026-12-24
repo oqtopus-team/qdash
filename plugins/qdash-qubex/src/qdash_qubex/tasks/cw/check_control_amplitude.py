@@ -251,7 +251,7 @@ class CheckControlAmplitude(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Process the results of the task."""
         input_error = self._batch_input_errors.get(qid)
@@ -325,9 +325,6 @@ class CheckControlAmplitude(QubexTask):
             run_logger(logger).info(
                 f"Refined coarse_qubit_frequency for qid={qid}: {float(f0):.6f} GHz{r2_msg}"
             )
-
-        for value in output_params_copy.values():
-            value.execution_id = execution_id
 
         amplitude = output_params_copy["coarse_control_amplitude"].value
         fitted_frequency = None if f0 is None or not fit_accepted else float(f0)
@@ -464,7 +461,7 @@ class CheckControlAmplitude(QubexTask):
     @override
     def batch_runner(self) -> CallableBatchRunner:
         """Measures a batch with :meth:`_run_batch`."""
-        return CallableBatchRunner(self._run_batch)
+        return CallableBatchRunner(self, self._run_batch)
 
     def _run_batch(self, backend: QubexBackend, qids: list[str]) -> RunResult:
         """Run ``qids`` as one batch, each from its own stored calibration inputs.

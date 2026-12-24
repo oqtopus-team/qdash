@@ -172,7 +172,7 @@ class CheckRamsey(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Process the results of the task."""
         label = self.get_qubit_label(backend, qid)
@@ -311,7 +311,7 @@ class CheckRamsey(QubexTask):
         self.output_parameters["qubit_frequency"].value = selected_result.bare_freq
         self.output_parameters["t2_star"].value = from_ns(selected_result.t2, Unit.us)
         self.output_parameters["t2_star"].error = t2_star_error
-        output_parameters = self.attach_execution_id(execution_id)
+        output_parameters = self.output_parameters
 
         # Always include all available figures (regardless of fit success)
         # Even if fits failed (low R2), the figures are still useful for debugging

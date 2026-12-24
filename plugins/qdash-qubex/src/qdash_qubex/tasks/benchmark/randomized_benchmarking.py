@@ -98,7 +98,7 @@ class RandomizedBenchmarking(RBTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
@@ -107,7 +107,7 @@ class RandomizedBenchmarking(RBTask):
             "avg_gate_fidelity_err"
         ]
         self.output_parameters["depolarizing_rate"].value = result[label]["depolarizing_rate"]
-        output_parameters = self.attach_execution_id(execution_id)
+        output_parameters = self.output_parameters
         figures = [result[label]["fig"]]
         return PostProcessResult(output_parameters=output_parameters, figures=figures)
 

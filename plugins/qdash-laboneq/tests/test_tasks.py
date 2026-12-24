@@ -140,7 +140,7 @@ def test_a_stored_input_that_overflows_in_native_units_is_refused(make_backend, 
         StoredCalibration({"0": {"qubit_frequency": {"value": 1e308, "unit": "GHz"}}})
     )
     task = CheckRabi()
-    task.preprocess(backend, "0")
+    task.resolve_inputs(backend, "0")
     with pytest.raises(ValueError, match="out of range"):
         task.prepare_run(backend, "0")
     assert lab.experiments == []
@@ -179,7 +179,7 @@ def test_invalid_run_parameters_fail_before_the_setup_is_claimed(
 ) -> None:
     task = task_cls()
     task.run_parameters[run_parameter].value = value
-    task.preprocess(emulated, "0")
+    task.resolve_inputs(emulated, "0")
     with pytest.raises(ValueError, match=message):
         task.prepare_run(emulated, "0")
     assert lab.experiments == []
@@ -197,7 +197,7 @@ def test_ramsey_refuses_a_detuning_the_fringe_fit_cannot_resolve(emulated, lab) 
     task.run_parameters["delay_range"].value_type = "list"
     task.run_parameters["delay_range"].value = delays
     task.run_parameters["detuning"].value = 1.4e6
-    task.preprocess(emulated, "0")
+    task.resolve_inputs(emulated, "0")
     with pytest.raises(ValueError, match="Nyquist frequency of the mean delay step"):
         task.prepare_run(emulated, "0")
     task.run_parameters["detuning"].value = 400e3

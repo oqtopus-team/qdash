@@ -96,13 +96,13 @@ class CheckT1(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
         self.output_parameters["t1"].value = from_ns(result.data[label].t1, Unit.us)
         self.output_parameters["t1"].error = from_ns(result.data[label].t1_err, Unit.us)
-        output_parameters = self.attach_execution_id(execution_id)
+        output_parameters = self.output_parameters
         figures = [result.data[label].fit()["fig"]]
         return PostProcessResult(output_parameters=output_parameters, figures=figures)
 

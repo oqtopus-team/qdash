@@ -279,8 +279,8 @@ which registration skips, and can set `backend` once for every subclass.
 from typing import ClassVar
 
 from qdash.plugin_sdk import (
-    BaseBackend, BaseTask, PostProcessResult, PreProcessResult, RunParameterSpec, RunResult,
-    TaskDocumentation, Unit, inputs, outputs, resolve_database_inputs,
+    BaseBackend, BaseTask, PostProcessResult, RunParameterSpec, RunResult, TaskDocumentation,
+    Unit, inputs, outputs,
 )
 from my_lab import params
 from my_lab.experiments import fit_t1, measure_t1  # the plugin's own measurement code
@@ -299,52 +299,45 @@ class CheckT1(BaseTask):
         "shots": RunParameterSpec(unit=Unit.none, value_type="int", default=1024),
     }
 
-    def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
-        if not self.input_parameters_from_snapshot:
-            resolved = resolve_database_inputs(
-                type(self).input_spec,
-                backend.get_qubit_calibration_data(qid),
-                self.input_parameters,
-            )
-            self.input_parameters = resolved.inputs
-            resolved.raise_for_missing()
-        return PreProcessResult(
-            input_parameters=self.input_parameters, run_parameters=self.run_parameters
-        )
-
     def run(self, backend: BaseBackend, qid: str) -> RunResult:
         shots = self.run_parameters["shots"].value
         return RunResult(raw_result=measure_t1(backend.get_instance(), qid, shots=shots))
 
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         t1_us = fit_t1(run_result.raw_result)
         if t1_us is None:
             return PostProcessResult(output_parameters={}, validation_error="T1 fit failed")
         self.output_parameters["t1"].value = t1_us
-        return PostProcessResult(output_parameters=self.attach_execution_id(execution_id))
+        return PostProcessResult(output_parameters=self.output_parameters)
 ```
 
 `TaskExecutor` calls the task's methods in this order for each qid:
 
 | Method | Responsibility |
 | --- | --- |
-| `preprocess(backend, qid)` | Resolve `input_spec` from stored calibration; skip when `input_parameters_from_snapshot` is true |
+| `resolve_inputs(backend, qid)` | Optional; resolve `input_spec` from stored calibration into `input_parameters` and return `None`; the default skips this when `input_parameters_from_snapshot` is true |
 | `resolve_run_parameters(backend, qid)` | Optional; derive run parameters from the final validated inputs |
 | `prepare_run(backend, qid)` | Optional; apply validated inputs to hardware just before running |
 | `run(backend, qid)` | Drive hardware through `backend.get_instance()` and return `RunResult(raw_result=...)`, with `r2` for fitted curves |
-| `extract_raw_data(run_result)` | Optional; return the measured data to save before postprocessing; see [Save raw data](#save-raw-data) |
-| `postprocess(backend, execution_id, run_result, qid)` | Fill `output_parameters` in their declared units and return `PostProcessResult` with figures |
+| `extract_raw_data(backend, qid, run_result)` | Optional; return the measured data to save before postprocessing; see [Save raw data](#save-raw-data) |
+| `postprocess(backend, qid, run_result)` | Fill `output_parameters` in their declared units and return `PostProcessResult` with figures |
 
 `PostProcessResult.validation_error` rejects a result: the executor saves its figures and raw
 data, then marks the task failed. `warnings` record borderline quality and leave the task
-completed. `resolve_database_inputs` reads each declared input under its name, aliases, and
-fallback names, converts a stored frequency or time into the declared unit, and lists the
-`database_required` inputs it did not find; `raise_for_missing()` then fails preprocess after
-keeping the inputs it did find, so an input override can still supply the rest. QDash
-defers a `ValueError` from `preprocess` only while a required declared input is still
-unresolved; a Pydantic `ValidationError`, a `ValueError` raised when every required input is
+completed. QDash stamps the execution and task ids on every returned output, so `postprocess`
+returns `self.output_parameters` without them.
+
+The default `resolve_inputs` reads each declared input from the stored calibration of the qid
+its `qid_role` names, under its name, aliases, and fallback names, and converts a stored
+frequency or time into the declared unit; QDash then applies input overrides and validates the
+effective inputs. A task that resolves or computes inputs another way overrides
+`resolve_inputs` and leaves the result in `input_parameters`, which QDash records.
+`resolve_database_inputs` lists the `database_required` inputs it did not find, and
+`raise_for_missing()` then fails `resolve_inputs` after keeping the inputs it did find, so an
+input override can still supply the rest. QDash defers a `ValueError` from `resolve_inputs`
+only while a required declared input is still unresolved; a Pydantic `ValidationError`, a `ValueError` raised when every required input is
 resolved or none is declared, and any other exception fail the task before it runs. A task that
 measures several qubits in one experiment returns a `BatchRunner` from its `batch_runner`
 property; see [Run a batch of qubits](#run-a-batch-of-qubits). The `documentation` fields
@@ -385,19 +378,19 @@ class CheckT1(BaseTask):
         return T1Batch(self)
 ```
 
-Only `run` is required. Batch execution runs no `preprocess` or `prepare_run`, and the executor
+Only `run` is required. Batch execution runs no task `resolve_inputs` or `prepare_run`, and the executor
 calls the other hooks, which default to doing nothing, in this order:
 
 | Hook | When |
 | --- | --- |
-| `prepare_inputs(backend, qid)` | For each qid, after its re-execution snapshot is applied; resolve the qid's own stored inputs |
+| `resolve_inputs(backend, qid)` | For each qid, after its re-execution snapshot is applied; resolve the qid's own stored inputs |
 | `input_parameters(qid)` | Right after; the inputs returned are recorded on the qid's result |
 | `record_run_parameters(qid)` | After the task's `resolve_run_parameters` for the qid, while `run_parameters` hold the qid's values |
 | `prepare_mux_participants(participants_by_rep)` | Once before `run`, with each MUX representative and the members it still fans out to |
 | `run(backend, qids)` | Once for the whole batch |
 | `post_run_parameters(qid)` | After `run`, also when it raised; return the run parameters a qid actually ran with when `run` changed them |
-| `extract_raw_data(backend, run_result, qids)` | Before postprocessing; `None` leaves extraction to the task's `extract_batch_raw_data` |
-| `postprocess(backend, execution_id, run_result, qid)` | For each qid of the batch (contract `1.3.0`); return the qid's `PostProcessResult`, or `None` to pass the shared `RunResult` to the task's `postprocess` |
+| `extract_raw_data(backend, qids, run_result)` | Before postprocessing; `None` calls the task's `extract_raw_data(backend, qid, run_result)` for each qid on the shared `RunResult` |
+| `postprocess(backend, qid, run_result)` | For each qid of the batch (contract `1.3.0`); return the qid's `PostProcessResult`, or `None` to pass the shared `RunResult` to the task's `postprocess` |
 
 Each qid for which the runner's `postprocess` returns `None` goes to the task's `postprocess` on
 the shared `RunResult`. A runner overrides `postprocess` when the batch result needs unwrapping
@@ -405,8 +398,10 @@ first, for example to hand the task's single-qid `postprocess` only that qid's p
 `postprocess` reads the same shape in a batch as in a single run. MUX members a MUX-level result
 fans out to always go to the task's `postprocess`.
 `BaseTask.supports_batch_run()` is true for a task that provides a `batch_runner`. A task
-without one may still override `batch_run(backend, qids)`, as plugins built for contract `1.0.0`
-do; QDash keeps running those, and the default `batch_run` raises `NotImplementedError`.
+without one runs one qid at a time; a batch of it fails with `NotImplementedError` before any
+hardware work. Defining `preprocess`, `batch_run`, or `extract_batch_raw_data` on a task raises
+`TypeError` when the class is created, because QDash no longer calls them: move their code to
+`resolve_inputs`, a `BatchRunner`, and the runner's `extract_raw_data`.
 
 ### Return figures
 
@@ -437,7 +432,7 @@ inside a run.
 
 QDash saves the measured data of a run before `postprocess` runs, so it is kept when the fit
 fails, `postprocess` raises, or the result carries a `validation_error`. Override
-`extract_raw_data(run_result)` to return a list of items. QDash writes each item as one file in
+`extract_raw_data(backend, qid, run_result)` to return a list of items. QDash writes each item as one file in
 the run's raw data directory and records its path on the task result. The file format is the
 plugin's choice:
 
@@ -470,11 +465,13 @@ from typing import Any
 
 import numpy as np
 
-from qdash.plugin_sdk import BaseTask, PreFitRawData, RunResult
+from qdash.plugin_sdk import BaseBackend, BaseTask, PreFitRawData, RunResult
 
 
 class CheckT1(BaseTask):  # the CheckT1 above; only the addition is shown
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(
+        self, backend: BaseBackend, qid: str, run_result: RunResult
+    ) -> list[Any]:
         trace = run_result.raw_result  # what run() measured
         return [
             PreFitRawData(
@@ -487,8 +484,8 @@ class CheckT1(BaseTask):  # the CheckT1 above; only the addition is shown
 ```
 
 Name each axis with its unit, as in `delay_us`. A batch returns the same items per qid from its
-runner's `extract_raw_data(backend, run_result, qids)`, or, when that returns `None`, from the
-task's `extract_batch_raw_data(backend, run_result, qids)`. Items in
+runner's `extract_raw_data(backend, qids, run_result)`, or, when that returns `None`, from the
+task's `extract_raw_data(backend, qid, run_result)` for each qid. Items in
 `PostProcessResult.raw_data` are saved only when `extract_raw_data` saved nothing for that qid,
 and they are lost when `postprocess` raises.
 
@@ -516,18 +513,18 @@ them. Pass `require_raw_data=True` to fail a measurement task that returns none,
 
 Put the steps that every task of a backend repeats in one base class with `name = ""`, so each
 task declares only its parameters, `run`, and `postprocess`. `QubexTask` in
-`plugins/qdash-qubex/src/qdash_qubex/tasks/base.py` resolves stored inputs in `preprocess` and
+`plugins/qdash-qubex/src/qdash_qubex/tasks/base.py` resolves stored inputs in `resolve_inputs` and
 applies them to the hardware in `prepare_run`; `QibocalEmulatorTask` in
 `plugins/qdash-qibocal-emulator/src/qdash_qibocal_emulator/tasks/base.py` does the same for
-Qibocal. Moving `CheckT1`'s `preprocess` into such a class looks like this:
+Qibocal. Sharing one `prepare_run` across a backend's tasks looks like this:
 
 ```python title="my_lab/tasks/base.py"
 class MyLabTask(BaseTask):
     name = ""  # registers no task itself
     backend = "my_backend"
 
-    def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
-        ...  # the CheckT1 preprocess above, shared by every my_backend task
+    def prepare_run(self, backend: BaseBackend, qid: str) -> None:
+        ...  # apply the resolved inputs to the hardware, shared by every my_backend task
 
 
 class CheckT1(MyLabTask):
@@ -539,7 +536,7 @@ class CheckT1(MyLabTask):
     def run(self, backend: BaseBackend, qid: str) -> RunResult: ...
 
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult: ...
 ```
 

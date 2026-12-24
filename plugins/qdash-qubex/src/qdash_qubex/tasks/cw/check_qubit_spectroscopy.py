@@ -260,7 +260,7 @@ class CheckQubitSpectroscopy(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Process the results of the task.
 
@@ -315,8 +315,6 @@ class CheckQubitSpectroscopy(QubexTask):
             )
         if estimated_quality_level is not None:
             output_params_copy["f01_quality_level"].value = estimated_quality_level
-        for value in output_params_copy.values():
-            value.execution_id = execution_id
 
         # Return the marked figure first (annotated frequencies are the most
         # useful for review), then the raw figure.
@@ -540,9 +538,10 @@ class CheckQubitSpectroscopy(QubexTask):
     def batch_runner(self) -> CallableBatchRunner:
         """Measures a batch with :meth:`_run_batch`, each qid in its own resolved window."""
         return CallableBatchRunner(
+            self,
             self._run_batch,
             post_run_parameters=self._post_batch_run_parameters,
-            prepare_inputs=self._prepare_batch_inputs,
+            resolve_inputs=self._prepare_batch_inputs,
         )
 
     def _run_batch(self, backend: QubexBackend, qids: list[str]) -> RunResult:
@@ -621,7 +620,7 @@ class CheckQubitSpectroscopy(QubexTask):
         """Measure every MUX's qubits together, a readout-band pair of each MUX at a time.
 
         Each qubit's inputs and frequency window come from its stored
-        calibration, as ``run`` resolves them in preprocess, and its sweep is
+        calibration, as ``run`` resolves them in ``resolve_inputs``, and its sweep is
         resolved as ``resolve_run_parameters`` would for that window. A qubit
         whose inputs cannot be resolved is left out of the measurement and fails
         alone in ``postprocess``.

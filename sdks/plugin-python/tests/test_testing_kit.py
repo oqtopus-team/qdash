@@ -25,7 +25,6 @@ from qdash.plugin_sdk import (
     OutputParameterSpec,
     PluginSpec,
     PostProcessResult,
-    PreProcessResult,
     RunResult,
     TaskSpec,
 )
@@ -91,7 +90,7 @@ KIT_LAB_FILES = {
     """,
     "tasks.py": """
         from qdash.plugin_sdk import (
-            BaseTask, OutputParameterSpec, PostProcessResult, PreProcessResult, RunResult,
+            BaseTask, OutputParameterSpec, PostProcessResult, RunResult,
         )
 
 
@@ -101,18 +100,12 @@ KIT_LAB_FILES = {
             task_type = "qubit"
             output_spec = {"t1": OutputParameterSpec(unit="μs")}
 
-            def preprocess(self, backend, qid):
-                return PreProcessResult()
-
             def run(self, backend, qid):
                 return RunResult(raw_result=[1.0])
 
-            def postprocess(self, backend, execution_id, run_result, qid):
+            def postprocess(self, backend, qid, run_result):
                 self.output_parameters["t1"].value = run_result.raw_result[0]
                 return PostProcessResult(output_parameters=self.output_parameters)
-
-            def batch_run(self, backend, qids):
-                raise NotImplementedError
     """,
 }
 
@@ -143,7 +136,7 @@ CATALOG_LAB_FILES = {
     .replace("Kit", "Catalog"),
     "tasks.py": """
         from qdash.plugin_sdk import (
-            BaseTask, FigureArtifact, OutputParameterSpec, PostProcessResult, PreProcessResult,
+            BaseTask, FigureArtifact, OutputParameterSpec, PostProcessResult,
             RunResult,
         )
 
@@ -154,24 +147,18 @@ CATALOG_LAB_FILES = {
             task_type = "qubit"
             output_spec = {"t1": OutputParameterSpec(unit="μs")}
 
-            def preprocess(self, backend, qid):
-                return PreProcessResult()
-
             def run(self, backend, qid):
                 return RunResult(raw_result=None)
 
-            def postprocess(self, backend, execution_id, run_result, qid):
+            def postprocess(self, backend, qid, run_result):
                 self.output_parameters["t1"].value = 1.0
                 figure = FigureArtifact(plotly_json={"data": [], "layout": {}})
                 return PostProcessResult(output_parameters=self.output_parameters, figures=[figure])
 
-            def batch_run(self, backend, qids):
-                raise NotImplementedError
-
 
         def generate(name):
             # Built at run time, as a plugin that generates one task per protocol does.
-            def postprocess(self, backend, execution_id, run_result, qid):
+            def postprocess(self, backend, qid, run_result):
                 self.output_parameters["t2"].value = 2.0
                 return PostProcessResult(output_parameters=self.output_parameters)
 
@@ -308,8 +295,8 @@ class _GoodTaskBase(BaseTask):
     output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = {"t1": OutputParameterSpec()}
 
     @override
-    def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
-        return PreProcessResult()
+    def resolve_inputs(self, backend: BaseBackend, qid: str) -> None:
+        pass
 
     @override
     def run(self, backend: BaseBackend, qid: str) -> RunResult:
@@ -317,14 +304,10 @@ class _GoodTaskBase(BaseTask):
 
     @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         self.output_parameters["t1"].value = run_result.raw_result
         return PostProcessResult(output_parameters=self.output_parameters)
-
-    @override
-    def batch_run(self, backend: BaseBackend, qids: list[str]) -> RunResult:
-        raise NotImplementedError
 
 
 def connected(backend: BaseBackend) -> BaseBackend:
@@ -578,7 +561,7 @@ def test_task_check_rejects_a_wrong_postprocess_result() -> None:
 
             @override
             def postprocess(  # ty: ignore[incompatible-method-override]
-                self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+                self, backend: BaseBackend, qid: str, run_result: RunResult
             ) -> dict[str, float]:
                 return {"t1": 1.0}
 
@@ -607,7 +590,7 @@ def run_with_figures(figures: list[object]) -> PostProcessResult | None:
 
             @override
             def postprocess(
-                self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+                self, backend: BaseBackend, qid: str, run_result: RunResult
             ) -> PostProcessResult:
                 return PostProcessResult(output_parameters={}, figures=figures)
 
@@ -708,7 +691,7 @@ def test_task_check_reports_a_rejected_result() -> None:
 
             @override
             def postprocess(
-                self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+                self, backend: BaseBackend, qid: str, run_result: RunResult
             ) -> PostProcessResult:
                 return PostProcessResult(output_parameters={}, validation_error="no signal")
 

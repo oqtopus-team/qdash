@@ -218,7 +218,7 @@ class CheckRabi(QMTask):
 
     @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Fit the Rabi oscillation and store the pi scale, or reject an untrustworthy fit."""
         result = self.program_result(run_result)

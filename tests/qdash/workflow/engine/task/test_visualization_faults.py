@@ -123,13 +123,11 @@ class _FigureTask(MockTask):
         return RunResult(raw_result={}, r2=self._r2)
 
     @override
-    def batch_run(self, backend: Any, qids: list[str]) -> RunResult:
+    def run_batch(self, backend: Any, qids: list[str]) -> RunResult:
         return RunResult(raw_result={}, r2=self._r2)
 
     @override
-    def postprocess(
-        self, backend: Any, execution_id: str, run_result: RunResult, qid: str
-    ) -> PostProcessResult:
+    def postprocess(self, backend: Any, qid: str, run_result: RunResult) -> PostProcessResult:
         return self._postprocess_for(qid)
 
 

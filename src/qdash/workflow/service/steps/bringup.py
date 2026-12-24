@@ -71,7 +71,7 @@ class BringUp(CalibrationStep):
     the MUX call to keep the members fail-fast.
 
     ``execution_mode="parallel_batch"`` needs MUX targets and calls whose tasks
-    all implement ``batch_run``; the pipeline rejects any other plan before it
+    all provide a ``batch_runner``; the pipeline rejects any other plan before it
     starts, and also targets that keep members of a MUX but exclude its
     representative while the plan has a MUX-level call. MUXes that share a box run in one worker process, and each call runs
     once per chunk: a MUX-level task (such as ``CheckResonatorSpectroscopy``)

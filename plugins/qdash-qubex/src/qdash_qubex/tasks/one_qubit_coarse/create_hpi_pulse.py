@@ -9,7 +9,6 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    PreProcessResult,
     RunParameterSpec,
     RunResult,
     TaskDocumentation,
@@ -87,9 +86,9 @@ class CreateHPIPulse(QubexTask):
     )
 
     @override
-    def preprocess(self, backend: QubexBackend, qid: str) -> PreProcessResult:
+    def resolve_inputs(self, backend: QubexBackend, qid: str) -> None:
         """Load and explicitly validate every input needed to restore Rabi context."""
-        result = super().preprocess(backend, qid)
+        super().resolve_inputs(backend, qid)
         missing = [
             name for name, parameter in self.input_parameters.items() if parameter.value is None
         ]
@@ -97,11 +96,10 @@ class CreateHPIPulse(QubexTask):
             raise ValueError(
                 "CreateHPIPulse requires resolved calibration inputs: " + ", ".join(missing)
             )
-        return result
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
@@ -109,7 +107,7 @@ class CreateHPIPulse(QubexTask):
         self.output_parameters["hpi_duration"].value = self.run_parameters[
             "hpi_duration"
         ].get_value()
-        output_parameters = self.attach_execution_id(execution_id)
+        output_parameters = self.output_parameters
         figures = [result.data[label].fit()["fig"]]
         validation_error = finite_value_error(
             self.output_parameters["hpi_amplitude"].value,

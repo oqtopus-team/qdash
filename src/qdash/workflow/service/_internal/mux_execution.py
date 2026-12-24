@@ -202,7 +202,7 @@ def execute_mux_qubits_with_session(
 
 
 def batch_capable_tasks(backend_name: str) -> dict[str, bool]:
-    """Task name -> whether the task implements ``batch_run`` on this backend."""
+    """Task name -> whether the task provides a ``batch_runner`` on this backend."""
     from qdash.plugin_sdk import BaseTask
     from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
 
@@ -220,7 +220,7 @@ def parallel_batch_preflight_problems(
 ) -> list[str]:
     """Reasons ``parallel_batch`` cannot run the plan, found before any hardware work.
 
-    Every call must implement ``batch_run`` and have no calibration input
+    Every call must provide a ``batch_runner`` and have no calibration input
     overrides, because ``parallel_batch`` runs each call once per chunk (a
     MUX-level task over the MUX representatives, a qubit-level task over the
     active qubits of every MUX) and never falls back to single-target runs.
@@ -322,9 +322,9 @@ def cross_mux_batch_call_ids(
 ) -> tuple[frozenset[str], frozenset[str]]:
     """Ids of the plan's calls that a MUX chunk runs once across its MUXes.
 
-    Returns ``(mux_level, qubit_level)``: a MUX-level task with ``batch_run``
+    Returns ``(mux_level, qubit_level)``: a MUX-level task with a ``batch_runner``
     runs over the chunk's MUX representatives, a qubit-level task with
-    ``batch_run`` over the active qubits of every MUX. The task's
+    a ``batch_runner`` over the active qubits of every MUX. The task's
     ``is_mux_level`` decides which; it is never inferred from which qubits
     run, because a chunk of slot-0 qubits runs a MUX-level call on all of them.
     A call with calibration input overrides, which batch execution rejects, runs
@@ -364,13 +364,13 @@ def execute_mux_chunk_with_session(
 ) -> TargetResultsMap:
     """Run the step's calls for a chunk of MUX groups in one session.
 
-    A MUX-level call with ``batch_run`` runs once over the representatives of
+    A MUX-level call with a ``batch_runner`` runs once over the representatives of
     the chunk's MUXes that are still running (as a batch even when one is left),
     so the backend can measure them together and each result reaches only the
     chunk's running members of that MUX; each member
     then records the call exactly as in :func:`execute_mux_qubits_with_session`,
     from its representative's result and distributed run. A qubit-level call
-    with ``batch_run`` runs once over the running qubits of every MUX of the
+    with a ``batch_runner`` runs once over the running qubits of every MUX of the
     chunk, without fan-out, retrying MUX by MUX if that batch raises. The other
     calls run MUX by MUX, call by call, and a call with ``multiplex_qubits``
     still batches the qubits of one MUX. A representative that failed or stopped leaves the

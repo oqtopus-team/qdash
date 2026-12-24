@@ -137,7 +137,7 @@ class CheckEFChevron(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         exp = self.get_experiment(backend)
         label = exp.ctx.resolve_ef_label(self.get_qubit_label(backend, qid))
@@ -153,7 +153,7 @@ class CheckEFChevron(QubexTask):
         # Qubex frequencies are in GHz; QDash stores the anharmonicity in MHz.
         self.output_parameters["qubit_anharmonicity"].value = from_ghz(anharmonicity, Unit.MHz)
         return PostProcessResult(
-            output_parameters=self.attach_execution_id(execution_id),
+            output_parameters=self.output_parameters,
             figures=order_chevron_figures(result, label),
             validation_error=first_validation_error(
                 finite_value_error(frequency, "ef_frequency", minimum=0),

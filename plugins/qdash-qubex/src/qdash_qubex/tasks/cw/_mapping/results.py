@@ -139,7 +139,6 @@ def fill_outputs(
     output_parameters: dict[str, OutputParameterModel],
     candidate: ResonatorCandidate,
     window: QubitFrequencyWindowResult | None,
-    execution_id: str,
 ) -> None:
     """Set the candidate's readout values and the window, dropping outputs that have none."""
     output_parameters["resonator_frequency"].value = candidate.frequency
@@ -154,8 +153,6 @@ def fill_outputs(
     else:
         del output_parameters["qubit_frequency_window_min"]
         del output_parameters["qubit_frequency_window_max"]
-    for parameter in output_parameters.values():
-        parameter.execution_id = execution_id
 
 
 def log_outcomes(

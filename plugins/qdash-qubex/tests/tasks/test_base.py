@@ -442,16 +442,16 @@ class TestLoadParametersFromDbQubitTask:
 
         assert task.input_parameters["length"].value == 100
 
-    def test_preprocess_does_not_reload_database_after_snapshot_resolution(self):
+    def test_resolve_inputs_does_not_reload_database_after_snapshot_resolution(self):
         task = ConcreteQubexTask()
         task.input_parameters = {"frequency": ParameterModel(value=5.1, unit="GHz")}
         task.input_parameters_from_snapshot = True
 
         backend = _make_backend()
-        result = task.preprocess(backend, "0")
+        task.resolve_inputs(backend, "0")
 
         backend.get_qubit_calibration_data.assert_not_called()
-        assert result.input_parameters["frequency"].value == 5.1
+        assert task.input_parameters["frequency"].value == 5.1
 
 
 class TestLoadParametersFromDbCouplingTask:

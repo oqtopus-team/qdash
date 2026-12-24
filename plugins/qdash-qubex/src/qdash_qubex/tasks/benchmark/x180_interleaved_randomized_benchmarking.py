@@ -69,11 +69,10 @@ class X180InterleavedRandomizedBenchmarking(InterleavedRBTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         label = self.get_qubit_label(backend, qid)
         return self._postprocess_interleaved_rb(
-            execution_id,
             run_result,
             label,
             fidelity_name="x180_gate_fidelity",

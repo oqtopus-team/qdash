@@ -166,9 +166,8 @@ def test_check_rabi_postprocess_marks_non_finite_frequency_failed_after_artifact
 
     result = task.postprocess(
         cast("QubexBackend", SimpleNamespace()),
-        "exec-1",
-        RunResult(raw_result=raw_result, r2={"1": 0.95}),
         "1",
+        RunResult(raw_result=raw_result, r2={"1": 0.95}),
     )
 
     assert result.figures
@@ -227,9 +226,8 @@ def test_check_rabi_postprocess_rejects_low_rabi_param_r2(
 
     result = task.postprocess(
         cast("QubexBackend", SimpleNamespace()),
-        "exec-1",
-        RunResult(raw_result=raw_result, r2={"1": 0.95}),
         "1",
+        RunResult(raw_result=raw_result, r2={"1": 0.95}),
     )
 
     # The threshold itself fails, matching BaseTask.r2_is_lower_than_threshold.

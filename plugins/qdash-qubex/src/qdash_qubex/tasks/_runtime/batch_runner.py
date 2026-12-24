@@ -21,42 +21,45 @@ if TYPE_CHECKING:
 
     from qdash.plugin_sdk import RunParameterModel, RunResult
     from qdash_qubex.backend import QubexBackend
+    from qdash_qubex.tasks.base import QubexTask
 
     RunBatch = Callable[[QubexBackend, list[str]], RunResult]
-    PrepareInputs = Callable[[QubexBackend, str], None]
+    ResolveInputs = Callable[[QubexBackend, str], None]
     PrepareMuxParticipants = Callable[[Mapping[str, list[str]]], None]
     PostRunParameters = Callable[[str], "Mapping[str, RunParameterModel] | None"]
-    ExtractRawData = Callable[[QubexBackend, RunResult, list[str]], dict[str, list[Any]]]
+    ExtractRawData = Callable[[QubexBackend, list[str], RunResult], dict[str, list[Any]]]
 
 
 class CallableBatchRunner(BatchRunner):
-    """Runs a batch with the steps a task passes in; an omitted step does nothing.
+    """Runs ``task``'s batch with the steps it passes in; an omitted step does nothing.
 
-    ``run`` measures the batch. ``prepare_inputs``, ``prepare_mux_participants``,
+    ``run`` measures the batch. ``resolve_inputs``, ``prepare_mux_participants``,
     ``post_run_parameters``, and ``extract_raw_data`` implement the
     :class:`~qdash.plugin_sdk.BatchRunner` hooks of the same names; without
-    ``extract_raw_data`` the task's ``extract_batch_raw_data`` extracts the raw data.
+    ``extract_raw_data`` the task's ``batch_raw_data_by_qid`` extracts the raw data.
     """
 
     def __init__(
         self,
+        task: QubexTask,
         run: RunBatch,
         *,
-        prepare_inputs: PrepareInputs | None = None,
+        resolve_inputs: ResolveInputs | None = None,
         prepare_mux_participants: PrepareMuxParticipants | None = None,
         post_run_parameters: PostRunParameters | None = None,
         extract_raw_data: ExtractRawData | None = None,
     ) -> None:
+        self._task = task
         self._run = run
-        self._prepare_inputs = prepare_inputs
+        self._resolve_inputs = resolve_inputs
         self._prepare_mux_participants = prepare_mux_participants
         self._post_run_parameters = post_run_parameters
         self._extract_raw_data = extract_raw_data
 
     @override
-    def prepare_inputs(self, backend: QubexBackend, qid: str) -> None:
-        if self._prepare_inputs is not None:
-            self._prepare_inputs(backend, qid)
+    def resolve_inputs(self, backend: QubexBackend, qid: str) -> None:
+        if self._resolve_inputs is not None:
+            self._resolve_inputs(backend, qid)
 
     @override
     def prepare_mux_participants(self, participants_by_rep: Mapping[str, list[str]]) -> None:
@@ -73,8 +76,8 @@ class CallableBatchRunner(BatchRunner):
 
     @override
     def extract_raw_data(
-        self, backend: QubexBackend, run_result: RunResult, qids: list[str]
-    ) -> dict[str, list[Any]] | None:
+        self, backend: QubexBackend, qids: list[str], run_result: RunResult
+    ) -> dict[str, list[Any]]:
         if self._extract_raw_data is None:
-            return None
-        return self._extract_raw_data(backend, run_result, qids)
+            return self._task.batch_raw_data_by_qid(backend, qids, run_result)
+        return self._extract_raw_data(backend, qids, run_result)

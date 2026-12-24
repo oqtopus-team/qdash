@@ -189,7 +189,7 @@ class CheckAdaptiveChevron(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
@@ -204,7 +204,6 @@ class CheckAdaptiveChevron(QubexTask):
         )
         # A batch postprocesses every qid with this one task, so build fresh outputs.
         output_parameters = self.build_output_parameters(
-            execution_id,
             {
                 "qubit_frequency": resonant_frequency_value,
                 "control_amplitude": target_amplitude_value,
@@ -344,13 +343,13 @@ class CheckAdaptiveChevron(QubexTask):
     @override
     def batch_runner(self) -> CallableBatchRunner:
         """Measures a batch together with :meth:`_run_batch`."""
-        return CallableBatchRunner(self._run_batch)
+        return CallableBatchRunner(self, self._run_batch)
 
     def _run_batch(self, backend: QubexBackend, qids: list[str]) -> RunResult:
         """Measure ``qids`` together, retrying only the qubits that fail validation.
 
         Each qubit's inputs come from its stored calibration, as ``run`` resolves
-        them in preprocess. With ``multiplex_qubits`` the qubits of each MUX are
+        them in resolve_inputs. With ``multiplex_qubits`` the qubits of each MUX are
         measured by ``multiplexed_adaptive_chevron``, the same readout group of every
         MUX at once; otherwise each qubit runs the
         Qubex adaptive chevron on its own. A drive-power retry
