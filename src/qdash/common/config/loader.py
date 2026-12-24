@@ -25,6 +25,7 @@ from qdash.common.config.agent_profile import (
     resolve_agent_override_dir,
 )
 from qdash.common.config.paths import (
+    BUNDLED_CONFIG_DIR,
     CONFIG_DIR,
     CONFIG_DIR_ENV,
     CONFIG_OVERRIDE_DIR_ENV,
@@ -73,6 +74,7 @@ class ConfigLoader:
 
     _CONFIG_DIR: Path = CONFIG_DIR
     LOCAL_CONFIG_DIR: Path = LOCAL_CONFIG_DIR
+    BUNDLED_CONFIG_DIR: Path = BUNDLED_CONFIG_DIR
     _CONFIG_OVERRIDE_DIR: Path | None = None
 
     @classmethod
@@ -80,8 +82,8 @@ class ConfigLoader:
         """Get the configuration directory.
 
         ``QDASH_CONFIG_DIR`` wins when set, then ``_CONFIG_DIR`` (the container's
-        ``/app/config``) when it exists, then the repository's ``config/``. A
-        ``_CONFIG_DIR`` replaced by a test or an embedding process takes precedence over
+        ``/app/config``) when it exists, then the repository's ``config/``, then the
+        defaults bundled in the installed package. A ``_CONFIG_DIR`` replaced by a test or an embedding process takes precedence over
         ``QDASH_CONFIG_DIR``. The cached loaders keep what they read until
         ``clear_cache``.
         """
@@ -91,6 +93,8 @@ class ConfigLoader:
                 return configured
         if cls._CONFIG_DIR.exists():
             return cls._CONFIG_DIR
+        if not cls.LOCAL_CONFIG_DIR.exists() and cls.BUNDLED_CONFIG_DIR.exists():
+            return cls.BUNDLED_CONFIG_DIR
         return cls.LOCAL_CONFIG_DIR
 
     @classmethod

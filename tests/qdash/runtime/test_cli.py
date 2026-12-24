@@ -50,6 +50,7 @@ def test_help_lists_every_command(capsys: pytest.CaptureFixture[str]) -> None:
     [
         (["server", "start", "--help"], ("--host", "--port", "--workers", "--reload")),
         (["server", "start", "--help"], ("--skip-migrations", "--config-dir", "--log-dir")),
+        (["server", "start", "--help"], ("--ui", "--no-ui", "--ui-dir")),
         (["worker", "start", "--help"], ("--pool", "--role", "--backend-only")),
         (["worker", "start", "--help"], ("--config-dir", "--log-dir", "--calib-data-dir")),
     ],
@@ -168,6 +169,33 @@ def test_server_start_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     assert cli.main(["server", "start"]) == 0
     assert started == [ServerOptions()]
     assert started[0].host == "127.0.0.1"
+
+
+@pytest.mark.parametrize(
+    ("argv", "ui", "ui_dir"),
+    [
+        ([], None, None),
+        (["--ui"], True, None),
+        (["--no-ui"], False, None),
+        (["--ui-dir", "ui/dist"], None, Path("ui/dist")),
+        (["--ui", "--ui-dir", "ui/dist"], True, Path("ui/dist")),
+    ],
+)
+def test_server_start_ui_options(
+    monkeypatch: pytest.MonkeyPatch, argv: list[str], ui: bool | None, ui_dir: Path | None
+) -> None:
+    started: list[ServerOptions] = []
+    monkeypatch.setattr("qdash.runtime.server.start_server", started.append)
+    assert cli.main(["server", "start", *argv]) == 0
+    assert started == [ServerOptions(ui=ui, ui_dir=ui_dir)]
+
+
+def test_server_start_reports_a_missing_ui(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv = ["server", "start", "--ui-dir", str(tmp_path / "missing"), "--skip-migrations"]
+    assert cli.main(argv) == cli.EXIT_USAGE
+    assert "holds no built UI" in capsys.readouterr().err
 
 
 def test_server_start_reports_invalid_options(capsys: pytest.CaptureFixture[str]) -> None:

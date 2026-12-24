@@ -24,7 +24,12 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from qdash.common.config.paths import CALIB_DATA_PATH_ENV, CONFIG_DIR_ENV, env_dir
+from qdash.common.config.paths import (
+    BUNDLED_CONFIG_DIR,
+    CALIB_DATA_PATH_ENV,
+    CONFIG_DIR_ENV,
+    env_dir,
+)
 from qdash.common.work_pools import DEFAULT_WORK_POOL
 from qdash.workflow.logging_config import setup_logging
 from qdash.workflow.setup_work_pool import WORK_POOL_ENV, resolve_work_pool
@@ -60,6 +65,11 @@ def _local_prefect_logging_yaml_path() -> Path:
     return Path(_SCRIPT_DIR).parents[2] / "config" / "app" / "logging" / "prefect.yaml"
 
 
+def _bundled_prefect_logging_yaml_path() -> Path:
+    """The ``prefect.yaml`` bundled in the installed ``qdash`` package."""
+    return BUNDLED_CONFIG_DIR / "app" / "logging" / "prefect.yaml"
+
+
 def worker_command(work_pool: str) -> list[str]:
     """The Prefect worker command for ``work_pool``."""
     return [*WORKER_COMMAND[:-1], work_pool]
@@ -91,16 +101,17 @@ def _resolve_role(args: argparse.Namespace) -> str:
 def _configure_prefect_logging(log_dir: Path) -> None:
     """Point Prefect at QDash's ``prefect.yaml`` and give its file handler ``log_dir``.
 
-    Flow and task run logs then also go to ``<log dir>/prefect.log``. Without a
-    ``prefect.yaml`` (a worker installed from a package), Prefect keeps its own defaults.
-    The file is looked up under ``QDASH_CONFIG_DIR``, then ``/app/config``, then the
-    repository's ``config/``.
+    Flow and task run logs then also go to ``<log dir>/prefect.log``. The file is looked
+    up under ``QDASH_CONFIG_DIR``, then ``/app/config``, then the repository's ``config/``,
+    then the defaults bundled in the installed package. Without any ``prefect.yaml``,
+    Prefect keeps its own defaults.
     """
     if "PREFECT_LOGGING_SETTINGS_PATH" not in os.environ:
         candidates = (
             _configured_prefect_logging_yaml_path(),
             _prefect_logging_yaml_path(),
             _local_prefect_logging_yaml_path(),
+            _bundled_prefect_logging_yaml_path(),
         )
         for candidate in candidates:
             if candidate is not None and candidate.is_file():
