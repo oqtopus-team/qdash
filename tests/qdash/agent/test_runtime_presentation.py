@@ -1,9 +1,9 @@
-"""The API's side of the runtime presentation contract: validation, relay, and parity.
+"""The API's side of the runtime presentation contract: validation and relay.
 
 The shared cases (``agent-runtime/testdata/presentation-v1.json``) hold, for the
 same runtime events, the envelopes the runtime sends and the SSE the chat reads.
 The runtime's tests check the envelopes; these check that the API relays them to
-that SSE, and that the legacy NDJSON adapter yields the same SSE from the events.
+that SSE and refuses any stream that is not the contract.
 """
 
 from __future__ import annotations
@@ -19,9 +19,8 @@ from qdash.agent.contracts.presentation import (
     PresentationError,
     parse_envelope,
 )
-from qdash.api.services.chat_transcript import TurnTranscript
-from qdash.api.services.pi_runtime_legacy import translate
-from qdash.api.services.runtime_presentation import (
+from qdash.api.services.agent.chat.transcript import TurnTranscript
+from qdash.api.services.agent.runtime_presentation import (
     EnvelopeTooLargeError,
     bounded_lines,
     presentation_version,
@@ -30,7 +29,7 @@ from qdash.api.services.runtime_presentation import (
 from qdash.dbmodel.agent_chat_session import AgentChatMessage
 
 if TYPE_CHECKING:
-    from qdash.api.services.chat_types import RuntimeChatPayload
+    from qdash.api.services.agent.chat.types import RuntimeChatPayload
 
 _SHARED = json.loads(
     (Path(__file__).parents[3] / "agent-runtime" / "testdata" / "presentation-v1.json").read_text()
@@ -107,29 +106,14 @@ async def test_presentation_preserves_saved_progress_and_replayed_history(
     assert stored(actual) == saved
 
 
-@pytest.mark.parametrize("case", _CASES, ids=[case["name"] for case in _CASES])
 @pytest.mark.asyncio
-async def test_the_legacy_adapter_yields_the_same_sse_from_the_runtime_events(
-    case: dict[str, Any],
-) -> None:
-    legacy = [_parse(sse) async for sse in translate(_lines(*case["runtime_events"]))]
-    assert legacy == case["sse"]
-
-
-@pytest.mark.asyncio
-async def test_both_paths_record_evaluations_and_answers_the_same_way() -> None:
+async def test_the_relay_records_evaluations_and_the_answer() -> None:
     case = next(c for c in _CASES if c["name"] == "evaluation_classification_session")
-    relayed, legacy = _Recorder(), _Recorder()
+    relayed = _Recorder()
     via_contract = await _relay(*case["presentation"], recorder=relayed)
-    via_legacy = [
-        _parse(sse) async for sse in translate(_lines(*case["runtime_events"]), recorder=legacy)
-    ]
 
-    assert via_contract == via_legacy
-    assert (
-        relayed.records == legacy.records == [({"task_id": "task-1", "verdict": "good"}, "entry:5")]
-    )
-    assert relayed.answers == legacy.answers == ["Evaluated."]
+    assert relayed.records == [({"task_id": "task-1", "verdict": "good"}, "entry:5")]
+    assert relayed.answers == ["Evaluated."]
     [evaluation] = [
         data["evaluation"]
         for name, data in via_contract
@@ -219,6 +203,40 @@ def _tool_end(**fields: Any) -> dict[str, Any]:
             "malformed data",
         ),
         (_env("tool_end", _tool_end(exit_code=True)), "malformed data"),
+        (_env("tool_end", _tool_end(codemode_calls=[])), "malformed data"),
+        (
+            _env("tool_end", _tool_end(codemode_calls=[{"name": "q", "status": "done", "x": 1}])),
+            "malformed data",
+        ),
+        (
+            _env(
+                "tool_end",
+                _tool_end(codemode_calls=[{"name": "q", "status": "error", "error": "e" * 301}]),
+            ),
+            "malformed data",
+        ),
+        (
+            _env("tool_end", _tool_end(codemode_calls=[{"name": "q", "status": "done"}] * 201)),
+            "malformed data",
+        ),
+        (
+            _env(
+                "tool_end",
+                _tool_end(
+                    codemode_calls=[{"name": "q", "status": "done"}], codemode_calls_total=-1
+                ),
+            ),
+            "malformed data",
+        ),
+        (
+            _env(
+                "tool_end",
+                _tool_end(
+                    codemode_calls=[{"name": "q", "status": "done"}], codemode_calls_failed=True
+                ),
+            ),
+            "malformed data",
+        ),
         (
             _env(
                 "tool_end",
@@ -301,6 +319,18 @@ async def test_a_refused_envelope_ends_the_stream_explicitly(line: Any, detail: 
     assert "code" not in data
 
 
+def test_parse_envelope_accepts_a_capped_scripts_counts() -> None:
+    data = _tool_end(
+        tool="codemode",
+        codemode_calls=[{"name": "q", "status": "done"}],
+        codemode_calls_total=201,
+        codemode_calls_failed=1,
+    )
+    parsed = parse_envelope(json.dumps(_env("tool_end", data)))
+    assert parsed.data["codemode_calls_total"] == 201
+    assert parsed.data["codemode_calls_failed"] == 1
+
+
 def test_parse_envelope_bounds_a_line() -> None:
     with pytest.raises(PresentationError, match="size limit"):
         parse_envelope(" " * (16 * 1024 * 1024 + 1))
@@ -381,7 +411,7 @@ _PAYLOAD: RuntimeChatPayload = {
 
 
 async def _stream_payload() -> list[Any]:
-    from qdash.api.services.pi_chat import QDashAuth, stream_payload
+    from qdash.api.services.agent.pi_chat import QDashAuth, stream_payload
 
     auth = QDashAuth(access_token="user-token", project_id="p1")
     return [_parse(sse) async for sse in stream_payload(_PAYLOAD, step="run_chat", auth=auth)]
@@ -407,18 +437,34 @@ async def test_the_bridge_asks_for_the_contract_and_relays_it(
     assert sent[0].headers["X-QDash-Project-Id"] == "p1"
 
 
+@pytest.mark.parametrize(
+    "content_type", ["application/x-ndjson", "text/plain; charset=utf-8", None]
+)
 @pytest.mark.asyncio
-async def test_the_bridge_reads_a_legacy_runtimes_ndjson(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_the_bridge_refuses_a_stream_that_is_not_the_contract(
+    monkeypatch: pytest.MonkeyPatch, content_type: str | None
+) -> None:
     import httpx
 
     case = next(c for c in _CASES if c["name"] == "visuals_and_cards")
 
     def handler(_request: httpx.Request) -> httpx.Response:
         body = "".join(json.dumps(line) + "\n" for line in case["runtime_events"])
-        return httpx.Response(200, text=body, headers={"Content-Type": "application/x-ndjson"})
+        response = httpx.Response(200, content=body.encode())
+        if content_type is not None:
+            response.headers["Content-Type"] = content_type
+        return response
 
     _mock_runtime(monkeypatch, handler)
-    assert await _stream_payload() == case["sse"]
+    assert await _stream_payload() == [
+        [
+            "error",
+            {
+                "step": "run_chat",
+                "detail": "Agent runtime did not return a presentation stream",
+            },
+        ]
+    ]
 
 
 @pytest.mark.asyncio

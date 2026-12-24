@@ -63,30 +63,18 @@ def exceeds(value: float, limit: float) -> bool:
 
 
 def resolve_bound(run_value: Any, inherited_value: Any, name: str, default: float) -> float:
-    """Resolve a bound that a run may tighten but not loosen.
+    """Resolve a bound from an explicit run value, the inherited input, or a default.
 
-    ``inherited_value`` is the bound CheckCrossResonance approved for the pair, read from
-    the input ``cr_<name>``. A run value above it is rejected.
+    An explicit ``run_value`` wins, tighter or looser than the inherited bound, because the
+    operator set it for this run. Otherwise ``inherited_value``, the bound
+    CheckCrossResonance used for the pair (input ``cr_<name>``), applies; without it,
+    ``default``. Every value used must be in (0, 1].
     """
-    inherited_name = f"cr_{name}"
-    inherited = None
+    if run_value is not None:
+        return validate_fraction(run_value, name)
     if inherited_value is not None:
-        inherited = validate_fraction(inherited_value, f"input {inherited_name}")
-    if run_value is None:
-        return default if inherited is None else inherited
-    value = validate_fraction(run_value, name)
-    if inherited is not None and exceeds(value, inherited):
-        raise ValueError(
-            f"{name}={value} is looser than the approved {inherited_name}={inherited}; "
-            f"rerun CheckCrossResonance with the larger bound, or override the input "
-            f"{inherited_name}"
-        )
-    return value
-
-
-def cr_pair_label(exp: Any, qid: str) -> str:
-    """Return the Qubex CR label for a coupling qid, for example ``"0-1"`` -> ``"Q00-Q01"``."""
-    return "-".join(str(exp.get_qubit_label(int(q))) for q in qid.split("-"))
+        return validate_fraction(inherited_value, f"input cr_{name}")
+    return default
 
 
 def copy_cr_entry(calib_note: Any, label: str) -> dict[str, Any] | None:

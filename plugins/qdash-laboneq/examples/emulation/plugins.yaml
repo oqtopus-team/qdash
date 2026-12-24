@@ -1,0 +1,21 @@
+# config/app/plugins.yaml entry for the LabOne Q emulation demo. The paths are where the
+# qdash-laboneq worker image keeps these examples; adjust them for a local checkout.
+backends:
+  laboneq:
+    description: "Zurich Instruments LabOne Q, emulated (experimental)"
+    work_pool: "laboneq-pool"
+    options:
+      mode: emulation
+      device_setup: /opt/qdash-laboneq/examples/emulation/device_setup.yaml
+      qpu: /opt/qdash-laboneq/examples/emulation/qpu.json
+      setup_name: qdash_laboneq_demo
+      replay_seed: 0
+      # Accepted parameters are exported here, tagged as derived from emulation.
+      export_dir: /laboneq_exports/emulation
+    tasks:
+      One Qubit:
+        - CheckResonatorSpectroscopy
+        - CheckQubitSpectroscopy
+        - CheckRabi
+        - CheckT1
+        - CheckRamsey

@@ -17,11 +17,10 @@ from qdash.plugin_sdk import (
     inputs,
     outputs,
 )
+from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
-from qdash_qubex.tasks import params
 from qdash_qubex.tasks._multiplexed.one_qubit import (
     OneQubitBatchRunner,
-    per_qubit_postprocess,
 )
 from qdash_qubex.tasks._runtime.input_loading import (
     qubit_role_data_sources,
@@ -78,7 +77,6 @@ class CheckOptimalReadoutFrequency(QubexTask):
     )
 
     @override
-    @per_qubit_postprocess
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
@@ -96,15 +94,13 @@ class CheckOptimalReadoutFrequency(QubexTask):
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
 
-        # Apply frequency override if qubit_frequency was explicitly provided
-        with self._apply_frequency_override(backend, qid):
-            result = exp.find_optimal_readout_frequency(
-                target=label,
-                readout_amplitude=self._readout_amplitude(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
-                objective="fidelity",
-            )
+        result = exp.find_optimal_readout_frequency(
+            target=label,
+            readout_amplitude=self._readout_amplitude(),
+            n_shots=self.run_parameters["shots"].get_value(),
+            shot_interval=self.run_parameters["interval"].get_value(),
+            objective="fidelity",
+        )
 
         self.save_calibration(backend)
         return RunResult(raw_result=result)

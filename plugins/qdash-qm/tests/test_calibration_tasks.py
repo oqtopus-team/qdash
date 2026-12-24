@@ -52,7 +52,7 @@ def test_qubit_spectroscopy_stores_the_qubit_frequency_in_ghz(backend, cluster):
     assert qubit.unit == "GHz"
     assert qubit.value == pytest.approx((QUBIT_RF_HZ + QUBIT_LINE_OFFSET_HZ) / 1e9, abs=2e-5)
     assert qubit.error is not None
-    assert qubit.execution_id == "exec-1"
+    assert set(post.quality_metrics) == {"r2"}
     [artifact] = raw
     assert set(artifact.axes) == {"detuning_hz", "frequency_hz"}
     np.testing.assert_allclose(
@@ -87,6 +87,8 @@ def test_rabi_rejects_a_pi_rotation_beyond_the_sweep(backend):
     assert post.validation_error is not None
     assert "outside the swept amplitude scales" in post.validation_error
     assert post.output_parameters == {}
+    # The fit itself held; its R² is kept with the rejected result.
+    assert post.quality_metrics["r2"] > task.r2_threshold
 
 
 def test_rabi_rejects_a_pi_rotation_below_the_sweep(backend):
@@ -200,7 +202,8 @@ def test_readout_classification_stores_the_assignment_fidelities(backend, cluste
         (outputs["readout_fidelity_0"].value + outputs["readout_fidelity_1"].value) / 2
     )
     assert outputs["readout_snr"].value == pytest.approx(5.0, rel=0.1)
-    assert {o.execution_id for o in outputs.values()} == {"exec-1"}
+    # No fit: the classification reports no R².
+    assert post.quality_metrics == {}
     scatter, histogram = post.figures
     assert scatter.plotly_json is not None
     assert [trace["name"] for trace in scatter.plotly_json["data"]] == [

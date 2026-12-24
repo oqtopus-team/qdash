@@ -23,7 +23,6 @@ from qdash.api.services.execution_reconciliation import (
     older_than,
     reconcile_outcome,
 )
-from qdash.api.services.orchestration import default_flow_run_controller
 from qdash.common.utils.datetime import now
 from qdash.datamodel.execution import ExecutionStatusModel
 
@@ -57,6 +56,8 @@ def read_flow_run_states(
     A run Prefect does not report is absent; one it reports without a state maps to None.
     Raises when Prefect cannot be read.
     """
+    from qdash.api.adapters.prefect.defaults import default_flow_run_controller
+
     controller = flow_runs or default_flow_run_controller()
     return controller.read_flow_run_states(flow_run_ids, timeout=RECONCILE_TIMEOUT_SECONDS)
 
@@ -91,6 +92,8 @@ def reconcile_with_prefect(
 
         if not targets:
             return
+
+        from qdash.api.adapters.prefect.defaults import default_flow_run_controller
 
         controller = flow_runs or default_flow_run_controller()
         run_states = read_flow_run_states(list(targets), controller)

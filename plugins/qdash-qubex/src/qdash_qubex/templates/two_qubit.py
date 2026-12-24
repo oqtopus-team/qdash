@@ -40,26 +40,40 @@ from qdash.calibration import (
 )
 from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
 
+STANDARD_INTERVAL = 384 * 1024
+LONG_INTERVAL = 512 * 1024
+
 TWO_QUBIT_TASKS: list[TaskCall] = [
     TaskCall(
         name="CheckCrossResonance",
-        # Uncomment to tune the CR parameter search.
-        # run={
-        #     "adiabatic_safe_factor": 0.65,
-        #     "max_amplitude": 0.85,
-        #     "max_time_range": 8192,
-        # },
+        run={
+            "adiabatic_safe_factor": 0.80,
+            "max_amplitude": 1.0,
+            "max_time_range": 8192,
+            "interval": STANDARD_INTERVAL,
+        },
     ),
-    TaskCall(name="CreateZX90"),
-    TaskCall(name="CheckZX90"),
-    TaskCall(name="CheckBellState"),
-    TaskCall(name="CheckBellStateTomography"),
+    TaskCall(
+        name="CreateZX90",
+        run={"adiabatic_safe_factor": 0.85, "interval": STANDARD_INTERVAL},
+    ),
+    TaskCall(name="CheckZX90", run={"interval": STANDARD_INTERVAL}),
+    TaskCall(name="CheckBellState", run={"interval": STANDARD_INTERVAL}),
+    TaskCall(name="CheckBellStateTomography", run={"interval": LONG_INTERVAL}),
     TaskCall(name="Check2QGateCoherenceLimit"),
-    TaskCall(name="ZX90InterleavedRandomizedBenchmarking"),
+    TaskCall(
+        name="ZX90InterleavedRandomizedBenchmarking",
+        run={"n_trials": 30, "shots": 1024, "interval": LONG_INTERVAL},
+    ),
     # Beta paired-IRB task; planned to be merged into v1 after evaluation:
     # TaskCall(
     #     name="ZX90InterleavedRandomizedBenchmarkingV2",
-    #     run={"n_cliffords_range": (0, 2, 4, 8, 16, 32, 64, 128, 256)},
+    #     run={
+    #         "n_cliffords_range": (0, 2, 4, 8, 16, 32, 64, 128, 256),
+    #         "n_trials": 30,
+    #         "shots": 1024,
+    #         "interval": LONG_INTERVAL,
+    #     },
     # ),
 ]
 
@@ -191,7 +205,7 @@ def two_qubit(
         steps=steps,
         default_run_parameters={
             "readout_duration": 1024,
-            "interval": 150 * 1024,
+            "interval": 256 * 1024,
         },
         tags=tags,
     )

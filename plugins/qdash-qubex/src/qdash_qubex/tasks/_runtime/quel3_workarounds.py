@@ -203,7 +203,7 @@ def _restoring(
         raise
     try:
         yield
-    except BaseException as body_error:
+    except Exception as body_error:
         try:
             suppressed = manager.__exit__(type(body_error), body_error, body_error.__traceback__)
         except BaseException as restore_error:
@@ -214,6 +214,17 @@ def _restoring(
         if not bool(suppressed):
             raise
         return
+    except BaseException as body_error:
+        # An interrupt (KeyboardInterrupt, cancellation) stays the error raised even
+        # when Qubex's restore would suppress it.
+        try:
+            manager.__exit__(type(body_error), body_error, body_error.__traceback__)
+        except BaseException as restore_error:
+            if restore_error is body_error:
+                raise
+            _raise_restore_failure(restore_error, body_error, context)
+            raise
+        raise
     try:
         manager.__exit__(None, None, None)
     except BaseException as restore_error:

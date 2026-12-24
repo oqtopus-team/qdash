@@ -8,11 +8,11 @@ from typing import Any, Protocol
 class TopologyContextDataAccessProtocol(Protocol):
     """Subset of data-access methods used for topology-related Agent helpers."""
 
-    def load_chip(self, chip_id: str) -> Any | None: ...
+    def load_chip(self, project_id: str, chip_id: str) -> Any | None: ...
 
-    def load_qubit(self, chip_id: str, qid: str) -> Any | None: ...
+    def load_qubit(self, project_id: str, chip_id: str, qid: str) -> Any | None: ...
 
-    def load_coupling(self, chip_id: str, coupling_id: str) -> Any | None: ...
+    def load_coupling(self, project_id: str, chip_id: str, coupling_id: str) -> Any | None: ...
 
 
 class TopologyContextLoader:
@@ -32,12 +32,13 @@ class TopologyContextLoader:
     def load_neighbor_qubit_params(
         self,
         *,
+        project_id: str,
         chip_id: str,
         qid: str,
         param_names: list[str],
     ) -> dict[str, dict[str, Any]]:
         """Load specified parameters from neighboring qubits via topology."""
-        topology = self._load_chip_topology_model(chip_id)
+        topology = self._load_chip_topology_model(project_id, chip_id)
         if topology is None:
             return {}
 
@@ -56,7 +57,7 @@ class TopologyContextLoader:
         result: dict[str, dict[str, Any]] = {}
         for neighbor_id in sorted(neighbors):
             neighbor_qid = str(neighbor_id)
-            doc = self._data_access.load_qubit(chip_id, neighbor_qid)
+            doc = self._data_access.load_qubit(project_id, chip_id, neighbor_qid)
             if doc is None:
                 continue
             params = {name: doc.data[name] for name in param_names if name in doc.data}
@@ -67,6 +68,7 @@ class TopologyContextLoader:
     def load_coupling_params(
         self,
         *,
+        project_id: str,
         chip_id: str,
         qid: str,
         param_names: list[str],
@@ -76,6 +78,7 @@ class TopologyContextLoader:
             coupling_ids = [qid]
         else:
             related_coupling_ids = self._resolve_related_coupling_ids(
+                project_id=project_id,
                 chip_id=chip_id,
                 qubit_id=qid,
             )
@@ -85,7 +88,7 @@ class TopologyContextLoader:
 
         result: dict[str, dict[str, Any]] = {}
         for coupling_id in coupling_ids:
-            doc = self._data_access.load_coupling(chip_id, coupling_id)
+            doc = self._data_access.load_coupling(project_id, chip_id, coupling_id)
             if doc is None:
                 continue
             params = {name: doc.data[name] for name in param_names if name in doc.data}
@@ -96,6 +99,7 @@ class TopologyContextLoader:
     def load_coupling_params_tool(
         self,
         *,
+        project_id: str,
         chip_id: str,
         coupling_id: str | None = None,
         qubit_id: str | None = None,
@@ -106,6 +110,7 @@ class TopologyContextLoader:
             coupling_ids = [coupling_id]
         elif qubit_id is not None and qubit_id != "":
             resolved_coupling_ids = self._resolve_related_coupling_ids(
+                project_id=project_id,
                 chip_id=chip_id,
                 qubit_id=qubit_id,
                 missing_chip_error={"error": f"Chip {chip_id} not found or has no topology"},
@@ -121,7 +126,7 @@ class TopologyContextLoader:
 
         results: list[dict[str, Any]] = []
         for current_coupling_id in coupling_ids:
-            doc = self._data_access.load_coupling(chip_id, current_coupling_id)
+            doc = self._data_access.load_coupling(project_id, chip_id, current_coupling_id)
             if doc is None:
                 continue
             data = dict(doc.data)
@@ -141,6 +146,7 @@ class TopologyContextLoader:
     def load_compare_qubits(
         self,
         *,
+        project_id: str,
         chip_id: str,
         qids: list[str],
         param_names: list[str] | None = None,
@@ -148,7 +154,7 @@ class TopologyContextLoader:
         """Load and compare parameters across multiple qubits."""
         comparison: dict[str, dict[str, Any]] = {}
         for qid in qids:
-            doc = self._data_access.load_qubit(chip_id, qid)
+            doc = self._data_access.load_qubit(project_id, chip_id, qid)
             if doc is None:
                 comparison[qid] = {"error": f"Qubit {qid} not found"}
                 continue
@@ -170,9 +176,9 @@ class TopologyContextLoader:
 
         return {"chip_id": chip_id, "qubits": comparison}
 
-    def load_chip_topology(self, *, chip_id: str) -> dict[str, Any]:
+    def load_chip_topology(self, *, project_id: str, chip_id: str) -> dict[str, Any]:
         """Load chip topology information."""
-        chip = self._data_access.load_chip(chip_id)
+        chip = self._data_access.load_chip(project_id, chip_id)
         if chip is None:
             return {"error": f"Chip {chip_id} not found"}
         if chip.topology_id is None:
@@ -193,8 +199,8 @@ class TopologyContextLoader:
             "couplings": couplings,
         }
 
-    def _load_chip_topology_model(self, chip_id: str) -> Any | None:
-        chip = self._data_access.load_chip(chip_id)
+    def _load_chip_topology_model(self, project_id: str, chip_id: str) -> Any | None:
+        chip = self._data_access.load_chip(project_id, chip_id)
         if chip is None or chip.topology_id is None:
             return None
         return self._load_topology(chip.topology_id)
@@ -202,12 +208,13 @@ class TopologyContextLoader:
     def _resolve_related_coupling_ids(
         self,
         *,
+        project_id: str,
         chip_id: str,
         qubit_id: str,
         missing_chip_error: dict[str, Any] | None = None,
         invalid_qubit_error: dict[str, Any] | None = None,
     ) -> list[str] | dict[str, Any] | None:
-        topology = self._load_chip_topology_model(chip_id)
+        topology = self._load_chip_topology_model(project_id, chip_id)
         if topology is None:
             return missing_chip_error
 

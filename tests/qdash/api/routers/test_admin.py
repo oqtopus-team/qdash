@@ -331,6 +331,89 @@ class TestAdminUsersEndpoints:
         assert ProjectDocument.find_one({"project_id": project.project_id}).run() is None
         assert ProjectMembershipDocument.find_one({"project_id": project.project_id}).run() is None
 
+    @pytest.mark.parametrize("meanwhile", ["deleted", "transferred_and_running"])
+    def test_delete_user_skips_a_project_that_left_them_while_locked(
+        self, test_client, admin_user, regular_user, admin_headers, monkeypatch, meanwhile
+    ):
+        """A project deleted or handed over after the listing does not refuse the deletion.
+
+        Both leave the project's execution lock held: a deletion keeps it, and the new owner's
+        run claims it. The user's deletion still succeeds and leaves that project alone.
+        """
+        from qdash.api.services.project_service import ProjectService
+        from qdash.repository import MongoExecutionLockRepository
+        from qdash.repository.project import MongoProjectRepository
+
+        project = ProjectDocument(
+            project_id="regular-project",
+            name="Regular Project",
+            owner_user_id=regular_user.user_id,
+            owner_username=regular_user.username,
+        )
+        project.insert()
+        heir = UserDocument(
+            username="heir",
+            hashed_password="hashed",
+            access_token="heir-token",
+            system_info=SystemInfoModel(),
+        )
+        heir.insert()
+        for member, role in ((regular_user, ProjectRole.OWNER), (heir, ProjectRole.EDITOR)):
+            ProjectMembershipDocument(
+                project_id=project.project_id,
+                user_id=member.user_id,
+                username=member.username,
+                role=role,
+                status="active",
+            ).insert()
+        locks = MongoExecutionLockRepository()
+        real_find = MongoProjectRepository.find
+
+        def changed_after_listing(repo, query):
+            owned = real_find(repo, query)
+            if meanwhile == "deleted":
+                ProjectService().delete_project(project.project_id)
+            else:
+                ProjectService().transfer_ownership(
+                    project.project_id, "heir", admin_username="admin"
+                )
+                assert locks.try_lock(project.project_id, execution_id="exec-heir")
+            return owned
+
+        monkeypatch.setattr(MongoProjectRepository, "find", changed_after_listing)
+
+        response = test_client.delete("/admin/users/regularuser", headers=admin_headers)
+
+        assert response.status_code == 200
+        assert UserDocument.find_one({"username": "regularuser"}).run() is None
+        stored = ProjectDocument.find_one({"project_id": project.project_id}).run()
+        if meanwhile == "deleted":
+            assert stored is None
+        else:
+            assert stored is not None
+            assert stored.owner_username == "heir"
+            assert locks.list_owner_execution_ids(project.project_id) == ["exec-heir"]
+
+    def test_delete_user_is_refused_while_their_project_runs(
+        self, test_client, admin_user, regular_user, admin_headers
+    ):
+        """A project the user still owns with a running execution refuses the deletion."""
+        from qdash.repository import MongoExecutionLockRepository
+
+        ProjectDocument(
+            project_id="regular-project",
+            name="Regular Project",
+            owner_user_id=regular_user.user_id,
+            owner_username=regular_user.username,
+        ).insert()
+        assert MongoExecutionLockRepository().try_lock("regular-project", execution_id="exec-1")
+
+        response = test_client.delete("/admin/users/regularuser", headers=admin_headers)
+
+        assert response.status_code == 409
+        assert UserDocument.find_one({"username": "regularuser"}).run() is not None
+        assert ProjectDocument.find_one({"project_id": "regular-project"}).run() is not None
+
     def test_cannot_delete_self(self, test_client, admin_user, admin_headers):
         """Admin cannot delete themselves."""
         response = test_client.delete("/admin/users/admin", headers=admin_headers)
@@ -550,6 +633,37 @@ class TestAdminProjectsEndpoints:
         # Verify project is deleted
         deleted = ProjectDocument.find_one({"project_id": test_project.project_id}).run()
         assert deleted is None
+
+    @pytest.mark.parametrize("busy", ["lock", "running"])
+    def test_cannot_delete_project_with_running_execution(
+        self, test_client, admin_user, project_owner, test_project, admin_headers, busy
+    ):
+        """Admin deletion is refused while the project's execution lock or a run is active."""
+        from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+        from qdash.repository import MongoExecutionLockRepository
+
+        project_id = test_project.project_id
+        if busy == "lock":
+            MongoExecutionLockRepository().lock(project_id, "exec-1")
+        else:
+            ExecutionHistoryDocument(
+                project_id=project_id,
+                username="projectowner",
+                name="flow",
+                execution_id="exec-1",
+                calib_data_path="/tmp/calib",
+                note={},
+                status="running",
+                tags=[],
+                chip_id="chip-1",
+                message="",
+                system_info=SystemInfoModel(),
+            ).insert()
+
+        response = test_client.delete(f"/admin/projects/{project_id}", headers=admin_headers)
+
+        assert response.status_code == 409
+        assert ProjectDocument.find_one({"project_id": project_id}).run() is not None
 
     def test_cannot_delete_own_project(self, test_client, admin_user, admin_headers, init_db):
         """Admin cannot delete their own project."""

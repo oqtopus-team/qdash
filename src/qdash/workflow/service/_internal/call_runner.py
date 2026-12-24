@@ -49,7 +49,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from qdash.datamodel.task_call import StepCalls, TaskCall
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime_protocol import StepRuntime
     from qdash.workflow.service._internal.types import (
         CallResultDict,
         FailedCallResultDict,
@@ -234,7 +234,7 @@ def _call_entry(result: TargetCallSummaryDict, call_id: str) -> CallResultDict |
 
 
 def _mux_member_failure(
-    session: ExecutionRuntime,
+    session: StepRuntime,
     call: TaskCall,
     target: str,
     plan: StepCalls,
@@ -280,7 +280,7 @@ def _mux_member_failure(
 
 
 def run_target_calls(
-    session: ExecutionRuntime,
+    session: StepRuntime,
     target: str,
     plan: StepCalls,
     logger: Any,
@@ -315,7 +315,7 @@ def run_target_calls(
 
 
 def _run_target_call(
-    session: ExecutionRuntime,
+    session: StepRuntime,
     call: TaskCall,
     target: str,
     plan: StepCalls,
@@ -424,7 +424,7 @@ def batch_preflight_problems(
 
 
 def run_batch_calls(
-    session: ExecutionRuntime,
+    session: StepRuntime,
     qids: list[str],
     plan: StepCalls,
     logger: Any,
@@ -460,7 +460,7 @@ def _active_qids(
 
 
 def _apply_batch_call(
-    session: ExecutionRuntime,
+    session: StepRuntime,
     call: TaskCall,
     active: list[str],
     plan: StepCalls,
@@ -492,7 +492,7 @@ def _record_batch_entries(
 
 
 def _execute_batch(
-    session: ExecutionRuntime,
+    session: StepRuntime,
     call: TaskCall,
     qids: list[str],
     plan: StepCalls,
@@ -512,7 +512,7 @@ def _execute_batch(
 
 
 def _run_batch_call(
-    session: ExecutionRuntime,
+    session: StepRuntime,
     call: TaskCall,
     qids: list[str],
     plan: StepCalls,
@@ -537,7 +537,7 @@ def _run_batch_call(
 
 
 def _run_cross_mux_batch_call(
-    session: ExecutionRuntime,
+    session: StepRuntime,
     call: TaskCall,
     representatives: list[str],
     plan: StepCalls,
@@ -583,7 +583,7 @@ def _run_cross_mux_batch_call(
 
 
 def _run_cross_mux_qubit_batch_call(
-    session: ExecutionRuntime,
+    session: StepRuntime,
     call: TaskCall,
     active_groups: list[list[str]],
     plan: StepCalls,
@@ -660,7 +660,7 @@ def requests_multiplexed_qubits(call: TaskCall) -> bool:
 
 
 def _batches_call(
-    session: ExecutionRuntime,
+    session: StepRuntime,
     call: TaskCall,
     active: list[str],
     logger: Any,
@@ -695,7 +695,7 @@ def _batches_call(
 
 
 def run_multiplexed_mux_calls(
-    session: ExecutionRuntime,
+    session: StepRuntime,
     qids: list[str],
     plan: StepCalls,
     logger: Any,
@@ -727,7 +727,7 @@ def run_multiplexed_mux_calls(
 
 
 def run_mux_chunk_calls(
-    session: ExecutionRuntime,
+    session: StepRuntime,
     mux_groups: list[list[str]],
     plan: StepCalls,
     logger: Any,

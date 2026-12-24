@@ -279,35 +279,3 @@ class ScheduleOrchestrator(Protocol):
     def session(self) -> AbstractAsyncContextManager[ScheduleSession]:
         """Open a session; its operations share one connection until it closes."""
         ...
-
-
-# Default wiring. Each factory imports its Prefect adapter on first use, so importing a
-# service never loads Prefect and the adapters may import service modules without a cycle.
-
-
-def default_flow_dispatcher() -> FlowDispatcher:
-    """The Prefect implementation of ``FlowDispatcher``."""
-    from qdash.api.adapters.prefect.gateway import PrefectGateway
-
-    return PrefectGateway()
-
-
-def default_deployment_registrar() -> DeploymentRegistrar:
-    """The Prefect implementation of ``DeploymentRegistrar``."""
-    from qdash.api.adapters.prefect.deployment import PrefectDeploymentClient
-
-    return PrefectDeploymentClient()
-
-
-def default_flow_run_controller() -> FlowRunController:
-    """The Prefect implementation of ``FlowRunController``."""
-    from qdash.api.adapters.prefect.flow_runs import PrefectFlowRunClient
-
-    return PrefectFlowRunClient()
-
-
-def default_schedule_orchestrator() -> ScheduleOrchestrator:
-    """The Prefect implementation of ``ScheduleOrchestrator``."""
-    from qdash.api.adapters.prefect.schedules import PrefectScheduleClient
-
-    return PrefectScheduleClient()

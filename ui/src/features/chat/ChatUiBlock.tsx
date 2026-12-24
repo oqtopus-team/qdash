@@ -16,7 +16,14 @@ import {
   type ComponentRenderProps,
 } from "@json-render/react";
 import type { Spec } from "@json-render/core";
-import { AlertTriangle, CheckCircle2, Info, XCircle } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Info,
+  PanelRightClose,
+  PanelRightOpen,
+  XCircle,
+} from "lucide-react";
 import { ChatMarkdown, ChatLink } from "@/features/chat/ChatMarkdown";
 import { ExpandablePlotlyChart } from "@/components/charts/ExpandablePlotlyChart";
 import { parseUiBlock, safeInternalHref, uiCatalog } from "@oqtopus-team/agent-ui-spec";
@@ -245,18 +252,41 @@ function Fallback({ text }: { text: string }) {
  * A read-only UI the assistant composed with `render_ui`. The stored spec is
  * validated against the shared catalog before json-render sees it; an unknown
  * version, an invalid spec or a rendering error shows the plain-text fallback.
+ *
+ * With `onOpenInPanel`, a block that renders offers to show itself in the chat's
+ * artifact panel; the fallback text does not.
  */
-export const ChatUiBlock = memo(function ChatUiBlock({ ui }: { ui: unknown }) {
+export const ChatUiBlock = memo(function ChatUiBlock({
+  ui,
+  onOpenInPanel,
+  openInPanel = false,
+}: {
+  ui: unknown;
+  onOpenInPanel?: () => void;
+  /** The artifact panel shows this block, so the action closes it instead. */
+  openInPanel?: boolean;
+}) {
   const parsed = useMemo(() => parseUiBlock(ui), [ui]);
   const [failed, setFailed] = useState(false);
   const fail = useCallback(() => setFailed(true), []);
   if (parsed.status !== "ok" || failed) return <Fallback text={parsed.fallback} />;
+  const PanelIcon = openInPanel ? PanelRightClose : PanelRightOpen;
+  // The catalog-validated spec is a json-render Spec; this fails to compile if they diverge.
+  const spec: Spec = parsed.spec;
   return (
     <div className="my-3 min-w-0" data-testid="chat-ui-block">
+      {onOpenInPanel && (
+        <div className="mb-1 flex justify-end">
+          <button type="button" onClick={onOpenInPanel} className="btn btn-ghost btn-xs">
+            <PanelIcon data-icon="inline-start" aria-hidden="true" />
+            {openInPanel ? "Close panel" : "Open in panel"}
+          </button>
+        </div>
+      )}
       <UiFailureContext.Provider value={fail}>
         {/* No state, actions or functions: the catalog is display-only. */}
         <JSONUIProvider registry={registry}>
-          <Renderer spec={parsed.spec as unknown as Spec} registry={registry} />
+          <Renderer spec={spec} registry={registry} />
         </JSONUIProvider>
       </UiFailureContext.Provider>
     </div>

@@ -1,0 +1,63 @@
+{
+  "config_type": "QbloxHardwareCompilationConfig",
+  "hardware_description": {
+    "cluster0": {
+      "instrument_type": "Cluster",
+      "ref": "internal",
+      "ip": "<cluster-ip-address>",
+      "modules": {
+        "2": {
+          "instrument_type": "QCM_RF"
+        },
+        "4": {
+          "instrument_type": "QRM_RF"
+        }
+      }
+    }
+  },
+  "hardware_options": {
+    "modulation_frequencies": {
+      "q0:mw-q0.01": {
+        "interm_freq": 80000000.0
+      },
+      "q1:mw-q1.01": {
+        "interm_freq": 80000000.0
+      },
+      "q0:res-q0.ro": {
+        "lo_freq": 7500000000.0
+      },
+      "q1:res-q1.ro": {
+        "lo_freq": 7500000000.0
+      }
+    },
+    "output_att": {
+      "q0:mw-q0.01": 10,
+      "q1:mw-q1.01": 10,
+      "q0:res-q0.ro": 30,
+      "q1:res-q1.ro": 30
+    },
+    "input_att": {
+      "q0:res-q0.ro": 0,
+      "q1:res-q1.ro": 0
+    }
+  },
+  "connectivity": {
+    "graph": [
+      [
+        "cluster0.module2.complex_output_0",
+        "q0:mw"
+      ],
+      [
+        "cluster0.module2.complex_output_1",
+        "q1:mw"
+      ],
+      [
+        "cluster0.module4.complex_output_0",
+        [
+          "q0:res",
+          "q1:res"
+        ]
+      ]
+    ]
+  }
+}

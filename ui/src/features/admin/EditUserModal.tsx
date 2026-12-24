@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
 
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/Dialog";
@@ -19,6 +19,7 @@ type EditUserModalProps = {
     organization?: string;
     disabled?: boolean;
     system_role?: SystemRole;
+    can_create_projects?: boolean;
   }) => Promise<void>;
   isLoading: boolean;
 };
@@ -28,6 +29,7 @@ const editUserSchema = z.object({
   organization: z.string().trim(),
   disabled: z.boolean(),
   systemRole: z.enum(SystemRole, { error: "Select a system role" }),
+  canCreateProjects: z.boolean(),
 });
 
 type EditUserFormInput = z.input<typeof editUserSchema>;
@@ -52,6 +54,7 @@ export function EditUserModal({
 
   const {
     register,
+    control,
     handleSubmit,
     watch,
     formState: { errors, isSubmitting },
@@ -61,9 +64,11 @@ export function EditUserModal({
       organization: user.organization ?? "",
       disabled: user.disabled ?? false,
       systemRole: user.system_role ?? "user",
+      canCreateProjects: user.can_create_projects ?? false,
     },
   });
   const disabled = watch("disabled");
+  const isAdminRole = watch("systemRole") === "admin";
 
   const resetPasswordMutation = useResetPassword();
   const isPending = isLoading || isSubmitting || resetPasswordMutation.isPending;
@@ -76,6 +81,7 @@ export function EditUserModal({
         organization: data.organization,
         disabled: data.disabled,
         system_role: data.systemRole,
+        can_create_projects: data.canCreateProjects,
       });
     } catch (err) {
       setServerError(getApiErrorMessage(err, "Failed to update user"));
@@ -156,21 +162,33 @@ export function EditUserModal({
             <label className="label" htmlFor="edit-user-system-role">
               <span className="label-text font-medium">System Role</span>
             </label>
-            <select
-              id="edit-user-system-role"
-              className={`select select-bordered ${errors.systemRole ? "select-error" : ""}`}
-              disabled={isSelf}
-              aria-invalid={Boolean(errors.systemRole)}
-              aria-describedby={
-                errors.systemRole
-                  ? "edit-user-system-role-hint edit-user-system-role-error"
-                  : "edit-user-system-role-hint"
-              }
-              {...register("systemRole")}
-            >
-              <option value="user">User</option>
-              <option value="admin">Admin</option>
-            </select>
+            {/* Controlled so a self user's disabled select still displays and submits the
+                current role; a registered disabled select can fall back to its first option. */}
+            <Controller
+              name="systemRole"
+              control={control}
+              render={({ field }) => (
+                <select
+                  id="edit-user-system-role"
+                  className={`select select-bordered ${errors.systemRole ? "select-error" : ""}`}
+                  disabled={isSelf}
+                  aria-invalid={Boolean(errors.systemRole)}
+                  aria-describedby={
+                    errors.systemRole
+                      ? "edit-user-system-role-hint edit-user-system-role-error"
+                      : "edit-user-system-role-hint"
+                  }
+                  name={field.name}
+                  ref={field.ref}
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                >
+                  <option value="user">User</option>
+                  <option value="admin">Admin</option>
+                </select>
+              )}
+            />
             {errors.systemRole && (
               <p id="edit-user-system-role-error" className="mt-1 text-sm text-error">
                 {errors.systemRole.message}
@@ -183,6 +201,24 @@ export function EditUserModal({
                   : "Admin users can manage all users and system settings"}
               </span>
             </label>
+          </div>
+
+          <div className="form-control flex flex-col gap-1">
+            <label className="choice-field gap-3" htmlFor="edit-user-can-create-projects">
+              <input
+                id="edit-user-can-create-projects"
+                type="checkbox"
+                className="toggle toggle-primary"
+                aria-describedby="edit-user-can-create-projects-hint"
+                {...register("canCreateProjects")}
+              />
+              <span>Can create projects</span>
+            </label>
+            <span id="edit-user-can-create-projects-hint" className="text-xs text-base-content/60">
+              {isAdminRole
+                ? "Admins can always create projects."
+                : "The user owns each project they create and can run workflows in it, including on shared hardware. Grant this only to users trusted with device access."}
+            </span>
           </div>
 
           <div className="divider">Password</div>

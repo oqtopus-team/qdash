@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
@@ -22,19 +21,25 @@ from qdash.plugin_sdk import (
     Unit,
     inputs,
 )
-from qdash_qubex.tasks import params
+from qdash_qubex import params
+from qdash_qubex.tasks._runtime.validation import require_mapping, validate_shots_interval
 from qdash_qubex.tasks.base import (
     QubexTask,
     required_rabi_normalization_inputs,
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     import plotly.graph_objects as go
 
     from qdash_qubex.backend import QubexBackend
 
 
 CPMG_PATTERNS = ("++++", "+--+", "+-+-")
+
+
+_RESULT_NAME = "CPMG"
 
 
 class CPMGNoiseSpectroscopyData(DataModel):
@@ -168,13 +173,10 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
 
     def _run_kwargs(self) -> dict[str, Any]:
         """Return validated options passed directly to Qubex."""
-        shots = int(self.run_parameters["shots"].get_value())
-        interval = float(self.run_parameters["interval"].get_value())
+        shots, interval = validate_shots_interval(
+            self.run_parameters["shots"].get_value(), self.run_parameters["interval"].get_value()
+        )
         pattern = str(self.run_parameters["pi_pulse_pattern"].get_value())
-        if shots <= 0:
-            raise ValueError("shots must be positive")
-        if not math.isfinite(interval) or interval <= 0:
-            raise ValueError("interval must be finite and positive")
         if pattern not in CPMG_PATTERNS:
             raise ValueError("pi_pulse_pattern must be one of '++++', '+--+', or '+-+-'")
         return {
@@ -215,13 +217,14 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         resonator_label = self.get_resonator_label(backend, qid)
-        exp.params.readout_amplitude[label] = self._get_calibration_value("readout_amplitude")
         pi_pulses = {label: self._cpmg_pi_pulse(exp, label)}
-        with exp.modified_frequencies(
-            {
+        with self.session_overrides(
+            backend,
+            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            frequencies={
                 label: self._get_calibration_value("control_frequency"),
                 resonator_label: self._get_calibration_value("readout_frequency"),
-            }
+            },
         ):
             result = cpmg_noise_spectroscopy(
                 exp,
@@ -231,17 +234,10 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
             )
         return RunResult(raw_result=result)
 
-    @staticmethod
-    def _mapping(value: Any, name: str) -> Mapping[str, Any]:
-        """Return a required Qubex result mapping."""
-        if not isinstance(value, Mapping):
-            raise TypeError(f"CPMG result field {name!r} must be a mapping")
-        return value
-
     @classmethod
     def _target_payload(cls, result: Any) -> tuple[str, Mapping[str, Any]]:
         """Return the sole target and validated Qubex result payload."""
-        data = cls._mapping(result.data, "data")
+        data = require_mapping(result.data, "data", owner=_RESULT_NAME)
         targets = data.get("targets")
         if not isinstance(targets, list) or len(targets) != 1:
             raise ValueError("CPMG result must contain exactly one target")

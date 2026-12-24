@@ -200,12 +200,13 @@ def run_calibration_with_runtime(
         override_pipeline,
         read_target_override,
     )
+    from qdash.workflow.service._internal.pipeline_runner import run_pipeline
 
     targets, pipeline_steps = override_pipeline(targets, steps, read_target_override())
     runtime = ExecutionRuntime(settings, repositories=repositories)
     if approved_plan is None:
-        return runtime.run_pipeline(targets, pipeline_steps), runtime
-    return runtime.run_pipeline(targets, pipeline_steps, approved_plan=approved_plan), runtime
+        return run_pipeline(runtime, targets, pipeline_steps), runtime
+    return run_pipeline(runtime, targets, pipeline_steps, approved_plan=approved_plan), runtime
 
 
 def run_single_task(

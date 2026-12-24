@@ -1,0 +1,113 @@
+{
+  "name": "qdash_qblox_device",
+  "elements": {
+    "q0": {
+      "name": "q0",
+      "reset": {
+        "duration": 0.0002,
+        "name": "reset"
+      },
+      "rxy": {
+        "amp180": 0.1,
+        "beta": 0.0,
+        "duration": 4e-08,
+        "name": "rxy"
+      },
+      "measure": {
+        "pulse_type": "SquarePulse",
+        "pulse_amp": 0.05,
+        "pulse_duration": 2e-06,
+        "acq_label": 0,
+        "acq_delay": 1e-07,
+        "integration_time": 1.9e-06,
+        "reset_clock_phase": true,
+        "acq_weights_a": {
+          "data": "",
+          "shape": [
+            0
+          ],
+          "dtype": "float64"
+        },
+        "acq_weights_b": {
+          "data": "",
+          "shape": [
+            0
+          ],
+          "dtype": "float64"
+        },
+        "acq_weight_type": "SSB",
+        "acq_rotation": 0,
+        "acq_threshold": 0,
+        "name": "measure"
+      },
+      "ports": {
+        "microwave": "q0:mw",
+        "flux": "q0:fl",
+        "readout": "q0:res",
+        "name": "ports"
+      },
+      "clock_freqs": {
+        "f01": 5100000000.0,
+        "f12": NaN,
+        "readout": 7600000000.0,
+        "name": "clock_freqs"
+      },
+      "element_type": "BasicTransmonElement"
+    },
+    "q1": {
+      "name": "q1",
+      "reset": {
+        "duration": 0.0002,
+        "name": "reset"
+      },
+      "rxy": {
+        "amp180": 0.1,
+        "beta": 0.0,
+        "duration": 4e-08,
+        "name": "rxy"
+      },
+      "measure": {
+        "pulse_type": "SquarePulse",
+        "pulse_amp": 0.05,
+        "pulse_duration": 2e-06,
+        "acq_label": 1,
+        "acq_delay": 1e-07,
+        "integration_time": 1.9e-06,
+        "reset_clock_phase": true,
+        "acq_weights_a": {
+          "data": "",
+          "shape": [
+            0
+          ],
+          "dtype": "float64"
+        },
+        "acq_weights_b": {
+          "data": "",
+          "shape": [
+            0
+          ],
+          "dtype": "float64"
+        },
+        "acq_weight_type": "SSB",
+        "acq_rotation": 0,
+        "acq_threshold": 0,
+        "name": "measure"
+      },
+      "ports": {
+        "microwave": "q1:mw",
+        "flux": "q1:fl",
+        "readout": "q1:res",
+        "name": "ports"
+      },
+      "clock_freqs": {
+        "f01": 5200000000.0,
+        "f12": NaN,
+        "readout": 7700000000.0,
+        "name": "clock_freqs"
+      },
+      "element_type": "BasicTransmonElement"
+    }
+  },
+  "edges": {},
+  "cfg_sched_repetitions": 1024
+}

@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import Axios from "axios";
 import { useRouter } from "@tanstack/react-router";
 
 import type { User } from "@/schemas";
@@ -9,6 +8,7 @@ import { useGetCurrentUser, useLogin, useLogout } from "@/client/auth/auth";
 import { startAvatarSpecSession } from "@/lib/avatar/avatarSpecs";
 import { getAccessToken } from "@/lib/auth/session";
 import { forgetChatTabState } from "@/lib/agentChat/agentTurnStore";
+import { getApiErrorStatus, isApiCancellation } from "@/lib/utils/apiError";
 
 interface AuthContextType {
   user: User | null;
@@ -16,21 +16,20 @@ interface AuthContextType {
   accessToken: string | null;
   login: (username: string, password: string) => Promise<void>;
   logout: () => void;
+  /** True until the provider has read the session cookie. */
   loading: boolean;
+  /**
+   * True while a signed-in session waits for its user (`/auth/me`). False once the user is
+   * known or the request has failed, so callers can stop waiting for it.
+   */
+  userLoading: boolean;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 function isAuthenticationError(error: unknown): boolean {
-  if (!Axios.isAxiosError(error)) {
-    return false;
-  }
-  const status = error.response?.status;
+  const status = getApiErrorStatus(error);
   return status === 401 || status === 403;
-}
-
-function isRequestCancellation(error: unknown): boolean {
-  return Axios.isCancel(error) || (Axios.isAxiosError(error) && error.code === "ERR_CANCELED");
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -85,7 +84,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Handle errors
   useEffect(() => {
     if (userError) {
-      if (isRequestCancellation(userError)) {
+      if (isApiCancellation(userError)) {
         return;
       }
       console.error("Failed to fetch user info:", userError);
@@ -161,9 +160,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [logoutAsync, removeAuth, resetLogin, resetLogout]);
 
+  // The user is stored by an effect after the answer arrives, so it is still loading until then.
+  const userLoading = !!accessToken && user === null && !userError;
+
   const value = useMemo<AuthContextType>(
-    () => ({ user, username, accessToken, login, logout, loading }),
-    [user, username, accessToken, login, logout, loading],
+    () => ({ user, username, accessToken, login, logout, loading, userLoading }),
+    [user, username, accessToken, login, logout, loading, userLoading],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

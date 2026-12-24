@@ -102,12 +102,12 @@ class CheckResonatorSpectroscopy(QibocalEmulatorTask):
             qid,
             {
                 "frequency": frequency_sweep(
-                    self.run_value("frequency_range"),
-                    self.run_value("frequency_width"),
-                    self.run_value("frequency_step"),
+                    self.optional_run_bounds("frequency_range"),
+                    self.run_float("frequency_width"),
+                    self.run_float("frequency_step"),
                 ),
-                "amplitude": self.run_value("readout_amplitude"),
-                "nshots": self.run_value("shots"),
+                "amplitude": self.run_float("readout_amplitude"),
+                "nshots": self.run_int("shots"),
             },
         )
 
@@ -143,12 +143,5 @@ class CheckResonatorSpectroscopy(QibocalEmulatorTask):
             marker_label="readout_frequency",
         )
         if frequency_hz is None or frequency_hz <= 0:
-            return PostProcessResult(
-                output_parameters={},
-                figures=[figure],
-                validation_error=f"Resonator spectroscopy fit failed for qid={qid}",
-            )
-        self.output_parameters["readout_frequency"].value = hz_to_ghz(frequency_hz)
-        return PostProcessResult(
-            output_parameters=self.attach_execution_id(execution_id), figures=[figure]
-        )
+            return self.reject(f"Resonator spectroscopy fit failed for qid={qid}", figures=[figure])
+        return self.accept(outputs={"readout_frequency": hz_to_ghz(frequency_hz)}, figures=[figure])

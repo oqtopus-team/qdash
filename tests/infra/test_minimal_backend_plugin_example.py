@@ -1,8 +1,12 @@
-"""The starter plugin in `examples/minimal-backend-plugin/` passes the SDK conformance kit, and
-the kit accepts the plugins this repository ships.
+"""The starter plugin in `examples/minimal-backend-plugin/` works with QDash itself, and the
+conformance kit accepts the plugins this repository ships.
 
-The example is a copy-paste template outside the uv workspace, so these tests put its `src/` on
-`sys.path` instead of installing it, and undo the task registrations its import makes.
+The example is the unedited output of `scripts/scaffold_plugin.py --name minimal-lab`;
+`tests/infra/test_scaffold_plugin.py` keeps it identical to the scaffold and runs the
+example's own suite, Ruff, and ty. These tests cover what that suite cannot: the QDash API's
+declared task catalog and the task registry isolation the kit relies on. The example sits
+outside the uv workspace, so they put its `src/` on `sys.path` instead of installing it, and
+undo the task registrations its import makes.
 """
 
 from __future__ import annotations
@@ -13,15 +17,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
-import yaml
 
 from qdash.api.lib.task_catalog import (
     PluginTaskCatalog,
     clear_declared_catalog_cache,
     declared_catalog_tasks,
 )
-from qdash.common.config.topology import TopologyDefinition
-from qdash.datamodel.task_knowledge_markdown import read_markdown_tree
 from qdash.plugin_sdk import BaseTask, FigureArtifact
 from qdash.plugin_sdk.testing import (
     ConformanceReport,
@@ -38,31 +39,21 @@ if TYPE_CHECKING:
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE_SRC = REPO_ROOT / "examples/minimal-backend-plugin/src"
 QIBOCAL_SRC = REPO_ROOT / "plugins/qdash-qibocal-emulator/src"
-ENTRY_POINT = "qdash_minimal_backend.plugin:PLUGIN"
-FORBIDDEN = ("numpy", "qdash_minimal_backend.backend", "qdash_minimal_backend.tasks")
+PACKAGE = "qdash_minimal_lab"
+ENTRY_POINT = f"{PACKAGE}.plugin:PLUGIN"
+FORBIDDEN = ("numpy", f"{PACKAGE}.backend", f"{PACKAGE}.tasks")
 CHIP: dict[str, Any] = {"chip_id": "lab-chip"}
 
 
 @pytest.fixture
 def example(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.syspath_prepend(str(EXAMPLE_SRC))
-    with isolated_task_registry("qdash_minimal_backend"):
+    with isolated_task_registry(PACKAGE):
         yield
 
 
 def example_attr(module: str, attribute: str) -> Any:
-    return getattr(importlib.import_module(f"qdash_minimal_backend.{module}"), attribute)
-
-
-class StoredCalibration:
-    def __init__(self, data: dict[str, dict[str, dict[str, object]]]) -> None:
-        self.data = data
-
-    def get_qubit_calibration_data(self, qid: str) -> dict[str, dict[str, object]]:
-        return self.data.get(qid, {})
-
-    def get_coupling_calibration_data(self, qid: str) -> dict[str, dict[str, object]]:
-        return self.data.get(qid, {})
+    return getattr(importlib.import_module(f"{PACKAGE}.{module}"), attribute)
 
 
 @pytest.mark.usefixtures("example")
@@ -75,6 +66,7 @@ def test_example_plugin_passes_the_conformance_kit() -> None:
         backend_factories={"minimal_lab": lambda: backend_cls({**CHIP, "backend_options": {}})},
         extra_forbidden_prefixes=FORBIDDEN,
         check_references=True,
+        require_raw_data=True,
     )
 
     assert report == ConformanceReport(
@@ -82,37 +74,33 @@ def test_example_plugin_passes_the_conformance_kit() -> None:
         entry_point_checked=True,
         manifests=("minimal_lab",),
         backends=("minimal_lab",),
-        tasks=(("minimal_lab", "CheckRabi"), ("minimal_lab", "CheckResonator")),
-        knowledge=("minimal-lab-tasks",),
-        catalog_tasks=(("minimal_lab", "CheckResonator"), ("minimal_lab", "CheckRabi")),
+        tasks=(("minimal_lab", "CheckT1"),),
+        knowledge=(),
+        catalog_tasks=(("minimal_lab", "CheckT1"),),
     )
 
 
 @pytest.mark.usefixtures("example")
-def test_example_tasks_calibrate_a_qubit_from_its_stored_readout_frequency() -> None:
+def test_example_check_t1_measures_the_mock_qubit() -> None:
     backend = example_attr("backend", "MinimalLabBackend")(CHIP)
     backend.connect()
-    importlib.import_module("qdash_minimal_backend.tasks")
-    resonator = assert_task_conforms(
-        example_attr("tasks", "CheckResonator"), backend=backend, qid="2"
+    importlib.import_module(f"{PACKAGE}.tasks")
+
+    result = assert_task_conforms(
+        example_attr("tasks.one_qubit_coarse", "CheckT1"),
+        backend=backend,
+        qid="2",
+        require_raw_data=True,
     )
-    assert resonator is not None
-    readout = resonator.output_parameters["readout_frequency"].value
-    assert readout == pytest.approx(10.04, abs=1e-3)
-    [figure] = resonator.figures
+
+    assert result is not None
+    # The mock controller's qubit 2 relaxes with T1 = 50 μs.
+    assert result.output_parameters["t1"].value == pytest.approx(50.0, abs=1.5)
+    assert result.output_parameters["t1"].unit == "μs"
+    [figure] = result.figures
     assert isinstance(figure, FigureArtifact)
     assert figure.plotly_json is not None
-    assert figure.plotly_json["layout"]["title"]["text"] == "Q2 resonator"
-
-    rabi_cls = example_attr("tasks", "CheckRabi")
-    with pytest.raises(AssertionError, match="No Rabi oscillation"):
-        assert_task_conforms(rabi_cls, backend=backend, qid="2")
-    backend.bind_calibration_data_provider(
-        StoredCalibration({"2": {"readout_frequency": {"value": readout, "unit": "GHz"}}})
-    )
-    rabi = assert_task_conforms(rabi_cls, backend=backend, qid="2")
-    assert rabi is not None
-    assert rabi.output_parameters["pi_amplitude"].value == pytest.approx(0.22, abs=0.01)
+    assert figure.plotly_json["layout"]["title"]["text"] == "Q2 T1"
 
 
 @pytest.fixture
@@ -132,37 +120,15 @@ def test_task_catalog_lists_the_example_tasks_from_the_declared_catalog() -> Non
 
     assert listed is not None
     tasks = {task.name: task for task in listed}
-    assert set(tasks) == {"CheckResonator", "CheckRabi"}
-    assert tasks["CheckResonator"].description == (
-        "Sweeps the readout frequency and stores the reflection dip."
+    assert set(tasks) == {"CheckT1"}
+    assert tasks["CheckT1"].description == (
+        "Sweeps the delay after a pi pulse and fits the exponential decay."
     )
-    assert tasks["CheckResonator"].output_parameters == ["readout_frequency"]
-    assert tasks["CheckResonator"].run_parameters["points"]["value"] == 401
-    readout = tasks["CheckRabi"].input_parameters["readout_frequency"]
-    assert readout["resolution"] == "database_or_default"
-    assert readout["unit"] == "GHz"
-    assert tasks["CheckRabi"].output_parameters == ["pi_amplitude"]
-
-
-@pytest.mark.usefixtures("example")
-def test_example_topologies_validate_as_qdash_topologies() -> None:
-    directory = example_attr("plugin", "topologies_dir")()
-    paths = sorted(directory.glob("*.yaml"))
-
-    assert [path.stem for path in paths] == ["minimal-2q"]
-    for path in paths:
-        topology = TopologyDefinition(**yaml.safe_load(path.read_text(encoding="utf-8")))
-        assert topology.id == path.stem
-        assert topology.muxes == {0: [0, 1]}
-
-
-def test_example_knowledge_reads_without_warnings() -> None:
-    found, warnings = read_markdown_tree(EXAMPLE_SRC / "qdash_minimal_backend" / "knowledge")
-
-    assert warnings == []
-    assert [(task_dir.name, entry["category"]) for task_dir, entry in found] == [
-        ("CheckRabi", "one_qubit")
-    ]
+    assert tasks["CheckT1"].output_parameters == ["t1"]
+    assert tasks["CheckT1"].run_parameters["shots"]["value"] == 1024
+    frequency = tasks["CheckT1"].input_parameters["qubit_frequency"]
+    assert frequency["resolution"] == "database_or_default"
+    assert frequency["unit"] == "GHz"
 
 
 @pytest.mark.parametrize(
@@ -184,26 +150,25 @@ def test_kit_accepts_the_qibocal_emulator_plugin(monkeypatch: pytest.MonkeyPatch
 
 
 def import_example_tasks_then_fail() -> None:
-    with isolated_task_registry("qdash_minimal_backend.tasks"):
-        importlib.import_module("qdash_minimal_backend.tasks")
+    with isolated_task_registry(f"{PACKAGE}.tasks"):
+        importlib.import_module(f"{PACKAGE}.tasks")
         raise RuntimeError("boom")
 
 
 @pytest.mark.usefixtures("example")
 def test_example_tasks_register_again_in_each_isolated_block() -> None:
-    package = importlib.import_module("qdash_minimal_backend")
+    package = importlib.import_module(PACKAGE)
     seen = []
     for fail in (False, True, False):
         if fail:
             with pytest.raises(RuntimeError, match="boom"):
                 import_example_tasks_then_fail()
         else:
-            with isolated_task_registry("qdash_minimal_backend.tasks"):
-                from qdash_minimal_backend import tasks  # ty: ignore[import-not-found]
+            with isolated_task_registry(f"{PACKAGE}.tasks"):
+                tasks = importlib.import_module(f"{PACKAGE}.tasks.one_qubit_coarse")
 
                 registered = BaseTask.registry["minimal_lab"]
-                assert registered["CheckRabi"] is tasks.CheckRabi
-                assert registered["CheckResonator"] is tasks.CheckResonator
+                assert registered["CheckT1"] is tasks.CheckT1
                 seen.append(tasks)
         assert not hasattr(package, "tasks")
         assert "minimal_lab" not in BaseTask.registry

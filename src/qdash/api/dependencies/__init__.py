@@ -12,7 +12,8 @@ if TYPE_CHECKING:
     from qdash.api.schemas.task_file import TaskInfo
     from qdash.api.services.calibration_pipeline_plan_service import PipelinePlanService
     from qdash.api.services.calibration_pipeline_service import CalibrationPipelineService
-    from qdash.api.services.calibration_session_service import CalibrationSessionService
+    from qdash.api.services.calibration_session.audit import CalibrationSessionAuditService
+    from qdash.api.services.calibration_session.service import CalibrationSessionService
     from qdash.api.services.flow import FlowService
     from qdash.api.services.flow_schedule_service import FlowScheduleService
 
@@ -25,14 +26,18 @@ from qdash.api.dependencies.cache import (
 )
 from qdash.api.services.admin_execution_lock_service import AdminExecutionLockService
 from qdash.api.services.admin_service import AdminService
-from qdash.api.services.agent_chat import AgentChatSessionService
-from qdash.api.services.agent_chat_share_service import AgentChatShareService
-from qdash.api.services.agent_intervention import (
+from qdash.api.services.agent.chat.service import AgentChatSessionService
+from qdash.api.services.agent.chat.share_service import AgentChatShareService
+from qdash.api.services.agent.evaluation import EvaluationService
+from qdash.api.services.agent.intervention import (
     AgentInterventionForumService,
     AgentInterventionService,
 )
-from qdash.api.services.agent_investigation_service import AgentInvestigationService
-from qdash.api.services.agent_session import AgentSessionAuditService, AgentSessionService
+from qdash.api.services.agent.investigation_service import AgentInvestigationService
+from qdash.api.services.agent.session.audit import AgentSessionAuditService
+from qdash.api.services.agent.session.service import AgentSessionService
+from qdash.api.services.agent.triage.execution_service import ExecutionTriageService
+from qdash.api.services.agent.triage.run_service import RunTriageService
 from qdash.api.services.auth_service import AuthService
 from qdash.api.services.backend_service import BackendService
 from qdash.api.services.calibration_service import CalibrationService
@@ -41,12 +46,11 @@ from qdash.api.services.config_service import ConfigService
 from qdash.api.services.cooldown_service import CooldownService
 from qdash.api.services.cooldown_wiring_event_service import CooldownWiringEventService
 from qdash.api.services.cryostat_service import CryostatService
+from qdash.api.services.dashboard_bundle import DashboardBundleService
 from qdash.api.services.dashboard_service import DashboardService
 from qdash.api.services.device_topology_service import DeviceTopologyService
-from qdash.api.services.evaluation import EvaluationService
 from qdash.api.services.execution import ExecutionService
 from qdash.api.services.execution_group_service import ExecutionGroupService
-from qdash.api.services.execution_triage_service import ExecutionTriageService
 from qdash.api.services.file_service import FileService
 from qdash.api.services.forum import ForumService
 from qdash.api.services.knowledge_draft_service import KnowledgeDraftStore
@@ -55,6 +59,7 @@ from qdash.api.services.metric_script_service import MetricScriptService
 from qdash.api.services.metrics_service import MetricsService
 from qdash.api.services.note import NoteService
 from qdash.api.services.notification_service import NotificationService
+from qdash.api.services.project_import import ProjectImportService
 from qdash.api.services.project_service import ProjectService
 from qdash.api.services.provenance import ProvenanceService
 from qdash.api.services.reanalysis import ReanalysisService
@@ -328,6 +333,11 @@ def get_execution_triage_service() -> ExecutionTriageService:
     return ExecutionTriageService()
 
 
+def get_run_triage_service() -> RunTriageService:
+    """Get the service that claims, gates, and runs post-run triages."""
+    return RunTriageService(agent_sessions=get_agent_session_service)
+
+
 @cached_dependency_provider
 def get_knowledge_draft_store() -> KnowledgeDraftStore:
     """Get the store of uploaded task-knowledge drafts."""
@@ -537,6 +547,16 @@ def get_dashboard_service() -> DashboardService:
 
 
 @cached_dependency_provider
+def get_dashboard_bundle_service() -> DashboardBundleService:
+    """Get the dashboard bundle service instance."""
+    return DashboardBundleService(
+        dashboard_service=get_dashboard_service(),
+        metric_script_service=get_metric_script_service(),
+        metric_script_repository=get_metric_script_repository(),
+    )
+
+
+@cached_dependency_provider
 def get_metric_script_repository() -> MongoMetricScriptRepository:
     """Get the metric script repository instance."""
     return MongoMetricScriptRepository()
@@ -625,6 +645,12 @@ def get_project_service() -> ProjectService:
         membership_repo=get_membership_repository(),
         user_repo=get_user_repository(),
     )
+
+
+@cached_dependency_provider
+def get_project_import_service() -> ProjectImportService:
+    """Get the cross-project import service instance."""
+    return ProjectImportService()
 
 
 @cached_dependency_provider
@@ -717,9 +743,17 @@ def get_pipeline_plan_service() -> "PipelinePlanService":
 @cached_dependency_provider
 def get_calibration_session_service() -> "CalibrationSessionService":
     """Get the calibration session service instance."""
-    from qdash.api.services.calibration_session_service import CalibrationSessionService
+    from qdash.api.services.calibration_session.service import CalibrationSessionService
 
     return CalibrationSessionService(execution_service=get_execution_service())
+
+
+@cached_dependency_provider
+def get_calibration_session_audit_service() -> "CalibrationSessionAuditService":
+    """Get the calibration session audit service, with the agent session audit's timeline."""
+    from qdash.api.services.calibration_session.audit import CalibrationSessionAuditService
+
+    return CalibrationSessionAuditService(agent_timeline=get_agent_session_audit_service().timeline)
 
 
 @cached_dependency_provider
@@ -732,6 +766,7 @@ def get_flow_service() -> "FlowService":
         execution_lock_repository=get_execution_lock_repository(),
         chip_repository=get_chip_repository(),
         reconcile_locks=get_execution_service().reconcile_project_locks,
+        project_repository=get_project_repository(),
     )
 
 

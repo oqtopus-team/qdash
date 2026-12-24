@@ -10,9 +10,15 @@ const mutations = vi.hoisted(() => ({
   reset: vi.fn(),
 }));
 
+/** What `/auth/me` has answered so far. */
+const currentUser = vi.hoisted(() => ({
+  data: undefined as { data: { username: string } } | undefined,
+  error: null as unknown,
+}));
+
 // Like TanStack Query, each render returns a new result object around the same functions.
 vi.mock("@/client/auth/auth", () => ({
-  useGetCurrentUser: () => ({ data: undefined, error: null }),
+  useGetCurrentUser: () => ({ data: currentUser.data, error: currentUser.error }),
   useLogin: () => ({ mutateAsync: mutations.login, reset: mutations.reset }),
   useLogout: () => ({ mutateAsync: mutations.logout, reset: mutations.reset }),
 }));
@@ -30,6 +36,9 @@ describe("AuthProvider value", () => {
   afterEach(() => {
     cleanup();
     seen.length = 0;
+    currentUser.data = undefined;
+    currentUser.error = null;
+    document.cookie = "access_token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT";
   });
 
   it("keeps the same value and callbacks across unrelated re-renders", async () => {
@@ -49,5 +58,28 @@ describe("AuthProvider value", () => {
     expect(after).toBe(before);
     expect(after.login).toBe(before.login);
     expect(after.logout).toBe(before.logout);
+  });
+
+  it.each([
+    ["answers", { data: { data: { username: "alice" } } }],
+    ["fails", { error: new Error("Request failed with status code 500") }],
+  ])("stops loading the user once /auth/me %s", async (_outcome, settled) => {
+    document.cookie = "access_token=token; path=/";
+    // AuthProvider logs a failed `/auth/me`; that log is expected here.
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const tree = () => (
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>
+    );
+    const { rerender } = renderWithRouter(tree());
+    await waitFor(() => expect(seen[seen.length - 1]?.accessToken).toBe("token"));
+    expect(seen[seen.length - 1]?.userLoading).toBe(true);
+
+    Object.assign(currentUser, settled);
+    rerender(tree());
+
+    await waitFor(() => expect(seen[seen.length - 1]?.userLoading).toBe(false));
+    consoleError.mockRestore();
   });
 });

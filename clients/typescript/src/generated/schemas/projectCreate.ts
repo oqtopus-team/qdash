@@ -15,6 +15,7 @@ export interface ProjectCreate {
      * Project display name
      * @minLength 1
      * @maxLength 100
+     * @pattern \S
      */
   name: string;
   /** Project description */

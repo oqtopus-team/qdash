@@ -4,7 +4,8 @@ A Quantum Machines cluster is usually shared by several people and programs. QDa
 close another user's quantum machine, must not grab controller ports someone else holds, and
 must give up cleanly instead of waiting forever. Two pieces cover that:
 
-- :class:`ClusterLease` is one exclusive claim on a cluster. It always takes an in-process
+- :class:`ClusterLease` is one exclusive claim on a cluster, a
+  :class:`~qdash.plugin_sdk.ResourceLease` on the cluster key. It always takes an in-process
   lock for the cluster, so backends in one worker never overlap, and with a ``lock_dir`` on a
   filesystem every cluster user shares, it also takes an exclusive ``flock`` on a lock file
   there, so processes on other hosts wait too. A claim that is not granted within the
@@ -25,45 +26,41 @@ run any request the same way, without knowing which task made it, and return a
 
 from __future__ import annotations
 
-import json
-import os
-import re
-import socket
 import threading
 import time
 from collections.abc import Callable, Mapping
-from contextlib import suppress
 from dataclasses import dataclass, field
-from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, Protocol, Self
 
 import numpy as np
+from typing_extensions import override
+
+from qdash.plugin_sdk import ResourceBusyError, ResourceLease
 
 if TYPE_CHECKING:
+    from pathlib import Path
     from types import TracebackType
 
     from qdash_qm.backend.config import LockScope
 
-_UNSAFE_FILE_CHARS: Final = re.compile(r"[^A-Za-z0-9._-]+")
+LOCK_NAMESPACE: Final = "qdash-qm"
+"""Namespace of the cluster locks: their lock file prefix and their in-process scope."""
+_SDK_PROCESS_HOLDER: Final = "another lease in this process"
 
-_REGISTRY_LOCK: Final = threading.Lock()
-_PROCESS_LOCKS: dict[str, threading.Lock] = {}
 
-
-class ClusterBusyError(TimeoutError):
+class ClusterBusyError(ResourceBusyError):
     """The cluster stayed claimed by someone else for longer than the configured timeout."""
 
     def __init__(self, cluster_key: str, waited_s: float, *, holder: str | None, what: str) -> None:
         """Describe who held ``cluster_key`` and how long QDash waited for ``what``."""
+        super().__init__(cluster_key, waited_s, holder=holder, what=what)
         held_by = "" if holder is None else f"; held by {holder}"
-        super().__init__(
+        self.args = (
             f"Cluster {cluster_key} stayed busy for {waited_s:.1f} s while waiting for "
-            f"{what}{held_by}"
+            f"{what}{held_by}",
         )
         self.cluster_key = cluster_key
-        self.waited_s = waited_s
-        self.holder = holder
 
 
 class ClusterSessionClosedError(RuntimeError):
@@ -209,17 +206,14 @@ class ProgramRunner(Protocol):
         ...
 
 
-def _process_lock(cluster_key: str) -> threading.Lock:
-    with _REGISTRY_LOCK:
-        return _PROCESS_LOCKS.setdefault(cluster_key, threading.Lock())
-
-
 def lock_file_path(lock_dir: str | Path, cluster_key: str) -> Path:
     """Return the lock file of ``cluster_key`` under ``lock_dir``."""
-    return Path(lock_dir) / f"qdash-qm-{_UNSAFE_FILE_CHARS.sub('_', cluster_key)}.lock"
+    return ResourceLease(cluster_key, lock_dir=lock_dir, namespace=LOCK_NAMESPACE).lock_file_path(
+        cluster_key
+    )
 
 
-class ClusterLease:
+class ClusterLease(ResourceLease):
     """One exclusive claim on a cluster, released by :meth:`release` or the context exit.
 
     A lease is not reentrant: acquire it once, release it once. Any thread may release it,
@@ -237,134 +231,45 @@ class ClusterLease:
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         """Prepare a claim on ``cluster_key``; nothing is locked until :meth:`acquire`."""
+        super().__init__(
+            cluster_key,
+            timeout_s=timeout_s,
+            poll_interval_s=poll_interval_s,
+            lock_dir=lock_dir,
+            namespace=LOCK_NAMESPACE,
+            clock=clock,
+            sleep=sleep,
+        )
         self.cluster_key = cluster_key
-        self.timeout_s = timeout_s
-        self.poll_interval_s = poll_interval_s
-        self.lock_path = None if lock_dir is None else lock_file_path(lock_dir, cluster_key)
-        self._clock = clock
-        self._sleep = sleep
-        self._thread_lock = _process_lock(cluster_key)
-        self._state = threading.Lock()
-        self._fd: int | None = None
-        self._held = False
+        self.lock_path = None if lock_dir is None else self.lock_file_path(cluster_key)
 
-    @property
-    def held(self) -> bool:
-        """Whether this lease currently holds the cluster."""
-        return self._held
-
+    @override
     def acquire(self) -> None:
         """Claim the cluster, waiting at most ``timeout_s``.
 
         Raises:
             ClusterBusyError: If the cluster stays claimed for the whole timeout.
             RuntimeError: If this lease already holds the cluster.
-            OSError: If the lock file cannot be created or locked for another reason.
+            OSError: If the lock file cannot be created, is a symbolic link, not a regular
+                file, or hard-linked, or cannot be locked for another reason.
 
         """
-        with self._state:
-            if self._held:
-                raise RuntimeError(f"The lease on {self.cluster_key} is already held")
-            start = self._clock()
-            if not self._thread_lock.acquire(timeout=self.timeout_s):
-                raise ClusterBusyError(
-                    self.cluster_key,
-                    self._clock() - start,
-                    holder="another QDash task in this process",
-                    what="the cluster lock",
-                )
-            try:
-                if self.lock_path is not None:
-                    self._fd = self._lock_file(self.lock_path, start)
-            except BaseException:
-                self._thread_lock.release()
+        try:
+            super().acquire()
+        except ResourceBusyError as e:
+            if isinstance(e, ClusterBusyError):
                 raise
-            self._held = True
-
-    def _lock_file(self, path: Path, start: float) -> int:
-        try:
-            import fcntl
-        except ImportError as e:
-            raise OSError(
-                "backend_options.lock_dir needs POSIX file locks (fcntl), which this platform "
-                "does not provide"
+            in_process = e.holder == _SDK_PROCESS_HOLDER
+            raise ClusterBusyError(
+                self.cluster_key,
+                e.waited_s,
+                holder="another QDash task in this process" if in_process else e.holder,
+                what=(
+                    "the cluster lock"
+                    if in_process or self.lock_dir is None
+                    else f"the lock file {self.lock_file_path(e.key)}"
+                ),
             ) from e
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o666)
-        try:
-            while True:
-                try:
-                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    break
-                except BlockingIOError:
-                    waited = self._clock() - start
-                    if waited >= self.timeout_s:
-                        raise ClusterBusyError(
-                            self.cluster_key,
-                            waited,
-                            holder=_read_holder(path),
-                            what=f"the lock file {path}",
-                        ) from None
-                    self._sleep(min(self.poll_interval_s, self.timeout_s - waited))
-            _write_holder(fd, self.cluster_key)
-        except BaseException:
-            os.close(fd)
-            raise
-        return fd
-
-    def release(self) -> None:
-        """Release the cluster; releasing a lease that is not held does nothing."""
-        with self._state:
-            if not self._held:
-                return
-            fd, self._fd = self._fd, None
-            self._held = False
-            try:
-                if fd is not None:
-                    # Closing the descriptor drops the flock; clear the holder first so a
-                    # waiting user does not report a stale one.
-                    with suppress(OSError):
-                        os.ftruncate(fd, 0)
-                    os.close(fd)
-            finally:
-                self._thread_lock.release()
-
-    def __enter__(self) -> Self:
-        """Acquire the lease."""
-        self.acquire()
-        return self
-
-    def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        tb: TracebackType | None,
-    ) -> None:
-        """Release the lease."""
-        self.release()
-
-
-def _write_holder(fd: int, cluster_key: str) -> None:
-    holder: dict[str, Any] = {
-        "cluster": cluster_key,
-        "host": socket.gethostname(),
-        "pid": os.getpid(),
-        "thread": threading.current_thread().name,
-        "since": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-    }
-    os.ftruncate(fd, 0)
-    os.lseek(fd, 0, os.SEEK_SET)
-    os.write(fd, json.dumps(holder).encode())
-
-
-def _read_holder(path: Path) -> str | None:
-    try:
-        holder = json.loads(path.read_text(encoding="utf-8") or "null")
-    except (OSError, ValueError):
-        return None
-    if not isinstance(holder, dict):
-        return None
-    return f"pid {holder.get('pid')} on {holder.get('host')} since {holder.get('since')}"
 
 
 class ClusterSession:

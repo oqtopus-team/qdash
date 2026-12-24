@@ -7,7 +7,11 @@ from typing import Annotated
 
 from fastapi import APIRouter, Body, HTTPException, Query, Response, status
 
-from qdash.api.dependencies.aliases import CalibrationSessionServiceDep
+from qdash.api.dependencies.aliases import (
+    CalibrationSessionAuditServiceDep,
+    CalibrationSessionServiceDep,
+    RunTriageServiceDep,
+)
 from qdash.api.lib.project import EditorProjectContextDep, ProjectContextDep
 from qdash.api.schemas.calibration_session import (
     CalibrationDecisionResponse,
@@ -24,8 +28,6 @@ from qdash.api.schemas.calibration_session import (
 )
 from qdash.api.schemas.error import Detail
 from qdash.api.services.audit_timeline import DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE
-from qdash.api.services.calibration_session_audit import CalibrationSessionAuditService
-from qdash.api.services.run_triage_service import RunTriageService
 from qdash.datamodel.run_triage import RunTriageConfig, RunTriageState
 
 router = APIRouter(prefix="/calibration-sessions")
@@ -140,6 +142,7 @@ async def triage_calibration_session_run(
     calibration_session_id: str,
     run_id: str,
     ctx: EditorProjectContextDep,
+    triage: RunTriageServiceDep,
     body: Annotated[RunTriageConfig | None, Body()] = None,
 ) -> RunTriageState:
     """Triage the run's failed and borderline tasks with the Agent, as the signed-in user.
@@ -151,7 +154,7 @@ async def triage_calibration_session_run(
     """
     config = body or RunTriageConfig(enabled=True)
     try:
-        return await RunTriageService().trigger(
+        return await triage.trigger(
             project_id=ctx.project_id,
             calibration_session_id=calibration_session_id,
             run_id=run_id,
@@ -204,6 +207,7 @@ def record_calibration_decision(
     calibration_session_id: str,
     body: RecordCalibrationDecisionRequest,
     ctx: EditorProjectContextDep,
+    audit_service: CalibrationSessionAuditServiceDep,
 ) -> CalibrationDecisionResponse:
     """Append a decision, as an agent session decision is appended to its audit.
 
@@ -214,7 +218,7 @@ def record_calibration_decision(
     the cited evidence of its candidate (422 otherwise). A decision changes no calibration and
     starts nothing. A retry with the same key and request returns the same record.
     """
-    return CalibrationSessionAuditService().record_decision(
+    return audit_service.record_decision(
         project_id=ctx.project_id,
         calibration_session_id=calibration_session_id,
         username=ctx.user.username,
@@ -231,9 +235,10 @@ def record_calibration_decision(
 def list_calibration_decisions(
     calibration_session_id: str,
     ctx: ProjectContextDep,
+    audit_service: CalibrationSessionAuditServiceDep,
 ) -> ListCalibrationDecisionsResponse:
     """The session's decisions, oldest first, with the runs that carried each out."""
-    return CalibrationSessionAuditService().list_decisions(
+    return audit_service.list_decisions(
         project_id=ctx.project_id, calibration_session_id=calibration_session_id
     )
 
@@ -247,12 +252,13 @@ def list_calibration_decisions(
 def get_calibration_session_audit(
     calibration_session_id: str,
     ctx: ProjectContextDep,
+    audit_service: CalibrationSessionAuditServiceDep,
     cursor: Annotated[str | None, Query(max_length=1000)] = None,
     limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
 ) -> CalibrationSessionAuditResponse:
     """The session's chronological audit, a page at a time, with the agent session audit's
     event schema; an admitted agent session's events are included."""
-    return CalibrationSessionAuditService().read_audit(
+    return audit_service.read_audit(
         project_id=ctx.project_id,
         calibration_session_id=calibration_session_id,
         cursor=cursor,
@@ -270,9 +276,10 @@ def export_calibration_session_audit(
     calibration_session_id: str,
     response: Response,
     ctx: ProjectContextDep,
+    audit_service: CalibrationSessionAuditServiceDep,
 ) -> CalibrationSessionAuditResponse:
     """The whole audit as versioned JSON; refused rather than cut short when too long."""
-    audit = CalibrationSessionAuditService().export_audit(
+    audit = audit_service.export_audit(
         project_id=ctx.project_id, calibration_session_id=calibration_session_id
     )
     response.headers["Content-Disposition"] = (

@@ -1,4 +1,3 @@
-import Axios from "axios";
 import {
   Activity,
   CalendarCheck2,
@@ -14,10 +13,11 @@ import {
 } from "lucide-react";
 
 import type { ForumCategoryResponse, ForumLabelResponse } from "@/schemas";
+import { getApiErrorStatus } from "@/lib/utils/apiError";
 
 /** Returns a friendlier message for a forum label API error (e.g. a 409 duplicate name), falling back to the given default. */
 export function getForumLabelErrorMessage(error: unknown, fallback: string): string {
-  if (Axios.isAxiosError(error) && error.response?.status === 409) {
+  if (getApiErrorStatus(error) === 409) {
     return "A label with this name already exists";
   }
   return fallback;

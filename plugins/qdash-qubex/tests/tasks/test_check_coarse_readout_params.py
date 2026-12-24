@@ -238,7 +238,7 @@ def test_rejected_selected_fit_preserves_figure_and_blocks_outputs(
     assert saver.save_figures.call_args.args[0] == [coarse_readout.result.figure]
     coarse_readout.save_calibration.assert_not_called()
 
-    # Even a forced backend save cannot publish the rejected candidate after rollback.
+    # Even an explicit save cannot publish the rejected candidate after rollback.
     qubit_repo = MagicMock()
     coupling_repo = MagicMock()
     update_params = MagicMock()
@@ -246,14 +246,12 @@ def test_rejected_selected_fit_preserves_figure_and_blocks_outputs(
     monkeypatch.setattr(
         "qdash.repository.MongoCouplingCalibrationRepository", lambda: coupling_repo
     )
-    executor._backend_saver._force_update_params = True
-    monkeypatch.setattr(executor._backend_saver, "_update_backend_params", update_params)
-    executor._backend_saver.save(
+    monkeypatch.setattr(executor._result_saver, "_update_backend_params", update_params)
+    executor._result_saver.save(
         coarse_readout.task,
         cast("Any", SimpleNamespace(chip_id="chip", project_id="project", execution_id="exec-1")),
         "0",
         coarse_readout.backend,
-        False,
     )
     qubit_repo.update_calib_data.assert_not_called()
     coupling_repo.update_calib_data.assert_not_called()

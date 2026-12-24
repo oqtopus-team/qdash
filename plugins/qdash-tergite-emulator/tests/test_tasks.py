@@ -78,13 +78,14 @@ def test_each_task_runs_its_tergite_node():
 def test_the_chain_propagates_parameters_in_qdash_units(make_backend, sessions, store):
     backend = make_backend()
 
-    _, _, resonator = execute(CheckResonatorSpectroscopy, backend, store)
+    resonator_task, _, resonator = execute(CheckResonatorSpectroscopy, backend, store)
     readout = resonator.output_parameters["readout_frequency"]
     assert resonator.validation_error is None
     assert readout.value == pytest.approx(6.15)
     assert readout.unit == "GHz"
     assert readout.error == 0.0
-    assert readout.execution_id == "exec-1"
+    # QDash attaches the execution id; accept() leaves the task's declared outputs unchanged.
+    assert resonator_task.output_parameters["readout_frequency"].execution_id == ""
     session = sessions[0]
     # The first task resolves nothing, and its empty inputs still replace the qubit's state.
     assert session.applied == [("q00", {})]

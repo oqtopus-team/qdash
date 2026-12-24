@@ -13,7 +13,7 @@ import asyncio
 import logging
 import math
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import plotly.graph_objects as go
 import pytest
@@ -23,9 +23,12 @@ from qdash.common.mux_mapping import MuxMapping
 from qdash.common.plugins import clear_event_bus
 from qdash.datamodel.task import BaseTaskResultModel, CalibDataModel, TaskStatusModel
 from qdash.plugin_sdk import (
+    BatchRunner,
     CalibrationNoteCapability,
     ConfigPersistenceCapability,
+    InputParameterSpec,
     OutputParameterModel,
+    OutputParameterSpec,
     ParameterModel,
     PostProcessResult,
     RunResult,
@@ -34,13 +37,13 @@ from qdash.plugin_sdk import (
 from qdash.repository.filesystem import FIGURE_SAVE_FAILED
 from qdash.repository.inmemory import InMemoryExecutionRepository
 from qdash.workflow.engine.execution.record import ExecutionRecord
-from qdash.workflow.engine.task.backend_saver import BackendSaver
 from qdash.workflow.engine.task.executor import TaskExecutor
 from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
 from qdash.workflow.engine.task.provenance_recorder import ProvenanceRecorder
 from qdash.workflow.engine.task.result_processor import TaskResultProcessor
+from qdash.workflow.engine.task.result_saver import BACKEND_PARAMS_EXPORT_FAILED, ResultSaver
 from qdash.workflow.engine.task.state_manager import TaskStateManager
-from qdash.workflow.engine.task.types import TaskExecutionError
+from qdash.workflow.engine.task.types import TaskExecutionError, TaskExecutionResult
 from qdash.workflow.service._internal.runtime.publication import (
     PublicationContext,
     sync_backend_params_before_push,
@@ -48,7 +51,7 @@ from qdash.workflow.service._internal.runtime.publication import (
 from qdash.workflow.service.github import GitHubPushConfig
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterator, Sequence
 
 TASK = "CheckQubitFrequency"
 PARAM = "qubit_frequency"
@@ -70,7 +73,9 @@ class _RecordingHistoryRepo:
     def set_source_task_id(self, *, project_id: str | None, task_id: str, source_task_id: str):
         return None
 
-    def update_progress(self, *, project_id: str | None, task_id: str, progress: object) -> None:
+    def update_progress(
+        self, *, project_id: str | None, task_ids: Sequence[str], progress: object
+    ) -> None:
         return None
 
     def update_raw_data_path(self, **_kwargs: Any) -> None:
@@ -155,6 +160,37 @@ class _Backend:
         return self._notes if capability_type is CalibrationNoteCapability else None
 
 
+class _FailingExport:
+    """A params updater whose export fails for the qids in ``fail_for``."""
+
+    def __init__(self, fail_for: set[str]) -> None:
+        self.fail_for = fail_for
+        self.exported: dict[str, dict[str, Any]] = {}
+
+    def target_files(self, params: dict[str, Any]) -> set[str]:
+        return {f"{name}.yaml" for name in params}
+
+    def update(self, qid: str, params: dict[str, Any]) -> set[str]:
+        if qid in self.fail_for:
+            raise OSError(f"params repository is read-only for qid {qid}")
+        self.exported[qid] = {name: _value(parameter) for name, parameter in params.items()}
+        return self.target_files(params)
+
+
+class _ExportingBackend(_Backend):
+    """A backend that also exports accepted outputs to its parameter files."""
+
+    def __init__(self, notes: _Notes, export: _FailingExport) -> None:
+        super().__init__(notes)
+        self._persistence = SimpleNamespace(create_params_updater=lambda _chip_id=None: export)
+
+    @override
+    def get_capability(self, capability_type: type) -> object | None:
+        if capability_type is ConfigPersistenceCapability:
+            return self._persistence
+        return super().get_capability(capability_type)
+
+
 class _ParamsFiles:
     """Backend params files written by the pre-push sync."""
 
@@ -214,6 +250,9 @@ class _Task:
 
     persist_calibration_note = True
     backend = "fault-injection"
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
+    batch_runner: BatchRunner | None = None
 
     def __init__(
         self,
@@ -373,10 +412,11 @@ class _Harness:
             cast("Any", task), cast("Any", self.backend), qid, execution_record=self.record
         )
 
-    def execute_batch(self, task: _Task) -> None:
-        self.executor.execute_batch(
+    def execute_batch(self, task: _Task) -> dict[str, TaskExecutionResult]:
+        _, results = self.executor.execute_batch(
             cast("Any", task), cast("Any", self.backend), self.qids, execution_record=self.record
         )
+        return results
 
     def task(self, qid: str) -> BaseTaskResultModel:
         return self.state.get_task(TASK, "qubit", qid)
@@ -636,9 +676,10 @@ def test_batch_unexpected_error_rolls_back_its_qid(monkeypatch: pytest.MonkeyPat
     harness.db.fail_for.add("1")
     task = _Task({"0": _result(value=5.3), "1": _result(value=6.5)}, r2={"0": 0.99, "1": 0.99})
 
-    with pytest.raises(TaskExecutionError):
-        harness.execute_batch(task)
+    results = harness.execute_batch(task)
 
+    assert results["0"].success
+    assert not results["1"].success
     harness.assert_completed_with("0", 5.3)
     harness.assert_failed_without_outputs("1")
 
@@ -757,16 +798,16 @@ def test_mux_member_cancelled_during_save_rolls_back_its_outputs(
     harness = _Harness(
         monkeypatch, ["0", "1", "2"], mux_mapping=MuxMapping.from_groups({0: ["0", "1", "2"]})
     )
-    original_save = BackendSaver.save_mux_qid
+    original_save = ResultSaver.save
 
-    def cancel_for_member(self: BackendSaver, task: Any, record: Any, qid: str, *args: Any) -> None:
+    def cancel_for_member(self: ResultSaver, task: Any, record: Any, qid: str, *args: Any) -> None:
         if qid == "1":
             # The member's outputs are already committed to calib_data at this point.
             assert harness.state.calib_data.qubit["1"][PARAM].value == 6.5
             raise asyncio.CancelledError
         original_save(self, task, record, qid, *args)
 
-    monkeypatch.setattr(BackendSaver, "save_mux_qid", cancel_for_member)
+    monkeypatch.setattr(ResultSaver, "save", cancel_for_member)
     task = _Task(
         {"0": _result(value=5.3), "1": _result(value=6.5), "2": _result(value=5.7)},
         r2={"0": 0.99, "1": 0.99, "2": 0.99},
@@ -792,10 +833,10 @@ def test_mux_member_history_error_does_not_mask_cancellation(
     harness = _Harness(
         monkeypatch, ["0", "1", "2"], mux_mapping=MuxMapping.from_groups({0: ["0", "1", "2"]})
     )
-    original_save = BackendSaver.save_mux_qid
+    original_save = ResultSaver.save
     original_record = TaskHistoryRecorder.record_task_result
 
-    def cancel_for_member(self: BackendSaver, task: Any, record: Any, qid: str, *args: Any) -> None:
+    def cancel_for_member(self: ResultSaver, task: Any, record: Any, qid: str, *args: Any) -> None:
         if qid == "1":
             raise asyncio.CancelledError
         original_save(self, task, record, qid, *args)
@@ -805,7 +846,7 @@ def test_mux_member_history_error_does_not_mask_cancellation(
             raise TaskExecutionError("history store unavailable")
         original_record(self, task, *args)
 
-    monkeypatch.setattr(BackendSaver, "save_mux_qid", cancel_for_member)
+    monkeypatch.setattr(ResultSaver, "save", cancel_for_member)
     monkeypatch.setattr(TaskHistoryRecorder, "record_task_result", fail_for_member)
     task = _Task(
         {"0": _result(value=5.3), "1": _result(value=6.5), "2": _result(value=5.7)},
@@ -827,3 +868,55 @@ def test_mux_member_history_error_does_not_mask_cancellation(
     assert harness.state.calib_data.qubit["1"][PARAM] == PRIOR
     assert harness.record.calib_data.qubit["1"][PARAM] == PRIOR
     assert _value(harness.db.data["1"][PARAM]) == PRIOR.value
+
+
+def _assert_export_failure_warning(harness: _Harness, qid: str) -> None:
+    for recorded in (harness.task(qid), harness.history.last(qid)):
+        [warning] = recorded.warnings
+        assert warning.code == BACKEND_PARAMS_EXPORT_FAILED
+        assert "read-only" in warning.message
+        assert "calibration database" in warning.message
+
+
+def test_backend_params_export_failure_keeps_the_published_result_with_a_warning(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    harness = _Harness(monkeypatch, ["0"])
+    export = _FailingExport(fail_for={"0"})
+    harness.backend = _ExportingBackend(harness.notes, export)
+
+    harness.execute(_Task({"0": _result(value=5.3)}, r2={"0": 0.99}), "0")
+
+    # The database already holds the value; the export failure neither rolls it back
+    # nor fails the task, and it stays visible on the result and in its history.
+    harness.assert_completed_with("0", 5.3)
+    _assert_export_failure_warning(harness, "0")
+    assert export.exported == {}
+    assert harness.downstream_inputs() == {"0": 5.3}
+
+
+def test_batch_backend_params_export_failure_warns_only_its_qid(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    harness = _Harness(monkeypatch, ["0", "1"])
+    export = _FailingExport(fail_for={"1"})
+    harness.backend = _ExportingBackend(harness.notes, export)
+    batch_run_calls: list[list[str]] = []
+    task = _Task({"0": _result(value=5.3), "1": _result(value=6.5)}, r2={"0": 0.99, "1": 0.99})
+    original_batch_run = task.batch_run
+
+    def counting_batch_run(backend: object, qids: list[str]) -> RunResult:
+        batch_run_calls.append(list(qids))
+        return original_batch_run(backend, qids)
+
+    monkeypatch.setattr(task, "batch_run", counting_batch_run)
+
+    results = harness.execute_batch(task)
+
+    assert all(result.success for result in results.values())
+    harness.assert_completed_with("0", 5.3)
+    harness.assert_completed_with("1", 6.5)
+    assert harness.task("0").warnings == []
+    _assert_export_failure_warning(harness, "1")
+    assert export.exported == {"0": {PARAM: 5.3}}
+    assert batch_run_calls == [["0", "1"]]

@@ -23,12 +23,11 @@ from qdash.plugin_sdk import (
     inputs,
     outputs,
 )
+from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
-from qdash_qubex.tasks import params
 from qdash_qubex.tasks._multiplexed.one_qubit import (
     OneQubitBatchRunner,
     QubitGroupResults,
-    per_qubit_postprocess,
 )
 from qdash_qubex.tasks._runtime.figures import build_figures
 from qdash_qubex.tasks._runtime.raw_data import (
@@ -117,7 +116,6 @@ class ReadoutClassification(QubexTask):
     def plot_section_from_result(
         self, backend: QubexBackend, result: dict[str, Any], qid: str, bins: int = 60
     ) -> go.Figure:
-        self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         clf = result["classifiers"][label]
         states = state_data(result, label)
@@ -176,11 +174,9 @@ class ReadoutClassification(QubexTask):
         return fig
 
     @override
-    @per_qubit_postprocess
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
-        self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
         self.output_parameters["average_readout_fidelity"].value = result[
@@ -239,15 +235,17 @@ class ReadoutClassification(QubexTask):
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
-        readout_amp_param = self.input_parameters["readout_amplitude"]
-        exp.params.readout_amplitude[label] = readout_amp_param.value
-        result = exp.build_classifier(
-            targets=label,
-            save_dir=exp.classifier_dir,
-            n_shots=self.run_parameters["shots"].get_value(),
-            shot_interval=self.run_parameters["interval"].get_value(),
-            readout_duration=self.run_parameters["readout_duration"].get_value(),
-        )
+        with self.session_overrides(
+            backend,
+            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+        ):
+            result = exp.build_classifier(
+                targets=label,
+                save_dir=exp.classifier_dir,
+                n_shots=self.run_parameters["shots"].get_value(),
+                shot_interval=self.run_parameters["interval"].get_value(),
+                readout_duration=self.run_parameters["readout_duration"].get_value(),
+            )
         self.save_calibration(backend)
         return RunResult(raw_result=result)
 
@@ -267,18 +265,18 @@ class ReadoutClassification(QubexTask):
     def _measure_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
         """Train every group qubit's classifier from one simultaneous measurement."""
         exp = self.get_experiment(backend)
-        labels = self.batch_runner.apply_input_amplitudes(backend, qids, ("readout_amplitude",))
-        result = exp.build_classifier(
-            targets=labels,
-            # Each accepted qubit's classifier is saved on its own afterwards, so a
-            # failed save fails that qubit instead of the measured group.
-            save_classifier=False,
-            n_shots=self.run_parameters["shots"].get_value(),
-            shot_interval=self.run_parameters["interval"].get_value(),
-            readout_duration=self.run_parameters["readout_duration"].get_value(),
-            # Without it Qubex measures the targets one after another.
-            simultaneous=True,
-        )
+        with self.batch_runner.readout_amplitudes(backend, qids) as labels:
+            result = exp.build_classifier(
+                targets=labels,
+                # Each accepted qubit's classifier is saved on its own afterwards, so a
+                # failed save fails that qubit instead of the measured group.
+                save_classifier=False,
+                n_shots=self.run_parameters["shots"].get_value(),
+                shot_interval=self.run_parameters["interval"].get_value(),
+                readout_duration=self.run_parameters["readout_duration"].get_value(),
+                # Without it Qubex measures the targets one after another.
+                simultaneous=True,
+            )
         return dict.fromkeys(qids, result)
 
     def _persist_qubit_result(self, backend: QubexBackend, qid: str, result: Any) -> None:

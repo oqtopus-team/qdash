@@ -71,16 +71,19 @@ def _get_value_with_cutoff_fallback(
     return fallback
 
 
-def _search_coupling_data_by_control_qid(
-    cr_params: dict[str, Any], search_term: str
-) -> dict[str, Any]:
-    """Search for coupling data by control qubit id."""
-    filtered = {}
+def _index_coupling_data_by_control_qid(
+    cr_params: dict[str, Any],
+) -> dict[str, list[tuple[str, Any]]]:
+    """Group coupling data by control qubit label, keeping ``cr_params`` order in each group.
+
+    The key's part before the first ``-`` is the control label; a key without one is its own
+    label. Built once so each requested qubit is a lookup instead of a scan of ``cr_params``.
+    """
+    indexed: dict[str, list[tuple[str, Any]]] = {}
     for key, value in cr_params.items():
         left_side = key.split("-")[0] if "-" in key else key
-        if left_side == search_term:
-            filtered[key] = value
-    return filtered
+        indexed.setdefault(left_side, []).append((key, value))
+    return indexed
 
 
 def _normalize_coupling_key(control: str, target: str) -> str:
@@ -295,11 +298,15 @@ class DeviceTopologyService:
         candidate_count = 0
         direction_skipped_count = 0
         direction_matched_samples: list[str] = []
+        coupling_fidelity_metric = (
+            request.condition.coupling_fidelity.metric or "zx90_gate_fidelity"
+        )
+        cr_params_by_control = _index_coupling_data_by_control_qid(cr_params)
+        # Parsed on first use, as before, so a malformed exclusion fails only when it matters.
+        excluded_couplings: set[str] | None = None
         for qid in request.qubits:
-            search_result = _search_coupling_data_by_control_qid(
-                cr_params, qid_to_label(qid, topology.num_qubits)
-            )
-            for cr_key, cr_value in search_result.items():
+            search_result = cr_params_by_control.get(qid_to_label(qid, topology.num_qubits), [])
+            for cr_key, cr_value in search_result:
                 candidate_count += 1
                 control, target = _split_q_string(cr_key)
                 if not _matches_cr_direction(control, target, allowed_direction_pairs):
@@ -313,9 +320,6 @@ class DeviceTopologyService:
 
                 coupling_key = f"{control}-{target}"
                 coupling_doc = coupling_models.get(coupling_key)
-                coupling_fidelity_metric = (
-                    request.condition.coupling_fidelity.metric or "zx90_gate_fidelity"
-                )
                 coupling_data = (
                     coupling_doc.data.get(coupling_fidelity_metric, {}) if coupling_doc else {}
                 )
@@ -325,9 +329,11 @@ class DeviceTopologyService:
 
                 if control in id_mapping and target in id_mapping:
                     current_coupling = _normalize_coupling_key(control, target)
-                    excluded_couplings = {
-                        _normalize_coupling_key(*c.split("-")) for c in request.exclude_couplings
-                    }
+                    if excluded_couplings is None:
+                        excluded_couplings = {
+                            _normalize_coupling_key(*c.split("-"))
+                            for c in request.exclude_couplings
+                        }
                     if current_coupling not in excluded_couplings:
                         couplings.append(
                             Coupling(

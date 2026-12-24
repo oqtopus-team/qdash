@@ -20,9 +20,10 @@ from qdash.api.schemas.agent_session import (
     RespondAgentInterventionRequest,
     SubmitAgentActionRequest,
 )
-from qdash.api.services.agent_execution_links import link_for_execution
-from qdash.api.services.agent_intervention import AgentInterventionService
-from qdash.api.services.agent_session import AgentSessionAuditService, AgentSessionService
+from qdash.api.services.agent.intervention import AgentInterventionService
+from qdash.api.services.agent.session.audit import AgentSessionAuditService
+from qdash.api.services.agent.session.service import AgentSessionService
+from qdash.api.services.calibration_session.agent_execution_links import link_for_execution
 from qdash.api.services.execution import ExecutionService
 from qdash.api.services.execution_group_service import (
     MAX_LIST_CHILDREN,
@@ -807,7 +808,7 @@ def test_two_sessions_naming_one_execution_agree_on_the_earliest_action(
     assert lost.session.counts.measurements == 0
 
     # The audit must attribute scientific results to the same winning action.
-    from qdash.api.services.agent_session.audit_records import (
+    from qdash.api.services.agent.session.audit_records import (
         SessionAuditRecords,
         measurement_facts,
     )
@@ -1032,3 +1033,48 @@ def test_graph_of_overdue_session_with_pending_records_writes_nothing(
     assert listed.status == AgentSessionStatus.EXPIRED
     assert f"action record {pending.action_id} (pending write)" in listed.missing
     assert _snapshot() == before
+
+
+def test_grouped_executions_are_counted_and_skipped_without_a_nin_query(
+    sessions: AgentSessionService, groups: ExecutionGroupService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Grouped executions newer than every ordinary one still leave exact counts and pages."""
+    session = _session(sessions)
+    _set_created(session.session_id, BASE)
+    _execution("manual-old", start=BASE - timedelta(days=1, hours=1))
+    _execution("manual-1", start=BASE + timedelta(minutes=1))
+    _execution("manual-2", start=BASE + timedelta(minutes=2))
+    for sequence in range(1, 6):
+        action = _submit(sessions, session.session_id, key=f"a-{sequence}")
+        _dispatch(
+            session.session_id,
+            action.action_id,
+            sequence=sequence,
+            start=BASE + timedelta(minutes=10 + sequence),
+        )
+    collection = ExecutionHistoryDocument.get_collection()
+    queries: list[dict[str, Any]] = []
+    find = collection.find
+    count_documents = collection.count_documents
+
+    def recording_find(query: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
+        queries.append(query)
+        return find(query, *args, **kwargs)
+
+    def recording_count(query: dict[str, Any], *args: Any, **kwargs: Any) -> int:
+        queries.append(query)
+        return count_documents(query, *args, **kwargs)
+
+    monkeypatch.setattr(collection, "find", recording_find)
+    monkeypatch.setattr(collection, "count_documents", recording_count)
+
+    first = groups.list_groups(project_id=PROJECT, chip_id=CHIP, skip=0, limit=2)
+    second = groups.list_groups(project_id=PROJECT, chip_id=CHIP, skip=2, limit=2)
+    today = groups.list_groups(project_id=PROJECT, chip_id=CHIP, date="20261120", timezone="UTC")
+
+    assert _rows(first) == [f"S:{session.session_id}", "manual-2"]
+    assert _rows(second) == ["manual-1", "manual-old"]
+    assert (first.total, first.total_executions, first.grouped_executions) == (4, 8, 5)
+    assert _rows(today) == [f"S:{session.session_id}", "manual-2", "manual-1"]
+    assert (today.total, today.total_executions, today.grouped_executions) == (3, 7, 5)
+    assert all("$nin" not in str(query) for query in queries)

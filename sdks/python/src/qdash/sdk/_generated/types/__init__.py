@@ -26,7 +26,12 @@ from .agent_candidate_rejection import AgentCandidateRejection
 from .agent_candidate_response import AgentCandidateResponse
 from .agent_candidate_set_commit_response import AgentCandidateSetCommitResponse
 from .agent_chat_branch_schema import AgentChatBranchSchema
+from .agent_chat_compact_response import AgentChatCompactResponse
+from .agent_chat_compaction_schema import AgentChatCompactionSchema
 from .agent_chat_context import AgentChatContext
+from .agent_chat_context_model_schema import AgentChatContextModelSchema
+from .agent_chat_context_response import AgentChatContextResponse
+from .agent_chat_handoff_response import AgentChatHandoffResponse
 from .agent_chat_investigation_context import AgentChatInvestigationContext
 from .agent_chat_message_schema import AgentChatMessageSchema
 from .agent_chat_session_response import AgentChatSessionResponse
@@ -93,6 +98,7 @@ from .agent_skill_list import AgentSkillList
 from .agent_system_prompt import AgentSystemPrompt
 from .all_config_response import AllConfigResponse
 from .archive_flow_response import ArchiveFlowResponse
+from .artifact_metadata_response import ArtifactMetadataResponse
 from .artifact_preview_response import ArtifactPreviewResponse
 from .artifact_preview_response_rows_item_value import ArtifactPreviewResponseRowsItemValue
 from .backend_config_response import BackendConfigResponse
@@ -193,6 +199,22 @@ from .create_chip_response import CreateChipResponse
 from .create_chip_response_activity_status import CreateChipResponseActivityStatus
 from .create_evaluation_run_response import CreateEvaluationRunResponse
 from .cryostat_response import CryostatResponse
+from .dashboard_bundle import DashboardBundle
+from .dashboard_bundle_apply_response import DashboardBundleApplyResponse
+from .dashboard_bundle_apply_response_dashboard_action import DashboardBundleApplyResponseDashboardAction
+from .dashboard_bundle_dashboard import DashboardBundleDashboard
+from .dashboard_bundle_dashboard_visibility import DashboardBundleDashboardVisibility
+from .dashboard_bundle_export_response import DashboardBundleExportResponse
+from .dashboard_bundle_issue import DashboardBundleIssue
+from .dashboard_bundle_panel import DashboardBundlePanel
+from .dashboard_bundle_panel_type import DashboardBundlePanelType
+from .dashboard_bundle_request import DashboardBundleRequest
+from .dashboard_bundle_script import DashboardBundleScript
+from .dashboard_bundle_script_report import DashboardBundleScriptReport
+from .dashboard_bundle_script_report_action import DashboardBundleScriptReportAction
+from .dashboard_bundle_script_visibility import DashboardBundleScriptVisibility
+from .dashboard_bundle_validate_response import DashboardBundleValidateResponse
+from .dashboard_bundle_validate_response_dashboard_action import DashboardBundleValidateResponseDashboardAction
 from .dashboard_panel_model import DashboardPanelModel
 from .dashboard_panel_model_type import DashboardPanelModelType
 from .dashboard_panel_response import DashboardPanelResponse
@@ -471,6 +493,24 @@ from .plugin_issue import PluginIssue
 from .plugin_issue_severity import PluginIssueSeverity
 from .plugins_config_info import PluginsConfigInfo
 from .position import Position
+from .project_import_counts import ProjectImportCounts
+from .project_import_list_response import ProjectImportListResponse
+from .project_import_preview_item import ProjectImportPreviewItem
+from .project_import_preview_item_action import ProjectImportPreviewItemAction
+from .project_import_preview_item_target_type import ProjectImportPreviewItemTargetType
+from .project_import_preview_response import ProjectImportPreviewResponse
+from .project_import_preview_response_conflict_policy import ProjectImportPreviewResponseConflictPolicy
+from .project_import_record_response import ProjectImportRecordResponse
+from .project_import_record_response_conflict_policy import ProjectImportRecordResponseConflictPolicy
+from .project_import_record_response_status import ProjectImportRecordResponseStatus
+from .project_import_result_item import ProjectImportResultItem
+from .project_import_result_item_action import ProjectImportResultItemAction
+from .project_import_result_item_outcome import ProjectImportResultItemOutcome
+from .project_import_result_item_target_type import ProjectImportResultItemTargetType
+from .project_import_selection import ProjectImportSelection
+from .project_import_summary import ProjectImportSummary
+from .project_import_summary_conflict_policy import ProjectImportSummaryConflictPolicy
+from .project_import_summary_status import ProjectImportSummaryStatus
 from .project_list_item import ProjectListItem
 from .project_response import ProjectResponse
 from .project_role import ProjectRole
@@ -667,7 +707,12 @@ __all__ = [
     "AgentCandidateResponse",
     "AgentCandidateSetCommitResponse",
     "AgentChatBranchSchema",
+    "AgentChatCompactResponse",
+    "AgentChatCompactionSchema",
     "AgentChatContext",
+    "AgentChatContextModelSchema",
+    "AgentChatContextResponse",
+    "AgentChatHandoffResponse",
     "AgentChatInvestigationContext",
     "AgentChatMessageSchema",
     "AgentChatSessionResponse",
@@ -734,6 +779,7 @@ __all__ = [
     "AgentSystemPrompt",
     "AllConfigResponse",
     "ArchiveFlowResponse",
+    "ArtifactMetadataResponse",
     "ArtifactPreviewResponse",
     "ArtifactPreviewResponseRowsItemValue",
     "BackendConfigResponse",
@@ -832,6 +878,22 @@ __all__ = [
     "CreateChipResponseActivityStatus",
     "CreateEvaluationRunResponse",
     "CryostatResponse",
+    "DashboardBundle",
+    "DashboardBundleApplyResponse",
+    "DashboardBundleApplyResponseDashboardAction",
+    "DashboardBundleDashboard",
+    "DashboardBundleDashboardVisibility",
+    "DashboardBundleExportResponse",
+    "DashboardBundleIssue",
+    "DashboardBundlePanel",
+    "DashboardBundlePanelType",
+    "DashboardBundleRequest",
+    "DashboardBundleScript",
+    "DashboardBundleScriptReport",
+    "DashboardBundleScriptReportAction",
+    "DashboardBundleScriptVisibility",
+    "DashboardBundleValidateResponse",
+    "DashboardBundleValidateResponseDashboardAction",
     "DashboardPanelModel",
     "DashboardPanelModelType",
     "DashboardPanelResponse",
@@ -1098,6 +1160,24 @@ __all__ = [
     "PluginIssueSeverity",
     "PluginsConfigInfo",
     "Position",
+    "ProjectImportCounts",
+    "ProjectImportListResponse",
+    "ProjectImportPreviewItem",
+    "ProjectImportPreviewItemAction",
+    "ProjectImportPreviewItemTargetType",
+    "ProjectImportPreviewResponse",
+    "ProjectImportPreviewResponseConflictPolicy",
+    "ProjectImportRecordResponse",
+    "ProjectImportRecordResponseConflictPolicy",
+    "ProjectImportRecordResponseStatus",
+    "ProjectImportResultItem",
+    "ProjectImportResultItemAction",
+    "ProjectImportResultItemOutcome",
+    "ProjectImportResultItemTargetType",
+    "ProjectImportSelection",
+    "ProjectImportSummary",
+    "ProjectImportSummaryConflictPolicy",
+    "ProjectImportSummaryStatus",
     "ProjectListItem",
     "ProjectResponse",
     "ProjectRole",

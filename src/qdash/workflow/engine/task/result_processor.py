@@ -5,14 +5,26 @@ validation of task outputs, R² checks, and fidelity validation.
 """
 
 import logging
-import math
-import numbers
 from collections.abc import Mapping
 from typing import TypeVar
 
 from qdash.plugin_sdk import ParameterModel
+from qdash.workflow.engine.task.measurement_values import (
+    invalid_measured_field,
+    is_invalid_measurement,
+)
 
 logger = logging.getLogger(__name__)
+
+__all__ = [
+    "FidelityValidationError",
+    "OutputValueValidationError",
+    "R2ValidationError",
+    "TaskResultProcessingError",
+    "TaskResultProcessor",
+    "invalid_measured_field",
+    "is_invalid_measurement",
+]
 
 ParameterT = TypeVar("ParameterT", bound=ParameterModel)
 
@@ -31,24 +43,6 @@ class FidelityValidationError(TaskResultProcessingError):
 
 class OutputValueValidationError(TaskResultProcessingError):
     """Exception raised when an output value or uncertainty is not a finite number."""
-
-
-def is_invalid_measurement(value: object) -> bool:
-    """Whether ``value`` cannot be stored as a measurement; ``None`` (missing) passes.
-
-    A finite real number passes. A bool, NumPy bool, NaN, infinity, string (even ``"5.25"``,
-    since a validated model never holds one), or any other object does not; such a value
-    reaches here only by mutating or copying a model without validation.
-    """
-    if value is None:
-        return False
-    if isinstance(value, bool) or getattr(getattr(value, "dtype", None), "kind", None) == "b":
-        return True
-    if not isinstance(value, numbers.Real):
-        return True
-    if isinstance(value, numbers.Integral):
-        return False
-    return not math.isfinite(value)
 
 
 class TaskResultProcessor:
@@ -190,13 +184,44 @@ class TaskResultProcessor:
 
         """
         for param_name, param in output_parameters.items():
-            for field_name, value in (("value", param.value), ("error", param.error)):
-                if is_invalid_measurement(value):
-                    raise OutputValueValidationError(
-                        f"Output {field_name} is not a finite number for "
-                        f"{task_name}.{param_name}: {value!r}"
-                    )
+            invalid = invalid_measured_field(param.value, param.error)
+            if invalid is not None:
+                field_name, value = invalid
+                raise OutputValueValidationError(
+                    f"Output {field_name} is not a finite number for "
+                    f"{task_name}.{param_name}: {value!r}"
+                )
         return True
+
+    def validate_outputs(
+        self,
+        output_parameters: Mapping[str, ParameterModel],
+        task_name: str,
+    ) -> None:
+        """Run every output check once: finite values and uncertainties, then fidelities.
+
+        Raises
+        ------
+        OutputValueValidationError
+            If an output value or uncertainty is not finite
+        FidelityValidationError
+            If fidelity validation fails
+
+        """
+        self.validate_output_values(output_parameters, task_name)
+        self.validate_fidelity(output_parameters, task_name)
+
+    @staticmethod
+    def attach_metadata(
+        output_parameters: dict[str, ParameterT],
+        execution_id: str,
+        task_id: str,
+    ) -> dict[str, ParameterT]:
+        """Attach the execution and task IDs to outputs ``validate_outputs`` accepted."""
+        for param in output_parameters.values():
+            param.execution_id = execution_id
+            param.task_id = task_id
+        return output_parameters
 
     def process_output_parameters(
         self,
@@ -205,7 +230,7 @@ class TaskResultProcessor:
         execution_id: str,
         task_id: str,
     ) -> dict[str, ParameterT]:
-        """Process output parameters, validating and attaching metadata.
+        """Validate output parameters once, then attach the execution and task IDs.
 
         Parameters
         ----------
@@ -231,13 +256,5 @@ class TaskResultProcessor:
             If fidelity validation fails
 
         """
-        self.validate_output_values(output_parameters, task_name)
-        # Validate fidelity for RB tasks
-        self.validate_fidelity(output_parameters, task_name)
-
-        # Attach execution_id and task_id to output parameters
-        for param in output_parameters.values():
-            param.execution_id = execution_id
-            param.task_id = task_id
-
-        return output_parameters
+        self.validate_outputs(output_parameters, task_name)
+        return self.attach_metadata(output_parameters, execution_id, task_id)

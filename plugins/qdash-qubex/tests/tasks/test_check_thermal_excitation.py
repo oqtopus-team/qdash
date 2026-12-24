@@ -3,7 +3,7 @@
 from contextlib import contextmanager
 from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import MagicMock
+from unittest.mock import DEFAULT, MagicMock
 
 import pytest
 import qubex.contrib
@@ -62,6 +62,10 @@ def test_run_passes_frequencies_shots_and_interval(monkeypatch: pytest.MonkeyPat
             data={"p_ex": 0.04, "signal_amplitude": 0.1, "reference_amplitude": 2.4}
         )
     )
+    seen: list[dict[str, float]] = []
+    measure.side_effect = lambda *_args, **_kwargs: (
+        seen.append(dict(exp.params.readout_amplitude)) or DEFAULT
+    )
     monkeypatch.setattr(qubex.contrib, "measure_thermal_excitation", measure)
     backend = cast("Any", SimpleNamespace(get_instance=lambda: exp))
 
@@ -69,7 +73,8 @@ def test_run_passes_frequencies_shots_and_interval(monkeypatch: pytest.MonkeyPat
 
     assert result.raw_result is measure.return_value
     assert exp.applied_frequencies == [{"Q00_ge": 5.0, "Q00-ef": 4.7, "Q00_read": 6.1}]
-    assert exp.params.readout_amplitude["Q00"] == 0.03
+    assert seen == [{"Q00": 0.03}]
+    assert exp.params.readout_amplitude == {}
     measure.assert_called_once_with(
         exp,
         target="Q00",

@@ -819,3 +819,68 @@ class TestExecutionCoordinatorDispatchRun:
         # Prefect is served under /prefect of the QDash URL, never on its own port.
         assert result.flow_run_url == f"{origin}/prefect/runs/flow-run/run-1"
         assert result.qdash_ui_url == f"{origin}/execution/chip-1/20240101-001"
+
+
+class TestExecutionCoordinatorProjectCheck:
+    """With a project repository, a run of a missing project never reaches Prefect."""
+
+    @staticmethod
+    def _dispatch(coordinator: ExecutionCoordinator, chip_id: str):
+        return coordinator.dispatch_run(
+            project_id="proj-1",
+            username="user-1",
+            chip_id=chip_id,
+            name="my_flow",
+            deployment_id="dep-1",
+            parameters={},
+            workflow=True,
+        )
+
+    @staticmethod
+    def _with_projects(lock: MagicMock, projects: MagicMock, prefect: AsyncMock):
+        return ExecutionCoordinator(
+            lock_repository=lock,
+            execution_repository=MagicMock(),
+            prefect=prefect,
+            id_factory=MagicMock(return_value="20240101-001"),
+            project_repository=projects,
+        )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("chip_id", ["chip-1", ""])
+    async def test_refuses_a_deleted_project_and_releases_its_claim(self, chip_id: str):
+        lock, prefect = _lock(), AsyncMock()
+        projects = MagicMock(find_by_id=MagicMock(return_value=None))
+
+        with pytest.raises(AppError) as exc_info:
+            await self._dispatch(self._with_projects(lock, projects, prefect), chip_id)
+
+        assert exc_info.value.status_code == 404
+        prefect.create_flow_run.assert_not_awaited()
+        if chip_id:
+            lock.unlock.assert_called_once_with(project_id="proj-1", execution_id="20240101-001")
+        else:
+            lock.try_lock.assert_not_called()
+            lock.unlock.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_releases_the_claim_when_the_project_lookup_fails(self):
+        lock, prefect = _lock(), AsyncMock()
+        projects = MagicMock(find_by_id=MagicMock(side_effect=RuntimeError("db down")))
+
+        with pytest.raises(RuntimeError, match="db down"):
+            await self._dispatch(self._with_projects(lock, projects, prefect), "chip-1")
+
+        prefect.create_flow_run.assert_not_awaited()
+        lock.unlock.assert_called_once_with(project_id="proj-1", execution_id="20240101-001")
+
+    @pytest.mark.asyncio
+    async def test_dispatches_a_run_of_an_existing_project(self):
+        lock, prefect = _lock(), AsyncMock()
+        prefect.create_flow_run = AsyncMock(return_value="run-1")
+        projects = MagicMock(find_by_id=MagicMock(return_value=MagicMock()))
+
+        result = await self._dispatch(self._with_projects(lock, projects, prefect), "chip-1")
+
+        assert result.flow_run_id == "run-1"
+        lock.unlock.assert_not_called()

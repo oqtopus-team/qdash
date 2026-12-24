@@ -8,14 +8,14 @@ from typing import TYPE_CHECKING, Any
 from qdash.plugin_sdk import TaskWarning
 from qdash.repository.filesystem import FIGURE_SAVE_FAILED, RAW_DATA_SAVE_FAILED
 from qdash.workflow.calibtasks.raw_data import to_raw_data_artifacts
-from qdash.workflow.engine.task.types import batch_runner_of
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from qdash.plugin_sdk import PostProcessResult, RunResult
     from qdash.plugin_sdk.figures import FigureLike
     from qdash.repository import FilesystemCalibDataSaver
+    from qdash.workflow.engine.task.legacy_batch import TaskBatchRunner
     from qdash.workflow.engine.task.state_manager import TaskStateManager
     from qdash.workflow.engine.task.types import BackendProtocol, TaskProtocol
 
@@ -65,32 +65,26 @@ def _save_figures_isolated(
 
 def extract_raw_data(task: TaskProtocol, run_result: RunResult) -> list[Any]:
     """Extract raw artifacts before task-specific postprocessing."""
-    extractor = getattr(task, "extract_raw_data", None)
-    if extractor is None:
-        return []
-    return list(extractor(run_result))
+    return list(task.extract_raw_data(run_result))
 
 
 def extract_batch_raw_data(
     task: TaskProtocol,
+    runner: TaskBatchRunner,
     backend: BackendProtocol,
     run_result: RunResult,
     qids: list[str],
 ) -> dict[str, list[Any]]:
     """Extract raw artifacts grouped by qid before batch postprocessing.
 
-    The task's ``batch_runner`` extracts them first; when it has none, or its
-    extraction returns ``None``, the task's ``extract_batch_raw_data`` does.
+    The task's batch ``runner`` extracts them first; when its extraction returns
+    ``None``, as a contract 1.0 batch task's always does, the task's
+    ``extract_batch_raw_data`` does.
     """
-    runner = batch_runner_of(task)
-    if runner is not None:
-        extracted = runner.extract_raw_data(backend, run_result, qids)
-        if extracted is not None:
-            return {qid: list(extracted.get(qid, [])) for qid in qids}
-    extractor = getattr(task, "extract_batch_raw_data", None)
-    if extractor is None:
-        return {qid: [] for qid in qids}
-    extracted = extractor(backend, run_result, qids)
+    extracted = runner.extract_raw_data(backend, run_result, qids)
+    if extracted is not None:
+        return {qid: list(extracted.get(qid, [])) for qid in qids}
+    extracted = task.extract_batch_raw_data(backend, run_result, qids)
     return {qid: list(extracted.get(qid, [])) for qid in qids}
 
 
@@ -150,6 +144,51 @@ class TaskArtifactSaver:
                 f"({type(error).__name__}: {error})",
             ),
         ]
+
+    def extract_raw_data_isolated(
+        self,
+        extract: Callable[[list[str]], Mapping[str, list[Any]]],
+        task_name: str,
+        task_type: str,
+        qids: list[str],
+    ) -> dict[str, list[Any]]:
+        """Return each qid's raw data, extracting qid by qid when the batch call fails.
+
+        A batch extraction that raises is retried for each qid on its own, so one qid's
+        bad result costs only that qid its raw data. A qid that still fails is left out
+        and gets a ``raw_data_save_failed`` warning.
+        """
+        try:
+            extracted = extract(qids)
+            return {qid: list(extracted.get(qid, [])) for qid in qids}
+        except Exception as err:
+            if len(qids) == 1:
+                self._warn_extraction_failed(task_name, task_type, qids[0], err)
+                return {}
+            logger.warning(
+                "Failed to extract raw data for task=%s qids=%s; retrying qid by qid",
+                task_name,
+                qids,
+                exc_info=True,
+            )
+        raw_data_by_qid: dict[str, list[Any]] = {}
+        for qid in qids:
+            try:
+                raw_data_by_qid[qid] = list(extract([qid]).get(qid, []))
+            except Exception as err:
+                self._warn_extraction_failed(task_name, task_type, qid, err)
+        return raw_data_by_qid
+
+    def _warn_extraction_failed(
+        self, task_name: str, task_type: str, qid: str, error: Exception
+    ) -> None:
+        logger.warning(
+            "Failed to extract raw data for task=%s qid=%s; continuing to postprocess",
+            task_name,
+            qid,
+            exc_info=error,
+        )
+        self.record_raw_data_failure(task_name, task_type, qid, error, stage="extracted")
 
     def save_postprocess_artifacts(
         self,

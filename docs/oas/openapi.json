@@ -188,6 +188,56 @@
         ]
       }
     },
+    "/auth/me/default-project": {
+      "put": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Set the current user's default project",
+        "description": "Make a project the current user belongs to their default project.\n\nThe default project is used when a request names no project with the ``X-Project-Id``\nheader. Returns 403 when the user is not an active member of the project.",
+        "operationId": "setCurrentUserDefaultProject",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DefaultProjectUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/auth/logout": {
       "post": {
         "tags": [
@@ -1097,7 +1147,7 @@
           "projects"
         ],
         "summary": "List user's projects",
-        "description": "List all projects the user has access to.",
+        "description": "List the projects the user is an active member of, with the user's role in each.",
         "operationId": "listProjects",
         "responses": {
           "200": {
@@ -1126,7 +1176,7 @@
           "projects"
         ],
         "summary": "Create a new project",
-        "description": "Create a new project with the current user as owner.",
+        "description": "Create a new project with the current user as owner.\n\nSystem administrators and users an administrator allowed to create projects\n(``can_create_projects``) may call this; others receive 403. A user without a default\nproject gets the new project as their default.",
         "operationId": "createProject",
         "requestBody": {
           "content": {
@@ -1291,7 +1341,7 @@
           "projects"
         ],
         "summary": "Delete project",
-        "description": "Delete a project. Owner only.",
+        "description": "Delete a project and its memberships. Owner only.\n\nThe owner's default project cannot be deleted; set another default first. A project\nwith a running workflow or calibration cannot be deleted either (409). Users whose\ndefault it was are left without a default project.",
         "operationId": "deleteProject",
         "security": [
           {
@@ -1581,7 +1631,7 @@
           "projects"
         ],
         "summary": "Transfer project ownership",
-        "description": "Transfer project ownership to another user. Admin only.",
+        "description": "Transfer project ownership to another user.\n\nThe project owner may transfer to an active member; a system administrator may transfer\nto any enabled user. The previous owner stays in the project as an editor, and the\nresponse's ``role`` is the caller's role after the transfer.",
         "operationId": "transferProjectOwnership",
         "security": [
           {
@@ -1760,6 +1810,59 @@
                 "schema": {
                   "type": "string",
                   "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/executions/artifact/metadata": {
+      "get": {
+        "tags": [
+          "execution"
+        ],
+        "summary": "Get the file metadata of a calibration artifact",
+        "description": "Return the name, format, media type, and size of an artifact in any format.\n\nRaw data a plugin stores in a format QDash cannot preview, such as HDF5, NPZ, or\nParquet, is described here so the UI can show it and offer a download.",
+        "operationId": "getArtifactMetadata",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Path"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArtifactMetadataResponse"
                 }
               }
             }
@@ -6791,6 +6894,218 @@
         }
       }
     },
+    "/agent/chat/sessions/{session_id}/context": {
+      "get": {
+        "tags": [
+          "agent"
+        ],
+        "summary": "Get how full a chat session's model context is",
+        "description": "Return the estimated tokens of the chat's model context against the model's window.\n\nRead-only, also while a turn runs. A chat with no turn yet has an empty context.",
+        "operationId": "getAgentChatContext",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentChatContextResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agent/chat/sessions/{session_id}/compact": {
+      "post": {
+        "tags": [
+          "agent"
+        ],
+        "summary": "Compact a chat session's model context",
+        "description": "Summarize the chat's earlier history now, keeping the latest messages verbatim.\n\nThe stored transcript keeps every message; only what the model sees is summarized.\nRefused with 409 while the chat or one of its branches answers, or while the chat\nwaits for the user's answer or approval.",
+        "operationId": "compactAgentChatContext",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentChatCompactRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentChatCompactResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agent/chat/sessions/{session_id}/handoff": {
+      "post": {
+        "tags": [
+          "agent"
+        ],
+        "summary": "Write a brief that continues a chat session in a new one",
+        "description": "Ask the chat's model for a handoff brief: goal, constraints, progress, and next steps.\n\nThe chat itself is not changed. The brief is meant as the first message of a new\nchat, which the user reviews before sending.",
+        "operationId": "handoffAgentChatSession",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentChatHandoffRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentChatHandoffResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/agent/chat/sessions/{session_id}/share": {
       "get": {
         "tags": [
@@ -7433,6 +7748,261 @@
             "BearerAuth": []
           }
         ]
+      }
+    },
+    "/projects/{project_id}/imports/preview": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Preview an import from another project",
+        "description": "Classify each selected item as import, unchanged, conflict, or missing; writes nothing.\n\nRequires editor access to the destination project and viewer access to the source.",
+        "operationId": "previewProjectImport",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Project identifier",
+              "title": "Project Id"
+            },
+            "description": "Project identifier"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectImportRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectImportPreviewResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{project_id}/imports/apply": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Import from another project",
+        "description": "Import the selected items and return the recorded audit entry.\n\nConflicting destination values are replaced only with the ``overwrite`` policy. With a\n``preview_token``, an import whose source or destination changed since that preview is\nrefused with 409, as is an import into a chip another import is writing. Writes go to the\ndestination calibration database only, never to backend files or hardware.",
+        "operationId": "applyProjectImport",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Project identifier",
+              "title": "Project Id"
+            },
+            "description": "Project identifier"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectImportApplyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectImportRecordResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{project_id}/imports": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "List recent imports into a project",
+        "description": "List the project's import audit records, newest first.",
+        "operationId": "listProjectImports",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Project identifier",
+              "title": "Project Id"
+            },
+            "description": "Project identifier"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "description": "Maximum records to return",
+              "default": 50,
+              "title": "Limit"
+            },
+            "description": "Maximum records to return"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectImportListResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{project_id}/imports/{import_id}": {
+      "get": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Get an import record",
+        "description": "Get one import audit record with its applied and skipped items.",
+        "operationId": "getProjectImport",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "import_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Import Id"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Project identifier",
+              "title": "Project Id"
+            },
+            "description": "Project identifier"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectImportRecordResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/chips": {
@@ -19913,6 +20483,200 @@
         }
       }
     },
+    "/dashboards/bundles/validate": {
+      "post": {
+        "tags": [
+          "dashboard"
+        ],
+        "summary": "Validate a dashboard bundle without applying it",
+        "description": "Compile the bundle's scripts and check its panels and target; nothing is saved.\n\nProblems in the bundle are listed in ``errors`` and ``warnings``. A target dashboard\nthat is missing, not editable or past ``expected_version`` fails the request as on apply.",
+        "operationId": "validateDashboardBundle",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DashboardBundleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardBundleValidateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/dashboards/bundles/apply": {
+      "post": {
+        "tags": [
+          "dashboard"
+        ],
+        "summary": "Apply a dashboard bundle",
+        "description": "Save the bundle's scripts, pin their revisions, and create or update the dashboard.\n\nA bundle with errors is refused with 422 before anything is saved. Applying the same\nbundle again reuses the scripts' revisions instead of adding new ones.",
+        "operationId": "applyDashboardBundle",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DashboardBundleRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardBundleApplyResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/dashboards/{dashboard_id}/export": {
+      "get": {
+        "tags": [
+          "dashboard"
+        ],
+        "summary": "Export a dashboard as a portable bundle",
+        "description": "Return the dashboard and the pinned source of its metric scripts as a bundle.",
+        "operationId": "exportDashboardBundle",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "dashboard_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Dashboard Id"
+            }
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DashboardBundleExportResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/dashboards/{dashboard_id}": {
       "get": {
         "tags": [
@@ -24317,6 +25081,102 @@
         "title": "AgentChatBranchSchema",
         "description": "Where a branched chat came from."
       },
+      "AgentChatCompactRequest": {
+        "properties": {
+          "instructions": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instructions",
+            "description": "What the summary should focus on, as typed after /compact"
+          }
+        },
+        "type": "object",
+        "title": "AgentChatCompactRequest",
+        "description": "A manual compaction of a chat's context."
+      },
+      "AgentChatCompactResponse": {
+        "properties": {
+          "compacted": {
+            "type": "boolean",
+            "title": "Compacted",
+            "description": "False when the context had nothing old enough to summarize"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary",
+            "description": "The new summary, when compacted"
+          },
+          "context": {
+            "$ref": "#/components/schemas/AgentChatContextResponse"
+          }
+        },
+        "type": "object",
+        "required": [
+          "compacted",
+          "context"
+        ],
+        "title": "AgentChatCompactResponse",
+        "description": "The outcome of a manual compaction."
+      },
+      "AgentChatCompactionSchema": {
+        "properties": {
+          "entry_id": {
+            "type": "string",
+            "title": "Entry Id",
+            "description": "The compaction's entry in the runtime's transcript"
+          },
+          "first_kept_entry_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Kept Entry Id",
+            "description": "The oldest entry the model still sees verbatim after the summary"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary",
+            "description": "The summary that replaced the earlier history"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At",
+            "description": "When the summary was written, in Unix milliseconds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "entry_id",
+          "summary"
+        ],
+        "title": "AgentChatCompactionSchema",
+        "description": "The latest compaction of a chat: earlier history the model now sees only summarized."
+      },
       "AgentChatContext": {
         "properties": {
           "taskName": {
@@ -24395,6 +25255,142 @@
         "type": "object",
         "title": "AgentChatContext",
         "description": "What a chat is about: one calibration result, or an investigated failure.\n\nA task chat sets ``taskName``, ``chipId``, ``qid``, ``executionId`` and ``taskId``; an\ninvestigation chat sets only ``investigation``. Unset fields are left out of responses,\nso a task chat context never carries an ``investigation`` key."
+      },
+      "AgentChatContextModelSchema": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "name"
+        ],
+        "title": "AgentChatContextModelSchema",
+        "description": "The model whose context window a chat's context is measured against."
+      },
+      "AgentChatContextResponse": {
+        "properties": {
+          "estimated_tokens": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Estimated Tokens",
+            "description": "Estimated tokens of the model's next request over the context"
+          },
+          "context_window": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Window",
+            "description": "The model's context window in tokens; null when unknown"
+          },
+          "utilization": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Utilization",
+            "description": "estimated_tokens / context_window; null when the window is unknown"
+          },
+          "active_message_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Active Message Count",
+            "description": "Messages the model sees, a compaction summary included"
+          },
+          "compaction_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Compaction Count",
+            "description": "Compactions of the chat so far"
+          },
+          "latest_compaction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentChatCompactionSchema"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentChatContextModelSchema"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The chat's model; null when none is configured"
+          }
+        },
+        "type": "object",
+        "required": [
+          "estimated_tokens",
+          "active_message_count",
+          "compaction_count"
+        ],
+        "title": "AgentChatContextResponse",
+        "description": "How full a chat's model context is."
+      },
+      "AgentChatHandoffRequest": {
+        "properties": {
+          "goal": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goal",
+            "description": "What the new chat should focus on"
+          }
+        },
+        "type": "object",
+        "title": "AgentChatHandoffRequest",
+        "description": "A handoff brief that continues a chat in a new one."
+      },
+      "AgentChatHandoffResponse": {
+        "properties": {
+          "prompt": {
+            "type": "string",
+            "title": "Prompt",
+            "description": "The brief: goal, constraints, progress, and next steps"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "description": "A title for the new chat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "prompt",
+          "title"
+        ],
+        "title": "AgentChatHandoffResponse",
+        "description": "A brief for the first message of a new chat, for the user to review before sending."
       },
       "AgentChatInvestigationContext": {
         "properties": {
@@ -27928,6 +28924,43 @@
         ],
         "title": "ArchiveFlowResponse",
         "description": "Response after archiving or restoring a flow."
+      },
+      "ArtifactMetadataResponse": {
+        "properties": {
+          "filename": {
+            "type": "string",
+            "title": "Filename"
+          },
+          "extension": {
+            "type": "string",
+            "title": "Extension",
+            "description": "Lowercase file extension without the dot, or empty"
+          },
+          "media_type": {
+            "type": "string",
+            "title": "Media Type"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Size Bytes"
+          },
+          "previewable": {
+            "type": "boolean",
+            "title": "Previewable",
+            "description": "Whether `previewArtifactByPath` can build a table preview of the file"
+          }
+        },
+        "type": "object",
+        "required": [
+          "filename",
+          "extension",
+          "media_type",
+          "size_bytes",
+          "previewable"
+        ],
+        "title": "ArtifactMetadataResponse",
+        "description": "File metadata of a calibration artifact in any format."
       },
       "ArtifactPreviewResponse": {
         "properties": {
@@ -32897,6 +33930,444 @@
         "title": "CryostatUpdateRequest",
         "description": "Body for updating a cryostat. All fields optional."
       },
+      "DashboardBundle": {
+        "properties": {
+          "schema_version": {
+            "type": "integer",
+            "const": 1,
+            "title": "Schema Version",
+            "description": "Bundle format version",
+            "default": 1
+          },
+          "dashboard": {
+            "$ref": "#/components/schemas/DashboardBundleDashboard"
+          },
+          "scripts": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardBundleScript"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Scripts"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "dashboard"
+        ],
+        "title": "DashboardBundle",
+        "description": "A dashboard with its panels and the metric scripts they use."
+      },
+      "DashboardBundleApplyResponse": {
+        "properties": {
+          "dashboard_action": {
+            "type": "string",
+            "enum": [
+              "create",
+              "update"
+            ],
+            "title": "Dashboard Action"
+          },
+          "dashboard": {
+            "$ref": "#/components/schemas/DashboardResponse"
+          },
+          "scripts": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardBundleScriptReport"
+            },
+            "type": "array",
+            "title": "Scripts"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardBundleIssue"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "dashboard_action",
+          "dashboard",
+          "scripts",
+          "warnings"
+        ],
+        "title": "DashboardBundleApplyResponse",
+        "description": "The dashboard a bundle created or updated, and what happened to each script."
+      },
+      "DashboardBundleDashboard": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Description",
+            "default": ""
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "private",
+              "project"
+            ],
+            "title": "Visibility",
+            "default": "private"
+          },
+          "chip_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chip Id"
+          },
+          "panels": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardBundlePanel"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Panels"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "DashboardBundleDashboard",
+        "description": "The dashboard part of a bundle."
+      },
+      "DashboardBundleExportResponse": {
+        "properties": {
+          "bundle": {
+            "$ref": "#/components/schemas/DashboardBundle"
+          },
+          "dashboard_id": {
+            "type": "string",
+            "title": "Dashboard Id"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "script_bindings": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Script Bindings",
+            "description": "Script ID each script ref of the bundle was exported from"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bundle",
+          "dashboard_id",
+          "version",
+          "script_bindings"
+        ],
+        "title": "DashboardBundleExportResponse",
+        "description": "A dashboard as a portable bundle.\n\n``bundle`` carries no project IDs. ``script_bindings``, ``dashboard_id`` and ``version``\nlet the caller apply an edited bundle back onto this dashboard and its scripts."
+      },
+      "DashboardBundleIssue": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "message"
+        ],
+        "title": "DashboardBundleIssue",
+        "description": "A problem found in a bundle, located by a dotted path such as ``panels.2.config``."
+      },
+      "DashboardBundlePanel": {
+        "properties": {
+          "panel_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Panel Id",
+            "description": "Dashboard-unique ID"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "qubit_metric",
+              "coupling_metric",
+              "metric_script",
+              "markdown"
+            ],
+            "title": "Type",
+            "description": "Panel kind"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Title",
+            "description": "Panel heading",
+            "default": ""
+          },
+          "layout": {
+            "$ref": "#/components/schemas/PanelLayoutModel"
+          },
+          "config": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Config",
+            "description": "Type-specific settings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "panel_id",
+          "type",
+          "layout"
+        ],
+        "title": "DashboardBundlePanel",
+        "description": "A panel of a bundle.\n\nA ``metric_script`` panel sets ``config.script_ref`` to the ``ref`` of a bundle script\nand omits ``script_id`` and ``script_revision``; applying the bundle pins the revision\nit saves or reuses. Every other config field and every other panel type is the same as\non a stored dashboard."
+      },
+      "DashboardBundleRequest": {
+        "properties": {
+          "bundle": {
+            "$ref": "#/components/schemas/DashboardBundle"
+          },
+          "dashboard_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dashboard Id",
+            "description": "Dashboard to update; omit to create a new dashboard owned by the caller"
+          },
+          "expected_version": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Version",
+            "description": "With dashboard_id: reject with 409 unless the dashboard is still at this version"
+          },
+          "script_bindings": {
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 64,
+              "minLength": 1
+            },
+            "propertyNames": {
+              "maxLength": 64,
+              "minLength": 1
+            },
+            "type": "object",
+            "title": "Script Bindings",
+            "description": "Script ID each script ref stands for. A bound script gets a new revision only when the bundle source matches none of its valid revisions. When updating a dashboard, an unbound ref is matched to a script the dashboard pins: by the ref its export gives the script, then by identical source, then by panel_id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bundle"
+        ],
+        "title": "DashboardBundleRequest",
+        "description": "Body for validating or applying a bundle.\n\nThe target fields say where the bundle goes and which stored scripts its refs stand for."
+      },
+      "DashboardBundleScript": {
+        "properties": {
+          "ref": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "title": "Ref",
+            "description": "Bundle-local key that metric_script panels use as config.script_ref"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Description",
+            "default": ""
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "private",
+              "project"
+            ],
+            "title": "Visibility",
+            "description": "Visibility of a script the bundle creates; a shared dashboard needs project",
+            "default": "private"
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 262144,
+            "title": "Source",
+            "description": "Python source (≤ 256 KiB)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "ref",
+          "name",
+          "source"
+        ],
+        "title": "DashboardBundleScript",
+        "description": "A metric script carried by a bundle, addressed by its ``ref``."
+      },
+      "DashboardBundleScriptReport": {
+        "properties": {
+          "ref": {
+            "type": "string",
+            "title": "Ref"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "create",
+              "update",
+              "reuse"
+            ],
+            "title": "Action",
+            "description": "create: a new script; update: a new revision or metadata of a bound script; reuse: a bound script's existing revision, unchanged"
+          },
+          "script_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Script Id",
+            "description": "Bound or created script; None until created"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision",
+            "description": "Revision the panels pin; None until a new revision is saved"
+          },
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "description": "The source compiled"
+          },
+          "metrics": {
+            "items": {
+              "$ref": "#/components/schemas/MetricInfo"
+            },
+            "type": "array",
+            "title": "Metrics"
+          },
+          "diagnostics": {
+            "items": {
+              "$ref": "#/components/schemas/ScriptDiagnostic"
+            },
+            "type": "array",
+            "title": "Diagnostics"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ref",
+          "action",
+          "script_id",
+          "revision",
+          "ok",
+          "metrics",
+          "diagnostics"
+        ],
+        "title": "DashboardBundleScriptReport",
+        "description": "What validating or applying a bundle does with one of its scripts."
+      },
+      "DashboardBundleValidateResponse": {
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "title": "Ok",
+            "description": "No errors: applying the bundle now would succeed"
+          },
+          "dashboard_action": {
+            "type": "string",
+            "enum": [
+              "create",
+              "update"
+            ],
+            "title": "Dashboard Action"
+          },
+          "errors": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardBundleIssue"
+            },
+            "type": "array",
+            "title": "Errors"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardBundleIssue"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "description": "Problems that do not block applying, such as overlapping panels"
+          },
+          "scripts": {
+            "items": {
+              "$ref": "#/components/schemas/DashboardBundleScriptReport"
+            },
+            "type": "array",
+            "title": "Scripts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ok",
+          "dashboard_action",
+          "errors",
+          "warnings",
+          "scripts"
+        ],
+        "title": "DashboardBundleValidateResponse",
+        "description": "Dry-run outcome of a bundle. Validating writes nothing."
+      },
       "DashboardCreateRequest": {
         "properties": {
           "name": {
@@ -33338,6 +34809,22 @@
         "type": "object",
         "title": "DashboardUpdateRequest",
         "description": "Body for updating a dashboard. ``panels`` replaces the whole list."
+      },
+      "DefaultProjectUpdate": {
+        "properties": {
+          "project_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Project Id",
+            "description": "Project the user is an active member of"
+          }
+        },
+        "type": "object",
+        "required": [
+          "project_id"
+        ],
+        "title": "DefaultProjectUpdate",
+        "description": "Request to change the current user's default project."
       },
       "DegradationTrendResponse": {
         "properties": {
@@ -45977,6 +47464,7 @@
             "type": "string",
             "maxLength": 100,
             "minLength": 1,
+            "pattern": "\\S",
             "title": "Name",
             "description": "Project display name"
           },
@@ -46008,6 +47496,752 @@
         ],
         "title": "ProjectCreate",
         "description": "Request schema for creating a new project."
+      },
+      "ProjectImportApplyRequest": {
+        "properties": {
+          "source_project_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Source Project Id",
+            "description": "Project to import from"
+          },
+          "source_chip_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_.-]+$",
+            "title": "Source Chip Id",
+            "description": "Source chip"
+          },
+          "target_chip_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9_.-]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Chip Id",
+            "description": "Destination chip; defaults to the source chip ID"
+          },
+          "include_chip_metadata": {
+            "type": "boolean",
+            "title": "Include Chip Metadata",
+            "description": "Compare and import chip size and topology",
+            "default": true
+          },
+          "include_parameters": {
+            "type": "boolean",
+            "title": "Include Parameters",
+            "description": "Import calibration parameters",
+            "default": true
+          },
+          "qids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 2048,
+            "title": "Qids",
+            "description": "Qubit IDs to import"
+          },
+          "coupling_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 2048,
+            "title": "Coupling Ids",
+            "description": "Coupling IDs to import"
+          },
+          "parameter_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 2048,
+            "title": "Parameter Names",
+            "description": "Parameter names to import"
+          },
+          "conflict_policy": {
+            "type": "string",
+            "enum": [
+              "skip",
+              "overwrite"
+            ],
+            "title": "Conflict Policy",
+            "description": "Whether to overwrite destination values that differ",
+            "default": "skip"
+          },
+          "preview_token": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Token",
+            "description": "The preview_token of the reviewed preview; the import is refused with 409 when the source or destination has changed since"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_project_id",
+          "source_chip_id"
+        ],
+        "title": "ProjectImportApplyRequest",
+        "description": "An import request, optionally bound to the preview it was reviewed from."
+      },
+      "ProjectImportCounts": {
+        "properties": {
+          "import_count": {
+            "type": "integer",
+            "title": "Import Count",
+            "default": 0
+          },
+          "unchanged_count": {
+            "type": "integer",
+            "title": "Unchanged Count",
+            "default": 0
+          },
+          "conflict_count": {
+            "type": "integer",
+            "title": "Conflict Count",
+            "default": 0
+          },
+          "missing_count": {
+            "type": "integer",
+            "title": "Missing Count",
+            "default": 0
+          },
+          "applied_count": {
+            "type": "integer",
+            "title": "Applied Count",
+            "default": 0
+          },
+          "skipped_count": {
+            "type": "integer",
+            "title": "Skipped Count",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "ProjectImportCounts",
+        "description": "How many items fall into each action, and after an import, each outcome."
+      },
+      "ProjectImportListResponse": {
+        "properties": {
+          "imports": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectImportSummary"
+            },
+            "type": "array",
+            "title": "Imports"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "imports",
+          "total"
+        ],
+        "title": "ProjectImportListResponse",
+        "description": "Recent imports into a project, newest first."
+      },
+      "ProjectImportPreviewItem": {
+        "properties": {
+          "target_type": {
+            "type": "string",
+            "enum": [
+              "chip",
+              "qubit",
+              "coupling"
+            ],
+            "title": "Target Type"
+          },
+          "qid": {
+            "type": "string",
+            "title": "Qid",
+            "description": "Qubit or coupling ID; empty for the chip",
+            "default": ""
+          },
+          "parameter_name": {
+            "type": "string",
+            "title": "Parameter Name",
+            "description": "Parameter name; empty for the chip",
+            "default": ""
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "import",
+              "unchanged",
+              "conflict",
+              "missing"
+            ],
+            "title": "Action"
+          },
+          "source_value": {
+            "title": "Source Value"
+          },
+          "destination_value": {
+            "title": "Destination Value"
+          },
+          "source_unit": {
+            "type": "string",
+            "title": "Source Unit",
+            "default": ""
+          },
+          "destination_unit": {
+            "type": "string",
+            "title": "Destination Unit",
+            "default": ""
+          },
+          "source_calibrated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Calibrated At"
+          },
+          "destination_calibrated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Calibrated At"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "description": "Why the item has this action",
+            "default": ""
+          },
+          "blocked": {
+            "type": "boolean",
+            "title": "Blocked",
+            "description": "Never written under any conflict policy, for example for an incompatible unit",
+            "default": false
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem",
+            "description": "Why the source value cannot be imported, such as NaN; an import that would write it is refused"
+          }
+        },
+        "type": "object",
+        "required": [
+          "target_type",
+          "action"
+        ],
+        "title": "ProjectImportPreviewItem",
+        "description": "One chip, qubit parameter, or coupling parameter and what an import does with it."
+      },
+      "ProjectImportPreviewResponse": {
+        "properties": {
+          "destination_project_id": {
+            "type": "string",
+            "title": "Destination Project Id"
+          },
+          "source_project_id": {
+            "type": "string",
+            "title": "Source Project Id"
+          },
+          "source_chip_id": {
+            "type": "string",
+            "title": "Source Chip Id"
+          },
+          "target_chip_id": {
+            "type": "string",
+            "title": "Target Chip Id"
+          },
+          "target_chip_exists": {
+            "type": "boolean",
+            "title": "Target Chip Exists"
+          },
+          "conflict_policy": {
+            "type": "string",
+            "enum": [
+              "skip",
+              "overwrite"
+            ],
+            "title": "Conflict Policy"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ProjectImportCounts"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectImportPreviewItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "repair_count": {
+            "type": "integer",
+            "title": "Repair Count",
+            "description": "Unchanged values whose records an earlier interrupted import left unfinished; an import completes them",
+            "default": 0
+          },
+          "preview_token": {
+            "type": "string",
+            "title": "Preview Token",
+            "description": "Digest of the previewed state; pass it to apply to detect changes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "destination_project_id",
+          "source_project_id",
+          "source_chip_id",
+          "target_chip_id",
+          "target_chip_exists",
+          "conflict_policy",
+          "counts",
+          "items",
+          "preview_token"
+        ],
+        "title": "ProjectImportPreviewResponse",
+        "description": "A deterministic preview of an import; nothing is written."
+      },
+      "ProjectImportRecordResponse": {
+        "properties": {
+          "import_id": {
+            "type": "string",
+            "title": "Import Id"
+          },
+          "destination_project_id": {
+            "type": "string",
+            "title": "Destination Project Id"
+          },
+          "source_project_id": {
+            "type": "string",
+            "title": "Source Project Id"
+          },
+          "source_chip_id": {
+            "type": "string",
+            "title": "Source Chip Id"
+          },
+          "target_chip_id": {
+            "type": "string",
+            "title": "Target Chip Id"
+          },
+          "actor": {
+            "type": "string",
+            "title": "Actor"
+          },
+          "imported_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Imported At"
+          },
+          "conflict_policy": {
+            "type": "string",
+            "enum": [
+              "skip",
+              "overwrite"
+            ],
+            "title": "Conflict Policy"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/ProjectImportSelection"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ProjectImportCounts"
+          },
+          "chip_created": {
+            "type": "boolean",
+            "title": "Chip Created"
+          },
+          "provenance_activity_id": {
+            "type": "string",
+            "title": "Provenance Activity Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "completed",
+              "failed"
+            ],
+            "title": "Status",
+            "description": "running while the import writes, failed when it stopped after writing some items",
+            "default": "completed"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectImportResultItem"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "import_id",
+          "destination_project_id",
+          "source_project_id",
+          "source_chip_id",
+          "target_chip_id",
+          "actor",
+          "imported_at",
+          "conflict_policy",
+          "selection",
+          "counts",
+          "chip_created",
+          "provenance_activity_id",
+          "items"
+        ],
+        "title": "ProjectImportRecordResponse",
+        "description": "An import audit record with its applied and skipped items."
+      },
+      "ProjectImportRequest": {
+        "properties": {
+          "source_project_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Source Project Id",
+            "description": "Project to import from"
+          },
+          "source_chip_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_.-]+$",
+            "title": "Source Chip Id",
+            "description": "Source chip"
+          },
+          "target_chip_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9_.-]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Chip Id",
+            "description": "Destination chip; defaults to the source chip ID"
+          },
+          "include_chip_metadata": {
+            "type": "boolean",
+            "title": "Include Chip Metadata",
+            "description": "Compare and import chip size and topology",
+            "default": true
+          },
+          "include_parameters": {
+            "type": "boolean",
+            "title": "Include Parameters",
+            "description": "Import calibration parameters",
+            "default": true
+          },
+          "qids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 2048,
+            "title": "Qids",
+            "description": "Qubit IDs to import"
+          },
+          "coupling_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 2048,
+            "title": "Coupling Ids",
+            "description": "Coupling IDs to import"
+          },
+          "parameter_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 2048,
+            "title": "Parameter Names",
+            "description": "Parameter names to import"
+          },
+          "conflict_policy": {
+            "type": "string",
+            "enum": [
+              "skip",
+              "overwrite"
+            ],
+            "title": "Conflict Policy",
+            "description": "Whether to overwrite destination values that differ",
+            "default": "skip"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_project_id",
+          "source_chip_id"
+        ],
+        "title": "ProjectImportRequest",
+        "description": "What to import from a source project into the destination project in the path.\n\nEmpty ``qids`` and ``coupling_ids`` select every qubit and coupling of the source chip;\nan empty ``parameter_names`` selects every current parameter of each selected target."
+      },
+      "ProjectImportResultItem": {
+        "properties": {
+          "target_type": {
+            "type": "string",
+            "enum": [
+              "chip",
+              "qubit",
+              "coupling"
+            ],
+            "title": "Target Type"
+          },
+          "qid": {
+            "type": "string",
+            "title": "Qid",
+            "default": ""
+          },
+          "parameter_name": {
+            "type": "string",
+            "title": "Parameter Name",
+            "default": ""
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "import",
+              "unchanged",
+              "conflict",
+              "missing"
+            ],
+            "title": "Action"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "applied",
+              "skipped",
+              "none"
+            ],
+            "title": "Outcome"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "default": ""
+          },
+          "source_value": {
+            "title": "Source Value"
+          },
+          "destination_value": {
+            "title": "Destination Value"
+          },
+          "source_calibrated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Calibrated At"
+          },
+          "source_execution_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Execution Id"
+          },
+          "source_task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Task Id"
+          },
+          "source_entity_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Entity Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "target_type",
+          "action",
+          "outcome"
+        ],
+        "title": "ProjectImportResultItem",
+        "description": "One applied or skipped item of an import.\n\nA skipped item carries no source value or identifiers, since it never reached the\ndestination and destination members may not be able to view the source project."
+      },
+      "ProjectImportSelection": {
+        "properties": {
+          "include_chip_metadata": {
+            "type": "boolean",
+            "title": "Include Chip Metadata"
+          },
+          "include_parameters": {
+            "type": "boolean",
+            "title": "Include Parameters"
+          },
+          "qids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Qids"
+          },
+          "coupling_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Coupling Ids"
+          },
+          "parameter_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Parameter Names"
+          }
+        },
+        "type": "object",
+        "required": [
+          "include_chip_metadata",
+          "include_parameters",
+          "qids",
+          "coupling_ids",
+          "parameter_names"
+        ],
+        "title": "ProjectImportSelection",
+        "description": "The resource selection an import was run with."
+      },
+      "ProjectImportSummary": {
+        "properties": {
+          "import_id": {
+            "type": "string",
+            "title": "Import Id"
+          },
+          "destination_project_id": {
+            "type": "string",
+            "title": "Destination Project Id"
+          },
+          "source_project_id": {
+            "type": "string",
+            "title": "Source Project Id"
+          },
+          "source_chip_id": {
+            "type": "string",
+            "title": "Source Chip Id"
+          },
+          "target_chip_id": {
+            "type": "string",
+            "title": "Target Chip Id"
+          },
+          "actor": {
+            "type": "string",
+            "title": "Actor"
+          },
+          "imported_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Imported At"
+          },
+          "conflict_policy": {
+            "type": "string",
+            "enum": [
+              "skip",
+              "overwrite"
+            ],
+            "title": "Conflict Policy"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/ProjectImportSelection"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ProjectImportCounts"
+          },
+          "chip_created": {
+            "type": "boolean",
+            "title": "Chip Created"
+          },
+          "provenance_activity_id": {
+            "type": "string",
+            "title": "Provenance Activity Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "running",
+              "completed",
+              "failed"
+            ],
+            "title": "Status",
+            "description": "running while the import writes, failed when it stopped after writing some items",
+            "default": "completed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "import_id",
+          "destination_project_id",
+          "source_project_id",
+          "source_chip_id",
+          "target_chip_id",
+          "actor",
+          "imported_at",
+          "conflict_policy",
+          "selection",
+          "counts",
+          "chip_created",
+          "provenance_activity_id"
+        ],
+        "title": "ProjectImportSummary",
+        "description": "An import audit record without its items."
       },
       "ProjectListItem": {
         "properties": {
@@ -46105,6 +48339,17 @@
           "default_role": {
             "$ref": "#/components/schemas/ProjectRole"
           },
+          "role": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProjectRole"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The requesting user's role in the project, when the response is for them"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -46148,7 +48393,8 @@
               {
                 "type": "string",
                 "maxLength": 100,
-                "minLength": 1
+                "minLength": 1,
+                "pattern": "\\S"
               },
               {
                 "type": "null"
@@ -53017,6 +55263,18 @@
                 "type": "null"
               }
             ]
+          },
+          "can_create_projects": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Can Create Projects",
+            "description": "Allow or deny the user creating projects they own"
           }
         },
         "type": "object",
@@ -53096,6 +55354,12 @@
           "system_role": {
             "$ref": "#/components/schemas/SystemRole",
             "default": "user"
+          },
+          "can_create_projects": {
+            "type": "boolean",
+            "title": "Can Create Projects",
+            "description": "Whether an administrator allowed the user to create projects they own",
+            "default": false
           }
         },
         "type": "object",
@@ -53318,6 +55582,11 @@
             "$ref": "#/components/schemas/SystemRole",
             "default": "user"
           },
+          "can_create_projects": {
+            "type": "boolean",
+            "title": "Can Create Projects",
+            "default": false
+          },
           "default_project_id": {
             "anyOf": [
               {
@@ -53418,6 +55687,11 @@
           "system_role": {
             "$ref": "#/components/schemas/SystemRole",
             "default": "user"
+          },
+          "can_create_projects": {
+            "type": "boolean",
+            "title": "Can Create Projects",
+            "default": false
           },
           "default_project_id": {
             "anyOf": [
@@ -53571,6 +55845,12 @@
           "system_role": {
             "$ref": "#/components/schemas/SystemRole",
             "default": "user"
+          },
+          "can_create_projects": {
+            "type": "boolean",
+            "title": "Can Create Projects",
+            "description": "Whether an administrator allowed the user to create projects they own",
+            "default": false
           },
           "access_token": {
             "type": "string",

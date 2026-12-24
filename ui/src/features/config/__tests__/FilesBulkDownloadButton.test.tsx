@@ -48,6 +48,22 @@ describe("FilesBulkDownloadButton", () => {
     expect(onError).not.toHaveBeenCalled();
   });
 
+  it("reports a response without a ZIP archive instead of saving it", async () => {
+    downloadZipFileMock.mockResolvedValue({ data: undefined, headers: {} });
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const onError = vi.fn();
+
+    render(<FilesBulkDownloadButton onError={onError} />);
+    const button = screen.getByRole("button", { name: "Download" });
+    fireEvent.click(button);
+
+    await waitFor(() => {
+      expect(onError).toHaveBeenCalledWith("The server did not return a ZIP archive");
+    });
+    expect(clickSpy).not.toHaveBeenCalled();
+    expect(button).not.toBeDisabled();
+  });
+
   it("reports API errors and enables the button again", async () => {
     downloadZipFileMock.mockRejectedValue({
       response: {

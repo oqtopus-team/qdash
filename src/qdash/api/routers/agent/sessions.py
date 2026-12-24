@@ -29,15 +29,11 @@ from qdash.api.schemas.agent_chat_session import (
     UpdateAgentChatSessionRequest,
 )
 from qdash.api.schemas.auth import User
-from qdash.api.services import pi_chat
-from qdash.api.services.agent_chat import (
-    ForkedBranch,
-    ReleaseStore,
-    RuntimeTarget,
-    StopChat,
-    StopOutcome,
-)
-from qdash.api.services.agent_chat_share_service import AgentChatShareService
+from qdash.api.services.agent import pi_chat
+from qdash.api.services.agent.chat.branching import ForkedBranch
+from qdash.api.services.agent.chat.removal import ReleaseStore, StopChat, StopOutcome
+from qdash.api.services.agent.chat.runtime_target import RuntimeTarget
+from qdash.api.services.agent.chat.share_service import AgentChatShareService
 
 router = APIRouter()
 logger = logging.getLogger(__name__)

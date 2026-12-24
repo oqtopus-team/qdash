@@ -200,8 +200,8 @@ function csvRows(
   delimiter = ",",
   skipRows = 0,
 ): { path: string; rows: string[][]; headers: string[] } {
-  const rawPath = pathInput.startsWith("@") ? pathInput.slice(1) : pathInput;
-  const path = isAbsolute(rawPath) ? rawPath : resolve(cwd, rawPath);
+  // Taken as given, like Pi's own file tools since 1.11: a leading `@` is part of the name.
+  const path = isAbsolute(pathInput) ? pathInput : resolve(cwd, pathInput);
   const size = statSync(path).size;
   if (size > MAX_CSV_BYTES) throw new Error(`CSV exceeds 10 MB limit: ${path}`);
   if (!Number.isInteger(skipRows) || skipRows < 0) throw new Error("skipRows must be a non-negative integer");

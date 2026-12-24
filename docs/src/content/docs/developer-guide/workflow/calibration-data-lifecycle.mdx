@@ -42,9 +42,46 @@ then true. Workflows therefore publish by default; Tasks quick runs default to f
 This policy changes destinations, not input resolution. See
 [Parameter Resolution](/developer-guide/workflow/parameter-resolution/#output-persistence).
 
+## MongoDB write flow
+
+An execution writes MongoDB when it opens, at each task's lifecycle points, and when it closes.
+Between those points the execution's calibration data stays in memory:
+`ExecutionRecord.merge_calib_data` does not write `execution_history`.
+
+<Diagram name="calibration-db-write-flow" caption="MongoDB writes from execution start to execution end; the framed points repeat for each task and qid." />
+
+| Point | Writes |
+| --- | --- |
+| Execution start | Claims the qids in `execution_lock`, then saves and starts `execution_history` |
+| Task start | Upserts `task_result_history` as `RUNNING` and refreshes it after inputs resolve; no provenance |
+| Live progress | One `update_many` sets `note.progress` on every `task_ids` record of a batch; `update_one` sets `raw_data_path` once raw data is saved |
+| Publication | `calibration_note`, then `qubit` or `coupling` and its daily `qubit_history` or `coupling_history` |
+| Task end | `task_result_history` with the terminal status, then provenance |
+| Execution end | Leftover tasks in `task_result_history`, then `execution_history`; `finish()` also writes `chip_history` |
+
+Publication runs from postprocessing, before the task end record. When the backend provides
+`CalibrationNoteCapability` and the task keeps `persist_calibration_note`, the backend merges the
+master note with `update_one(..., upsert=True)` on dot-notation paths and does not read the
+chip-wide note back. The note is written even when `update_calibration_parameters` is false;
+`qubit` and `coupling` are not.
+
+Daily history records use `Document.upsert_by`, one atomic `findAndModify` on the daily key.
+`qubit_history` and `coupling_history` key on project, chip, qid, and `recorded_date` with
+`insert_only=("system_info",)`: later writes of the day refresh the data and metadata, such as
+`status`, `username`, and `cooldown_id`, and keep the first write's `system_info`.
+
+`TaskHistoryRecorder` records provenance only for
+[terminal statuses](/developer-guide/architecture/provenance/#record-published-values).
+
+`finish()` marks tasks still `RUNNING` as failed, completes `execution_history` with the merged
+calibration data, and, when `update_chip_history=True`, writes the day's `chip_history` once with
+`upsert_by(..., insert_only=("username",))`. `fail()` finalizes `RUNNING` tasks and `cancel()`
+cancels every non-terminal task; both close `execution_history` without writing `chip_history`.
+Finalization retries with backoff because Dask workers may still be writing final statuses.
+
 ## Implementation files
 
-- `src/qdash/workflow/engine/task/backend_saver.py`: publication
+- `src/qdash/workflow/engine/task/result_saver.py`: publication
 - `src/qdash/workflow/engine/task/history_recorder.py`: history
 - `src/qdash/workflow/engine/task/executor.py`: validation and lifecycle
 - `src/qdash/workflow/engine/task/postprocess_policy.py`: output acceptance and R² rollback

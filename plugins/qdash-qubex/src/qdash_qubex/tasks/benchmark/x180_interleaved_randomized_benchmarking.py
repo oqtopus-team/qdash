@@ -14,8 +14,8 @@ from qdash.plugin_sdk import (
     inputs,
     outputs,
 )
+from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
-from qdash_qubex.tasks import params
 from qdash_qubex.tasks.base import (
     readout_duration_run_parameter,
     required_rabi_normalization_inputs,
@@ -71,7 +71,6 @@ class X180InterleavedRandomizedBenchmarking(InterleavedRBTask):
     def postprocess(
         self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
     ) -> PostProcessResult:
-        self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         return self._postprocess_interleaved_rb(
             execution_id,
@@ -85,15 +84,18 @@ class X180InterleavedRandomizedBenchmarking(InterleavedRBTask):
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
-        self._apply_readout_amplitude(exp, label)
-        x90 = {label: exp.drag_hpi_pulse[label]}
-        x180 = {label: exp.drag_pi_pulse[label]}
-        return self._run_interleaved_rb(
+        with self.session_overrides(
             backend,
-            exp,
-            qid,
-            label,
-            interleaved_clifford="X180",
-            interleaved_waveform=x180,
-            x90=x90,
-        )
+            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+        ):
+            x90 = {label: exp.drag_hpi_pulse[label]}
+            x180 = {label: exp.drag_pi_pulse[label]}
+            return self._run_interleaved_rb(
+                backend,
+                exp,
+                qid,
+                label,
+                interleaved_clifford="X180",
+                interleaved_waveform=x180,
+                x90=x90,
+            )

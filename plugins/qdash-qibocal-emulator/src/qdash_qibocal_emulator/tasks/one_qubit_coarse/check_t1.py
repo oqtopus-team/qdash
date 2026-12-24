@@ -88,7 +88,7 @@ class CheckT1(QibocalEmulatorTask):
 
     @override
     def run(self, backend: BaseBackend, qid: str) -> RunResult:
-        start, stop, step = (int(v) for v in self.run_value("delay_range"))
+        start, stop, step = (int(v) for v in self.run_bounds("delay_range"))
         return self.run_protocol(
             backend,
             qid,
@@ -96,7 +96,7 @@ class CheckT1(QibocalEmulatorTask):
                 "delay_before_readout_start": start,
                 "delay_before_readout_end": stop,
                 "delay_before_readout_step": step,
-                "nshots": self.run_value("shots"),
+                "nshots": self.run_int("shots"),
             },
         )
 
@@ -132,13 +132,6 @@ class CheckT1(QibocalEmulatorTask):
             fit_y=fit_y,
         )
         if t1_ns is None or t1_ns <= 0:
-            return PostProcessResult(
-                output_parameters={},
-                figures=[figure],
-                validation_error=f"T1 fit failed for qid={qid}",
-            )
-        self.output_parameters["t1"].value = ns_to_us(t1_ns)
-        self.output_parameters["t1"].error = None if t1_err_ns is None else ns_to_us(t1_err_ns)
-        return PostProcessResult(
-            output_parameters=self.attach_execution_id(execution_id), figures=[figure]
-        )
+            return self.reject(f"T1 fit failed for qid={qid}", figures=[figure])
+        t1_err_us = None if t1_err_ns is None else ns_to_us(t1_err_ns)
+        return self.accept(outputs={"t1": (ns_to_us(t1_ns), t1_err_us)}, figures=[figure])

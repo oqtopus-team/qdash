@@ -14,7 +14,7 @@ from qdash.common.config.metrics import load_metrics_config
 from qdash.datamodel.task import TaskStatusModel
 from qdash.plugin_sdk import InputParameterModel, RunResult
 from qdash.workflow.calibtasks.instances import generate_task_instances
-from qdash.workflow.engine.task.backend_saver import BackendSaver
+from qdash.workflow.engine.task.result_saver import ResultSaver
 from qdash_qubex.tasks.one_qubit_fine.check_adaptive_ef_chevron import (
     CheckAdaptiveEFChevron,
 )
@@ -202,10 +202,10 @@ def test_registered_task_saves_both_qubit_metrics() -> None:
     execution = SimpleNamespace(execution_id="exec-1", chip_id="chip-1", project_id="proj-1")
     backend = MagicMock()
     backend.name = "qubex"
-    saver = BackendSaver(state_manager, "alice", "/tmp/calib", "tm-1")
+    saver = ResultSaver(state_manager, "alice", "/tmp/calib", "tm-1")
     with patch("qdash.repository.MongoQubitCalibrationRepository") as repository:
         repository.return_value.get_calibration_data_for_update.return_value = {}
-        saver.save(task, cast("Any", execution), "0", backend, success=True)
+        saver.save(task, cast("Any", execution), "0", backend)
     saved = repository.return_value.update_calib_data.call_args.kwargs
     assert saved["qid"] == "0" and saved["project_id"] == "proj-1"
     assert saved["output_parameters"]["ef_frequency"]["value"] == 4.72

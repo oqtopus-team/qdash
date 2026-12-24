@@ -1,4 +1,7 @@
 import {
+  codemodeCallsFromDetails,
+  MAX_CODEMODE_CALLS,
+  MAX_NESTED_ERROR_CHARS,
   MAX_TOOL_OUTPUT_CHARS,
   MAX_TRIAGE_CONTEXT_BYTES,
   MAX_TRIAGE_REPORT_BYTES,
@@ -302,6 +305,138 @@ test("a workspace tool's answer travels with tool_end; a QDash tool's does not",
     }),
     [{ type: "tool_end", name: "edit", output: "interrupted", isError: true }],
   );
+});
+
+test("a Code Mode script's calls travel with tool_end as a list, beside its output summary", () => {
+  const details = {
+    calls: [
+      { name: "qdash_list_chips", status: "done", durationMs: 12.4, args: { secret: "x" } },
+      { name: "qdash_get_qubit", status: "error", durationMs: 40, error: "QDash\n  answered 503" },
+    ],
+  };
+  const [event] = toNdjsonEvents({
+    type: "tool_execution_end",
+    toolName: "codemode",
+    isError: true,
+    result: { structuredOutput: "mean 5.01\n", details },
+  });
+  assert.deepEqual(event.codemode_calls, [
+    { name: "qdash_list_chips", status: "done", durationMs: 12 },
+    { name: "qdash_get_qubit", status: "error", durationMs: 40, error: "QDash answered 503" },
+  ]);
+  // The output keeps the printed text and the one-line-per-call summary for older chats.
+  assert.match(event.output, /^mean 5\.01\n\nTool calls: 2, 1 failed\n/);
+  assert.match(event.output, /error\s+qdash_get_qubit \(40 ms\): QDash answered 503$/);
+  // Read from the durable entry too, and only for Code Mode.
+  const [durable] = toNdjsonEvents({
+    type: "tool_execution_end",
+    toolName: "codemode",
+    entry: { model: [{ role: "toolResult", details, content: [] }] },
+  });
+  assert.equal(durable.codemode_calls.length, 2);
+  const [other] = toNdjsonEvents({
+    type: "tool_execution_end",
+    toolName: "qdash_query",
+    result: { details },
+  });
+  assert.equal(other.codemode_calls, undefined);
+});
+
+test("a Code Mode script's call list is bounded and drops malformed calls", () => {
+  assert.equal(codemodeCallsFromDetails(undefined), undefined);
+  assert.equal(codemodeCallsFromDetails({ calls: "x" }), undefined);
+  assert.equal(codemodeCallsFromDetails({ calls: [] }), undefined);
+  assert.equal(
+    codemodeCallsFromDetails({ calls: [null, 1, { name: "" }, { status: "done" }] }),
+    undefined,
+  );
+  assert.deepEqual(
+    codemodeCallsFromDetails({
+      calls: [
+        { name: "n".repeat(500), status: "s".repeat(100), durationMs: -1, error: "  " },
+        { name: "q", durationMs: Number.NaN, error: "e".repeat(1000) },
+      ],
+    }),
+    {
+      calls: [
+        { name: "n".repeat(200), status: "s".repeat(32) },
+        { name: "q", status: "unknown", error: "e".repeat(MAX_NESTED_ERROR_CHARS) },
+      ],
+      total: 2,
+      failed: 0,
+    },
+  );
+  const many = Array.from({ length: MAX_CODEMODE_CALLS + 5 }, (_, i) => ({
+    name: `t${i}`,
+    status: "done",
+  }));
+  const bounded = codemodeCallsFromDetails({ calls: many });
+  assert.equal(bounded.calls.length, MAX_CODEMODE_CALLS);
+  assert.equal(bounded.calls[0].name, "t0");
+  assert.equal(bounded.total, MAX_CODEMODE_CALLS + 5);
+});
+
+test("a capped call list keeps the true call and failure counts", () => {
+  const calls = Array.from({ length: MAX_CODEMODE_CALLS + 1 }, (_, i) => ({
+    name: `t${i}`,
+    status: i === MAX_CODEMODE_CALLS ? "error" : "done",
+  }));
+  const [event] = toNdjsonEvents({
+    type: "tool_execution_end",
+    toolName: "codemode",
+    isError: true,
+    result: { structuredOutput: "", details: { calls } },
+  });
+  assert.equal(event.codemode_calls.length, MAX_CODEMODE_CALLS);
+  assert.equal(event.codemode_calls_total, MAX_CODEMODE_CALLS + 1);
+  assert.equal(event.codemode_calls_failed, 1);
+  // An uncapped list gives its own counts and carries none.
+  const [small] = toNdjsonEvents({
+    type: "tool_execution_end",
+    toolName: "codemode",
+    result: { structuredOutput: "", details: { calls: calls.slice(0, 3) } },
+  });
+  assert.equal(small.codemode_calls.length, 3);
+  assert.equal("codemode_calls_total" in small, false);
+  assert.equal("codemode_calls_failed" in small, false);
+});
+
+test("a long Code Mode output never cuts its call footer's header away", () => {
+  const calls = Array.from({ length: 150 }, (_, i) => ({
+    name: `qdash_get_qubit_${i}`,
+    status: i === 149 ? "error" : "done",
+    durationMs: 12,
+  }));
+  for (const printed of ["", "short", "p".repeat(10_000)]) {
+    const [event] = toNdjsonEvents({
+      type: "tool_execution_end",
+      toolName: "codemode",
+      result: { structuredOutput: printed, details: { calls } },
+    });
+    assert.ok(event.output.length <= MAX_TOOL_OUTPUT_CHARS, `${printed.length}: bounded`);
+    const lines = event.output.split("\n");
+    const header = lines.indexOf("Tool calls: 150, 1 failed");
+    assert.ok(header >= 0, `${printed.length}: the footer keeps its header`);
+    // Only whole call lines follow the header.
+    for (const line of lines.slice(header + 1))
+      assert.match(line, /^done {6}qdash_get_qubit_\d+ \(12 ms\)$/);
+    if (printed) {
+      assert.equal(lines[header - 1], "");
+      const stdout = lines.slice(0, header - 1).join("\n");
+      assert.ok(stdout.endsWith(printed.slice(-100)), `${printed.length}: keeps the printed tail`);
+      if (printed.length > MAX_TOOL_OUTPUT_CHARS) assert.ok(stdout.startsWith("…p"));
+    } else {
+      assert.equal(header, 0);
+    }
+  }
+  // A short footer leaves the printed text the rest of the room.
+  const [few] = toNdjsonEvents({
+    type: "tool_execution_end",
+    toolName: "codemode",
+    result: { structuredOutput: "p".repeat(10_000), details: { calls: calls.slice(0, 1) } },
+  });
+  assert.equal(few.output.length, MAX_TOOL_OUTPUT_CHARS);
+  assert.match(few.output, /\n\nTool calls: 1\ndone {6}qdash_get_qubit_0 \(12 ms\)$/);
 });
 
 test("a long answer keeps its tail", () => {

@@ -43,9 +43,9 @@ from qdash.api.schemas.execution_triage import (
     ListExecutionTriagesResponse,
 )
 from qdash.api.schemas.task import TaskKnowledgeResponse, TaskReferenceResponse
-from qdash.api.services.evaluation import RunSelection, runtime_evaluation_availability
+from qdash.api.services.agent.evaluation import RunSelection, runtime_evaluation_availability
+from qdash.api.services.agent.pi_chat import QDashAuth
 from qdash.api.services.knowledge_draft_service import MAX_ZIP_BYTES, KnowledgeDraft
-from qdash.api.services.pi_chat import QDashAuth
 from qdash.api.services.task_service import knowledge_response
 
 router = APIRouter()

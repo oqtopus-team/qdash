@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
@@ -24,8 +23,12 @@ from qdash.plugin_sdk import (
     inputs,
     outputs,
 )
-from qdash_qubex.tasks import params
-from qdash_qubex.tasks._runtime.validation import finite_value_error
+from qdash_qubex import params
+from qdash_qubex.tasks._runtime.validation import (
+    finite_value_error,
+    require_mapping,
+    validate_shots_interval,
+)
 from qdash_qubex.tasks.base import (
     QubexTask,
     readout_duration_run_parameter,
@@ -36,6 +39,9 @@ if TYPE_CHECKING:
     from qdash_qubex.backend import QubexBackend
 
 logger = logging.getLogger(__name__)
+
+
+_RESULT_NAME = "Quantum-efficiency"
 
 
 class QuantumEfficiencyData(DataModel):
@@ -155,13 +161,10 @@ class CheckQuantumEfficiency(QubexTask):
         return amplitudes
 
     def _run_kwargs(self) -> dict[str, Any]:
-        shots = int(self.run_parameters["shots"].get_value())
-        interval = float(self.run_parameters["interval"].get_value())
+        shots, interval = validate_shots_interval(
+            self.run_parameters["shots"].get_value(), self.run_parameters["interval"].get_value()
+        )
         readout_duration = float(self.run_parameters["readout_duration"].get_value())
-        if shots <= 0:
-            raise ValueError("shots must be positive")
-        if not math.isfinite(interval) or interval <= 0:
-            raise ValueError("interval must be finite and positive")
         if not math.isfinite(readout_duration) or readout_duration <= 0:
             raise ValueError("readout_duration must be finite and positive")
         return {
@@ -181,12 +184,13 @@ class CheckQuantumEfficiency(QubexTask):
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         resonator_label = self.get_resonator_label(backend, qid)
-        exp.params.readout_amplitude[label] = self._get_calibration_value("readout_amplitude")
-        with exp.modified_frequencies(
-            {
+        with self.session_overrides(
+            backend,
+            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            frequencies={
                 label: self._get_calibration_value("control_frequency"),
                 resonator_label: self._get_calibration_value("readout_frequency"),
-            }
+            },
         ):
             result = quantum_efficiency_measurement(
                 exp,
@@ -195,25 +199,21 @@ class CheckQuantumEfficiency(QubexTask):
             )
         return RunResult(raw_result=result)
 
-    @staticmethod
-    def _mapping(value: Any, name: str) -> Mapping[str, Any]:
-        if not isinstance(value, Mapping):
-            raise TypeError(f"Quantum-efficiency result field {name!r} must be a mapping")
-        return value
-
     @override
     def extract_raw_data(self, run_result: RunResult) -> list[Any]:
         """Build a compact NetCDF artifact from stable numerical result fields."""
-        data = self._mapping(run_result.raw_result.data, "data")
-        snr = self._mapping(data["snr"], "snr")
-        dephasing = self._mapping(
+        data = require_mapping(run_result.raw_result.data, "data", owner=_RESULT_NAME)
+        snr = require_mapping(data["snr"], "snr", owner=_RESULT_NAME)
+        dephasing = require_mapping(
             data["measurement_induced_dephasing"],
             "measurement_induced_dephasing",
+            owner=_RESULT_NAME,
         )
-        snr_fit = self._mapping(data["snr_fit"], "snr_fit")
-        dephasing_fit = self._mapping(
+        snr_fit = require_mapping(data["snr_fit"], "snr_fit", owner=_RESULT_NAME)
+        dephasing_fit = require_mapping(
             data["measurement_induced_dephasing_fit"],
             "measurement_induced_dephasing_fit",
+            owner=_RESULT_NAME,
         )
         projection_weights = data.get("projection_weights")
         artifact = QuantumEfficiencyData(

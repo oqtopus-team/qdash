@@ -32,5 +32,4 @@ class LinkUp(QubexTask):
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         exp = self.get_experiment(backend)
         exp.linkup()
-        self.save_calibration(backend)
         return RunResult(raw_result=None)

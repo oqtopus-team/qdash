@@ -24,6 +24,7 @@ export interface UserDetailResponse {
   avatar_key?: UserDetailResponseAvatarKey;
   disabled?: boolean;
   system_role?: SystemRole;
+  can_create_projects?: boolean;
   default_project_id?: UserDetailResponseDefaultProjectId;
   must_change_password?: boolean;
   created_at?: UserDetailResponseCreatedAt;

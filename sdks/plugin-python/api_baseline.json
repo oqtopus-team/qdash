@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "sdk_api_version": "1.2.0",
+  "sdk_api_version": "1.3.0",
   "symbols": {
     "ALLOWED_FIGURE_ROLES": {
       "kind": "constant",
@@ -535,7 +535,6 @@
     "BaseTask": {
       "abstract_methods": [
         "postprocess",
-        "preprocess",
         "run"
       ],
       "bases": [],
@@ -549,6 +548,10 @@
           "value_present": true
         },
         "input_spec": {
+          "value_present": true
+        },
+        "is_mux_level": {
+          "value": false,
           "value_present": true
         },
         "name": {
@@ -590,6 +593,37 @@
             {
               "kind": "positional_or_keyword",
               "name": "params",
+              "required": false
+            }
+          ]
+        },
+        "accept": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "keyword_only",
+              "name": "outputs",
+              "required": false
+            },
+            {
+              "kind": "keyword_only",
+              "name": "figures",
+              "required": false
+            },
+            {
+              "kind": "keyword_only",
+              "name": "raw_data",
+              "required": false
+            },
+            {
+              "kind": "keyword_only",
+              "name": "warnings",
+              "required": false
+            },
+            {
+              "kind": "keyword_only",
+              "name": "quality_metrics",
               "required": false
             }
           ]
@@ -689,6 +723,44 @@
           "kind": "method",
           "parameters": []
         },
+        "input_float": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "key",
+              "required": true
+            },
+            {
+              "kind": "keyword_only",
+              "name": "unit",
+              "required": false
+            }
+          ]
+        },
+        "input_int": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "key",
+              "required": true
+            }
+          ]
+        },
+        "input_str": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "key",
+              "required": true
+            }
+          ]
+        },
         "is_coupling_task": {
           "abstract": false,
           "kind": "method",
@@ -751,22 +823,6 @@
             }
           ]
         },
-        "prepare_batch_inputs": {
-          "abstract": false,
-          "kind": "method",
-          "parameters": [
-            {
-              "kind": "positional_or_keyword",
-              "name": "backend",
-              "required": true
-            },
-            {
-              "kind": "positional_or_keyword",
-              "name": "qid",
-              "required": true
-            }
-          ]
-        },
         "prepare_run": {
           "abstract": false,
           "kind": "method",
@@ -784,7 +840,7 @@
           ]
         },
         "preprocess": {
-          "abstract": true,
+          "abstract": false,
           "kind": "method",
           "parameters": [
             {
@@ -807,6 +863,37 @@
               "kind": "positional_or_keyword",
               "name": "r2",
               "required": true
+            }
+          ]
+        },
+        "reject": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "reason",
+              "required": true
+            },
+            {
+              "kind": "keyword_only",
+              "name": "figures",
+              "required": false
+            },
+            {
+              "kind": "keyword_only",
+              "name": "raw_data",
+              "required": false
+            },
+            {
+              "kind": "keyword_only",
+              "name": "warnings",
+              "required": false
+            },
+            {
+              "kind": "keyword_only",
+              "name": "quality_metrics",
+              "required": false
             }
           ]
         },
@@ -854,6 +941,61 @@
             {
               "kind": "positional_or_keyword",
               "name": "qid",
+              "required": true
+            }
+          ]
+        },
+        "run_float": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "key",
+              "required": true
+            }
+          ]
+        },
+        "run_int": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "key",
+              "required": true
+            }
+          ]
+        },
+        "run_int_sweep": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "key",
+              "required": true
+            }
+          ]
+        },
+        "run_str": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "key",
+              "required": true
+            }
+          ]
+        },
+        "run_sweep": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "key",
               "required": true
             }
           ]
@@ -927,6 +1069,32 @@
           "abstract": false,
           "kind": "method",
           "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "qid",
+              "required": true
+            }
+          ]
+        },
+        "postprocess": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "backend",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "execution_id",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "run_result",
+              "required": true
+            },
             {
               "kind": "positional_or_keyword",
               "name": "qid",
@@ -2525,7 +2693,7 @@
       "kind": "constant",
       "stability": "stable",
       "type": "str",
-      "value": "1.2.0"
+      "value": "1.3.0"
     },
     "PNG_SIGNATURE": {
       "kind": "constant",
@@ -3463,6 +3631,10 @@
         "output_parameters": {
           "alias": null,
           "required": true
+        },
+        "quality_metrics": {
+          "alias": null,
+          "required": false
         },
         "raw_data": {
           "alias": null,

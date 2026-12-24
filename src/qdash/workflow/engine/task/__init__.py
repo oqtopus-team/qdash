@@ -30,6 +30,10 @@ TaskResultProcessor
     - R² threshold validation (rejects fitting failures)
     - Fidelity validation (rejects values > 100%)
 
+ResultSaver
+    Persists accepted results to the calibration database and backend parameter
+    files, and records a rejected result's calibration note.
+
 TaskHistoryRecorder
     Records task results to MongoDB for history tracking
     and creates chip history snapshots.
@@ -75,12 +79,14 @@ from qdash.workflow.engine.task.result_processor import (
     R2ValidationError,
     TaskResultProcessor,
 )
+from qdash.workflow.engine.task.result_saver import ResultSaver
 from qdash.workflow.engine.task.state_manager import TaskStateManager
 from qdash.workflow.engine.task.types import TaskExecutionError
 
 __all__ = [
     "FidelityValidationError",
     "R2ValidationError",
+    "ResultSaver",
     "TaskContext",
     "TaskExecutionError",
     "TaskExecutor",

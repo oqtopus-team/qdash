@@ -3,12 +3,15 @@
 import itertools
 import logging
 import math
+import numbers
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, ClassVar, TypeVar
 
 from qdash.plugin_sdk.backend import BaseBackend
 from qdash.plugin_sdk.batch_runner import BatchRunner
+from qdash.plugin_sdk.figures import FigureLike
+from qdash.plugin_sdk.input_resolution import resolve_database_inputs
 from qdash.plugin_sdk.parameters import (
     SWEEP_VALUE_TYPES,
     InputParameterModel,
@@ -19,10 +22,13 @@ from qdash.plugin_sdk.parameters import (
     RunParameterSpec,
     TaskDocumentation,
     TaskTypes,
+    TaskWarning,
     _is_bool_like,
     compatible_value_type,
 )
+from qdash.plugin_sdk.qubit import resolve_qid
 from qdash.plugin_sdk.results import PostProcessResult, PreProcessResult, RunResult
+from qdash.plugin_sdk.units import Unit, convert_unit, normalize_unit_label
 
 __all__ = ["BaseTask", "batch_run_stub"]
 
@@ -32,6 +38,10 @@ logger = logging.getLogger(__name__)
 _BatchRun = TypeVar("_BatchRun", bound=Callable[..., Any])
 _BATCH_RUN_STUB_MARKER = "__qdash_batch_run_stub__"
 _DEFINITION_ORDER = itertools.count(1)
+_QUBIT_ROLES = ("self", "control", "target")
+
+OutputValue = float | int | str | tuple[float | int, float | int | None]
+"""One output :meth:`BaseTask.accept` takes: a value, or a ``(value, error)`` pair."""
 
 
 def batch_run_stub(method: _BatchRun) -> _BatchRun:
@@ -75,6 +85,9 @@ class BaseTask(ABC):
     # Calibration output declarations
     output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = dict[str, OutputParameterSpec]()
     r2_threshold: float = 0.7
+    # A MUX-level task runs once for a MUX's representative qubit and QDash fans its
+    # result out to the other members of the MUX.
+    is_mux_level: ClassVar[bool] = False
     # Tasks that only restore temporary pulse inputs set this to False so their
     # values are not published to the calibration note.
     persist_calibration_note: ClassVar[bool] = True
@@ -156,17 +169,6 @@ class BaseTask(ABC):
 
     def prepare_run(self, backend: BaseBackend, qid: str) -> None:
         """Apply resolved and validated inputs immediately before execution."""
-
-    def prepare_batch_inputs(self, backend: BaseBackend, qid: str) -> None:
-        """Resolve one qid's own calibration inputs at the start of a batch.
-
-        Batch execution has no preprocess. The executor calls this for each qid,
-        after any snapshot is applied and before ``resolve_run_parameters``, so a
-        task whose ``batch_run`` reads each qid's stored inputs can resolve them
-        here and record run parameters that depend on them. A task with a
-        :attr:`batch_runner` resolves them in ``BatchRunner.prepare_inputs``
-        instead, and the executor does not call this. The default does nothing.
-        """
 
     def resolve_distributed_inputs(
         self, backend: BaseBackend, qid: str
@@ -351,16 +353,62 @@ class BaseTask(ABC):
                 raise ValueError(f"Input override {name!r} for {self.name} needs a value")
             self.input_overrides[name] = declaration.coerce_override(name, value)
 
-    @abstractmethod
     def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
-        """Preprocess the task. This method is called before the task is executed.
+        """Resolve the declared calibration inputs; called before the task runs.
+
+        The default reads each ``input_spec`` declaration from the stored calibration of the
+        qid its ``qid_role`` names (see :func:`~qdash.plugin_sdk.resolve_qid`): a
+        ``"coupling"`` input from ``backend.get_coupling_calibration_data``, a ``"self"``,
+        ``"control"``, or ``"target"`` input from ``backend.get_qubit_calibration_data``.
+        Resolved inputs replace :attr:`input_parameters`; an input that is not stored keeps
+        its current model. A missing required input does not raise here: QDash applies
+        input overrides afterwards, then validates the effective inputs. After a complete
+        re-execution snapshot (``input_parameters_from_snapshot``) the backend is not read.
+
+        A task overrides this to resolve inputs another way or to compute them.
 
         Args:
         ----
             backend: Backend object for device communication
             qid: qubit id
 
+        Raises:
+        ------
+            ValueError: A stored unit is unknown or does not convert to the declared unit.
+
         """
+        if not self.input_parameters_from_snapshot:
+            self.input_parameters = self._resolve_inputs_from_backend(backend, qid)
+        return PreProcessResult(
+            input_parameters=self.input_parameters, run_parameters=self.run_parameters
+        )
+
+    def _resolve_inputs_from_backend(
+        self, backend: BaseBackend, qid: str
+    ) -> dict[str, InputParameterModel]:
+        """Return :attr:`input_parameters` with every stored declared input resolved.
+
+        See :meth:`preprocess` for how ``qid_role`` picks the stored calibration. The task's
+        own ``input_parameters`` are not modified.
+
+        Raises:
+        ------
+            ValueError: A stored unit is unknown or does not convert to the declared unit.
+
+        """
+        resolved = dict(self.input_parameters)
+        by_role: dict[str, dict[str, InputParameterSpec]] = {}
+        for key, declaration in type(self).input_spec.items():
+            by_role.setdefault(declaration.qid_role, {})[key] = declaration
+        for role, declarations in by_role.items():
+            target_qid = resolve_qid(qid, role)
+            stored = (
+                backend.get_coupling_calibration_data(target_qid)
+                if role not in _QUBIT_ROLES
+                else backend.get_qubit_calibration_data(target_qid)
+            )
+            resolved = resolve_database_inputs(declarations, stored, resolved).inputs
+        return resolved
 
     @abstractmethod
     def postprocess(
@@ -433,6 +481,258 @@ class BaseTask(ABC):
         """
         raise NotImplementedError(f"{type(self).__name__} does not implement batch_run")
 
+    def _run_model(self, key: str) -> RunParameterModel:
+        try:
+            return self.run_parameters[key]
+        except KeyError:
+            msg = f"{self.name or type(self).__name__} declares no run parameter {key!r}"
+            raise KeyError(msg) from None
+
+    def _input_model(self, key: str) -> InputParameterModel:
+        try:
+            return self.input_parameters[key]
+        except KeyError:
+            msg = f"{self.name or type(self).__name__} declares no input parameter {key!r}"
+            raise KeyError(msg) from None
+
+    def _describe(self, kind: str, key: str) -> str:
+        return f"{self.name or type(self).__name__} {kind} parameter {key!r}"
+
+    def run_int(self, key: str) -> int:
+        """Return run parameter ``key`` as an integer.
+
+        An integral float such as ``1024.0`` is accepted.
+
+        Raises:
+        ------
+            KeyError: The task declares no run parameter ``key``.
+            ValueError: The value is a bool, not finite, or not integral.
+            TypeError: The value is not a number.
+
+        """
+        value = self._run_model(key).value
+        return _as_int(value, self._describe("run", key))
+
+    def run_float(self, key: str) -> float:
+        """Return run parameter ``key`` as a finite float.
+
+        Raises:
+        ------
+            KeyError: The task declares no run parameter ``key``.
+            ValueError: The value is a bool or not finite.
+            TypeError: The value is not a number.
+
+        """
+        value = self._run_model(key).value
+        return _as_float(value, self._describe("run", key))
+
+    def run_str(self, key: str) -> str:
+        """Return run parameter ``key`` as a string.
+
+        Raises:
+        ------
+            KeyError: The task declares no run parameter ``key``.
+            TypeError: The value is not a string.
+
+        """
+        value = self._run_model(key).value
+        if not isinstance(value, str):
+            raise TypeError(f"{self._describe('run', key)} must be a string: {value!r}")
+        return value
+
+    def run_sweep(self, key: str) -> tuple[float, ...]:
+        """Return the points of sweep run parameter ``key`` as finite floats.
+
+        The sweep constructors are expanded without NumPy: ``np.linspace`` and
+        ``np.logspace`` take ``(start, stop, num)`` and include ``stop``; ``np.arange`` and
+        ``range`` take ``(start, stop, step)`` and exclude it. A ``list`` value is taken as
+        explicit points. The points follow NumPy's formulas, so they match
+        ``RunParameterModel.get_value()`` up to floating-point rounding.
+
+        Raises:
+        ------
+            KeyError: The task declares no run parameter ``key``.
+            TypeError: The value is not a sequence, or a point or bound is not a number.
+            ValueError: The ``value_type`` is not a sweep, a point or bound is a bool, not
+                finite, or (for ``range``) not integral, the step is zero, or the sweep
+                yields no points.
+
+        """
+        return tuple(float(point) for point in self._sweep_points(key))
+
+    def run_int_sweep(self, key: str) -> tuple[int, ...]:
+        """Return the points of sweep run parameter ``key`` as integers.
+
+        Accepts the same sweeps as :meth:`run_sweep`; every point must be integral.
+
+        Raises:
+        ------
+            KeyError: The task declares no run parameter ``key``.
+            TypeError: As :meth:`run_sweep`.
+            ValueError: As :meth:`run_sweep`, or a point is not integral.
+
+        """
+        description = self._describe("run", key)
+        return tuple(_as_int(point, f"{description} point") for point in self._sweep_points(key))
+
+    def _sweep_points(self, key: str) -> list[int | float]:
+        model = self._run_model(key)
+        description = self._describe("run", key)
+        value = model.value
+        if isinstance(value, (str, bool)) or not isinstance(value, (list, tuple)):
+            raise TypeError(f"{description} must be a sweep: {value!r}")
+        value_type = model.value_type
+        if value_type == "list":
+            points: list[int | float] = [_as_number(p, f"{description} point") for p in value]
+        elif value_type in SWEEP_VALUE_TYPES:
+            if len(value) != 3:
+                raise ValueError(f"{description} {value_type} needs three values: {value!r}")
+            points = _expand_sweep(value_type, tuple(value), description)
+        else:
+            raise ValueError(f"{description} has value_type {value_type!r}, which is not a sweep")
+        if not points:
+            raise ValueError(f"{description} sweep {value_type}{tuple(value)!r} has no points")
+        return points
+
+    def input_int(self, key: str) -> int | None:
+        """Return calibration input ``key`` as an integer, or ``None`` when it is missing.
+
+        Raises:
+        ------
+            KeyError: The task declares no input parameter ``key``.
+            ValueError: The value is a bool, not finite, or not integral.
+            TypeError: The value is not a number.
+
+        """
+        value = self._input_model(key).value
+        if value is None:
+            return None
+        return _as_int(value, self._describe("input", key))
+
+    def input_float(self, key: str, *, unit: Unit | str | None = None) -> float | None:
+        """Return calibration input ``key`` as a finite float, or ``None`` when it is missing.
+
+        With ``unit``, a value stored in another frequency or time unit is converted to it.
+
+        Raises:
+        ------
+            KeyError: The task declares no input parameter ``key``.
+            ValueError: The value is a bool or not finite, or it cannot be converted to
+                ``unit`` (no stored unit, an unknown unit, or another unit family).
+            TypeError: The value is not a number.
+
+        """
+        model = self._input_model(key)
+        if model.value is None:
+            return None
+        description = self._describe("input", key)
+        value = _as_float(model.value, description)
+        if unit is None:
+            return value
+        target = normalize_unit_label(unit)
+        source = normalize_unit_label(model.unit)
+        if source == target:
+            return value
+        if source == Unit.none:
+            raise ValueError(f"{description} has no unit to convert to {str(target)!r}")
+        try:
+            return convert_unit(value, source, target)
+        except ValueError as e:
+            raise ValueError(
+                f"{description} in {str(source)!r} does not convert to {str(target)!r}: {e}"
+            ) from e
+
+    def input_str(self, key: str) -> str | None:
+        """Return calibration input ``key`` as a string, or ``None`` when it is missing.
+
+        Raises:
+        ------
+            KeyError: The task declares no input parameter ``key``.
+            TypeError: The value is not a string.
+
+        """
+        value: object = self._input_model(key).value
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise TypeError(f"{self._describe('input', key)} must be a string: {value!r}")
+        return value
+
+    def accept(
+        self,
+        *,
+        outputs: Mapping[str, OutputValue] | None = None,
+        figures: Sequence[FigureLike] = (),
+        raw_data: Sequence[Any] = (),
+        warnings: Sequence[TaskWarning] = (),
+        quality_metrics: Mapping[str, float] | None = None,
+    ) -> PostProcessResult:
+        """Return an accepted result with ``outputs`` built from :attr:`output_spec`.
+
+        Each output is a value or a ``(value, error)`` pair. Fresh
+        :class:`~qdash.plugin_sdk.OutputParameterModel` instances are built from the
+        declarations, so :attr:`output_parameters` is never changed and one task instance
+        can build a result per qid of a batch. Only the outputs given are returned;
+        declared outputs left out are not stored.
+
+        Raises:
+        ------
+            ValueError: An output is not declared in ``output_spec``, a value or error is a
+                bool or not finite, or a quality metric is invalid.
+
+        """
+        given = dict(outputs or {})
+        declared = type(self).output_spec
+        unknown = sorted(set(given) - set(declared))
+        if unknown:
+            raise ValueError(
+                f"{self.name or type(self).__name__} does not declare output "
+                f"{', '.join(repr(name) for name in unknown)}; declared: {sorted(declared)}"
+            )
+        built: dict[str, OutputParameterModel] = {}
+        for name, item in given.items():
+            if isinstance(item, tuple) and len(item) != 2:
+                raise ValueError(f"Output {name!r} must be a value or a (value, error) pair")
+            value, error = item if isinstance(item, tuple) else (item, None)
+            baseline = declared[name].create_model().model_dump()
+            built[name] = OutputParameterModel.model_validate(
+                {**baseline, "value": value, "error": error}
+            )
+        return PostProcessResult(
+            output_parameters=built,
+            figures=list(figures),
+            raw_data=list(raw_data),
+            warnings=list(warnings),
+            quality_metrics=dict(quality_metrics or {}),
+        )
+
+    def reject(
+        self,
+        reason: str,
+        *,
+        figures: Sequence[FigureLike] = (),
+        raw_data: Sequence[Any] = (),
+        warnings: Sequence[TaskWarning] = (),
+        quality_metrics: Mapping[str, float] | None = None,
+    ) -> PostProcessResult:
+        """Return a rejected result: QDash saves its figures, raw data, and metrics only.
+
+        Raises:
+        ------
+            ValueError: ``reason`` is empty, or a quality metric is invalid.
+
+        """
+        if not reason:
+            raise ValueError("A rejected result needs a reason")
+        return PostProcessResult(
+            output_parameters={},
+            figures=list(figures),
+            raw_data=list(raw_data),
+            validation_error=reason,
+            warnings=list(warnings),
+            quality_metrics=dict(quality_metrics or {}),
+        )
+
     def is_valid(self, r2: float) -> None:
         """Diagnose the task. This method is called to check the task status."""
         if self.r2_is_lower_than_threshold(r2):
@@ -489,3 +789,76 @@ class BaseTask(ABC):
         for value in self.output_parameters.values():
             value.task_id = task_id
         return self.output_parameters
+
+
+def _as_number(value: object, description: str) -> int | float:
+    """Return ``value`` as a finite ``int`` or ``float``; NumPy numbers are converted.
+
+    Raises:
+        ValueError: ``value`` is a bool (Python or NumPy) or not finite.
+        TypeError: ``value`` is not a real number.
+    """
+    if _is_bool_like(value):
+        raise ValueError(f"{description} must be a number, not a bool: {value!r}")
+    if not isinstance(value, numbers.Real):
+        raise TypeError(f"{description} must be a number: {value!r}")
+    if isinstance(value, numbers.Integral):
+        return int(value)
+    try:
+        number = float(value)
+    except OverflowError:
+        number = math.inf
+    if not math.isfinite(number):
+        raise ValueError(f"{description} must be finite: {value!r}")
+    return number
+
+
+def _as_float(value: object, description: str) -> float:
+    number = _as_number(value, description)
+    try:
+        return float(number)
+    except OverflowError as e:
+        raise ValueError(f"{description} must be finite: {value!r}") from e
+
+
+def _as_int(value: object, description: str) -> int:
+    number = _as_number(value, description)
+    if isinstance(number, float) and not number.is_integer():
+        raise ValueError(f"{description} must be an integer: {value!r}")
+    return int(number)
+
+
+def _expand_sweep(value_type: str, bounds: tuple[Any, ...], description: str) -> list[int | float]:
+    """Expand a sweep constructor the way NumPy (or ``range``) would, in pure Python."""
+    if value_type == "range":
+        start, stop, step = (_as_int(bound, f"{description} bound") for bound in bounds)
+        if step == 0:
+            raise ValueError(f"{description} range step must not be zero")
+        return list(range(start, stop, step))
+    first, second, third = (_as_float(bound, f"{description} bound") for bound in bounds)
+    if value_type == "np.arange":
+        if third == 0:
+            raise ValueError(f"{description} np.arange step must not be zero")
+        count = max(0, math.ceil((second - first) / third))
+        return [first + index * third for index in range(count)]
+    num = _as_int(third, f"{description} point count")
+    if num < 0:
+        raise ValueError(f"{description} point count must not be negative: {num}")
+    points = _linspace(first, second, num)
+    if value_type == "np.logspace":
+        try:
+            return [_as_float(10.0**point, f"{description} point") for point in points]
+        except OverflowError as e:
+            raise ValueError(f"{description} np.logspace point is not finite") from e
+    return list(points)
+
+
+def _linspace(start: float, stop: float, num: int) -> list[float]:
+    if num == 1:
+        return [start]
+    step = (stop - start) / (num - 1) if num > 1 else 0.0
+    points = [start + index * step for index in range(num)]
+    if points:
+        # NumPy sets the endpoint exactly, so rounding never moves it.
+        points[-1] = stop
+    return points

@@ -710,6 +710,27 @@ class Document(_DocumentBase):
         _merge_models(self, type(self).model_validate(stored))
         return self
 
+    def upsert_by(self, key: Sequence[str], *, insert_only: Sequence[str] = ()) -> Self:
+        """Atomically upsert this document on its ``key`` fields and read it back.
+
+        The instance is a validated model, so nothing invalid reaches MongoDB. The ``key``
+        fields select the stored document; ``insert_only`` fields are written only when it
+        is created; every other field is ``$set``. One ``findAndModify`` replaces a read
+        followed by a write, so when ``key`` is an equality match on a unique index,
+        concurrent first writers cannot both insert: MongoDB retries the losing upsert as an
+        update. The stored document's ``id`` and values are read back into this instance.
+        """
+        row = self.to_bson(include_id=False)
+        query = {field: row.pop(field) for field in key}
+        update: dict[str, Any] = {"$set": row}
+        if insert_only:
+            update["$setOnInsert"] = {field: row.pop(field) for field in insert_only}
+        stored = self.get_collection().find_one_and_update(
+            query, update, upsert=True, return_document=ReturnDocument.AFTER
+        )
+        _merge_models(self, type(self).model_validate(stored))
+        return self
+
     def set(self, expression: Mapping[str, Any]) -> Self:
         """Apply ``{"$set": expression}`` to the stored document and read it back."""
         stored = self.get_collection().find_one_and_update(

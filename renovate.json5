@@ -51,6 +51,20 @@
       groupSlug: "lfm",
     },
     {
+      // These standalone plugins sit outside the root uv workspace and commit no uv.lock.
+      // Their optional backend extras pin narrower Python bounds than requires-python, so
+      // `uv lock --upgrade` fails during lock file maintenance and breaks renovate/artifacts.
+      matchManagers: ["pep621"],
+      matchFileNames: [
+        "plugins/qdash-qibocal-emulator/pyproject.toml",
+        "plugins/qdash-tergite-emulator/pyproject.toml",
+        "plugins/qdash-qm/pyproject.toml",
+        "plugins/qdash-laboneq/pyproject.toml",
+      ],
+      matchUpdateTypes: ["lockFileMaintenance"],
+      enabled: false,
+    },
+    {
       matchUpdateTypes: ["minor"],
       matchJsonata: ["isVulnerabilityAlert = false"],
       enabled: true,

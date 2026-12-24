@@ -4,7 +4,7 @@ A plugin can build a model from JSON, from Python values, or by changing ``value
 validation (``ParameterModel`` does not validate assignment, and ``model_copy`` skips
 validation). These tests feed the same invalid inputs through each boundary: the SDK models,
 ``PostProcessResult``, the task result processor, ``store_output_parameters``, the
-``BackendSaver`` publication boundary, and historical calibration records.
+``ResultSaver`` publication boundary, and historical calibration records.
 """
 
 from __future__ import annotations
@@ -33,7 +33,6 @@ from qdash.plugin_sdk import (
     PreProcessResult,
     RunResult,
 )
-from qdash.workflow.engine.task.backend_saver import BackendSaver
 from qdash.workflow.engine.task.postprocess_policy import evaluate_r2, store_output_parameters
 from qdash.workflow.engine.task.result_processor import (
     FidelityValidationError,
@@ -42,6 +41,7 @@ from qdash.workflow.engine.task.result_processor import (
     TaskResultProcessor,
     is_invalid_measurement,
 )
+from qdash.workflow.engine.task.result_saver import ResultSaver
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -359,9 +359,9 @@ class TestStoreOutputParameters:
         state_manager.put_output_parameters.assert_not_called()
 
 
-class TestBackendSaverPublication:
+class TestResultSaverPublication:
     @staticmethod
-    def _save(output_parameters: dict[str, Any], *, mux: bool = False) -> SimpleNamespace:
+    def _save(output_parameters: dict[str, Any]) -> SimpleNamespace:
         state_manager = MagicMock()
         state_manager.get_task.return_value = SimpleNamespace(
             output_parameters=output_parameters, status=TaskStatusModel.RUNNING
@@ -373,7 +373,7 @@ class TestBackendSaverPublication:
         backend = MagicMock()
         # The mock serves as each of its own capabilities, so it records the note update.
         backend.get_capability.side_effect = lambda _capability_type: backend
-        saver = BackendSaver(
+        saver = ResultSaver(
             state_manager=state_manager,
             username="alice",
             calib_dir="/tmp/calib",
@@ -383,22 +383,18 @@ class TestBackendSaverPublication:
             patch("qdash.repository.MongoQubitCalibrationRepository") as qubit_repo,
             patch("qdash.repository.MongoCouplingCalibrationRepository") as coupling_repo,
         ):
-            if mux:
-                saver.save_mux_qid(_probe_task(), execution_record, "0", backend)
-            else:
-                saver.save(_probe_task(), execution_record, "0", backend, success=True)
+            saver.save(_probe_task(), execution_record, "0", backend)
         return SimpleNamespace(
             backend=backend,
             qubit_repo=qubit_repo.return_value,
             coupling_repo=coupling_repo.return_value,
         )
 
-    @pytest.mark.parametrize("mux", [False, True])
     @pytest.mark.parametrize("shape", ["model", "dict"])
     @pytest.mark.parametrize("field", FIELDS)
     @pytest.mark.parametrize("item", UNVALIDATED_INVALID, ids=_stable_id)
     def test_an_invalid_output_publishes_nothing(
-        self, mux: bool, shape: str, field: str, item: object
+        self, shape: str, field: str, item: object
     ) -> None:
         bad = _mutated(field, item, "assign")
         outputs = {
@@ -409,11 +405,11 @@ class TestBackendSaverPublication:
         refusal = rf"Refusing to publish CheckProbe\.t1: its {field}"
 
         with (
-            patch.object(BackendSaver, "_write_calibration_db") as write,
-            patch.object(BackendSaver, "_update_backend_params") as sync,
+            patch.object(ResultSaver, "_write_calibration_db") as write,
+            patch.object(ResultSaver, "_update_backend_params") as sync,
             pytest.raises(ValueError, match=refusal),
         ):
-            self._save(outputs, mux=mux)
+            self._save(outputs)
         write.assert_not_called()
         sync.assert_not_called()
 

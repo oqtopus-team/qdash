@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -12,6 +12,9 @@ from typing_extensions import override
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
 from qdash.common.plugins import clear_event_bus, get_event_bus
 from qdash.plugin_sdk import (
+    BatchRunner,
+    InputParameterSpec,
+    OutputParameterSpec,
     PluginEvent,
     PostProcessResult,
     RunResult,
@@ -31,10 +34,7 @@ def _distributor(mux_mapping: MuxMapping | None = None) -> MuxDistributor:
     return MuxDistributor(
         state_manager=MagicMock(),
         execution_id="exec-1",
-        result_processor=MagicMock(),
-        data_saver=MagicMock(),
         history_recorder=MagicMock(),
-        backend_saver=MagicMock(),
         mux_mapping=mux_mapping,
     )
 
@@ -50,7 +50,12 @@ def _fanout(distributor: MuxDistributor, representative_qid: str) -> list[str]:
         side_effect=lambda _task, _backend, _record, _result, qid, **_kwargs: targets.append(qid),
     ):
         distributor.distribute(
-            MagicMock(), MagicMock(), execution_record, MagicMock(), representative_qid
+            MagicMock(),
+            MagicMock(),
+            execution_record,
+            MagicMock(),
+            representative_qid,
+            apply=MagicMock(),
         )
     return targets
 
@@ -85,7 +90,9 @@ def test_unpinned_mapping_fails_before_fanout_without_a_chip_lookup() -> None:
         patch.object(distributor, "_distribute_to_qid") as distribute_to_qid,
         pytest.raises(MuxMappingError, match="no pinned MUX mapping"),
     ):
-        distributor.distribute(MagicMock(), MagicMock(), MagicMock(), MagicMock(), "40")
+        distributor.distribute(
+            MagicMock(), MagicMock(), MagicMock(), MagicMock(), "40", apply=MagicMock()
+        )
 
     resolve.assert_not_called()
     distribute_to_qid.assert_not_called()
@@ -126,17 +133,23 @@ def test_fanout_keeps_the_representative_invocation() -> None:
     distributor = _distributor(mapping)
     invocation = object()
     state_manager = cast("MagicMock", distributor._state_manager)
-    state_manager.get_task.return_value = SimpleNamespace(invocation=invocation)
+    run_parameters = {"shots": {"value": 1024}}
+    state_manager.get_task.return_value = SimpleNamespace(
+        invocation=invocation, run_parameters=run_parameters
+    )
     execution_record = cast(
         "ExecutionRecord", SimpleNamespace(project_id="project-1", chip_id="chip-x")
     )
 
     with patch.object(distributor, "_distribute_to_qid") as distribute_to_qid:
-        distributor.distribute(MagicMock(), MagicMock(), execution_record, MagicMock(), "12")
+        distributor.distribute(
+            MagicMock(), MagicMock(), execution_record, MagicMock(), "12", apply=MagicMock()
+        )
 
     distribute_to_qid.assert_called_once()
     assert distribute_to_qid.call_args.args[4] == "3"
     assert distribute_to_qid.call_args.kwargs["invocation"] is invocation
+    assert distribute_to_qid.call_args.kwargs["run_parameters"] is run_parameters
 
 
 @pytest.mark.parametrize("representative", ["Q12", "012"])
@@ -172,6 +185,10 @@ def test_execution_mapping_reaches_the_distributor_without_a_chip_lookup() -> No
 
 class _ProbeTask:
     """Minimal task whose lifecycle calls are recorded."""
+
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
+    output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
+    batch_runner: BatchRunner | None = None
 
     def __init__(self, name: str, task_type: str = "qubit", *, is_mux_level: bool) -> None:
         self.name = name
@@ -239,9 +256,8 @@ def _executor(mux_mapping: MuxMapping | None) -> TaskExecutor:
         data_saver=MagicMock(),
         mux_mapping=mux_mapping,
     )
-    backend_saver = MagicMock()
-    executor._backend_saver = backend_saver
-    executor._mux_distributor._backend_saver = backend_saver
+    result_saver = MagicMock()
+    executor._result_saver = result_saver
     return executor
 
 
@@ -269,7 +285,7 @@ def test_unpinned_mux_task_fails_before_running_without_a_chip_lookup() -> None:
     resolve.assert_not_called()
     # Rejected before any hardware work, postprocess or save; recorded once as failed.
     assert task.calls == []
-    cast("MagicMock", executor._backend_saver).save.assert_not_called()
+    cast("MagicMock", executor._result_saver).save.assert_not_called()
     state_manager.update_task_status_to_failed.assert_called_once()
     assert state_manager.update_task_status_to_failed.call_args.args[2:4] == ("qubit", "0")
 
@@ -302,6 +318,25 @@ def test_legacy_pinned_mux_task_fans_out_through_the_executor() -> None:
         "postprocess:7",
     ]
     resolve.assert_not_called()
+
+
+def test_a_replaced_history_recorder_records_the_mux_members_too() -> None:
+    executor = _executor(MuxMapping.legacy())
+    original = cast("MagicMock", executor.history_recorder)
+    replacement = MagicMock()
+    executor.history_recorder = replacement
+    state_manager = cast("MagicMock", executor.state_manager)
+    task = _ProbeTask("CheckResonatorSpectroscopy", is_mux_level=True)
+
+    with patch("qdash.repository.chip_mux_mapping.resolve_chip_mux_mapping"):
+        _, result = _execute(executor, task, "4")
+
+    assert result.success
+    ended = {call.args[2] for call in state_manager.end_task.call_args_list}
+    assert ended == {"4", "5", "6", "7"}
+    original.record_task_result.assert_not_called()
+    # Start, refresh and end of the representative, then one record per member.
+    assert replacement.record_task_result.call_count == 3 + 3
 
 
 def _execute_batch(
@@ -338,7 +373,7 @@ def test_unpinned_mux_batch_fails_before_batch_run_without_a_chip_lookup() -> No
     resolve.assert_not_called()
     # Rejected before parameter resolution, batch_run, postprocess or any save.
     assert task.calls == []
-    cast("MagicMock", executor._backend_saver).save.assert_not_called()
+    cast("MagicMock", executor._result_saver).save.assert_not_called()
     cast("MagicMock", executor.data_saver).save_raw_data.assert_not_called()
     state_manager.put_output_parameters.assert_not_called()
     # Every qid of the batch is recorded as failed exactly once and its run ended.
@@ -539,7 +574,7 @@ class _PerQidProbeTask(_ProbeTask):
 def _per_qid_executor() -> TaskExecutor:
     executor = _executor(MuxMapping.legacy())
     cast("MagicMock", executor.data_saver).save_figures.return_value = ([], [])
-    cast("MagicMock", executor.result_processor).process_output_parameters.side_effect = (
+    cast("MagicMock", executor.result_processor).attach_metadata.side_effect = (
         lambda params, *_args: params
     )
     return executor
@@ -556,6 +591,14 @@ def _published_qids(executor: TaskExecutor) -> list[str]:
     return [call.args[3] for call in calls]
 
 
+def _saved_or_noted(executor: TaskExecutor) -> dict[str, bool]:
+    """Each qid that reached the result saver: saved (``True``) or only noted as rejected."""
+    saver = cast("MagicMock", executor._result_saver)
+    reached: dict[str, bool] = {call.args[2]: True for call in saver.save.call_args_list}
+    reached |= {call.args[2]: False for call in saver.record_rejected_note.call_args_list}
+    return reached
+
+
 def test_rejected_sibling_is_failed_while_other_siblings_publish() -> None:
     executor = _per_qid_executor()
     task = _PerQidProbeTask(rejected={"6"})
@@ -568,8 +611,13 @@ def test_rejected_sibling_is_failed_while_other_siblings_publish() -> None:
     assert failed == {"6": "mapping is ambiguous for qid=6"}
     assert set(completed) == {"4", "5", "7"}
     assert _published_qids(executor) == ["4", "5", "7"]
-    saver = cast("MagicMock", executor._backend_saver)
-    assert [call.args[2] for call in saver.save_mux_qid.call_args_list] == ["5", "7"]
+    # Every member reaches the result saver; only accepted ones are saved.
+    assert _saved_or_noted(executor) == {
+        "4": True,
+        "5": True,
+        "6": False,
+        "7": True,
+    }
     # The rejected sibling still keeps its figure for review.
     figures = cast("MagicMock", executor.data_saver).save_figures.call_args_list
     saved = {call.args[3]: call.args[0][0].layout.title.text for call in figures}
@@ -649,10 +697,12 @@ def test_rejected_representative_still_fans_out_and_then_fails() -> None:
     assert set(failed) == {"4"}
     assert set(completed) == {"5", "6", "7"}
     assert _published_qids(executor) == ["5", "6", "7"]
-    saver = cast("MagicMock", executor._backend_saver)
-    saver.save.assert_called_once()
-    assert saver.save.call_args.args[2] == "4"
-    assert saver.save.call_args.args[4] is False
+    assert _saved_or_noted(executor) == {
+        "4": False,
+        "5": True,
+        "6": True,
+        "7": True,
+    }
 
 
 def test_rejected_non_mux_task_does_not_fan_out() -> None:
@@ -813,7 +863,7 @@ def test_a_member_history_failure_after_the_batch_measured_is_never_retried(kind
 
 @pytest.mark.parametrize("kind", ["too_large", "invalid", "group"])
 def test_bson_and_grouped_database_errors_are_persistence_failures(kind: str) -> None:
-    from qdash.workflow.engine.task.executor import _is_persistence_failure
+    from qdash.workflow.engine.task.errors import is_persistence_failure
 
-    assert _is_persistence_failure(_member_history_failure(kind))
-    assert not _is_persistence_failure(ExceptionGroup("other", [ValueError("bad fit")]))
+    assert is_persistence_failure(_member_history_failure(kind))
+    assert not is_persistence_failure(ExceptionGroup("other", [ValueError("bad fit")]))

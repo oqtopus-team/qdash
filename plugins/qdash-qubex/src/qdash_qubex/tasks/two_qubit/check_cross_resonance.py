@@ -19,8 +19,8 @@ from qdash.plugin_sdk import (
     inputs,
     outputs,
 )
+from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
-from qdash_qubex.tasks import params
 from qdash_qubex.tasks._runtime.figures import build_figures
 from qdash_qubex.tasks._runtime.output_units import to_ghz
 from qdash_qubex.tasks._runtime.raw_data import cr_tomography_raw_data
@@ -35,7 +35,6 @@ from qdash_qubex.tasks.base import (
 )
 from qdash_qubex.tasks.two_qubit.cr_controls import (
     copy_cr_entry,
-    cr_pair_label,
     put_back_cr_entry,
     require_fresh_cr_entry,
     validate_fraction,
@@ -413,36 +412,36 @@ class CheckCrossResonance(QubexTask):
         if ramptime is not None:
             optional["ramptime"] = validate_ramptime(ramptime)
         exp = self.get_experiment(backend)
-        label = cr_pair_label(exp, qid)  # e.g., "0-1" → "Q00-Q01"
-        control, target = (
-            exp.get_qubit_label(int(q)) for q in qid.split("-")
-        )  # e.g., "0-1" → "Q00","Q01"
+        label = self.get_coupling_label(backend, qid)
+        control, target = self.get_coupling_labels(backend, qid)
 
-        for role, qubit in (("control", control), ("target", target)):
-            readout_amplitude = self.input_parameters[f"{role}_readout_amplitude"]
-            if readout_amplitude.value is not None:
-                exp.params.readout_amplitude[qubit] = readout_amplitude.value
+        readout_amplitudes = {
+            qubit: float(parameter.value)
+            for role, qubit in (("control", control), ("target", target))
+            if (parameter := self.input_parameters[f"{role}_readout_amplitude"]).value is not None
+        }
 
         x90 = {
             control: exp.drag_hpi_pulse[control],
             target: exp.drag_hpi_pulse[target],
         }
         previous = copy_cr_entry(exp.calib_note, label)
-        try:
-            raw_result = exp.obtain_cr_params(
-                control,
-                target,
-                x90=x90,
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
-                adiabatic_safe_factor=adiabatic_safe_factor,
-                max_amplitude=max_amplitude,
-                max_time_range=self.run_parameters["max_time_range"].get_value(),
-                **optional,
-            )
-        except BaseException:
-            put_back_cr_entry(exp.calib_note, label, previous)
-            raise
+        with self.session_overrides(backend, readout_amplitude=readout_amplitudes):
+            try:
+                raw_result = exp.obtain_cr_params(
+                    control,
+                    target,
+                    x90=x90,
+                    n_shots=self.run_parameters["shots"].get_value(),
+                    shot_interval=self.run_parameters["interval"].get_value(),
+                    adiabatic_safe_factor=adiabatic_safe_factor,
+                    max_amplitude=max_amplitude,
+                    max_time_range=self.run_parameters["max_time_range"].get_value(),
+                    **optional,
+                )
+            except BaseException:
+                put_back_cr_entry(exp.calib_note, label, previous)
+                raise
         # The stored fit is checked in postprocess, after the tomography history is saved.
         return RunResult(
             raw_result={

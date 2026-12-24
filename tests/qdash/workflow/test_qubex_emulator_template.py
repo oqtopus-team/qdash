@@ -11,12 +11,13 @@ from qdash.api.services.flow.target_defaults import (
     flow_parameter_names,
     resolve_target_defaults,
 )
+from qdash.calibration import sweep
 from qdash.datamodel.flow_targets import FlowTargetOverride
 from qdash.datamodel.task_call import TaskCall
 from qdash.workflow.service._internal.flow_targets import override_target
 from qdash.workflow.service.targets import MuxTargets, QubitTargets
 from tests.qdash.workflow.calibration_session_fake import FakeContext, install_fake_session
-from tests.qdash.workflow.task_call_helpers import names
+from tests.qdash.workflow.task_call_helpers import effective_settings, names, settings
 
 emulator_template = importlib.import_module("qdash_qubex_emulator.templates.qubex_emulator")
 
@@ -43,6 +44,11 @@ def test_defaults_to_every_mux_scheduled_like_hardware() -> None:
     assert targets.exclude_qids == []
     [step] = result["steps"]
     assert names(step.tasks) == names(emulator_template.QUBEX_EMULATOR_CALIBRATION_TASKS)
+    calls = dict(effective_settings(step.tasks))
+    expected = settings(run={"time_range": sweep.logspace(2, 6, 41)})
+    assert calls["CheckT1"] == expected
+    assert calls["CheckT2Echo"] == expected
+    assert calls["CheckRamsey"] == settings(run={"interval": 384 * 1024})
     # The hardware templates (bringup, check_waveform) default to the box-aware scheduler.
     assert step.execution_mode == "parallel_by_mux"
 

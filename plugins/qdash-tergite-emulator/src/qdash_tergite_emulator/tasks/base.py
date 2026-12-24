@@ -281,10 +281,5 @@ class TergiteEmulatorTask(BaseTask):
             ),
         )
         if error is not None:
-            return PostProcessResult(output_parameters={}, figures=[figure], validation_error=error)
-        for name, (value, value_error) in values.items():
-            self.output_parameters[name].value = value
-            self.output_parameters[name].error = value_error
-        return PostProcessResult(
-            output_parameters=self.attach_execution_id(execution_id), figures=[figure]
-        )
+            return self.reject(error, figures=[figure])
+        return self.accept(outputs=values, figures=[figure])

@@ -1,5 +1,5 @@
 {
-  "description": "Agent presentation contract v1 cases shared by the runtime (agent-runtime/src/presentation/presentation.ts), the API relay (qdash.api.services.runtime_presentation) and the chat (ui). runtime_events: the turn events a runtime stream reads. presentation: the envelopes the runtime sends for them. sse: the SSE events the API relays to the chat for them (step run_chat, no evaluation recorder, no extra result); the legacy NDJSON adapter yields the same SSE from runtime_events. ':' is an SSE comment (keepalive).",
+  "description": "Agent presentation contract v1 cases shared by the runtime (agent-runtime/src/presentation/presentation.ts), the API relay (qdash.api.services.agent.runtime_presentation) and the chat (ui). runtime_events: the turn events a runtime stream reads. presentation: the envelopes the runtime sends for them. sse: the SSE events the API relays to the chat for them (step run_chat, no evaluation recorder, no extra result); the legacy NDJSON adapter yields the same SSE from runtime_events. ':' is an SSE comment (keepalive).",
   "version": 1,
   "cases": [
     {
@@ -261,6 +261,31 @@
         ["status", {"step": "thinking", "message": "AI is thinking...", "completed_tools": ["Submit triage report"]}],
         ["status", {"step": "complete", "message": "Done"}],
         ["result", {"blocks": [{"type": "text", "content": "Reported.", "chart": null}], "assessment": null, "entry_id": "4"}]
+      ]
+    },
+    {
+      "name": "codemode_calls",
+      "description": "A Code Mode script's result carries the tool calls it made as a list, beside its printed output.",
+      "runtime_events": [
+        {"type": "tool_start", "name": "codemode", "id": "s1"},
+        {"type": "tool_end", "name": "codemode", "id": "s1", "isError": true, "output": "mean 5.01\n\nTool calls: 2, 1 failed\ndone      qdash_list_chips (12 ms)\nerror     qdash_get_qubit (40 ms): QDash answered 503", "codemode_calls": [{"name": "qdash_list_chips", "status": "done", "durationMs": 12}, {"name": "qdash_get_qubit", "status": "error", "durationMs": 40, "error": "QDash answered 503"}]},
+        {"type": "done", "text": "QDash is unavailable.", "entry_id": "5"}
+      ],
+      "presentation": [
+        {"v": 1, "event": "tool_start", "data": {"id": "s1", "tool": "codemode", "label": "Code mode script", "args": null}},
+        {"v": 1, "event": "status", "data": {"step": "tool_call", "tool": "codemode", "message": "Code mode script..."}},
+        {"v": 1, "event": "tool_end", "data": {"id": "s1", "tool": "codemode", "label": "Code mode script", "is_error": true, "output": "mean 5.01\n\nTool calls: 2, 1 failed\ndone      qdash_list_chips (12 ms)\nerror     qdash_get_qubit (40 ms): QDash answered 503", "codemode_calls": [{"name": "qdash_list_chips", "status": "done", "duration_ms": 12}, {"name": "qdash_get_qubit", "status": "error", "duration_ms": 40, "error": "QDash answered 503"}]}},
+        {"v": 1, "event": "status", "data": {"step": "thinking", "message": "AI is thinking...", "completed_tools": ["Code mode script"]}},
+        {"v": 1, "event": "status", "data": {"step": "complete", "message": "Done"}},
+        {"v": 1, "event": "result", "data": {"blocks": [{"type": "text", "content": "QDash is unavailable.", "chart": null}], "assessment": null, "entry_id": "5"}, "internal": {"answer": "QDash is unavailable."}}
+      ],
+      "sse": [
+        ["tool_start", {"id": "s1", "tool": "codemode", "label": "Code mode script", "args": null}],
+        ["status", {"step": "tool_call", "tool": "codemode", "message": "Code mode script..."}],
+        ["tool_end", {"id": "s1", "tool": "codemode", "label": "Code mode script", "is_error": true, "output": "mean 5.01\n\nTool calls: 2, 1 failed\ndone      qdash_list_chips (12 ms)\nerror     qdash_get_qubit (40 ms): QDash answered 503", "codemode_calls": [{"name": "qdash_list_chips", "status": "done", "duration_ms": 12}, {"name": "qdash_get_qubit", "status": "error", "duration_ms": 40, "error": "QDash answered 503"}]}],
+        ["status", {"step": "thinking", "message": "AI is thinking...", "completed_tools": ["Code mode script"]}],
+        ["status", {"step": "complete", "message": "Done"}],
+        ["result", {"blocks": [{"type": "text", "content": "QDash is unavailable.", "chart": null}], "assessment": null, "entry_id": "5"}]
       ]
     },
     {

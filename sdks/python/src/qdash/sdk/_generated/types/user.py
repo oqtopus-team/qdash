@@ -21,5 +21,9 @@ class User(UniversalBaseModel):
     default_project_id: typing.Optional[str] = None
     must_change_password: typing.Optional[bool] = None
     system_role: typing.Optional[SystemRole] = None
+    can_create_projects: typing.Optional[bool] = pydantic.Field(default=None)
+    """
+    Whether an administrator allowed the user to create projects they own
+    """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

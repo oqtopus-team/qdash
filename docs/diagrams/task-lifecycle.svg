@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1050 470" role="img" aria-label="TaskExecutor.execute() runs seven phases for one target. TaskStateManager holds task state in memory throughout; TaskHistoryRecorder writes the initial and final history records; FilesystemCalibDataSaver writes raw data before postprocessing and figures afterwards; BackendSaver promotes outputs only in phase six and is skipped when update_calibration_parameters is False. Execution state is persisted separately through ExecutionRecord.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1050 470" role="img" aria-label="TaskExecutor.execute() runs seven phases for one target. TaskStateManager holds task state in memory throughout; TaskHistoryRecorder writes the initial and final history records; FilesystemCalibDataSaver writes raw data before postprocessing and figures afterwards; ResultSaver promotes outputs only in phase six and is skipped when update_calibration_parameters is False. Execution state is persisted separately through ExecutionRecord.">
   <style>
     .qd-root { font-family: var(--vp-font-family-base, -apple-system, "Segoe UI", Roboto, sans-serif); }
     .qd-title { fill: var(--vp-c-text-1, #1f2328); font-size: 14px; font-weight: 600; text-anchor: middle; }
@@ -90,7 +90,7 @@
     <circle cx="863" cy="247" r="5" class="qd-tl-dot-store"/>
     <text x="863" y="268" class="qd-tl-mark">figures</text>
     <rect x="20" y="288" width="1016" height="44" rx="6" class="qd-tl-store"/>
-    <text x="32" y="307" class="qd-tl-name">BackendSaver</text>
+    <text x="32" y="307" class="qd-tl-name">ResultSaver</text>
     <text x="32" y="323" class="qd-tl-sink">qubit · coupling accepted state</text>
     <circle cx="863" cy="303" r="5" class="qd-tl-dot-store"/>
     <text x="863" y="324" class="qd-tl-mark">promote outputs</text>

@@ -53,12 +53,13 @@ def test_the_registry_lists_every_registered_task_by_category():
 def test_initial_parameters_chain_to_t1(make_backend, sessions, store):
     backend = make_backend()
 
-    _, resonator = execute(CheckResonatorSpectroscopy, backend, store)
+    resonator_task, resonator = execute(CheckResonatorSpectroscopy, backend, store)
     assert resonator.validation_error is None
     readout = resonator.output_parameters["readout_frequency"]
     assert readout.value == pytest.approx(7.25)
     assert readout.unit == "GHz"
-    assert readout.execution_id == "exec-1"
+    # QDash attaches the execution id; accept() leaves the task's declared outputs unchanged.
+    assert resonator_task.output_parameters["readout_frequency"].execution_id == ""
     session = sessions[0]
     name, targets, parameters = session.runs[-1]
     assert (name, targets) == ("resonator_spectroscopy", [0])

@@ -10,7 +10,7 @@ from typing import Any, cast
 import numpy as np
 import pytest
 
-from qdash.api.services.flow.flow_metadata import declared_session_name
+from qdash.api.lib.flow_metadata import declared_session_name
 from qdash.api.services.flow.validation import validate_flow_code
 from qdash.common.config.plugins import get_tasks
 from qdash.plugin_sdk import BaseTask
@@ -103,7 +103,8 @@ def test_bringupv2_differs_from_bringup_only_in_mapping_and_multiplexing() -> No
         dumped = call.model_dump()
         parameter = MULTIPLEX_PARAMETERS.get(call.name)
         if parameter is not None:
-            assert dumped["run"].pop(parameter) is True
+            multiplexed = dumped["run"].pop(parameter)
+            assert multiplexed is True
         v2_calls.append(dumped)
 
     assert v2_calls == [call.model_dump() for call in bringup_module.BRINGUP_TASKS]

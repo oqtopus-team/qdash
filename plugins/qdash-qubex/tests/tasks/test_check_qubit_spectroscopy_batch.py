@@ -55,6 +55,9 @@ class FakeExperiment:
     def get_qubit_label(self, qid: int) -> str:
         return f"Q{qid:02d}"
 
+    def get_resonator_label(self, qid: int) -> str:
+        return "R" + self.get_qubit_label(qid)
+
     def qubit_spectroscopy(self, label: str, **kwargs: Any) -> dict[str, Any]:
         self.spectroscopy_calls.append(
             {"label": label, "active_overrides": dict(self.active_overrides), **kwargs}
@@ -306,7 +309,7 @@ def test_executor_records_each_qubits_own_window_sweep(monkeypatch) -> None:
         name="CheckQubitSpectroscopy", qid="0", task_id="task-001", status=TaskStatusModel.RUNNING
     )
     result_processor = MagicMock()
-    result_processor.process_output_parameters.return_value = {}
+    result_processor.attach_metadata.return_value = {}
     data_saver = MagicMock()
     data_saver.save_figures.return_value = ([], [])
     executor = TaskExecutor(
@@ -351,7 +354,7 @@ def test_batch_inputs_hook_narrows_the_sweep_without_multiplexing(monkeypatch) -
 
 def _executor(state_manager: MagicMock) -> TaskExecutor:
     result_processor = MagicMock()
-    result_processor.process_output_parameters.return_value = {}
+    result_processor.attach_metadata.return_value = {}
     data_saver = MagicMock()
     data_saver.save_figures.return_value = ([], [])
     return TaskExecutor(

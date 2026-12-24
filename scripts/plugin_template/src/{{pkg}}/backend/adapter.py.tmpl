@@ -1,0 +1,190 @@
+"""The ``{{backend}}`` backend QDash builds from the session config of each execution.
+
+The controller behind the backend is pluggable: :class:`{{cls}}Backend` takes an optional
+``runner_factory`` and hands it to its session. The default runs the in-memory mock for a
+``mock://`` controller and loads the vendor SDK only for a real one, through
+:mod:`~{{pkg}}.backend.runtime`, so QDash imports this module without the plugin's
+``backend`` extra.
+"""
+
+from __future__ import annotations
+
+{{#calibration_note}}
+import copy
+import json
+{{/calibration_note}}
+import threading
+{{#calibration_note}}
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+{{/calibration_note}}
+{{^calibration_note}}
+from typing import TYPE_CHECKING
+{{/calibration_note}}
+
+{{#calibration_note}}
+from qdash.plugin_sdk import BaseBackend, CalibrationNoteCapability
+{{/calibration_note}}
+{{^calibration_note}}
+from qdash.plugin_sdk import BaseBackend
+{{/calibration_note}}
+from typing_extensions import override
+
+from {{pkg}} import __version__
+from {{pkg}}.backend.config import (
+    {{cls}}Config,
+)
+from {{pkg}}.backend.session import (
+    {{cls}}Session,
+)
+from {{pkg}}.manifest import BACKEND_NAME
+
+if TYPE_CHECKING:
+{{#calibration_note}}
+    from collections.abc import Mapping
+
+    from qdash.plugin_sdk import BackendCapability, BackendSessionConfig
+{{/calibration_note}}
+{{^calibration_note}}
+    from qdash.plugin_sdk import BackendSessionConfig
+{{/calibration_note}}
+
+    from {{pkg}}.backend.experiment import RunnerFactory
+
+
+class {{cls}}Backend(BaseBackend):
+    """Backend QDash builds for each calibration execution.
+
+{{#calibration_note}}
+    Every instance owns its session and note, so backends built and connected concurrently
+    on worker threads share no mutable state.
+{{/calibration_note}}
+{{^calibration_note}}
+    Every instance owns its session, so backends built and connected concurrently on worker
+    threads share no mutable state.
+{{/calibration_note}}
+
+    Args:
+        config: The session config QDash passes.
+        runner_factory: Builds the controller runner when the backend connects; the default
+            is :func:`~{{pkg}}.backend.session.default_runner_factory`.
+    """
+
+    name = BACKEND_NAME
+
+    def __init__(
+        self,
+        config: BackendSessionConfig,
+        *,
+        runner_factory: RunnerFactory | None = None,
+    ) -> None:
+        """Read the configuration; nothing connects until :meth:`connect`."""
+        self._config = {{cls}}Config.from_session(config)
+        self._runner_factory = runner_factory
+        self._session: {{cls}}Session | None = None
+{{#calibration_note}}
+        self._note: dict[str, dict[str, Any]] = {}
+{{/calibration_note}}
+        self._state = threading.Lock()
+
+    @property
+    def config(self) -> {{cls}}Config:
+        """The backend's configuration."""
+        return self._config
+
+    @override
+    def connect(self) -> None:
+        self._open_session()
+
+    @override
+    def disconnect(self) -> None:
+        with self._state:
+            session, self._session = self._session, None
+        if session is not None:
+            session.close()
+
+    @property
+    @override
+    def is_connected(self) -> bool:
+        return self._session is not None
+
+    @override
+    def version(self) -> str:
+        return f"{BACKEND_NAME} {__version__}"
+
+    @override
+    def get_instance(self) -> {{cls}}Session:
+        return self._open_session()
+
+    def _open_session(self) -> {{cls}}Session:
+        with self._state:
+            if self._session is None:
+                session = {{cls}}Session(
+                    self._config,
+                    runner_factory=self._runner_factory,
+                )
+                session.open()
+                self._session = session
+            return self._session
+{{#calibration_note}}
+
+    @override
+    def get_capabilities(self) -> tuple[BackendCapability, ...]:
+        notes = {{cls}}CalibrationNotes(backend=self)
+        return (*self.capabilities, notes)
+
+    def record_note(self, qid: str, entries: Mapping[str, Any]) -> None:
+        """Add ``entries`` to qubit ``qid``'s part of the calibration note."""
+        with self._state:
+            self._note.setdefault(qid, {}).update(entries)
+
+    def get_note(self) -> dict[str, dict[str, Any]]:
+        """A copy of the calibration note, keyed by qid."""
+        with self._state:
+            return copy.deepcopy(self._note)
+
+    def save_note(self, path: Path) -> Path:
+        """Write the calibration note to ``path`` as JSON and return ``path``."""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        text = json.dumps(self.get_note(), indent=2, sort_keys=True)
+        path.write_text(f"{text}\n", encoding="utf-8")
+        return path
+
+
+def note_path(calib_dir: str, task_manager_id: str) -> Path:
+    """Where an execution's calibration note is written."""
+    return Path(calib_dir) / "calib_note" / f"{task_manager_id}.json"
+
+
+@dataclass(frozen=True)
+class {{cls}}CalibrationNotes(CalibrationNoteCapability):
+    """Writes the backend's calibration note where QDash expects it."""
+
+    backend: {{cls}}Backend
+
+    @override
+    def save_note(
+        self,
+        username: str,
+        chip_id: str,
+        calib_dir: str,
+        execution_id: str,
+        task_manager_id: str,
+        project_id: str | None = None,
+    ) -> None:
+        self.backend.save_note(note_path(calib_dir, task_manager_id))
+
+    @override
+    def update_note(
+        self,
+        username: str,
+        chip_id: str,
+        calib_dir: str,
+        execution_id: str,
+        task_manager_id: str,
+        project_id: str | None = None,
+        qid: str | None = None,
+    ) -> None:
+        self.backend.save_note(note_path(calib_dir, task_manager_id))
+{{/calibration_note}}

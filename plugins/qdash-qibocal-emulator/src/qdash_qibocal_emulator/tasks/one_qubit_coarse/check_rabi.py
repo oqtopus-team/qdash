@@ -85,7 +85,7 @@ class CheckRabi(QibocalEmulatorTask):
 
     @override
     def run(self, backend: BaseBackend, qid: str) -> RunResult:
-        start, stop, step = (float(v) for v in self.run_value("amplitude_range"))
+        start, stop, step = self.run_bounds("amplitude_range")
         return self.run_protocol(
             backend,
             qid,
@@ -93,8 +93,8 @@ class CheckRabi(QibocalEmulatorTask):
                 "min_amp": start,
                 "max_amp": stop,
                 "step_amp": step,
-                "pulse_length": self.run_value("pulse_duration"),
-                "nshots": self.run_value("shots"),
+                "pulse_length": self.run_float("pulse_duration"),
+                "nshots": self.run_int("shots"),
             },
         )
 
@@ -139,13 +139,7 @@ class CheckRabi(QibocalEmulatorTask):
             marker_label="pi_amplitude",
         )
         if amplitude is None or amplitude <= 0 or duration is None or duration <= 0:
-            return PostProcessResult(
-                output_parameters={},
-                figures=[figure],
-                validation_error=f"Rabi fit failed for qid={qid}",
-            )
-        self.output_parameters["pi_amplitude"].value = amplitude
-        self.output_parameters["pi_duration"].value = duration
-        return PostProcessResult(
-            output_parameters=self.attach_execution_id(execution_id), figures=[figure]
+            return self.reject(f"Rabi fit failed for qid={qid}", figures=[figure])
+        return self.accept(
+            outputs={"pi_amplitude": amplitude, "pi_duration": duration}, figures=[figure]
         )

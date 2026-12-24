@@ -1,0 +1,31 @@
+# config/app/plugins.yaml entry for a lab's LabOne Q setup. Replace every <...> placeholder;
+# preflight refuses to connect in hardware mode while one remains in the options or in the
+# device setup descriptor. /laboneq_config is the LABONEQ_CONFIG_DIR the Compose overlay mounts.
+backends:
+  laboneq:
+    description: "Zurich Instruments LabOne Q (experimental)"
+    work_pool: "laboneq-pool"
+    options:
+      mode: hardware
+      # The LabOne Data Server the instruments are registered with.
+      server_host: "<DATA_SERVER_HOST>"
+      server_port: 8004
+      setup_name: qdash_laboneq_lab
+      device_setup: /laboneq_config/device_setup.yaml
+      qpu: /laboneq_config/qpu.json
+      # A directory every user of these instruments can reach, so their runs wait for each
+      # other; leave it out to coordinate only within one worker.
+      lock_dir: /laboneq_locks
+      lock_scope: execution
+      lock_timeout_s: 900
+      connect_timeout_s: 120
+      run_timeout_s: 900
+      # Optional: export accepted parameters as versioned serialized QPUs.
+      export_dir: /laboneq_exports
+    tasks:
+      One Qubit:
+        - CheckResonatorSpectroscopy
+        - CheckQubitSpectroscopy
+        - CheckRabi
+        - CheckT1
+        - CheckRamsey

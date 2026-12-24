@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, ClassVar, Final
+from typing import Any, ClassVar, Final
 
 import numpy as np
 from typing_extensions import override
@@ -31,12 +31,10 @@ from qdash_qm.tasks.base import (
     check_scaled_peak,
     check_sweep,
     check_wait_ns,
+    fit_quality,
     retune,
 )
 from qdash_qm.tasks.qua_compat import declare_output_stream, settle_after_readout
-
-if TYPE_CHECKING:
-    from qdash_qm.backend import QMBackend
 
 PROGRAM_NAME: Final = "qm.qua.t2_echo"
 _NS_PER_US: Final = 1_000.0
@@ -176,7 +174,7 @@ class CheckT2Echo(QMTask):
                 each half is a valid QUA wait, or a count is invalid.
 
         """
-        delays_ns = check_sweep("delay_range", self.run_sweep("delay_range"))
+        delays_ns = check_sweep("delay_range", self.run_int_sweep("delay_range"))
         if delays_ns[0] < _MIN_ECHO_NS or any(d % _ECHO_GRID_NS for d in delays_ns):
             raise ValueError(
                 f"delay_range must be multiples of {_ECHO_GRID_NS} ns of at least "
@@ -184,8 +182,8 @@ class CheckT2Echo(QMTask):
             )
         n_avg = check_count("n_avg", self.run_int("n_avg"))
         relaxation_ns = check_wait_ns("relaxation_ns", self.run_int("relaxation_ns"))
-        drive_hz = self.input_hz("qubit_frequency")
-        readout_hz = self.input_hz("readout_frequency")
+        drive_hz = self.input_float("qubit_frequency", unit=Unit.Hz)
+        readout_hz = self.input_float("readout_frequency", unit=Unit.Hz)
         return QuaProgramRequest(
             name=PROGRAM_NAME,
             qubit=qubit,
@@ -204,13 +202,6 @@ class CheckT2Echo(QMTask):
                 "readout_frequency_hz": readout_hz,
             },
         )
-
-    @override
-    def run(self, backend: QMBackend, qid: str) -> RunResult:
-        """Run the echo program on the QuAM qubit of ``qid``."""
-        qm_backend = self.qm_backend(backend)
-        request = self.program_request(qm_backend.resolve_qubit(qid))
-        return RunResult(raw_result=qm_backend.run_qua_program(request))
 
     @override
     def postprocess(
@@ -242,13 +233,20 @@ class CheckT2Echo(QMTask):
             marker=t2_us,
             marker_label="T2 echo",
         )
+        quality = fit_quality(fit)
         if problem is not None or fit is None or t2_us is None:
-            return self.reject(qid, problem or "no fit", figure)
+            return self.reject(
+                self.rejection(qid, problem or "no fit"), figures=[figure], quality_metrics=quality
+            )
         if t2_us <= 0:
-            return self.reject(qid, f"the fitted T2 echo {t2_us} μs is not positive", figure)
+            return self.reject(
+                self.rejection(qid, f"the fitted T2 echo {t2_us} μs is not positive"),
+                figures=[figure],
+                quality_metrics=quality,
+            )
         error = fit.errors["tau"]
-        self.output_parameters["t2_echo"].value = t2_us
-        self.output_parameters["t2_echo"].error = None if error is None else error / _NS_PER_US
-        return PostProcessResult(
-            output_parameters=self.attach_execution_id(execution_id), figures=[figure]
+        return self.accept(
+            outputs={"t2_echo": (t2_us, None if error is None else error / _NS_PER_US)},
+            figures=[figure],
+            quality_metrics=quality,
         )

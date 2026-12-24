@@ -3,7 +3,8 @@
  *
  * The server reports itself draining on `/health` and refuses new work with
  * 503, then waits for every store hold to be released and every running
- * `/evaluate` and remote MCP request to answer. It keeps listening meanwhile:
+ * `/evaluate`, remote MCP request, and store read (a context read or a handoff,
+ * which may wait on the model) to answer. It keeps listening meanwhile:
  * a remote MCP call waiting on its user's approval gets that answer in a POST
  * of its own, possibly on a new connection, which the endpoint still admits
  * while draining. Only once the work is done, or the grace period is over,
@@ -33,6 +34,11 @@ export interface ShutdownOptions {
   server: ShutdownTarget;
   /** The holds of the stores in use; empty once every store is closed. */
   holds: { readonly size: number };
+  /**
+   * The stores being read without a hold, such as a handoff waiting for its brief; empty once
+   * every read has closed its store.
+   */
+  readers?: { readonly size: number };
   /** The requests running without a store hold; `evaluating` is 0 once they have answered. */
   load?: { readonly evaluating: number };
   /**
@@ -41,6 +47,12 @@ export interface ShutdownOptions {
    * ends its sessions before the process exits.
    */
   remote?: { readonly active: number; drain?(): void; close?(): Promise<void> };
+  /**
+   * Releases process-wide resources once the server has stopped, such as the model
+   * runtime, whose `dispose()` waits for credential writes in progress. A failure is
+   * logged and does not stop the exit.
+   */
+  dispose?(): Promise<void>;
   graceMs: number;
   exit(code: number): void;
   log?(message: string): void;
@@ -68,12 +80,13 @@ export function gracefulShutdown(options: ShutdownOptions): GracefulShutdown {
   let running: Promise<void> | undefined;
   const evaluating = () => options.load?.evaluating ?? 0;
   const remote = () => options.remote?.active ?? 0;
-  const busy = () => options.holds.size > 0 || evaluating() > 0 || remote() > 0;
+  const reading = () => options.readers?.size ?? 0;
+  const busy = () => options.holds.size > 0 || reading() > 0 || evaluating() > 0 || remote() > 0;
 
   async function drain(signal: string): Promise<void> {
     log(
-      `[agent-runtime] ${signal}: draining ${options.holds.size} open store(s) and ` +
-        `${evaluating()} evaluation(s)`,
+      `[agent-runtime] ${signal}: draining ${options.holds.size} open store(s), ` +
+        `${reading()} store read(s), and ${evaluating()} evaluation(s)`,
     );
     setForceTimer(() => {
       log("[agent-runtime] shutdown did not finish; forcing exit");
@@ -88,8 +101,9 @@ export function gracefulShutdown(options: ShutdownOptions): GracefulShutdown {
     }
     if (busy()) {
       log(
-        `[agent-runtime] ${options.holds.size} store(s) still open and ${evaluating()} ` +
-          `evaluation(s) still running after ${options.graceMs} ms; exiting, open stores ` +
+        `[agent-runtime] ${options.holds.size} store(s) still open, ${reading()} store ` +
+          `read(s) and ${evaluating()} evaluation(s) still running after ${options.graceMs} ` +
+          "ms; exiting, open stores " +
           "recover on the next start",
       );
     }
@@ -97,6 +111,11 @@ export function gracefulShutdown(options: ShutdownOptions): GracefulShutdown {
     // Sessions (writes enabled) hold open streams; end them before the connections close.
     await options.remote?.close?.().catch(() => undefined);
     options.server.closeAllConnections();
+    try {
+      await options.dispose?.();
+    } catch (error) {
+      log(`[agent-runtime] shutdown cleanup failed: ${String(error)}`);
+    }
     options.exit(0);
   }
 

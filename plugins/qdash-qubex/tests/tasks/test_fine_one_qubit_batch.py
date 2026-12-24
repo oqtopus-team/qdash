@@ -13,7 +13,7 @@ from qubex.experiment.models.result import Result
 
 from qdash.common.mux_mapping import MuxMapping
 from qdash.plugin_sdk import BaseTask, inputs
-from qdash_qubex.tasks import params
+from qdash_qubex import params
 from qdash_qubex.tasks._multiplexed.one_qubit import (
     LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION,
     OneQubitBatchRunner,
@@ -39,7 +39,7 @@ from qdash_qubex.tasks.one_qubit_coarse.check_optimal_readout_frequency import (
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from qdash.plugin_sdk import InputParameterSpec
+    from qdash.plugin_sdk import InputParameterSpec, PostProcessResult, RunResult
 
 QIDS = [str(qid) for qid in range(12)]
 GROUPS = [["0", "4", "8"], ["1", "5", "9"], ["2", "6", "10"], ["3", "7", "11"]]
@@ -50,6 +50,15 @@ def _runner(task: BaseTask) -> OneQubitBatchRunner:
     runner = task.batch_runner
     assert isinstance(runner, OneQubitBatchRunner)
     return runner
+
+
+def _postprocess(
+    task: BaseTask, backend: Any, run_result: RunResult, qid: str
+) -> PostProcessResult:
+    """Postprocess batch qid ``qid`` as the executor does, through ``task``'s runner."""
+    result = _runner(task).postprocess(backend, "exec", run_result, qid)
+    assert result is not None
+    return result
 
 
 class Quel3ExecutionOutcomeUnknown(RuntimeError):
@@ -86,6 +95,7 @@ class FakeExperiment:
         self.saves = 0
         self.calib_note = SimpleNamespace(save=self._save)
         self.params = SimpleNamespace(readout_amplitude={}, control_amplitude={})
+        self.readout_amplitudes_seen: list[dict[str, float]] = []
         self.drag_hpi_pulse: dict[str, str] = {
             _label(qid): f"x90:{_label(qid)}" for qid in range(64)
         }
@@ -104,6 +114,7 @@ class FakeExperiment:
     def _record(self, name: str, targets: Iterable[str], **kwargs: Any) -> list[str]:
         labels = list(targets)
         self.calls.append((name, labels, kwargs))
+        self.readout_amplitudes_seen.append(dict(self.params.readout_amplitude))
         if self.raise_on_call is not None:
             raise self.raise_on_call
         if self.fail_target in labels:
@@ -372,11 +383,12 @@ class TestReadoutOptimization:
         single = single_task.postprocess(backend, "exec", single_task.run(backend, "4"), "4")
         batch_task = task_class()
 
-        batched = batch_task.postprocess(
-            backend, "exec", _runner(batch_task).run(backend, ["0", "4"]), "4"
+        batched = _postprocess(
+            batch_task, backend, _runner(batch_task).run(backend, ["0", "4"]), "4"
         )
 
-        assert batched.validation_error == single.validation_error is None
+        assert batched.validation_error is None
+        assert single.validation_error is None
         assert _outputs(batched) == _outputs(single)
 
 
@@ -396,9 +408,10 @@ class TestReadoutClassification:
         assert sorted(path.name for path in saved.iterdir()) == [
             f"{_label(qid)}.pkl" for qid in QIDS
         ]
-        assert backend.exp.params.readout_amplitude == {
-            _label(qid): pytest.approx(0.01 * (1 + int(qid))) for qid in QIDS
-        }
+        assert backend.exp.readout_amplitudes_seen == [
+            {_label(qid): pytest.approx(0.01 * (1 + int(qid))) for qid in group} for group in GROUPS
+        ]
+        assert backend.exp.params.readout_amplitude == {}
 
     @pytest.mark.parametrize("simultaneous_shape", [True, False])
     def test_state_data_reads_both_qubex_shapes(self, simultaneous_shape: bool) -> None:
@@ -419,9 +432,10 @@ class TestReadoutClassification:
         backend = _backend(ReadoutClassification, ["0", "4"])
         task = ReadoutClassification()
 
-        batched = task.postprocess(backend, "exec", task.batch_runner.run(backend, ["0", "4"]), "4")
+        batched = _postprocess(task, backend, _runner(task).run(backend, ["0", "4"]), "4")
 
-        assert batched.validation_error == single.validation_error is None
+        assert batched.validation_error is None
+        assert single.validation_error is None
         assert _outputs(batched) == _outputs(single)
         assert len(batched.figures) == len(single.figures) == 3
         assert batched.warnings == single.warnings == []
@@ -568,7 +582,7 @@ class TestRandomizedBenchmarking:
         assert sorted(run_result.raw_result.results) == ["0", "8"]
         assert run_result.r2 is not None
         assert "4" not in run_result.r2
-        failed = task.postprocess(backend, "exec", run_result, "4")
+        failed = _postprocess(task, backend, run_result, "4")
         assert failed.validation_error == run_result.raw_result.errors["4"]
 
     def test_a_qubit_without_a_fit_r2_fails_alone(self) -> None:
@@ -606,9 +620,10 @@ class TestRandomizedBenchmarking:
         single = single_task.postprocess(backend, "exec", single_task.run(backend, "4"), "4")
         task = task_class()
 
-        batched = task.postprocess(backend, "exec", _runner(task).run(backend, ["0", "4"]), "4")
+        batched = _postprocess(task, backend, _runner(task).run(backend, ["0", "4"]), "4")
 
-        assert batched.validation_error == single.validation_error is None
+        assert batched.validation_error is None
+        assert single.validation_error is None
         assert _outputs(batched) == _outputs(single)
 
 
@@ -622,6 +637,30 @@ def test_an_unknown_hardware_outcome_ends_the_batch(task_class: type[QubexTask],
 
     assert raised.value.abort_batch_retry is True
     assert len(backend.exp.calls) == 1
+
+
+@pytest.mark.parametrize(("task_class", "call"), GROUP_TASKS, ids=_ids(GROUP_TASKS))
+@pytest.mark.parametrize("fails", [False, True], ids=["success", "failure"])
+def test_a_group_measurement_restores_the_session_readout_amplitudes(
+    task_class: type[QubexTask], call: str, fails: bool
+) -> None:
+    session = {"Q00": 0.5, "Q99": 0.7}
+    backend = _backend(task_class)
+    backend.exp.params.readout_amplitude.update(session)
+    if fails:
+        backend.exp.raise_on_call = Quel3ExecutionOutcomeUnknown("trigger state unknown")
+
+    if fails:
+        with pytest.raises(Quel3HardwareStateError):
+            _runner(task_class()).run(backend, QIDS)
+    else:
+        _runner(task_class()).run(backend, QIDS)
+
+    assert backend.exp.readout_amplitudes_seen == [
+        {**session, **{label: pytest.approx(0.01 * (1 + int(label[1:]))) for label in labels}}
+        for _, labels, _ in backend.exp.calls
+    ]
+    assert backend.exp.params.readout_amplitude == session
 
 
 @pytest.mark.parametrize(("task_class", "call"), ALL_TASKS, ids=_ids(ALL_TASKS))

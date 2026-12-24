@@ -3,9 +3,11 @@ import { useState } from "react";
 
 import { RawDataPreviewDialog } from "./RawDataPreviewDialog";
 import { FigureJsonPreviewDialog } from "./FigureJsonPreviewDialog";
+import { useGetArtifactMetadata } from "@/client/execution/execution";
 import {
   artifactExtension,
   executionArtifactUrl,
+  formatByteSize,
   isNetcdfArtifact,
 } from "@/lib/utils/executionFiles";
 
@@ -32,6 +34,20 @@ function ArtifactName({ label, path }: { label: string; path: string }) {
     <span className="min-w-0 flex-1">
       <span className="block text-xs font-medium">{label}</span>
       <span className="block truncate text-xs text-base-content/60">{fileName(path)}</span>
+    </span>
+  );
+}
+
+/** Size of a download-only artifact; artifact files never change, so it is fetched once. */
+function ArtifactSize({ path }: { path: string }) {
+  const { data } = useGetArtifactMetadata(
+    { path },
+    { query: { staleTime: Infinity, retry: false } },
+  );
+  if (!data) return null;
+  return (
+    <span className="shrink-0 text-xs tabular-nums text-base-content/60">
+      {formatByteSize(data.data.size_bytes)}
     </span>
   );
 }
@@ -129,6 +145,7 @@ export function TaskArtifactDownloads({
                 <div className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2">
                   <FileIcon className="h-5 w-5 shrink-0 text-base-content/60" />
                   <ArtifactName label={label} path={path} />
+                  <ArtifactSize path={path} />
                   <span className="badge badge-outline badge-sm shrink-0 font-mono uppercase">
                     {artifactExtension(path) || "file"}
                   </span>

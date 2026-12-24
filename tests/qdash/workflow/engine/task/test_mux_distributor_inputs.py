@@ -14,10 +14,13 @@ from qdash.datamodel.execution import ExecutionModel, ExecutionStatusModel
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.provenance import ProvenanceRelationType
 from qdash.plugin_sdk import InputParameterModel, PostProcessResult, RunResult
+from qdash.workflow.engine.task.artifacts import TaskArtifactSaver
 from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
-from qdash.workflow.engine.task.input_resolver import TaskInputResolver
 from qdash.workflow.engine.task.mux_distributor import MuxDistributor
+from qdash.workflow.engine.task.parameter_resolver import TaskParameterResolver
+from qdash.workflow.engine.task.postprocess_policy import PostprocessApplier
 from qdash.workflow.engine.task.provenance_recorder import ProvenanceRecorder
+from qdash.workflow.engine.task.result_processor import TaskResultProcessor
 from qdash.workflow.engine.task.state_manager import TaskStateManager
 from qdash_qubex.tasks.cw.check_resonator_qubit_mapping import (
     CheckResonatorQubitMapping,
@@ -146,15 +149,21 @@ class _Harness:
         self.distributor = MuxDistributor(
             state_manager=self.state_manager,
             execution_id="exec-1",
-            result_processor=MagicMock(),
-            data_saver=MagicMock(),
             history_recorder=TaskHistoryRecorder(
                 task_result_history_repo=history_repo,
                 chip_history_repo=MagicMock(),
                 provenance_recorder=provenance,
             ),
-            backend_saver=MagicMock(),
             mux_mapping=MuxMapping.from_groups({11: _QIDS}),
+        )
+        self.applier = PostprocessApplier(
+            state_manager=self.state_manager,
+            result_processor=TaskResultProcessor(),
+            execution_id="exec-1",
+            artifacts=TaskArtifactSaver(self.state_manager, MagicMock()),
+            save_result=MagicMock(),
+            record_rejected_note=MagicMock(),
+            mux_distributor=self.distributor,
         )
 
     def distribute(self, *, register_stored_versions: bool = True) -> None:
@@ -181,6 +190,7 @@ class _Harness:
             cast("Any", record),
             RunResult(raw_result={}),
             _REPRESENTATIVE,
+            apply=self.applier.apply,
         )
 
     def used_entities(self) -> list[str]:
@@ -297,7 +307,7 @@ def test_reexecution_records_the_member_snapshot_not_current_calibration() -> No
         if qid == "46"
         else None
     )
-    harness.distributor._input_resolver = TaskInputResolver(harness.state_manager, loader)
+    harness.distributor._parameter_resolver = TaskParameterResolver(harness.state_manager, loader)
 
     harness.distribute()
 
@@ -343,7 +353,7 @@ def test_snapshot_input_uses_its_recorded_version_not_a_newer_current_one() -> N
         if qid == "46"
         else None
     )
-    harness.distributor._input_resolver = TaskInputResolver(harness.state_manager, loader)
+    harness.distributor._parameter_resolver = TaskParameterResolver(harness.state_manager, loader)
 
     with patch(f"{__name__}._stored", return_value={}):
         harness.distribute()

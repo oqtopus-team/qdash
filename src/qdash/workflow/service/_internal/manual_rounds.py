@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 
     from qdash.common.mux_mapping import MuxMapping
     from qdash.datamodel.task_call import StepCalls
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime_protocol import StepRuntime
     from qdash.workflow.service._internal.types import StageResultsMap, TargetResultsMap
 
 MANUAL_STAGE_RESULT = "1q_manual"
@@ -72,7 +72,7 @@ def chip_coupling_ids(project_id: str | None, chip_id: str) -> set[str]:
 
 
 def check_qubit_rounds(
-    session: ExecutionRuntime,
+    session: StepRuntime,
     rounds: QubitRounds,
     *,
     step: str,
@@ -98,7 +98,7 @@ def check_qubit_rounds(
 
 
 def check_pair_rounds(
-    session: ExecutionRuntime,
+    session: StepRuntime,
     rounds: PairRounds,
     *,
     step: str,
@@ -123,7 +123,7 @@ def check_pair_rounds(
 
 
 def run_qubit_rounds(
-    session: ExecutionRuntime,
+    session: StepRuntime,
     rounds: QubitRounds,
     *,
     plan: StepCalls,
@@ -152,7 +152,7 @@ def run_qubit_rounds(
 
 
 def run_pair_rounds(
-    session: ExecutionRuntime,
+    session: StepRuntime,
     rounds: PairRounds,
     *,
     plan: StepCalls,

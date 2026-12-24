@@ -15,7 +15,7 @@ from qdash.common.config.metrics import load_metrics_config
 from qdash.datamodel.task import TaskStatusModel
 from qdash.plugin_sdk import InputParameterModel, RunResult
 from qdash.workflow.calibtasks.instances import generate_task_instances
-from qdash.workflow.engine.task.backend_saver import BackendSaver
+from qdash.workflow.engine.task.result_saver import ResultSaver
 from qdash_qubex.config.params_updater import resolve_param_yaml_file_names
 from qdash_qubex.tasks.one_qubit_fine import efh_chevron
 from qdash_qubex.tasks.one_qubit_fine.check_adaptive_fh_chevron import (
@@ -317,10 +317,10 @@ def test_registered_task_publishes_fh_and_fitted_energies(from_snapshot: bool) -
     execution = SimpleNamespace(execution_id="exec-1", chip_id="chip-1", project_id="proj-1")
     backend = MagicMock()
     backend.name = "qubex"
-    saver = BackendSaver(state_manager, "alice", "/tmp/calib", "tm-1")
+    saver = ResultSaver(state_manager, "alice", "/tmp/calib", "tm-1")
     with patch("qdash.repository.MongoQubitCalibrationRepository") as repository:
         repository.return_value.get_calibration_data_for_update.return_value = {}
-        saver.save(task, cast("Any", execution), "0", backend, success=True)
+        saver.save(task, cast("Any", execution), "0", backend)
 
     saved = repository.return_value.update_calib_data.call_args.kwargs
     persisted = saved["output_parameters"]

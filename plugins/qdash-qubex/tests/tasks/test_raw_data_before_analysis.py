@@ -84,8 +84,7 @@ class _Execution:
             mux_mapping=mux_mapping,
         )
         # The calibration database is outside this test; only its calls are recorded.
-        self.executor._backend_saver = cast("Any", MagicMock())
-        self.executor._mux_distributor._backend_saver = cast("Any", MagicMock())
+        self.executor._result_saver = cast("Any", MagicMock())
         self.record = ExecutionRecord.create(
             username="alice",
             execution_id="exec-1",

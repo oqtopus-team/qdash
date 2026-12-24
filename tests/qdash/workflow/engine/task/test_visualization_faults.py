@@ -83,23 +83,24 @@ class _ProvenanceRecorder:
         self.tasks.append(task.model_copy(deep=True))
 
 
-class _BackendSaver:
-    """Record what reaches the calibration database and the ``success`` flag."""
+class _ResultSaver:
+    """Record what reaches the result saver: saved (``True``) or only noted as rejected."""
 
     def __init__(self, state_manager: TaskStateManager) -> None:
         self._state_manager = state_manager
         self.saves: dict[str, tuple[bool, set[str]]] = {}
-        self.mux_saves: dict[str, set[str]] = {}
 
-    def save(
-        self, task: Any, _record: ExecutionRecord, qid: str, _backend: Any, success: bool
+    def save(self, task: Any, _record: ExecutionRecord, qid: str, _backend: Any) -> None:
+        self._record(task, qid, saved=True)
+
+    def record_rejected_note(
+        self, task: Any, _record: ExecutionRecord, qid: str, _backend: Any
     ) -> None:
-        model = self._state_manager.get_task(task.get_name(), task.get_task_type(), qid)
-        self.saves[qid] = (success, set(model.output_parameters))
+        self._record(task, qid, saved=False)
 
-    def save_mux_qid(self, task: Any, _record: ExecutionRecord, qid: str, _backend: Any) -> None:
+    def _record(self, task: Any, qid: str, *, saved: bool) -> None:
         model = self._state_manager.get_task(task.get_name(), task.get_task_type(), qid)
-        self.mux_saves[qid] = set(model.output_parameters)
+        self.saves[qid] = (saved, set(model.output_parameters))
 
 
 class _FigureTask(MockTask):
@@ -151,9 +152,8 @@ class _Harness:
             data_saver=FilesystemCalibDataSaver(str(self.calib_dir)),
             mux_mapping=mux_mapping,
         )
-        self.backend_saver = _BackendSaver(self.state)
-        self.executor._backend_saver = cast("Any", self.backend_saver)
-        self.executor._mux_distributor._backend_saver = cast("Any", self.backend_saver)
+        self.result_saver = _ResultSaver(self.state)
+        self.executor._result_saver = cast("Any", self.result_saver)
         self.repository = MockExecutionRepository()
         self.record = ExecutionRecord.create(
             username="alice",
@@ -240,7 +240,7 @@ def test_one_unsavable_figure_keeps_outputs_and_other_figures(harness: _Harness,
     assert set(model.output_parameters) == {"qubit_frequency"}
     assert harness.state.get_qubit_calib_data("0").keys() == {"qubit_frequency"}
     assert harness.execution_calib_data("0").keys() == {"qubit_frequency"}
-    assert harness.backend_saver.saves["0"] == (True, {"qubit_frequency"})
+    assert harness.result_saver.saves["0"] == (True, {"qubit_frequency"})
     _assert_recorded_everywhere(harness, "0", TaskStatusModel.COMPLETED)
 
 
@@ -265,7 +265,7 @@ def test_figure_saver_crash_does_not_skip_raw_data_or_persistence(
     assert model.json_figure_path == []
     assert len(model.raw_data_path) == 1
     assert harness.execution_calib_data("0").keys() == {"qubit_frequency"}
-    assert harness.backend_saver.saves["0"] == (True, {"qubit_frequency"})
+    assert harness.result_saver.saves["0"] == (True, {"qubit_frequency"})
     _assert_recorded_everywhere(harness, "0", TaskStatusModel.COMPLETED)
 
 
@@ -286,7 +286,7 @@ def test_rejected_result_still_rolls_back_when_a_figure_fails(harness: _Harness,
     assert model.output_parameters == {}
     assert harness.state.get_qubit_calib_data("0") == {}
     assert harness.execution_calib_data("0") == {}
-    assert harness.backend_saver.saves["0"] == (False, set())
+    assert harness.result_saver.saves["0"] == (False, set())
     _assert_recorded_everywhere(harness, "0", TaskStatusModel.FAILED)
 
 
@@ -310,7 +310,7 @@ def test_low_r2_still_rolls_back_when_figure_saving_crashes(
     assert _codes(model) == ["low_quality_level", FIGURE_SAVE_FAILED]
     assert model.output_parameters == {}
     assert harness.execution_calib_data("0") == {}
-    assert harness.backend_saver.saves["0"] == (False, set())
+    assert harness.result_saver.saves["0"] == (False, set())
     assert len(model.raw_data_path) == 1
     _assert_recorded_everywhere(harness, "0", TaskStatusModel.FAILED)
 
@@ -336,7 +336,8 @@ def test_mux_distribution_isolates_figure_failures_per_qid(tmp_path: Path) -> No
     member = harness.task("1")
     assert member.status == TaskStatusModel.COMPLETED
     assert set(member.output_parameters) == {"qubit_frequency"}
-    assert harness.backend_saver.mux_saves == {"1": {"qubit_frequency"}}
+    assert harness.result_saver.saves["1"] == (True, {"qubit_frequency"})
+    assert harness.result_saver.saves["2"] == (False, set())
     assert harness.execution_calib_data("1").keys() == {"qubit_frequency"}
     rejected = harness.task("2")
     assert rejected.status == TaskStatusModel.FAILED
@@ -370,5 +371,5 @@ def test_mux_distribution_survives_a_figure_saver_crash(
     assert _codes(member) == ["low_quality_level", FIGURE_SAVE_FAILED]
     assert member.figure_path == []
     assert _names(member.raw_data_path) == ["CheckFigureFaults_1_raw_0.nc"]
-    assert harness.backend_saver.mux_saves == {"1": {"qubit_frequency"}}
+    assert harness.result_saver.saves["1"] == (True, {"qubit_frequency"})
     _assert_recorded_everywhere(harness, "1", TaskStatusModel.COMPLETED)

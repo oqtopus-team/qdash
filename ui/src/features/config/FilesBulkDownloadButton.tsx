@@ -41,9 +41,13 @@ export function useConfigZipDownload(onError: (message: string) => void) {
     setIsDownloading(true);
     try {
       const response = await downloadZipFile({ path: "." }, { responseType: "blob" });
-      const blob = new Blob([response.data as unknown as BlobPart], {
-        type: "application/zip",
-      });
+      // The OpenAPI document declares no 200 body for this route, so the generated client
+      // types `data` as `void`; with `responseType: "blob"` Axios delivers a Blob.
+      const archive: unknown = response.data;
+      if (!(archive instanceof Blob)) {
+        throw new Error("The server did not return a ZIP archive");
+      }
+      const blob = new Blob([archive], { type: "application/zip" });
       saveBlob(blob, getArchiveFilename(response.headers["content-disposition"]));
     } catch (error) {
       onError(

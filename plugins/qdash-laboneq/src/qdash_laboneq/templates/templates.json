@@ -1,0 +1,11 @@
+[
+  {
+    "id": "laboneq_calibration",
+    "name": "LabOne Q Calibration (Experimental)",
+    "description": "Experimental: verified in LabOne Q emulation and with offline tests, not yet on Zurich Instruments hardware. One-qubit tune-up with native LabOne Q experiments from laboneq-applications: resonator spectroscopy, qubit spectroscopy, amplitude Rabi, T1, and Ramsey; later tasks read the values earlier ones stored. The backend's mode (hardware or emulation) comes from its configuration, and emulated results carry an emulated_data warning. Targets MUX 0 by default and runs one qubit at a time (sequential), as the setup runs one experiment at a time; pass mux_ids or qids to choose qubits, and customize the tasks list to rerun a subset.",
+    "category": "experimental",
+    "backend": "laboneq",
+    "filename": "laboneq_calibration.py",
+    "function_name": "laboneq_calibration"
+  }
+]

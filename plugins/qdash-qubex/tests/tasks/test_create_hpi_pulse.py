@@ -101,6 +101,8 @@ def test_run_restores_same_rabi_context_for_same_and_split_sessions(
         backend = _backend_for(exp, source_task)
         monkeypatch.setattr(task, "save_calibration", lambda _backend: None)
 
+        # The executor restores the Rabi context in prepare_run(), right before run().
+        task.prepare_run(cast("QubexBackend", backend), "1")
         task.run(cast("QubexBackend", backend), "1")
         contexts.append(exp.context_at_calibration["Q01"])
 

@@ -1,0 +1,44 @@
+"""The ``{{backend}}`` backend: its configuration, controller session, and adapter.
+
+The plugin spec names :class:`{{cls}}Backend` here as ``{{pkg}}.backend:{{cls}}Backend``.
+QDash imports this package only when it builds the backend, never from the plugin spec, and
+importing it never imports the vendor SDK: :mod:`~{{pkg}}.backend.runtime` does, and the
+session loads that module only when it opens a real controller.
+"""
+
+from {{pkg}}.backend.adapter import (
+    {{cls}}Backend,
+)
+from {{pkg}}.backend.config import (
+    {{cls}}Config,
+)
+from {{pkg}}.backend.experiment import (
+    ControllerRunner,
+    ExperimentRequest,
+    ExperimentResult,
+    RunnerFactory,
+)
+from {{pkg}}.backend.mock import MockController
+from {{pkg}}.backend.session import (
+    {{cls}}BusyError,
+    {{cls}}Lease,
+    {{cls}}Session,
+    default_runner_factory,
+)
+
+__all__ = [
+    "ControllerRunner",
+    "ExperimentRequest",
+    "ExperimentResult",
+    "MockController",
+    "RunnerFactory",
+    "default_runner_factory",
+]
+# The class-prefixed names sort among themselves whatever the prefix is.
+__all__ += [
+    "{{cls}}Backend",
+    "{{cls}}BusyError",
+    "{{cls}}Config",
+    "{{cls}}Lease",
+    "{{cls}}Session",
+]

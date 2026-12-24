@@ -6,7 +6,7 @@ label: ``Q00`` for a qubit and ``Q00-Q01`` for a coupling.
 
 Qubex reads a file without ``meta.unit`` in its base units, ``GHz`` for a frequency and
 ``ns`` for a time. The reader reports that unit, found from the parameter's registered unit
-in :mod:`qdash_qubex.tasks.params`, so QDash never takes such a value to be in the storage
+in :mod:`qdash_qubex.params`, so QDash never takes such a value to be in the storage
 unit.
 """
 
@@ -33,7 +33,7 @@ _AGGREGATE_FILES: Final = frozenset({"params", "props"})
 
 # The parameter registry, read statically: importing ``qdash_qubex.tasks`` would import every
 # task and Qubex itself, which the API process that imports seeds does not install.
-_PARAMS_MODULE: Final = Path(__file__).resolve().parent.parent / "tasks" / "params.py"
+_PARAMS_MODULE: Final = Path(__file__).resolve().parent.parent / "params.py"
 _PARAMETER_DEF: Final = "ParameterDef"
 
 
@@ -53,7 +53,7 @@ def _literal_unit(node: ast.expr) -> str | None:
 
 @functools.cache
 def registered_parameter_units() -> dict[str, str]:
-    """The unit each ``ParameterDef`` in :mod:`qdash_qubex.tasks.params` stores, by name."""
+    """The unit each ``ParameterDef`` in :mod:`qdash_qubex.params` stores, by name."""
     module = ast.parse(_PARAMS_MODULE.read_text(encoding="utf-8"))
     units: dict[str, str] = {}
     for node in module.body:

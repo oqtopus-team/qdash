@@ -41,6 +41,7 @@ from qdash.plugin_sdk import (
     outputs,
     set_figure_role,
 )
+from qdash_qubex import params
 from qdash_qubex.analysis.capture_delay import (
     MARGIN_NS,
     QUEL1_RESOLUTION_NS,
@@ -57,7 +58,6 @@ from qdash_qubex.analysis.capture_delay import (
     split_total_delay,
     total_delay_ns,
 )
-from qdash_qubex.tasks import params
 from qdash_qubex.tasks._runtime.raw_data import scan_raw_data
 from qdash_qubex.tasks.base import QubexTask, readout_duration_run_parameter
 
@@ -205,7 +205,7 @@ class CorrectCaptureDelay(QubexTask):
             ),
         ),
     )
-    is_mux_level: bool = True
+    is_mux_level: ClassVar[bool] = True
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_frequency": RunParameterSpec(

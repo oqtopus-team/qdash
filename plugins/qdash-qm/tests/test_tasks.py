@@ -46,7 +46,9 @@ def test_check_t1_fits_and_stores_t1_in_microseconds(backend, cluster):
     assert t1.value == pytest.approx(TRUE_T1_NS / 1_000, rel=0.05)
     assert t1.error is not None
     assert 0 < t1.error < 1
-    assert t1.execution_id == "exec-1"
+    # QDash attaches the execution id when it stores the result.
+    assert t1.execution_id == ""
+    assert CheckT1().r2_threshold < post.quality_metrics["r2"] <= 1
     [figure] = post.figures
     assert isinstance(figure, FigureArtifact)
     assert figure.plotly_json is not None
