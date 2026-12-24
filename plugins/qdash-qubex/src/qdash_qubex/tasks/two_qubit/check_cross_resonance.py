@@ -308,67 +308,41 @@ class CheckCrossResonance(QubexTask):
         qid: str,
     ) -> PostProcessResult:
         label = raw["label"]
-        self.output_parameters["cr_duration"].value = result["cr_duration"]
-        self.output_parameters["cr_amplitude"].value = result["cr_amplitude"]
-        self.output_parameters["cr_phase"].value = result["cr_phase"]
-        self.output_parameters["cr_beta"].value = result["cr_beta"]
-        self.output_parameters["cancel_amplitude"].value = result["cancel_amplitude"]
-        self.output_parameters["cancel_phase"].value = result["cancel_phase"]
-        self.output_parameters["cancel_beta"].value = result["cancel_beta"]
-        self.output_parameters["rotary_amplitude"].value = result["rotary_amplitude"]
-        self.output_parameters["zx_rotation_rate"].value = result["zx_rotation_rate"]
-        self.output_parameters["classical_xt_leakage_db"].value = result.get(
-            "classical_xt_leakage_db"
-        )
-        self.output_parameters["cr_ramptime"].value = result["cr_ramptime"]
-        self.output_parameters["cr_max_amplitude"].value = result["max_amplitude"]
-        self.output_parameters["cr_adiabatic_safe_factor"].value = result["adiabatic_safe_factor"]
-
-        output_parameters = dict(self.output_parameters)
-        if output_parameters["classical_xt_leakage_db"].value is None:
-            del output_parameters["classical_xt_leakage_db"]
-        raw_data: list[Any] = []
+        outputs = {
+            "cr_duration": result["cr_duration"],
+            "cr_amplitude": result["cr_amplitude"],
+            "cr_phase": result["cr_phase"],
+            "cr_beta": result["cr_beta"],
+            "cancel_amplitude": result["cancel_amplitude"],
+            "cancel_phase": result["cancel_phase"],
+            "cancel_beta": result["cancel_beta"],
+            "rotary_amplitude": result["rotary_amplitude"],
+            "zx_rotation_rate": result["zx_rotation_rate"],
+            "cr_ramptime": result["cr_ramptime"],
+            "cr_max_amplitude": result["max_amplitude"],
+            "cr_adiabatic_safe_factor": result["adiabatic_safe_factor"],
+        }
+        if (leakage_db := result.get("classical_xt_leakage_db")) is not None:
+            outputs["classical_xt_leakage_db"] = leakage_db
         validation_error = first_validation_error(
             finite_value_error(
-                self.output_parameters["cr_duration"].value,
+                outputs["cr_duration"],
                 f"CheckCrossResonance cr_duration for {label}",
                 minimum=0.0,
             ),
-            finite_value_error(
-                self.output_parameters["cr_amplitude"].value,
-                f"CheckCrossResonance cr_amplitude for {label}",
-            ),
-            finite_value_error(
-                self.output_parameters["cr_phase"].value,
-                f"CheckCrossResonance cr_phase for {label}",
-            ),
-            finite_value_error(
-                self.output_parameters["cr_beta"].value,
-                f"CheckCrossResonance cr_beta for {label}",
-            ),
-            finite_value_error(
-                self.output_parameters["cancel_amplitude"].value,
-                f"CheckCrossResonance cancel_amplitude for {label}",
-            ),
-            finite_value_error(
-                self.output_parameters["cancel_phase"].value,
-                f"CheckCrossResonance cancel_phase for {label}",
-            ),
-            finite_value_error(
-                self.output_parameters["cancel_beta"].value,
-                f"CheckCrossResonance cancel_beta for {label}",
-            ),
-            finite_value_error(
-                self.output_parameters["rotary_amplitude"].value,
-                f"CheckCrossResonance rotary_amplitude for {label}",
-            ),
-            finite_value_error(
-                self.output_parameters["zx_rotation_rate"].value,
-                f"CheckCrossResonance zx_rotation_rate for {label}",
-            ),
-            finite_value_error(
-                self.output_parameters["cr_ramptime"].value,
-                f"CheckCrossResonance cr_ramptime for {label}",
+            *(
+                finite_value_error(outputs[name], f"CheckCrossResonance {name} for {label}")
+                for name in (
+                    "cr_amplitude",
+                    "cr_phase",
+                    "cr_beta",
+                    "cancel_amplitude",
+                    "cancel_phase",
+                    "cancel_beta",
+                    "rotary_amplitude",
+                    "zx_rotation_rate",
+                    "cr_ramptime",
+                )
             ),
         )
         if validation_error is None:
@@ -390,13 +364,9 @@ class CheckCrossResonance(QubexTask):
             return figures
 
         figures, warnings = build_figures(make_figures, task_name=self.name, qid=qid)
-        return PostProcessResult(
-            output_parameters=output_parameters,
-            figures=figures,
-            raw_data=raw_data,
-            validation_error=validation_error,
-            warnings=warnings,
-        )
+        if validation_error is not None:
+            return self.reject(validation_error, figures=figures, warnings=warnings)
+        return self.accept(outputs=outputs, figures=figures, warnings=warnings)
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:

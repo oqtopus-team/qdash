@@ -333,4 +333,5 @@ def test_postprocess_clears_previous_strength_when_task_instance_is_reused() -> 
 
     assert "qubit_qubit_coupling_strength" in first.output_parameters
     assert set(second.output_parameters) == {"static_zz_interaction"}
-    assert task.output_parameters["qubit_qubit_coupling_strength"].value is None
+    pristine = CheckCouplingStrength().output_parameters["qubit_qubit_coupling_strength"]
+    assert task.output_parameters["qubit_qubit_coupling_strength"].value == pristine.value

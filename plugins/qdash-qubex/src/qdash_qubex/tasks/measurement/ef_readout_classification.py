@@ -133,26 +133,23 @@ class EFReadoutClassification(QubexTask):
         result = run_result.raw_result
         fidelities = result.data["readout_fidelities"][label]
         values = {
-            "average_ef_readout_fidelity": result.data["average_readout_fidelity"][label],
-            "ef_readout_fidelity_g": fidelities[0],
-            "ef_readout_fidelity_e": fidelities[1],
-            "ef_readout_fidelity_f": fidelities[2],
+            "average_ef_readout_fidelity": float(result.data["average_readout_fidelity"][label]),
+            "ef_readout_fidelity_g": float(fidelities[0]),
+            "ef_readout_fidelity_e": float(fidelities[1]),
+            "ef_readout_fidelity_f": float(fidelities[2]),
         }
-        for name, value in values.items():
-            self.output_parameters[name].value = float(value)
         figures_by_name: dict[str, Any] = getattr(result, "figures", None) or {}
         figures = [
             figures_by_name[key]
             for key in (f"{label}_prepared_0", f"{label}_prepared_1", f"{label}_prepared_2")
             if key in figures_by_name
         ]
-        return PostProcessResult(
-            output_parameters=self.output_parameters,
-            figures=figures,
-            validation_error=first_validation_error(
-                *(
-                    finite_value_error(value, name, minimum=0, maximum=1)
-                    for name, value in values.items()
-                )
-            ),
+        validation_error = first_validation_error(
+            *(
+                finite_value_error(value, name, minimum=0, maximum=1)
+                for name, value in values.items()
+            )
         )
+        if validation_error is not None:
+            return self.reject(validation_error, figures=figures)
+        return self.accept(outputs=values, figures=figures)

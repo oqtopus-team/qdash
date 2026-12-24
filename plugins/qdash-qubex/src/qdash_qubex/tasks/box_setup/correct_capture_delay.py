@@ -606,11 +606,7 @@ class CorrectCaptureDelay(QubexTask):
         figures = _figures(result)
         final_total = result.final.final_total_ns if result.final is not None else None
         if result.error is not None or final_total is None:
-            return PostProcessResult(
-                output_parameters={},
-                figures=figures,
-                validation_error=f"{self.name} MUX{result.mux}: {result.error}",
-            )
+            return self.reject(f"{self.name} MUX{result.mux}: {result.error}", figures=figures)
         output_parameters = copy.deepcopy(self.output_parameters)
         if result.backend == "quel1":
             delay, word = split_total_delay(final_total)

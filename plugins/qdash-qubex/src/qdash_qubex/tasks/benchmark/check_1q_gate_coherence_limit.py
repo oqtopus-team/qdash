@@ -85,8 +85,6 @@ class Check1QGateCoherenceLimit(QubexTask):
         self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         result = run_result.raw_result
-        self.output_parameters["one_qubit_gate_coherence_limit"].value = result["fidelity"]
-        output_parameters = self.output_parameters
         t1_ns = result["t1_ns"]
         t2_ns = result["t2_ns"]
         fig = make_gate_time_sweep_figure(
@@ -100,4 +98,6 @@ class Check1QGateCoherenceLimit(QubexTask):
                 f"(T1={from_ns(t1_ns, Unit.us):.1f} μs, T2={from_ns(t2_ns, Unit.us):.1f} μs)"
             ),
         )
-        return PostProcessResult(output_parameters=output_parameters, figures=[fig])
+        return self.accept(
+            outputs={"one_qubit_gate_coherence_limit": result["fidelity"]}, figures=[fig]
+        )

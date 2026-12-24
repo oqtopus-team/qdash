@@ -179,31 +179,21 @@ class ReadoutClassification(QubexTask):
     ) -> PostProcessResult:
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
-        self.output_parameters["average_readout_fidelity"].value = result[
-            "average_readout_fidelity"
-        ][label]
-        self.output_parameters["readout_fidelity_0"].value = result["readout_fidelities"][label][0]
-        self.output_parameters["readout_fidelity_1"].value = result["readout_fidelities"][label][1]
-        output_parameters = self.output_parameters
+        outputs = {
+            "average_readout_fidelity": result["average_readout_fidelity"][label],
+            "readout_fidelity_0": result["readout_fidelities"][label][0],
+            "readout_fidelity_1": result["readout_fidelities"][label][1],
+        }
         validation_error = first_validation_error(
-            finite_value_error(
-                self.output_parameters["average_readout_fidelity"].value,
-                f"ReadoutClassification average_readout_fidelity for {label}",
-                minimum=0.0,
-                maximum=1.0,
-            ),
-            finite_value_error(
-                self.output_parameters["readout_fidelity_0"].value,
-                f"ReadoutClassification readout_fidelity_0 for {label}",
-                minimum=0.0,
-                maximum=1.0,
-            ),
-            finite_value_error(
-                self.output_parameters["readout_fidelity_1"].value,
-                f"ReadoutClassification readout_fidelity_1 for {label}",
-                minimum=0.0,
-                maximum=1.0,
-            ),
+            *(
+                finite_value_error(
+                    value,
+                    f"ReadoutClassification {name} for {label}",
+                    minimum=0.0,
+                    maximum=1.0,
+                )
+                for name, value in outputs.items()
+            )
         )
 
         def make_figures() -> list[go.Figure]:
@@ -216,12 +206,9 @@ class ReadoutClassification(QubexTask):
             return [self.plot_section_from_result(backend, result, qid), prep0_fig, prep1_fig]
 
         figures, warnings = build_figures(make_figures, task_name=self.name, qid=qid)
-        return PostProcessResult(
-            output_parameters=output_parameters,
-            figures=figures,
-            validation_error=validation_error,
-            warnings=warnings,
-        )
+        if validation_error is not None:
+            return self.reject(validation_error, figures=figures, warnings=warnings)
+        return self.accept(outputs=outputs, figures=figures, warnings=warnings)
 
     @override
     def extract_raw_data(self, backend: QubexBackend, qid: str, run_result: RunResult) -> list[Any]:

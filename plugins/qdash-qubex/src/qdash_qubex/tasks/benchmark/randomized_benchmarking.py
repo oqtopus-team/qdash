@@ -101,14 +101,14 @@ class RandomizedBenchmarking(RBTask):
     ) -> PostProcessResult:
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
-        self.output_parameters["average_gate_fidelity"].value = result[label]["avg_gate_fidelity"]
-        self.output_parameters["average_gate_fidelity"].error = result[label][
-            "avg_gate_fidelity_err"
-        ]
-        self.output_parameters["depolarizing_rate"].value = result[label]["depolarizing_rate"]
-        output_parameters = self.output_parameters
-        figures = [result[label]["fig"]]
-        return PostProcessResult(output_parameters=output_parameters, figures=figures)
+        fit = result[label]
+        return self.accept(
+            outputs={
+                "average_gate_fidelity": (fit["avg_gate_fidelity"], fit["avg_gate_fidelity_err"]),
+                "depolarizing_rate": fit["depolarizing_rate"],
+            },
+            figures=[fit["fig"]],
+        )
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:

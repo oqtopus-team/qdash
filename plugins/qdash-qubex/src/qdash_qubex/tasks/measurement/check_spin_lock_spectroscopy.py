@@ -360,11 +360,9 @@ class CheckSpinLockSpectroscopy(QubexTask):
             if (figure := figures_by_name.get(name)) is not None
         ]
         fit_success = np.asarray(data["fit_success"], dtype=bool)
-        validation_error = None
         if not np.any(fit_success):
-            validation_error = f"Spin-lock relaxation fit failed at all frequencies for {label}."
-        return PostProcessResult(
-            output_parameters={},
-            figures=figures,
-            validation_error=validation_error,
-        )
+            return self.reject(
+                f"Spin-lock relaxation fit failed at all frequencies for {label}.",
+                figures=figures,
+            )
+        return self.accept(figures=figures)

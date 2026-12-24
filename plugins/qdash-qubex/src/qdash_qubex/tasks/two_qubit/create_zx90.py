@@ -393,15 +393,12 @@ class CreateZX90(QubexTask):
         qid: str,
     ) -> PostProcessResult:
         values = self._fit_values(exp, result)
-        for name in _CR_OUTPUT_NAMES:
-            self.output_parameters[name].value = values[name]
-        output_parameters = self.output_parameters
         nonnegative = {"cr_duration", "zx90_gate_time"}
         validation_error = first_validation_error(
             values["rejection"],
             *(
                 finite_value_error(
-                    self.output_parameters[name].value,
+                    values[name],
                     f"CreateZX90 {name} for {qid}",
                     minimum=0.0 if name in nonnegative else None,
                 )
@@ -425,11 +422,11 @@ class CreateZX90(QubexTask):
         missing = [key for key in _FIT_FIGURE_KEYS if result.get(key) is None]
         if missing and not figure_warnings:
             figure_warnings.append(missing_figures_warning(self.name, qid, missing))
-        return PostProcessResult(
-            output_parameters=output_parameters,
+        if validation_error is not None:
+            return self.reject(validation_error, figures=figures, warnings=figure_warnings)
+        return self.accept(
+            outputs={name: values[name] for name in _CR_OUTPUT_NAMES},
             figures=figures,
-            raw_data=[],
-            validation_error=validation_error,
             warnings=figure_warnings,
         )
 

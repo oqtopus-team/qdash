@@ -131,7 +131,6 @@ class CheckThermalExcitation(QubexTask):
         """Publish the thermal excitation probability."""
         data = run_result.raw_result.data
         probability = float(data["p_ex"])
-        self.output_parameters["thermal_excitation_probability"].value = probability
         validation_error = first_validation_error(
             finite_value_error(
                 probability,
@@ -150,7 +149,6 @@ class CheckThermalExcitation(QubexTask):
                 minimum=0.0,
             ),
         )
-        return PostProcessResult(
-            output_parameters=self.output_parameters,
-            validation_error=validation_error,
-        )
+        if validation_error is not None:
+            return self.reject(validation_error)
+        return self.accept(outputs={"thermal_excitation_probability": probability})

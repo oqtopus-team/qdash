@@ -353,10 +353,13 @@ def test_readout_classification_keeps_fidelities_when_the_section_plot_fails(
         cast("QubexBackend", SimpleNamespace()), "0", RunResult(raw_result=result)
     )
 
-    assert post.output_parameters["average_readout_fidelity"].value == 0.95
     assert post.figures == []
     assert _figure_warning_codes(post) == [FIGURE_GENERATION_FAILED]
     assert (post.validation_error is not None) is rejected
+    if rejected:
+        assert post.output_parameters == {}
+    else:
+        assert post.output_parameters["average_readout_fidelity"].value == 0.95
 
 
 class _FiglessZX90Qubex(FakeZX90Qubex):

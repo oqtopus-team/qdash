@@ -73,7 +73,7 @@ class Configure(QubexTask):
     def postprocess(
         self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
-        return PostProcessResult(output_parameters={})
+        return self.accept()
 
     def _configuration_mode(self) -> str:
         """The requested channel layout; older snapshots fall back to the default."""

@@ -88,7 +88,7 @@ def test_postprocess_rejects_missing_or_non_finite_zz(zeta: object) -> None:
     )
     assert result.validation_error is not None
     assert "static_zz_interaction" in result.validation_error
-    assert result.output_parameters["static_zz_interaction"].value is None
+    assert result.output_parameters == {}
 
 
 def test_registered_task_saves_static_zz_to_coupling_metric() -> None:

@@ -195,8 +195,6 @@ class CheckCKP(QubexTask):
             "dispersive_shift": 1000.0 * data["chi"],
             "critical_photon_number": data["n_crit"],
         }
-        for name, value in values.items():
-            self.output_parameters[name].value = value
 
         figures_by_name = getattr(result, "figures", {})
         figures = [
@@ -237,9 +235,7 @@ class CheckCKP(QubexTask):
                 values["critical_photon_number"], "critical_photon_number", minimum=0.0
             ),
         )
-        return PostProcessResult(
-            output_parameters=self.output_parameters,
-            figures=figures,
-            validation_error=validation_error,
-            quality_metrics=r2_quality_metrics(r2),
-        )
+        quality_metrics = r2_quality_metrics(r2)
+        if validation_error is not None:
+            return self.reject(validation_error, figures=figures, quality_metrics=quality_metrics)
+        return self.accept(outputs=values, figures=figures, quality_metrics=quality_metrics)

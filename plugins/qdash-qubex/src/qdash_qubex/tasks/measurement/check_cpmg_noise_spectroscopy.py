@@ -294,11 +294,6 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
         heatmap = figures_by_name.get(f"{target}_raw_data_heatmap")
         figures: list[go.Figure] = [figure for figure in (summary, heatmap) if figure is not None]
         gamma2 = np.asarray(data["gamma2_matrix"], dtype=float)
-        validation_error = None
         if not np.any(np.isfinite(gamma2) & (gamma2 > 0)):
-            validation_error = f"CPMG fit failed at all frequencies for {target}."
-        return PostProcessResult(
-            output_parameters={},
-            figures=figures,
-            validation_error=validation_error,
-        )
+            return self.reject(f"CPMG fit failed at all frequencies for {target}.", figures=figures)
+        return self.accept(figures=figures)
