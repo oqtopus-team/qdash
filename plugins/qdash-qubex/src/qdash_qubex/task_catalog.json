@@ -500,6 +500,212 @@
         "task_type": "qubit"
       },
       {
+        "class_name": "CheckAdaptiveRamsey",
+        "description": "Fits a short Y-axis Ramsey sweep, then uses its qubit frequency estimate as the reference for a longer sweep. A rejected long fit falls back to the short fit. Both measured sweeps are saved for inspection.",
+        "documentation": {
+          "description": "Fits a short Y-axis Ramsey sweep, then uses its qubit frequency estimate as the reference for a longer sweep. A rejected long fit falls back to the short fit. Both measured sweeps are saved for inspection.",
+          "evaluation_guidance": "",
+          "prerequisites": [
+            "A calibrated control frequency, readout amplitude, and half-pi pulse.",
+            "Rabi parameters from CheckRabi with the current readout duration."
+          ],
+          "when_to_use": "Refine the control frequency and estimate T2* after calibrating a half-pi pulse."
+        },
+        "file_path": "one_qubit_coarse/check_adaptive_ramsey.py",
+        "input_parameters": {
+          "control_amplitude": {
+            "default_value": null,
+            "parameter_name": "control_amplitude",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "control_frequency": {
+            "default_value": null,
+            "description": "Calibrated GE control frequency",
+            "fallback_parameter_names": [
+              "qubit_frequency"
+            ],
+            "resolution": "database_required",
+            "unit": "GHz",
+            "user_override": "allowed"
+          },
+          "hpi_amplitude": {
+            "default_value": null,
+            "description": "HPI pulse amplitude",
+            "resolution": "database_required",
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "hpi_duration": {
+            "default_value": null,
+            "description": "HPI pulse duration",
+            "resolution": "database_required",
+            "unit": "ns",
+            "user_override": "allowed"
+          },
+          "maximum_rabi_frequency": {
+            "default_value": null,
+            "parameter_name": "maximum_rabi_frequency",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "MHz/a.u.",
+            "user_override": "allowed"
+          },
+          "rabi_amplitude": {
+            "default_value": null,
+            "parameter_name": "rabi_amplitude",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "rabi_angle": {
+            "default_value": null,
+            "parameter_name": "rabi_angle",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "rad",
+            "user_override": "allowed"
+          },
+          "rabi_distance": {
+            "default_value": null,
+            "parameter_name": "rabi_distance",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "rabi_noise": {
+            "default_value": null,
+            "parameter_name": "rabi_noise",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "rabi_offset": {
+            "default_value": null,
+            "parameter_name": "rabi_offset",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "rabi_phase": {
+            "default_value": null,
+            "parameter_name": "rabi_phase",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "rabi_r2": {
+            "default_value": null,
+            "parameter_name": "rabi_r2",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "",
+            "user_override": "allowed"
+          },
+          "rabi_reference_phase": {
+            "default_value": null,
+            "parameter_name": "rabi_reference_phase",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "readout_amplitude": {
+            "default_value": null,
+            "description": "Readout pulse amplitude",
+            "resolution": "database_required",
+            "unit": "a.u.",
+            "user_override": "allowed"
+          }
+        },
+        "name": "CheckAdaptiveRamsey",
+        "output_parameters": [
+          "ramsey_frequency",
+          "qubit_frequency",
+          "t2_star"
+        ],
+        "run_parameters": {
+          "coarse_detuning": {
+            "description": "Drive detuning from the initial control frequency",
+            "unit": "GHz",
+            "value": 0.001,
+            "value_type": "float"
+          },
+          "coarse_time_range": {
+            "description": "Delay sweep for the initial Ramsey measurement",
+            "unit": "ns",
+            "value": [
+              0,
+              10001,
+              100
+            ],
+            "value_type": "np.arange"
+          },
+          "fine_detuning": {
+            "description": "Drive detuning from the initial Ramsey estimate",
+            "unit": "GHz",
+            "value": 0.0002,
+            "value_type": "float"
+          },
+          "fine_time_range": {
+            "description": "Delay sweep for the refined Ramsey measurement",
+            "unit": "ns",
+            "value": [
+              0,
+              50001,
+              500
+            ],
+            "value_type": "np.arange"
+          },
+          "interval": {
+            "description": "Time between shots in either sweep",
+            "unit": "ns",
+            "value": 153600.0,
+            "value_type": "float"
+          },
+          "readout_duration": {
+            "description": "Readout pulse duration shared by the Qubex calibration session.",
+            "unit": "ns",
+            "value": 1024,
+            "value_type": "float"
+          },
+          "shots": {
+            "description": "Shots per delay in each Ramsey sweep",
+            "unit": "a.u.",
+            "value": 1024,
+            "value_type": "int"
+          }
+        },
+        "task_type": "qubit"
+      },
+      {
         "class_name": "CheckBellState",
         "description": "Prepares a Bell state with a control Y90 and the stored ZX90 gate and plots the Z-basis outcome probabilities, raw and readout-mitigated. It writes no calibration values.",
         "documentation": {

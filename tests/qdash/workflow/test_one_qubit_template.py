@@ -93,7 +93,6 @@ MEASUREMENT_INTERVALS = {
     "CheckOptimalReadoutFrequency": 512 * 1024,
     "CheckPIPulse": 384 * 1024,
     "CheckRabi": 256 * 1024,
-    "CheckRamsey": 384 * 1024,
 }
 
 
@@ -112,6 +111,15 @@ def test_one_qubit_template_sets_durations_on_every_pulse_call(monkeypatch, chec
     )
     expected_runs["ReadoutClassification"] = {"shots": 16384, "interval": 512 * 1024}
     expected_settings = {name: settings(run=run) for name, run in expected_runs.items()}
+    expected_settings["CheckAdaptiveRamsey"] = settings(
+        run={
+            "coarse_time_range": sweep.arange(0, 10_001, 100),
+            "coarse_detuning": 0.001,
+            "fine_time_range": sweep.arange(0, 50_001, 500),
+            "fine_detuning": 0.0002,
+            "interval": 384 * 1024,
+        }
+    )
     for name in ("CheckT1", "CheckT2Echo"):
         expected_settings[name] = settings(
             run={"interval": 384 * 1024, "time_range": sweep.logspace(2, 6, 41)}
@@ -151,7 +159,7 @@ def test_one_qubit_template_check_calibrates_and_checks_all_pulses(monkeypatch, 
         "CheckDRAGPIPulse",
         "CheckT1",
         "CheckT2Echo",
-        "CheckRamsey",
+        "CheckAdaptiveRamsey",
     ]
 
 

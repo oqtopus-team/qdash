@@ -60,6 +60,7 @@ def test_all_qubex_tasks_have_no_timeout() -> None:
         ("CheckT1Average", {"": "self"}),
         ("CheckT2Echo", {"": "self"}),
         ("CheckT2EchoAverage", {"": "self"}),
+        ("CheckAdaptiveRamsey", {"": "self"}),
         ("CheckRamsey", {"": "self"}),
         ("RandomizedBenchmarking", {"": "self"}),
         ("X90InterleavedRandomizedBenchmarking", {"": "self"}),

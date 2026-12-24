@@ -9,7 +9,7 @@ from qdash.workflow import sweep
 from qdash.workflow.service.calibration_flow import session_name_of
 from qdash_qubex.templates import qubit_health_check
 from tests.qdash.workflow.calibration_session_fake import install_fake_session
-from tests.qdash.workflow.task_call_helpers import effective_settings, settings
+from tests.qdash.workflow.task_call_helpers import settings
 
 
 def test_health_check_appends_measurement_only_ef_after_coherence_calls(
@@ -23,11 +23,16 @@ def test_health_check_appends_measurement_only_ef_after_coherence_calls(
     assert health_step.execution_mode == "parallel_by_round"
 
     ramsey, configure, chevron = health_step.tasks[-3:]
-    assert ramsey.name == "CheckRamsey"
-    assert ramsey.call_id == "ramsey_long"
-    calls = dict(effective_settings(health_step.tasks))
-    assert calls["ramsey_short"]["run"]["interval"]["value"] == 384 * 1024
-    assert calls["ramsey_long"]["run"]["interval"]["value"] == 384 * 1024
+    assert ramsey.name == "CheckAdaptiveRamsey"
+    assert ramsey.settings() == settings(
+        run={
+            "coarse_time_range": sweep.arange(0, 10_001, 100),
+            "coarse_detuning": 0.001,
+            "fine_time_range": sweep.arange(0, 50_001, 500),
+            "fine_detuning": 0.0002,
+            "interval": 384 * 1024,
+        }
+    )
     assert configure.name == "ConfigureEF"
     assert configure.settings() == settings(run={"configuration_mode": "ge-ef-cr"})
     assert chevron.name == "CheckEFChevron"
