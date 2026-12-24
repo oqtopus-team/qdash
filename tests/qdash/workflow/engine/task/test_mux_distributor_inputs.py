@@ -286,6 +286,20 @@ def test_input_lookup_failure_does_not_fail_the_member() -> None:
     assert harness.saved["46"].input_parameters == {}
 
 
+def test_a_member_input_changed_after_validation_is_not_recorded() -> None:
+    harness = _Harness(_MappingProbe(rejected=set()))
+    changed = InputParameterModel(value=10.46, unit="GHz")
+    changed.value = float("nan")
+
+    with patch.object(
+        _MappingProbe, "resolve_distributed_inputs", return_value={"readout_frequency": changed}
+    ):
+        harness.distribute()
+
+    assert harness.saved["46"].status == "completed"
+    assert harness.saved["46"].input_parameters == {}
+
+
 def test_reexecution_records_the_member_snapshot_not_current_calibration() -> None:
     harness = _Harness(_MappingProbe(rejected=set()))
     loader = MagicMock()

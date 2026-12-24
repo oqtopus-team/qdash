@@ -197,6 +197,76 @@ def test_a_task_defining_a_removed_hook_fails_at_class_creation(hook: str) -> No
         type("RemovedHookTask", (StubTask,), {hook: removed})
 
 
+@pytest.mark.parametrize("hook", ["preprocess", "batch_run", "extract_batch_raw_data"])
+def test_a_task_inheriting_a_removed_hook_from_a_mixin_fails_at_class_creation(
+    hook: str,
+) -> None:
+    def removed(self: object, *args: object) -> None:
+        del self, args
+
+    mixin = type("LegacyMixin", (), {hook: removed})
+
+    with pytest.raises(
+        TypeError, match=rf"defines {hook} \(from [\w.]*\.LegacyMixin\), which the task contract"
+    ):
+        type("MixedTask", (mixin, StubTask), {})
+
+
+def test_every_removed_task_hook_is_named_with_its_replacement() -> None:
+    class LegacyMixin:
+        def batch_run(self, backend: object, qids: list[str]) -> None:
+            del backend, qids
+
+    with pytest.raises(TypeError) as raised:
+
+        class MixedTask(LegacyMixin, StubTask):
+            def preprocess(self, backend: object, qid: str) -> None:
+                del backend, qid
+
+    message = str(raised.value)
+    assert f"defines preprocess, batch_run (from {__name__}.LegacyMixin)" in message
+    assert "preprocess -> resolve_inputs(backend, qid) -> None" in message
+    assert "batch_run -> a BatchRunner returned from the batch_runner property" in message
+
+
+def test_a_runner_defining_prepare_inputs_fails_at_class_creation() -> None:
+    with pytest.raises(TypeError, match=r"defines prepare_inputs, which the batch runner"):
+
+        class LegacyRunner(RunOnly):
+            def prepare_inputs(self, backend: object, qid: str) -> None:
+                del backend, qid
+
+
+def test_a_runner_inheriting_prepare_inputs_from_a_mixin_fails_at_class_creation() -> None:
+    class LegacyInputsMixin:
+        def prepare_inputs(self, backend: object, qid: str) -> None:
+            del backend, qid
+
+    with pytest.raises(TypeError) as raised:
+
+        class MixedRunner(LegacyInputsMixin, RunOnly):
+            pass
+
+    message = str(raised.value)
+    assert f"defines prepare_inputs (from {__name__}.LegacyInputsMixin), which the batch" in message
+    assert "prepare_inputs -> resolve_inputs(backend, qid) -> None" in message
+
+
+def test_a_runner_and_a_task_without_removed_hooks_still_subclass_freely() -> None:
+    class Helpers:
+        def describe(self) -> str:
+            return "helper"
+
+    class HelperRunner(Helpers, RunOnly):
+        pass
+
+    class HelperTask(Helpers, StubTask):
+        pass
+
+    assert HelperRunner().describe() == "helper"
+    assert issubclass(HelperTask, BaseTask)
+
+
 def test_input_parameters_may_return_any_mapping() -> None:
     class InputRunner(RunOnly):
         @override

@@ -279,7 +279,7 @@ def _execute_spectroscopy(
     monkeypatch.setattr(
         task, "_modified_qubit_readout_frequencies", lambda *args, **kwargs: nullcontext()
     )
-    monkeypatch.setattr(task, "extract_raw_data", lambda _run_result: [])
+    monkeypatch.setattr(task, "extract_raw_data", lambda _backend, _qid, _run_result: [])
     monkeypatch.setattr(
         task,
         "postprocess",
@@ -448,7 +448,7 @@ def test_snapshot_reexecution_keeps_recorded_frequency_range_over_window(monkeyp
     monkeypatch.setattr(
         task, "_modified_qubit_readout_frequencies", lambda *args, **kwargs: nullcontext()
     )
-    monkeypatch.setattr(task, "extract_raw_data", lambda _run_result: [])
+    monkeypatch.setattr(task, "extract_raw_data", lambda _backend, _qid, _run_result: [])
     monkeypatch.setattr(
         task,
         "postprocess",

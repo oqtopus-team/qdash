@@ -26,6 +26,7 @@ from qdash.plugin_sdk import (
     BatchRunner,
     CalibrationNoteCapability,
     ConfigPersistenceCapability,
+    InputParameterModel,
     InputParameterSpec,
     OutputParameterModel,
     OutputParameterSpec,
@@ -919,3 +920,62 @@ def test_batch_backend_params_export_failure_warns_only_its_qid(
     _assert_export_failure_warning(harness, "1")
     assert export.exported == {"0": {PARAM: 5.3}}
     assert batch_run_calls == [["0", "1"]]
+
+
+class _DeferredMissingInputTask(_Task):
+    """Leaves a required input missing and an undeclared input's error changed to inf."""
+
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
+        PARAM: InputParameterSpec.required_database(unit="GHz")
+    }
+
+    def __init__(self) -> None:
+        super().__init__({"0": _result()}, r2={"0": 0.99})
+        # An explicit override supplies exactly the input resolve_inputs did not find.
+        self.input_overrides = {PARAM: 5.2}
+        self.measured = False
+
+    @override
+    def resolve_inputs(self, _backend: object, _qid: str) -> None:
+        amplitude = InputParameterModel(value=0.1, error=0.01)
+        amplitude.error = math.inf
+        self.input_parameters = {
+            PARAM: InputParameterModel(value=None, unit="GHz"),
+            "readout_amplitude": amplitude,
+        }
+        msg = f"Required input parameter missing: {PARAM}"
+        raise ValueError(msg)
+
+    @override
+    def run(self, _backend: object, _qid: str) -> RunResult:
+        self.measured = True
+        return super().run(_backend, _qid)
+
+
+def _non_finite_inputs(inputs: dict[str, Any]) -> list[str]:
+    """The ``name.field`` of every stored input whose value or error is not finite."""
+    found = []
+    for name, parameter in inputs.items():
+        fields = parameter if isinstance(parameter, dict) else parameter.model_dump()
+        for field in ("value", "error"):
+            number = fields.get(field)
+            if isinstance(number, float) and not math.isfinite(number):
+                found.append(f"{name}.{field}")
+    return found
+
+
+def test_an_input_changed_before_a_deferred_missing_input_error_is_never_recorded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    harness = _Harness(monkeypatch, ["0"])
+    task = _DeferredMissingInputTask()
+
+    with pytest.raises(ValueError, match="'readout_amplitude' is invalid"):
+        harness.execute(task, "0")
+
+    assert not task.measured
+    assert harness.task("0").status == TaskStatusModel.FAILED
+    assert _non_finite_inputs(harness.task("0").input_parameters) == []
+    assert harness.history.saved, "the task's start and failure are recorded in history"
+    for saved in harness.history.saved:
+        assert _non_finite_inputs(saved.input_parameters) == []

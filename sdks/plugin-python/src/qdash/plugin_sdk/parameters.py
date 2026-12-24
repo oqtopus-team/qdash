@@ -347,11 +347,19 @@ class InputParameterSpec(ParameterSpec):
         return value
 
     def validate_effective_value(self, name: str, value: Any) -> None:
-        """Validate a resolved value without changing it or applying a fallback."""
+        """Validate a resolved value without changing it or applying a fallback.
+
+        Every value must satisfy the ``ParameterModel`` invariants, bounds or not: a bool,
+        a NaN or infinite number, or a string that parses to one is refused, so a value
+        changed after its model was validated cannot reach the run.
+        """
         if value is None:
             if self.resolution == "database_optional":
                 return
             raise ValueError(f"Input parameter '{name}' was not resolved")
+        problem = _measurement_problem(value)
+        if problem is not None:
+            raise ValueError(f"Input parameter '{name}' is invalid ({problem}), got {value!r}")
         if all(
             bound is None
             for bound in (

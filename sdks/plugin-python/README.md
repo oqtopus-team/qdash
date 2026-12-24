@@ -57,7 +57,7 @@ from qdash.plugin_sdk import PreFitRawData
 
 
 class CheckResonator(MyLabTask):
-    def extract_raw_data(self, run_result):
+    def extract_raw_data(self, backend, qid, run_result):
         sweep = run_result.raw_result
         return [
             PreFitRawData(

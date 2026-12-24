@@ -338,7 +338,7 @@ def test_single_task_layout_comes_from_the_backend(monkeypatch: pytest.MonkeyPat
 
 
 class _StubBatchTask(BaseTask):
-    """A task base that declares ``batch_run`` without implementing it."""
+    """A task base without a ``batch_runner``, so it supports only single runs."""
 
     backend = "lab"
     name = ""  # unregistered intermediate base

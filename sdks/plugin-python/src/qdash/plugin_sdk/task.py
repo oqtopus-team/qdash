@@ -9,7 +9,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, ClassVar
 
 from qdash.plugin_sdk.backend import BaseBackend
-from qdash.plugin_sdk.batch_runner import BatchRunner
+from qdash.plugin_sdk.batch_runner import BatchRunner, _removed_hooks_error
 from qdash.plugin_sdk.figures import FigureLike
 from qdash.plugin_sdk.input_resolution import resolve_database_inputs
 from qdash.plugin_sdk.parameters import (
@@ -93,13 +93,9 @@ class BaseTask(ABC):
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
-        removed = [name for name in _REMOVED_TASK_HOOKS if name in vars(cls)]
-        if removed:
-            replacements = "; ".join(f"{name} -> {_REMOVED_TASK_HOOKS[name]}" for name in removed)
-            raise TypeError(
-                f"{cls.__qualname__} defines {', '.join(removed)}, which the task contract "
-                f"no longer calls; implement the replacement instead: {replacements}"
-            )
+        error = _removed_hooks_error(cls, BaseTask, _REMOVED_TASK_HOOKS, "task")
+        if error is not None:
+            raise error
         cls.__qdash_definition_order__ = next(_DEFINITION_ORDER)
         task_name = cls.name
         # Intermediate base classes (empty name) are neither validated nor registered.
