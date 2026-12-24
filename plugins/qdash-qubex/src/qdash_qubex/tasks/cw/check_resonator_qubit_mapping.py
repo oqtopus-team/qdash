@@ -21,9 +21,15 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     TaskWarning,
     Unit,
+    bool_param,
+    float_list_param,
+    float_param,
     inputs,
+    int_param,
+    optional_float_param,
     outputs,
     run_logger,
+    sweep_param,
 )
 from qdash.plugin_sdk.qubit import canonical_qid
 from qdash_qubex import params
@@ -228,141 +234,128 @@ class CheckResonatorQubitMapping(QubexTask):
                 "the same candidates."
             ),
         ),
-        "frequency_step": RunParameterSpec(
-            unit=Unit.GHz,
-            value_type="float",
-            default=DEFAULT_MAPPING_FREQUENCY_STEP,
-            description=(
-                "Drive frequency step in GHz used when frequency_range is blank. The default "
-                "0.020 GHz is coarse because the high-power response is broad."
-            ),
-        ),
-        "power_range": RunParameterSpec(
-            unit=Unit.dB,
-            value_type="np.arange",
-            default=DEFAULT_MAPPING_POWER_RANGE,
-            description=(
-                "Few-power drive sweep as [start, stop, step] in dB (stop is exclusive), every "
-                "power at most 0 dB (control amplitude 1.0). The default [-15, 5, 15] measures "
-                "-15 and 0 dB; the mapping uses scores averaged over powers unless a single "
-                "power maps more qubits."
-            ),
-        ),
-        "drive_power": RunParameterSpec(
-            unit=Unit.dB,
-            value_type="float",
-            default=None,
-            description=(
-                "Single drive power in dB, at most 0 dB. When set, only this power is measured "
-                "instead of power_range. Leave blank to use power_range."
-            ),
-        ),
-        "retry_lower_power_offsets_db": RunParameterSpec(
-            unit=Unit.dB,
-            value_type="list",
-            default=DEFAULT_RETRY_LOWER_POWER_OFFSETS_DB,
-            description=(
-                "Negative offsets in dB from the lowest measured power, tried in order (floored "
-                "at -60 dB) while a qubit that wins a candidate stays ambiguous. Ignored when "
-                "drive_power is set; an empty list disables the retry."
-            ),
-        ),
-        "readout_power_retry_step": RunParameterSpec(
-            unit=Unit.dB,
-            value_type="float",
-            default=DEFAULT_READOUT_POWER_RETRY_STEP_DB,
-            description=(
-                "Readout power step in dB (at most 0) for a single automatic retry of "
-                "candidate columns that are ambiguous or telegraph-noisy. Set to 0 or leave "
-                "blank to disable retry."
-            ),
-        ),
-        "shots": RunParameterSpec(
-            unit=Unit.au,
-            value_type="int",
-            default=DEFAULT_MAPPING_SHOTS,
-            description="Number of shots per drive frequency",
-        ),
-        "interval": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="float",
-            default=DEFAULT_MAPPING_INTERVAL,
-            description="Time interval between shots",
-        ),
-        "simultaneous_drive": RunParameterSpec(
-            unit=Unit.au,
-            value_type="bool",
-            default=True,
-            description=(
-                "Whether control and readout pulses start together. "
-                "False starts readout after the control pulse ends."
-            ),
-        ),
-        "min_response_score": RunParameterSpec(
-            unit=Unit.au,
-            value_type="float",
-            default=DEFAULT_MAPPING_MIN_RESPONSE_SCORE,
-            description=(
-                "Minimum trace score of a significant response. The score is the area of the "
-                "robust phase z-score above 3 sigma, so pure noise scores near 0."
-            ),
-        ),
-        "min_margin_ratio": RunParameterSpec(
-            unit=Unit.au,
-            value_type="float",
-            default=DEFAULT_MAPPING_MIN_MARGIN_RATIO,
-            description=(
-                "Minimum ratio by which a qubit's selected assignment must beat every "
-                "alternative that moves the qubit. Lower margins are reported as ambiguous."
-            ),
-        ),
-        "window_width": RunParameterSpec(
-            unit=Unit.GHz,
-            value_type="float",
-            default=DEFAULT_MAPPING_WINDOW_WIDTH,
-            description=(
-                "Minimum width in GHz of the qubit frequency window published for each mapped "
-                "qubit, centered on its response (default 1.2 GHz, as in "
-                "CheckQubitFrequencyWindow)."
-            ),
-        ),
-        "multiplex_readout": RunParameterSpec(
-            unit=Unit.none,
-            value_type="bool",
-            default=False,
-            description=(
-                "Beta. Read out every resonator candidate of a readout-band group in one "
-                "measurement while driving a qubit, instead of one pair at a time. Candidates "
-                "are grouped by frequency so each group spans at most max_readout_span_ghz; "
-                "lower-power retries use the same groups. False measures one pair at a time."
-            ),
-        ),
-        "max_readout_span_ghz": RunParameterSpec(
-            unit=Unit.GHz,
-            value_type="float",
-            default=None,
-            description=(
-                "Largest readout frequency span in GHz of one simultaneous readout group when "
-                "multiplex_readout is true. Leave blank to use the backend default, recorded "
-                "before the run: 0.375 GHz fits QuEL-1's +/-200 MHz AWG range around a "
-                "centered, NCO-quantized carrier, and 0.95 GHz fits QuEL-3's 1.0 GHz readout "
-                "bandwidth with a 50 MHz margin."
-            ),
-        ),
-        "continue_on_ambiguous": RunParameterSpec(
-            unit=Unit.none,
-            value_type="bool",
-            default=True,
-            description=(
-                "What to do with a measured qubit whose mapping stays ambiguous. True completes "
-                "it with a warning and keeps its stored readout settings, normally the "
-                "provisional ones from CheckResonatorSpectroscopy, so downstream bring-up tasks "
-                "still run. False fails it with a validation error. Qubits with no response or "
-                "a withheld mapping fail either way, and so does an ambiguous qubit whose "
-                "provisional resonator another published qubit takes."
-            ),
-        ),
     }
+    frequency_step = float_param(
+        default=DEFAULT_MAPPING_FREQUENCY_STEP,
+        unit=Unit.GHz,
+        description=(
+            "Drive frequency step in GHz used when frequency_range is blank. The default "
+            "0.020 GHz is coarse because the high-power response is broad."
+        ),
+    )
+    power_range = sweep_param(
+        value_type="np.arange",
+        default=DEFAULT_MAPPING_POWER_RANGE,
+        unit=Unit.dB,
+        description=(
+            "Few-power drive sweep as [start, stop, step] in dB (stop is exclusive), every "
+            "power at most 0 dB (control amplitude 1.0). The default [-15, 5, 15] measures "
+            "-15 and 0 dB; the mapping uses scores averaged over powers unless a single "
+            "power maps more qubits."
+        ),
+    )
+    drive_power = optional_float_param(
+        default=None,
+        unit=Unit.dB,
+        description=(
+            "Single drive power in dB, at most 0 dB. When set, only this power is measured "
+            "instead of power_range. Leave blank to use power_range."
+        ),
+    )
+    retry_lower_power_offsets_db = float_list_param(
+        default=DEFAULT_RETRY_LOWER_POWER_OFFSETS_DB,
+        unit=Unit.dB,
+        description=(
+            "Negative offsets in dB from the lowest measured power, tried in order (floored "
+            "at -60 dB) while a qubit that wins a candidate stays ambiguous. Ignored when "
+            "drive_power is set; an empty list disables the retry."
+        ),
+    )
+    readout_power_retry_step = optional_float_param(
+        default=DEFAULT_READOUT_POWER_RETRY_STEP_DB,
+        unit=Unit.dB,
+        description=(
+            "Readout power step in dB (at most 0) for a single automatic retry of "
+            "candidate columns that are ambiguous or telegraph-noisy. Set to 0 or leave "
+            "blank to disable retry."
+        ),
+    )
+    shots = int_param(
+        default=DEFAULT_MAPPING_SHOTS,
+        unit=Unit.au,
+        description="Number of shots per drive frequency",
+    )
+    interval = float_param(
+        default=DEFAULT_MAPPING_INTERVAL,
+        unit=Unit.ns,
+        description="Time interval between shots",
+    )
+    simultaneous_drive = bool_param(
+        default=True,
+        unit=Unit.au,
+        description=(
+            "Whether control and readout pulses start together. "
+            "False starts readout after the control pulse ends."
+        ),
+    )
+    min_response_score = float_param(
+        default=DEFAULT_MAPPING_MIN_RESPONSE_SCORE,
+        unit=Unit.au,
+        description=(
+            "Minimum trace score of a significant response. The score is the area of the "
+            "robust phase z-score above 3 sigma, so pure noise scores near 0."
+        ),
+    )
+    min_margin_ratio = float_param(
+        default=DEFAULT_MAPPING_MIN_MARGIN_RATIO,
+        unit=Unit.au,
+        description=(
+            "Minimum ratio by which a qubit's selected assignment must beat every "
+            "alternative that moves the qubit. Lower margins are reported as ambiguous."
+        ),
+    )
+    window_width = float_param(
+        default=DEFAULT_MAPPING_WINDOW_WIDTH,
+        unit=Unit.GHz,
+        description=(
+            "Minimum width in GHz of the qubit frequency window published for each mapped "
+            "qubit, centered on its response (default 1.2 GHz, as in "
+            "CheckQubitFrequencyWindow)."
+        ),
+    )
+    multiplex_readout = bool_param(
+        default=False,
+        unit=Unit.none,
+        description=(
+            "Beta. Read out every resonator candidate of a readout-band group in one "
+            "measurement while driving a qubit, instead of one pair at a time. Candidates "
+            "are grouped by frequency so each group spans at most max_readout_span_ghz; "
+            "lower-power retries use the same groups. False measures one pair at a time."
+        ),
+    )
+    max_readout_span_ghz = optional_float_param(
+        default=None,
+        unit=Unit.GHz,
+        description=(
+            "Largest readout frequency span in GHz of one simultaneous readout group when "
+            "multiplex_readout is true. Leave blank to use the backend default, recorded "
+            "before the run: 0.375 GHz fits QuEL-1's +/-200 MHz AWG range around a "
+            "centered, NCO-quantized carrier, and 0.95 GHz fits QuEL-3's 1.0 GHz readout "
+            "bandwidth with a 50 MHz margin."
+        ),
+    )
+    continue_on_ambiguous = bool_param(
+        default=True,
+        unit=Unit.none,
+        description=(
+            "What to do with a measured qubit whose mapping stays ambiguous. True completes "
+            "it with a warning and keeps its stored readout settings, normally the "
+            "provisional ones from CheckResonatorSpectroscopy, so downstream bring-up tasks "
+            "still run. False fails it with a validation error. Qubits with no response or "
+            "a withheld mapping fail either way, and so does an ambiguous qubit whose "
+            "provisional resonator another published qubit takes."
+        ),
+    )
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.resonator_frequency.publish(
             "resonator_frequency", "readout_frequency"
@@ -428,7 +421,7 @@ class CheckResonatorQubitMapping(QubexTask):
         self._resolve_stored_readouts(backend, qid)
         record_default_max_readout_span(
             self.run_parameters,
-            multiplexed=self.run_bool("multiplex_readout"),
+            multiplexed=self.multiplex_readout,
             get_exp=lambda: self.get_experiment(backend),
         )
         self._auto_run_values = {name: self.run_parameters[name].value for name in blank}
@@ -457,7 +450,7 @@ class CheckResonatorQubitMapping(QubexTask):
         parameter = self.run_parameters["frequency_range"]
         if parameter.value is not None:
             return
-        step = self.run_float("frequency_step")
+        step = self.frequency_step
         if not math.isfinite(step) or step <= 0.0:
             raise ValueError(f"frequency_step must be finite and positive, got {step}")
         exp = self.get_experiment(backend)
@@ -523,19 +516,9 @@ class CheckResonatorQubitMapping(QubexTask):
         return apply_readout_override(
             canonical_qid(qid),
             stored,
-            self._input_value("readout_frequency", None),
-            self._input_value("readout_amplitude", None),
+            self.inputs.get(params.readout_frequency),
+            self.inputs.get(params.readout_amplitude),
         )
-
-    def _input_value(self, name: str, fallback: float | None) -> float | None:
-        parameter = self.input_parameters.get(name)
-        if parameter is None or parameter.value is None:
-            return fallback
-        try:
-            value = float(parameter.value)
-        except (TypeError, ValueError):
-            return fallback
-        return value if math.isfinite(value) else fallback
 
     def _measure_pair(
         self,
@@ -557,11 +540,11 @@ class CheckResonatorQubitMapping(QubexTask):
                 power_range=power_range,
                 readout_amplitude=candidate.readout_amplitude,
                 readout_frequency=candidate.frequency,
-                n_shots=self.run_int("shots"),
-                shot_interval=self.run_float("interval"),
+                n_shots=self.shots,
+                shot_interval=self.interval,
                 plot=False,
                 save_image=False,
-                simultaneous_drive=self.run_bool("simultaneous_drive"),
+                simultaneous_drive=self.simultaneous_drive,
             )
 
     def _sweep(
@@ -574,11 +557,11 @@ class CheckResonatorQubitMapping(QubexTask):
             exp=exp,
             labels=labels,
             frequency_range=self._frequency_range(),
-            shots=self.run_int("shots"),
-            interval=self.run_float("interval"),
-            simultaneous_drive=self.run_bool("simultaneous_drive"),
-            multiplex_readout=self.run_bool("multiplex_readout"),
-            max_readout_span_ghz=max_readout_span_ghz(self._run_value("max_readout_span_ghz"), exp),
+            shots=self.shots,
+            interval=self.interval,
+            simultaneous_drive=self.simultaneous_drive,
+            multiplex_readout=self.multiplex_readout,
+            max_readout_span_ghz=max_readout_span_ghz(self.max_readout_span_ghz, exp),
             measure_pair=self._measure_pair,
             task_name=self.name,
             withhold=withhold,
@@ -700,7 +683,15 @@ class CheckResonatorQubitMapping(QubexTask):
         no per-qid inputs and rejects input overrides, so the shared input
         parameters belong to no representative in particular.
         """
-        settings = validated_settings(self._run_value)
+        settings = validated_settings(
+            drive_power=self.drive_power,
+            power_range=lambda: self.power_range,
+            retry_lower_power_offsets_db=self.retry_lower_power_offsets_db,
+            readout_power_retry_step_db=self.readout_power_retry_step,
+            min_response_score=self.min_response_score,
+            min_margin_ratio=self.min_margin_ratio,
+            window_width=self.window_width,
+        )
         exp = self.get_experiment(backend)
         mux_qids = self._mux_qids(backend, qid)
         stored = self._resolve_stored_readouts(backend, qid)
@@ -903,9 +894,7 @@ class CheckResonatorQubitMapping(QubexTask):
                     "cannot keep the provisional readout settings"
                 )
             elif (
-                outcome is not None
-                and outcome.status == "ambiguous"
-                and self.run_bool("continue_on_ambiguous")
+                outcome is not None and outcome.status == "ambiguous" and self.continue_on_ambiguous
             ):
                 message += (
                     "; keeping the provisional readout settings from "

@@ -1,6 +1,5 @@
 import copy
 import logging
-import math
 from collections.abc import Callable, Mapping
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, ClassVar, cast
@@ -19,10 +18,15 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     TaskWarning,
     Unit,
+    bool_param,
+    float_param,
     inputs,
+    int_param,
+    optional_float_param,
     outputs,
     run_logger,
     set_figure_role,
+    sweep_param,
 )
 from qdash_qubex import params
 from qdash_qubex.analysis.spectroscopy import (
@@ -118,28 +122,26 @@ class CheckQubitSpectroscopy(QubexTask):
         params.qubit_frequency_window_min.optional(),
         params.qubit_frequency_window_max.optional(),
     )
+    simultaneous_drive = bool_param(
+        default=True,
+        unit=Unit.au,
+        description=(
+            "Whether control and readout pulses start together. "
+            "False starts readout after the control pulse ends."
+        ),
+    )
+    shots = int_param(
+        default=DEFAULT_SHOTS,
+        unit=Unit.au,
+        description="Number of shots for qubit spectroscopy",
+    )
+    interval = float_param(
+        default=DEFAULT_QUBIT_SPECTROSCOPY_INTERVAL,
+        unit=Unit.ns,
+        description="Time interval between shots",
+    )
+    # frequency_range has no default sweep: a blank value means the control box's band.
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
-        "simultaneous_drive": RunParameterSpec(
-            unit=Unit.au,
-            value_type="bool",
-            default=True,
-            description=(
-                "Whether control and readout pulses start together. "
-                "False starts readout after the control pulse ends."
-            ),
-        ),
-        "shots": RunParameterSpec(
-            unit=Unit.au,
-            value_type="int",
-            default=DEFAULT_SHOTS,
-            description="Number of shots for qubit spectroscopy",
-        ),
-        "interval": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="float",
-            default=DEFAULT_QUBIT_SPECTROSCOPY_INTERVAL,
-            description="Time interval between shots",
-        ),
         "frequency_range": RunParameterSpec(
             unit=Unit.GHz,
             value_type="np.arange",
@@ -150,68 +152,65 @@ class CheckQubitSpectroscopy(QubexTask):
                 "[3.0, 5.75, 0.005], high band [6.5, 9.75, 0.005]."
             ),
         ),
-        "power_range": RunParameterSpec(
-            unit=Unit.dB,
-            value_type="np.arange",
-            default=(-60, 0, 5),
-            description=(
-                "Power range as [start, stop, step] in dB. The QDash default is "
-                "[-60, 0, 5] dB. The stop value is exclusive."
-            ),
-        ),
-        "retry_readout_power_offset_db": RunParameterSpec(
-            unit=Unit.dB,
-            value_type="float",
-            default=5.0,
-            description=(
-                "Readout amplitude uplift in dB for one re-measurement of a qubit whose sweep "
-                "finds no f01, capped at amplitude 1.0. Set 0 to skip it."
-            ),
-        ),
-        "retry_full_band_on_window_miss": RunParameterSpec(
-            unit=Unit.none,
-            value_type="bool",
-            default=True,
-            description=(
-                "Re-measure a qubit once over the full control-box band when its sweep was "
-                "narrowed to a qubit frequency window and still finds no f01. An explicit "
-                "frequency_range is never widened."
-            ),
-        ),
-        "multiplex_qubits": RunParameterSpec(
-            unit=Unit.none,
-            value_type="bool",
-            default=False,
-            description=(
-                "Beta. Measure the qubits of one MUX together, a readout-band pair at a time "
-                "(diagonal MUX slots first), through a temporary QDash-side shim. Steps then "
-                "run this call as one batch per MUX. Pairs whose drive sweeps share a control "
-                "port are measured one qubit at a time. False measures one qubit at a time."
-            ),
-        ),
-        "max_readout_span_ghz": RunParameterSpec(
-            unit=Unit.GHz,
-            value_type="float",
-            default=None,
-            description=(
-                "Largest readout frequency span in GHz of qubits measured together when "
-                "multiplex_qubits is true; a wider pair is measured one qubit at a time. Leave "
-                "blank to use the backend default, recorded before the run: 0.375 GHz fits "
-                "QuEL-1's +/-200 MHz AWG range around a centered carrier, and 0.95 GHz fits "
-                "QuEL-3's 1.0 GHz readout bandwidth with a 50 MHz margin."
-            ),
-        ),
-        "allow_adjacent_multiplex": RunParameterSpec(
-            unit=Unit.none,
-            value_type="bool",
-            default=False,
-            description=(
-                "When multiplex_qubits is true, also pair qubits in adjacent MUX slots when the "
-                "diagonal pairs exceed max_readout_span_ghz and adjacent pairs need fewer "
-                "measurements."
-            ),
-        ),
     }
+    power_range = sweep_param(
+        value_type="np.arange",
+        default=(-60, 0, 5),
+        unit=Unit.dB,
+        description=(
+            "Power range as [start, stop, step] in dB. The QDash default is "
+            "[-60, 0, 5] dB. The stop value is exclusive."
+        ),
+    )
+    # The retry options are read through _retry_option, not these attributes: a replayed
+    # snapshot that lacks them disables the retry instead of reading the default.
+    retry_readout_power_offset_db = float_param(
+        default=5.0,
+        unit=Unit.dB,
+        description=(
+            "Readout amplitude uplift in dB for one re-measurement of a qubit whose sweep "
+            "finds no f01, capped at amplitude 1.0. Set 0 to skip it."
+        ),
+    )
+    retry_full_band_on_window_miss = bool_param(
+        default=True,
+        unit=Unit.none,
+        description=(
+            "Re-measure a qubit once over the full control-box band when its sweep was "
+            "narrowed to a qubit frequency window and still finds no f01. An explicit "
+            "frequency_range is never widened."
+        ),
+    )
+    multiplex_qubits = bool_param(
+        default=False,
+        unit=Unit.none,
+        description=(
+            "Beta. Measure the qubits of one MUX together, a readout-band pair at a time "
+            "(diagonal MUX slots first), through a temporary QDash-side shim. Steps then "
+            "run this call as one batch per MUX. Pairs whose drive sweeps share a control "
+            "port are measured one qubit at a time. False measures one qubit at a time."
+        ),
+    )
+    max_readout_span_ghz = optional_float_param(
+        default=None,
+        unit=Unit.GHz,
+        description=(
+            "Largest readout frequency span in GHz of qubits measured together when "
+            "multiplex_qubits is true; a wider pair is measured one qubit at a time. Leave "
+            "blank to use the backend default, recorded before the run: 0.375 GHz fits "
+            "QuEL-1's +/-200 MHz AWG range around a centered carrier, and 0.95 GHz fits "
+            "QuEL-3's 1.0 GHz readout bandwidth with a 50 MHz margin."
+        ),
+    )
+    allow_adjacent_multiplex = bool_param(
+        default=False,
+        unit=Unit.none,
+        description=(
+            "When multiplex_qubits is true, also pair qubits in adjacent MUX slots when the "
+            "diagonal pairs exceed max_readout_span_ghz and adjacent pairs need fewer "
+            "measurements."
+        ),
+    )
     _analysis_config: ClassVar[EstimateQubitFrequencyConfig] = EstimateQubitFrequencyConfig()
     _retry_with_trim: ClassVar[bool] = True
     _seed_amplitude_headroom_db: ClassVar[float] = 10.0
@@ -404,8 +403,8 @@ class CheckQubitSpectroscopy(QubexTask):
         if inputs is not None:
             return inputs.window_min, inputs.window_max
         return (
-            self._optional_input_float("qubit_frequency_window_min"),
-            self._optional_input_float("qubit_frequency_window_max"),
+            self.inputs.get(params.qubit_frequency_window_min),
+            self.inputs.get(params.qubit_frequency_window_max),
         )
 
     def _retry_option(self, name: str) -> Any:
@@ -420,6 +419,10 @@ class CheckQubitSpectroscopy(QubexTask):
             return None
         return parameter.get_value()
 
+    def _power_range(self) -> np.ndarray:
+        """The readout power sweep in dB, as the array Qubex sweeps."""
+        return np.asarray(self.power_range, dtype=float)
+
     def _frequency_range(self) -> Any:
         """Return an explicit override, or let qubex select by control box type."""
         parameter = self.run_parameters["frequency_range"]
@@ -431,16 +434,6 @@ class CheckQubitSpectroscopy(QubexTask):
         if resolved is not None:
             return np.arange(*resolved)
         return self._frequency_range()
-
-    def _optional_input_float(self, name: str) -> float | None:
-        parameter = self.input_parameters.get(name)
-        if parameter is None or parameter.value is None:
-            return None
-        try:
-            value = float(parameter.value)
-        except (TypeError, ValueError):
-            return None
-        return value if math.isfinite(value) else None
 
     def _prepare_batch_inputs(self, backend: QubexBackend, qid: str) -> None:
         """Resolve ``qid``'s stored inputs before its sweep is recorded.
@@ -458,7 +451,7 @@ class CheckQubitSpectroscopy(QubexTask):
         self._full_band_qids.discard(qid)
         record_default_max_readout_span(
             self.run_parameters,
-            multiplexed=self.run_bool("multiplex_qubits"),
+            multiplexed=self.multiplex_qubits,
             get_exp=lambda: self.get_experiment(backend),
         )
         parameter = self.run_parameters["frequency_range"]
@@ -479,9 +472,7 @@ class CheckQubitSpectroscopy(QubexTask):
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
 
-        readout_freq_param = self.input_parameters["readout_frequency"]
-        if readout_freq_param is None or readout_freq_param.value is None:
-            raise ValueError("readout_frequency input parameter is required")
+        readout_frequency = self.inputs[params.readout_frequency]
 
         resonator_label = self.get_resonator_label(backend, qid)
         with (
@@ -491,23 +482,23 @@ class CheckQubitSpectroscopy(QubexTask):
                 exp,
                 qubit_label=label,
                 resonator_label=resonator_label,
-                frequency_overrides={resonator_label: float(readout_freq_param.value)},
+                frequency_overrides={resonator_label: readout_frequency},
             ),
         ):
 
             def measure(readout_amplitude: float, frequency_range: Any) -> Any:
                 return exp.qubit_spectroscopy(
                     label,
-                    simultaneous_drive=self.run_parameters["simultaneous_drive"].get_value(),
+                    simultaneous_drive=self.simultaneous_drive,
                     frequency_range=frequency_range,
-                    power_range=self.run_parameters["power_range"].get_value(),
+                    power_range=self._power_range(),
                     readout_amplitude=readout_amplitude,
-                    readout_frequency=readout_freq_param.value,
-                    n_shots=self.run_parameters["shots"].get_value(),
-                    shot_interval=self.run_parameters["interval"].get_value(),
+                    readout_frequency=readout_frequency,
+                    n_shots=self.shots,
+                    shot_interval=self.interval,
                 )
 
-            readout_amplitude = self._get_calibration_value("readout_amplitude")
+            readout_amplitude = self.inputs[params.readout_amplitude]
             frequency_range = self._frequency_range()
             result = self._recover_f01(
                 exp,
@@ -547,7 +538,7 @@ class CheckQubitSpectroscopy(QubexTask):
         not measured and fails alone in ``postprocess``.
         With ``multiplex_qubits``, see ``_run_multiplexed_batch``.
         """
-        if self.run_bool("multiplex_qubits"):
+        if self.multiplex_qubits:
             return self._run_multiplexed_batch(backend, qids)
         exp = self.get_experiment(backend)
         results = {}
@@ -574,13 +565,13 @@ class CheckQubitSpectroscopy(QubexTask):
                 ):
                     return exp.qubit_spectroscopy(
                         label,
-                        simultaneous_drive=self.run_parameters["simultaneous_drive"].get_value(),
+                        simultaneous_drive=self.simultaneous_drive,
                         frequency_range=frequency_range,
-                        power_range=self.run_parameters["power_range"].get_value(),
+                        power_range=self._power_range(),
                         readout_amplitude=amplitude,
                         readout_frequency=values.readout_frequency,
-                        n_shots=self.run_parameters["shots"].get_value(),
-                        shot_interval=self.run_parameters["interval"].get_value(),
+                        n_shots=self.shots,
+                        shot_interval=self.interval,
                     )
 
             frequency_range = self._batch_frequency_range(exp, qid, label, values)
@@ -638,17 +629,15 @@ class CheckQubitSpectroscopy(QubexTask):
             return multiplexed_multi_qubit_spectroscopy(
                 exp,
                 [labels[qid] for qid in unit],
-                power_range=self.run_parameters["power_range"].get_value(),
+                power_range=self._power_range(),
                 frequency_ranges={labels[qid]: sweeps[qid] for qid in unit},
                 readout_amplitudes={labels[qid]: amplitudes[qid] for qid in unit},
                 readout_frequencies={labels[qid]: inputs[qid].readout_frequency for qid in unit},
-                simultaneous_drive=bool(self.run_parameters["simultaneous_drive"].get_value()),
-                shots=int(self.run_parameters["shots"].get_value()),
-                interval=float(self.run_parameters["interval"].get_value()),
-                max_readout_span_ghz=max_readout_span_ghz(
-                    self._run_value("max_readout_span_ghz"), exp
-                ),
-                allow_adjacent=self.run_bool("allow_adjacent_multiplex"),
+                simultaneous_drive=self.simultaneous_drive,
+                shots=self.shots,
+                interval=self.interval,
+                max_readout_span_ghz=max_readout_span_ghz(self.max_readout_span_ghz, exp),
+                allow_adjacent=self.allow_adjacent_multiplex,
                 mux_slots={labels[qid]: slots[qid] for qid in unit if qid in slots} or None,
                 drive_context=lambda targets: quel3_sweep_ports_workaround(exp, targets),
                 mux_units=None if groups is None else [[labels[q] for q in g] for g in groups],

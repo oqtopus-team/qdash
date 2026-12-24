@@ -320,7 +320,7 @@ def test_unloaded_qubit_is_not_measured_and_fails_postprocess(monkeypatch) -> No
     [
         ("drive_power", 3.0, "drive_power must be finite and at most 0 dB"),
         ("power_range", (-10, 15, 10), "power_range must be finite and at most 0 dB"),
-        ("power_range", (0, -10, 5), "power_range must contain at least one drive power"),
+        ("power_range", (0, -10, 5), r"'power_range' sweep np\.arange\(0, -10, 5\) has no points"),
         ("window_width", 0.0, "window_width must be finite and positive"),
     ],
 )
@@ -676,18 +676,20 @@ def test_retry_powers_are_floored_and_skip_measured_powers(monkeypatch) -> None:
     task, _backend = _make_task(monkeypatch, FakeExperiment())
     task.run_parameters["retry_lower_power_offsets_db"].value = [-15.0, -10.0, -50.0, -60.0]
 
-    assert retry_powers(task._run_value, np.array([-15.0, 0.0])) == [-30.0, -25.0, -60.0]
+    offsets = task.retry_lower_power_offsets_db
+    assert retry_powers(offsets, np.array([-15.0, 0.0])) == [-30.0, -25.0, -60.0]
 
 
 @pytest.mark.parametrize("offset", [0.0, 5.0, float("nan"), float("-inf")])
 def test_non_negative_or_non_finite_retry_offset_fails_before_measuring(
     monkeypatch, offset: float
 ) -> None:
+    # The run parameter rejects a non-finite item itself; the task rejects a non-negative one.
     exp = FakeExperiment()
     task, backend = _make_task(monkeypatch, exp)
     task.run_parameters["retry_lower_power_offsets_db"].value = [-10.0, offset]
 
-    with pytest.raises(ValueError, match="retry_lower_power_offsets_db must be finite"):
+    with pytest.raises(ValueError, match=r"retry_lower_power_offsets_db('? item)? must be finite"):
         task.run(backend, "0")
     assert exp.calls == []
 
@@ -1192,15 +1194,21 @@ def test_multiplex_readout_retries_lower_power_like_pairs(monkeypatch) -> None:
     assert "Q01@C0@-25dB" in raw["spectroscopy"]
 
 
-@pytest.mark.parametrize("span", [0.0, float("nan")])
-def test_invalid_readout_span_fails_before_measuring(monkeypatch, span: float) -> None:
+@pytest.mark.parametrize(
+    ("span", "match"),
+    [
+        (0.0, "max_span_ghz must be finite and positive"),
+        (float("nan"), "'max_readout_span_ghz' must be finite"),
+    ],
+)
+def test_invalid_readout_span_fails_before_measuring(monkeypatch, span: float, match: str) -> None:
     exp = FakeExperiment()
     task, backend = _make_task(monkeypatch, exp)
     task.run_parameters["multiplex_readout"].value = True
     task.run_parameters["max_readout_span_ghz"].value = span
     calls = _install_fake_multiplexing(monkeypatch, task)
 
-    with pytest.raises(ValueError, match="max_span_ghz must be finite and positive"):
+    with pytest.raises(ValueError, match=match):
         task.run(backend, "0")
     assert calls == []
     assert exp.calls == []

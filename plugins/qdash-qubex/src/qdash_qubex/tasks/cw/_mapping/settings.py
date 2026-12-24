@@ -1,8 +1,7 @@
 """Validated run settings of CheckResonatorQubitMapping.
 
-Every function reads run parameters through ``run_value``, which returns a
-parameter's value or its declared default when a snapshot predates it, so the
-settings are validated before anything is measured.
+The task passes its typed run parameters, which read a parameter's declared default
+when a snapshot predates it, so the settings are validated before anything is measured.
 """
 
 from __future__ import annotations
@@ -14,9 +13,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
-    RunValue = Callable[[str], Any]
+    from collections.abc import Callable, Sequence
 
 MIN_RETRY_DRIVE_POWER_DB = -60.0
 
@@ -40,21 +37,19 @@ class MappingSettings:
         return self.min_response_score, self.min_margin_ratio
 
 
-def drive_powers(run_value: RunValue) -> np.ndarray:
+def drive_powers(
+    drive_power: float | None, power_range: Callable[[], Sequence[float]]
+) -> np.ndarray:
     """Return the measured drive powers in dB, ascending and without duplicates.
 
     An explicit ``drive_power`` measures that single power instead of
-    ``power_range``, as runs recorded before ``power_range`` existed did.
+    ``power_range``, as runs recorded before ``power_range`` existed did, so
+    ``power_range`` is read only without one.
     """
-    drive_power = run_value("drive_power")
     if drive_power is not None:
-        name, raw = "drive_power", np.array([float(drive_power)])
+        name, raw = "drive_power", np.array([drive_power])
     else:
-        power_range = run_value("power_range")
-        name = "power_range"
-        raw = np.asarray([] if power_range is None else power_range, dtype=float).ravel()
-    if raw.size == 0:
-        raise ValueError(f"{name} must contain at least one drive power")
+        name, raw = "power_range", np.asarray(power_range(), dtype=float).ravel()
     if not np.all(np.isfinite(raw)) or np.any(raw > 0.0):
         raise ValueError(
             f"{name} must be finite and at most 0 dB (amplitude 1.0), got {raw.tolist()}"
@@ -62,9 +57,8 @@ def drive_powers(run_value: RunValue) -> np.ndarray:
     return np.unique(raw)
 
 
-def retry_powers(run_value: RunValue, powers: np.ndarray) -> list[float]:
+def retry_powers(offsets: Sequence[float], powers: np.ndarray) -> list[float]:
     """Return the lower drive powers to retry, in order and not yet measured."""
-    offsets = [float(offset) for offset in run_value("retry_lower_power_offsets_db") or []]
     if not all(math.isfinite(offset) and offset < 0.0 for offset in offsets):
         raise ValueError(f"retry_lower_power_offsets_db must be finite and negative, got {offsets}")
     retry: list[float] = []
@@ -75,33 +69,40 @@ def retry_powers(run_value: RunValue, powers: np.ndarray) -> list[float]:
     return retry
 
 
-def readout_power_retry_step(run_value: RunValue) -> float | None:
+def readout_power_retry_step(step: float | None) -> float | None:
     """Return the readout power step of the column retry, or None when disabled."""
-    value = run_value("readout_power_retry_step")
-    step = None if value is None else float(value)
     if step is not None and (not math.isfinite(step) or step > 0.0):
         raise ValueError(f"readout_power_retry_step must be finite and at most 0, got {step}")
     return None if step == 0.0 else step
 
 
-def validated_settings(run_value: RunValue) -> MappingSettings:
-    """Validate every run setting the measurement and solver use."""
-    step = readout_power_retry_step(run_value)
-    powers = drive_powers(run_value)
-    retry = retry_powers(run_value, powers)
-    if run_value("drive_power") is not None:
+def validated_settings(
+    *,
+    drive_power: float | None,
+    power_range: Callable[[], Sequence[float]],
+    retry_lower_power_offsets_db: Sequence[float],
+    readout_power_retry_step_db: float | None,
+    min_response_score: float,
+    min_margin_ratio: float,
+    window_width: float,
+) -> MappingSettings:
+    """Validate every run setting the measurement and solver use.
+
+    ``power_range`` is called only when ``drive_power`` is blank.
+    """
+    step = readout_power_retry_step(readout_power_retry_step_db)
+    powers = drive_powers(drive_power, power_range)
+    retry = retry_powers(retry_lower_power_offsets_db, powers)
+    if drive_power is not None:
         retry = []
-    min_response_score = float(run_value("min_response_score"))
     if not math.isfinite(min_response_score) or min_response_score <= 0.0:
         raise ValueError(
             f"min_response_score must be finite and positive, got {min_response_score}"
         )
-    min_margin_ratio = float(run_value("min_margin_ratio"))
     if not math.isfinite(min_margin_ratio) or min_margin_ratio < 1.0:
         raise ValueError(
             f"min_margin_ratio must be finite and at least 1.0, got {min_margin_ratio}"
         )
-    window_width = float(run_value("window_width"))
     if not math.isfinite(window_width) or window_width <= 0.0:
         raise ValueError(f"window_width must be finite and positive, got {window_width}")
     return MappingSettings(
