@@ -173,13 +173,22 @@ def test_zero_or_blank_retry_step_disables_retry(monkeypatch, step: float | None
     assert mapping.outcomes["1"].status == "no_response"
 
 
-@pytest.mark.parametrize("step", [3.0, math.nan, math.inf])
-def test_positive_or_non_finite_retry_step_fails_before_measuring(monkeypatch, step: float) -> None:
+@pytest.mark.parametrize(
+    ("step", "match"),
+    [
+        (3.0, "readout_power_retry_step must be finite and at most 0"),
+        (math.nan, "'readout_power_retry_step' must be finite"),
+        (math.inf, "'readout_power_retry_step' must be finite"),
+    ],
+)
+def test_positive_or_non_finite_retry_step_fails_before_measuring(
+    monkeypatch, step: float, match: str
+) -> None:
     exp = NoisyReadoutExperiment()
     task, backend = _make_task(monkeypatch, exp)
     task.run_parameters["readout_power_retry_step"].value = step
 
-    with pytest.raises(ValueError, match="readout_power_retry_step must be finite and at most 0"):
+    with pytest.raises(ValueError, match=match):
         task.run(backend, "0")
     assert exp.calls == []
 
