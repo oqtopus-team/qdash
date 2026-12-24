@@ -93,20 +93,22 @@ class CreatePIPulse(QubexTask):
     ) -> PostProcessResult:
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
-        self.output_parameters["pi_amplitude"].value = result.data[label].calib_value
-        self.output_parameters["pi_duration"].value = self.run_parameters["pi_duration"].get_value()
-        output_parameters = self.output_parameters
+        pi_amplitude = result.data[label].calib_value
         figures = [result.data[label].fit()["fig"]]
         validation_error = finite_value_error(
-            self.output_parameters["pi_amplitude"].value,
+            pi_amplitude,
             f"CreatePIPulse pi_amplitude for {label}",
             minimum=0.0,
             maximum=1.0,
         )
-        return PostProcessResult(
-            output_parameters=output_parameters,
+        if validation_error is not None:
+            return self.reject(validation_error, figures=figures)
+        return self.accept(
+            outputs={
+                "pi_amplitude": pi_amplitude,
+                "pi_duration": self.run_int("pi_duration"),
+            },
             figures=figures,
-            validation_error=validation_error,
         )
 
     @override

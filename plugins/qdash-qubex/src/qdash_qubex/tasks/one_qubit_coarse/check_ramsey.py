@@ -311,12 +311,6 @@ class CheckRamsey(QubexTask):
             ramsey_frequency = selected_result.ramsey_freq
             ramsey_frequency_error = None
             t2_star_error = None
-        self.output_parameters["ramsey_frequency"].value = ramsey_frequency * 1000  # MHz
-        self.output_parameters["ramsey_frequency"].error = ramsey_frequency_error
-        self.output_parameters["qubit_frequency"].value = selected_result.bare_freq
-        self.output_parameters["t2_star"].value = from_ns(selected_result.t2, Unit.us)
-        self.output_parameters["t2_star"].error = t2_star_error
-        output_parameters = self.output_parameters
 
         # Always include all available figures (regardless of fit success)
         # Even if fits failed (low R2), the figures are still useful for debugging
@@ -332,11 +326,14 @@ class CheckRamsey(QubexTask):
             return figures
 
         figures, warnings = build_figures(make_figures, task_name=self.name, qid=qid)
-        raw_data = [selected_result.data]
-        return PostProcessResult(
-            output_parameters=output_parameters,
+        return self.accept(
+            outputs={
+                "ramsey_frequency": (ramsey_frequency * 1000, ramsey_frequency_error),  # MHz
+                "qubit_frequency": selected_result.bare_freq,
+                "t2_star": (from_ns(selected_result.t2, Unit.us), t2_star_error),
+            },
             figures=figures,
-            raw_data=raw_data,
+            raw_data=[selected_result.data],
             warnings=[*refit_warnings, *warnings],
         )
 

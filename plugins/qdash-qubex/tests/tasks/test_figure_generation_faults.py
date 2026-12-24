@@ -228,7 +228,10 @@ def test_rabi_keeps_outputs_and_validation_when_iq_plot_fails(
 
     assert result.figures == []
     assert _figure_warning_codes(result) == [FIGURE_GENERATION_FAILED]
-    assert result.output_parameters["rabi_amplitude"].value == 1.0
+    # A rejected result stores no outputs.
+    assert ("rabi_amplitude" in result.output_parameters) is not rejected
+    if not rejected:
+        assert result.output_parameters["rabi_amplitude"].value == 1.0
     assert (result.validation_error is not None) is rejected
     # Accepted Rabi parameters are stored before the figures are drawn.
     assert store_rabi_params.called is not rejected

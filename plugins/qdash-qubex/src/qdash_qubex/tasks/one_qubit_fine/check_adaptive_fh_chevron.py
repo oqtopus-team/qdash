@@ -174,25 +174,16 @@ class CheckAdaptiveFHChevron(QubexTask):
                 minimum=threshold if threshold_error is None else None,
             ),
         )
-        self.output_parameters["fh_frequency"].value = frequency
-        declared_outputs = self.output_parameters
-        output_parameters = {"fh_frequency": declared_outputs["fh_frequency"]}
-        if validation_error is None:
-            fit = fit_fh_harmonics(self, qid, float(frequency))
-            if fit is not None:
-                for name, energy in (
-                    ("charging_energy", fit.ec),
-                    ("josephson_energy_first_harmonic", fit.ej1),
-                    ("josephson_energy_second_harmonic", fit.ej2),
-                ):
-                    output_parameters[name] = declared_outputs[name].model_copy(
-                        update={"value": energy}
-                    )
-        return PostProcessResult(
-            output_parameters=output_parameters,
-            figures=order_chevron_figures(result, label),
-            validation_error=validation_error,
-        )
+        figures = order_chevron_figures(result, label)
+        if validation_error is not None:
+            return self.reject(validation_error, figures=figures)
+        values: dict[str, float] = {"fh_frequency": float(frequency)}
+        fit = fit_fh_harmonics(self, qid, float(frequency))
+        if fit is not None:
+            values["charging_energy"] = fit.ec
+            values["josephson_energy_first_harmonic"] = fit.ej1
+            values["josephson_energy_second_harmonic"] = fit.ej2
+        return self.accept(outputs=values, figures=figures)
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:

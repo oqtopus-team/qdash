@@ -231,5 +231,5 @@ def test_check_rabi_postprocess_rejects_low_rabi_param_r2(
     )
 
     # The threshold itself fails, matching BaseTask.r2_is_lower_than_threshold.
-    assert result.output_parameters["rabi_r2"].value == r2
+    assert result.output_parameters == {}
     assert result.validation_error == f"CheckRabi produced rabi_r2 at or below 0.6 for Q01: {r2}"

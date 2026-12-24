@@ -179,12 +179,6 @@ class CheckT2EchoAverage(QubexTask):
 
         t2_mean, t2_std = mean_and_std(t2_values)
 
-        self.output_parameters["t2_echo_average"].value = t2_mean
-        self.output_parameters["t2_echo_average"].error = t2_std
-        self.output_parameters["t2_echo_std"].value = t2_std
-
-        output_parameters = self.output_parameters
-
         # The fluctuation summary and the per-repetition fits are built apart so one
         # failing does not drop the other.
         fluctuation, fluctuation_warnings = build_figures(
@@ -205,8 +199,8 @@ class CheckT2EchoAverage(QubexTask):
             lambda: [r.data[label].fit()["fig"] for r in results], task_name=self.name, qid=qid
         )
 
-        return PostProcessResult(
-            output_parameters=output_parameters,
+        return self.accept(
+            outputs={"t2_echo_average": (t2_mean, t2_std), "t2_echo_std": t2_std},
             figures=[*fluctuation, *fits],
             warnings=[*fluctuation_warnings, *fit_warnings],
         )

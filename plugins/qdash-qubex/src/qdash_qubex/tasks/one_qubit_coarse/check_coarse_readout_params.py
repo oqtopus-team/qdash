@@ -215,22 +215,25 @@ class CheckCoarseReadoutParams(QubexTask):
     ) -> PostProcessResult:
         """Process the results of the task."""
         result = run_result.raw_result
-        self.output_parameters["readout_frequency"].value = result.data["optimal_readout_frequency"]
-        self.output_parameters["readout_amplitude"].value = result.data["optimal_readout_amplitude"]
-        output_parameters = self.output_parameters
-        fig = result.figure
-        figures = [fig]
+        readout_frequency = result.data["optimal_readout_frequency"]
+        readout_amplitude = result.data["optimal_readout_amplitude"]
+        figures = [result.figure]
         selected_r2 = self.fit_r2(backend, qid, result)
+        quality_metrics = r2_quality_metrics(selected_r2)
         validation_error = first_validation_error(
             finite_value_error(selected_r2, "Selected readout point R²", maximum=1.0),
-            finite_value_error(result.data["optimal_readout_frequency"], "readout_frequency"),
-            finite_value_error(result.data["optimal_readout_amplitude"], "readout_amplitude"),
+            finite_value_error(readout_frequency, "readout_frequency"),
+            finite_value_error(readout_amplitude, "readout_amplitude"),
         )
-        return PostProcessResult(
-            output_parameters=output_parameters,
+        if validation_error is not None:
+            return self.reject(validation_error, figures=figures, quality_metrics=quality_metrics)
+        return self.accept(
+            outputs={
+                "readout_frequency": readout_frequency,
+                "readout_amplitude": readout_amplitude,
+            },
             figures=figures,
-            validation_error=validation_error,
-            quality_metrics=r2_quality_metrics(selected_r2),
+            quality_metrics=quality_metrics,
         )
 
     @override

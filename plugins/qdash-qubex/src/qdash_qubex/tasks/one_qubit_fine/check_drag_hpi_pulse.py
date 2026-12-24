@@ -96,7 +96,7 @@ class CheckDRAGHPIPulse(QubexTask):
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
         figures = [result.data[label].plot(normalize=True, return_figure=True)]
-        return PostProcessResult(output_parameters=self.output_parameters, figures=figures)
+        return self.accept(figures=figures)
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:

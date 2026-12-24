@@ -104,11 +104,11 @@ class CheckT2Echo(QubexTask):
     ) -> PostProcessResult:
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
-        self.output_parameters["t2_echo"].value = from_ns(result.data[label].t2, Unit.us)
-        self.output_parameters["t2_echo"].error = from_ns(result.data[label].t2_err, Unit.us)
-        output_parameters = self.output_parameters
-        figures = [result.data[label].fit()["fig"]]
-        return PostProcessResult(output_parameters=output_parameters, figures=figures)
+        data = result.data[label]
+        return self.accept(
+            outputs={"t2_echo": (from_ns(data.t2, Unit.us), from_ns(data.t2_err, Unit.us))},
+            figures=[data.fit()["fig"]],
+        )
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:

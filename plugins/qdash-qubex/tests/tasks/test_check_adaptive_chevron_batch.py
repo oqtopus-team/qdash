@@ -235,12 +235,12 @@ def test_postprocess_reads_each_qubit_from_the_batch_result(monkeypatch) -> None
     failed = task.postprocess(backend, "1", run_result)
     assert failed.validation_error is not None
     assert "peak/background RMS ratio for Q01 is below minimum 5.0" in failed.validation_error
-    assert failed.output_parameters["qubit_frequency"].value == pytest.approx(4.101)
+    assert failed.output_parameters == {}
 
 
 def test_postprocess_builds_separate_outputs_for_each_batch_qid(monkeypatch) -> None:
     task, _ = _task(monkeypatch, retry_power_offsets_db=[])
-    _calls, fake = _fake_chevron({("Q01", 0.05): 2.0})
+    _calls, fake = _fake_chevron()
     monkeypatch.setattr(check_adaptive_chevron, "multiplexed_adaptive_chevron", fake)
     backend = cast("QubexBackend", FakeBackend(FakeExperiment()))
     run_result = task.batch_runner.run(backend, ["0", "1"])
@@ -273,7 +273,7 @@ def test_qubit_without_inputs_fails_alone(monkeypatch) -> None:
     failed = task.postprocess(backend, "1", run_result)
     assert failed.validation_error is not None
     assert "coarse_control_amplitude" in failed.validation_error
-    assert failed.output_parameters["qubit_frequency"].value is None
+    assert failed.output_parameters == {}
     assert task.postprocess(backend, "2", run_result).validation_error is None
 
 

@@ -198,10 +198,6 @@ class CheckChevron(QubexTask):
             if frequency_value_error is None
             else None
         )
-        self.output_parameters["qubit_frequency"].value = resonant_frequency_value
-        self.output_parameters["control_amplitude"].value = target_control_amplitude
-        output_parameters = self.output_parameters
-
         figures_map = getattr(result, "figures", None)
         figures: list[go.Figure] = []
         if isinstance(figures_map, Mapping):
@@ -234,11 +230,15 @@ class CheckChevron(QubexTask):
         )
         if validation_error is not None:
             run_logger(logger).error(validation_error)
-
-        return PostProcessResult(
-            output_parameters=output_parameters,
+            return self.reject(validation_error, figures=figures)
+        if resonant_frequency_value is None or target_control_amplitude is None:
+            raise RuntimeError("CheckChevron accepted a result without its outputs")
+        return self.accept(
+            outputs={
+                "qubit_frequency": resonant_frequency_value,
+                "control_amplitude": target_control_amplitude,
+            },
             figures=figures,
-            validation_error=validation_error,
         )
 
     @override

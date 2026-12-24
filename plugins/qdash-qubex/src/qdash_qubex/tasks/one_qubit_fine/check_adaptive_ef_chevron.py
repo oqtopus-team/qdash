@@ -17,11 +17,11 @@ from qdash.plugin_sdk import (
     RunResult,
     TaskDocumentation,
     Unit,
+    convert_unit,
     inputs,
     outputs,
 )
 from qdash_qubex import params
-from qdash_qubex.tasks._runtime.output_units import from_ghz
 from qdash_qubex.tasks._runtime.validation import (
     finite_value_error,
     first_validation_error,
@@ -131,22 +131,28 @@ class CheckAdaptiveEFChevron(QubexTask):
         threshold_error = finite_value_error(
             threshold, "minimum_peak_background_rms_ratio", minimum=0
         )
-        self.output_parameters["ef_frequency"].value = frequency
-        # Qubex frequencies are in GHz; QDash stores the anharmonicity in MHz.
-        self.output_parameters["qubit_anharmonicity"].value = from_ghz(anharmonicity, Unit.MHz)
-        return PostProcessResult(
-            output_parameters=self.output_parameters,
-            figures=order_chevron_figures(result, label),
-            validation_error=first_validation_error(
-                finite_value_error(frequency, "ef_frequency", minimum=0),
-                finite_value_error(anharmonicity, "qubit_anharmonicity", maximum=0),
-                threshold_error,
-                finite_value_error(
-                    result.data["peak_background_rms_ratios"].get(label),
-                    "EF chevron peak/background RMS ratio",
-                    minimum=threshold if threshold_error is None else None,
-                ),
+        figures = order_chevron_figures(result, label)
+        validation_error = first_validation_error(
+            finite_value_error(frequency, "ef_frequency", minimum=0),
+            finite_value_error(anharmonicity, "qubit_anharmonicity", maximum=0),
+            threshold_error,
+            finite_value_error(
+                result.data["peak_background_rms_ratios"].get(label),
+                "EF chevron peak/background RMS ratio",
+                minimum=threshold if threshold_error is None else None,
             ),
+        )
+        if validation_error is not None:
+            return self.reject(validation_error, figures=figures)
+        return self.accept(
+            outputs={
+                "ef_frequency": frequency,
+                # Qubex frequencies are in GHz; QDash stores the anharmonicity in MHz.
+                "qubit_anharmonicity": convert_unit(
+                    float(frequency - ge_frequency), Unit.GHz, Unit.MHz
+                ),
+            },
+            figures=figures,
         )
 
     @override

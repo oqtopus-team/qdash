@@ -144,21 +144,21 @@ class CreateEFPIPulse(QubexTask):
         data = run_result.raw_result.data[ef_label]
         amplitude = float(data.calib_value)
         duration = float(self.run_parameters["ef_pi_duration"].get_value())
-        self.output_parameters["ef_pi_amplitude"].value = amplitude
-        self.output_parameters["ef_pi_duration"].value = duration
         r2 = data.r2
         r2_error = finite_value_error(r2, f"EF pi R² for {ef_label}", maximum=1.0)
         if r2_error is None and self.r2_is_lower_than_threshold(r2):
             r2_error = f"EF pi R² must exceed {self.r2_threshold}: {r2}"
-        return PostProcessResult(
-            output_parameters=self.output_parameters,
-            figures=[data.fit()["fig"]],
-            quality_metrics=r2_quality_metrics(r2),
-            validation_error=first_validation_error(
-                r2_error,
-                finite_value_error(
-                    amplitude, f"EF pi amplitude for {ef_label}", minimum=0, maximum=1
-                ),
-                finite_value_error(duration, f"EF pi duration for {ef_label}", minimum=0),
-            ),
+        figures = [data.fit()["fig"]]
+        quality_metrics = r2_quality_metrics(r2)
+        validation_error = first_validation_error(
+            r2_error,
+            finite_value_error(amplitude, f"EF pi amplitude for {ef_label}", minimum=0, maximum=1),
+            finite_value_error(duration, f"EF pi duration for {ef_label}", minimum=0),
+        )
+        if validation_error is not None:
+            return self.reject(validation_error, figures=figures, quality_metrics=quality_metrics)
+        return self.accept(
+            outputs={"ef_pi_amplitude": amplitude, "ef_pi_duration": duration},
+            figures=figures,
+            quality_metrics=quality_metrics,
         )

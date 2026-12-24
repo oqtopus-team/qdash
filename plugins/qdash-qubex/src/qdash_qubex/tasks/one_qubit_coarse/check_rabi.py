@@ -239,40 +239,6 @@ class CheckRabi(QubexTask):
             # Only this qubit's fit: a batch result also holds its group's other qubits.
             exp.ctx.store_rabi_params({label: result.rabi_params[label]})
             self.save_calibration(backend)
-        self.output_parameters["rabi_amplitude"].value = result.rabi_params[label].amplitude
-        self.output_parameters["rabi_amplitude"].error = result.data[label].fit()["amplitude_err"]
-        self.output_parameters["rabi_frequency"].value = (
-            result.rabi_params[label].frequency * 1000
-        )  # convert to MHz
-        self.output_parameters["rabi_frequency"].error = (
-            result.data[label].fit()["frequency_err"] * 1000
-        )
-        self.output_parameters["rabi_phase"].value = result.rabi_params[label].phase
-        self.output_parameters["rabi_phase"].error = result.data[label].fit()["phase_err"]
-        self.output_parameters["rabi_offset"].value = result.rabi_params[label].offset
-        self.output_parameters["rabi_offset"].error = result.data[label].fit()["offset_err"]
-        self.output_parameters["rabi_angle"].value = result.rabi_params[label].angle
-        self.output_parameters["rabi_noise"].value = result.rabi_params[label].noise
-        self.output_parameters["rabi_distance"].value = result.rabi_params[label].distance
-        self.output_parameters["rabi_reference_phase"].value = result.rabi_params[
-            label
-        ].reference_phase
-        self.output_parameters["rabi_r2"].value = result.rabi_params[label].r2
-        control_amplitude_param = self.input_parameters["control_amplitude"]
-        if control_amplitude_param is None:
-            raise RuntimeError("control_amplitude_param is not set")
-        default_amp = control_amplitude_param.value
-        rabi_frequency = self.output_parameters["rabi_frequency"].value
-        if default_amp is None or rabi_frequency is None:
-            raise ValueError("Rabi parameters were not resolved by resolve_inputs")
-        task_logger = run_logger(logger)
-        task_logger.info("rabi frequency (MHz): %s", self.output_parameters["rabi_frequency"].value)
-        task_logger.info("default amplitude (a.u.): %s", control_amplitude_param.value)
-        maximum_rabi_frequency = rabi_frequency / default_amp
-        ratio = maximum_rabi_frequency / 1000
-        self.output_parameters["control_amplitude"].value = min(0.0125 / ratio, 0.99)
-        self.output_parameters["maximum_rabi_frequency"].value = maximum_rabi_frequency
-        output_parameters = self.output_parameters
 
         def make_figures() -> list[go.Figure]:
             exp = self.get_experiment(backend)
@@ -281,10 +247,35 @@ class CheckRabi(QubexTask):
             return [result.data[label].fit().figure, go.Figure(iq_plotter._widget.to_dict())]
 
         figures, warnings = build_figures(make_figures, task_name=self.name, qid=qid)
-        return PostProcessResult(
-            output_parameters=output_parameters,
+        if validation_error is not None:
+            return self.reject(validation_error, figures=figures, warnings=warnings)
+
+        rabi_param = result.rabi_params[label]
+        default_amp = self.input_float("control_amplitude")
+        if default_amp is None:
+            raise ValueError("Rabi parameters were not resolved by resolve_inputs")
+        fit = result.data[label].fit()
+        rabi_frequency = rabi_param.frequency * 1000  # convert to MHz
+        task_logger = run_logger(logger)
+        task_logger.info("rabi frequency (MHz): %s", rabi_frequency)
+        task_logger.info("default amplitude (a.u.): %s", default_amp)
+        maximum_rabi_frequency = rabi_frequency / default_amp
+        ratio = maximum_rabi_frequency / 1000
+        return self.accept(
+            outputs={
+                "rabi_amplitude": (rabi_param.amplitude, fit["amplitude_err"]),
+                "rabi_frequency": (rabi_frequency, fit["frequency_err"] * 1000),
+                "rabi_phase": (rabi_param.phase, fit["phase_err"]),
+                "rabi_offset": (rabi_param.offset, fit["offset_err"]),
+                "rabi_angle": rabi_param.angle,
+                "rabi_noise": rabi_param.noise,
+                "rabi_distance": rabi_param.distance,
+                "rabi_reference_phase": rabi_param.reference_phase,
+                "rabi_r2": rabi_param.r2,
+                "control_amplitude": min(0.0125 / ratio, 0.99),
+                "maximum_rabi_frequency": maximum_rabi_frequency,
+            },
             figures=figures,
-            validation_error=validation_error,
             warnings=warnings,
         )
 
