@@ -14,6 +14,7 @@ from qdash.plugin_sdk import (
     RunResult,
     Unit,
     resolve_qid,
+    run_param,
 )
 from qdash_qubex.config.constants import DEFAULT_READOUT_DURATION
 from qdash_qubex.tasks._runtime import context_restore
@@ -46,6 +47,7 @@ __all__ = [
     "EF_RABI_CONTEXT_PARAMETERS",
     "RABI_CONTEXT_PARAMETERS",
     "QubexTask",
+    "readout_duration_param",
     "readout_duration_run_parameter",
     "required_rabi_normalization_inputs",
 ]
@@ -57,6 +59,15 @@ def readout_duration_run_parameter() -> RunParameterSpec:
         unit=Unit.ns,
         value_type="float",
         default=DEFAULT_READOUT_DURATION,
+        description="Readout pulse duration shared by the Qubex calibration session.",
+    )
+
+
+def readout_duration_param() -> float:
+    """Declare the shared Qubex readout duration for a TaskRunParams model."""
+    return run_param(
+        DEFAULT_READOUT_DURATION,
+        unit=Unit.ns,
         description="Readout pulse duration shared by the Qubex calibration session.",
     )
 
