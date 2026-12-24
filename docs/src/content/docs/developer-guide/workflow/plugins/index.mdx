@@ -143,25 +143,38 @@ the generated files:
 task scaffold-plugin -- --name my-lab --output ../qdash-my-lab
 ```
 
-The generated package targets contract 1.3.0 and runs offline against an in-memory mock
-controller:
+The generated package targets contract 1.3.0, follows the layout of the backends that ship
+with QDash, and runs offline against an in-memory mock controller:
 
-- `plugin.py` declares `PLUGIN`, `MANIFEST`, and `REQUIRED_SDK_API_VERSION`, and imports only
-  `qdash.plugin_sdk` and the standard library.
-- `backend/` holds a typed configuration read from `backend_options`, a session that claims the
-  controller through `ResourceLease` for each measurement and raises a `ResourceBusyError`
-  subclass on contention, and the `BaseBackend` adapter with a calibration note capability.
-- `tasks/` holds a base task whose `prepare_run` checks the run without connecting, a
-  `registry.py` that groups every task by category into `ALL_TASKS`, which `tasks/__init__.py`
-  publishes as the declared `TASK_CATALOG`, and `CheckT1`, which uses the typed run and input accessors, saves raw data before its fit, and
-  returns `accept` or `reject` with a figure and an `r2` quality metric.
+- `plugin.py` declares `PLUGIN` and `REQUIRED_SDK_API_VERSION` and names the adapter as
+  `qdash_my_lab.backend:MyLabBackend`. It imports only `qdash.plugin_sdk`, the standard library,
+  and `manifest.py`, whose `MANIFEST` contributes the Workflow Editor flow templates in
+  `templates/` through `flow_templates_dir_resolver`.
+- `backend/` re-exports the adapter and its typed configuration from `__init__.py`. Its session
+  claims the controller through `ResourceLease` for each measurement and drives it through a
+  runner that an injectable `runner_factory` builds. The default factory runs the mock for a
+  `mock://` controller and otherwise loads `backend/runtime.py`, the only module that imports
+  the vendor SDK; without the package's `backend` extra it raises an `ImportError` that names
+  the extra.
+- `tasks/` holds a base task whose `prepare_run` checks the run without connecting and whose
+  `extract_raw_data` saves each measurement as `PreFitRawData`, the backend's own `ParameterDef`
+  registry in `params.py`, a `registry.py` that `tasks/__init__.py` publishes as the declared
+  `TASK_CATALOG`, and `CheckT1`, which returns `accept` or `reject` with a figure and an `r2`
+  quality metric.
 - `tests/test_plugin_conformance.py` runs `run_plugin_conformance` and tests the rejection path,
-  `prepare_run`, and lease contention.
+  `prepare_run`, the raw data, lease contention, the flow template index, and an injected
+  runner.
 
-Replace the mock controller in `backend/session.py` with your control software's client, then
-check the package with `pytest`, `ruff check`, and `ty check src tests` from its directory.
-`tests/infra/test_scaffold_plugin.py` runs the same checks on a freshly generated package in
-QDash's own test suite.
+The backend has no calibration note by default, like every backend that ships with QDash except
+Qubex. Pass `--with-calibration-note` to give it a `CalibrationNoteCapability` that writes a
+JSON note per execution, with a test.
+
+To wire in your control software, set the SDK's package and calls in `backend/runtime.py`, add
+the SDK to the `backend` extra in `pyproject.toml`, and set the `controller` backend option to
+the controller's address. Then check the package with `pytest`, `ruff check`, and
+`ty check src tests` from its directory. `tests/infra/test_scaffold_plugin.py` runs the same
+checks on freshly generated packages, with and without the calibration note, in QDash's own
+test suite.
 
 ## How QDash loads a plugin
 

@@ -8,12 +8,13 @@ and ty run with the configuration the scaffold writes into its `pyproject.toml`.
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 import pytest
 
@@ -76,28 +77,40 @@ def _snapshot(root: Path) -> dict[str, bytes]:
 
 
 # Ruff's layout of the generated code must not depend on how long the names are, so every
-# check runs on the shortest names, typical ones, and the longest the scaffold accepts.
+# check runs on the shortest names, typical ones, and the longest the scaffold accepts, with
+# and without the calibration note.
 LONGEST_SLUG = "q" * 32
+LONGEST = ["--name", LONGEST_SLUG, "--backend-name", "b" * 32, "--vendor", "V" * 40]
+NOTE = "--with-calibration-note"
 NAME_CASES = [
     pytest.param(["--name", "scaffold-lab"], id="standard"),
     pytest.param(["--name", "a"], id="short"),
     pytest.param(["--name", "quantum-control-laboratory"], id="long"),
-    pytest.param(
-        ["--name", LONGEST_SLUG, "--backend-name", "b" * 32, "--vendor", "V" * 40],
-        id="longest",
-    ),
+    pytest.param(LONGEST, id="longest"),
+    pytest.param(["--name", "scaffold-lab", NOTE], id="standard-note"),
+    pytest.param(["--name", "a", NOTE], id="short-note"),
+    pytest.param([*LONGEST, NOTE], id="longest-note"),
 ]
+# The generated suite's size; the calibration note adds one test.
+GENERATED_TESTS = 10
+
+
+class Generated(NamedTuple):
+    path: Path
+    with_calibration_note: bool
 
 
 @pytest.fixture(scope="module", params=NAME_CASES)
-def any_generated(request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory) -> Path:
+def any_generated(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
+) -> Generated:
     """Generate a plugin through the command line, as `task scaffold-plugin` does."""
     argv = [str(arg) for arg in request.param]
     output = tmp_path_factory.mktemp("scaffold") / "plugin"
     result = _run([sys.executable, str(SCRIPT), *argv, "--output", str(output)], cwd=REPO_ROOT)
     assert result.returncode == 0, result.stderr
     assert "Generated qdash-" in result.stdout
-    return output
+    return Generated(output, NOTE in argv)
 
 
 @pytest.fixture(scope="module")
@@ -215,48 +228,174 @@ def test_layout_and_entry_point(generated: Path) -> None:
         "README.md",
         "pyproject.toml",
         f"{package}/__init__.py",
+        f"{package}/manifest.py",
         f"{package}/plugin.py",
         f"{package}/backend/__init__.py",
         f"{package}/backend/adapter.py",
         f"{package}/backend/config.py",
+        f"{package}/backend/runtime.py",
         f"{package}/backend/session.py",
         f"{package}/tasks/__init__.py",
         f"{package}/tasks/base.py",
+        f"{package}/tasks/params.py",
         f"{package}/tasks/registry.py",
         f"{package}/tasks/one_qubit_coarse/__init__.py",
         f"{package}/tasks/one_qubit_coarse/check_t1.py",
+        f"{package}/templates/scaffold_lab_calibration.py",
+        f"{package}/templates/templates.json",
         "tests/test_plugin_conformance.py",
     }
     pyproject = (generated / "pyproject.toml").read_text()
     assert 'scaffold-lab = "qdash_scaffold_lab.plugin:PLUGIN"' in pyproject
+    assert "\nbackend = []\n" in pyproject
     plugin = (generated / package / "plugin.py").read_text()
     assert 'REQUIRED_SDK_API_VERSION: Final[str] = "1.3.0"' in plugin
-    # The base task keeps the SDK's default preprocess.
-    assert "def preprocess" not in (generated / package / "tasks/base.py").read_text()
+    # The spec names the backend package, as every backend that ships with QDash does.
+    assert 'adapter="qdash_scaffold_lab.backend:ScaffoldLabBackend"' in plugin
+    backend_init = (generated / package / "backend/__init__.py").read_text()
+    assert '"ScaffoldLabBackend"' in backend_init
+    assert '"ScaffoldLabConfig"' in backend_init
+    manifest = (generated / package / "manifest.py").read_text()
+    assert "flow_templates_dir_resolver=flow_templates_dir" in manifest
+    base = (generated / package / "tasks/base.py").read_text()
+    # The base task keeps the SDK's default preprocess and saves PreFitRawData.
+    assert "def preprocess" not in base
+    assert "PreFitRawData(" in base
+    check_t1 = (generated / package / "tasks/one_qubit_coarse/check_t1.py").read_text()
+    assert "RawDataFile" not in check_t1
+    assert "from qdash_scaffold_lab.tasks import params" in check_t1
+    # The backend owns its parameter vocabulary; the SDK ships no parameter catalog.
+    params = (generated / package / "tasks/params.py").read_text()
+    assert 'qubit_frequency = ParameterDef(\n    name="qubit_frequency"' in params
+    assert "from qdash.plugin_sdk import ParameterDef, Unit\n" in params
 
 
-def test_generated_tests_pass(any_generated: Path) -> None:
+def test_runtime_names_the_backend_extra(generated: Path) -> None:
+    runtime = (generated / "src/qdash_scaffold_lab/backend/runtime.py").read_text()
+
+    assert "MISSING_VENDOR_SDK_MESSAGE" in runtime
+    assert "`pip install 'qdash-scaffold-lab[backend]'`" in runtime
+    assert "def build_runtime_runner(" in runtime
+
+
+def test_importing_the_backend_does_not_load_the_runtime(generated: Path) -> None:
+    probe = (
+        "import sys, qdash_scaffold_lab.backend, qdash_scaffold_lab.tasks; "
+        "assert 'qdash_scaffold_lab.backend.runtime' not in sys.modules"
+    )
+    result = _run([sys.executable, "-c", probe], cwd=generated, PYTHONPATH=str(generated / "src"))
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_flow_templates_follow_the_backend_name() -> None:
+    names = scaffold.plugin_names("my-lab", backend_name="acme")
+    files = scaffold.render_files(names)
+
+    [entry] = json.loads(files["src/qdash_my_lab/templates/templates.json"])
+    assert entry["backend"] == "acme"
+    assert entry["filename"] == "acme_calibration.py"
+    assert entry["function_name"] == "acme_calibration"
+    template = files["src/qdash_my_lab/templates/acme_calibration.py"]
+    assert "def acme_calibration(" in template
+    assert 'backend_name: str | None = "acme",' in template
+
+
+def test_calibration_note_is_opt_in() -> None:
+    names = scaffold.plugin_names("my-lab")
+    default = scaffold.render_files(names)
+    with_note = scaffold.render_files(names, with_calibration_note=True)
+
+    assert set(default) == set(with_note)
+    changed = {path for path in default if default[path] != with_note[path]}
+    assert changed == {
+        "README.md",
+        "src/qdash_my_lab/backend/adapter.py",
+        "src/qdash_my_lab/tasks/one_qubit_coarse/check_t1.py",
+        "tests/test_plugin_conformance.py",
+    }
+    for path in changed:
+        assert "{{" not in with_note[path]
+        assert "{{" not in default[path]
+    adapter = "src/qdash_my_lab/backend/adapter.py"
+    assert "CalibrationNoteCapability" not in default[adapter]
+    assert "def record_note(" not in default[adapter]
+    assert "class MyLabCalibrationNotes(CalibrationNoteCapability):" in with_note[adapter]
+    tests = "tests/test_plugin_conformance.py"
+    assert "test_the_calibration_note_is_saved_per_execution" not in default[tests]
+    assert "test_the_calibration_note_is_saved_per_execution" in with_note[tests]
+
+
+def test_the_cli_writes_the_calibration_note(tmp_path: Path) -> None:
+    output = tmp_path / "out"
+
+    assert scaffold.main(["--name", "my-lab", "--output", str(output), NOTE]) == 0
+    adapter = (output / "src/qdash_my_lab/backend/adapter.py").read_text()
+    assert "CalibrationNoteCapability" in adapter
+
+
+def test_every_template_renders_without_leftover_tokens() -> None:
+    names = scaffold.plugin_names("my-lab")
+    templates = [path for path in scaffold.TEMPLATE_DIR.rglob("*") if path.is_file()]
+
+    assert templates
+    assert all(path.name.endswith(".tmpl") for path in templates)
+    for with_note in (False, True):
+        for path, content in scaffold.render_files(names, with_calibration_note=with_note).items():
+            assert "{{" not in path
+            assert "{{" not in content, path
+
+
+@pytest.mark.parametrize(
+    ("flags", "expected"),
+    [
+        ({"note": True}, "a\nin\nz\n"),
+        ({"note": False}, "a\nout\nz\n"),
+    ],
+)
+def test_sections_keep_lines_by_flag(flags: dict[str, bool], expected: str) -> None:
+    text = "a\n{{#note}}\nin\n{{/note}}\n{{^note}}\nout\n{{/note}}\nz\n"
+
+    assert scaffold.render_sections(text, flags) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("{{#other}}\n{{/other}}\n", "Unknown template flag"),
+        ("{{#note}}\n", "Unclosed template section"),
+        ("{{/note}}\n", "Unbalanced template section"),
+    ],
+)
+def test_malformed_sections_are_refused(text: str, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        scaffold.render_sections(text, {"note": True})
+
+
+def test_generated_tests_pass(any_generated: Generated) -> None:
     result = _run(
-        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests"],
-        cwd=any_generated,
-        PYTHONPATH=str(any_generated / "src"),
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-W", "error", "tests"],
+        cwd=any_generated.path,
+        PYTHONPATH=str(any_generated.path / "src"),
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "7 passed" in result.stdout
+    expected = GENERATED_TESTS + int(any_generated.with_calibration_note)
+    assert f"{expected} passed" in result.stdout
 
 
-def test_generated_code_passes_ruff(any_generated: Path) -> None:
+def test_generated_code_passes_ruff(any_generated: Generated) -> None:
     ruff = _tool("ruff")
-    check = _run([ruff, "check", "--no-cache", "."], cwd=any_generated)
+    check = _run([ruff, "check", "--no-cache", "."], cwd=any_generated.path)
     assert check.returncode == 0, check.stdout + check.stderr
-    formatted = _run([ruff, "format", "--check", "--no-cache", "."], cwd=any_generated)
+    formatted = _run([ruff, "format", "--check", "--no-cache", "."], cwd=any_generated.path)
     assert formatted.returncode == 0, formatted.stdout + formatted.stderr
 
 
-def test_generated_code_passes_ty(any_generated: Path) -> None:
+def test_generated_code_passes_ty(any_generated: Generated) -> None:
     result = _run(
-        [_tool("ty"), "check", "--python", sys.executable, "src", "tests"], cwd=any_generated
+        [_tool("ty"), "check", "--python", sys.executable, "src", "tests"],
+        cwd=any_generated.path,
     )
 
     assert result.returncode == 0, result.stdout + result.stderr

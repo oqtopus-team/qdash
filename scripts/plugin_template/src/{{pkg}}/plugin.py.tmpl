@@ -1,0 +1,40 @@
+"""The ``qdash.plugins`` spec of ``{{dist}}``.
+
+QDash imports this module in the API and in every worker, so it imports only the plugin SDK,
+the standard library, and :mod:`{{pkg}}.manifest`. The worker imports the adapter and the task
+module the spec names only when it builds the backend and loads its tasks, and the API imports
+the task module only when it lists the tasks of the declared catalog.
+"""
+
+from __future__ import annotations
+
+from typing import Final
+
+from qdash.plugin_sdk import BackendSpec, PluginSpec
+
+from {{pkg}}.manifest import BACKEND_NAME, MANIFEST
+
+__all__ = ["BACKEND_NAME", "MANIFEST", "PLUGIN", "REQUIRED_SDK_API_VERSION"]
+
+REQUIRED_SDK_API_VERSION: Final[str] = "{{sdk_api_version}}"
+"""The ``qdash-plugin-sdk`` contract this plugin was built against, as a literal.
+
+Raise it only when the plugin adopts a newer contract. Its backends and manifests inherit it.
+"""
+
+PLUGIN: Final = PluginSpec(
+    id="{{plugin_id}}",
+    name="{{vendor}} backend",
+    version="0.1.0",
+    sdk_api_version=REQUIRED_SDK_API_VERSION,
+    description="QDash backend and calibration tasks for {{vendor}} control software.",
+    backends=(
+        BackendSpec(
+            name=BACKEND_NAME,
+            adapter="{{pkg}}.backend:{{cls}}Backend",
+            manifest=MANIFEST,
+            task_modules=("{{pkg}}.tasks",),
+            task_catalog="{{pkg}}.tasks:TASK_CATALOG",
+        ),
+    ),
+)
