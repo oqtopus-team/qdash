@@ -51,7 +51,7 @@ line, or set `adapter: qdash_qubex.backend:QubexBackend` to keep an explicit ent
 | `qdash_qubex.units` | Unit conversion between QDash and Qubex | Same as `qdash_qubex.config` |
 | `qdash_qubex.reanalysis` | The `ReanalysisSpec` the manifest lists: the resonator and qubit spectroscopy analyzers behind the API's reanalysis endpoints | NumPy, SciPy, and Plotly, imported when the API first re-analyzes a figure |
 | `qdash_qubex.analysis` | The spectroscopy estimators (`analysis/spectroscopy/`) shared by the tasks and the reanalysis, and the other Qubex fits | NumPy, SciPy, and Plotly |
-| `qdash_qubex.backend` | `QubexBackend` (`adapter.py`) and its session helpers | The `qubex` library, imported when a session starts |
+| `qdash_qubex.backend` | `QubexBackend` (`adapter.py`), the `qubex` import boundary (`runtime.py`), and its session helpers | The `qubex` library, imported by `runtime.py` when a backend is constructed or a session starts |
 | `qdash_qubex.tasks` | The tasks, in one package per category, and `registry.py`, which lists them | The `qubex` library |
 | `templates/` | The flow templates and their `templates.json` index; a directory of source files the API reads, not a package it imports | `qdash.calibration` and `qdash.workflow`, when a flow runs |
 | `chip_templates/` | The QuEL-1 and QuEL-3 `config/` files and the `params/` YAML a new chip starts from, read by `chip_setup.py` | None; data files only |

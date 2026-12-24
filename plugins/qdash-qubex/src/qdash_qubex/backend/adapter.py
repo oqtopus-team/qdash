@@ -1,7 +1,12 @@
+"""The ``qubex`` backend: QDash's session lifecycle on a Qubex ``Experiment``.
+
+The ``qubex`` library is reached only through :mod:`qdash_qubex.backend.runtime`, so this
+module imports without it; constructing :class:`QubexBackend` checks that it is installed.
+"""
+
 from __future__ import annotations
 
 import json
-import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -14,7 +19,6 @@ from qdash.plugin_sdk import (
     CalibrationNoteStore,
     ExecutionConfigProtocol,
     MuxMappingProtocol,
-    TaskTypes,
     WiringCapability,
     get_services,
 )
@@ -31,11 +35,16 @@ from qdash_qubex.backend.params_overlay import (
     prepare_qubex_params_overlay,
 )
 from qdash_qubex.backend.params_updater import QubexParamsUpdater
+from qdash_qubex.backend.runtime import (
+    MISSING_QUBEX_MESSAGE,
+    experiment_class,
+    load_qubex,
+    qubex_version,
+    session_qubits,
+)
 from qdash_qubex.backend.session_options import resolve_readout_duration, session_option
 from qdash_qubex.config.mux_mapping import check_qubex_mux_mapping
 from qdash_qubex.config.paths import get_qubex_paths
-
-logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -45,27 +54,13 @@ if TYPE_CHECKING:
 
     from qdash.plugin_sdk import ProgressPlan, ProgressReporter, WiringIR
 
+# MISSING_QUBEX_MESSAGE stays importable from here for callers written before runtime.py.
+__all__ = ["MISSING_QUBEX_MESSAGE", "QubexBackend"]
+
 QUBEX_WIRING_SOURCE_FORMAT = "qubex-wiring-yaml"
 """``source_format`` of the ``WiringIR`` read from a Qubex ``wiring.yaml``."""
 QUBEX_CONTROLLER_FAMILY = "quel1"
 """Controller family whose box and port layout a Qubex ``wiring.yaml`` describes."""
-
-MISSING_QUBEX_MESSAGE = (
-    "QubexBackend is not available. Did you install qubex? "
-    "Install qdash-qubex with its backend extra (qdash-workflow's qubex extra)."
-)
-
-
-def _require_qubex() -> None:
-    """Raise ImportError with install guidance when the qubex library is missing.
-
-    qdash-qubex installs without qubex unless its backend extra is selected, so the
-    backend checks for the library when it is constructed instead of when it is imported.
-    """
-    try:
-        import qubex  # noqa: F401
-    except ImportError as err:
-        raise ImportError(MISSING_QUBEX_MESSAGE) from err
 
 
 class QubexBackend(BaseBackend):
@@ -156,7 +151,8 @@ class QubexBackend(BaseBackend):
             does not drive.
 
         """
-        _require_qubex()
+        # qubex is an optional extra: fail at construction, not at import.
+        load_qubex()
 
         self._config = config
         self._exp: Experiment | None = None
@@ -194,9 +190,7 @@ class QubexBackend(BaseBackend):
     @override
     def version(self) -> str:
         """Return the version of the Qubex backend."""
-        from qubex.version import get_version
-
-        return str(get_version())
+        return qubex_version()
 
     @override
     def prepare_for_execution(self, config: ExecutionConfigProtocol, task_manager_id: str) -> None:
@@ -267,22 +261,9 @@ class QubexBackend(BaseBackend):
     @override
     def connect(self) -> None:
         if self._exp is None:
-            from qubex import Experiment
-
+            experiment = experiment_class()
             self.ensure_mux_mapping_compatible()
-
-            if self._config.get("task_type") == TaskTypes.QUBIT:
-                qubits = [
-                    int(qid) for qid in self._config.get("qids", [])
-                ]  # e.g. : ["0", "1", "2"] → [0, 1, 2]
-            elif self._config.get("task_type") == TaskTypes.COUPLING:
-                qubits = sorted(
-                    {int(q) for qid in self._config.get("qids", []) for q in qid.split("-")}
-                )  # e.g. : ["0-1", "1-2"] → [0, 1, 2]
-            else:
-                # Default to all qubits if task_type is not specified
-                qubits = []
-
+            qubits = session_qubits(self._config)
             chip_id = self._config.get("chip_id", "64Q")
             qubex_paths = get_qubex_paths()
             classifier_dir = session_option(self._config, "classifier_dir") or self._classifier_dir
@@ -310,7 +291,7 @@ class QubexBackend(BaseBackend):
             )
             self._params_overlay = overlay
             try:
-                self._exp = Experiment(
+                self._exp = experiment(
                     chip_id=chip_id,
                     qubits=qubits,
                     muxes=muxes,
@@ -444,32 +425,13 @@ class QubexBackend(BaseBackend):
         raw_note = self.get_note()
         calib_note = json.loads(raw_note)
 
-        # Filter to only the calibrated qubit/coupling to avoid TOCTOU.
-        # Each param_type dict is keyed by qubit label (e.g. "Q16", "Q016"),
-        # transition label (e.g. "Q16-ef"), or coupling label (e.g. "Q16-Q22").
-        # We keep only entries that belong to the qid that was just calibrated.
-        # Note: qid is numeric (e.g. "16") but keys use label format (e.g. "Q16").
+        # Publish only the calibrated qubit's entries, so this worker never overwrites
+        # another worker's fresh values with its stale snapshot (TOCTOU).
         if qid is not None:
-            from qdash_qubex.backend.labels import qid_to_label_from_chip
+            from qdash_qubex.backend.labels import note_entries_for_label, qid_to_label_from_chip
 
             label = qid_to_label_from_chip(qid, project_id=project_id, chip_id=chip_id)
-
-            transition_labels = {
-                f"{label}-ef",
-                f"{label}-fh",
-            }
-            filtered: dict[str, Any] = {}
-            for param_type, qubits in calib_note.items():
-                if not isinstance(qubits, dict):
-                    continue
-                matching = {
-                    key: value
-                    for key, value in qubits.items()
-                    if key == label or key in transition_labels
-                }
-                if matching:
-                    filtered[param_type] = matching
-            calib_note = filtered
+            calib_note = note_entries_for_label(calib_note, label)
 
         self.calibration_note_store.merge_master_note(
             project_id=project_id,

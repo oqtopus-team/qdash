@@ -5,9 +5,10 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from typing_extensions import override
 
-from qdash.plugin_sdk import BackendCapability, BaseBackend, TaskTypes
+from qdash.plugin_sdk import BackendCapability, BaseBackend
 from qdash_qubex.backend.configuration_mode import session_configuration_mode
 from qdash_qubex.backend.params_updater import QubexParamsUpdater
+from qdash_qubex.backend.runtime import session_qubits
 from qdash_qubex.backend.session_options import resolve_readout_duration, session_option
 from qdash_qubex.config.paths import get_qubex_paths
 from qdash_qubex_emulator.backend.capabilities import (
@@ -73,15 +74,7 @@ class QubexEmulatorBackend(BaseBackend):
 
         from qdash_qubex_emulator.backend.simulator import QubexEmulatorExperiment
 
-        if self._config.get("task_type") == TaskTypes.QUBIT:
-            qubits = [int(qid) for qid in self._config.get("qids", [])]
-        elif self._config.get("task_type") == TaskTypes.COUPLING:
-            qubits = sorted(
-                {int(q) for qid in self._config.get("qids", []) for q in qid.split("-")}
-            )
-        else:
-            qubits = []
-
+        qubits = session_qubits(self._config)
         chip_id = self._config.get("chip_id", "64Q")
         qubex_paths = get_qubex_paths()
         configuration_mode = session_configuration_mode(self._config)
