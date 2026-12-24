@@ -103,7 +103,7 @@ NAME_CASES = [
     pytest.param([*LONGEST, NOTE], id="longest-note"),
 ]
 # The generated suite's size; the calibration note adds one test.
-GENERATED_TESTS = 10
+GENERATED_TESTS = 11
 
 
 class Generated(NamedTuple):
@@ -270,6 +270,8 @@ def test_layout_and_entry_point(generated: Path) -> None:
         f"{package}/backend/__init__.py",
         f"{package}/backend/adapter.py",
         f"{package}/backend/config.py",
+        f"{package}/backend/experiment.py",
+        f"{package}/backend/mock.py",
         f"{package}/backend/runtime.py",
         f"{package}/backend/session.py",
         f"{package}/tasks/__init__.py",
@@ -301,6 +303,12 @@ def test_layout_and_entry_point(generated: Path) -> None:
     check_t1 = (generated / package / "tasks/one_qubit_coarse/check_t1.py").read_text()
     assert "RawDataFile" not in check_t1
     assert "from qdash_scaffold_lab.tasks import params" in check_t1
+    # Each task builds its own experiment request and runs it through the session's one `run`.
+    assert "def t1_experiment(" in check_t1
+    assert "self.session(backend).run(request)" in check_t1
+    session = (generated / package / "backend/session.py").read_text()
+    assert "    def run(self, request: ExperimentRequest) -> Acquisition:" in session
+    assert "measure_" not in session
     # The backend owns its parameter vocabulary; the SDK ships no parameter catalog.
     params = (generated / package / "tasks/params.py").read_text()
     assert 'qubit_frequency = ParameterDef(\n    name="qubit_frequency"' in params

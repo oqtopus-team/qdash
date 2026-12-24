@@ -1,6 +1,9 @@
 """``CheckT1``: the energy relaxation time from an exponential decay.
 
-The task shows the SDK 1.3.0 idioms: ``input_spec`` and ``output_spec`` built
+The task builds its experiment explicitly: :func:`t1_experiment` describes the T1 sweep as an
+:class:`~qdash_minimal_lab.backend.experiment.ExperimentRequest`, and ``CheckT1.run`` runs it through the
+session's generic ``run``, as a new task does with its own request. It also shows the SDK
+1.3.0 idioms: ``input_spec`` and ``output_spec`` built
 with ``inputs`` and ``outputs`` from the backend's own ``ParameterDef`` registry in
 :mod:`~qdash_minimal_lab.tasks.params`, and a ``run_spec`` with units; the typed accessors
 ``run_sweep``, ``run_int``, and ``input_float``; raw data saved as ``PreFitRawData`` by the
@@ -28,6 +31,7 @@ from qdash.plugin_sdk import (
 )
 from typing_extensions import override
 
+from qdash_minimal_lab.backend.experiment import ExperimentRequest
 from qdash_minimal_lab.tasks import params
 from qdash_minimal_lab.tasks.base import (
     MinimalLabTask,
@@ -116,6 +120,24 @@ def fit_decay(delays_us: Sequence[float], signal: Sequence[float]) -> DecayFit:
     )
 
 
+def t1_experiment(
+    qid: str,
+    *,
+    delays_us: Sequence[float],
+    shots: int,
+    qubit_frequency_ghz: float,
+) -> ExperimentRequest:
+    """The T1 experiment on qubit ``qid``: a pi pulse at the qubit frequency, then each delay."""
+    return ExperimentRequest(
+        experiment="t1",
+        qid=qid,
+        axis="delay_us",
+        sweep=tuple(delays_us),
+        shots=shots,
+        parameters={"qubit_frequency_ghz": qubit_frequency_ghz},
+    )
+
+
 def decay_figure(
     qid: str, delays_us: Sequence[float], signal: Sequence[float], fit: DecayFit
 ) -> FigureArtifact:
@@ -183,15 +205,28 @@ class CheckT1(MinimalLabTask):
             raise ValueError(f"{self.name} delays must be non-negative and increasing")
         if self.run_int("shots") <= 0:
             raise ValueError(f"{self.name} needs a positive number of shots")
+        self.qubit_frequency_ghz()
+
+    def qubit_frequency_ghz(self) -> float:
+        """The resolved qubit frequency in GHz.
+
+        Raises:
+            ValueError: If it is missing or not positive.
+        """
         frequency = self.input_float("qubit_frequency", unit=Unit.GHz)
         if frequency is None or frequency <= 0:
             raise ValueError(f"{self.name} needs a positive qubit_frequency, got {frequency!r}")
+        return frequency
 
     @override
     def run(self, backend: BaseBackend, qid: str) -> RunResult:
-        delays = self.run_sweep("delays")
-        shots = self.run_int("shots")
-        return RunResult(raw_result=self.session(backend).measure_t1(qid, delays, shots=shots))
+        request = t1_experiment(
+            qid,
+            delays_us=self.run_sweep("delays"),
+            shots=self.run_int("shots"),
+            qubit_frequency_ghz=self.qubit_frequency_ghz(),
+        )
+        return RunResult(raw_result=self.session(backend).run(request))
 
     @override
     def postprocess(

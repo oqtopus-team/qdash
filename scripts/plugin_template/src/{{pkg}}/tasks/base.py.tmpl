@@ -1,6 +1,6 @@
 """The base class of the ``{{backend}}`` backend's tasks.
 
-Every task's ``run`` returns the session's :class:`~{{pkg}}.backend.session.Acquisition` as its
+Every task's ``run`` returns the session's :class:`~{{pkg}}.backend.experiment.Acquisition` as its
 ``raw_result``. The base class hands it to QDash as ``PreFitRawData`` in
 :meth:`{{cls}}Task.extract_raw_data`, before ``postprocess``, so the measured signal and its
 sweep are saved even when the fit is rejected or ``postprocess`` raises.
@@ -17,7 +17,7 @@ from typing_extensions import override
 from {{pkg}}.backend.adapter import (
     {{cls}}Backend,
 )
-from {{pkg}}.backend.session import Acquisition
+from {{pkg}}.backend.experiment import Acquisition
 from {{pkg}}.manifest import BACKEND_NAME
 
 if TYPE_CHECKING:

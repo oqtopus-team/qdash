@@ -87,7 +87,10 @@ def test_example_check_t1_measures_the_mock_qubit() -> None:
     importlib.import_module(f"{PACKAGE}.tasks")
 
     result = assert_task_conforms(
-        example_attr("tasks", "CheckT1"), backend=backend, qid="2", require_raw_data=True
+        example_attr("tasks.one_qubit_coarse", "CheckT1"),
+        backend=backend,
+        qid="2",
+        require_raw_data=True,
     )
 
     assert result is not None
@@ -162,7 +165,7 @@ def test_example_tasks_register_again_in_each_isolated_block() -> None:
                 import_example_tasks_then_fail()
         else:
             with isolated_task_registry(f"{PACKAGE}.tasks"):
-                tasks = importlib.import_module(f"{PACKAGE}.tasks")
+                tasks = importlib.import_module(f"{PACKAGE}.tasks.one_qubit_coarse")
 
                 registered = BaseTask.registry["minimal_lab"]
                 assert registered["CheckT1"] is tasks.CheckT1

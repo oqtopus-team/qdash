@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import importlib
 import json
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import pytest
 from qdash.plugin_sdk import PreFitRawData, ResourceBusyError, RunResult
@@ -19,7 +19,7 @@ from qdash_minimal_lab.backend import (
 from qdash_minimal_lab.backend import (
     MinimalLabLease as Lease,
 )
-from qdash_minimal_lab.backend.session import Acquisition
+from qdash_minimal_lab.backend.experiment import Acquisition, ExperimentRequest
 from qdash_minimal_lab.plugin import BACKEND_NAME, MANIFEST, PLUGIN
 
 if TYPE_CHECKING:
@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from qdash.plugin_sdk import BackendSessionConfig
 
 ENTRY_POINT = "qdash_minimal_lab.plugin:PLUGIN"
+CHECK_T1_MODULE = "qdash_minimal_lab.tasks.one_qubit_coarse"
 # Add your control software's packages so the spec module never imports them.
 FORBIDDEN = (
     "numpy",
@@ -43,6 +44,16 @@ HARDWARE: BackendSessionConfig = {
 
 def make_backend() -> Backend:
     return Backend({"chip_id": "conformance-chip"})
+
+
+def t1_request(*, delays_us: Sequence[float], shots: int) -> ExperimentRequest:
+    return ExperimentRequest(
+        experiment="t1",
+        qid="0",
+        axis="delay_us",
+        sweep=tuple(delays_us),
+        shots=shots,
+    )
 
 
 def t1_acquisition(signal: Sequence[float]) -> Acquisition:
@@ -62,8 +73,8 @@ class FakeRunner:
     def __init__(self) -> None:
         self.closed = False
 
-    def measure_t1(self, qid: str, delays_us: Sequence[float], *, shots: int) -> list[float]:
-        return [0.5 for _ in delays_us]
+    def run(self, request: ExperimentRequest) -> list[float]:
+        return [0.5 for _ in request.sweep]
 
     def close(self) -> None:
         self.closed = True
@@ -106,7 +117,7 @@ def test_prepare_run_neither_connects_nor_claims_the_controller(tmp_path: Path) 
         }
     )
     with isolated_task_registry("qdash_minimal_lab.tasks"):
-        task = importlib.import_module("qdash_minimal_lab.tasks").CheckT1()
+        task = importlib.import_module(CHECK_T1_MODULE).CheckT1()
         task.preprocess(backend, "0")
         task.resolve_run_parameters(backend, "0")
         task.prepare_run(backend, "0")
@@ -120,7 +131,7 @@ def test_prepare_run_neither_connects_nor_claims_the_controller(tmp_path: Path) 
 def test_prepare_run_rejects_an_invalid_sweep() -> None:
     backend = make_backend()
     with isolated_task_registry("qdash_minimal_lab.tasks"):
-        task = importlib.import_module("qdash_minimal_lab.tasks").CheckT1()
+        task = importlib.import_module(CHECK_T1_MODULE).CheckT1()
         task.run_parameters["delays"].value = (100.0, 0.0, 11)
         with pytest.raises(ValueError, match="increasing"):
             task.prepare_run(backend, "0")
@@ -128,10 +139,29 @@ def test_prepare_run_rejects_an_invalid_sweep() -> None:
     assert not backend.is_connected
 
 
+def test_an_experiment_request_keeps_a_read_only_copy_of_its_parameters() -> None:
+    parameters = {"qubit_frequency_ghz": 5.0}
+    request = ExperimentRequest(
+        experiment="t1",
+        qid="0",
+        axis="delay_us",
+        sweep=(0.0, 10.0),
+        shots=1,
+        parameters=parameters,
+    )
+
+    parameters["qubit_frequency_ghz"] = 6.0
+
+    assert request.parameters == {"qubit_frequency_ghz": 5.0}
+    # The type already says read-only; check that run time agrees.
+    with pytest.raises(TypeError):
+        cast("dict[str, float]", request.parameters)["qubit_frequency_ghz"] = 7.0
+
+
 def test_raw_data_is_the_pre_fit_signal_and_its_sweep() -> None:
     acquisition = t1_acquisition([0.9, 0.6, 0.4])
     with isolated_task_registry("qdash_minimal_lab.tasks"):
-        task = importlib.import_module("qdash_minimal_lab.tasks").CheckT1()
+        task = importlib.import_module(CHECK_T1_MODULE).CheckT1()
         [raw] = task.extract_raw_data(RunResult(raw_result=acquisition))
 
     assert isinstance(raw, PreFitRawData)
@@ -145,7 +175,7 @@ def test_check_t1_rejects_a_poor_fit() -> None:
     backend = make_backend()
     flat = [0.5 + (0.1 if index % 2 else -0.1) for index in range(10)]
     with isolated_task_registry("qdash_minimal_lab.tasks"):
-        task = importlib.import_module("qdash_minimal_lab.tasks").CheckT1()
+        task = importlib.import_module(CHECK_T1_MODULE).CheckT1()
         post = task.postprocess(
             backend, "execution", RunResult(raw_result=t1_acquisition(flat)), "0"
         )
@@ -194,7 +224,7 @@ def test_an_injected_runner_drives_a_real_controller_without_the_sdk() -> None:
     runner = FakeRunner()
     backend = Backend(HARDWARE, runner_factory=lambda config: runner)
 
-    acquisition = backend.get_instance().measure_t1("0", [0.0, 1.0], shots=8)
+    acquisition = backend.get_instance().run(t1_request(delays_us=[0.0, 1.0], shots=8))
     backend.disconnect()
 
     assert acquisition.signal == (0.5, 0.5)

@@ -16,12 +16,12 @@ import importlib
 from typing import TYPE_CHECKING, Final
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
     from types import ModuleType
 
     from qdash_minimal_lab.backend.config import (
         MinimalLabConfig,
     )
+    from qdash_minimal_lab.backend.experiment import ExperimentRequest
 
 VENDOR_SDK_MODULE: Final = "minimal_lab_vendor_sdk"
 """The import name of the vendor SDK; replace it with your control software's package."""
@@ -58,9 +58,21 @@ class HardwareRunner:
         self.config = config
         self.sdk = sdk
 
-    def measure_t1(self, qid: str, delays_us: Sequence[float], *, shots: int) -> list[float]:
-        """Run the T1 sequence on qubit ``qid`` and return the excited population per delay."""
-        raise NotImplementedError("Run the T1 sequence with your SDK's client here")
+    def run(self, request: ExperimentRequest) -> list[float]:
+        """Run ``request`` with the vendor SDK and return the value at each sweep point.
+
+        Dispatch on ``request.experiment`` to the SDK call that builds and runs that
+        experiment's sequence on qubit ``request.qid``: sweep ``request.axis`` over
+        ``request.sweep``, average ``request.shots`` shots per point, and read the calibration
+        values the sequence needs from ``request.parameters``, such as
+        ``request.parameters["qubit_frequency_ghz"]`` for ``"t1"``.
+
+        Raises:
+            NotImplementedError: Until the experiment is wired to your SDK.
+        """
+        raise NotImplementedError(
+            f"Run the {request.experiment!r} experiment with your SDK's client here"
+        )
 
     def close(self) -> None:
         """Disconnect from the controller."""

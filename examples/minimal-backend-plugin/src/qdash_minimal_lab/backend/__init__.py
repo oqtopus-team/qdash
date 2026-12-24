@@ -12,13 +12,30 @@ from qdash_minimal_lab.backend.adapter import (
 from qdash_minimal_lab.backend.config import (
     MinimalLabConfig,
 )
+from qdash_minimal_lab.backend.experiment import (
+    Acquisition,
+    ControllerRunner,
+    ExperimentRequest,
+    RunnerFactory,
+)
+from qdash_minimal_lab.backend.mock import MockController
 from qdash_minimal_lab.backend.session import (
     MinimalLabBusyError,
     MinimalLabLease,
     MinimalLabSession,
+    default_runner_factory,
 )
 
 __all__ = [
+    "Acquisition",
+    "ControllerRunner",
+    "ExperimentRequest",
+    "MockController",
+    "RunnerFactory",
+    "default_runner_factory",
+]
+# The class-prefixed names sort among themselves whatever the prefix is.
+__all__ += [
     "MinimalLabBackend",
     "MinimalLabBusyError",
     "MinimalLabConfig",

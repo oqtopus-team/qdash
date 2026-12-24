@@ -27,7 +27,7 @@ from qdash_minimal_lab.manifest import BACKEND_NAME
 if TYPE_CHECKING:
     from qdash.plugin_sdk import BackendSessionConfig
 
-    from qdash_minimal_lab.backend.session import RunnerFactory
+    from qdash_minimal_lab.backend.experiment import RunnerFactory
 
 
 class MinimalLabBackend(BaseBackend):

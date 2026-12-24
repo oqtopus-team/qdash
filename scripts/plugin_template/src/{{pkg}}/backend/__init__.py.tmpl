@@ -12,13 +12,30 @@ from {{pkg}}.backend.adapter import (
 from {{pkg}}.backend.config import (
     {{cls}}Config,
 )
+from {{pkg}}.backend.experiment import (
+    Acquisition,
+    ControllerRunner,
+    ExperimentRequest,
+    RunnerFactory,
+)
+from {{pkg}}.backend.mock import MockController
 from {{pkg}}.backend.session import (
     {{cls}}BusyError,
     {{cls}}Lease,
     {{cls}}Session,
+    default_runner_factory,
 )
 
 __all__ = [
+    "Acquisition",
+    "ControllerRunner",
+    "ExperimentRequest",
+    "MockController",
+    "RunnerFactory",
+    "default_runner_factory",
+]
+# The class-prefixed names sort among themselves whatever the prefix is.
+__all__ += [
     "{{cls}}Backend",
     "{{cls}}BusyError",
     "{{cls}}Config",

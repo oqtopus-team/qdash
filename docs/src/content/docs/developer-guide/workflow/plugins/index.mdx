@@ -66,7 +66,9 @@ follow its files.
 
 2. **Write the tasks.** `CheckT1` in `tasks/one_qubit_coarse/check_t1.py` builds its
    `input_spec` and `output_spec` from the backend's own `ParameterDef` registry in
-   `tasks/params.py`, returns its plot as a `FigureArtifact` built from Plotly JSON, and saves
+   `tasks/params.py`. Its `run` builds the T1 experiment as an `ExperimentRequest` with
+   `t1_experiment(...)` and runs it through the session's generic `run(request)`, so a new task
+   adds its own request and no session method. It returns its plot as a `FigureArtifact` built from Plotly JSON, and saves
    its measurement as `PreFitRawData` through the shared base task. `tasks/__init__.py`
    publishes every task as `TASK_CATALOG`, so the API lists the live classes instead of
    parsing the source:
@@ -83,7 +85,15 @@ follow its files.
        output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = outputs(
            params.t1,
        )
-       ...
+
+       def run(self, backend: BaseBackend, qid: str) -> RunResult:
+           request = t1_experiment(
+               qid,
+               delays_us=self.run_sweep("delays"),
+               shots=self.run_int("shots"),
+               qubit_frequency_ghz=self.qubit_frequency_ghz(),
+           )
+           return RunResult(raw_result=self.session(backend).run(request))
    ```
 
 3. **Declare the plugin.** `plugin.py` holds the `PluginSpec` and imports only
@@ -161,9 +171,11 @@ with QDash, and runs offline against an in-memory mock controller.
   `qdash_my_lab.backend:MyLabBackend`. It imports only `qdash.plugin_sdk`, the standard library,
   and `manifest.py`, whose `MANIFEST` contributes the Workflow Editor flow templates in
   `templates/` through `flow_templates_dir_resolver`.
-- `backend/` re-exports the adapter and its typed configuration from `__init__.py`. Its session
-  claims the controller through `ResourceLease` for each measurement and drives it through a
-  runner that an injectable `runner_factory` builds. The default factory runs the mock for a
+- `backend/` re-exports the adapter, its typed configuration, and the experiment types from
+  `__init__.py`. A task describes each measurement as an `ExperimentRequest`, and the session's
+  one `run(request)` claims the controller through `ResourceLease` and hands the request to a
+  runner, whose own `run(request)` dispatches on the experiment name. An injectable
+  `runner_factory` builds the runner. The default factory runs the mock for a
   `mock://` controller and otherwise loads `backend/runtime.py`, the only module that imports
   the vendor SDK; without the package's `backend` extra it raises an `ImportError` that names
   the extra.

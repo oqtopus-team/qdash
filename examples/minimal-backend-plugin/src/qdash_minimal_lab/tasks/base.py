@@ -1,6 +1,6 @@
 """The base class of the ``minimal_lab`` backend's tasks.
 
-Every task's ``run`` returns the session's :class:`~qdash_minimal_lab.backend.session.Acquisition` as its
+Every task's ``run`` returns the session's :class:`~qdash_minimal_lab.backend.experiment.Acquisition` as its
 ``raw_result``. The base class hands it to QDash as ``PreFitRawData`` in
 :meth:`MinimalLabTask.extract_raw_data`, before ``postprocess``, so the measured signal and its
 sweep are saved even when the fit is rejected or ``postprocess`` raises.
@@ -17,7 +17,7 @@ from typing_extensions import override
 from qdash_minimal_lab.backend.adapter import (
     MinimalLabBackend,
 )
-from qdash_minimal_lab.backend.session import Acquisition
+from qdash_minimal_lab.backend.experiment import Acquisition
 from qdash_minimal_lab.manifest import BACKEND_NAME
 
 if TYPE_CHECKING:
