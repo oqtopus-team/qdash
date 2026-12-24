@@ -7,15 +7,14 @@ import plotly.graph_objects as go
 import pytest
 
 from qdash.plugin_sdk import BaseTask
-from qdash_qibocal_emulator.tasks import (
-    ALL_TASKS,
-    ONE_QUBIT_COARSE_TASKS,
+from qdash_qibocal_emulator.tasks.base import QibocalEmulatorTask
+from qdash_qibocal_emulator.tasks.one_qubit_coarse import (
     CheckQubitSpectroscopy,
     CheckRabi,
     CheckResonatorSpectroscopy,
     CheckT1,
-    QibocalEmulatorTask,
 )
+from qdash_qibocal_emulator.tasks.registry import ALL_TASKS, ONE_QUBIT_COARSE_TASKS
 
 QID = "0"
 CHAIN = (CheckResonatorSpectroscopy, CheckQubitSpectroscopy, CheckRabi, CheckT1)

@@ -42,6 +42,14 @@ TASKS = (
     ("qblox", "CheckResonatorSpectroscopy"),
     ("qblox", "CheckT1"),
 )
+# The declared catalog lists the tasks in bring-up order, as ``tasks.registry`` does.
+CATALOG_TASKS = (
+    ("qblox", "CheckResonatorSpectroscopy"),
+    ("qblox", "CheckQubitSpectroscopy"),
+    ("qblox", "CheckRabi"),
+    ("qblox", "CheckT1"),
+    ("qblox", "CheckRamsey"),
+)
 
 
 def test_spec_is_valid() -> None:
@@ -108,4 +116,5 @@ def test_backend_and_every_task_conform(make_backend, mode) -> None:
         manifests=("qblox",),
         backends=("qblox",),
         tasks=TASKS,
+        catalog_tasks=CATALOG_TASKS,
     )

@@ -12,13 +12,8 @@ from task_helpers import StoredCalibration, execute
 from qdash.plugin_sdk import FigureArtifact, PreFitRawData, RunResult
 from qdash_qm.backend import QuaProgramRequest
 from qdash_qm.backend.config import QuamStateError
-from qdash_qm.tasks import (
-    ALL_TASKS,
-    MEASUREMENT_TASKS,
-    ONE_QUBIT_COARSE_TASKS,
-    CheckResonatorSpectroscopy,
-    CheckT1,
-)
+from qdash_qm.tasks.one_qubit_coarse import CheckResonatorSpectroscopy, CheckT1
+from qdash_qm.tasks.registry import ALL_TASKS, MEASUREMENT_TASKS, ONE_QUBIT_COARSE_TASKS
 
 
 @pytest.fixture

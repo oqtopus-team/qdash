@@ -16,7 +16,7 @@ from task_helpers import StoredCalibration, execute
 from qdash.plugin_sdk import ConfigPersistenceCapability
 from qdash_qblox.backend.config import read_json_document
 from qdash_qblox.replay_fixtures import MODELS
-from qdash_qblox.tasks import ONE_QUBIT_COARSE_TASKS
+from qdash_qblox.tasks.registry import ONE_QUBIT_COARSE_TASKS
 
 EXPECTED_OUTPUTS = {
     "CheckResonatorSpectroscopy": {"readout_frequency"},

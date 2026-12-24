@@ -1,35 +1,54 @@
-"""The API task catalog lists the Tergite tasks from source, without importing them."""
+"""The API lists the Tergite tasks from the declared catalog, without importing Tergite Tuner."""
 
 from __future__ import annotations
 
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 from isolation import imported_modules
 
-from qdash.api.lib.task_catalog import ConstantCollector, default_import_roots, discover_tasks
-from qdash.api.lib.task_catalog.plugins import resolve_module_source
+from qdash.api.lib.task_catalog.declared import (
+    clear_declared_catalog_cache,
+    declared_catalog_tasks,
+)
+from qdash.api.lib.task_catalog.plugins import TASK_CATALOG_SOURCE, PluginTaskCatalog
+from qdash.plugin_sdk.testing import isolated_task_registry
+from qdash_tergite_emulator.plugin import PLUGIN
 
-SRC = Path(__file__).resolve().parents[1] / "src"
-TASKS_DIR = SRC / "qdash_tergite_emulator" / "tasks"
+if TYPE_CHECKING:
+    from qdash.api.schemas.task_file import TaskInfo
+
+[BACKEND] = PLUGIN.backends
+CATALOG = "qdash_tergite_emulator.tasks:TASK_CATALOG"
 FULL_INPUTS = ["readout_frequency", "qubit_frequency", "pi_amplitude", "pi_duration"]
 
+# In bring-up order, as tasks.registry lists them.
+TASK_ORDER = [
+    "CheckResonatorSpectroscopy",
+    "CheckQubitSpectroscopy",
+    "CheckRabi",
+    "CheckRamsey",
+    "CheckT1",
+]
 
-def discover():
-    collector = ConstantCollector(import_roots=(SRC, *default_import_roots()))
-    return discover_tasks(SRC, TASKS_DIR, collector, include_package_init=True)
+
+def listed() -> dict[str, TaskInfo]:
+    clear_declared_catalog_cache()
+    with isolated_task_registry("qdash_tergite_emulator.tasks"):
+        tasks = declared_catalog_tasks(
+            PluginTaskCatalog(BACKEND.name, CATALOG, TASK_CATALOG_SOURCE)
+        )
+    assert tasks is not None
+    return {task.name: task for task in tasks}
 
 
-def test_catalog_lists_the_five_tasks_from_source():
-    discovery = discover()
-    assert discovery.documentation_errors == []
-    tasks = {task.name: task for task in discovery.tasks}
-    assert set(tasks) == {
-        "CheckResonatorSpectroscopy",
-        "CheckQubitSpectroscopy",
-        "CheckRabi",
-        "CheckRamsey",
-        "CheckT1",
-    }
+def test_the_backend_declares_its_task_catalog() -> None:
+    assert BACKEND.task_modules == ("qdash_tergite_emulator.tasks",)
+    assert BACKEND.task_catalog == CATALOG
+
+
+def test_catalog_lists_the_five_tasks_in_bring_up_order() -> None:
+    tasks = listed()
+    assert list(tasks) == TASK_ORDER
     for task in tasks.values():
         assert task.file_path.startswith("one_qubit_coarse/"), task.file_path
         assert task.task_type == "qubit"
@@ -47,10 +66,11 @@ def test_catalog_lists_the_five_tasks_from_source():
     assert tasks["CheckRamsey"].output_parameters == ["qubit_frequency"]
     assert list(tasks["CheckT1"].input_parameters) == FULL_INPUTS
     assert tasks["CheckT1"].output_parameters == ["t1"]
+    assert tasks["CheckT1"].file_path == "one_qubit_coarse/check_t1.py"
 
 
-def test_catalog_reads_parameter_units():
-    tasks = {task.name: task for task in discover().tasks}
+def test_catalog_lists_parameter_units() -> None:
+    tasks = listed()
     readout = tasks["CheckQubitSpectroscopy"].input_parameters["readout_frequency"]
     assert readout["unit"] == "GHz"
     assert readout["resolution"] == "database_required"
@@ -59,24 +79,15 @@ def test_catalog_reads_parameter_units():
     assert tasks["CheckT1"].input_parameters["pi_amplitude"]["unit"] == "a.u."
 
 
-def test_the_task_module_resolves_to_its_package_directory():
-    # The suite runs with the plugin's src on sys.path, as an editable install would put it.
-    assert resolve_module_source("qdash_tergite_emulator.tasks") == [(TASKS_DIR, None)]
-
-
-def test_catalog_parsing_imports_no_plugin_code():
+def test_listing_the_catalog_imports_no_emulator_software() -> None:
     modules = imported_modules(
         f"""
-        from pathlib import Path
-        from qdash.api.lib.task_catalog import (
-            ConstantCollector, default_import_roots, discover_tasks,
+        from qdash.api.lib.task_catalog.declared import declared_catalog_tasks
+        from qdash.api.lib.task_catalog.plugins import TASK_CATALOG_SOURCE, PluginTaskCatalog
+        tasks = declared_catalog_tasks(
+            PluginTaskCatalog("tergite_emulator", {CATALOG!r}, TASK_CATALOG_SOURCE)
         )
-        src = Path({str(SRC)!r})
-        collector = ConstantCollector(import_roots=(src, *default_import_roots()))
-        tasks = discover_tasks(
-            src, src / "qdash_tergite_emulator" / "tasks", collector, include_package_init=True
-        ).tasks
-        assert len(tasks) == 5, tasks
+        assert tasks is not None and len(tasks) == {len(TASK_ORDER)}, tasks
         """
     )
-    assert not modules & {"qdash_tergite_emulator", "tergite_tuner", "xarray", "quantify_scheduler"}
+    assert not modules & {"tergite_tuner", "xarray", "quantify_scheduler"}

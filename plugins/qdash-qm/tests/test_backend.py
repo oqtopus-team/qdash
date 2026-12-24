@@ -26,7 +26,7 @@ from qdash_qm.backend import (
 )
 from qdash_qm.backend.config import QuamStateError
 from qdash_qm.plugin import PLUGIN, REQUIRED_SDK_API_VERSION
-from qdash_qm.tasks import CheckT1
+from qdash_qm.tasks.one_qubit_coarse import CheckT1
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "qdash_qm"
 HAS_QM = importlib.util.find_spec("qm") is not None

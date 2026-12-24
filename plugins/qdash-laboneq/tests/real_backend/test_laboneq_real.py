@@ -24,7 +24,8 @@ from helpers import backend_options, execute
 
 from qdash_laboneq.backend import LabOneQBackend
 from qdash_laboneq.backend.replay import QUBIT_OFFSET_HZ, RESONATOR_OFFSET_HZ
-from qdash_laboneq.tasks import ALL_TASKS, CheckResonatorSpectroscopy
+from qdash_laboneq.tasks.one_qubit_coarse import CheckResonatorSpectroscopy
+from qdash_laboneq.tasks.registry import ALL_TASKS
 
 pytest.importorskip("laboneq")
 pytest.importorskip("laboneq_applications")

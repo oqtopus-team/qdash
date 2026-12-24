@@ -15,14 +15,14 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pytest
 
-from qdash_qm.tasks import (
+from qdash_qm.tasks.measurement import ReadoutClassification
+from qdash_qm.tasks.one_qubit_coarse import (
     CheckQubitSpectroscopy,
     CheckRabi,
     CheckRamsey,
     CheckResonatorSpectroscopy,
     CheckT1,
     CheckT2Echo,
-    ReadoutClassification,
 )
 from qdash_qm.tasks.one_qubit_coarse.check_ramsey import wrapped_phases
 from qdash_qm.tasks.qua_compat import declare_output_stream

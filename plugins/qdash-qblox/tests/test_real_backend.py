@@ -22,7 +22,11 @@ import pytest
 from task_helpers import StoredCalibration, execute
 
 from qdash_qblox.backend import QbloxBackend
-from qdash_qblox.tasks import CheckQubitSpectroscopy, CheckRabi, CheckResonatorSpectroscopy
+from qdash_qblox.tasks.one_qubit_coarse import (
+    CheckQubitSpectroscopy,
+    CheckRabi,
+    CheckResonatorSpectroscopy,
+)
 
 pytestmark = [
     pytest.mark.real_backend,
