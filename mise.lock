@@ -139,6 +139,35 @@ url = "https://github.com/evilmartians/lefthook/releases/download/v2.1.6/lefthoo
 url_api = "https://api.github.com/repos/evilmartians/lefthook/releases/assets/397603466"
 provenance = "github-attestations"
 
+[[tools."github:hadolint/hadolint"]]
+version = "2.17.0"
+backend = "github:hadolint/hadolint"
+specifiers = ["2.17.0"]
+
+[tools."github:hadolint/hadolint"."platforms.linux-arm64"]
+checksum = "sha256:10253e832d05a2a0abeae267260d2b046517b7e6249340f55672b6eb300f6ecf"
+checksum_source = "mise-versions"
+url = "https://github.com/hadolint/hadolint/releases/download/v2.17.0/hadolint-linux-arm64"
+url_api = "https://api.github.com/repos/hadolint/hadolint/releases/assets/901831760"
+
+[tools."github:hadolint/hadolint"."platforms.linux-x64"]
+checksum = "sha256:f6b18723466c74b16396a3d9a7018a7822592978a7246ddb6f4e2de1357706b3"
+checksum_source = "mise-versions"
+url = "https://github.com/hadolint/hadolint/releases/download/v2.17.0/hadolint-linux-x86_64"
+url_api = "https://api.github.com/repos/hadolint/hadolint/releases/assets/901831763"
+
+[tools."github:hadolint/hadolint"."platforms.macos-arm64"]
+checksum = "sha256:bb33421eb8104943f62039656aeb8396a2fbc129a3f83f658217c54ca10c04f2"
+checksum_source = "mise-versions"
+url = "https://github.com/hadolint/hadolint/releases/download/v2.17.0/hadolint-macos-arm64"
+url_api = "https://api.github.com/repos/hadolint/hadolint/releases/assets/901831756"
+
+[tools."github:hadolint/hadolint"."platforms.macos-x64"]
+checksum = "sha256:e72f0589bdc81a19cc83e4f5ca2f8c74be812fc6c158aacc04a3b56cfe944dc4"
+checksum_source = "mise-versions"
+url = "https://github.com/hadolint/hadolint/releases/download/v2.17.0/hadolint-macos-x86_64"
+url_api = "https://api.github.com/repos/hadolint/hadolint/releases/assets/901831757"
+
 [[tools."github:lycheeverse/lychee"]]
 version = "0.24.2"
 backend = "github:lycheeverse/lychee"
