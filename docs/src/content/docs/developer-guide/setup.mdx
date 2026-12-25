@@ -1,13 +1,15 @@
 ---
 title: "Developer Setup"
-description: "How to set up the QDash toolchain on the host with Nix or in the DevContainer."
+description: "How to set up the QDash toolchain on the host with mise or Nix, or in the DevContainer."
 ---
 
-Use Nix on the host or the DevContainer to get QDash's toolchain. Both use Docker for services.
+Use mise or Nix on the host, or the DevContainer, to get QDash's toolchain. Nix and the
+DevContainer use Docker for services; mise also covers Docker-free Core development.
 
 ## Prerequisites
 
-Install Docker with Compose v2.24.4 or later and start the Docker engine. Then clone the repository:
+For the Docker development stack, install Docker with Compose v2.24.4 or later and start the
+Docker engine. Docker-free Core development with mise needs only mise. Then clone the repository:
 
 ```bash
 git clone --branch develop https://github.com/oqtopus-team/qdash.git
@@ -30,12 +32,36 @@ Create `.env` on the host before starting the DevContainer so both share the sam
 
 ## Choose an Environment
 
+<a id="mise-host-toolchain"></a>
 <a id="nix-host-shell"></a>
 <a id="devcontainer"></a>
 
-Both environments continue with [Install Dependencies](#install-dependencies).
+Every environment continues with [Install Dependencies](#install-dependencies).
 
 <Tabs syncKey="dev-env">
+<TabItem label="mise host toolchain">
+
+Install [mise](https://mise.jdx.dev/), trust the checkout's `mise.toml`, and install the exact
+releases recorded in `mise.lock`:
+
+```bash
+mise trust
+mise install --locked
+```
+
+`mise.toml` pins Python, uv, Node.js, Bun, Task, Betterleaks, Trufflehog, Lefthook, and Lychee,
+and `mise.lock` records their download URLs and checksums for Linux and macOS on x64 and arm64.
+Inside the checkout, mise puts these tools on `PATH` when its shell activation is set up; otherwise
+prefix commands with `mise exec --`. The DevContainer pins the same releases, except that it
+follows Node.js by major version. `flake.nix` pins the same Betterleaks release, and takes the
+other tools, such as Python 3.11, Node.js 26, and uv, from its locked nixpkgs revision, so their
+exact versions can differ from `mise.toml`.
+
+If your global mise configuration declares tools that are not in this lockfile,
+`mise install --locked` fails on them. Run it as
+`MISE_IGNORED_CONFIG_PATHS=~/.config/mise mise install --locked` to install only the project's tools.
+
+</TabItem>
 <TabItem label="Nix host shell">
 
 Install Nix with `nix-command` and `flakes` enabled, then enter the shell:
@@ -81,19 +107,47 @@ The Docker daemon resolves their bind mounts on the host.
 
 Run these from the repository root inside the chosen environment, before checks or generation:
 
+<Tabs syncKey="dev-env">
+<TabItem label="mise host toolchain">
+
+```bash
+mise run setup
+```
+
+`mise run setup` installs Core only: `uv sync --locked` with the `dev` group, the root Bun
+workspace with `bun install --frozen-lockfile`, and the Lefthook pre-commit hook. It leaves out the
+Qubex and Slack plugins. To work on them, or before `mise run check`, install every workspace
+package and extra:
+
+```bash
+mise run setup-plugins
+```
+
+Running `mise run setup` again returns the environment to Core only.
+
+</TabItem>
+<TabItem label="Nix or DevContainer">
+
 ```bash
 task dev-local-setup
 lefthook install
 ```
 
-The first command installs Python dependencies and the root Bun workspace, which holds the UI,
-Agent Runtime, pi extensions, TypeScript client, and TypeScript SDK under one `bun.lock`.
-VS Code's DevContainer setup installs both automatically, but manual Compose startup does not.
-Re-running these commands is safe when refreshing dependencies. Lychee is installed in
-`~/.local/bin` when needed; keep it on `PATH`.
+The first command installs every Python workspace package and extra, the root Bun workspace,
+and Lychee in `~/.local/bin` when needed; keep it on `PATH`. VS Code's DevContainer setup installs
+both automatically, but manual Compose startup does not.
+
+</TabItem>
+</Tabs>
+
+The root Bun workspace holds the UI, Agent Runtime, pi extensions, TypeScript client, and
+TypeScript SDK under one `bun.lock`. Each checkout or worktree keeps its own `.venv`,
+`node_modules`, and build output, while the uv and Bun download caches stay shared. Re-running
+these commands is safe when refreshing dependencies.
 
 For documentation work, also run `bun install --cwd docs --frozen-lockfile`, then
-`task build-docs`. The docs site needs Node.js 22.23.4 or later, which `nix develop` provides.
+`task build-docs`. The docs site needs Node.js 22.23.4 or later, which mise and `nix develop`
+provide.
 A successful build ends with `[build] Complete!`.
 
 ## Run the Development Stack
@@ -152,9 +206,25 @@ Open `http://localhost:5713`. `--dev` allows that origin through `API_CORS_ORIGI
 is in the **Admin login** file the summary names. The Agent Runtime (`/mcp`) and the isolated
 metric runner stay unavailable natively; use `task dev-local` when you work on them.
 
+## Check Core Without Docker
+
+With the Core-only environment from `mise run setup`, run:
+
+```bash
+mise run check-core
+```
+
+It first syncs the environment back to Core only, then runs
+`scripts/verify_core_without_qubex.py`, Ruff, the SDK codegen and plugin SDK API checks, `ty` on
+the Core sources, and the Python tests that need no Qubex plugin. The API and workflow test
+suites exercise the Qubex plugins, so they run only in the full check. `check-core` needs no
+Docker and does not run the UI or TypeScript checks. It is a development check; it does not replace
+the [full pre-push check](/developer-guide/development-flow/#before-pushing).
+
 ## Secret Scanning Tools
 
-On the host, run checks and commits inside Nix (`nix develop -c task check`,
-`nix develop -c git commit`); inside the DevContainer, run them directly. Never bypass a
+On the host, run checks and commits with the pinned scanners: `mise run check` and
+`mise exec -- git commit` with mise, or `nix develop -c task check` and `nix develop -c git commit`
+with Nix. Inside the DevContainer, run them directly. Never bypass a
 scanner-version failure—see [Credential Scanning](/developer-guide/conventions/credential-scan/)
 and [Development Flow](/developer-guide/development-flow/#before-pushing).

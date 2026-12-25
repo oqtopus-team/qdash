@@ -1,0 +1,55 @@
+# Docker-free development toolchain for QDash. `mise install --locked` installs these exact
+# releases from the URLs and checksums in mise.lock. The Nix shell (flake.nix) and the
+# DevContainer (.devcontainer/Dockerfile) remain supported; tests/scripts/test_tool_versions.py
+# keeps the Dockerfile and package.json pins equal to the versions below.
+[tools]
+python = "3.11.14"
+node = "26.15.1"
+# Matches packageManager in package.json and the bun-version of the CI workflows.
+bun = "1.4.0"
+# Matches go-task-bin in uv.lock, which the dev dependency group installs.
+task = "3.55.0"
+trufflehog = "3.95.3"
+# uv, betterleaks, lefthook, and lychee come from their GitHub releases, and mise.lock records the
+# GitHub artifact attestations it verified for them. Their aqua registry entries failed
+# lock-time provenance verification when this lockfile was created.
+"github:astral-sh/uv" = "0.13.5"
+# The leak scans require this exact release: scripts/check_betterleaks_version.sh reads it
+# from this line, and other releases flag the repository's sample values.
+"github:betterleaks/betterleaks" = "1.3.1"
+# lefthook publishes bare binaries named after the platform; bin names the installed command.
+"github:evilmartians/lefthook" = { version = "2.1.6", bin = "lefthook" }
+# The static musl builds on Linux, as .devcontainer/install-lychee.sh installs: the glibc builds
+# need glibc 2.39 or later.
+"github:lycheeverse/lychee" = { version = "0.24.2", version_prefix = "lychee-v", platforms = { linux-x64 = { asset_pattern = "lychee-x86_64-unknown-linux-musl.tar.gz" }, linux-arm64 = { asset_pattern = "lychee-aarch64-unknown-linux-musl.tar.gz" } } }
+
+[settings]
+lockfile = true
+# The platforms mise.lock records URLs and checksums for.
+lockfile_platforms = ["linux-x64", "linux-arm64", "macos-arm64", "macos-x64"]
+
+[env]
+# uv uses the Python above instead of downloading its own. The virtual environment, node_modules,
+# and build outputs stay inside each checkout; the uv and Bun download caches stay shared.
+UV_PYTHON = { value = "{{ tools.python.path }}/bin/python3", tools = true }
+UV_PYTHON_DOWNLOADS = "never"
+
+[tasks.setup]
+description = "Install the Core development environment (no plugins, no Docker)"
+run = "task setup-core"
+
+[tasks.setup-plugins]
+description = "Install every workspace package and extra, including the Qubex and Slack plugins"
+run = "task setup-plugins"
+
+[tasks.check-core]
+description = "Run the Docker-free Core checks in a Core-only environment"
+# No lock: focused checks in different worktrees may run at the same time.
+run = "task check-core"
+
+[tasks.check]
+description = "Run the full pre-push check (task check), one worktree at a time"
+# Worktrees of one repository share this lock, so full checks take turns instead of
+# competing for CPU and RAM. Calling task check directly bypasses it.
+lock = true
+run = "task check"
