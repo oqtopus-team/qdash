@@ -25,8 +25,8 @@ from qdash.plugin_sdk import InputParameterModel
 from qdash_qubex.tasks._runtime.input_loading import (
     coupling_role_data_sources,
     populate_input_parameters,
+    resolve_stored_record,
 )
-from qdash_qubex.tasks._runtime.input_units import stored_input_in_declared_unit
 from qdash_qubex.tasks.two_qubit.check_cross_resonance import (
     CheckCrossResonance,
 )
@@ -588,17 +588,16 @@ def test_check_cr_omits_classical_xt_when_tomography_cannot_be_used(
 )
 def test_check_cr_resolves_legacy_ghz_and_mhz_anharmonicity_to_mhz(stored: dict[str, Any]) -> None:
     declaration = CheckCrossResonance.input_spec["control_qubit_anharmonicity"]
-    value, _error, unit = stored_input_in_declared_unit(
-        "control_qubit_anharmonicity", declaration, stored
-    )
-    assert value == pytest.approx(-250.0)
-    assert unit == "MHz"
+    model = resolve_stored_record("control_qubit_anharmonicity", declaration, stored)
+    assert model is not None
+    assert model.value == pytest.approx(-250.0)
+    assert model.unit == "MHz"
 
 
 def test_check_cr_rejects_anharmonicity_stored_in_a_non_frequency_unit() -> None:
     declaration = CheckCrossResonance.input_spec["control_qubit_anharmonicity"]
-    with pytest.raises(ValueError, match="cannot be converted"):
-        stored_input_in_declared_unit(
+    with pytest.raises(ValueError, match="does not convert"):
+        resolve_stored_record(
             "control_qubit_anharmonicity", declaration, {"value": -0.25, "unit": "ns"}
         )
 

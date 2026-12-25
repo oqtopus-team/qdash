@@ -521,10 +521,10 @@ def test_coarse_control_amplitude_override_survives_database_resolution() -> Non
 
     # What QubexTask.resolve_inputs does for a fresh execution.
     calibration_data = {
-        "coarse_control_amplitude": {"value": 0.2},
+        "coarse_control_amplitude": {"value": 0.2, "unit": "a.u."},
         "control_frequency": {"value": 7.0, "unit": "GHz"},
         "readout_frequency": {"value": 10.0, "unit": "GHz"},
-        "readout_amplitude": {"value": 0.1},
+        "readout_amplitude": {"value": 0.1, "unit": "a.u."},
     }
     task._populate_parameters({"": [calibration_data], "self": [calibration_data]})
     assert task.input_parameters["coarse_control_amplitude"].value == 0.2

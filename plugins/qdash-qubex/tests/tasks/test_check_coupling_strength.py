@@ -15,8 +15,8 @@ from qdash.workflow.engine.task.result_saver import ResultSaver
 from qdash_qubex.tasks._runtime.input_loading import (
     coupling_role_data_sources,
     populate_input_parameters,
+    resolve_stored_record,
 )
-from qdash_qubex.tasks._runtime.input_units import stored_input_in_declared_unit
 from qdash_qubex.tasks.two_qubit.check_coupling_strength import CheckCouplingStrength
 
 
@@ -258,11 +258,10 @@ def test_coupling_strength_matches_hand_calculation_in_mhz() -> None:
 )
 def test_legacy_ghz_and_new_mhz_anharmonicity_inputs_resolve_to_mhz(stored) -> None:
     declaration = CheckCouplingStrength.input_spec["control_qubit_anharmonicity"]
-    value, _error, unit = stored_input_in_declared_unit(
-        "control_qubit_anharmonicity", declaration, stored
-    )
-    assert value == pytest.approx(-300.0)
-    assert unit == "MHz"
+    model = resolve_stored_record("control_qubit_anharmonicity", declaration, stored)
+    assert model is not None
+    assert model.value == pytest.approx(-300.0)
+    assert model.unit == "MHz"
 
 
 @pytest.mark.parametrize(

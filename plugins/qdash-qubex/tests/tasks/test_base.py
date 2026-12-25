@@ -1,6 +1,6 @@
 """Tests for QubexTask._load_parameters_from_db."""
 
-from typing import Any, ClassVar, cast
+from typing import Any, ClassVar
 from unittest.mock import MagicMock, call, patch
 
 import pytest
@@ -8,7 +8,6 @@ from typing_extensions import override
 
 from qdash.plugin_sdk import InputParameterModel as ParameterModel
 from qdash.plugin_sdk import InputParameterSpec, RunResult
-from qdash.plugin_sdk import ParameterModel as BaseParameterModel
 from qdash_qubex.tasks.base import (
     EF_RABI_CONTEXT_PARAMETERS,
     RABI_CONTEXT_PARAMETERS,
@@ -211,18 +210,22 @@ def _make_backend(
     return backend
 
 
+def _task_with_inputs(**declarations: InputParameterSpec) -> ConcreteQubexTask:
+    """A task that declares ``declarations`` as its ``input_spec``."""
+    task_class = type("DeclaredInputTask", (ConcreteQubexTask,), {"input_spec": declarations})
+    return task_class()
+
+
 class TestLoadParametersFromDbQubitTask:
     """Test _load_parameters_from_db for single-qubit tasks."""
 
     def test_qubit_task_uses_parameter_name_as_lookup_key(self):
-        """When parameter_name is set, it should be used as the DB lookup key
-        instead of the dict key."""
-        task = ConcreteQubexTask()
-        task.input_parameters = {
-            "control_qubit_frequency": ParameterModel(
-                parameter_name="qubit_frequency", qid_role="", unit="GHz"
-            ),
-        }
+        """When parameter_name is set, it is the DB lookup key instead of the dict key."""
+        task = _task_with_inputs(
+            control_qubit_frequency=InputParameterSpec.required_database(
+                parameter_name="qubit_frequency", unit="GHz"
+            )
+        )
 
         qubit_data = {
             "qubit_frequency": {
@@ -237,20 +240,17 @@ class TestLoadParametersFromDbQubitTask:
         task._load_parameters_from_db(_make_backend(qubits={"0": qubit_data}), "0")
 
         param = task.input_parameters["control_qubit_frequency"]
-        assert param is not None
         assert param.value == 5.2
+        assert param.parameter_name == "qubit_frequency"
         assert param.execution_id == "execution-1"
         assert param.task_id == "task-1"
 
     def test_input_parameter_alias_resolves_legacy_database_key(self) -> None:
-        class AliasedInputTask(ConcreteQubexTask):
-            input_spec: ClassVar[dict[str, InputParameterSpec]] = {
-                "pi_duration": InputParameterSpec.required_database(
-                    parameter_aliases=("pi_length",),
-                )
-            }
-
-        task = AliasedInputTask()
+        task = _task_with_inputs(
+            pi_duration=InputParameterSpec.required_database(
+                parameter_aliases=("pi_length",), unit="ns"
+            )
+        )
         task._populate_parameters(
             {
                 "": [
@@ -263,7 +263,7 @@ class TestLoadParametersFromDbQubitTask:
         assert task.input_parameters["pi_duration"].value == 32
         assert task.input_parameters["pi_duration"].unit == "ns"
 
-        canonical_task = AliasedInputTask()
+        canonical_task = type(task)()
         canonical_task._populate_parameters(
             {
                 "": [
@@ -280,14 +280,15 @@ class TestLoadParametersFromDbQubitTask:
     def test_input_parameter_fallback_uses_measurement_when_operational_value_is_missing(
         self,
     ) -> None:
-        class FrequencyInputTask(ConcreteQubexTask):
-            input_spec: ClassVar[dict[str, InputParameterSpec]] = {
-                "control_frequency": InputParameterSpec.required_database(
-                    fallback_parameter_names=("qubit_frequency",),
+        task_class = type(
+            _task_with_inputs(
+                control_frequency=InputParameterSpec.required_database(
+                    fallback_parameter_names=("qubit_frequency",), unit="GHz"
                 )
-            }
+            )
+        )
 
-        fallback_task = FrequencyInputTask()
+        fallback_task = task_class()
         fallback_task._populate_parameters(
             {"": [{"qubit_frequency": {"value": 5.2, "unit": "GHz"}}]}
         )
@@ -296,7 +297,7 @@ class TestLoadParametersFromDbQubitTask:
         assert fallback_parameter.value == 5.2
         assert fallback_parameter.parameter_name == "qubit_frequency"
 
-        canonical_task = FrequencyInputTask()
+        canonical_task = task_class()
         canonical_task._populate_parameters(
             {
                 "": [
@@ -313,14 +314,11 @@ class TestLoadParametersFromDbQubitTask:
         assert canonical_parameter.parameter_name == "control_frequency"
 
     def test_input_parameter_prefers_operational_value_across_sources(self) -> None:
-        class FrequencyInputTask(ConcreteQubexTask):
-            input_spec: ClassVar[dict[str, InputParameterSpec]] = {
-                "control_frequency": InputParameterSpec.required_database(
-                    fallback_parameter_names=("qubit_frequency",),
-                )
-            }
-
-        task = FrequencyInputTask()
+        task = _task_with_inputs(
+            control_frequency=InputParameterSpec.required_database(
+                fallback_parameter_names=("qubit_frequency",), unit="GHz"
+            )
+        )
         task._populate_parameters(
             {
                 "": [
@@ -334,12 +332,30 @@ class TestLoadParametersFromDbQubitTask:
         assert parameter.value == 5.1
         assert parameter.parameter_name == "control_frequency"
 
+    def test_record_without_a_value_falls_through_to_the_next_name(self) -> None:
+        task = _task_with_inputs(
+            control_frequency=InputParameterSpec.required_database(
+                fallback_parameter_names=("qubit_frequency",), unit="GHz"
+            )
+        )
+        task._populate_parameters(
+            {
+                "": [
+                    {
+                        "control_frequency": {"value": None, "unit": "GHz"},
+                        "qubit_frequency": {"value": 5.2, "unit": "GHz"},
+                    }
+                ]
+            }
+        )
+
+        parameter = task.input_parameters["control_frequency"]
+        assert parameter.value == 5.2
+        assert parameter.parameter_name == "qubit_frequency"
+
     def test_qubit_task_falls_back_to_dict_key_when_no_parameter_name(self):
         """When parameter_name is empty, dict key is used as lookup."""
-        task = ConcreteQubexTask()
-        task.input_parameters = {
-            "qubit_frequency": ParameterModel(unit="GHz"),
-        }
+        task = _task_with_inputs(qubit_frequency=InputParameterSpec.required_database(unit="GHz"))
 
         qubit_data = {
             "qubit_frequency": {"value": 4.8, "unit": "GHz"},
@@ -347,9 +363,7 @@ class TestLoadParametersFromDbQubitTask:
 
         task._load_parameters_from_db(_make_backend(qubits={"0": qubit_data}), "0")
 
-        param = task.input_parameters["qubit_frequency"]
-        assert param is not None
-        assert param.value == 4.8
+        assert task.input_parameters["qubit_frequency"].value == 4.8
 
     def test_explicit_required_resolution_fails_without_database_value(self):
         class RequiredInputTask(ConcreteQubexTask):
@@ -458,179 +472,146 @@ class TestLoadParametersFromDbCouplingTask:
     """Test _load_parameters_from_db for coupling tasks."""
 
     def test_control_qubit_param_loaded_from_qubit_document(self):
-        """For qid_role='control', parameter should be loaded from control qubit's
-        QubitDocument using parameter_name as the lookup key."""
-        task = ConcreteQubexTask()
-        task.input_parameters = {
-            "control_qubit_frequency": ParameterModel(
+        """A ``control`` input reads the control qubit's document by its parameter_name."""
+        task = _task_with_inputs(
+            control_qubit_frequency=InputParameterSpec.required_database(
                 parameter_name="qubit_frequency", qid_role="control", unit="GHz"
-            ),
-        }
-
-        control_qubit_data = {
-            "qubit_frequency": {"value": 5.0, "unit": "GHz"},
-        }
-        target_qubit_data = {
-            "qubit_frequency": {"value": 6.0, "unit": "GHz"},
-        }
-        coupling_data: dict[str, Any] = {}
-
+            )
+        )
         backend = _make_backend(
-            qubits={"0": control_qubit_data, "1": target_qubit_data}, coupling=coupling_data
+            qubits={
+                "0": {"qubit_frequency": {"value": 5.0, "unit": "GHz"}},
+                "1": {"qubit_frequency": {"value": 6.0, "unit": "GHz"}},
+            }
         )
         task._load_parameters_from_db(backend, "0-1")
 
-        param = task.input_parameters["control_qubit_frequency"]
-        assert param is not None
-        assert param.value == 5.0
+        assert task.input_parameters["control_qubit_frequency"].value == 5.0
 
     def test_target_qubit_param_loaded_from_qubit_document(self):
-        """For qid_role='target', parameter should be loaded from target qubit's
-        QubitDocument using parameter_name."""
-        task = ConcreteQubexTask()
-        task.input_parameters = {
-            "target_qubit_frequency": ParameterModel(
+        """A ``target`` input reads the target qubit's document by its parameter_name."""
+        task = _task_with_inputs(
+            target_qubit_frequency=InputParameterSpec.required_database(
                 parameter_name="qubit_frequency", qid_role="target", unit="GHz"
-            ),
-        }
-
-        control_qubit_data: dict[str, Any] = {}
-        target_qubit_data = {
-            "qubit_frequency": {"value": 6.5, "unit": "GHz"},
-        }
-        coupling_data: dict[str, Any] = {}
-
-        backend = _make_backend(
-            qubits={"0": control_qubit_data, "1": target_qubit_data}, coupling=coupling_data
+            )
         )
+        backend = _make_backend(qubits={"1": {"qubit_frequency": {"value": 6.5, "unit": "GHz"}}})
         task._load_parameters_from_db(backend, "0-1")
 
-        param = task.input_parameters["target_qubit_frequency"]
-        assert param is not None
-        assert param.value == 6.5
+        assert task.input_parameters["target_qubit_frequency"].value == 6.5
 
     def test_cr_amplitude_falls_back_to_coupling_document(self):
-        """cr_amplitude has qid_role='control' but data lives in CouplingDocument.
-        The fallback mechanism should find it there."""
-        task = ConcreteQubexTask()
-        task.input_parameters = {
-            "cr_amplitude": ParameterModel(
-                parameter_name="cr_amplitude", qid_role="control", unit="a.u."
-            ),
-        }
-
-        # cr_amplitude is NOT in control qubit data
-        control_qubit_data: dict[str, Any] = {}
-        target_qubit_data: dict[str, Any] = {}
-        # But IS in coupling data
-        coupling_data = {
-            "cr_amplitude": {"value": 0.45, "unit": "a.u."},
-        }
-
-        backend = _make_backend(
-            qubits={"0": control_qubit_data, "1": target_qubit_data}, coupling=coupling_data
+        """A ``control`` input not on the control qubit is read from the coupling document."""
+        task = _task_with_inputs(
+            cr_amplitude=InputParameterSpec.required_database(qid_role="control", unit="a.u.")
         )
+        backend = _make_backend(coupling={"cr_amplitude": {"value": 0.45, "unit": "a.u."}})
         task._load_parameters_from_db(backend, "0-1")
 
-        param = task.input_parameters["cr_amplitude"]
-        assert param is not None
-        assert param.value == 0.45
+        assert task.input_parameters["cr_amplitude"].value == 0.45
+
+    def test_role_fallback_reads_primary_names_before_fallback_names(self) -> None:
+        """Every role source is searched for the canonical name and aliases first.
+
+        A fallback name on the control qubit loses to the canonical name on the coupling
+        document, while among equivalent names the control qubit wins.
+        """
+        task_class = type(
+            _task_with_inputs(
+                cr_amplitude=InputParameterSpec.required_database(
+                    qid_role="control",
+                    unit="a.u.",
+                    parameter_aliases=("legacy_cr_amplitude",),
+                    fallback_parameter_names=("rough_cr_amplitude",),
+                )
+            )
+        )
+        fallback_on_control = task_class()
+        fallback_on_control._load_parameters_from_db(
+            _make_backend(
+                qubits={"0": {"rough_cr_amplitude": {"value": 0.1, "unit": "a.u."}}},
+                coupling={"legacy_cr_amplitude": {"value": 0.45, "unit": "a.u."}},
+            ),
+            "0-1",
+        )
+        parameter = fallback_on_control.input_parameters["cr_amplitude"]
+        assert parameter.value == 0.45
+        assert parameter.parameter_name == "legacy_cr_amplitude"
+
+        alias_on_control = task_class()
+        alias_on_control._load_parameters_from_db(
+            _make_backend(
+                qubits={"0": {"legacy_cr_amplitude": {"value": 0.2, "unit": "a.u."}}},
+                coupling={"cr_amplitude": {"value": 0.45, "unit": "a.u."}},
+            ),
+            "0-1",
+        )
+        assert alias_on_control.input_parameters["cr_amplitude"].value == 0.2
+
+        only_fallback = task_class()
+        only_fallback._load_parameters_from_db(
+            _make_backend(coupling={"rough_cr_amplitude": {"value": 0.3, "unit": "a.u."}}),
+            "0-1",
+        )
+        assert only_fallback.input_parameters["cr_amplitude"].value == 0.3
 
     def test_coupling_role_param_loaded_from_coupling_document(self):
-        """For qid_role='coupling', parameter should be loaded directly from
-        CouplingDocument."""
-        task = ConcreteQubexTask()
-        task.input_parameters = {
-            "zx_rotation_rate": ParameterModel(
-                parameter_name="zx_rotation_rate", qid_role="coupling", unit="a.u."
+        """A ``coupling`` input reads the coupling document."""
+        task = _task_with_inputs(
+            zx_rotation_rate=InputParameterSpec.required_database(qid_role="coupling", unit="a.u.")
+        )
+        backend = _make_backend(
+            qubits={"0": {"zx_rotation_rate": {"value": 9.0, "unit": "a.u."}}},
+            coupling={"zx_rotation_rate": {"value": 1.23, "unit": "a.u."}},
+        )
+        task._load_parameters_from_db(backend, "0-1")
+
+        assert task.input_parameters["zx_rotation_rate"].value == 1.23
+
+    def test_required_database_parameter_raises_with_its_role_when_missing(self):
+        task = _task_with_inputs(
+            control_qubit_frequency=InputParameterSpec.required_database(
+                parameter_name="qubit_frequency", qid_role="control", unit="GHz"
+            )
+        )
+
+        with pytest.raises(
+            ValueError,
+            match=(
+                r"^Required input parameter 'qubit_frequency' for role 'control' was not "
+                r"found in the calibration database$"
             ),
-        }
-
-        control_qubit_data: dict[str, Any] = {}
-        target_qubit_data: dict[str, Any] = {}
-        coupling_data = {
-            "zx_rotation_rate": {"value": 1.23, "unit": "a.u."},
-        }
-
-        backend = _make_backend(
-            qubits={"0": control_qubit_data, "1": target_qubit_data}, coupling=coupling_data
-        )
-        task._load_parameters_from_db(backend, "0-1")
-
-        param = task.input_parameters["zx_rotation_rate"]
-        assert param is not None
-        assert param.value == 1.23
-
-    def test_parameter_not_found_creates_empty_parameter_model(self):
-        """Legacy None declarations retain their compatibility behavior."""
-        task = ConcreteQubexTask()
-        task.input_parameters = cast("Any", {"missing_param": None})
-
-        control_qubit_data: dict[str, Any] = {}
-        target_qubit_data: dict[str, Any] = {}
-        coupling_data: dict[str, Any] = {}
-
-        backend = _make_backend(
-            qubits={"0": control_qubit_data, "1": target_qubit_data}, coupling=coupling_data
-        )
-        task._load_parameters_from_db(backend, "0-1")
-
-        result = task.input_parameters["missing_param"]
-        assert isinstance(result, BaseParameterModel)
-        assert "not found" in result.description
-
-    def test_required_database_parameter_raises_when_missing(self):
-        task = ConcreteQubexTask()
-        task.input_parameters = {
-            "missing_param": ParameterModel(source="database", required=True, value=None),
-        }
-
-        with pytest.raises(ValueError, match="Required input parameter 'missing_param'"):
+        ):
             task._load_parameters_from_db(_make_backend(), "0-1")
 
     def test_mixed_parameters_from_multiple_sources(self):
-        """A coupling task with parameters from all three sources should load
-        each from the correct source."""
-        task = ConcreteQubexTask()
-        task.input_parameters = {
-            "control_qubit_frequency": ParameterModel(
+        """Each input of a coupling task is read from the source of its role."""
+        task = _task_with_inputs(
+            control_qubit_frequency=InputParameterSpec.required_database(
                 parameter_name="qubit_frequency", qid_role="control", unit="GHz"
             ),
-            "target_qubit_frequency": ParameterModel(
+            target_qubit_frequency=InputParameterSpec.required_database(
                 parameter_name="qubit_frequency", qid_role="target", unit="GHz"
             ),
-            "zx_rotation_rate": ParameterModel(
-                parameter_name="zx_rotation_rate", qid_role="coupling", unit="a.u."
-            ),
-            "cr_amplitude": ParameterModel(
-                parameter_name="cr_amplitude", qid_role="control", unit="a.u."
-            ),
-        }
-
-        control_qubit_data = {"qubit_frequency": {"value": 5.0}}
-        target_qubit_data = {"qubit_frequency": {"value": 6.0}}
-        coupling_data = {
-            "zx_rotation_rate": {"value": 1.5},
-            "cr_amplitude": {"value": 0.3},
-        }
-
+            zx_rotation_rate=InputParameterSpec.required_database(qid_role="coupling", unit="a.u."),
+            cr_amplitude=InputParameterSpec.required_database(qid_role="control", unit="a.u."),
+        )
         backend = _make_backend(
-            qubits={"0": control_qubit_data, "1": target_qubit_data}, coupling=coupling_data
+            qubits={
+                "0": {"qubit_frequency": {"value": 5.0, "unit": "GHz"}},
+                "1": {"qubit_frequency": {"value": 6.0, "unit": "GHz"}},
+            },
+            coupling={
+                "zx_rotation_rate": {"value": 1.5, "unit": "a.u."},
+                "cr_amplitude": {"value": 0.3, "unit": "a.u."},
+            },
         )
         task._load_parameters_from_db(backend, "0-1")
 
-        p1 = task.input_parameters["control_qubit_frequency"]
-        assert p1 is not None
-        assert p1.value == 5.0
-        p2 = task.input_parameters["target_qubit_frequency"]
-        assert p2 is not None
-        assert p2.value == 6.0
-        p3 = task.input_parameters["zx_rotation_rate"]
-        assert p3 is not None
-        assert p3.value == 1.5
-        p4 = task.input_parameters["cr_amplitude"]
-        assert p4 is not None
-        assert p4.value == 0.3
+        assert task.input_parameters["control_qubit_frequency"].value == 5.0
+        assert task.input_parameters["target_qubit_frequency"].value == 6.0
+        assert task.input_parameters["zx_rotation_rate"].value == 1.5
+        assert task.input_parameters["cr_amplitude"].value == 0.3
 
 
 class TestRestoreCalibrationContext:
