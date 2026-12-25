@@ -23,7 +23,6 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     Unit,
     inputs,
-    int_param,
     outputs,
 )
 from qdash_qubex import params
@@ -144,17 +143,19 @@ class CheckGEFRelaxation(QubexTask):
             default=DEFAULT_INTERVAL,
             description="Interval between shots",
         ),
+        "shots": RunParameterSpec(
+            unit=Unit.au,
+            value_type="int",
+            default=DEFAULT_MEASUREMENT_SHOTS,
+            description="Shots for each GEF population measurement",
+        ),
+        "calibration_shots": RunParameterSpec(
+            unit=Unit.au,
+            value_type="int",
+            default=DEFAULT_CALIBRATION_SHOTS,
+            description="Shots for each shared GEF calibration configuration",
+        ),
     }
-    shots = int_param(
-        default=DEFAULT_MEASUREMENT_SHOTS,
-        unit=Unit.au,
-        description="Shots for each GEF population measurement",
-    )
-    calibration_shots = int_param(
-        default=DEFAULT_CALIBRATION_SHOTS,
-        unit=Unit.au,
-        description="Shots for each shared GEF calibration configuration",
-    )
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.t1.with_description("Directional e-to-g relaxation time from the GEF model"),
         params.t1_fe,
@@ -183,11 +184,11 @@ class CheckGEFRelaxation(QubexTask):
             )
         time_range = np.concatenate(([0.0], positive_time_range))
         shots, interval = validate_shots_interval(
-            self.shots,
+            self.run_int("shots"),
             self.run_parameters["interval"].get_value(),
             minimum_shots=2,
         )
-        calibration_shots = self.calibration_shots
+        calibration_shots = self.run_int("calibration_shots")
         if calibration_shots < 2:
             raise ValueError("calibration_shots must be at least two")
         return {

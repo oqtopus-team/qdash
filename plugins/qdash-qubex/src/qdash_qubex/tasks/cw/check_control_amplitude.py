@@ -17,12 +17,7 @@ from qdash.plugin_sdk import (
     RunResult,
     TaskDocumentation,
     Unit,
-    bool_param,
-    float_list_param,
-    float_param,
     inputs,
-    int_param,
-    optional_float_param,
     outputs,
     run_logger,
 )
@@ -125,98 +120,108 @@ class CheckControlAmplitude(QubexTask):
         # — NOT a Rabi-rate-derived control_amplitude.
         params.coarse_control_amplitude,
     )
-    simultaneous_drive = bool_param(
-        default=True,
-        unit=Unit.au,
-        description=(
-            "Whether control and readout pulses start together. "
-            "False starts readout after the control pulse ends."
-        ),
-    )
-    frequency_span = float_param(
-        default=0.15,
-        unit=Unit.GHz,
-        description="Half-span around control_frequency for the sweep (±span, default ±150 MHz)",
-    )
-    frequency_step = float_param(
-        default=0.0025,
-        unit=Unit.GHz,
-        description="Frequency step (default 2.5 MHz, ~120 points over ±150 MHz)",
-    )
-    target_rabi_rate = float_param(
-        default=DEFAULT_RABI_FREQUENCY,
-        unit=Unit.GHz,
-        description="Target Rabi rate used to scale the estimated control amplitude",
-    )
-    retry_power_offsets_db = float_list_param(
-        default=DEFAULT_RETRY_POWER_OFFSETS_DB,
-        unit=Unit.dB,
-        description=(
-            "Drive-power offsets in dB above coarse_control_amplitude, tried in order "
-            "only while no fit passes the acceptance gate. Amplitudes are capped at "
-            "1.0 a.u. and repeated amplitudes are skipped. Empty measures once."
-        ),
-    )
-    min_r2 = float_param(
-        default=DEFAULT_MIN_R2,
-        unit=Unit.none,
-        description=(
-            "Minimum sqrt-Lorentzian fit R² for a result to be accepted. A rejected "
-            "result keeps the input control_frequency and the seed amplitude."
-        ),
-    )
-    shots = int_param(
-        default=8192,
-        unit=Unit.au,
-        description=(
-            "Number of shots per frequency point. Higher than the usual "
-            "CALIBRATION_SHOTS (2048) because this is a 1D scan and the "
-            "phase response can still be small near the spectroscopy-derived "
-            "seed amplitude — extra averaging is needed to get the signal "
-            "above the noise floor for a stable sqrt-Lorentzian fit."
-        ),
-    )
-    # The default is the integral float Qubex declares, so it stays a run_spec entry:
-    # int_param takes an int, and converting it would change the recorded default.
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
+        "simultaneous_drive": RunParameterSpec(
+            unit=Unit.au,
+            value_type="bool",
+            default=True,
+            description=(
+                "Whether control and readout pulses start together. "
+                "False starts readout after the control pulse ends."
+            ),
+        ),
+        "frequency_span": RunParameterSpec(
+            unit=Unit.GHz,
+            value_type="float",
+            default=0.15,
+            description=(
+                "Half-span around control_frequency for the sweep (±span, default ±150 MHz)"
+            ),
+        ),
+        "frequency_step": RunParameterSpec(
+            unit=Unit.GHz,
+            value_type="float",
+            default=0.0025,
+            description="Frequency step (default 2.5 MHz, ~120 points over ±150 MHz)",
+        ),
+        "target_rabi_rate": RunParameterSpec(
+            unit=Unit.GHz,
+            value_type="float",
+            default=DEFAULT_RABI_FREQUENCY,
+            description="Target Rabi rate used to scale the estimated control amplitude",
+        ),
+        "retry_power_offsets_db": RunParameterSpec(
+            unit=Unit.dB,
+            value_type="list",
+            default=DEFAULT_RETRY_POWER_OFFSETS_DB,
+            description=(
+                "Drive-power offsets in dB above coarse_control_amplitude, tried in order "
+                "only while no fit passes the acceptance gate. Amplitudes are capped at "
+                "1.0 a.u. and repeated amplitudes are skipped. Empty measures once."
+            ),
+        ),
+        "min_r2": RunParameterSpec(
+            unit=Unit.none,
+            value_type="float",
+            default=DEFAULT_MIN_R2,
+            description=(
+                "Minimum sqrt-Lorentzian fit R² for a result to be accepted. A rejected "
+                "result keeps the input control_frequency and the seed amplitude."
+            ),
+        ),
+        "shots": RunParameterSpec(
+            unit=Unit.au,
+            value_type="int",
+            default=8192,
+            description=(
+                "Number of shots per frequency point. Higher than the usual "
+                "CALIBRATION_SHOTS (2048) because this is a 1D scan and the "
+                "phase response can still be small near the spectroscopy-derived "
+                "seed amplitude — extra averaging is needed to get the signal "
+                "above the noise floor for a stable sqrt-Lorentzian fit."
+            ),
+        ),
         "interval": RunParameterSpec(
             unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Shot interval",
         ),
+        "multiplex_qubits": RunParameterSpec(
+            unit=Unit.none,
+            value_type="bool",
+            default=False,
+            description=(
+                "Beta. Measure the qubits of one MUX together, a readout-band pair at a time "
+                "(diagonal MUX slots first), through a temporary QDash-side shim. Steps then "
+                "run this call as one batch per MUX; drive-power retries rerun only the "
+                "qubits not yet accepted. Pairs whose drive sweeps share a control port are "
+                "measured one qubit at a time. False measures one qubit at a time."
+            ),
+        ),
+        "max_readout_span_ghz": RunParameterSpec(
+            unit=Unit.GHz,
+            value_type="float",
+            default=None,
+            description=(
+                "Largest readout frequency span in GHz of qubits measured together when "
+                "multiplex_qubits is true; a wider pair is measured one qubit at a time. Leave "
+                "blank to use the backend default, recorded before the run: 0.375 GHz fits "
+                "QuEL-1's +/-200 MHz AWG range around a centered carrier, and 0.95 GHz fits "
+                "QuEL-3's 1.0 GHz readout bandwidth with a 50 MHz margin."
+            ),
+        ),
+        "allow_adjacent_multiplex": RunParameterSpec(
+            unit=Unit.none,
+            value_type="bool",
+            default=False,
+            description=(
+                "When multiplex_qubits is true, also pair qubits in adjacent MUX slots when the "
+                "diagonal pairs exceed max_readout_span_ghz and adjacent pairs need fewer "
+                "measurements."
+            ),
+        ),
     }
-    multiplex_qubits = bool_param(
-        default=False,
-        unit=Unit.none,
-        description=(
-            "Beta. Measure the qubits of one MUX together, a readout-band pair at a time "
-            "(diagonal MUX slots first), through a temporary QDash-side shim. Steps then "
-            "run this call as one batch per MUX; drive-power retries rerun only the "
-            "qubits not yet accepted. Pairs whose drive sweeps share a control port are "
-            "measured one qubit at a time. False measures one qubit at a time."
-        ),
-    )
-    max_readout_span_ghz = optional_float_param(
-        default=None,
-        unit=Unit.GHz,
-        description=(
-            "Largest readout frequency span in GHz of qubits measured together when "
-            "multiplex_qubits is true; a wider pair is measured one qubit at a time. Leave "
-            "blank to use the backend default, recorded before the run: 0.375 GHz fits "
-            "QuEL-1's +/-200 MHz AWG range around a centered carrier, and 0.95 GHz fits "
-            "QuEL-3's 1.0 GHz readout bandwidth with a 50 MHz margin."
-        ),
-    )
-    allow_adjacent_multiplex = bool_param(
-        default=False,
-        unit=Unit.none,
-        description=(
-            "When multiplex_qubits is true, also pair qubits in adjacent MUX slots when the "
-            "diagonal pairs exceed max_readout_span_ghz and adjacent pairs need fewer "
-            "measurements."
-        ),
-    )
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.coarse_control_amplitude.with_description(
             "Refined coarse drive-amplitude seed for downstream chevron tasks. "
@@ -241,8 +246,10 @@ class CheckControlAmplitude(QubexTask):
         self._batch_input_errors: dict[str, str] = {}
 
     def _build_frequency_range(self, qubit_frequency: float) -> Any:
-        span = self.frequency_span
-        return np.arange(qubit_frequency - span, qubit_frequency + span, self.frequency_step)
+        span = self.run_float("frequency_span")
+        return np.arange(
+            qubit_frequency - span, qubit_frequency + span, self.run_float("frequency_step")
+        )
 
     @override
     def postprocess(
@@ -350,7 +357,7 @@ class CheckControlAmplitude(QubexTask):
                 self.run_parameters[name] = self.run_spec[name].create_model()
         record_default_max_readout_span(
             self.run_parameters,
-            multiplexed=self.multiplex_qubits,
+            multiplexed=self.run_bool("multiplex_qubits"),
             get_exp=lambda: self.get_experiment(backend),
         )
 
@@ -377,9 +384,11 @@ class CheckControlAmplitude(QubexTask):
             f"readout_amplitude={readout_amplitude:.6f}"
         )
 
-        target_rabi_rate = self.target_rabi_rate
-        min_r2 = self.min_r2
-        amplitudes = retry_amplitudes(coarse_control_amplitude, list(self.retry_power_offsets_db))
+        target_rabi_rate = self.run_float("target_rabi_rate")
+        min_r2 = self.run_float("min_r2")
+        amplitudes = retry_amplitudes(
+            coarse_control_amplitude, list(self._run_float_list("retry_power_offsets_db"))
+        )
 
         # `measure_qubit_resonance` does not accept readout_frequency, so we
         # apply it via the modified_frequencies context manager.
@@ -404,12 +413,12 @@ class CheckControlAmplitude(QubexTask):
             for amplitude in amplitudes:
                 measured = exp.measure_qubit_resonance(
                     label,
-                    simultaneous_drive=self.simultaneous_drive,
+                    simultaneous_drive=self.run_bool("simultaneous_drive"),
                     frequency_range=frequency_range,
                     control_amplitude=amplitude,
                     readout_amplitude=readout_amplitude,
                     target_rabi_rate=target_rabi_rate,
-                    n_shots=self.shots,
+                    n_shots=self.run_int("shots"),
                     shot_interval=float(self.run_parameters["interval"].get_value()),
                 )
                 fit = evaluate_attempt(
@@ -457,7 +466,7 @@ class CheckControlAmplitude(QubexTask):
                 self._batch_input_errors[qid] = f"CheckControlAmplitude inputs for {label}: {error}"
                 run_logger(logger).error(self._batch_input_errors[qid])
 
-        if self.multiplex_qubits:
+        if self.run_bool("multiplex_qubits"):
             results = self._run_multiplexed_batch(backend, labels)
         else:
             results = {}
@@ -490,9 +499,9 @@ class CheckControlAmplitude(QubexTask):
             label: self._build_frequency_range(values.control_frequency)
             for label, values in inputs.items()
         }
-        target_rabi_rate = self.target_rabi_rate
-        min_r2 = self.min_r2
-        offsets = list(self.retry_power_offsets_db)
+        target_rabi_rate = self.run_float("target_rabi_rate")
+        min_r2 = self.run_float("min_r2")
+        offsets = list(self._run_float_list("retry_power_offsets_db"))
         exp = self.get_experiment(backend)
         measure = MultiplexedResonance(
             exp=exp,
@@ -501,11 +510,13 @@ class CheckControlAmplitude(QubexTask):
             inputs=inputs,
             sweeps=sweeps,
             target_rabi_rate=target_rabi_rate,
-            simultaneous_drive=self.simultaneous_drive,
-            shots=self.shots,
+            simultaneous_drive=self.run_bool("simultaneous_drive"),
+            shots=self.run_int("shots"),
             interval=float(self.run_parameters["interval"].get_value()),
-            max_readout_span_ghz=max_readout_span_ghz(self.max_readout_span_ghz, exp),
-            allow_adjacent=self.allow_adjacent_multiplex,
+            max_readout_span_ghz=max_readout_span_ghz(
+                self._run_optional_float("max_readout_span_ghz"), exp
+            ),
+            allow_adjacent=self.run_bool("allow_adjacent_multiplex"),
         )
 
         def evaluate(label: str, amplitude: float, measured: Mapping[str, Any]) -> AttemptFit:

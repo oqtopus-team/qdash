@@ -19,7 +19,6 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     Unit,
     inputs,
-    int_param,
 )
 from qdash_qubex import params
 from qdash_qubex.tasks._runtime.validation import require_mapping, validate_shots_interval
@@ -153,8 +152,13 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
             default="++++",
             description="CPMG pi-pulse sign pattern: ++++, +--+, or +-+-",
         ),
+        "shots": RunParameterSpec(
+            unit=Unit.au,
+            value_type="int",
+            default=DEFAULT_SHOTS,
+            description="Shots per CPMG decay point",
+        ),
     }
-    shots = int_param(default=DEFAULT_SHOTS, unit=Unit.au, description="Shots per CPMG decay point")
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
 
     def _positive_range(self, name: str) -> np.ndarray:
@@ -169,7 +173,7 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
     def _run_kwargs(self) -> dict[str, Any]:
         """Return validated options passed directly to Qubex."""
         shots, interval = validate_shots_interval(
-            self.shots, self.run_parameters["interval"].get_value()
+            self.run_int("shots"), self.run_parameters["interval"].get_value()
         )
         pattern = str(self.run_parameters["pi_pulse_pattern"].get_value())
         if pattern not in CPMG_PATTERNS:

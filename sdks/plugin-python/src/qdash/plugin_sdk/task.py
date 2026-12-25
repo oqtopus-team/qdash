@@ -32,7 +32,6 @@ from qdash.plugin_sdk.parameters import (
 )
 from qdash.plugin_sdk.qubit import resolve_qid
 from qdash.plugin_sdk.results import PostProcessResult, RunResult, _is_finite_real
-from qdash.plugin_sdk.run_params import RunParam
 from qdash.plugin_sdk.units import Unit
 
 __all__ = ["BaseTask", "TaskInputs"]
@@ -104,7 +103,6 @@ class BaseTask(ABC):
         if error is not None:
             raise error
         cls.__qdash_definition_order__ = next(_DEFINITION_ORDER)
-        _merge_run_params(cls)
         task_name = cls.name
         # Intermediate base classes (empty name) are neither validated nor registered.
         if not task_name:
@@ -919,81 +917,6 @@ def _output_values(
             raise ValueError(f"Output {name!r} is given more than once")
         given[name] = item
     return given
-
-
-def _merge_run_params(cls: type[BaseTask]) -> None:
-    """Merge the ``RunParam`` attributes of ``cls`` and its bases into ``cls.run_spec``.
-
-    A class without any ``RunParam`` keeps its ``run_spec`` untouched. Otherwise
-    ``cls.run_spec`` becomes a new dict and no base class's dict is changed. When the class
-    declares ``run_spec`` itself, the dict holds the inherited ``RunParam`` specs, then the
-    class's ``RunParam`` specs and ``run_spec`` entries in the order the class body writes
-    them. Otherwise it holds the inherited ``run_spec`` without the entries an inherited
-    ``RunParam`` contributed, followed by the spec of every ``RunParam`` in effect, base
-    classes first. A subclass replaces an inherited ``RunParam`` by assigning another to the
-    same attribute.
-
-    Raises:
-        TypeError: A ``RunParam`` replaces another kind of attribute of a base class, or
-            another kind of attribute replaces an inherited ``RunParam``, or two run
-            parameters (two ``RunParam`` attributes, or a ``RunParam`` and an entry of the
-            ``run_spec`` the class itself declares) use the same name.
-    """
-    effective: dict[str, RunParam[Any]] = {}
-    contributed: set[str] = set()
-    plain: set[str] = set()
-    for klass in reversed(cls.__mro__):
-        for attribute, value in vars(klass).items():
-            if isinstance(value, RunParam):
-                if attribute in plain:
-                    raise TypeError(
-                        f"{cls.__name__}.{attribute}: run parameter {value.key!r} replaces an "
-                        "attribute of a base class; rename the attribute and pass name= to "
-                        "keep the run parameter name"
-                    )
-                effective[attribute] = value
-                contributed.add(value.key)
-            elif attribute in effective:
-                raise TypeError(
-                    f"{klass.__name__}.{attribute} replaces run parameter "
-                    f"{effective[attribute].key!r} inherited as a RunParam"
-                )
-            else:
-                plain.add(attribute)
-    if not effective:
-        return
-    descriptor_specs: dict[str, RunParameterSpec] = {}
-    for attribute, descriptor in effective.items():
-        if descriptor.key in descriptor_specs:
-            raise TypeError(
-                f"{cls.__name__}.{attribute} declares run parameter {descriptor.key!r}, "
-                "which another RunParam attribute already declares"
-            )
-        descriptor_specs[descriptor.key] = descriptor.spec
-    own = vars(cls)
-    declared = own.get("run_spec")
-    if declared is None:
-        base = {key: spec for key, spec in cls.run_spec.items() if key not in contributed}
-        cls.run_spec = {**base, **descriptor_specs}
-        return
-    duplicated = sorted(set(declared) & set(descriptor_specs))
-    if duplicated:
-        raise TypeError(
-            f"{cls.__name__} declares run parameter "
-            f"{', '.join(repr(key) for key in duplicated)} in both run_spec and a RunParam"
-        )
-    # Inherited RunParams first, then the class's own declarations in the order written.
-    merged = {
-        descriptor.key: descriptor.spec
-        for attribute, descriptor in effective.items()
-        if own.get(attribute) is not descriptor
-    }
-    for attribute, value in own.items():
-        if attribute == "run_spec":
-            merged.update(declared)
-        elif isinstance(value, RunParam):
-            merged[value.key] = value.spec
-    cls.run_spec = merged
 
 
 def _expand_sweep(value_type: str, bounds: tuple[Any, ...], description: str) -> list[int | float]:

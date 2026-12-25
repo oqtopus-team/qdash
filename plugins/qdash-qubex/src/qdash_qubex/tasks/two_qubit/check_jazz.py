@@ -14,9 +14,7 @@ from qdash.plugin_sdk import (
     RunResult,
     Unit,
     inputs,
-    int_param,
     outputs,
-    sweep_param,
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
@@ -43,15 +41,19 @@ class CheckJAZZ(QubexTask):
             default=DEFAULT_INTERVAL,
             description="Time interval between shots",
         ),
+        "time_range": RunParameterSpec(
+            unit=Unit.ns,
+            value_type="np.arange",
+            default=(0, 20001, 400),
+            description="Wait time in each half of the JAZZ echo sequence",
+        ),
+        "shots": RunParameterSpec(
+            unit=Unit.au,
+            value_type="int",
+            default=DEFAULT_SHOTS,
+            description="Number of shots",
+        ),
     }
-    time_range = sweep_param(
-        value_type="np.arange",
-        default=(0, 20001, 400),
-        dtype=float,
-        unit=Unit.ns,
-        description="Wait time in each half of the JAZZ echo sequence",
-    )
-    shots = int_param(default=DEFAULT_SHOTS, unit=Unit.au, description="Number of shots")
 
     # Input parameters from control and target qubits
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
@@ -108,13 +110,13 @@ class CheckJAZZ(QubexTask):
         result = exp.jazz_experiment(
             target_qubit=measured,
             spectator_qubit=spectator,
-            time_range=np.asarray(self.time_range),
+            time_range=np.asarray(self.run_sweep("time_range")),
             x90={measured: exp.hpi_pulse[measured]},
             x180={
                 measured: exp.hpi_pulse[measured].repeated(2),
                 spectator: exp.hpi_pulse[spectator].repeated(2),
             },
-            n_shots=self.shots,
+            n_shots=self.run_int("shots"),
             shot_interval=self.run_parameters["interval"].get_value(),
             plot=False,
         )

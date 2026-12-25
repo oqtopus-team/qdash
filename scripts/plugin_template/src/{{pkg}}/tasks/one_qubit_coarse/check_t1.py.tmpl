@@ -6,11 +6,11 @@ The task builds its experiment explicitly: ``CheckT1.build_request`` checks the 
 session's generic ``run``, as a new task does with its own request. It also shows the SDK
 {{sdk_api_version}} idioms: ``input_spec`` and ``output_spec`` built
 with ``inputs`` and ``outputs`` from the backend's own ``ParameterDef`` registry in
-:mod:`~{{pkg}}.tasks.params`; run parameters declared with ``sweep_param`` and
-``int_param`` with units and read as ``self.delays`` and ``self.shots``; the input read as
-``self.inputs.get(params.qubit_frequency, unit=Unit.GHz)``; raw data saved as
-``PreFitRawData`` by the base task before the fit; and ``accept`` keyed by ``params.t1`` or
-``reject``, with figures and quality metrics. The fit uses only the standard library.
+:mod:`~{{pkg}}.tasks.params`; a ``run_spec`` with units, read with ``run_sweep`` and
+``run_int``; the input read as ``self.inputs.get(params.qubit_frequency, unit=Unit.GHz)``;
+raw data saved as ``PreFitRawData`` by the base task before the fit; and ``accept`` keyed by
+``params.t1`` or ``reject``, with figures and quality metrics. The fit uses only the standard
+library.
 """
 
 from __future__ import annotations
@@ -24,13 +24,12 @@ from qdash.plugin_sdk import (
     FigureArtifact,
     InputParameterSpec,
     OutputParameterSpec,
+    RunParameterSpec,
     RunResult,
     TaskDocumentation,
     Unit,
     inputs,
-    int_param,
     outputs,
-    sweep_param,
 )
 from typing_extensions import override
 
@@ -184,13 +183,15 @@ class CheckT1({{cls}}Task):
     input_spec: ClassVar[Mapping[str, InputParameterSpec]] = inputs(
         params.qubit_frequency.or_default(5.0),
     )
-    delays = sweep_param(
-        value_type="np.linspace",
-        default=(0.0, 200.0, 41),
-        unit=Unit.us,
-        description="Delays after the pi pulse",
-    )
-    shots = int_param(default=1024, description="Shots per delay")
+    run_spec: ClassVar[Mapping[str, RunParameterSpec]] = {
+        "delays": RunParameterSpec(
+            unit=Unit.us,
+            value_type="np.linspace",
+            default=(0.0, 200.0, 41),
+            description="Delays after the pi pulse",
+        ),
+        "shots": RunParameterSpec(value_type="int", default=1024, description="Shots per delay"),
+    }
     output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = outputs(
         params.t1,
     )
@@ -201,14 +202,14 @@ class CheckT1({{cls}}Task):
         config: {{cls}}Config,
         qid: str,
     ) -> ExperimentRequest:
-        delays = self.delays
+        delays = self.run_sweep("delays")
         if len(delays) < MIN_DELAY_POINTS:
             raise ValueError(
                 f"{self.name} needs at least {MIN_DELAY_POINTS} delays, got {len(delays)}"
             )
         if min(delays) < 0 or any(b <= a for a, b in itertools.pairwise(delays)):
             raise ValueError(f"{self.name} delays must be non-negative and increasing")
-        shots = self.shots
+        shots = self.run_int("shots")
         if shots <= 0:
             raise ValueError(f"{self.name} needs a positive number of shots")
         frequency = self.inputs.get(params.qubit_frequency, unit=Unit.GHz)

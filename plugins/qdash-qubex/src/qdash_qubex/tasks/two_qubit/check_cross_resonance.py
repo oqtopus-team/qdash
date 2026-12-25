@@ -17,7 +17,6 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     Unit,
     inputs,
-    int_param,
     outputs,
 )
 from qdash_qubex import params
@@ -101,11 +100,19 @@ class CheckCrossResonance(QubexTask):
                 "control f_ge is at or above the target f_ef)."
             ),
         ),
+        "shots": RunParameterSpec(
+            unit=Unit.au,
+            value_type="int",
+            default=CALIBRATION_SHOTS,
+            description="Number of shots",
+        ),
+        "max_time_range": RunParameterSpec(
+            unit=Unit.ns,
+            value_type="int",
+            default=4096,
+            description="Maximum CR pulse search duration",
+        ),
     }
-    shots = int_param(default=CALIBRATION_SHOTS, unit=Unit.au, description="Number of shots")
-    max_time_range = int_param(
-        default=4096, unit=Unit.ns, description="Maximum CR pulse search duration"
-    )
 
     # Input parameters from control and target qubits
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
@@ -394,11 +401,11 @@ class CheckCrossResonance(QubexTask):
                     control,
                     target,
                     x90=x90,
-                    n_shots=self.shots,
+                    n_shots=self.run_int("shots"),
                     shot_interval=self.run_parameters["interval"].get_value(),
                     adiabatic_safe_factor=adiabatic_safe_factor,
                     max_amplitude=max_amplitude,
-                    max_time_range=self.max_time_range,
+                    max_time_range=self.run_int("max_time_range"),
                     **optional,
                 )
             except BaseException:

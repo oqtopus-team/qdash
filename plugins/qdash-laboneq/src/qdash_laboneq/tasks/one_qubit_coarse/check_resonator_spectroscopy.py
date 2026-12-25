@@ -11,12 +11,11 @@ from qdash.plugin_sdk import (
     BaseBackend,
     OutputParameterSpec,
     PostProcessResult,
+    RunParameterSpec,
     RunResult,
     TaskDocumentation,
     Unit,
-    int_param,
     outputs,
-    sweep_param,
 )
 from qdash_laboneq.analysis.fitting import FitError, FitResult, fit_lorentzian
 from qdash_laboneq.analysis.plotting import fit_figure
@@ -50,13 +49,20 @@ class CheckResonatorSpectroscopy(LabOneQTask):
             "A readout_resonator_frequency and readout_lo_frequency in its parameters.",
         ),
     )
-    detuning_range = sweep_param(
-        value_type="np.arange",
-        default=(-5_000_000, 5_000_000, 100_000),
-        unit=Unit.Hz,
-        description="Detuning from the baseline readout frequency as [start, stop, step]",
-    )
-    count = int_param(default=DEFAULT_COUNT, description="Averages per frequency")
+    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
+        "detuning_range": RunParameterSpec(
+            unit=Unit.Hz,
+            value_type="np.arange",
+            default=(-5_000_000, 5_000_000, 100_000),
+            description="Detuning from the baseline readout frequency as [start, stop, step]",
+        ),
+        "count": RunParameterSpec(
+            unit=Unit.none,
+            value_type="int",
+            default=DEFAULT_COUNT,
+            description="Averages per frequency",
+        ),
+    }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.readout_frequency.with_description(
             "Center of the Lorentzian dip fitted to the resonator response"
@@ -79,8 +85,9 @@ class CheckResonatorSpectroscopy(LabOneQTask):
         return ExperimentRequest(
             experiment="resonator_spectroscopy",
             qubit=uid,
-            sweep=center + self.increasing_points("detuning_range", self.detuning_range),
-            options={"count": self.positive_count("count", self.count)},
+            sweep=center
+            + self.increasing_points("detuning_range", self.run_sweep("detuning_range")),
+            options={"count": self.positive_count("count", self.run_int("count"))},
         )
 
     @override

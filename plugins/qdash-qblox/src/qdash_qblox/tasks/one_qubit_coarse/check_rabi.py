@@ -12,13 +12,12 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
+    RunParameterSpec,
     RunResult,
     TaskDocumentation,
     Unit,
     inputs,
-    int_param,
     outputs,
-    sweep_param,
 )
 from qdash_qblox.analysis.fitting import FitError, FitResult, fit_cosine_rabi, project_iq
 from qdash_qblox.analysis.plotting import fit_figure
@@ -100,13 +99,20 @@ class CheckRabi(QbloxTask):
         params.qubit_frequency.optional(),
         params.readout_frequency.optional(),
     )
-    amplitude_range = sweep_param(
-        value_type="np.linspace",
-        default=(0.0, 0.3, 61),
-        unit=Unit.au,
-        description="amp180 of the X gate as [start, stop, num], a fraction of full scale",
-    )
-    repetitions = int_param(default=1024, description="Repetitions averaged per amplitude")
+    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
+        "amplitude_range": RunParameterSpec(
+            unit=Unit.au,
+            value_type="np.linspace",
+            default=(0.0, 0.3, 61),
+            description="amp180 of the X gate as [start, stop, num], a fraction of full scale",
+        ),
+        "repetitions": RunParameterSpec(
+            unit=Unit.none,
+            value_type="int",
+            default=1024,
+            description="Repetitions averaged per amplitude",
+        ),
+    }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.pi_amplitude.with_description("amp180 of the X gate that makes a pi rotation"),
         params.rabi_amplitude.with_description("Amplitude of the fitted Rabi oscillation (V)"),
@@ -123,9 +129,9 @@ class CheckRabi(QbloxTask):
         """
         amplitudes = check_amplitudes(
             "amplitude_range",
-            check_uniform_sweep("amplitude_range", self.amplitude_range),
+            check_uniform_sweep("amplitude_range", self.run_sweep("amplitude_range")),
         )
-        repetitions = check_count("repetitions", self.repetitions)
+        repetitions = check_count("repetitions", self.run_int("repetitions"))
         qubit = self.input_hz(params.qubit_frequency)
         readout = self.input_hz(params.readout_frequency)
         return ScheduleRequest(

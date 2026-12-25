@@ -11,12 +11,11 @@ from qdash.plugin_sdk import (
     BaseBackend,
     OutputParameterSpec,
     PostProcessResult,
+    RunParameterSpec,
     RunResult,
     TaskDocumentation,
     Unit,
-    int_param,
     outputs,
-    sweep_param,
 )
 from qdash_qblox.analysis.fitting import FitError, FitResult, fit_lorentzian
 from qdash_qblox.analysis.plotting import fit_figure
@@ -84,13 +83,20 @@ class CheckResonatorSpectroscopy(QbloxTask):
             "The element's readout port wired in the hardware configuration.",
         ),
     )
-    detuning_range = sweep_param(
-        value_type="np.linspace",
-        default=(-4_000_000.0, 4_000_000.0, 161),
-        unit=Unit.Hz,
-        description="Offset from the element's readout clock as [start, stop, num]",
-    )
-    repetitions = int_param(default=1024, description="Repetitions averaged per frequency")
+    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
+        "detuning_range": RunParameterSpec(
+            unit=Unit.Hz,
+            value_type="np.linspace",
+            default=(-4_000_000.0, 4_000_000.0, 161),
+            description="Offset from the element's readout clock as [start, stop, num]",
+        ),
+        "repetitions": RunParameterSpec(
+            unit=Unit.none,
+            value_type="int",
+            default=1024,
+            description="Repetitions averaged per frequency",
+        ),
+    }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.readout_frequency.with_description("Readout resonator frequency fitted from |S21|"),
     )
@@ -103,8 +109,8 @@ class CheckResonatorSpectroscopy(QbloxTask):
             ValueError: If the sweep is not evenly spaced or the count is invalid.
 
         """
-        detunings = check_uniform_sweep("detuning_range", self.detuning_range)
-        repetitions = check_count("repetitions", self.repetitions)
+        detunings = check_uniform_sweep("detuning_range", self.run_sweep("detuning_range"))
+        repetitions = check_count("repetitions", self.run_int("repetitions"))
         center = self.element_hz(config, element, "readout")
         frequencies = tuple(center + d for d in detunings)
         if frequencies[0] <= 0:

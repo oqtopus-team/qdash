@@ -242,9 +242,8 @@ in the wrong case, such as `"KHz"`, a label with a non-printable character, and 
 than 32 characters. QDash stores and displays a custom label but never
 converts it; see [Units](/developer-guide/conventions/units/).
 
-Keep `ParameterDef`, `inputs(...)`, `outputs(...)`, `run_spec`, run parameter factory calls such
-as `int_param(...)`, and `TaskDocumentation(...)` literal so the API task catalog can parse them
-without importing the module. See
+Keep `ParameterDef`, `inputs(...)`, `outputs(...)`, `run_spec`, and `TaskDocumentation(...)`
+literal so the API task catalog can parse them without importing the module. See
 [Parameter Resolution](/developer-guide/workflow/parameter-resolution/) for `ParameterDef`
 modifiers (`optional()`, `or_default(...)`, `role(...)`, `publish(...)`) and resolution rules.
 
@@ -284,8 +283,8 @@ which registration skips, and can set `backend` once for every subclass.
 from typing import ClassVar
 
 from qdash.plugin_sdk import (
-    BaseBackend, BaseTask, PostProcessResult, RunResult, TaskDocumentation, Unit, inputs,
-    int_param, outputs,
+    BaseBackend, BaseTask, PostProcessResult, RunParameterSpec, RunResult, TaskDocumentation,
+    Unit, inputs, outputs,
 )
 from my_lab import params
 from my_lab.experiments import fit_t1, measure_t1  # the plugin's own measurement code
@@ -300,11 +299,16 @@ class CheckT1(BaseTask):
     )
     input_spec = inputs(params.qubit_frequency)
     output_spec = outputs(params.t1)
-    shots = int_param(default=1024, unit=Unit.none, description="Shots per delay")
+    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
+        "shots": RunParameterSpec(
+            unit=Unit.none, value_type="int", default=1024, description="Shots per delay"
+        ),
+    }
 
     def run(self, backend: BaseBackend, qid: str) -> RunResult:
         frequency = self.inputs[params.qubit_frequency]  # float, in GHz
-        raw = measure_t1(backend.get_instance(), qid, frequency=frequency, shots=self.shots)
+        shots = self.run_int("shots")
+        raw = measure_t1(backend.get_instance(), qid, frequency=frequency, shots=shots)
         return RunResult(raw_result=raw)
 
     def postprocess(
@@ -316,41 +320,14 @@ class CheckT1(BaseTask):
         return self.accept(outputs={params.t1: t1_us})
 ```
 
-A run parameter declared with a factory is a read-only class attribute: `self.shots` reads the
-parameter's current value as an `int`. `BaseTask` merges each factory's `RunParameterSpec` into
-the class's `run_spec` under the attribute name, or under `name=` when the stored name differs,
-so overrides, re-execution snapshots, and the task catalog see the same declaration a
-`run_spec = {...}` entry makes. The factories and the types they read as:
-
-| Factory | Reads as | `value_type` |
-| --- | --- | --- |
-| `int_param` | `int` | `int` |
-| `float_param` | finite `float` | `float` |
-| `optional_float_param` | finite `float`, or `None` when blank | `float` |
-| `bool_param` | `bool` | `bool` |
-| `str_param` | `str` | `str` |
-| `sweep_param` | sweep points, `tuple[float, ...]`; `tuple[int, ...]` with `dtype=int` | `np.linspace`, `np.logspace`, or `np.arange` |
-| `float_list_param` | `tuple[float, ...]`; empty or blank reads as `()` | `list` |
-
-`sweep_param` takes no default `value_type`, so each declaration states what its `default`
-holds: `(start, stop, num)` for `value_type="np.linspace"` or `"np.logspace"`, and
-`(start, stop, step)` for `"np.arange"`. `dtype=int` reads every point as an integer and
-refuses `np.logspace`; any `dtype` other than `float` or `int`, including `bool`, raises
-`TypeError`.
-
-Each read checks the value: a number refuses a bool, NaN, and infinity, an `int` refuses a
-non-integral value, and a `bool` accepts only a bool, so `0`, `1`, `"true"`, and `None` fail.
-Assigning to the attribute raises `AttributeError`; change `run_parameters[...]` instead, as
-`resolve_run_parameters` does, and the attribute reads the new value. A subclass inherits the
-attributes and replaces one by assigning another factory call to the same name. A class may keep
-`run_spec` entries next to the attributes, but `BaseTask` raises `TypeError` when one name is
-declared twice or an attribute would hide a base class attribute such as `name`.
-
-A `run_spec` entry is read through a typed accessor instead of `run_parameters[...]`: `run_int`,
-`run_float`, `run_str`, and `run_bool` return one value, and `run_sweep` and `run_int_sweep`
-return the points of a sweep, with the same checks. When a re-execution replays a snapshot
-recorded before the task declared a run parameter, the attribute and the accessor return the
-parameter's `run_spec` default.
+Read a run parameter through a typed accessor instead of `run_parameters[...]`: `run_int`,
+`run_float`, `run_str`, and `run_bool` return one value and raise when it has another type, and
+`run_sweep` and `run_int_sweep` return the points of a sweep. A number refuses a bool, NaN, and
+infinity, `run_int` refuses a non-integral value, and `run_bool` accepts only a bool, so `0`,
+`1`, `"true"`, and `None` fail. Each read takes the value from `run_parameters` at that moment,
+so a value `resolve_run_parameters` changes is seen. When a re-execution replays a snapshot
+recorded before the task declared a run parameter, the accessor returns the parameter's
+`run_spec` default.
 
 `self.inputs[definition]` returns the calibration input `input_spec` declares for a
 `ParameterDef`, typed as the definition declares (`float` unless annotated, such as
