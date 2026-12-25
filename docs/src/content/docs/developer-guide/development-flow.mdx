@@ -57,6 +57,14 @@ While developing, run `task check-fast` to check only changed files (staged, uns
 untracked) in seconds. Pass `-- --dry-run` to preview checks or `-- --base origin/main` to compare
 against another branch.
 
+When you add a workflow or change a `uses:` line under `.github/workflows/`, regenerate
+`.github/workflows/actions.lock` with `gh actions-lock --no-narrow` (the
+[`github/gh-actions-lock`](https://github.com/github/gh-actions-lock) extension) and commit it with
+the workflow change. `--no-narrow` keeps the commit pins of the `uses:` lines. Never edit the lock
+file by hand; the `arbitre` workflow fails when it does not match the workflows. Renovate
+regenerates the lock file in its own pull requests that update an action, so those need no manual
+step.
+
 Python tests run across multiple pytest-xdist workers (`--dist loadgroup`), so tests must not
 depend on execution order or shared process state. Modules with a `scope="module"` fixture must
 declare `pytestmark = pytest.mark.xdist_group("<name>")`. Run `task ci-test` locally when you need

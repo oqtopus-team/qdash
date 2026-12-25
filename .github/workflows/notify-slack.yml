@@ -5,10 +5,10 @@ on:
     types: [opened]
   # Event text is passed to jq as data; this workflow does not check out or run
   # pull request code.
-  # jactionlint ignore=dangerous-triggers
+  # arbitre ignore=dangerous-triggers
   pull_request_target:
     types: [opened]
-  # jactionlint ignore=dangerous-triggers
+  # arbitre ignore=dangerous-triggers
   issue_comment:
     types: [created]
 
