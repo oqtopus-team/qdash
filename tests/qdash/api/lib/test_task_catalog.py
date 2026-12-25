@@ -1,5 +1,8 @@
 import ast
 import json
+import logging
+from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -9,8 +12,9 @@ from qdash.api.lib.backend_manifest import (
     register_backend_manifest,
 )
 from qdash.api.lib.task_catalog import (
-    RABI_NORMALIZATION_INPUT_UNITS,
+    NO_PARAMETER_HELPERS,
     ConstantCollector,
+    ParameterHelpers,
     TaskCatalog,
     TaskCatalogError,
     UnsupportedExpressionError,
@@ -18,18 +22,73 @@ from qdash.api.lib.task_catalog import (
     discover_tasks,
     evaluate_expression,
     extract_parameter_metadata,
+    extract_run_parameters,
     extract_tasks_from_source,
+    installed_parameter_helpers,
     render_task_catalog,
 )
 from qdash.api.lib.task_catalog import catalog as catalog_module
+from qdash.api.lib.task_catalog import parameter_helpers as parameter_helpers_module
 from qdash.api.lib.task_catalog.catalog import select_tasks_by_name
 from qdash.api.lib.task_catalog.constants import MAX_IMPORT_DEPTH
 from qdash.api.lib.task_catalog.expressions import MAX_EXPRESSION_NODES, validate_value
 from qdash.api.lib.task_catalog.registry import read_parameter_definitions
 from qdash.api.schemas.task_file import TaskInfo
-from qdash.plugin_sdk import BackendManifest
+from qdash.plugin_sdk import BackendCapability, BackendManifest
 
 QDASH_TASKS_DIR = Path(__file__).resolve().parents[4] / "src/qdash/workflow/calibtasks"
+NORMALIZATION_INPUT_UNITS = {"signal_amplitude": "a.u.", "signal_angle": "rad"}
+
+
+@dataclass(frozen=True)
+class _LabParameterHelpers(BackendCapability):
+    """A plugin's helpers: ``shared_duration()`` and ``**normalization_inputs(...)``."""
+
+    def task_catalog_parameter_defaults(self, helper: str) -> dict[str, object] | None:
+        if helper != "shared_duration":
+            return None
+        return {"unit": "ns", "value_type": "float", "default_value": 512, "description": "Shared"}
+
+    def expand_task_catalog_parameters(
+        self, helper: str, options: Mapping[str, object]
+    ) -> dict[str, dict[str, object]] | None:
+        if helper != "normalization_inputs" or not options.keys() <= {"prefix", "qid_role"}:
+            return None
+        prefix, qid_role = options.get("prefix", ""), options.get("qid_role", "self")
+        if not isinstance(prefix, str) or not isinstance(qid_role, str):
+            return None
+        return {
+            f"{prefix}{name}": {
+                "resolution": "database_required",
+                "user_override": "allowed",
+                "default_value": None,
+                "parameter_name": name,
+                "qid_role": qid_role,
+                "unit": unit,
+                "ui_group": "Normalization",
+                "ui_group_collapsed": True,
+            }
+            for name, unit in NORMALIZATION_INPUT_UNITS.items()
+        }
+
+
+LAB_HELPERS = ParameterHelpers.of([_LabParameterHelpers()])
+
+
+def _normalization_inputs(prefix: str = "", qid_role: str = "self") -> dict[str, object]:
+    return {
+        f"{prefix}{name}": {
+            "resolution": "database_required",
+            "user_override": "allowed",
+            "default_value": None,
+            "parameter_name": name,
+            "qid_role": qid_role,
+            "unit": unit,
+            "ui_group": "Normalization",
+            "ui_group_collapsed": True,
+        }
+        for name, unit in NORMALIZATION_INPUT_UNITS.items()
+    }
 
 
 def _expr(source: str) -> ast.expr:
@@ -463,33 +522,212 @@ def test_extract_parameter_metadata_evaluates_defaults_and_drops_unreadable_valu
     }
 
 
-def test_extract_parameter_metadata_expands_rabi_normalization_inputs() -> None:
+def test_extract_parameter_metadata_expands_plugin_helper_calls() -> None:
     node = _expr(
         """{
-            **required_rabi_normalization_inputs(),
-            **required_rabi_normalization_inputs(prefix="control_", qid_role="control"),
-            **required_rabi_normalization_inputs(prefix=PREFIX),
+            **normalization_inputs(),
+            **normalization_inputs(prefix="control_", qid_role="control"),
+            **normalization_inputs(prefix=PREFIX),
+            **normalization_inputs("target_"),
+            **normalization_inputs(**OPTIONS),
+            **normalization_inputs(unknown="x"),
+            **module.normalization_inputs(prefix="module_"),
             **other_helper(),
         }"""
     )
 
-    parameters = extract_parameter_metadata(node)
+    parameters = extract_parameter_metadata(node, helpers=LAB_HELPERS)
 
-    assert set(parameters) == set(RABI_NORMALIZATION_INPUT_UNITS) | {
-        f"control_{name}" for name in RABI_NORMALIZATION_INPUT_UNITS
+    assert parameters == {**_normalization_inputs(), **_normalization_inputs("control_", "control")}
+
+
+def test_inputs_builder_expands_plugin_helper_calls() -> None:
+    node = _expr('inputs(**normalization_inputs(prefix="target_", qid_role="target"))')
+
+    assert extract_parameter_metadata(node, helpers=LAB_HELPERS) == _normalization_inputs(
+        "target_", "target"
+    )
+
+
+def test_run_parameters_start_from_plugin_helper_defaults() -> None:
+    node = _expr(
+        """{
+            "duration": shared_duration(),
+            "described": shared_duration(description="Task specific", unknown=1),
+            "plain": unknown_helper(unit="ns"),
+        }"""
+    )
+
+    parameters = extract_run_parameters(node, helpers=LAB_HELPERS)
+
+    assert parameters == {
+        "duration": {"unit": "ns", "value_type": "float", "value": 512, "description": "Shared"},
+        "described": {
+            "unit": "ns",
+            "value_type": "float",
+            "value": 512,
+            "description": "Task specific",
+        },
+        "plain": {"unit": "ns"},
     }
-    assert parameters["rabi_amplitude"] == {
-        "resolution": "database_required",
-        "user_override": "allowed",
-        "default_value": None,
-        "parameter_name": "rabi_amplitude",
-        "qid_role": "self",
-        "unit": "a.u.",
-        "ui_group": "Rabi normalization",
-        "ui_group_collapsed": True,
+
+
+def test_helper_calls_are_skipped_without_plugin_helpers() -> None:
+    node = _expr('{**normalization_inputs(), "duration": shared_duration(unit="ns")}')
+
+    assert extract_parameter_metadata(node, helpers=NO_PARAMETER_HELPERS) == {
+        "duration": {"unit": "ns"}
     }
-    assert parameters["control_rabi_angle"]["qid_role"] == "control"
-    assert parameters["control_rabi_angle"]["unit"] == "rad"
+
+
+@dataclass(frozen=True)
+class _UnsafeParameterHelpers(BackendCapability):
+    def task_catalog_parameter_defaults(self, helper: str) -> dict[str, object] | None:
+        return {"default_value": float("nan"), "unit": "ns", "internal": "dropped"}
+
+    def expand_task_catalog_parameters(
+        self, helper: str, options: Mapping[str, object]
+    ) -> dict[str, dict[str, object]] | None:
+        return {"x": {"default_value": float("inf"), "qid_role": "self", "internal": 1}}
+
+
+def test_helper_metadata_keeps_only_valid_metadata_keys() -> None:
+    node = _expr('{**any_helper(), "value": any_helper()}')
+
+    parameters = extract_parameter_metadata(
+        node, helpers=ParameterHelpers.of([_UnsafeParameterHelpers()])
+    )
+
+    assert parameters == {"x": {"qid_role": "self"}, "value": {"unit": "ns"}}
+
+
+@dataclass(frozen=True)
+class _BrokenParameterHelpers(BackendCapability):
+    def task_catalog_parameter_defaults(self, helper: str) -> dict[str, object] | None:
+        raise RuntimeError("broken")
+
+    def expand_task_catalog_parameters(
+        self, helper: str, options: Mapping[str, object]
+    ) -> dict[str, dict[str, object]] | None:
+        raise RuntimeError("broken")
+
+
+def test_a_failing_helper_capability_is_logged_and_the_next_one_asked(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    helpers = ParameterHelpers.of([_BrokenParameterHelpers(), _LabParameterHelpers()])
+    node = _expr('{**normalization_inputs(), "duration": shared_duration()}')
+
+    with caplog.at_level(logging.WARNING, logger=parameter_helpers_module.__name__):
+        parameters = extract_parameter_metadata(node, helpers=helpers)
+
+    assert parameters == {
+        **_normalization_inputs(),
+        "duration": {
+            "unit": "ns",
+            "value_type": "float",
+            "default_value": 512,
+            "description": "Shared",
+        },
+    }
+    assert [record.getMessage() for record in caplog.records] == [
+        "Ignoring the task catalog parameter helper 'normalization_inputs' of "
+        "_BrokenParameterHelpers: it failed",
+        "Ignoring the task catalog parameter helper 'shared_duration' of "
+        "_BrokenParameterHelpers: it failed",
+    ]
+
+
+def test_helper_results_are_copied_from_the_capability() -> None:
+    shared: dict[str, object] = {"default_value": 1, "unit": "ns"}
+
+    @dataclass(frozen=True)
+    class _Shared(BackendCapability):
+        def task_catalog_parameter_defaults(self, helper: str) -> dict[str, object] | None:
+            return shared
+
+        def expand_task_catalog_parameters(
+            self, helper: str, options: Mapping[str, object]
+        ) -> dict[str, dict[str, object]] | None:
+            return None
+
+    extract_run_parameters(
+        _expr('{"duration": shared()}'), helpers=ParameterHelpers.of([_Shared()])
+    )
+
+    assert shared == {"default_value": 1, "unit": "ns"}
+
+
+def test_nested_helper_values_are_isolated_from_the_capability() -> None:
+    defaults: dict[str, object] = {"default_value": [1, 2], "unit": "ns"}
+    entry: dict[str, object] = {"default_value": {"points": [1, 2]}, "qid_role": "self"}
+
+    @dataclass(frozen=True)
+    class _Shared(BackendCapability):
+        def task_catalog_parameter_defaults(self, helper: str) -> dict[str, object] | None:
+            return defaults
+
+        def expand_task_catalog_parameters(
+            self, helper: str, options: Mapping[str, object]
+        ) -> dict[str, dict[str, object]] | None:
+            return {"entry": entry}
+
+    helpers = ParameterHelpers.of([_Shared()])
+    value = helpers.value_defaults("shared")
+    expanded = helpers.expand("shared", {})
+    assert value is not None
+    value_list = value["default_value"]
+    entry_dict = expanded["entry"]["default_value"]
+    assert isinstance(value_list, list)
+    assert isinstance(entry_dict, dict)
+    value_list.append(3)
+    entry_dict["points"].append(3)
+
+    assert defaults == {"default_value": [1, 2], "unit": "ns"}
+    assert entry == {"default_value": {"points": [1, 2]}, "qid_role": "self"}
+    assert helpers.value_defaults("shared") == {"default_value": [1, 2], "unit": "ns"}
+    assert helpers.expand("shared", {}) == {
+        "entry": {"default_value": {"points": [1, 2]}, "qid_role": "self"}
+    }
+
+
+def test_installed_parameter_helpers_come_from_registered_manifests() -> None:
+    capability = _LabParameterHelpers()
+    register_backend_manifest(BackendManifest(name="lab_hw", capabilities=(capability,)))
+    register_backend_manifest(BackendManifest(name="lab_sim", capabilities=(capability,)))
+    try:
+        providers = installed_parameter_helpers().providers
+    finally:
+        clear_backend_manifest_cache()
+
+    assert [provider for provider in providers if provider is capability] == [capability]
+
+
+def test_installed_parameter_helpers_are_empty_when_manifests_fail(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail() -> dict[str, BackendManifest]:
+        raise ValueError("duplicate manifest")
+
+    monkeypatch.setattr(parameter_helpers_module, "list_registered_backend_manifests", fail)
+
+    assert installed_parameter_helpers() is NO_PARAMETER_HELPERS
+
+
+def test_extraction_uses_installed_helpers_by_default() -> None:
+    register_backend_manifest(
+        BackendManifest(name="lab_hw", capabilities=(_LabParameterHelpers(),))
+    )
+    try:
+        result = extract_tasks_from_source(
+            'class Task:\n    name = "Task"\n    input_parameters = {**normalization_inputs()}\n',
+            "task.py",
+            ConstantCollector(()),
+        )
+    finally:
+        clear_backend_manifest_cache()
+
+    assert result.tasks[0].input_parameters == _normalization_inputs()
 
 
 def test_extraction_reports_syntax_errors_without_tasks() -> None:
@@ -775,7 +1013,7 @@ class RegistryTask:
         unknown_modifier=qp.qubit_frequency.scaled(2),
         unknown_override=qp.qubit_frequency.required(unit=Unit.MHz),
         missing=qp.not_defined,
-        **required_rabi_normalization_inputs(prefix="control_", qid_role="control"),
+        **normalization_inputs(prefix="control_", qid_role="control"),
     )
     output_spec = outputs(
         qp.qubit_frequency.publish("control_frequency"),
@@ -816,22 +1054,11 @@ def test_inputs_and_outputs_calls_resolve_registry_references(tmp_path: Path) ->
     root, task = _registry_tree(tmp_path)
     collector = ConstantCollector(import_roots=(root,))
 
-    result = extract_tasks_from_source(task.read_text(), "registry_task.py", collector, origin=task)
+    result = extract_tasks_from_source(
+        task.read_text(), "registry_task.py", collector, origin=task, helpers=LAB_HELPERS
+    )
 
     [info] = result.tasks
-    rabi = {
-        f"control_{name}": {
-            "resolution": "database_required",
-            "user_override": "allowed",
-            "default_value": None,
-            "parameter_name": name,
-            "qid_role": "control",
-            "unit": unit.value,
-            "ui_group": "Rabi normalization",
-            "ui_group_collapsed": True,
-        }
-        for name, unit in RABI_NORMALIZATION_INPUT_UNITS.items()
-    }
     assert info.input_parameters == {
         "qubit_frequency": {
             "resolution": "database_or_default",
@@ -870,7 +1097,7 @@ def test_inputs_and_outputs_calls_resolve_registry_references(tmp_path: Path) ->
             "parameter_name": "qubit_frequency",
         },
         "shots": {"resolution": "default_only", "user_override": "allowed", "default_value": 1024},
-        **rabi,
+        **_normalization_inputs("control_", "control"),
     }
     assert info.output_parameters == ["qubit_frequency", "drag_hpi_duration", "custom"]
 
@@ -879,13 +1106,15 @@ def test_registry_references_need_an_imported_registry_module(tmp_path: Path) ->
     _, task = _registry_tree(tmp_path)
 
     result = extract_tasks_from_source(
-        task.read_text(), "registry_task.py", ConstantCollector(()), origin=task
+        task.read_text(),
+        "registry_task.py",
+        ConstantCollector(()),
+        origin=task,
+        helpers=LAB_HELPERS,
     )
 
     [info] = result.tasks
-    assert set(info.input_parameters) == {"shots"} | {
-        f"control_{name}" for name in RABI_NORMALIZATION_INPUT_UNITS
-    }
+    assert set(info.input_parameters) == {"shots"} | set(_normalization_inputs("control_"))
     assert info.output_parameters == ["custom"]
 
 

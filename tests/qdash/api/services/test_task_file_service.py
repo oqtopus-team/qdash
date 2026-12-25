@@ -1,21 +1,40 @@
 import json
+from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
 
 from qdash.api.dependencies import get_task_file_service
-from qdash.api.lib.task_catalog import (
-    RABI_NORMALIZATION_INPUT_UNITS,
-    discover_tasks,
-    iter_python_files,
+from qdash.api.lib.backend_manifest import (
+    clear_backend_manifest_cache,
+    register_backend_manifest,
 )
+from qdash.api.lib.task_catalog import discover_tasks, iter_python_files
 from qdash.api.services.chip.service import _get_task_names_cached, get_task_names
 from qdash.api.services.task_file_service import TaskFileService
 from qdash.common.config import plugins as plugins_config
 from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.plugins import clear_cache as clear_plugins_config_cache
+from qdash.plugin_sdk import BackendCapability, BackendManifest
 from tests.qdash.api._fs_swaps import swap_after_listing, swap_dir_for_link
+
+# The inputs the shipped Qubex catalog lists for ``**required_rabi_normalization_inputs()``.
+QUBEX_RABI_NORMALIZATION_INPUTS = frozenset(
+    {
+        "control_amplitude",
+        "rabi_amplitude",
+        "rabi_phase",
+        "rabi_offset",
+        "rabi_angle",
+        "rabi_noise",
+        "rabi_distance",
+        "rabi_reference_phase",
+        "rabi_r2",
+        "maximum_rabi_frequency",
+    }
+)
 
 
 def test_uses_calib_tasks_path_from_environment(monkeypatch, tmp_path: Path) -> None:
@@ -501,6 +520,43 @@ def test_list_task_info_falls_back_to_sources_when_catalog_cannot_serve_backend(
     assert [(task.name, task.file_path) for task in tasks] == [("FromAst", "task.py")]
 
 
+@dataclass(frozen=True)
+class _LabParameterHelpers(BackendCapability):
+    def task_catalog_parameter_defaults(self, helper: str) -> dict[str, object] | None:
+        return {"unit": "ns", "default_value": 256} if helper == "lab_duration" else None
+
+    def expand_task_catalog_parameters(
+        self, helper: str, options: Mapping[str, object]
+    ) -> dict[str, dict[str, object]] | None:
+        if helper != "lab_inputs" or options:
+            return None
+        return {"lab_amplitude": {"resolution": "database_required", "unit": "a.u."}}
+
+
+def test_list_task_info_reads_plugin_helper_calls_in_task_sources(tmp_path: Path) -> None:
+    backend_dir = tmp_path / "lab_hw"
+    backend_dir.mkdir()
+    (backend_dir / "task.py").write_text(
+        "class LabTask:\n"
+        '    name = "LabTask"\n'
+        "    input_parameters = {**lab_inputs()}\n"
+        '    run_parameters = {"duration": lab_duration()}\n',
+        encoding="utf-8",
+    )
+    register_backend_manifest(
+        BackendManifest(name="lab_hw", capabilities=(_LabParameterHelpers(),))
+    )
+    try:
+        [task] = TaskFileService(calibtasks_base_path=tmp_path).list_task_info("lab_hw").tasks
+    finally:
+        clear_backend_manifest_cache()
+
+    assert task.input_parameters == {
+        "lab_amplitude": {"resolution": "database_required", "unit": "a.u."}
+    }
+    assert task.run_parameters == {"duration": {"unit": "ns", "value": 256}}
+
+
 def test_list_task_info_includes_database_input_parameter_dependencies() -> None:
     clear_plugins_config_cache()
     service = TaskFileService()
@@ -508,15 +564,19 @@ def test_list_task_info_includes_database_input_parameter_dependencies() -> None
     tasks = service.list_task_info("qubex").tasks
     task = next(t for t in tasks if t.name == "CheckT2EchoAverage")
 
-    assert set(task.input_parameters) == {
-        "control_frequency",
-        "hpi_amplitude",
-        "hpi_duration",
-        "pi_amplitude",
-        "pi_duration",
-        "readout_amplitude",
-        "readout_frequency",
-    } | set(RABI_NORMALIZATION_INPUT_UNITS)
+    assert (
+        set(task.input_parameters)
+        == {
+            "control_frequency",
+            "hpi_amplitude",
+            "hpi_duration",
+            "pi_amplitude",
+            "pi_duration",
+            "readout_amplitude",
+            "readout_frequency",
+        }
+        | QUBEX_RABI_NORMALIZATION_INPUTS
+    )
     assert task.input_parameters["control_frequency"] == {
         "resolution": "database_required",
         "user_override": "allowed",
@@ -552,7 +612,7 @@ def test_cross_resonance_catalog_groups_control_and_target_rabi_inputs() -> None
     rabi_input_names = {
         f"{prefix}{name}"
         for prefix in ("control_", "target_")
-        for name in RABI_NORMALIZATION_INPUT_UNITS
+        for name in QUBEX_RABI_NORMALIZATION_INPUTS
     }
 
     assert rabi_input_names <= set(task.input_parameters)
