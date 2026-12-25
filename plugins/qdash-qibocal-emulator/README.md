@@ -120,8 +120,8 @@ browser for kaleido, so it saves figures as JSON only. To build on a local base 
 checkout:
 
 ```bash
-docker build --target worker-base --build-arg WORKFLOW_UV_EXTRAS="" --build-arg PYTHON_VERSION=3.12 \
-  -f src/qdash/workflow/Dockerfile -t qdash-worker-base:local-py312 .
+docker build --target worker-base --build-arg PYTHON_VERSION=3.12 \
+  -t qdash-worker-base:local-py312 .
 docker build --build-arg QDASH_WORKER_BASE=qdash-worker-base:local-py312 \
   -t qdash-qibocal-emulator:local plugins/qdash-qibocal-emulator
 docker run --rm qdash-qibocal-emulator:local \

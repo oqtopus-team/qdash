@@ -8,10 +8,8 @@ readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.11,<3.14"
 dynamic = ["version"]
-# The runtime of the QDash API and workflow worker in one distribution: the union of the
-# src/qdash/api and src/qdash/workflow dependency projects, with prefect[dask] in place of the
-# API's prefect-client. Keep the pins aligned with those two files, which the production
-# images still sync.
+# The runtime of the QDash API and workflow worker in one distribution. The root Dockerfile
+# installs it in every image, with the third-party packages pinned by uv.lock.
 dependencies = [
     "bcrypt>=5.0.0",
     "croniter>=6.0.0",
@@ -78,7 +76,7 @@ Issues = "https://github.com/oqtopus-team/qdash/issues"
 otel = ["fastapi[opentelemetry]>=0.165.2"]
 # The default workspace plugins: the qubex backend manifest, configuration tree rules and
 # calibration tasks, and the Qubex emulator backend. Core QDash runs without them; the worker
-# adds the qubex library through qdash-workflow's qubex extra.
+# image adds the qubex library through the backend extra of qdash-qubex.
 qubex = ["qdash-qubex", "qdash-qubex-emulator"]
 # Posts calibration, Forum, and agent events to Slack through the qdash.plugins event hooks,
 # with an incoming webhook or, through the bot extra, a bot token.
@@ -103,8 +101,8 @@ local_scheme = "no-local-version"
 [tool.hatch.version.raw-options.scm.git]
 describe_command = "git describe --dirty --tags --long --match v[0-9]*"
 
-# Files next to the modules that only the repository uses: the production images' Dockerfiles,
-# the qdash-api and qdash-workflow dependency projects, and agent guides.
+# Files next to the modules that only the repository uses, such as agent guides; a Dockerfile
+# or pyproject.toml under src/qdash never belongs in the distribution either.
 [tool.hatch.build]
 exclude = [
     "**/__pycache__",
@@ -457,8 +455,6 @@ members = [
     "plugins/qdash-slack",
     "sdks/plugin-python",
     "sdks/python",
-    "src/qdash/api",
-    "src/qdash/workflow",
 ]
 
 [tool.uv.sources]

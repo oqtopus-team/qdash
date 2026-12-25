@@ -12,14 +12,12 @@ resolution-markers = [
 [manifest]
 members = [
     "qdash",
-    "qdash-api",
     "qdash-client",
     "qdash-plugin-sdk",
     "qdash-qubex",
     "qdash-qubex-emulator",
     "qdash-sdk",
     "qdash-slack",
-    "qdash-workflow",
 ]
 
 [[package]]
@@ -2949,58 +2947,6 @@ dask = [
 ]
 
 [[package]]
-name = "prefect-client"
-version = "3.9.8"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "amplitude-analytics" },
-    { name = "anyio" },
-    { name = "asgi-lifespan" },
-    { name = "cachetools" },
-    { name = "certifi" },
-    { name = "cloudpickle" },
-    { name = "coolname" },
-    { name = "dateparser" },
-    { name = "exceptiongroup" },
-    { name = "fastapi" },
-    { name = "fsspec" },
-    { name = "graphviz" },
-    { name = "griffe" },
-    { name = "httpcore" },
-    { name = "httpx", extra = ["http2"] },
-    { name = "humanize" },
-    { name = "jsonpatch" },
-    { name = "jsonschema" },
-    { name = "opentelemetry-api" },
-    { name = "packaging" },
-    { name = "pathspec" },
-    { name = "pendulum", marker = "python_full_version < '3.13'" },
-    { name = "prometheus-client" },
-    { name = "pydantic" },
-    { name = "pydantic-core" },
-    { name = "pydantic-extra-types" },
-    { name = "pydantic-settings" },
-    { name = "python-dateutil" },
-    { name = "python-slugify" },
-    { name = "pytz" },
-    { name = "pyyaml" },
-    { name = "rfc3339-validator" },
-    { name = "rich" },
-    { name = "ruamel-yaml" },
-    { name = "sniffio" },
-    { name = "starlette" },
-    { name = "toml" },
-    { name = "typing-extensions" },
-    { name = "uvicorn" },
-    { name = "websockets" },
-    { name = "whenever", marker = "python_full_version >= '3.13'" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/4d/5c/82ce609da302ad7fd1f9cfa559d2a9ef8ecb429a6adc07b40e0326c72dc2/prefect_client-3.9.8.tar.gz", hash = "sha256:8f68e950468ecbcb23c229cf7d85937f8cef85aeabcb5a233cafffd0b3b66f5f", size = 981139, upload-time = "2026-12-10T23:59:41.377Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/44/37/868a35edbe06bfd3178f2226e483d1be3864bd71ec9cbd6f77ba437d5db3/prefect_client-3.9.8-py3-none-any.whl", hash = "sha256:8978732b6980ae949944ae98dba98ac8f34ef766bc936ae6eca6cbe6bc804a16", size = 1206454, upload-time = "2026-12-10T23:59:39.663Z" },
-]
-
-[[package]]
 name = "prefect-dask"
 version = "0.4.0"
 source = { registry = "https://pypi.org/simple" }
@@ -3795,95 +3741,6 @@ dev = [
 ]
 
 [[package]]
-name = "qdash-api"
-version = "0.1.0"
-source = { virtual = "src/qdash/api" }
-dependencies = [
-    { name = "bcrypt" },
-    { name = "croniter" },
-    { name = "fastapi" },
-    { name = "filelock" },
-    { name = "gitpython" },
-    { name = "gunicorn" },
-    { name = "httpx" },
-    { name = "kaleido" },
-    { name = "matplotlib" },
-    { name = "netcdf4" },
-    { name = "networkx", version = "3.6.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
-    { name = "networkx", version = "3.7", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "numpy" },
-    { name = "pendulum" },
-    { name = "pillow" },
-    { name = "pint", version = "0.25.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
-    { name = "pint", version = "0.26.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "plotly" },
-    { name = "prefect-client" },
-    { name = "pydantic-settings" },
-    { name = "pymongo" },
-    { name = "python-dotenv" },
-    { name = "python-json-logger" },
-    { name = "python-multipart" },
-    { name = "pyyaml" },
-    { name = "reportlab" },
-    { name = "ruamel-yaml" },
-    { name = "ruff" },
-    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
-    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "typing-extensions" },
-    { name = "uvicorn", extra = ["standard"] },
-]
-
-[package.optional-dependencies]
-otel = [
-    { name = "fastapi", extra = ["opentelemetry"] },
-]
-qubex = [
-    { name = "qdash-qubex" },
-    { name = "qdash-qubex-emulator" },
-]
-slack = [
-    { name = "qdash-slack", extra = ["bot"] },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "bcrypt", specifier = ">=5.0.0" },
-    { name = "croniter", specifier = ">=6.0.0" },
-    { name = "fastapi", specifier = ">=0.165.2" },
-    { name = "fastapi", extras = ["opentelemetry"], marker = "extra == 'otel'", specifier = ">=0.165.2" },
-    { name = "filelock", specifier = ">=3.17.0" },
-    { name = "gitpython", specifier = ">=3.1.62" },
-    { name = "gunicorn", specifier = "==26.0.0" },
-    { name = "httpx", specifier = ">=0.27.0" },
-    { name = "kaleido", specifier = ">=0.2.1" },
-    { name = "matplotlib", specifier = ">=3.8.0" },
-    { name = "netcdf4", specifier = ">=1.7.4" },
-    { name = "networkx", specifier = ">=3.4.2" },
-    { name = "numpy", specifier = ">=1.26.0,<2.5.0" },
-    { name = "pendulum", specifier = ">=3.1.0" },
-    { name = "pillow", specifier = ">=12.2.0" },
-    { name = "pint", specifier = ">=0.24" },
-    { name = "plotly", specifier = ">=5.18.0" },
-    { name = "prefect-client", specifier = "==3.9.8" },
-    { name = "pydantic-settings", specifier = ">=2.0.0" },
-    { name = "pymongo", specifier = "==4.18.3" },
-    { name = "python-dotenv", specifier = ">=1.2.2" },
-    { name = "python-json-logger", specifier = ">=3.3.0" },
-    { name = "python-multipart", specifier = ">=0.0.27" },
-    { name = "pyyaml", specifier = "==6.0.3" },
-    { name = "qdash-qubex", marker = "extra == 'qubex'", editable = "plugins/qdash-qubex" },
-    { name = "qdash-qubex-emulator", marker = "extra == 'qubex'", editable = "plugins/qdash-qubex-emulator" },
-    { name = "qdash-slack", extras = ["bot"], marker = "extra == 'slack'", editable = "plugins/qdash-slack" },
-    { name = "reportlab", specifier = ">=4.4.1" },
-    { name = "ruamel-yaml", specifier = ">=0.18.0" },
-    { name = "ruff", specifier = "==0.15.14" },
-    { name = "scipy" },
-    { name = "typing-extensions", specifier = ">=4.12.0" },
-    { name = "uvicorn", extras = ["standard"] },
-]
-provides-extras = ["otel", "qubex", "slack"]
-
-[[package]]
 name = "qdash-client"
 source = { editable = "clients/python" }
 dependencies = [
@@ -4064,66 +3921,6 @@ requires-dist = [
     { name = "slack-sdk", marker = "extra == 'bot'", specifier = ">=3.33.0" },
 ]
 provides-extras = ["bot"]
-
-[[package]]
-name = "qdash-workflow"
-version = "0.1.0"
-source = { virtual = "src/qdash/workflow" }
-dependencies = [
-    { name = "filelock" },
-    { name = "gitpython" },
-    { name = "matplotlib" },
-    { name = "netcdf4" },
-    { name = "numpy" },
-    { name = "pillow" },
-    { name = "pint", version = "0.25.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
-    { name = "pint", version = "0.26.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "prefect", extra = ["dask"] },
-    { name = "pydantic" },
-    { name = "pydantic-settings" },
-    { name = "pymongo" },
-    { name = "python-dotenv" },
-    { name = "pyyaml" },
-    { name = "qdash-plugin-sdk" },
-    { name = "ruamel-yaml" },
-    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
-    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "typing-extensions" },
-]
-
-[package.optional-dependencies]
-qubex = [
-    { name = "qdash-qubex", extra = ["backend"] },
-    { name = "qdash-qubex-emulator" },
-]
-slack = [
-    { name = "qdash-slack", extra = ["bot"] },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "filelock", specifier = ">=3.17.0" },
-    { name = "gitpython", specifier = ">=3.1.62" },
-    { name = "matplotlib", specifier = ">=3.8.0,<4.0.0" },
-    { name = "netcdf4", specifier = ">=1.7.4" },
-    { name = "numpy", specifier = ">=1.26.0" },
-    { name = "pillow", specifier = ">=12.2.0" },
-    { name = "pint", specifier = ">=0.24" },
-    { name = "prefect", extras = ["dask"], specifier = "==3.9.8" },
-    { name = "pydantic" },
-    { name = "pydantic-settings" },
-    { name = "pymongo", specifier = "==4.18.3" },
-    { name = "python-dotenv", specifier = ">=1.2.2" },
-    { name = "pyyaml", specifier = "==6.0.3" },
-    { name = "qdash-plugin-sdk", editable = "sdks/plugin-python" },
-    { name = "qdash-qubex", extras = ["backend"], marker = "extra == 'qubex'", editable = "plugins/qdash-qubex" },
-    { name = "qdash-qubex-emulator", marker = "extra == 'qubex'", editable = "plugins/qdash-qubex-emulator" },
-    { name = "qdash-slack", extras = ["bot"], marker = "extra == 'slack'", editable = "plugins/qdash-slack" },
-    { name = "ruamel-yaml", specifier = ">=0.18.0" },
-    { name = "scipy" },
-    { name = "typing-extensions", specifier = ">=4.12.0" },
-]
-provides-extras = ["qubex", "slack"]
 
 [[package]]
 name = "qdldl"

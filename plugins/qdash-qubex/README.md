@@ -14,11 +14,11 @@ that the backend adapter and the tasks drive:
 
 | Install | Adds | Installed by |
 | --- | --- | --- |
-| `qdash-qubex` | The manifest, the `qubex-config` tree rules, and the unit rules | The `qubex` extra of `qdash-api`, and `qdash-qubex-emulator` |
-| `qdash-qubex[backend]` | The `qubex` library | The `qubex` extra of `qdash-workflow` |
+| `qdash-qubex` | The manifest, the `qubex-config` tree rules, and the unit rules | The `qubex` extra of `qdash`, and `qdash-qubex-emulator` |
+| `qdash-qubex[backend]` | The `qubex` library | The `worker` image of the root `Dockerfile`, when its extras include `qubex` |
 
-QDash core does not require the package: the root project, `qdash-api`, and `qdash-workflow` list
-it only in their `qubex` extra. The API and workflow images install that extra unless they are
+QDash core does not require the package: the root `qdash` project lists it only in its `qubex`
+extra. The API and workflow images install that extra unless they are
 built with `--build-arg API_UV_EXTRAS=""` or `--build-arg WORKFLOW_UV_EXTRAS=""`; an image built
 without it has neither plugin and serves only backends that other plugins or
 `config/app/plugins.yaml` provide.

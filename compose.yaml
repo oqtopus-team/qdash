@@ -116,9 +116,15 @@ services:
         condition: service_healthy
   user-flow-worker:
     <<: *qdash-service
+    # The worker target of the root Dockerfile: the installed qdash wheels with the workspace
+    # plugins; no source is mounted, so a source change needs `docker compose up -d --build`.
+    # QDASH_VERSION, when set, versions the qdash wheels (PEP 440, for example 1.13.0).
     build:
       context: .
-      dockerfile: ./src/qdash/workflow/Dockerfile
+      dockerfile: ./Dockerfile
+      target: worker
+      args:
+        QDASH_VERSION: ${QDASH_VERSION:-}
     depends_on:
       prefect-server:
         condition: service_started
@@ -126,15 +132,8 @@ services:
       api:
         condition: service_healthy
     volumes:
-      - ./src/qdash:/app/qdash
-      - ./sdks/python/src/qdash/calibration:/app/sdk/qdash/calibration # Shared calibration definitions (shipped in qdash-sdk)
-      - ./sdks/plugin-python/src/qdash/plugin_sdk:/app/sdk/qdash/plugin_sdk # Backend and task contracts (shipped in qdash-plugin-sdk)
-      - ./plugins/qdash-qubex/src/qdash_qubex:/app/plugins/qdash-qubex/src/qdash_qubex # Default Qubex plugin (qdash-qubex)
-      - ./plugins/qdash-qubex-emulator/src/qdash_qubex_emulator:/app/plugins/qdash-qubex-emulator/src/qdash_qubex_emulator # Qubex emulator plugin (qdash-qubex-emulator)
-      - ./plugins/qdash-slack/src/qdash_slack:/app/plugins/qdash-slack/src/qdash_slack # Slack notification plugin (qdash-slack)
-      - ${CALIB_TASKS_PATH:-${CALIBTASKS_PATH:-./src/qdash/workflow/calibtasks}}:/app/qdash/workflow/calibtasks # Calibration tasks
-      # Custom calibration tasks added to the built-in ones (also in api); set
-      # CALIB_TASKS_EXTRA_PATHS=/app/plugins/calibtasks in .env:
+      # The built-in calibration tasks are installed with qdash. Custom calibration tasks are
+      # added to them (also in api); set CALIB_TASKS_EXTRA_PATHS=/app/plugins/calibtasks in .env:
       # - ./plugins/calibtasks:/app/plugins/calibtasks:ro
       - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
       - ${CONFIG_PATH:-./config/qubex-config}:/app/config/qubex-config # Qubex backend configuration repository/data
@@ -142,7 +141,7 @@ services:
       - ${QDASH_CONFIG_OVERRIDE_PATH:-./config.local}:/app/config.d:ro # Site config overrides
       - ${QUELWARE_CLIENT_PATH:-${HOME}/.config/quelware-client}:/root/.config/quelware-client # quelware-client PAT path
       - worker-logs:/app/logs
-    command: python start_worker.py
+    command: ["qdash", "worker", "start"]
     # Cap the container's memory so a runaway parallel step is OOM-killed inside the
     # container instead of exhausting the host. Compose rejects an empty value, so set a
     # size here only when you need one (for example 48g on a 64 GB host):
@@ -164,16 +163,15 @@ services:
       QDASH_MONGO_MAX_POOL_SIZE: ${QDASH_MONGO_MAX_POOL_SIZE:-10}
   api:
     <<: *qdash-service
+    # The api target of the root Dockerfile: the installed qdash wheels; no source is mounted,
+    # so a source change needs `docker compose up -d --build`.
     build:
       context: .
-      dockerfile: ./src/qdash/api/Dockerfile
+      dockerfile: ./Dockerfile
+      target: api
+      args:
+        QDASH_VERSION: ${QDASH_VERSION:-}
     volumes:
-      - ./src/qdash:/app/qdash
-      - ./sdks/python/src/qdash/calibration:/app/sdk/qdash/calibration # Shared calibration definitions (shipped in qdash-sdk)
-      - ./sdks/plugin-python/src/qdash/plugin_sdk:/app/sdk/qdash/plugin_sdk # Backend and task contracts (shipped in qdash-plugin-sdk)
-      - ./plugins/qdash-qubex/src/qdash_qubex:/app/plugins/qdash-qubex/src/qdash_qubex # Default Qubex plugin (qdash-qubex)
-      - ./plugins/qdash-qubex-emulator/src/qdash_qubex_emulator:/app/plugins/qdash-qubex-emulator/src/qdash_qubex_emulator # Qubex emulator plugin (qdash-qubex-emulator)
-      - ./plugins/qdash-slack/src/qdash_slack:/app/plugins/qdash-slack/src/qdash_slack # Slack notification plugin (qdash-slack)
       - ./config:/app/config # QDash app/domain/agent config files
       - ${QDASH_CONFIG_OVERRIDE_PATH:-./config.local}:/app/config.d:ro # Site config overrides
       - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
@@ -189,9 +187,9 @@ services:
       # Custom calibration tasks the catalog lists next to the built-in ones (also in
       # user-flow-worker); set CALIB_TASKS_EXTRA_PATHS=/app/plugins/calibtasks in .env:
       # - ./plugins/calibtasks:/app/plugins/calibtasks:ro
-    # Migrations first, as in the image's CMD; trust Caddy's X-Forwarded-Proto. No --reload:
-    # its file watcher restarts workers and costs CPU; restart the service to load new code.
-    command: ["sh", "-c", "python -m qdash.dbmodel.migration run --execute && exec gunicorn main:app --workers ${API_WORKERS:-4} --worker-class uvicorn.workers.UvicornWorker --bind :${API_PORT:-5715} --forwarded-allow-ips=* --log-level ${API_LOG_LEVEL:-info}"]
+    # Migrations first, as in the image's CMD; trust Caddy's X-Forwarded-Proto. New code needs
+    # a rebuild (`task restart-api`); for hot reload, run the API on the host (`task dev-local`).
+    command: ["sh", "-c", "python -m qdash.dbmodel.migration run --execute && exec gunicorn qdash.api.main:app --workers ${API_WORKERS:-4} --worker-class uvicorn.workers.UvicornWorker --bind :${API_PORT:-5715} --forwarded-allow-ips=* --log-level ${API_LOG_LEVEL:-info}"]
     # GET /health answers only after migrations; start_period allows a long migration.
     # ProxyHandler({}) ignores HTTP(S)_PROXY from .env, which would route 127.0.0.1 away.
     healthcheck:

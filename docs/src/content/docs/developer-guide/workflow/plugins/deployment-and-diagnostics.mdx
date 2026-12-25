@@ -17,9 +17,9 @@ takes space-separated pip requirement specs, such as a PyPI name with a version 
 installs them into the image's virtual environment after the locked dependencies:
 
 ```bash
-docker build -f src/qdash/api/Dockerfile -t qdash-api:my-lab \
+docker build --target api -t qdash-api:my-lab \
   --build-arg API_EXTRA_PLUGINS="my-lab-plugin==1.2.0" .
-docker build -f src/qdash/workflow/Dockerfile -t qdash-workflow:my-lab \
+docker build --target worker -t qdash-workflow:my-lab \
   --build-arg WORKFLOW_EXTRA_PLUGINS="my-lab-plugin[backend]==1.2.0 git+https://github.com/example/qdash-lab-tasks.git@v1.0.0" .
 ```
 
@@ -29,14 +29,12 @@ requirement must accept the SDK version the image already installs, or the insta
 
 ### Build a slim worker for a custom backend
 
-The `worker-base` stage of `src/qdash/workflow/Dockerfile` holds QDash core, the SDKs, and the
-default `config/`, and runs the worker as is. Built with `WORKFLOW_UV_EXTRAS=""`, it installs
-neither Qubex nor the Slack plugin, so a backend whose dependencies conflict with Qubex starts
-from it:
+The `worker-base` target of the root `Dockerfile` holds QDash core, the SDKs, and the default
+`config/`, and runs the worker as is. It installs neither Qubex nor any workspace plugin, so a
+backend whose dependencies conflict with Qubex starts from it:
 
 ```bash
-docker build --target worker-base --build-arg WORKFLOW_UV_EXTRAS="" \
-  -f src/qdash/workflow/Dockerfile -t qdash-worker-base .
+docker build --target worker-base --build-arg QDASH_VERSION=1.12.3 -t qdash-worker-base .
 ```
 
 ```dockerfile title="Dockerfile.my-lab"
@@ -45,23 +43,20 @@ RUN uv pip install "my-lab-plugin[backend]==1.2.0"
 ENV QDASH_WORKER_ROLE=backend QDASH_WORK_POOL=my-lab-pool
 ```
 
-`uv pip install` writes into `/app/.venv`, which `VIRTUAL_ENV` selects. The virtual environment
-registers the bundled plugin SDK as `qdash-plugin-sdk`, so a plugin's unpinned `qdash-plugin-sdk`
-requirement resolves to it instead of a PyPI release. The image builds without Git metadata, so
-the registered version is `0.0.0`; a requirement with a lower bound makes uv install a PyPI
-release beside it, which `PYTHONPATH` still shadows with the bundled SDK. Built with the default
-extras, `worker-base` installs the workspace plugins without their source, so use the final
-stage of the Dockerfile in that case. The preview `worker-base` of the root `Dockerfile` installs
-wheels instead; see [Wheel-Based Images](/developer-guide/wheel-images/#how-the-images-are-built).
+`uv pip install` writes into `/app/.venv`, which `VIRTUAL_ENV` selects. The image installs the
+`qdash-plugin-sdk` wheel of the same commit, so a plugin's `qdash-plugin-sdk` requirement resolves
+to it instead of a PyPI release as long as the requirement accepts its version. The published
+bases carry the QDash release or beta version; a local build carries `QDASH_VERSION`, or the
+SDK floor with a `+local` label when it is unset. A requirement the installed version does not
+satisfy makes uv replace the SDK with a PyPI release, so pass the release your plugin needs. See
+[Container Images](/developer-guide/wheel-images/#versions).
 
 Every stage uses the Python that the `PYTHON_VERSION` build argument names, `3.11` by default.
 For a backend that requires a newer Python, build the base on `3.12` or `3.13`; `uv.lock`
 resolves for all three, and uv installs into the image's own interpreter:
 
 ```bash
-docker build --target worker-base --build-arg WORKFLOW_UV_EXTRAS="" \
-  --build-arg PYTHON_VERSION=3.13 \
-  -f src/qdash/workflow/Dockerfile -t qdash-worker-base:py313 .
+docker build --target worker-base --build-arg PYTHON_VERSION=3.13 -t qdash-worker-base:py313 .
 ```
 
 `.github/workflows/publish-images.yml` publishes these bases to GHCR, with the same tags as the
@@ -93,9 +88,8 @@ relies on an x86-64 assembler. A local base for it must be built with `--platfor
 Set the `QDASH_WORKER_BASE` build argument to pin a version tag or to use a local base:
 
 ```bash
-docker build --target worker-base --build-arg WORKFLOW_UV_EXTRAS="" \
-  --build-arg PYTHON_VERSION=3.12 \
-  -f src/qdash/workflow/Dockerfile -t qdash-worker-base:local-py312 .
+docker build --target worker-base --build-arg PYTHON_VERSION=3.12 \
+  -t qdash-worker-base:local-py312 .
 docker build --build-arg QDASH_WORKER_BASE=qdash-worker-base:local-py312 \
   -t qdash-qibocal-emulator:local plugins/qdash-qibocal-emulator
 ```
@@ -133,7 +127,8 @@ non-default pool as `system-single-task--<pool>` and `system-calibration-pipelin
 API dispatches to the copy on the run's backend pool; until that pool's worker has started, it
 answers HTTP 503 and names the pool.
 
-Start the backend's worker with `src/qdash/workflow/start_worker.py` in the `backend` role. It
+Start the backend's worker with `qdash worker start` (`qdash.workflow.start_worker`) in the
+`backend` role. It
 creates the pool, registers the two system deployments on it, and becomes
 `prefect worker start --pool <pool>`; it skips the saved-flow relocation and the automations,
 which the main worker owns, and refuses to start on `user-flows-pool`. The `default` role refuses
@@ -154,17 +149,17 @@ against the directory it starts in, and loads `app/logging/prefect.yaml` from
 
 ### Start the worker on a host
 
-In a separate virtual environment, install the worker's dependencies the way the image does:
-sync the `qdash-workflow` workspace package, then add the plugin. `qdash-workflow` does not ship
-QDash's own source, so `PYTHONPATH` puts `src/` and the two SDK source trees on the path. Add
-`--extra qubex` to the sync only when the worker also runs the Qubex backends:
+In a separate virtual environment, install the worker's dependencies the way `worker-base` does:
+sync the root `qdash` package with the locked dependencies, then add the plugin. The sync
+installs `qdash` and `qdash-plugin-sdk` from the checkout, so no `PYTHONPATH` is needed. Add
+`--extra qubex` to the sync and install `./plugins/qdash-qubex[backend]` only when the worker
+also runs the Qubex backends:
 
 ```bash
 export UV_PROJECT_ENVIRONMENT="$PWD/.venv-my-lab"
-uv sync --locked --package qdash-workflow --no-dev
+uv sync --locked --package qdash --no-dev
 source .venv-my-lab/bin/activate
 uv pip install "my-lab-plugin[backend]==1.2.0"
-export PYTHONPATH="$PWD/src:$PWD/sdks/python/src:$PWD/sdks/plugin-python/src"
 export QDASH_CONFIG_DIR="$PWD/config" CALIB_DATA_PATH="$PWD/calib_data" QDASH_LOG_DIR="$PWD/logs/my-lab"
 export PREFECT_API_URL=http://localhost:4200/api
 export MONGO_HOST=localhost MONGO_PORT=27017 MONGO_INITDB_ROOT_USERNAME=root MONGO_INITDB_ROOT_PASSWORD=example
@@ -195,7 +190,8 @@ services:
       - custom_net
     build:
       context: .
-      dockerfile: ./src/qdash/workflow/Dockerfile
+      dockerfile: ./Dockerfile
+      target: worker
       args:
         WORKFLOW_EXTRA_PLUGINS: "my-lab-plugin[backend]==1.2.0"
     depends_on:
@@ -204,7 +200,7 @@ services:
     volumes:
       - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
       - ./config:/app/config
-    command: python start_worker.py
+    command: ["qdash", "worker", "start"]
     environment:
       CALIB_DATA_PATH: /app/calib_data
       QDASH_CONFIG_DIR: /app/config

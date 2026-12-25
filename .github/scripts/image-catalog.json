@@ -18,9 +18,12 @@
     },
     {
       "name": "qdash-api",
-      "dockerfile": "src/qdash/api/Dockerfile",
+      "dockerfile": "Dockerfile",
+      "target": "api",
+      "qdash-version": true,
       "paths": [
-        "src/qdash/**",
+        "Dockerfile",
+        "src/**",
         "config/**",
         "clients/python/pyproject.toml",
         "clients/python/README.md",
@@ -30,14 +33,20 @@
         "plugins/qdash-qubex-emulator/**",
         "plugins/qdash-slack/**",
         "pyproject.toml",
-        "uv.lock"
+        "uv.lock",
+        "hatch_build.py",
+        "README.md",
+        "LICENSE"
       ]
     },
     {
       "name": "qdash-workflow",
-      "dockerfile": "src/qdash/workflow/Dockerfile",
+      "dockerfile": "Dockerfile",
+      "target": "worker",
+      "qdash-version": true,
       "paths": [
-        "src/qdash/**",
+        "Dockerfile",
+        "src/**",
         "config/**",
         "clients/python/pyproject.toml",
         "clients/python/README.md",
@@ -47,16 +56,20 @@
         "plugins/qdash-qubex-emulator/**",
         "plugins/qdash-slack/**",
         "pyproject.toml",
-        "uv.lock"
+        "uv.lock",
+        "hatch_build.py",
+        "README.md",
+        "LICENSE"
       ]
     },
     {
       "name": "qdash-worker-base",
-      "dockerfile": "src/qdash/workflow/Dockerfile",
+      "dockerfile": "Dockerfile",
       "target": "worker-base",
-      "build-args": "WORKFLOW_UV_EXTRAS=",
+      "qdash-version": true,
       "paths": [
-        "src/qdash/**",
+        "Dockerfile",
+        "src/**",
         "config/**",
         "clients/python/pyproject.toml",
         "clients/python/README.md",
@@ -69,16 +82,21 @@
         "plugins/qdash-slack/pyproject.toml",
         "plugins/qdash-slack/README.md",
         "pyproject.toml",
-        "uv.lock"
+        "uv.lock",
+        "hatch_build.py",
+        "README.md",
+        "LICENSE"
       ]
     },
     {
       "name": "qdash-worker-base-py312",
-      "dockerfile": "src/qdash/workflow/Dockerfile",
+      "dockerfile": "Dockerfile",
       "target": "worker-base",
-      "build-args": "WORKFLOW_UV_EXTRAS=\nPYTHON_VERSION=3.12\n",
+      "build-args": "PYTHON_VERSION=3.12",
+      "qdash-version": true,
       "paths": [
-        "src/qdash/**",
+        "Dockerfile",
+        "src/**",
         "config/**",
         "clients/python/pyproject.toml",
         "clients/python/README.md",
@@ -91,16 +109,21 @@
         "plugins/qdash-slack/pyproject.toml",
         "plugins/qdash-slack/README.md",
         "pyproject.toml",
-        "uv.lock"
+        "uv.lock",
+        "hatch_build.py",
+        "README.md",
+        "LICENSE"
       ]
     },
     {
       "name": "qdash-worker-base-py313",
-      "dockerfile": "src/qdash/workflow/Dockerfile",
+      "dockerfile": "Dockerfile",
       "target": "worker-base",
-      "build-args": "WORKFLOW_UV_EXTRAS=\nPYTHON_VERSION=3.13\n",
+      "build-args": "PYTHON_VERSION=3.13",
+      "qdash-version": true,
       "paths": [
-        "src/qdash/**",
+        "Dockerfile",
+        "src/**",
         "config/**",
         "clients/python/pyproject.toml",
         "clients/python/README.md",
@@ -113,7 +136,10 @@
         "plugins/qdash-slack/pyproject.toml",
         "plugins/qdash-slack/README.md",
         "pyproject.toml",
-        "uv.lock"
+        "uv.lock",
+        "hatch_build.py",
+        "README.md",
+        "LICENSE"
       ]
     },
     {

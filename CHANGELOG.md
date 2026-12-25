@@ -127,6 +127,26 @@ it starts. `agent-exec` is now `agent-sandbox`, with new, empty volumes. Remove 
 `compose.override.yaml`, deploy with `--remove-orphans` (the deploy tasks pass it), and remove the
 `agent-exec-workspace` and `agent-exec-socket` volumes when you no longer need their files.
 
+#### Images install QDash as wheels
+
+The root `Dockerfile` replaces `src/qdash/api/Dockerfile` and `src/qdash/workflow/Dockerfile`,
+and the `qdash-api` and `qdash-workflow` dependency projects are removed: the root `qdash`
+project is the server's only project, and `uv sync --package qdash-workflow` no longer works.
+
+- `compose.yaml` builds `api` and `user-flow-worker` from the root `Dockerfile` and mounts no
+  `src/qdash`, SDK, or plugin source, so a source change needs `docker compose up -d --build`
+  (`task restart-api` for the API). Use `task dev-local` for hot reload. The API runs
+  `gunicorn qdash.api.main:app` and the worker `qdash worker start`; update a
+  `compose.override.yaml` that sets `command: python start_worker.py` or `gunicorn main:app`.
+- A `compose.override.yaml` that builds from either removed Dockerfile builds from
+  `./Dockerfile` with `target: api` or `target: worker`; `WORKFLOW_UV_EXTRAS=""` is no longer
+  needed for `worker-base`.
+- The worker no longer mounts `CALIB_TASKS_PATH` over its task package. The worker runs custom
+  tasks only through `CALIB_TASKS_EXTRA_PATHS`; `CALIB_TASKS_PATH` replaces tasks in the API's
+  catalog only.
+- A plugin image built `FROM` `qdash-worker-base` gets `qdash-plugin-sdk` at the QDash release
+  or beta version, such as `1.13.1b42`, instead of `0.0.0`, and no `PYTHONPATH`.
+
 #### API and SDK changes
 
 Regenerate or update API clients:
@@ -161,12 +181,11 @@ Database migrations of 1.12.0, including the saved-flow import, are not reversed
 - Try QDash without Docker: `pip install qdash` and `qdash server start --demo` create a local
   admin and a demo chip on the built-in `demo_emulator` backend, which returns synthetic demo
   data only. `--dev` reloads the API on source changes in a checkout.
-- Preview API and worker images built from same-commit wheels: the root `Dockerfile` (`api`,
-  `worker-base`, and `worker` targets) and the `compose.wheel.yaml` overlay
-  (`docker compose -f compose.yaml -f compose.wheel.yaml up -d --build`). The images of
-  `src/qdash/api/Dockerfile` and `src/qdash/workflow/Dockerfile` stay the default;
-  `docker compose up -d --build` returns to them. See
-  [Wheel-Based Images](https://oqtopus-team.github.io/qdash/developer-guide/wheel-images/).
+- The API and worker images install same-commit wheels of QDash, built by the root
+  `Dockerfile` (`api`, `worker-base`, and `worker` targets), instead of source copies on
+  `PYTHONPATH`. The GHCR image names stay `qdash-api`, `qdash-workflow`, and
+  `qdash-worker-base*`. See
+  [Container Images](https://oqtopus-team.github.io/qdash/developer-guide/wheel-images/).
 
 ## 1.11.0
 

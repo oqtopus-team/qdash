@@ -271,13 +271,13 @@ def test_core_never_imports_plugin_only_packages() -> None:
 
 
 def test_core_does_not_depend_on_plugin_only_packages() -> None:
-    """No core package declares a plugin-only package as a direct dependency."""
+    """No core package declares a plugin-only package as a direct dependency.
+
+    The root ``qdash`` distribution is core's only project; any project file added under
+    ``src/qdash`` is checked too.
+    """
     offenders = []
-    for pyproject in (
-        REPO_ROOT / "pyproject.toml",
-        CORE_ROOT / "api/pyproject.toml",
-        CORE_ROOT / "workflow/pyproject.toml",
-    ):
+    for pyproject in (REPO_ROOT / "pyproject.toml", *sorted(CORE_ROOT.rglob("pyproject.toml"))):
         dependencies = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"].get(
             "dependencies", []
         )

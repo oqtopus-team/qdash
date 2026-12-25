@@ -1,14 +1,15 @@
 # syntax=docker/dockerfile:1.7
 
-# Wheel-based QDash images (preview). Every role installs same-commit wheels of qdash,
+# The QDash API and worker images. Every role installs same-commit wheels of qdash,
 # qdash-sdk, qdash-plugin-sdk, and the workspace plugins into /app/.venv, with every
 # third-party package pinned to uv.lock, so imports resolve from site-packages and the image
-# needs neither PYTHONPATH entries nor a source copy. Targets:
-#   api          the API server; the qubex manifests without the qubex library
-#   worker-base  the worker without workspace plugins; the base of a custom backend's image
-#   worker       worker-base with the workspace plugins and the qubex library (default)
-# src/qdash/api/Dockerfile and src/qdash/workflow/Dockerfile stay the production images
-# until this file replaces them; compose.wheel.yaml runs these images in the development stack.
+# needs neither PYTHONPATH entries nor a source copy. Targets, with the GHCR image each one
+# publishes (.github/scripts/image-catalog.json):
+#   api          qdash-api: the API server; the qubex manifests without the qubex library
+#   worker-base  qdash-worker-base: the worker without workspace plugins; the base of a
+#                custom backend's image
+#   worker       qdash-workflow: worker-base with the workspace plugins and the qubex library
+#                (default)
 
 # Python of every stage. QDash supports 3.11 to 3.13; uv.lock resolves for each of them, and
 # UV_PYTHON_DOWNLOADS=0 makes uv use the image's own interpreter.
@@ -53,8 +54,6 @@ COPY sdks/plugin-python/pyproject.toml sdks/plugin-python/README.md sdks/plugin-
 COPY plugins/qdash-qubex/pyproject.toml plugins/qdash-qubex/README.md plugins/qdash-qubex/
 COPY plugins/qdash-qubex-emulator/pyproject.toml plugins/qdash-qubex-emulator/README.md plugins/qdash-qubex-emulator/
 COPY plugins/qdash-slack/pyproject.toml plugins/qdash-slack/README.md plugins/qdash-slack/
-COPY src/qdash/api/pyproject.toml src/qdash/api/pyproject.toml
-COPY src/qdash/workflow/pyproject.toml src/qdash/workflow/pyproject.toml
 
 # export_role <role> <uv export arguments>: write /requirements/<role>.txt and .workspace.
 COPY <<'EOF' /usr/local/bin/export-role
@@ -87,13 +86,14 @@ RUN backend=""; \
     esac; \
     export-role worker --package qdash ${WORKFLOW_UV_EXTRAS} ${backend}
 
-# wheels: one wheel per workspace project, in /wheels/<project path>/. The qdash, qdash-sdk,
-# and qdash-plugin-sdk versions come from git tags, which the build context does not carry;
-# pass the release with --build-arg QDASH_VERSION=1.13.0. Unset, the version is the
-# qdash-plugin-sdk floor of qdash's requirement with a +local label (1.12.3+local), which
-# satisfies that requirement and marks a build that is not a release.
+# core-wheels: the qdash, qdash-sdk, and qdash-plugin-sdk wheels, in /wheels/<project path>/.
+# Their versions come from git tags, which the build context does not carry; pass the release
+# as a PEP 440 version with --build-arg QDASH_VERSION=1.13.0 (publish-images.yml passes the
+# release or beta, such as 1.13.1b42). Unset, the version is the qdash-plugin-sdk floor of
+# qdash's requirement with a +local label (1.12.3+local), which satisfies that requirement and
+# marks a build that is not a release.
 # The UI is not bundled: Caddy serves it in the Docker stack.
-FROM builder AS wheels
+FROM builder AS core-wheels
 
 COPY pyproject.toml uv.lock hatch_build.py README.md LICENSE ./
 COPY config/app config/app
@@ -101,9 +101,6 @@ COPY config/domain config/domain
 COPY src src
 COPY sdks/python sdks/python
 COPY sdks/plugin-python sdks/plugin-python
-COPY plugins/qdash-qubex plugins/qdash-qubex
-COPY plugins/qdash-qubex-emulator plugins/qdash-qubex-emulator
-COPY plugins/qdash-slack plugins/qdash-slack
 ARG QDASH_VERSION=""
 RUN --mount=type=cache,target=/root/.cache/uv \
     version="${QDASH_VERSION}"; \
@@ -112,9 +109,20 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     || exit 1; \
     fi; \
     echo "QDash wheel version: ${version}"; \
-    for project in . sdks/python sdks/plugin-python plugins/qdash-qubex \
-    plugins/qdash-qubex-emulator plugins/qdash-slack; do \
+    for project in . sdks/python sdks/plugin-python; do \
     SETUPTOOLS_SCM_PRETEND_VERSION="${version}" \
+    uv build --wheel --out-dir "/wheels/${project}" "${project}" || exit 1; \
+    done
+
+# wheels: core-wheels and one wheel per workspace plugin, which carries its own version.
+# worker-base installs from core-wheels only, so a plugin source change leaves it unchanged.
+FROM core-wheels AS wheels
+
+COPY plugins/qdash-qubex plugins/qdash-qubex
+COPY plugins/qdash-qubex-emulator plugins/qdash-qubex-emulator
+COPY plugins/qdash-slack plugins/qdash-slack
+RUN --mount=type=cache,target=/root/.cache/uv \
+    for project in plugins/qdash-qubex plugins/qdash-qubex-emulator plugins/qdash-slack; do \
     uv build --wheel --out-dir "/wheels/${project}" "${project}" || exit 1; \
     done
 
@@ -157,7 +165,7 @@ FROM installer AS worker-base-builder
 
 RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,from=requirements,source=/requirements,target=/requirements \
-    --mount=type=bind,from=wheels,source=/wheels,target=/wheels \
+    --mount=type=bind,from=core-wheels,source=/wheels,target=/wheels \
     install-role worker-base \
     && uv pip check --python /app/.venv/bin/python
 

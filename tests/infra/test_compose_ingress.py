@@ -253,7 +253,7 @@ def test_api_applies_migrations_before_the_worker_starts(tmp_path: Path) -> None
     api = services["api"]
     migrate, _, serve = api["command"][-1].partition(" && ")
     assert migrate == "python -m qdash.dbmodel.migration run --execute"
-    assert serve.startswith("exec gunicorn main:app ")
+    assert serve.startswith("exec gunicorn qdash.api.main:app ")
     probe = api["healthcheck"]["test"][-1]
     assert "http://127.0.0.1:5715/health" in probe
     # A proxy from .env must not intercept the loopback probe.
@@ -333,13 +333,15 @@ def test_only_host_development_tasks_load_the_dev_overlay() -> None:
     # Migrations run in a one-off api container once MongoDB is healthy, before the
     # worker starts; never on the host, whose CALIB_DATA_PATH differs from the worker's.
     assert wait_for_mongo == f"{overlay} up -d --wait mongo"
+    # The images mount no source, so --build keeps the migrations and the worker at the
+    # checkout's code.
     assert migrate == (
-        f"{overlay} run --rm --no-deps api python -m qdash.dbmodel.migration run --execute"
+        f"{overlay} run --build --rm --no-deps api python -m qdash.dbmodel.migration run --execute"
     )
     # Caddy and the Pi Agent Runtime start with the other development services; the
     # API image does not, and the overlay runs caddy without building the UI image.
-    assert start.startswith(f"{overlay} up -d ")
-    started = set(start.removeprefix(f"{overlay} up -d ").split())
+    assert start.startswith(f"{overlay} up -d --build ")
+    started = set(start.removeprefix(f"{overlay} up -d --build ").split())
     assert {"caddy", "agent-runtime", "prefect-server", "mongo"} <= started
     assert "api" not in started
     assert commands("dev-local-down")[-1] == f"{overlay} down"
@@ -854,12 +856,11 @@ def test_custom_ports_follow_env(tmp_path: Path) -> None:
 
 
 # The API mounts the tasks only for the Agent's source search and, when CALIB_TASKS_PATH
-# is set, reads custom tasks from there; built-in tasks come from its catalog manifest.
+# is set, reads custom tasks from there; built-in tasks come from its catalog manifest. The
+# worker imports the built-in tasks from its installed qdash wheel and mounts none.
 API_CUSTOM_TASKS = "/app/source/qdash/workflow/calibtasks"
-CALIBTASKS_TARGETS = {
-    "api": (API_CUSTOM_TASKS,),
-    "user-flow-worker": ("/app/qdash/workflow/calibtasks",),
-}
+CALIBTASKS_TARGETS = {"api": (API_CUSTOM_TASKS,)}
+LEGACY_WORKER_TASKS = "/app/qdash/workflow/calibtasks"
 
 
 @pytest.mark.parametrize(
@@ -875,10 +876,9 @@ CALIBTASKS_TARGETS = {
 def test_services_mount_calibtasks_from_calib_tasks_path(
     tmp_path: Path, settings: dict[str, str], expected: str
 ) -> None:
-    """CALIB_TASKS_PATH, the name the Python services read, sets every task mount.
+    """CALIB_TASKS_PATH, the name the Python services read, sets the API's task mount.
 
-    The API and the worker see the same tasks. The earlier
-    Compose-only name CALIBTASKS_PATH still works when the new one is unset.
+    The earlier Compose-only name CALIBTASKS_PATH still works when the new one is unset.
     """
     env = LEGACY_ENV + "".join(f"{key}={value}\n" for key, value in settings.items())
     services = render(tmp_path, env)["services"]
@@ -888,8 +888,9 @@ def test_services_mount_calibtasks_from_calib_tasks_path(
         assert {target: sources.get(target) for target in targets} == dict.fromkeys(
             targets, expected
         ), name
-    api_targets = {volume["target"] for volume in services["api"]["volumes"]}
-    assert "/app/qdash/workflow/calibtasks" not in api_targets
+    for name in ("api", "user-flow-worker"):
+        targets = {volume["target"] for volume in services[name]["volumes"]}
+        assert LEGACY_WORKER_TASKS not in targets, name
 
 
 @pytest.mark.parametrize(
@@ -929,8 +930,9 @@ def test_api_and_worker_read_the_same_extra_task_paths(
     env = LEGACY_ENV + "".join(f"{key}={value}\n" for key, value in settings.items())
     services = render(tmp_path, env)["services"]
 
-    for name, targets in CALIBTASKS_TARGETS.items():
+    for name in ("api", "user-flow-worker"):
         assert environment(services[name])["CALIB_TASKS_EXTRA_PATHS"] == expected, name
+    for name, targets in CALIBTASKS_TARGETS.items():
         sources = {volume["target"]: volume["source"] for volume in services[name]["volumes"]}
         assert {target: sources.get(target) for target in targets} == dict.fromkeys(
             targets, str(REPO_ROOT / "src/qdash/workflow/calibtasks")
@@ -938,94 +940,37 @@ def test_api_and_worker_read_the_same_extra_task_paths(
     assert environment(services["api"])["CALIB_TASKS_PATH"] == ""
 
 
-SDK_SERVICES = ("api", "user-flow-worker")
+# The services the root Dockerfile builds, by the target each one runs.
+IMAGE_TARGETS = {"api": "api", "user-flow-worker": "worker"}
+# Mount targets of the source trees the images used to import from; the wheel images import
+# from their installed packages, so a mount there would shadow nothing and is a stale leftover.
+SOURCE_MOUNT_PREFIXES = ("/app/qdash", "/app/sdk", "/app/plugins/qdash-")
 
 
-def test_sdk_calibration_mounts_outside_the_source_tree(tmp_path: Path) -> None:
-    """The SDK's qdash/calibration mounts under /app/sdk, not inside the ./src/qdash mount.
-
-    A nested bind mount at /app/qdash/calibration would make Docker create an empty
-    src/qdash/calibration directory in the host checkout.
-    """
-    services = render(tmp_path)["services"]
-
-    for name in SDK_SERVICES:
-        sources = {volume["target"]: volume["source"] for volume in services[name]["volumes"]}
-        assert sources["/app/sdk/qdash/calibration"] == str(
-            REPO_ROOT / "sdks/python/src/qdash/calibration"
-        ), name
-        assert not any(target.startswith("/app/qdash/calibration") for target in sources), name
-    for dockerfile in ("src/qdash/api/Dockerfile", "src/qdash/workflow/Dockerfile"):
-        pythonpath = next(
-            line
-            for line in (REPO_ROOT / dockerfile).read_text().splitlines()
-            if line.startswith("ENV PYTHONPATH=")
-        )
-        assert "/app/sdk" in pythonpath.removeprefix("ENV PYTHONPATH=").split(":"), dockerfile
-
-
-IMAGE_DOCKERFILES = {
-    "api": "src/qdash/api/Dockerfile",
-    "user-flow-worker": "src/qdash/workflow/Dockerfile",
-}
-
-
-@pytest.mark.parametrize(("service", "dockerfile"), IMAGE_DOCKERFILES.items())
-def test_images_carry_the_source_of_every_installed_plugin(
-    tmp_path: Path, service: str, dockerfile: str
+@pytest.mark.parametrize(("service", "target"), IMAGE_TARGETS.items())
+def test_services_run_the_installed_wheels_of_the_root_dockerfile(
+    tmp_path: Path, service: str, target: str
 ) -> None:
-    """Each workspace plugin the image installs editable has its source where the install points.
+    """The api and worker build from the root Dockerfile and mount no importable source.
 
-    The build stage copies a plugin's pyproject.toml so ``uv sync`` installs it editable from
-    /app/plugins/<plugin>/src; without the source copy, its entry point fails to import in the
-    image. compose.yaml bind-mounts the same path for development.
+    A source mount over a path such as /app/qdash would leave the image running its installed
+    qdash wheel anyway, so the rendered stack must have none; the read-only source under
+    /app/source/qdash is for the Agent's search only.
     """
-    lines = (REPO_ROOT / dockerfile).read_text().splitlines()
-    plugins = [
-        line.split()[1].split("/")[1]
-        for line in lines
-        if line.startswith("COPY plugins/") and line.endswith("/pyproject.toml")
-    ]
-    assert "qdash-slack" in plugins
-    sources = {
-        volume["target"]: volume["source"]
-        for volume in render(tmp_path)["services"][service]["volumes"]
-    }
+    rendered = render(tmp_path)["services"][service]
+    targets = {volume["target"] for volume in rendered["volumes"]}
 
-    for plugin in plugins:
-        (package,) = [
-            init.parent.name
-            for init in (REPO_ROOT / "plugins" / plugin / "src").glob("*/__init__.py")
-        ]
-        relative = f"plugins/{plugin}/src/{package}"
-        assert f"COPY {relative} /app/{relative}" in lines, (dockerfile, plugin)
-        assert sources[f"/app/{relative}"] == str(REPO_ROOT / relative), (service, plugin)
+    assert rendered["build"]["dockerfile"] == "./Dockerfile"
+    assert rendered["build"]["target"] == target
+    assert rendered["build"]["args"] == {"QDASH_VERSION": ""}
+    assert not [t for t in targets if t.startswith(SOURCE_MOUNT_PREFIXES)], service
+    assert {"/app/config", "/app/config.d", "/app/calib_data", "/app/logs"} <= targets
 
 
-EXTRA_PLUGINS_ARGS = {
-    "src/qdash/api/Dockerfile": "API_EXTRA_PLUGINS",
-    "src/qdash/workflow/Dockerfile": "WORKFLOW_EXTRA_PLUGINS",
-}
+def test_the_worker_starts_through_the_qdash_command(tmp_path: Path) -> None:
+    worker = render(tmp_path)["services"]["user-flow-worker"]
 
-
-@pytest.mark.parametrize(("dockerfile", "arg"), EXTRA_PLUGINS_ARGS.items())
-def test_images_install_external_plugins_from_a_build_arg(dockerfile: str, arg: str) -> None:
-    """A build arg adds external plugins to the image's venv and is a no-op when empty.
-
-    The install runs in the build stage after ``uv sync``, whose virtual environment the
-    final stage copies, and only when the arg names at least one requirement.
-    """
-    text = (REPO_ROOT / dockerfile).read_text()
-    lines = [line.strip() for line in text.splitlines()]
-    install = f"uv pip install --python /app/.venv/bin/python ${{{arg}}}; \\"
-
-    assert f'ARG {arg}=""' in lines
-    assert f'if [ -n "${{{arg}}}" ]; then \\' in lines
-    assert install in lines
-    sync = next(i for i, line in enumerate(lines) if "uv sync --locked" in line)
-    declared = lines.index(f'ARG {arg}=""')
-    final_stage = max(i for i, line in enumerate(lines) if line.startswith("FROM "))
-    assert sync < declared < lines.index(install) < final_stage
+    assert worker["command"] == ["qdash", "worker", "start"]
 
 
 def test_only_the_worker_loads_the_prefect_logging_settings(tmp_path: Path) -> None:
@@ -1039,7 +984,7 @@ def test_only_the_worker_loads_the_prefect_logging_settings(tmp_path: Path) -> N
     for name, service in services.items():
         if name != "user-flow-worker":
             assert "PREFECT_LOGGING_SETTINGS_PATH" not in environment(service), name
-    dockerfile = (REPO_ROOT / "src/qdash/workflow/Dockerfile").read_text()
+    dockerfile = (REPO_ROOT / "Dockerfile").read_text()
     assert "PREFECT_LOGGING_SETTINGS_PATH" not in dockerfile
 
 

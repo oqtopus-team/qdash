@@ -19,9 +19,10 @@ tasks:
   restart-api:
     dir: "{{.USER_WORKING_DIR}}"
     cmds:
-      - echo "Restarting API service..."
-      - docker compose restart api
-    desc: Restart the API service
+      - echo "Rebuilding and restarting API service..."
+      # The image carries the installed qdash wheel, so new code needs a rebuild.
+      - docker compose up -d --build api
+    desc: Rebuild and restart the API service
 
   generate:
     dotenv: [.env]
@@ -178,11 +179,13 @@ tasks:
       # image, as the API container does at startup. Not on the host: they rewrite
       # stored artifact paths under CALIB_DATA_PATH, which must stay the container
       # path (/app/calib_data) the worker reads. The api service itself never starts.
+      # The images install the checkout's qdash wheels and mount no source, so --build keeps
+      # the migrations and the worker at the checkout's code (cached when unchanged).
       - docker compose -f compose.yaml -f compose.dev-local.yaml up -d --wait mongo
-      - docker compose -f compose.yaml -f compose.dev-local.yaml run --rm --no-deps api python -m qdash.dbmodel.migration run --execute
+      - docker compose -f compose.yaml -f compose.dev-local.yaml run --build --rm --no-deps api python -m qdash.dbmodel.migration run --execute
       # compose.dev-local.yaml points Caddy on UI_PORT at the API and UI of
       # dev-api-local and dev-ui-local and publishes the loopback ports they use.
-      - docker compose -f compose.yaml -f compose.dev-local.yaml up -d mongo postgres prefect-server user-flow-worker agent-runtime caddy
+      - docker compose -f compose.yaml -f compose.dev-local.yaml up -d --build mongo postgres prefect-server user-flow-worker agent-runtime caddy
 
   dev-local-down:
     desc: Stop host API/UI processes and Docker Compose services started for development

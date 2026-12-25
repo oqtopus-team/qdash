@@ -11,8 +11,7 @@ destination is configured.
 
 ## Install
 
-The plugin is the `slack` extra of the root `qdash` project, `qdash-api`, and
-`qdash-workflow`; the extra also installs the plugin's `bot` extra, which adds `slack-sdk` for
+The plugin is the `slack` extra of the root `qdash` project; the extra also installs the plugin's `bot` extra, which adds `slack-sdk` for
 posting with a bot token. The default API and worker images install it. In this workspace,
 `uv sync --all-packages` already installs it. Outside the workspace:
 

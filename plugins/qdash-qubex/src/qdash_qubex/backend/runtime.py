@@ -25,7 +25,7 @@ QUBEX_MODULE: Final = "qubex"
 
 MISSING_QUBEX_MESSAGE: Final = (
     "QubexBackend is not available. Did you install qubex? "
-    "Install qdash-qubex with its backend extra (qdash-workflow's qubex extra)."
+    "Install qdash-qubex with its backend extra (qdash-qubex[backend]), as the worker image does."
 )
 
 

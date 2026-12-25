@@ -1,17 +1,17 @@
-"""The root Dockerfile builds the QDash images from same-commit wheels; compose.wheel.yaml runs them.
+"""The root Dockerfile builds every QDash API and worker image from same-commit wheels.
 
 Each role installs wheels of the workspace projects into /app/.venv, with every third-party
 package pinned by `uv export --locked`, so nothing imports from a source copy or PYTHONPATH.
-The API carries the qubex manifests without the qubex library; worker-base carries no
-workspace plugin; worker adds them. compose.wheel.yaml swaps only the api and worker builds
-and drops the source mounts, so `docker compose up -d` without it is the rollback.
+The API carries the qubex manifests without the qubex library; worker-base carries QDash core
+without any workspace plugin, and a custom backend's image starts FROM it and installs its
+plugin with uv; worker adds the workspace plugins. compose.yaml builds the api and worker
+targets, and publish-images.yml publishes them with worker-base as qdash-api, qdash-workflow,
+and qdash-worker-base.
 """
 
 from __future__ import annotations
 
 import json
-import os
-import shutil
 import subprocess
 import sys
 import tomllib
@@ -22,28 +22,19 @@ from typing import Any
 import pytest
 import yaml
 from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
 from packaging.version import Version
-
-# The module-scoped compose render must stay in one worker process.
-pytestmark = pytest.mark.xdist_group("wheel_dockerfile")
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DOCKERFILE = REPO_ROOT / "Dockerfile"
 ROOT_COMPOSE = REPO_ROOT / "compose.yaml"
-WHEEL_COMPOSE = REPO_ROOT / "compose.wheel.yaml"
-ENV_EXAMPLE = REPO_ROOT / ".env.example"
 
-WHEEL_SERVICES = {"api": "api", "user-flow-worker": "worker"}
-WORKSPACE_PROJECTS = (
-    ".",
-    "sdks/python",
-    "sdks/plugin-python",
-    "plugins/qdash-qubex",
-    "plugins/qdash-qubex-emulator",
-    "plugins/qdash-slack",
-)
-# Mount targets of the source trees the legacy images import; the wheel images import none.
-SOURCE_MOUNT_PREFIXES = ("/app/qdash", "/app/sdk/", "/app/plugins/")
+COMPOSE_TARGETS = {"api": "api", "user-flow-worker": "worker"}
+CORE_PROJECTS = (".", "sdks/python", "sdks/plugin-python")
+PLUGIN_PROJECTS = ("plugins/qdash-qubex", "plugins/qdash-qubex-emulator", "plugins/qdash-slack")
+WORKSPACE_PROJECTS = (*CORE_PROJECTS, *PLUGIN_PROJECTS)
+# The source trees the images imported before they installed wheels.
+LEGACY_SOURCE_DIRS = ("/app/qdash", "/app/sdk", "/app/plugins/")
 
 
 @dataclass
@@ -152,19 +143,59 @@ def test_roles_install_without_resolution() -> None:
     assert all("--no-deps" in line for line in installs)
 
 
-def test_wheels_are_built_for_every_workspace_project() -> None:
-    (build,) = stage("wheels").lines("RUN")
+def built_projects(name: str) -> list[str]:
+    """The projects the wheel loop of a stage builds, in order."""
+    (build,) = stage(name).lines("RUN")
+    loop = build.split("for project in ", 1)[1].split("; do", 1)[0]
+    return loop.split()
 
-    assert "uv build --wheel" in build
-    assert "SETUPTOOLS_SCM_PRETEND_VERSION" in build
+
+def test_wheels_are_built_for_every_workspace_project() -> None:
+    (core,) = stage("core-wheels").lines("RUN")
+
+    assert built_projects("core-wheels") == list(CORE_PROJECTS)
+    assert built_projects("wheels") == list(PLUGIN_PROJECTS)
+    assert stage("wheels").base == "core-wheels"
+    assert "uv build --wheel" in core
+    assert "uv build --wheel" in stage("wheels").lines("RUN")[0]
+    # Only qdash, qdash-sdk, and qdash-plugin-sdk version from git; the plugins carry theirs.
+    assert "SETUPTOOLS_SCM_PRETEND_VERSION" in core
+    assert "SETUPTOOLS_SCM_PRETEND_VERSION" not in " ".join(stage("wheels").instructions)
     for project in WORKSPACE_PROJECTS:
-        assert f" {project} " in f" {build.replace(';', ' ')} ", project
-        assert (REPO_ROOT / project / "pyproject.toml").is_file()
+        assert (REPO_ROOT / project / "pyproject.toml").is_file(), project
+
+
+def test_worker_base_installs_no_workspace_plugin() -> None:
+    """worker-base reads its wheels from core-wheels, which holds no plugin source.
+
+    A plugin change then leaves qdash-worker-base and the emulator images built FROM it alone.
+    """
+    builder = " ".join(stage("worker-base-builder").lines("RUN"))
+
+    assert "--mount=type=bind,from=core-wheels,source=/wheels,target=/wheels" in builder
+    assert "from=wheels," not in builder
+    assert not [line for line in stage("core-wheels").lines("COPY") if "plugins/" in line]
+    assert not [line for line in stage("worker-base").lines("COPY") if "plugins/" in line]
+
+
+def test_worker_base_registers_the_bundled_plugin_sdk() -> None:
+    """A plugin image FROM worker-base must not download qdash-plugin-sdk from PyPI.
+
+    worker-base installs qdash without extras, so the plugin SDK must be one of qdash's own
+    requirements for its wheel to be in the image.
+    """
+    pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())
+    names = {
+        canonicalize_name(Requirement(dependency).name)
+        for dependency in pyproject["project"]["dependencies"]
+    }
+
+    assert "qdash-plugin-sdk" in names
 
 
 def default_version() -> str:
     """Run the wheels stage's fallback for an unset QDASH_VERSION against this checkout."""
-    (build,) = stage("wheels").lines("RUN")
+    (build,) = stage("core-wheels").lines("RUN")
     code = build.split("python -c '", 1)[1].split("'", 1)[0]
     result = subprocess.run(  # noqa: S603
         [sys.executable, "-c", code],
@@ -184,14 +215,33 @@ def test_unset_version_satisfies_the_plugin_sdk_requirement() -> None:
         if requirement.name == "qdash-plugin-sdk"
     ]
     version = Version(default_version())
-    instructions = " ".join(stage("wheels").instructions)
+    instructions = " ".join(stage("core-wheels").instructions)
 
-    assert 'ARG QDASH_VERSION=""' in stage("wheels").lines("ARG")
+    assert 'ARG QDASH_VERSION=""' in stage("core-wheels").lines("ARG")
     assert "0.0.0" not in instructions
     assert version.local == "local"
     assert sdk.specifier.contains(version)
-    assert "${QDASH_VERSION:-}" in WHEEL_COMPOSE.read_text()
-    assert "QDASH_VERSION:-0.0.0" not in WHEEL_COMPOSE.read_text()
+    compose = load(ROOT_COMPOSE)["services"]
+    for service in COMPOSE_TARGETS:
+        assert compose[service]["build"]["args"] == {"QDASH_VERSION": "${QDASH_VERSION:-}"}
+
+
+@pytest.mark.parametrize("released", ["1.13.0", "1.13.1b42"])
+def test_published_versions_satisfy_the_plugin_sdk_requirement(released: str) -> None:
+    """publish-images.yml passes a release (X.Y.Z) or a beta (X.Y.ZbN) as QDASH_VERSION.
+
+    A beta is a pre-release, which a resolver keeps once it is installed, as uv does when a
+    plugin image installs onto worker-base.
+    """
+    pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())
+    (sdk,) = [
+        requirement
+        for requirement in map(Requirement, pyproject["project"]["dependencies"])
+        if requirement.name == "qdash-plugin-sdk"
+    ]
+
+    assert str(Version(released)) == released
+    assert sdk.specifier.contains(released, prereleases=True)
 
 
 @pytest.mark.parametrize("name", ["api-builder", "worker-base-builder", "worker"])
@@ -277,93 +327,66 @@ def test_worker_installs_its_role_and_extra_plugins() -> None:
     assert "${WORKFLOW_EXTRA_PLUGINS}" in runs[1]
 
 
+def test_api_installs_extra_plugins_from_a_build_arg() -> None:
+    """API_EXTRA_PLUGINS adds external plugins to the API's environment; empty, it is a no-op."""
+    runs = stage("api-builder").lines("RUN")
+
+    assert 'ARG API_EXTRA_PLUGINS=""' in stage("api-builder").lines("ARG")
+    assert "install-role api" in runs[0]
+    install = " ".join(runs[1].split())
+    assert (
+        'if [ -n "${API_EXTRA_PLUGINS}" ]; then uv pip install ${API_EXTRA_PLUGINS}; fi' in install
+    )
+
+
+def test_api_plugin_images_bring_their_own_uv() -> None:
+    """The API image ships no uv; each plugin's Dockerfile.api mounts uv for its install.
+
+    The worker plugin images rely on worker-base's /bin/uv instead.
+    """
+    api_copies = " ".join(stage("api").lines("COPY"))
+    assert "/bin/uv" not in api_copies
+    api_images = sorted(REPO_ROOT.glob("plugins/*/Dockerfile.api"))
+    assert api_images
+    for dockerfile in api_images:
+        text = dockerfile.read_text()
+        assert "--mount=from=ghcr.io/astral-sh/uv:latest,source=/uv,target=/bin/uv" in text
+        assert "uv pip install --python /app/.venv/bin/python --no-deps" in text
+    for dockerfile in sorted(REPO_ROOT.glob("plugins/*/Dockerfile")):
+        text = dockerfile.read_text()
+        assert "ARG QDASH_WORKER_BASE=ghcr.io/oqtopus-team/qdash-worker-base" in text, dockerfile
+        assert "uv pip install " in text, dockerfile
+
+
 def load(path: Path) -> dict[str, Any]:
-    """Parse a compose file; the !override merge tag only marks a list compose.yaml replaces."""
-    document: dict[str, Any] = yaml.safe_load(path.read_text().replace(" !override", ""))
+    document: dict[str, Any] = yaml.safe_load(path.read_text())
     return document
 
 
-def test_overlay_replaces_only_the_api_and_worker_builds() -> None:
-    overlay = load(WHEEL_COMPOSE)["services"]
-
-    assert set(overlay) == set(WHEEL_SERVICES)
-    for service, target in WHEEL_SERVICES.items():
-        assert set(overlay[service]) == {"build", "volumes", "command"}
-        assert overlay[service]["build"]["dockerfile"] == "./Dockerfile"
-        assert overlay[service]["build"]["target"] == target
-    assert "volumes: !override" in WHEEL_COMPOSE.read_text()
-    assert overlay["user-flow-worker"]["command"] == ["qdash", "worker", "start"]
-    assert " qdash.api.main:app " in overlay["api"]["command"][2]
-
-
-@pytest.mark.parametrize("service", list(WHEEL_SERVICES))
-def test_overlay_keeps_every_mount_but_the_source(service: str) -> None:
-    base = load(ROOT_COMPOSE)["services"][service]["volumes"]
-    overlay = load(WHEEL_COMPOSE)["services"][service]["volumes"]
-    data = [
-        volume
-        for volume in base
-        if not any(f":{prefix}" in volume for prefix in SOURCE_MOUNT_PREFIXES)
+@pytest.mark.parametrize(("service", "target"), list(COMPOSE_TARGETS.items()))
+def test_compose_builds_the_root_dockerfile_without_source_mounts(
+    service: str, target: str
+) -> None:
+    spec = load(ROOT_COMPOSE)["services"][service]
+    targets = [
+        volume.split(":")[-2] if volume.endswith(":ro") else volume.split(":")[-1]
+        for volume in spec["volumes"]
     ]
 
-    assert len(data) < len(base)
-    assert sorted(overlay) == sorted(data)
-
-
-def render(*files: Path) -> dict[str, Any]:
-    """Render compose files with .env.example and every profile, as test_compose_parity does."""
-    if shutil.which("docker") is None:
-        pytest.skip("Docker Compose CLI is not installed")
-    command = ["docker", "compose", "--project-directory", str(REPO_ROOT)]
-    for path in files:
-        command += ["-f", str(path)]
-    command += ["--env-file", str(ENV_EXAMPLE), "--profile", "agent", "--profile", "tunnel"]
-    command += ["config", "--format", "json", "--no-env-resolution"]
-    environment = {
-        key: value
-        for key, value in os.environ.items()
-        if key in {"PATH", "HOME"} or key.startswith("DOCKER_")
+    assert spec["build"] == {
+        "context": ".",
+        "dockerfile": "./Dockerfile",
+        "target": target,
+        "args": {"QDASH_VERSION": "${QDASH_VERSION:-}"},
     }
-    result = subprocess.run(  # noqa: S603
-        command, capture_output=True, check=False, cwd=REPO_ROOT, env=environment, text=True
+    assert not [t for t in targets if t.startswith(LEGACY_SOURCE_DIRS)], service
+
+
+def test_compose_commands_run_the_installed_entry_points() -> None:
+    services = load(ROOT_COMPOSE)["services"]
+    api_command = services["api"]["command"]
+
+    assert services["user-flow-worker"]["command"] == ["qdash", "worker", "start"]
+    assert api_command[2].startswith(
+        "python -m qdash.dbmodel.migration run --execute && exec gunicorn qdash.api.main:app "
     )
-    assert result.returncode == 0, result.stderr
-    compose: dict[str, Any] = json.loads(result.stdout)
-    return compose
-
-
-@pytest.fixture(scope="module")
-def stacks() -> tuple[dict[str, Any], dict[str, Any]]:
-    return render(ROOT_COMPOSE), render(ROOT_COMPOSE, WHEEL_COMPOSE)
-
-
-def test_rendered_overlay_leaves_other_services_alone(
-    stacks: tuple[dict[str, Any], dict[str, Any]],
-) -> None:
-    base, wheel = stacks
-
-    assert set(base["services"]) == set(wheel["services"])
-    for name, service in base["services"].items():
-        if name in WHEEL_SERVICES:
-            changed = {"build", "volumes", "command"}
-            assert {k: v for k, v in service.items() if k not in changed} == {
-                k: v for k, v in wheel["services"][name].items() if k not in changed
-            }
-        else:
-            assert wheel["services"][name] == service, name
-    assert wheel["volumes"] == base["volumes"]
-
-
-@pytest.mark.parametrize(("service", "target"), list(WHEEL_SERVICES.items()))
-def test_rendered_overlay_runs_the_wheel_images(
-    stacks: tuple[dict[str, Any], dict[str, Any]], service: str, target: str
-) -> None:
-    base, wheel = stacks
-    rendered = wheel["services"][service]
-    targets = {volume["target"] for volume in rendered["volumes"]}
-    base_targets = {volume["target"] for volume in base["services"][service]["volumes"]}
-
-    assert rendered["build"]["dockerfile"] == "./Dockerfile"
-    assert rendered["build"]["target"] == target
-    assert not any(t.startswith(SOURCE_MOUNT_PREFIXES) for t in targets)
-    assert targets == {t for t in base_targets if not t.startswith(SOURCE_MOUNT_PREFIXES)}

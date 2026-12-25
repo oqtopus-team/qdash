@@ -118,8 +118,8 @@ also load. If either fails, inspect the terminal running `task dev-local` and us
 make changes in a second terminal with the same Nix or DevContainer environment.
 
 `UI_PORT` changes the browser port. `task dev-local-down` stops the stack.
-To run the API and worker from the preview wheel-based images instead of the mounted source, see
-[Wheel-Based Images](/developer-guide/wheel-images/).
+`task deploy-local` runs the API and worker from images built from the checkout, without source
+mounts; see [Container Images](/developer-guide/wheel-images/).
 To start components separately, use `task dev-services`, `task dev-api-local`, and `task dev-ui-local`.
 The local API runs metric scripts as local subprocesses.
 
