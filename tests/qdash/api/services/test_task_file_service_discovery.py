@@ -203,6 +203,16 @@ def test_task_discovery_closes_descriptors_when_stopped_early(
     assert len(list(Path("/dev/fd").iterdir())) == baseline
 
 
+def _install_plugin_backends(monkeypatch: pytest.MonkeyPatch, *backends: str) -> None:
+    """The installed plugins provide exactly ``backends`` and all of them load."""
+    monkeypatch.setattr(plugins_config, "_plugin_backend_names", lambda: list(backends))
+    monkeypatch.setattr(
+        plugins_config,
+        "_installed_backends",
+        lambda: plugins_config._InstalledBackends(provided=backends, complete=True),
+    )
+
+
 def test_get_backend_config_accepts_adapter_without_exposing_it(
     monkeypatch, tmp_path: Path
 ) -> None:
@@ -217,7 +227,7 @@ def test_get_backend_config_accepts_adapter_without_exposing_it(
         encoding="utf-8",
     )
     monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", config_dir)
-    monkeypatch.setattr(plugins_config, "_plugin_backend_names", list)
+    _install_plugin_backends(monkeypatch)
     monkeypatch.delenv("DEFAULT_BACKEND", raising=False)
     ConfigLoader.clear_cache()
     clear_plugins_config_cache()
@@ -249,7 +259,7 @@ def lab_backend(monkeypatch, tmp_path: Path):
     config_dir = tmp_path / "config"
     (config_dir / "app").mkdir(parents=True)
     monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", config_dir)
-    monkeypatch.setattr(plugins_config, "_plugin_backend_names", lambda: ["my_lab"])
+    _install_plugin_backends(monkeypatch, "my_lab")
     monkeypatch.delenv("DEFAULT_BACKEND", raising=False)
 
     def write(content: str) -> TaskFileService:

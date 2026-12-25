@@ -3,7 +3,11 @@
 from __future__ import annotations
 
 import copy
+import logging
 import os
+import sys
+import threading
+from dataclasses import dataclass
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
@@ -13,7 +17,12 @@ from qdash.common.config.loader import ConfigLoader, PluginsConfigError
 from qdash.common.work_pools import DEFAULT_WORK_POOL, is_valid_work_pool_name
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
+
+logger = logging.getLogger(__name__)
+
+_reported_default_fallbacks: set[tuple[str, str]] = set()
+_reported_lock = threading.Lock()
 
 
 class BackendDefinition(BaseModel):
@@ -88,6 +97,27 @@ def describe_validation_error(error: ValidationError) -> str:
     return "; ".join(problems)
 
 
+def unknown_plugin_settings(data: Mapping[Any, Any]) -> list[str]:
+    """The dotted names of the settings in plugin configuration ``data`` no model defines.
+
+    The services ignore them; ``qdash server config validate`` reports them, so a
+    misspelling such as ``plugins.slack.enable`` does not go unnoticed. Only the top level,
+    each ``plugins`` entry, and each ``backends`` entry are checked: a plugin's ``config`` is
+    for its ``config_schema``, and ``options`` for its backend. Names, never values.
+    """
+    unknown = [str(key) for key in data if key not in PluginsConfig.model_fields]
+    for section, model in (("plugins", PluginEntryConfig), ("backends", BackendDefinition)):
+        entries = data.get(section)
+        if not isinstance(entries, dict):
+            continue
+        for name, entry in entries.items():
+            if isinstance(entry, dict):
+                unknown.extend(
+                    f"{section}.{name}.{key}" for key in entry if key not in model.model_fields
+                )
+    return unknown
+
+
 @lru_cache(maxsize=1)
 def load_plugins_config() -> PluginsConfig:
     """Load the deployment plugin configuration from ``config/app/plugins.yaml``.
@@ -98,7 +128,8 @@ def load_plugins_config() -> PluginsConfig:
     """
     data = ConfigLoader.load_plugins()
     try:
-        return PluginsConfig(**data)
+        # model_validate, not PluginsConfig(**data): a YAML key such as 1 is not a keyword.
+        return PluginsConfig.model_validate(data)
     except ValidationError as e:
         msg = f"Invalid plugin configuration: {describe_validation_error(e)}"
         # The cause would quote the values; drop it.
@@ -261,16 +292,109 @@ def get_default_backend() -> str:
     Resolution order: the ``DEFAULT_BACKEND`` environment variable, then
     ``default_backend`` in ``plugins.yaml``, then the first available backend (see
     :func:`get_available_backends`). Returns an empty string when none of them is set.
+
+    A ``default_backend`` from ``plugins.yaml`` that is certainly not installed gives way to
+    the first installed backend, with a warning: the bundled ``default_backend: qubex`` would
+    otherwise break an installation that has only another backend plugin. See
+    :func:`_installed_default_backend` for when that applies; ``DEFAULT_BACKEND`` is always
+    taken as it is.
     """
     env_backend = os.environ.get("DEFAULT_BACKEND", "")
     if env_backend:
         return env_backend
     config = load_plugins_config()
     if config.default_backend:
-        return config.default_backend
+        return _installed_default_backend(config)
     if config.backends:
         return next(iter(config.backends))
     return next(iter(get_available_backends()), "")
+
+
+def _installed_default_backend(config: PluginsConfig) -> str:
+    """``config.default_backend``, or the first installed backend when it is not installed.
+
+    The configured name is kept whenever it might run: ``plugins.yaml`` gives it an
+    ``adapter``, ``register_backend()`` registered it in this process, an enabled plugin
+    provides it, no plugin provides any backend, or some installed plugin is disabled or fails
+    to load and might be the one that provides it. Only then does the first backend an
+    ``adapter``, a registration, or an enabled plugin provides replace it, so a broken or
+    disabled hardware plugin never silently hands its runs to another backend. One plugin
+    discovery answers both what the plugins provide and whether every one of them loaded.
+    """
+    name = config.default_backend
+    with_adapter = {
+        backend for backend, definition in config.backends.items() if definition.adapter is not None
+    }
+    registered = _registered_backend_names()
+    if name in with_adapter or name in registered:
+        return name
+    installed = _installed_backends()
+    provided = set(installed.provided)
+    if not provided or name in provided or not installed.complete:
+        return name
+    runnable = provided | with_adapter | registered
+    candidates = dict.fromkeys([*config.backends, *installed.provided, *sorted(registered)])
+    fallback = next((backend for backend in candidates if backend in runnable), None)
+    if fallback is None:
+        return name
+    with _reported_lock:
+        first_report = (name, fallback) not in _reported_default_fallbacks
+        _reported_default_fallbacks.add((name, fallback))
+    if first_report:
+        logger.warning(
+            "Default backend %r from plugins.yaml is not installed; using %r. Set "
+            "DEFAULT_BACKEND or default_backend in the configuration override to choose one.",
+            name,
+            fallback,
+        )
+    return fallback
+
+
+@dataclass(frozen=True)
+class _InstalledBackends:
+    """What one plugin discovery found.
+
+    ``provided`` holds the backends of the enabled plugins that load, in plugin id order.
+    ``complete`` is whether every installed plugin is enabled and loads: only then is a
+    backend no loaded plugin provides certainly not installed, since a disabled plugin is
+    never loaded and its backends are unknown.
+    """
+
+    provided: tuple[str, ...]
+    complete: bool
+
+
+def _installed_backends() -> _InstalledBackends:
+    """The backends the installed plugins provide, and whether every plugin loaded, at once."""
+    # Imported here: the plugin registry reads this module to skip disabled plugins.
+    from qdash.common.plugins.registry import (
+        discover_disabled_plugins,
+        discover_plugins_with_errors,
+    )
+
+    specs, errors = discover_plugins_with_errors()
+    provided = tuple(dict.fromkeys(backend.name for spec in specs for backend in spec.backends))
+    if errors:
+        return _InstalledBackends(provided=provided, complete=False)
+    disabled_specs, disabled_claims = discover_disabled_plugins()
+    return _InstalledBackends(
+        provided=provided, complete=not disabled_specs and not disabled_claims
+    )
+
+
+_WORKFLOW_BACKEND_REGISTRY = "qdash.workflow.backends.registry"
+
+
+def _registered_backend_names() -> frozenset[str]:
+    """The backends ``register_backend()`` registered in this process.
+
+    Read only when the workflow backend registry is already imported: without it nothing can
+    have been registered, and importing it here would load the workflow from the API.
+    """
+    module = sys.modules.get(_WORKFLOW_BACKEND_REGISTRY)
+    if module is None:
+        return frozenset()
+    return frozenset(module.registered_backend_names())
 
 
 def is_task_available(task_name: str, backend: str) -> bool:
@@ -305,3 +429,5 @@ def clear_cache() -> None:
     """Clear the configuration cache."""
     load_plugins_config.cache_clear()
     ConfigLoader.clear_cache()
+    with _reported_lock:
+        _reported_default_fallbacks.clear()

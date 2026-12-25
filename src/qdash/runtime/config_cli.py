@@ -7,7 +7,12 @@ configuration and exits 1 on an error, 0 otherwise:
 
 - Errors: the home or override directory inside the SDK's ``$XDG_CONFIG_HOME/qdash`` or
   holding a ``config.toml``, an invalid port or count, a value :class:`qdash.config.Settings`
-  rejects, and an override YAML file that does not parse.
+  rejects, an override YAML file that does not parse, and a plugin configuration that cannot
+  be loaded: an ``app/plugins.yaml`` or ``plugins/<plugin id>.yaml`` that holds an unknown or
+  invalid setting, a ``config`` that an enabled, installed plugin's ``config_schema``
+  rejects, or a plugin file with an invalid name or a link out of the override directory. A
+  ``plugins/*.yml`` file, which is never read, and a plugin or schema that cannot be loaded
+  to check its ``config`` are warnings.
 - Warnings, outside a container only: values that belong to Docker Compose, such as
   ``MONGO_HOST=mongo``, a ``prefect-server`` URL, or ``/app/...`` paths that do not exist, and,
   for a managed instance, links that would point at another port than the one serving the UI.
@@ -17,6 +22,7 @@ Neither command starts, connects to, or writes anything, and neither prints a se
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sys
@@ -34,7 +40,9 @@ from qdash.runtime.config_view import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Generator, Iterator, Mapping
+
+    from qdash.common.config.plugins import PluginsConfig
 
 Level = Literal["error", "warning", "note"]
 
@@ -139,44 +147,177 @@ def _number_findings(
             yield Finding("error", "invalid-setting", f"{name}: {reason}")
 
 
-def _yaml_problem(exc: Exception) -> str:
-    """Why a file is not valid YAML, without any of its text.
-
-    PyYAML quotes the offending line in its messages, and even its problem text can quote
-    input, such as an undefined alias or an unknown tag, which may be a password. Only a
-    fixed message and the position are kept.
-    """
+def _override_yaml_problems(effective: Mapping[str, str]) -> list[tuple[Path, str]]:
+    """Each override YAML file that does not parse, with why; never any of its text."""
     import yaml
 
-    if isinstance(exc, yaml.MarkedYAMLError):
-        mark = exc.problem_mark
-        if mark is not None:
-            return f"invalid YAML at line {mark.line + 1}, column {mark.column + 1}"
-        return "invalid YAML"
-    if isinstance(exc, yaml.YAMLError):
-        return "invalid YAML"
-    if isinstance(exc, UnicodeDecodeError):
-        return "not UTF-8 text"
-    return f"cannot be read ({type(exc).__name__})"
-
-
-def _yaml_findings(effective: Mapping[str, str]) -> Iterator[Finding]:
-    import yaml
-
+    from qdash.common.config.loader import YAML_READ_ERRORS, describe_yaml_error
     from qdash.common.config.paths import resolve_config_dir, resolve_config_override_dir
 
     override_dir = resolve_config_override_dir(resolve_config_dir(effective), effective)
     if override_dir is None or not override_dir.is_dir():
-        return
+        return []
+    problems: list[tuple[Path, str]] = []
     for path in sorted(override_dir.rglob("*")):
         if path.suffix not in {".yaml", ".yml"} or not path.is_file():
             continue
         try:
             yaml.safe_load(path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
-            yield Finding(
-                "error", "override-yaml", f"{path} cannot be read as YAML: {_yaml_problem(exc)}"
+        except YAML_READ_ERRORS as exc:
+            problems.append((path, describe_yaml_error(exc)))
+    return problems
+
+
+def _yaml_findings(problems: list[tuple[Path, str]]) -> Iterator[Finding]:
+    for path, problem in problems:
+        yield Finding("error", "override-yaml", f"{path} cannot be read as YAML: {problem}")
+
+
+def _plugin_findings(effective: Mapping[str, str], unparsable: set[Path]) -> Iterator[Finding]:
+    """Why the services could not load the plugin configuration; never a setting's value.
+
+    A file in ``unparsable`` is already reported as ``override-yaml`` and is not repeated.
+    Unlike the services, which ignore them, unknown settings of ``app/plugins.yaml``, of a
+    plugin entry, and of a backend are errors here, as a misspelled ``enabled`` would
+    otherwise be ignored without a word. A plugin's own ``config`` is checked by its
+    ``config_schema`` instead.
+    """
+    from pydantic import ValidationError
+
+    from qdash.common.config.loader import (
+        PluginsConfigError,
+        PluginsConfigYamlError,
+        list_plugin_override_files,
+        load_plugins_layers,
+        read_plugin_override_file,
+    )
+    from qdash.common.config.paths import resolve_config_dir, resolve_config_override_dir
+    from qdash.common.config.plugins import (
+        PluginsConfig,
+        describe_validation_error,
+        unknown_plugin_settings,
+    )
+
+    config_dir = resolve_config_dir(effective)
+    override_dir = resolve_config_override_dir(config_dir, effective)
+    yield from _ignored_plugin_files(override_dir)
+    unreadable = False
+    for file in list_plugin_override_files(override_dir):
+        if file.path in unparsable:
+            unreadable = True
+            continue
+        try:
+            read_plugin_override_file(file, effective)
+        except PluginsConfigError as exc:
+            unreadable = True
+            yield Finding("error", "plugin-config", str(exc))
+    if unreadable:
+        return
+    try:
+        data = load_plugins_layers(config_dir, override_dir, effective)
+        config = PluginsConfig.model_validate(data)
+    except PluginsConfigYamlError as exc:
+        if exc.path not in unparsable:
+            yield Finding("error", "plugin-config", str(exc))
+        return
+    except PluginsConfigError as exc:
+        yield Finding("error", "plugin-config", str(exc))
+        return
+    except ValidationError as exc:
+        message = f"Invalid plugin configuration: {describe_validation_error(exc)}"
+        yield Finding("error", "plugin-config", message)
+        return
+    for setting in unknown_plugin_settings(data):
+        message = (
+            f"The plugin configuration sets the unknown setting {setting!r}, which QDash "
+            "ignores; check its spelling"
+        )
+        yield Finding("error", "plugin-config", message)
+    yield from _plugin_schema_findings(config, effective)
+
+
+def _ignored_plugin_files(override_dir: Path | None) -> Iterator[Finding]:
+    """A warning for each ``plugins/*.yml`` file, which is never read."""
+    from qdash.common.config.loader import PLUGIN_OVERRIDE_DIR
+
+    if override_dir is None:
+        return
+    try:
+        paths = sorted((override_dir / PLUGIN_OVERRIDE_DIR).glob("*.yml"))
+    except OSError:
+        # An unlistable directory is reported with the plugin files.
+        return
+    for path in paths:
+        if not path.name.startswith("."):
+            message = f"{path} is never read; name a plugin file <plugin id>.yaml"
+            yield Finding("warning", "plugin-config", message)
+
+
+@contextlib.contextmanager
+def _process_environ(environ: Mapping[str, str]) -> Generator[None]:
+    """Make ``os.environ`` hold exactly ``environ`` until the block ends, then restore it.
+
+    A plugin's ``config_schema`` may fall back to environment variables, and it reads them
+    from ``os.environ``; this lets it see the checked environment, ``--env-file`` included.
+    Keep the block free of ``yield`` so no other code runs while the environment is replaced.
+    """
+    saved = dict(os.environ)
+    try:
+        os.environ.clear()
+        os.environ.update(environ)
+        yield
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
+
+
+def _plugin_schema_findings(
+    config: PluginsConfig, effective: Mapping[str, str]
+) -> Iterator[Finding]:
+    """Each enabled, installed plugin whose ``config_schema`` rejects its ``config``.
+
+    ``config`` is the plugin configuration of the checked environment, so the enabled plugins
+    are those it enables: a disabled plugin's entry point is never loaded. Loading a plugin
+    spec and its schema imports the plugin's modules, which only ``validate`` does. Each schema
+    runs with ``os.environ`` set to ``effective`` (see :func:`_process_environ`), so one that
+    falls back to environment variables, as the Slack plugin's does, reads the checked
+    environment, ``--env-file`` included. The messages name the plugin and the rejected
+    settings, never a value.
+    """
+    from qdash.common.plugins.errors import PluginConfigError, describe_error
+    from qdash.common.plugins.registry import get_plugin, installed_plugin_ids
+    from qdash.common.plugins.targets import validate_plugin_config
+
+    for plugin_id in installed_plugin_ids():
+        entry = config.plugins.get(plugin_id)
+        if entry is not None and not entry.enabled:
+            continue
+        try:
+            spec = get_plugin(plugin_id, include_disabled=True)
+        except Exception as exc:
+            message = (
+                f"plugin {plugin_id!r} cannot be loaded, so its config was not checked: "
+                f"{describe_error(exc)}"
             )
+            yield Finding("warning", "plugin-config", message)
+            continue
+        if spec is None or spec.config_schema is None:
+            continue
+        raw = dict(entry.config) if entry is not None else {}
+        finding: Finding | None = None
+        with _process_environ(effective):
+            try:
+                validate_plugin_config(spec, raw)
+            except PluginConfigError as exc:
+                finding = Finding("error", "plugin-config", str(exc))
+            except Exception as exc:
+                message = (
+                    f"plugin {plugin_id!r} config schema {spec.config_schema!r} cannot be "
+                    f"imported, so its config was not checked: {describe_error(exc)}"
+                )
+                finding = Finding("warning", "plugin-config", message)
+        if finding is not None:
+            yield finding
 
 
 def _under_container_root(value: str) -> bool:
@@ -274,10 +415,12 @@ def validate_config(
     container: bool,
 ) -> list[Finding]:
     """Every problem of the configuration; errors first, then warnings, then notes."""
+    yaml_problems = _override_yaml_problems(effective)
     findings = [
         *_sdk_findings(inputs, effective),
         *_number_findings(inputs, effective, view),
-        *_yaml_findings(effective),
+        *_yaml_findings(yaml_problems),
+        *_plugin_findings(effective, {path for path, _problem in yaml_problems}),
     ]
     if container:
         findings.append(
@@ -294,12 +437,21 @@ def validate_config(
     return sorted(findings, key=lambda finding: order[finding.level])
 
 
-def _display(value: Any) -> str:
+def _display(value: Any, separator: str = os.pathsep) -> str:
     if value is None:
         return "(unset)"
     if isinstance(value, list):
-        return os.pathsep.join(str(entry) for entry in value) if value else "(none)"
+        return separator.join(str(entry) for entry in value) if value else "(none)"
     return str(value)
+
+
+def _source(sources: Mapping[str, str], key: str) -> str:
+    """The source of ``key``, or of the nearest group above it, such as ``plugins.entries``."""
+    while key:
+        if key in sources:
+            return sources[key]
+        key = key.rpartition(".")[0]
+    return "default"
 
 
 def _rows(data: Mapping[str, Any], prefix: str = "") -> Iterator[tuple[str, Any]]:
@@ -323,9 +475,10 @@ def render_view(view: ConfigView, *, show_sources: bool) -> list[str]:
         rows = list(_rows(values))
         width = max(len(key) for key, _ in rows)
         for key, value in rows:
-            line = f"  {key:<{width}}  {_display(value)}"
+            separator = ", " if key.endswith("config_keys") else os.pathsep
+            line = f"  {key:<{width}}  {_display(value, separator)}"
             if show_sources:
-                line += f"  [{view.sources.get(f'{section}.{key}', 'default')}]"
+                line += f"  [{_source(view.sources, f'{section}.{key}')}]"
             lines.append(line)
     return lines
 

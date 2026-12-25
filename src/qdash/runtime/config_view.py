@@ -10,7 +10,9 @@ read with the resolvers the API and the worker use themselves
 :class:`qdash.config.Settings`), so the view cannot drift from what the services do.
 
 Every value is shown through :func:`qdash.common.env_registry.redact_value`: no password,
-token, or URL credential is ever printed.
+token, or URL credential is ever printed. The plugin configuration (``app/plugins.yaml`` and
+the override layer's ``plugins/<plugin id>.yaml``) is shown by plugin: whether it is enabled
+and the names of its ``config`` settings, never their values.
 """
 
 from __future__ import annotations
@@ -38,6 +40,7 @@ SOURCE_ENV = "env"
 SOURCE_ENV_FILE = "env-file"
 SOURCE_INSTANCE = "instance-default"
 SOURCE_DEFAULT = "default"
+SOURCE_CONFIG_FILE = "config-file"
 
 CONTAINER_LOG_DIR = "/app/logs"
 """Where the API and the worker write their logs without ``QDASH_LOG_DIR``."""
@@ -227,6 +230,79 @@ def _int_or_raw(name: str, raw: str | None, parse: Callable[[str], int | None]) 
         return f"invalid: {redact_value(name, raw)}"
 
 
+def _leaf_keys(data: Mapping[str, Any], prefix: str) -> list[str]:
+    """The dotted keys of the non-mapping values of ``data``, and of its empty mappings."""
+    keys: list[str] = []
+    for key, value in data.items():
+        if isinstance(value, dict) and value:
+            keys.extend(_leaf_keys(value, f"{prefix}{key}."))
+        else:
+            keys.append(f"{prefix}{key}")
+    return keys
+
+
+def plugins_data_dir(effective: Mapping[str, str]) -> Path | None:
+    """``$QDASH_HOME/data/plugins``, the parent of the plugins' data directories, or None.
+
+    Without ``QDASH_HOME`` each plugin falls back to its own container or repository path
+    (see ``qdash.plugin_sdk.resolve_plugin_data_dir``), so there is no common directory.
+    """
+    home = effective.get(HOME_ENV, "")
+    # Blank means unset; any other value is a path as given, spaces included, as in the SDK.
+    if not home.strip():
+        return None
+    return Path(home).expanduser().resolve() / "data" / "plugins"
+
+
+def plugins_section(
+    config_dir: Path, override_dir: Path | None, environ: Mapping[str, str]
+) -> dict[str, Any]:
+    """The plugin configuration the services would load, by plugin, without any setting value.
+
+    ``entries`` maps each plugin ``plugins.yaml`` or a plugin file configures to whether it is
+    enabled, the names of its ``config`` settings, and its ``plugins/<plugin id>.yaml``.
+    ``error`` says, without quoting a value, why the configuration cannot be loaded.
+    """
+    from pydantic import ValidationError
+
+    from qdash.common.config.loader import (
+        PluginsConfigError,
+        list_plugin_override_files,
+        load_plugins_layers,
+    )
+    from qdash.common.config.plugins import PluginsConfig, describe_validation_error
+
+    files = list_plugin_override_files(override_dir)
+    by_id = {file.plugin_id: file for file in files if file.plugin_id is not None}
+    section: dict[str, Any] = {
+        "default_backend": None,
+        "override_files": [str(file.path) for file in files],
+        "entries": {},
+        "error": None,
+    }
+    try:
+        config = PluginsConfig.model_validate(
+            load_plugins_layers(config_dir, override_dir, environ)
+        )
+    except PluginsConfigError as exc:
+        section["error"] = str(exc)
+    except ValidationError as exc:
+        section["error"] = f"Invalid plugin configuration: {describe_validation_error(exc)}"
+    except OSError as exc:
+        section["error"] = f"app/plugins.yaml cannot be read ({type(exc).__name__})"
+    else:
+        section["default_backend"] = config.default_backend or None
+        section["entries"] = {
+            plugin_id: {
+                "enabled": entry.enabled,
+                "config_keys": sorted(str(key) for key in entry.config),
+                "override_file": str(by_id[plugin_id].path) if plugin_id in by_id else None,
+            }
+            for plugin_id, entry in sorted(config.plugins.items())
+        }
+    return section
+
+
 def build_view(inputs: ConfigInputs, effective: Mapping[str, str]) -> ConfigView:
     """The configuration of ``effective`` as the services resolve it, redacted."""
     from pydantic import ValidationError
@@ -273,6 +349,11 @@ def build_view(inputs: ConfigInputs, effective: Mapping[str, str]) -> ConfigView
             "paths.calib_data_dir", ("CALIB_DATA_PATH",), str(resolve_calib_data_base(effective))
         ),
         "config_path": item("paths.config_path", ("CONFIG_PATH",), env("CONFIG_PATH")),
+        "plugins_data_dir": item(
+            "paths.plugins_data_dir",
+            (HOME_ENV,),
+            str(data_dir) if (data_dir := plugins_data_dir(effective)) is not None else None,
+        ),
         "calib_tasks_extra_paths": item(
             "paths.calib_tasks_extra_paths",
             ("CALIB_TASKS_EXTRA_PATHS",),
@@ -347,6 +428,9 @@ def build_view(inputs: ConfigInputs, effective: Mapping[str, str]) -> ConfigView
             "backend.default_backend", ("DEFAULT_BACKEND",), env("DEFAULT_BACKEND")
         ),
     }
+    plugins = plugins_section(config_dir, override_dir, effective)
+    for key in _leaf_keys(plugins, "plugins."):
+        sources[key] = SOURCE_CONFIG_FILE
     resources = {
         name: item(
             f"worker.resource_defaults.{name}",
@@ -377,6 +461,7 @@ def build_view(inputs: ConfigInputs, effective: Mapping[str, str]) -> ConfigView
         "prefect": prefect,
         "ports": ports,
         "backend": backend,
+        "plugins": plugins,
         "worker": worker,
     }
     return ConfigView(data=data, sources=sources, settings_errors=settings_errors)

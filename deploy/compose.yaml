@@ -31,6 +31,9 @@ x-workflow-environment: &workflow-environment
   QDASH_CONFIG_DIR: /app/config
   # Files under QDASH_CONFIG_OVERRIDE_PATH are merged over the image's /app/config.
   QDASH_CONFIG_OVERRIDE_DIR: /app/config.d
+  # QDASH_HOME is the home of `qdash server start` on a host. Kept out of the containers,
+  # where it would place the Qubex tree under it instead of the /app/config/qubex-config mount.
+  QDASH_HOME: ""
 
 # The isolation agent-sandbox and metric-runner share: no network, a read-only
 # root, and root only to prepare per-user directories and drop to that uid.

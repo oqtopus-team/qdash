@@ -64,6 +64,10 @@ TOPOLOGY_KEYS = frozenset(
         "paths.calib_data_dir",
         "paths.config_path",
         "paths.calib_tasks_extra_paths",
+        # $QDASH_HOME/data/plugins; Compose sets no QDASH_HOME, so each plugin uses its mount.
+        "paths.plugins_data_dir",
+        # Read from config_dir: the container's /app/config does not exist on the test host.
+        "plugins.default_backend",
         # Compose publishes the UI on 5714 through Caddy; a managed instance serves it from
         # the API port and has no /prefect proxy.
         "public.public_url",

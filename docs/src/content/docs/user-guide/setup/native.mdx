@@ -136,6 +136,23 @@ configuration directories, hardware settings, and service credentials in the env
 The demo chip's configuration files are in `data/config-tree/demo-16q` under the home, the
 configuration tree an instance uses unless `CONFIG_PATH` names another.
 
+A plugin that resolves its data directory with `resolve_plugin_data_dir()` keeps the data it
+writes at run time in `data/plugins/<plugin id>/` under the home by default, because the
+services run with `QDASH_HOME` set. A variable of the plugin's own that names an existing
+directory wins over the home, and Docker Compose mounts, such as `/app/config/qubex-config`,
+come after it; plugin developers read
+[Keep mutable data](/developer-guide/workflow/plugins/backends-and-tasks/#keep-mutable-data).
+
+The Qubex and `qubex_emulator` backends are the exception in practice. They read their
+configuration tree from `CONFIG_PATH`, and `qdash server start` sets `CONFIG_PATH` to
+`data/config-tree` under the home when it is unset, so they use `data/config-tree`, where
+`--demo` writes `demo-16q`, and not `data/plugins/qubex`. Set `CONFIG_PATH` to use another tree,
+such as a Git checkout of your configuration repository.
+
+These defaults keep each home's plugin data apart. Two instances share it only when you make
+them: by giving both the same `CONFIG_PATH` or plugin variable, or by linking a directory of one
+home into the other.
+
 ## Configure the Instance
 
 `qdash server start` and `qdash worker start` read their settings from environment variables,
@@ -174,6 +191,14 @@ change it, put a file at the same relative path in the override directory: its k
 deep-merged over the bundled file, as files in `/app/config.d` are in Docker Compose. A logging
 file, such as `app/logging/prefect.yaml`, replaces the bundled one instead.
 
+Plugin settings can go in `app/plugins.yaml` of the override directory, or one file per plugin
+in `plugins/<plugin id>.yaml`, which is merged last. Both hold static settings that you edit,
+and plugins never write to them; the data plugins write goes to the directories described in
+[Choose Persistent or Ephemeral Data](#choose-persistent-or-ephemeral-data). For
+example, `~/.local/share/qdash/config.d/plugins/slack.yaml` configures the `slack` plugin; the
+file format is in
+[Enable and configure the plugin](/developer-guide/workflow/plugins/manifest-and-resources/#enable-and-configure-the-plugin).
+
 A local instance reads the override directory `config.d` in its home,
 `~/.local/share/qdash/config.d` by default, unless `--config-override-dir` or
 `QDASH_CONFIG_OVERRIDE_DIR` names another directory. `qdash worker start` reads the directory
@@ -205,8 +230,10 @@ host name, as in [Route Each Instance Through Caddy](#route-each-instance-throug
 ### Check the Configuration
 
 `qdash server config view` prints the configuration `qdash server start` would give its
-services: the directories, the public URLs, the MongoDB and Prefect addresses, the ports, the
-default backend, and the worker defaults. It starts nothing and shows passwords and tokens as
+services: the directories, including `plugins_data_dir`, the public URLs, the MongoDB and
+Prefect addresses, the ports, the default backend, the plugin configuration, and the worker
+defaults. For each configured plugin it shows whether the plugin is enabled, the names of its
+`config` settings without their values, and its `plugins/<plugin id>.yaml` file. It starts nothing and shows passwords and tokens as
 `***`. `--show-sources` adds where each value comes from: `cli`, `env` (the shell),
 `env-file`, `instance-default` (set by the local instance), or `default`:
 
@@ -215,8 +242,11 @@ qdash server config view --env-file ~/qdash/qdash.env --show-sources
 ```
 
 `qdash server config validate` checks the same configuration. It exits with status 1 on an
-error, such as an invalid port, a home or override directory inside `~/.config/qdash`, or an
-override YAML file that does not parse. It only warns about values left over from Docker
+error, such as an invalid port, a home or override directory inside `~/.config/qdash`, an
+override YAML file that does not parse, or a plugin configuration that cannot load, such as a
+`plugins/*.yaml` file with an unknown setting or a `config` that an enabled, installed plugin's
+`config_schema` rejects. The messages name the plugin and the setting, never its value. It only
+warns about values left over from Docker
 Compose, such as `MONGO_HOST=mongo` or `/app/...` paths that do not exist:
 
 ```bash

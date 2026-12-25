@@ -2,14 +2,21 @@
 
 ``resolve_qubex_config_dir()`` finds the tree for the current process, and ``QubexPaths``
 names the files of one chip inside it. Host-side locations are customized through ``.env``
-and the ``compose.yaml`` volume mounts.
+and the ``compose.yaml`` volume mounts, or through ``CONFIG_PATH`` and ``QDASH_HOME`` on a host.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Final
 
-from qdash.plugin_sdk.runtime import CONTAINER_CONFIG_DIR, resolve_runtime_base_path
+from qdash.plugin_sdk.runtime import CONTAINER_CONFIG_DIR
+
+QUBEX_PLUGIN_ID: Final = "qubex"
+"""The plugin id that names the tree's directory under ``$QDASH_HOME/data/plugins``."""
+
+CONFIG_PATH_ENV: Final = "CONFIG_PATH"
+"""Environment variable naming an external Qubex configuration repository."""
 
 QUBEX_CONFIG_BASE: Path = CONTAINER_CONFIG_DIR / "qubex-config"
 """Container directory of the Qubex configuration tree."""
@@ -24,11 +31,18 @@ DEFAULT_CALIB_NOTE_PATH = Path("/app/calib_note.json")
 def resolve_qubex_config_dir() -> Path:
     """Resolve the Qubex configuration tree for host and container execution.
 
-    ``CONFIG_PATH`` wins when it names an existing directory, then the container path,
-    then the repository-local tree.
+    ``CONFIG_PATH`` wins when it names an existing directory, then
+    ``$QDASH_HOME/data/plugins/qubex`` when ``QDASH_HOME`` is set, then the container path,
+    then the repository-local tree (see ``qdash.plugin_sdk.resolve_plugin_data_dir``).
     """
-    return resolve_runtime_base_path(
-        env_name="CONFIG_PATH",
+    # Imported on first use, not with the plugin: an SDK older than contract 1.4.0 lacks it,
+    # and QDash must reach the version handshake of the PluginSpec to reject the plugin with
+    # an incompatibility error instead of an ImportError while loading its entry point.
+    from qdash.plugin_sdk import resolve_plugin_data_dir
+
+    return resolve_plugin_data_dir(
+        QUBEX_PLUGIN_ID,
+        env_name=CONFIG_PATH_ENV,
         container_path=QUBEX_CONFIG_BASE,
         repo_local_path=REPO_QUBEX_CONFIG_BASE,
     )

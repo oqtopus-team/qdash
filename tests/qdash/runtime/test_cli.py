@@ -485,6 +485,22 @@ def test_import_and_version_load_no_server_or_workflow_code(tmp_path: Path) -> N
     assert loaded == []
 
 
+def test_config_view_loads_no_plugin_or_service_code(tmp_path: Path) -> None:
+    """Only ``config validate`` loads the plugins, to check their ``config_schema``."""
+    code = (
+        "import contextlib, io, json, sys\n"
+        "from qdash.runtime import cli\n"
+        "with contextlib.redirect_stdout(io.StringIO()):\n"
+        "    cli.main(['server', 'config', 'view', '--json', '--external'])\n"
+        "heavy = ('qdash.api', 'qdash.workflow', 'qdash.common.plugins', 'qdash_qubex',"
+        " 'qdash_qubex_emulator', 'qdash_slack', 'prefect', 'fastapi', 'pymongo')\n"
+        "print(json.dumps(sorted(m for m in sys.modules"
+        " if any(m == h or m.startswith(h + '.') for h in heavy))))\n"
+    )
+    loaded = json.loads(_run_module(code, tmp_path).stdout)
+    assert loaded == []
+
+
 def test_python_m_runs_the_command_from_any_directory(tmp_path: Path) -> None:
     result = subprocess.run(
         [sys.executable, "-m", "qdash.runtime", "--help"],
