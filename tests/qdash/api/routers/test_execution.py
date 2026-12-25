@@ -932,6 +932,44 @@ def test_calibration_file_endpoints_serve_nothing_outside_calib_data(
     assert b"TOP-SECRET-CONTENT" not in response.content
 
 
+def test_file_endpoints_serve_paths_relative_to_the_calibration_data_root(
+    test_client: TestClient, calib_data: Path
+) -> None:
+    """New task results list relative paths; older ones list absolute paths."""
+    figure = calib_data / "alice" / "fig" / "rabi.png"
+    figure.parent.mkdir(parents=True)
+    figure.write_bytes(b"png")
+
+    for path in ("alice/fig/rabi.png", str(figure), "/app/calib_data/alice/fig/rabi.png"):
+        for endpoint in ("/executions/figure", "/executions/artifact"):
+            response = test_client.get(endpoint, params={"path": path})
+            assert response.status_code == 200, (endpoint, path)
+            assert response.content == b"png"
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["bad\x00.png", "a" * 512 + ".png", "/app/calib_data/" + "a" * 512, "..\\a.png"],
+    ids=["nul", "long-relative", "long-container", "backslash"],
+)
+@pytest.mark.parametrize("endpoint", ["/executions/figure", "/executions/artifact"])
+def test_file_endpoints_report_an_unusable_path_as_missing(
+    test_client: TestClient, calib_data: Path, endpoint: str, path: str
+) -> None:
+    (calib_data / "..\\a.png").write_bytes(b"png")
+
+    assert test_client.get(endpoint, params={"path": path}).status_code == 404
+
+
+def test_file_endpoints_refuse_a_relative_escape(test_client: TestClient, calib_data: Path) -> None:
+    (calib_data.parent / "secret.png").write_bytes(b"TOP-SECRET-CONTENT")
+
+    response = test_client.get("/executions/figure", params={"path": "../secret.png"})
+
+    assert response.status_code == 404
+    assert b"TOP-SECRET-CONTENT" not in response.content
+
+
 def test_artifact_archive_refuses_a_path_outside_calib_data(
     test_client: TestClient,
     calib_data: Path,

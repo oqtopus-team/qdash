@@ -1692,7 +1692,7 @@
           "execution"
         ],
         "summary": "Get a calibration figure by its path",
-        "description": "Fetch a calibration figure by its file path.\n\nRetrieves a PNG image file from the server's filesystem and returns it\nas a streaming response.\n\nParameters\n----------\npath : str\n    Absolute file path to the calibration figure image\n\nReturns\n-------\nFileResponse\n    PNG image data as a file response with media type \"image/png\"\n\nRaises\n------\nHTTPException\n    404 if the file does not exist at the specified path",
+        "description": "Fetch a calibration figure by its file path.\n\nRetrieves a PNG image file from the server's filesystem and returns it\nas a streaming response.\n\nParameters\n----------\npath : str\n    Path of the calibration figure image as the task result lists it, relative to the\n    calibration data root or absolute in older results\n\nReturns\n-------\nFileResponse\n    PNG image data as a file response with media type \"image/png\"\n\nRaises\n------\nHTTPException\n    404 if the file does not exist at the specified path",
         "operationId": "getFigureByPath",
         "parameters": [
           {
@@ -11476,7 +11476,7 @@
           "task-result"
         ],
         "summary": "Download multiple figures as a ZIP file",
-        "description": "Download multiple calibration figures as a ZIP file.\n\nCreates a ZIP archive on temporary storage and serves it without retaining\nthe completed archive in API worker memory.\n\nParameters\n----------\nbody.paths : list[str]\n    List of absolute file paths to the calibration figures\nbody.filename : str\n    Filename for the ZIP archive (default: \"figures.zip\")\n\nReturns\n-------\nFileResponse\n    ZIP archive streamed from a temporary file\n\nRaises\n------\nHTTPException\n    400 if no paths are provided or if any path does not exist",
+        "description": "Download multiple calibration figures as a ZIP file.\n\nCreates a ZIP archive on temporary storage and serves it without retaining\nthe completed archive in API worker memory.\n\nParameters\n----------\nbody.paths : list[str]\n    Paths of the calibration figures as the task results list them\nbody.filename : str\n    Filename for the ZIP archive (default: \"figures.zip\")\n\nReturns\n-------\nFileResponse\n    ZIP archive streamed from a temporary file\n\nRaises\n------\nHTTPException\n    400 if no paths are provided or if any path does not exist",
         "operationId": "downloadFiguresAsZip",
         "security": [
           {
@@ -22903,7 +22903,7 @@
           "file"
         ],
         "summary": "Download file",
-        "description": "Download a raw data file from the server.\n\nParameters\n----------\npath : str\n    Absolute file path to the file to download\n\nReturns\n-------\nFileResponse\n    The file as a downloadable response",
+        "description": "Download a raw data file from the server.\n\nParameters\n----------\npath : str\n    Path of the file as the task result lists it, relative to the calibration data root\n    or absolute in older results\n\nReturns\n-------\nFileResponse\n    The file as a downloadable response",
         "operationId": "downloadFile",
         "security": [
           {

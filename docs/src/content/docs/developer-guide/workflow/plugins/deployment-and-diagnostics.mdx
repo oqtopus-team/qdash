@@ -169,9 +169,10 @@ python -m qdash.workflow.start_worker --backend-only --pool my-lab-pool
 Importing `qdash.workflow` connects to MongoDB, so the `MONGO_*` variables must reach the same
 database as the main worker. `start_worker` puts the `bin` directory of the Python that runs it
 first on `PATH`, so the worker never runs another environment's `prefect`. The worker records the
-paths of the files it writes, so a host worker writing under `$PWD/calib_data` and an API
-container reading `/app/calib_data` must see the same files at the same path: mount the directory
-at matching paths, or run both in containers or both on the host.
+paths of the files it writes relative to its `CALIB_DATA_PATH`, so a host worker writing under
+`$PWD/calib_data` and an API container reading `/app/calib_data` share results when the container
+mounts that directory. A file written outside `CALIB_DATA_PATH` keeps its absolute path and is not
+served.
 
 ### Add the worker to Docker Compose
 
