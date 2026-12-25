@@ -1,0 +1,4 @@
+endpoint: http://base.invalid
+nested:
+  keep: 1
+  drop: 2

@@ -1,0 +1,6 @@
+backends:
+  - qubex
+  - qubex_emulator
+retries: 3
+mode:
+  name: full

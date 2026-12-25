@@ -28,6 +28,8 @@ LOOPBACK = "127.0.0.1"
 DEMO_BACKEND = "qubex_emulator"
 PREFECT_PUBLIC_URL_ENV = "QDASH_PREFECT_PUBLIC_URL"
 """The browser-facing Prefect UI, as ``Settings.qdash_prefect_public_url`` in ``qdash.config``."""
+PREFECT_UI_API_URL_ENV = "PREFECT_SERVER_UI_API_URL"
+"""The Prefect API address the Prefect UI calls from the browser."""
 
 DEMO_DROPPED_PREFIXES = (
     "QUBEX_", "QIBOLAB_", "QDASH_SLACK_", "SLACK_", "OPENAI_", "ANTHROPIC_", "GEMINI_",
@@ -89,7 +91,8 @@ def service_env(
     ``UI_PORT`` becomes ``ui_port`` (the managed Vite), else the API port, except that ``--dev``
     (``dev``) without a managed Vite leaves it as inherited. Flow run links go to the managed
     Prefect server (``QDASH_PREFECT_PUBLIC_URL``), since nothing serves ``/prefect`` here,
-    unless that is set. Site overrides are read from ``<home>/config.d`` unless
+    unless that is set; when it is, the Prefect UI calls its API at ``<that URL>/api``, so a
+    reverse proxy in front of the Prefect server serves both. Site overrides are read from ``<home>/config.d`` unless
     ``QDASH_CONFIG_OVERRIDE_DIR`` names another directory. ``isolated_demo``
     (``--ephemeral --demo``) also drops the host's configuration directories, hardware
     settings, and service credentials, keeps logs, calibration data, and the configuration tree
@@ -141,8 +144,13 @@ def service_env(
     explicit = env.get("UI_PORT", "").strip() or env.get("CLIENT_URL", "").strip()
     if served_on is not None and not explicit:
         env["UI_PORT"] = str(served_on)
-    if isolated_demo or not env.get(PREFECT_PUBLIC_URL_ENV, "").strip():
+    prefect_public_url = env.get(PREFECT_PUBLIC_URL_ENV, "").strip()
+    if isolated_demo or not prefect_public_url:
         env[PREFECT_PUBLIC_URL_ENV] = f"http://{LOOPBACK}:{ports.prefect}"
+    else:
+        # Prefect gives its UI PREFECT_API_URL, a loopback address, unless this is set; a
+        # browser that reaches the UI through a proxy must call the API through it too.
+        env[PREFECT_UI_API_URL_ENV] = f"{prefect_public_url.rstrip('/')}/api"
     if isolated_demo or not env.get(CONFIG_OVERRIDE_DIR_ENV, "").strip():
         env[CONFIG_OVERRIDE_DIR_ENV] = str(layout.config_override_dir)
     if credentials is not None:

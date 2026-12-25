@@ -6,6 +6,9 @@ on:
     paths:
       - "ui/**"
       - "agent-runtime/**"
+      # Fixtures the agent-runtime tests share with the Python tests.
+      - "tests/data/agent_profile_cases.json"
+      - "tests/fixtures/config_parity/**"
       - "packages/**"
       - "clients/typescript/**"
       - "sdks/typescript/**"
@@ -22,6 +25,9 @@ on:
     paths:
       - "ui/**"
       - "agent-runtime/**"
+      # Fixtures the agent-runtime tests share with the Python tests.
+      - "tests/data/agent_profile_cases.json"
+      - "tests/fixtures/config_parity/**"
       - "packages/**"
       - "clients/typescript/**"
       - "sdks/typescript/**"

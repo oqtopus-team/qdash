@@ -703,6 +703,8 @@ def test_service_env_points_prefect_links_and_overrides_at_this_instance(
     env = local.service_env(plan.layout, plan.ports, None, {"PATH": "/usr/bin"})
     assert env["QDASH_PREFECT_PUBLIC_URL"] == "http://127.0.0.1:14200"
     assert env["QDASH_CONFIG_OVERRIDE_DIR"] == str(plan.layout.home / "config.d")
+    # Prefect gives its UI the loopback PREFECT_API_URL, which this host reaches.
+    assert "PREFECT_SERVER_UI_API_URL" not in env
 
 
 def test_service_env_keeps_an_explicit_prefect_url_and_override_dir(tmp_path: Path) -> None:
@@ -714,6 +716,11 @@ def test_service_env_keeps_an_explicit_prefect_url_and_override_dir(tmp_path: Pa
     env = local.service_env(plan.layout, plan.ports, None, inherited)
     for name, value in inherited.items():
         assert env[name] == value
+    # A browser behind the proxy reaches the Prefect API only through that proxy.
+    assert env["PREFECT_SERVER_UI_API_URL"] == "https://prefect.lab.example/api"
+    trailing = {"QDASH_PREFECT_PUBLIC_URL": "https://prefect.lab.example/"}
+    env = local.service_env(plan.layout, plan.ports, None, trailing)
+    assert env["PREFECT_SERVER_UI_API_URL"] == "https://prefect.lab.example/api"
 
 
 @pytest.mark.parametrize("inherited_override", [{"QDASH_CONFIG_OVERRIDE_DIR": "/lab/config.d"}, {}])
@@ -740,6 +747,7 @@ def test_an_isolated_demo_links_to_its_prefect_and_reads_no_override_dir(
     env = local.service_env(plan.layout, plan.ports, None, inherited, isolated_demo=True)
 
     assert env["QDASH_PREFECT_PUBLIC_URL"] == "http://127.0.0.1:14200"
+    assert "PREFECT_SERVER_UI_API_URL" not in env
     assert env["QDASH_CONFIG_OVERRIDE_DIR"] == str(plan.layout.config_override_dir)
     assert not plan.layout.config_override_dir.exists()
     monkeypatch.setenv("QDASH_CONFIG_OVERRIDE_DIR", env["QDASH_CONFIG_OVERRIDE_DIR"])
