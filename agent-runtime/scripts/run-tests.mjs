@@ -166,6 +166,15 @@ async function main() {
   );
   if (failed.length > 0) {
     console.error(`Failed workers: ${failed.map((result) => result.index + 1).join(", ")}`);
+    // Repeat each failure after the totals: a caller that keeps only the tail of a long,
+    // grouped log (task check) still sees which test failed and in which files.
+    for (const result of failed) {
+      const status = result.signal ?? `exit ${result.code}`;
+      console.error(`worker ${result.index + 1} (${status}): ${result.files.join(" ")}`);
+      const failures = result.output.split("\n").filter((line) => line.startsWith("(fail) "));
+      if (failures.length === 0) console.error("  no (fail) line; see the worker's output above");
+      for (const line of failures) console.error(`  ${line}`);
+    }
     process.exit(1);
   }
 }

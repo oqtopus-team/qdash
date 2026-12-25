@@ -396,7 +396,9 @@ class _StallingServer:
         import http.server
 
         release = threading.Event()
+        stalled = threading.Event()
         self.release = release
+        self.stalled = stalled
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self) -> None:
@@ -405,7 +407,8 @@ class _StallingServer:
                 self.end_headers()
                 self.wfile.write(b"x" * 1024)
                 self.wfile.flush()
-                release.wait(30)
+                stalled.set()
+                release.wait(60)
 
             @override
             def log_message(self, format: str, *args: Any) -> None:
@@ -432,15 +435,38 @@ class _StallingServer:
 def test_cancel_interrupts_a_stalled_download_promptly(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    stop = threading.Event()
+    # Cancel only once the transfer is provably blocked in a socket read: the server has sent
+    # its one chunk and stalled, and the download thread has taken that chunk (it asks
+    # ``cancelled`` after each chunk). Nothing but the abort can end that read before the
+    # server is released, so a finished download thread proves the cancellation worked,
+    # whatever the host's load. The join is generous, so a slow but working abort passes,
+    # and shorter than the stall, so a read that only the server's timeout ends still fails.
+    test_thread = threading.current_thread()
+    transfer_threads: list[threading.Thread] = []
+    cancelled_at: list[float] = []
     with _StallingServer() as server:
         monkeypatch.setattr(mongod, "DOWNLOAD_BASE_URL", server.base_url)
-        threading.Timer(0.5, stop.set).start()
-        started = time.monotonic()
+        monkeypatch.setattr(mongod, "CANCEL_JOIN_SECONDS", 10.0)
+
+        def cancelled() -> bool:
+            current = threading.current_thread()
+            if current is not test_thread:
+                # Never cancel the transfer thread itself: it must not stop on its own
+                # between chunks, so only the abort of its socket read can end it.
+                if current not in transfer_threads:
+                    transfer_threads.append(current)
+                return False
+            if not cancelled_at and transfer_threads and server.stalled.is_set():
+                cancelled_at.append(time.monotonic())
+            return bool(cancelled_at)
+
         with pytest.raises(mongod.DownloadCancelledError, match="cancelled"):
-            mongod.resolve_mongod(host=MAC_ARM, cancelled=stop.is_set)
-        elapsed = time.monotonic() - started
-    assert elapsed < 2.0, f"cancellation took {elapsed:.1f}s"
+            mongod.resolve_mongod(host=MAC_ARM, cancelled=cancelled)
+        elapsed = time.monotonic() - cancelled_at[0]
+        assert len(transfer_threads) == 1
+        assert not transfer_threads[0].is_alive(), (
+            f"the stalled read was still blocked {elapsed:.1f}s after the cancellation"
+        )
     entry_parent = tmp_path / "cache" / "qdash" / "mongod" / mongod.MONGODB_VERSION
     assert not (entry_parent / "macos-arm64").exists()
     assert not list(entry_parent.glob(".download-*")), "no partial archive is left behind"
