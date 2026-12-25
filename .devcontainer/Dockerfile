@@ -2,12 +2,14 @@
 # Stage 1: Base image and system packages
 # Change frequency: Low - Most likely to be cached
 # ========================================
+# The tool versions below mirror mise.toml, the source of truth for the development toolchain;
+# tests/scripts/test_tool_versions.py fails when they differ.
 ARG TRUFFLEHOG_VERSION=3.95.3
 ARG BETTERLEAKS_VERSION=v1.3.1
 ARG LEFTHOOK_VERSION=2.1.6
 ARG LYCHEE_VERSION=0.24.2
 ARG UV_VERSION=0.13.5
-ARG BUN_VERSION=1.4.4
+ARG BUN_VERSION=1.4.0
 ARG CODEX_VERSION=0.130.0
 
 FROM ghcr.io/betterleaks/betterleaks:${BETTERLEAKS_VERSION} AS betterleaks-bin

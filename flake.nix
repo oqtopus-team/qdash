@@ -3,9 +3,9 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
-    # Pinned so the Nix shell runs the same betterleaks release as
-    # .devcontainer/Dockerfile (BETTERLEAKS_VERSION); newer releases add rules
-    # that flag the repository's fixed sample credentials.
+    # Pinned so the Nix shell runs the betterleaks release that mise.toml pins
+    # (and .devcontainer/Dockerfile mirrors); newer releases add rules that flag
+    # the repository's fixed sample credentials.
     nixpkgs-betterleaks.url = "github:NixOS/nixpkgs/f3a6890d30cfd033e21cc4714461c5fd327eb9ea";
     flake-utils.url = "github:numtide/flake-utils";
   };

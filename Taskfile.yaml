@@ -247,11 +247,40 @@ tasks:
   dev-local-setup:
     desc: Install dependencies and tools needed by local development
     cmds:
+      # Exits at once when the pinned Lychee is already on PATH, as it is under mise.
       - .devcontainer/install-lychee.sh
-      - uv sync --locked --all-groups --all-packages --all-extras
-      - mkdir -p "${CONFIG_PATH:-./config/qubex-config}"
+      - task: setup-plugins
+
+  setup-core:
+    desc: Install the Core environment (Core and the dev group, no plugins, no Docker)
+    cmds:
+      # An exact sync: it also removes plugin packages a previous setup-plugins installed.
+      - uv sync --locked
       # The UI, runtime, pi packages, TypeScript client, and SDK share the root bun.lock.
       - bun install --frozen-lockfile
+      - task: install-git-hooks
+
+  setup-plugins:
+    desc: Install every workspace package, dependency group, and extra (Qubex and Slack plugins)
+    cmds:
+      - uv sync --locked --all-groups --all-packages --all-extras
+      - mkdir -p "${CONFIG_PATH:-./config/qubex-config}"
+      - bun install --frozen-lockfile
+      - task: install-git-hooks
+
+  install-git-hooks:
+    internal: true
+    silent: true
+    cmds:
+      # Hooks live in the shared git directory, so one install covers every linked worktree.
+      - |
+        if ! git rev-parse --git-dir >/dev/null 2>&1; then
+          echo "Not a git checkout: skipping lefthook install"
+        elif ! command -v lefthook >/dev/null 2>&1; then
+          echo "lefthook is not on PATH: skipping the pre-commit leak scan hook" >&2
+        else
+          lefthook install
+        fi
 
   upgrade-uv-lock:
     desc: Upgrade qubex and related qx packages in uv.lock
@@ -581,7 +610,7 @@ tasks:
       - trufflehog git file://. --fail --exclude-paths=.trufflehog-exclude-paths.txt
 
   check-betterleaks-version:
-    desc: Verify betterleaks matches BETTERLEAKS_VERSION in .devcontainer/Dockerfile
+    desc: Verify betterleaks matches the release pinned in mise.toml
     cmds:
       - bash scripts/check_betterleaks_version.sh
 
@@ -656,6 +685,37 @@ tasks:
     desc: Run the full local check suite
     cmds:
       - task: check
+
+  check-core:
+    desc: Run the Docker-free Python checks of QDash core without the Qubex plugins
+    vars:
+      CORE_TY_PATHS: >-
+        src/qdash/common src/qdash/datamodel src/qdash/dbmodel src/qdash/repository
+        src/qdash/runtime src/qdash/api src/qdash/workflow src/qdash_demo_emulator
+        clients/python/src/qdash/client sdks/python/src/qdash/sdk sdks/python/src/qdash/calibration
+        sdks/plugin-python/src/qdash/plugin_sdk sdks/python/tests sdks/plugin-python/tests
+      CORE_TEST_PATHS: >-
+        sdks/python/tests sdks/plugin-python/tests tests/compatibility tests/docs tests/infra
+        tests/scripts tests/qdash/agent tests/qdash/common tests/qdash/datamodel
+        tests/qdash/dbmodel tests/qdash/repository tests/qdash/runtime
+      PYTEST_XDIST:
+        sh: '{{.CHECK_RESOURCES}} --pytest-xdist-args'
+    cmds:
+      # Return the environment to Core only: task check and setup-plugins install the plugins.
+      - uv sync --locked
+      - uv run --no-sync python scripts/verify_core_without_qubex.py
+      - uv run --no-sync ruff check .
+      - uv run --no-sync ruff format --check .
+      - uv run --no-sync python scripts/codegen/validate_sdk.py --check
+      - uv run --no-sync python scripts/check_plugin_sdk_api.py --check
+      - uv run --no-sync ty check {{.CORE_TY_PATHS}}
+      # The API and workflow suites, and the two files below, exercise the Qubex plugins;
+      # verify_core_without_qubex.py covers what core needs from those layers.
+      - >-
+        uv run --no-sync pytest {{.CORE_TEST_PATHS}}
+        --ignore=tests/infra/test_plugin_boundary_guardrails.py
+        --ignore=tests/scripts/test_generate_task_catalog.py
+        {{.PYTEST_XDIST}} -q --tb=short -p no:cov -p no:typeguard
 
   check-fast:
     desc: Run fast checks on changed files only (dev loop; run 'task check' before push)
