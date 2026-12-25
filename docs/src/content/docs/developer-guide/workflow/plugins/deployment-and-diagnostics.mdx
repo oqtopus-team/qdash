@@ -51,7 +51,8 @@ requirement resolves to it instead of a PyPI release. The image builds without G
 the registered version is `0.0.0`; a requirement with a lower bound makes uv install a PyPI
 release beside it, which `PYTHONPATH` still shadows with the bundled SDK. Built with the default
 extras, `worker-base` installs the workspace plugins without their source, so use the final
-stage of the Dockerfile in that case.
+stage of the Dockerfile in that case. The preview `worker-base` of the root `Dockerfile` installs
+wheels instead; see [Wheel-Based Images](/developer-guide/wheel-images/#how-the-images-are-built).
 
 Every stage uses the Python that the `PYTHON_VERSION` build argument names, `3.11` by default.
 For a backend that requires a newer Python, build the base on `3.12` or `3.13`; `uv.lock`

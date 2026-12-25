@@ -161,6 +161,12 @@ Database migrations of 1.12.0, including the saved-flow import, are not reversed
 - Try QDash without Docker: `pip install qdash` and `qdash server start --demo` create a local
   admin and a demo chip on the built-in `demo_emulator` backend, which returns synthetic demo
   data only. `--dev` reloads the API on source changes in a checkout.
+- Preview API and worker images built from same-commit wheels: the root `Dockerfile` (`api`,
+  `worker-base`, and `worker` targets) and the `compose.wheel.yaml` overlay
+  (`docker compose -f compose.yaml -f compose.wheel.yaml up -d --build`). The images of
+  `src/qdash/api/Dockerfile` and `src/qdash/workflow/Dockerfile` stay the default;
+  `docker compose up -d --build` returns to them. See
+  [Wheel-Based Images](https://oqtopus-team.github.io/qdash/developer-guide/wheel-images/).
 
 ## 1.11.0
 
