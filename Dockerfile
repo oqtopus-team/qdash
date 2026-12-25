@@ -105,6 +105,7 @@ FROM builder AS core-wheels
 
 COPY pyproject.toml uv.lock hatch_build.py README.md LICENSE ./
 COPY config/app config/app
+COPY config/caddy/Caddyfile config/caddy/Caddyfile.common config/caddy/
 COPY config/domain config/domain
 COPY src src
 COPY sdks/python sdks/python

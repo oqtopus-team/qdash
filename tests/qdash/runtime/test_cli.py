@@ -278,6 +278,7 @@ def test_server_start_local_options(monkeypatch: pytest.MonkeyPatch, tmp_path: P
     argv = [
         "server", "start", "--no-worker", "--home", str(tmp_path), "--mongod-path", "/m/mongod",
         "--mongo-port", "17018", "--prefect-port", "14200", "--port", "15715", "--no-ui",
+        "--caddy-path", "/c/caddy",
     ]  # fmt: skip
     assert cli.main(argv) == 0
     server, local = calls[0]
@@ -288,7 +289,17 @@ def test_server_start_local_options(monkeypatch: pytest.MonkeyPatch, tmp_path: P
         mongod_path="/m/mongod",
         mongo_port=17018,
         prefect_port=14200,
+        caddy_path="/c/caddy",
     )
+
+
+def test_no_proxy_leaves_caddy_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _record_local(monkeypatch)
+    assert LocalOptions().proxy is True
+    # The variable may stay in a shared --env-file; only the option contradicts --no-proxy.
+    monkeypatch.setenv("QDASH_CADDY_PATH", "/c/caddy")
+    assert cli.main(["server", "start", "--no-proxy"]) == 0
+    assert calls == [(ServerOptions(), LocalOptions(proxy=False))]
 
 
 def test_server_start_demo_dev_ephemeral(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -333,6 +344,9 @@ def test_demo_without_the_emulator_fails_before_anything_starts(
         (["--external", "--no-worker"], "--no-worker cannot be combined with --external"),
         (["--external", "--home", "h", "--mongo-port", "1"], "--home, --mongo-port cannot"),
         (["--external", "--mongod-path", "m"], "--mongod-path cannot be combined"),
+        (["--external", "--caddy-path", "c"], "--caddy-path cannot be combined"),
+        (["--external", "--no-proxy"], "--no-proxy cannot be combined with --external"),
+        (["--no-proxy", "--caddy-path", "c"], "--no-proxy starts no Caddy"),
         (["--ephemeral", "--home", "h"], "--ephemeral uses a temporary home"),
         (["--mongo-port", "0"], "--mongo-port must be between 1 and 65535"),
         (["--prefect-port", "70000"], "--prefect-port must be between 1 and 65535"),

@@ -48,6 +48,8 @@ GOOD_ENTRIES = [
     "qdash/web/assets/index-abc.js",
     "qdash/_resources/config/app/settings.yaml",
     "qdash/_resources/config/app/plugins.yaml",
+    "qdash/_resources/caddy/Caddyfile",
+    "qdash/_resources/caddy/Caddyfile.common",
     "qdash/_resources/config/domain/topologies/square.yaml",
     "qdash/runtime/cli.py",
     "qdash/agent/service.py",

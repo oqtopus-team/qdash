@@ -322,7 +322,7 @@ def test_a_wildcard_host_with_dev_is_a_usage_error(
 ) -> None:
     root = _checkout(tmp_path / "checkout")
     monkeypatch.setattr(server, "checkout_root", lambda: root)
-    argv = ["server", "start", "--dev", "--ephemeral", "--host", "0.0.0.0"]  # noqa: S104
+    argv = ["server", "start", "--dev", "--no-proxy", "--ephemeral", "--host", "0.0.0.0"]  # noqa: S104
     assert cli.main(argv) == cli.EXIT_USAGE
     err = capsys.readouterr().err
     assert "cannot use --host 0.0.0.0" in err

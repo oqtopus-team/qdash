@@ -87,12 +87,94 @@ def test_managed_view_shows_the_instance_layout(
     assert view["mongo"]["port"] == 27018
     assert view["prefect"]["api_url"] == "http://127.0.0.1:4200/api"
     assert view["public"] == {
-        "public_url": "http://localhost:5715",
-        "prefect_public_url": "http://127.0.0.1:4200",
+        "public_url": "http://127.0.0.1:5715",
+        "prefect_public_url": "http://127.0.0.1:5715/prefect",
     }
     assert view["ports"] == {"api_port": 5715, "ui_port": 5715}
     assert view["worker"]["resource_defaults"]["QDASH_MONGO_MAX_POOL_SIZE"] == "10"
     assert not layout.home.exists(), "view must not create the home"
+
+
+def test_no_proxy_shows_the_prefect_server_itself(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    view = _view(capsys, tmp_path, _env(tmp_path), ConfigOptions(home="home", proxy=False))
+    assert view["public"] == {
+        "public_url": "http://127.0.0.1:5715",
+        "prefect_public_url": "http://127.0.0.1:4200",
+    }
+    assert view["ports"] == {"api_port": 5715, "ui_port": 5715}
+
+
+@pytest.mark.parametrize(
+    ("value", "reason"),
+    [
+        ("/missing/s3cret/caddy", "does not exist or is not a file"),
+        ("{tmp}", "does not exist or is not a file"),
+        ("{tmp}/plain", "is not executable"),
+        ("~no-such-account-qdash/s3cret/caddy", "home directory (~) that cannot be determined"),
+    ],
+    ids=["missing", "directory", "not-executable", "unknown-home"],
+)
+def test_validate_refuses_a_caddy_path_the_start_refuses(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    value: str,
+    reason: str,
+) -> None:
+    from qdash.runtime import caddy
+
+    def never(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("validate downloads nothing")
+
+    monkeypatch.setattr(caddy, "resolve_caddy", never)
+    monkeypatch.setattr(caddy, "download", never)
+    (tmp_path / "plain").write_text("x", encoding="utf-8")
+    environ = _env(tmp_path, QDASH_CADDY_PATH=value.format(tmp=tmp_path))
+
+    status, report = _validate(capsys, tmp_path, environ, ConfigOptions(home="h"))
+    assert (status, report["ok"]) == (1, False)
+    assert _codes(report, "errors") == ["caddy-path"]
+    message = report["errors"][0]["message"]
+    assert message.startswith("QDASH_CADDY_PATH ")
+    assert reason in message
+    assert "s3cret" not in message, "a value pasted into the wrong variable is not repeated"
+
+    for options in (ConfigOptions(home="h", proxy=False), ConfigOptions(external=True)):
+        _status, report = _validate(capsys, tmp_path, environ, options)
+        assert "caddy-path" not in _codes(report, "errors"), "no Caddy runs"
+
+
+def test_validate_accepts_an_executable_caddy_path(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    binary = tmp_path / "caddy"
+    binary.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    binary.chmod(0o755)
+    for value in (str(binary), ""):
+        environ = _env(tmp_path, QDASH_CADDY_PATH=value)
+        assert _validate(capsys, tmp_path, environ, ConfigOptions(home="h"))[0] == 0
+
+
+@pytest.mark.parametrize("action", ["view", "validate"])
+def test_the_command_takes_no_proxy_but_not_with_external(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    action: str,
+) -> None:
+    from qdash.runtime import cli
+
+    for name in ("QDASH_PREFECT_PUBLIC_URL", "CLIENT_URL", "UI_PORT", "API_PORT"):
+        monkeypatch.delenv(name, raising=False)
+    argv = ["server", "config", action, "--home", str(tmp_path / "home"), "--no-proxy", "--json"]
+    assert cli.main(argv) == 0
+    report = json.loads(capsys.readouterr().out)
+    if action == "view":
+        assert report["public"]["prefect_public_url"] == "http://127.0.0.1:4200"
+    assert cli.main([*argv, "--external"]) == cli.EXIT_USAGE
+    assert "--no-proxy cannot be combined with --external" in capsys.readouterr().err
 
 
 def test_sources_name_each_origin(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:

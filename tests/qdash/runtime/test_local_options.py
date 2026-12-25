@@ -35,12 +35,14 @@ def _console() -> tuple[io.StringIO, Any]:
 
 
 def test_ephemeral_mode_honours_api_port() -> None:
-    picks = iter([6000, 7000, 8000])
+    picks = iter([6000, 7000, 8000, 6000, 9000])
     env = {"API_PORT": "6000"}
     ports = local.resolve_ports(
         ServerOptions(), LocalOptions(ephemeral=True), env, pick=picks.__next__
     )
-    assert ports == Ports(api=6000, prefect=7000, mongo=8000), "API_PORT is never picked again"
+    assert ports == Ports(api=6000, prefect=7000, mongo=8000, api_internal=9000), (
+        "API_PORT is never picked again"
+    )
     assert "api" in local.explicit_ports(ServerOptions(), LocalOptions(ephemeral=True), env)
 
 

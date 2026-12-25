@@ -13,12 +13,21 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from qdash.runtime import processes
+from qdash.runtime import port_lock, processes
 from qdash.runtime.instance import InstanceLayout
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
+
+
+@pytest.fixture(autouse=True)
+def _private_host_state(
+    monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    """Keep the user's downloads and port reservations out of the tests, and theirs out of it."""
+    monkeypatch.setattr(port_lock, "LOCKS_PARENT", tmp_path_factory.mktemp("locks"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path_factory.mktemp("cache")))
 
 
 class Recorder:

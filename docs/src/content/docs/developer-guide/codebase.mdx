@@ -61,11 +61,13 @@ checks the wheel contents and that no dependency project returns under `src/qdas
 project pins the locked Prefect release, which `tests/infra/test_prefect_version_alignment.py`
 checks.
 
-The build hook `hatch_build.py` adds two resource trees to the wheel. The default configuration
+The build hook `hatch_build.py` adds three resource trees to the wheel. The default configuration
 files of `config/app` and `config/domain` go to `qdash/_resources/config`, the last fallback of
-`resolve_config_dir()`. The built UI in `ui/dist` goes to `qdash/web`, which `qdash server start`
-serves at `/` with the API at `/api`. Build the UI before the wheel; `QDASH_REQUIRE_UI_BUILD=1`
-fails the build when `ui/dist` is missing:
+`resolve_config_dir()`. The production Caddyfiles of `config/caddy` go to
+`qdash/_resources/caddy`, unchanged. The built UI in `ui/dist` goes to `qdash/web`, which the
+Caddy of `qdash server start` serves at `/` with the API at `/api`; with `--no-proxy`, the API
+process serves it. Build the UI before the wheel; `QDASH_REQUIRE_UI_BUILD=1` fails the build when
+`ui/dist` is missing:
 
 ```bash
 bun install --frozen-lockfile
@@ -74,14 +76,15 @@ QDASH_REQUIRE_UI_BUILD=1 uv build --wheel
 ```
 
 Without that variable, a wheel built without `ui/dist` leaves the UI out and the server serves
-the API alone. Editable installs bundle neither tree, so `qdash server start` from a source
-checkout falls back to the checkout's built `ui/dist`; `--ui-dir` takes precedence over the
-bundled UI, which takes precedence over that fallback. The fallback applies only when the running
-`qdash` package is `src/qdash` of a checkout whose root `pyproject.toml` names the `qdash-app`
-project, and `ui/dist` must resolve inside `ui/`. `uv sync` never builds the UI; run
-`bun run --cwd ui build` first. For UI work with hot module replacement, see
-[native development](/developer-guide/setup/#run-natively-without-docker). The Docker Compose stack still serves the UI through Caddy
-and does not use `qdash/web`.
+the API alone. Editable installs bundle none of these trees, so `qdash server start` from a
+source checkout runs the Caddyfiles in `config/caddy` and falls back to the checkout's built
+`ui/dist`; `--ui-dir` takes precedence over the bundled UI, which takes precedence over that
+fallback. The fallback applies only when the running `qdash` package is `src/qdash` of a checkout
+whose root `pyproject.toml` names the `qdash-app` project, and `ui/dist` must resolve inside
+`ui/`. `uv sync` never builds the UI; run `bun run --cwd ui build` first. For UI work with hot
+module replacement, see [native
+development](/developer-guide/setup/#run-natively-without-docker). The Docker Compose stack
+serves the UI from its Caddy image and does not use `qdash/web`.
 
 ## Generated Files
 

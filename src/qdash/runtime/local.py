@@ -1,4 +1,4 @@
-"""``qdash server start`` in local mode: MongoDB, Prefect, migrations, the server, the worker.
+"""``qdash server start`` in local mode: MongoDB, Prefect, migrations, the API, Caddy, the worker.
 
 Without Docker, the command runs every dependency itself, as children of one supervisor
 (:mod:`qdash.runtime.supervisor`), in this order:
@@ -11,17 +11,23 @@ Without Docker, the command runs every dependency itself, as children of one sup
 4. The first-run setup, ``python -m qdash.runtime.bootstrap`` (:mod:`qdash.runtime.bootstrap`):
    the local admin and its project on an empty database and, with ``--demo``, the
    ``qubex_emulator`` chip and tasks. It never overwrites existing users, projects, or chips.
-5. ``qdash server start --external`` for the API and the built web UI.
+5. ``qdash server start --external`` for the API, on a free loopback port.
 6. With ``--dev`` in a source checkout, unless ``--no-ui`` or ``--ui-dir``: the Vite dev server
-   (``bun run --cwd ui dev``) with hot reload, pointed at this instance's API. The API then
-   serves no built UI, and lets the Vite origin call it (CORS).
-7. ``qdash worker start``, unless ``--no-worker``.
+   (``bun run --cwd ui dev``) with hot reload, on a loopback port.
+7. Caddy (:mod:`qdash.runtime.local_caddy`), the public port: the web UI at ``/``, the API at
+   ``/api``, and Prefect at ``/prefect``, with the routes of the Docker Compose stack.
+8. ``qdash worker start``, unless ``--no-worker``.
+
+``--no-proxy`` starts no Caddy: the API listens on the public port and serves the built web UI
+itself, ``/prefect`` is not served, and the managed Vite is a second public port whose origin
+the API allows (CORS).
 
 Ctrl-C or SIGTERM stops them in reverse order. ``--ephemeral`` runs the same stack in a new
 temporary home that is deleted on exit and, by default, on free ports chosen by the OS.
 ``--ephemeral --demo`` also keeps the host's hardware configuration and credentials (see
-:data:`qdash.runtime.local_env.DEMO_DROPPED_PREFIXES`) out of every child. Every service listens on ``127.0.0.1``
-except the API and the Vite dev server, which follow ``--host``.
+:data:`qdash.runtime.local_env.DEMO_DROPPED_PREFIXES`) out of every child. Every service listens
+on ``127.0.0.1`` except Caddy, or the API and the Vite dev server with ``--no-proxy``, which
+follow ``--host``.
 """
 
 from __future__ import annotations
@@ -52,6 +58,13 @@ from qdash.runtime.instance import (
     read_state,
     write_state,
 )
+from qdash.runtime.local_caddy import (
+    PROXIED_API_SERVICE,
+    ProxyPlan,
+    caddy_service,
+    prepare_proxy,
+    proxied_endpoints,
+)
 from qdash.runtime.local_env import (
     DEMO_BACKEND,
     LOOPBACK,
@@ -60,6 +73,7 @@ from qdash.runtime.local_env import (
     service_env,
     ui_dev_port_from_env,
 )
+from qdash.runtime.port_lock import PortLock, PortReservedError, port_reserved
 from qdash.runtime.processes import ProcessRecord, free_port, port_in_use, process_started
 from qdash.runtime.supervisor import (
     ServiceSpec,
@@ -112,6 +126,7 @@ UNAVAILABLE_FEATURES = (
 
 PORT_NAMES = {
     "api": "QDash API/UI",
+    "api_internal": PROXIED_API_SERVICE,
     "prefect": "Prefect server",
     "mongo": "MongoDB",
     "ui_dev": VITE_SERVICE,
@@ -132,6 +147,9 @@ class LocalOptions:
     """Set up the ``qubex_emulator`` demo chip and make it the default backend."""
     ui_dev_port: int | None = None
     """The port of the managed Vite dev server (``--dev`` in a source checkout)."""
+    proxy: bool = True
+    """Serve the web UI, the API, and Prefect behind the managed Caddy."""
+    caddy_path: str | None = None
 
 
 @dataclass(frozen=True)
@@ -139,14 +157,19 @@ class Ports:
     """The ports of one instance; ``ui_dev`` only when it runs the Vite dev server."""
 
     api: int
+    """The public port: Caddy's, or the API's own with ``--no-proxy``."""
     prefect: int
     mongo: int
     ui_dev: int | None = None
+    api_internal: int | None = None
+    """The loopback port of the API behind Caddy; None with ``--no-proxy``."""
 
     def by_name(self) -> dict[str, int]:
         ports = {"api": self.api, "prefect": self.prefect, "mongo": self.mongo}
         if self.ui_dev is not None:
             ports["ui_dev"] = self.ui_dev
+        if self.api_internal is not None:
+            ports["api_internal"] = self.api_internal
         return ports
 
 
@@ -181,7 +204,8 @@ def resolve_ports(
 
     The API port also follows ``API_PORT``, in both modes; ``MONGO_PORT`` is not read,
     because in an existing ``.env`` it names the Compose MongoDB. ``ui_dev`` adds the port of
-    the managed Vite dev server, which also follows ``UI_DEV_PORT``.
+    the managed Vite dev server, which also follows ``UI_DEV_PORT``. With the proxy, the API
+    port is Caddy's, and the API itself always gets a free loopback port.
     """
     from qdash.runtime.server import UI_DEV_PORT
 
@@ -210,12 +234,14 @@ def resolve_ports(
             prefect=local.prefect_port or unique(),
             mongo=local.mongo_port or unique(),
             ui_dev=(ui_dev_port or unique()) if ui_dev else None,
+            api_internal=unique() if local.proxy else None,
         )
     return Ports(
         api=api_port or DEFAULT_API_PORT,
         prefect=local.prefect_port or DEFAULT_PREFECT_PORT,
         mongo=local.mongo_port or DEFAULT_MONGO_PORT,
         ui_dev=(ui_dev_port or UI_DEV_PORT) if ui_dev else None,
+        api_internal=pick() if local.proxy else None,
     )
 
 
@@ -253,6 +279,50 @@ def avoid_busy_defaults(
         chosen[name] = replacement
         taken.add(replacement)
     return Ports(**chosen), notices
+
+
+@contextlib.contextmanager
+def reserve_ports(
+    chosen: Ports, explicit: set[str]
+) -> Generator[tuple[Ports, list[str], PortLock]]:
+    """Reserve every port for the block; yield the ports, the notices, and the API port's lock.
+
+    Another instance may reserve a port after :func:`avoid_busy_defaults` found it free. A port
+    the user did not choose then counts as busy, and the selection runs again; one the user chose
+    raises :class:`qdash.runtime.port_lock.PortReservedError`.
+    """
+    held: dict[int, PortLock] = {}
+    lost: set[int] = set()
+
+    def in_use(port: int) -> bool:
+        return port not in held and (port in lost or port_in_use(port) or port_reserved(port))
+
+    def reserve(ports: Ports) -> bool:
+        for name, port in ports.by_name().items():
+            if port in held:
+                continue
+            lock = PortLock(port)
+            try:
+                lock.acquire()
+            except PortReservedError:
+                if name in explicit:
+                    raise
+                lost.add(port)
+                return False
+            held[port] = lock
+        return True
+
+    try:
+        ports, notices = avoid_busy_defaults(chosen, explicit, in_use=in_use)
+        while not reserve(ports):
+            ports, notices = avoid_busy_defaults(chosen, explicit, in_use=in_use)
+        # A busy default freed before the last selection is chosen again; its stand-in is not.
+        for port in held.keys() - set(ports.by_name().values()):
+            held.pop(port).release()
+        yield ports, notices, held[ports.api]
+    finally:
+        for lock in held.values():
+            lock.release()
 
 
 def connect_host(host: str) -> str:
@@ -395,6 +465,10 @@ class Plan:
     bun: str = "bun"
     default_backend: str | None = None
     """The ``DEFAULT_BACKEND`` of the children, when :func:`demo_default_backend` chose one."""
+    proxy: ProxyPlan | None = None
+    """The managed Caddy, with ``ports.api_internal``; None with ``--no-proxy``."""
+    port_lock: PortLock | None = None
+    """The reservation of ``ports.api`` that :func:`run_local_server` holds for Caddy."""
 
 
 def build_steps(plan: Plan, server: ServerOptions, local: LocalOptions) -> list[Step]:
@@ -405,9 +479,17 @@ def build_steps(plan: Plan, server: ServerOptions, local: LocalOptions) -> list[
     layout, ports = plan.layout, plan.ports
     vite_port = ports.ui_dev if plan.ui_checkout is not None else None
     isolated = local.demo and local.ephemeral
+    host = url_host(server.host)
     plain_env, db_env = (
         service_env(
-            layout, ports, credentials, dev=server.dev, ui_port=vite_port, isolated_demo=isolated
+            layout,
+            ports,
+            credentials,
+            dev=server.dev,
+            ui_port=vite_port,
+            isolated_demo=isolated,
+            proxy=plan.proxy is not None,
+            public_host=host,
         )
         for credentials in (None, plan.credentials)
     )
@@ -415,11 +497,21 @@ def build_steps(plan: Plan, server: ServerOptions, local: LocalOptions) -> list[
         db_env["DEFAULT_BACKEND"] = plan.default_backend
     elif local.demo and not db_env.get("DEFAULT_BACKEND", "").strip():
         db_env["DEFAULT_BACKEND"] = DEMO_BACKEND
-    host = url_host(server.host)
-    api_url = f"http://{host}:{ports.api}"
+    public_url = f"http://{host}:{ports.api}"
+    api_url, api_port, api_ui_dir = public_url, ports.api, plan.ui_dir
     api_env = dict(db_env)
     api_server = server
-    if vite_port is not None:
+    if plan.proxy is not None:
+        if ports.api_internal is None:
+            msg = "the API behind Caddy needs a port of its own"
+            raise SupervisorError(msg)
+        api_port, api_ui_dir = ports.api_internal, None
+        api_url = f"http://{LOOPBACK}:{api_port}"
+        api_server = replace(server, host=LOOPBACK, ui=False, ui_dir=None)
+        # uvicorn takes the browser's scheme from Caddy's X-Forwarded-Proto only when it
+        # trusts the peer; an inherited value could name another proxy.
+        api_env["FORWARDED_ALLOW_IPS"] = LOOPBACK
+    elif vite_port is not None:
         # The managed Vite serves the UI; the API serves only /api, for that Vite's origin.
         api_server = replace(server, ui=False)
         api_env = api_env_for_vite(db_env, host, vite_port)
@@ -477,15 +569,15 @@ def build_steps(plan: Plan, server: ServerOptions, local: LocalOptions) -> list[
     )
     steps.append(
         ServiceSpec(
-            name="QDash API/UI",
-            argv=api_argv(api_server, plan.ui_dir, ports.api),
+            name="QDash API/UI" if plan.proxy is None else PROXIED_API_SERVICE,
+            argv=api_argv(api_server, api_ui_dir, api_port),
             env=api_env,
             log_name="server.log",
             ready=http_ready(f"{api_url}/api/health"),
             ready_timeout=180.0,
             address=api_url,
-            starting_message="Starting QDash API" + (" and web UI" if plan.ui_dir else ""),
-            ready_message="QDash API" + (" and web UI" if plan.ui_dir else "") + " ready",
+            starting_message="Starting QDash API" + (" and web UI" if api_ui_dir else ""),
+            ready_message="QDash API" + (" and web UI" if api_ui_dir else "") + " ready",
         )
     )
     if plan.ui_checkout is not None and vite_port is not None:
@@ -493,12 +585,29 @@ def build_steps(plan: Plan, server: ServerOptions, local: LocalOptions) -> list[
             vite_service(
                 bun=plan.bun,
                 checkout=plan.ui_checkout,
-                host=server.host,
-                url_host=host,
+                host=server.host if plan.proxy is None else LOOPBACK,
+                url_host=host if plan.proxy is None else LOOPBACK,
                 port=vite_port,
                 env=plain_env,
-                api_url=api_url,
+                api_url=api_url if plan.proxy is None else "",
                 ready=http_ready,
+            )
+        )
+    if plan.proxy is not None:
+        steps.append(
+            caddy_service(
+                plan.proxy,
+                layout,
+                base_env=plain_env,
+                host=server.host,
+                public_url=public_url,
+                port=ports.api,
+                api_port=api_port,
+                prefect_port=ports.prefect,
+                ui_dir=plan.ui_dir,
+                vite_port=vite_port,
+                ready=http_ready,
+                port_lock=plan.port_lock,
             )
         )
     if local.worker:
@@ -523,8 +632,9 @@ def summary_from_state(
     state: InstanceState, states: Mapping[str, str] | None = None
 ) -> ui.InstanceSummary:
     """The services table for ``state``; ``states`` adds the State column."""
-    endpoints: list[ui.Endpoint] = []
-    for record in state.services:
+    proxied = proxied_endpoints(state, states or {})
+    endpoints: list[ui.Endpoint] = proxied or []
+    for record in state.services if proxied is None else ():
         status = (states or {}).get(record.name, "")
         if record.name == "QDash API/UI":
             if state.ui:
@@ -570,9 +680,9 @@ def prepare(
     reporter: ConsoleReporter,
     cancelled: Callable[[], bool] = lambda: False,
 ) -> Plan:
-    """Check the options and ports, resolve ``mongod``, and check its data directory.
+    """Check the options and ports, resolve ``mongod`` and ``caddy``, check the data directory.
 
-    ``cancelled`` is the stop request (Ctrl-C): a mongod download stops at the next chunk.
+    ``cancelled`` is the stop request (Ctrl-C): a download stops at the next chunk.
     """
     from qdash.runtime.local_mongo import load_or_create_credentials
     from qdash.runtime.mongod import (
@@ -602,6 +712,11 @@ def prepare(
     )
     version = mongod_version(resolved.path)
     reporter.ok(f"mongod {format_version(version)}", f"{resolved.source}: {resolved.path}")
+    proxy = None
+    if local.proxy:
+        proxy = prepare_proxy(
+            local.caddy_path, reporter, dev=ui_checkout is not None, cancelled=cancelled
+        )
 
     layout.create()
     marker_path = layout.mongo_dir / DATA_MARKER_NAME
@@ -611,7 +726,15 @@ def prepare(
         write_data_marker(marker_path, DataMarker(version=format_version(version)))
     credentials = load_or_create_credentials(layout.credentials_file)
     return Plan(
-        layout, ports, resolved.path, format_version(version), credentials, ui_dir, ui_checkout, bun
+        layout=layout,
+        ports=ports,
+        mongod=resolved.path,
+        mongod_version=format_version(version),
+        credentials=credentials,
+        ui_dir=ui_dir,
+        ui_checkout=ui_checkout,
+        bun=bun,
+        proxy=proxy,
     )
 
 
@@ -691,11 +814,18 @@ def run_local_server(
     keep_home = False
     ui.print_banner(console, version, mode)
     try:
-        with stop_on_signals(event), instance_lock(layout):
-            vite = validate_vite_options(server, local.ui_dev_port)
-            ports, notices = avoid_busy_defaults(
-                resolve_ports(server, local, ui_dev=vite),
-                explicit_ports(server, local, ui_dev=vite),
+        with (
+            stop_on_signals(event),
+            instance_lock(layout),
+            contextlib.ExitStack() as reservations,
+        ):
+            vite = validate_vite_options(server, local.ui_dev_port, proxy=local.proxy)
+            # Held from the first check of the ports until every service has stopped.
+            ports, notices, port_lock = reservations.enter_context(
+                reserve_ports(
+                    resolve_ports(server, local, ui_dev=vite),
+                    explicit_ports(server, local, ui_dev=vite),
+                )
             )
             for notice in notices:
                 reporter.warn(notice)
@@ -712,7 +842,7 @@ def run_local_server(
             backend, backend_notice = demo_default_backend(local, child_env)
             if backend_notice is not None:
                 reporter.warn(backend_notice)
-            plan = replace(plan, default_backend=backend)
+            plan = replace(plan, default_backend=backend, port_lock=port_lock)
 
             def record(records: list[ProcessRecord]) -> None:
                 write_state(layout.state_file, _state(plan, mode, local, records, instance_id))
@@ -811,7 +941,8 @@ def print_dev_hints(console: Console, server: ServerOptions, plan: Plan) -> None
 
     vite_url = None
     if plan.ui_checkout is not None and plan.ports.ui_dev is not None:
-        vite_url = f"http://{url_host(server.host)}:{plan.ports.ui_dev}"
+        vite_port = plan.ports.ui_dev if plan.proxy is None else plan.ports.api
+        vite_url = f"http://{url_host(server.host)}:{vite_port}"
     for hint in dev_hints(server, api_url, checkout_root(), vite_url):
         console.print(f"  {escape(hint)}")
     if server.dev:

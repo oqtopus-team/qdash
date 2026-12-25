@@ -1,17 +1,19 @@
 """Hatchling build hook of the ``qdash`` distribution: bundle default config and the web UI.
 
-The wheel carries two resource trees next to the server modules, so an installed ``qdash``
+The wheel carries three resource trees next to the server modules, so an installed ``qdash``
 needs neither the repository checkout nor Bun or Node.js:
 
 - ``qdash/_resources/config``: the versioned defaults of ``config/app`` and ``config/domain``
   that ``qdash.common.config.paths.BUNDLED_CONFIG_DIR`` reads as the last fallback. Only the
   files in ``CONFIG_FILES`` and ``CONFIG_GLOBS`` are bundled: never ``config/qubex-config``,
-  ``config/caddy``, ``config/agent``, secrets, calibration data, or user overrides.
+  ``config/agent``, secrets, calibration data, or user overrides.
+- ``qdash/_resources/caddy``: the ``config/caddy`` files of ``CADDY_FILES``, which the Caddy
+  of ``qdash server start`` runs, the same files the Docker image runs.
 - ``qdash/web``: the built UI from ``ui/dist`` (``bun run --cwd ui build``), which
   ``qdash server start`` serves when it exists. Source maps and precompressed copies stay
   out.
 
-The sdist carries the same configuration files and, when it has been built, ``ui/dist``, so a
+The sdist carries the same configuration and Caddy files and, when it has been built, ``ui/dist``, so a
 wheel built from the sdist bundles the same resources. ``QDASH_REQUIRE_UI_BUILD=1`` makes a
 missing ``ui/dist`` a build error, for release builds; without it, a build without the UI
 skips it, so Python-only builds and tests never need the UI toolchain. Editable installs
@@ -44,6 +46,11 @@ CONFIG_FILES = (
 CONFIG_GLOBS = ("domain/topologies/*.yaml",)
 """Configuration file patterns relative to ``config/``; each one must match a file."""
 
+CADDY_SOURCE = "config/caddy"
+CADDY_TARGET = "qdash/_resources/caddy"
+CADDY_FILES = ("Caddyfile", "Caddyfile.common")
+"""``Caddyfile.dev`` serves the Vite dev server, which only a source checkout has."""
+
 UI_SOURCE = "ui/dist"
 UI_TARGET = "qdash/web"
 UI_EXCLUDED_SUFFIXES = (".map", ".gz", ".zst", ".br")
@@ -74,6 +81,16 @@ def config_files(root: Path) -> list[str]:
             raise FileNotFoundError(msg)
         found.update(path.relative_to(config_dir).as_posix() for path in matches)
     return sorted(found)
+
+
+def caddy_files(root: Path) -> list[str]:
+    """The bundled Caddy files, relative to ``config/caddy``; each one must exist."""
+    caddy_dir = root / CADDY_SOURCE
+    missing = [name for name in CADDY_FILES if not (caddy_dir / name).is_file()]
+    if missing:
+        msg = f"Caddy configuration files are missing from {caddy_dir}: {missing}"
+        raise FileNotFoundError(msg)
+    return list(CADDY_FILES)
 
 
 def _bundleable(ui_dir: Path, path: Path) -> bool:
@@ -126,7 +143,7 @@ def ui_files(root: Path, *, required: bool) -> list[str]:
 
 
 class CustomBuildHook(BuildHookInterface):
-    """Add the default configuration and the built UI to the wheel and the sdist."""
+    """Add the default configuration, the Caddy files, and the built UI to both archives."""
 
     PLUGIN_NAME = "custom"
 
@@ -140,6 +157,9 @@ class CustomBuildHook(BuildHookInterface):
         config_target = CONFIG_TARGET if wheel else CONFIG_SOURCE
         for name in config_files(root):
             force_include[str(root / CONFIG_SOURCE / name)] = f"{config_target}/{name}"
+        caddy_target = CADDY_TARGET if wheel else CADDY_SOURCE
+        for name in caddy_files(root):
+            force_include[str(root / CADDY_SOURCE / name)] = f"{caddy_target}/{name}"
         ui_target = UI_TARGET if wheel else UI_SOURCE
         for name in ui_files(root, required=_ui_required()):
             force_include[str(root / UI_SOURCE / name)] = f"{ui_target}/{name}"

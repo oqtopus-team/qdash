@@ -18,6 +18,7 @@ on:
       - "ui/**"
       - "packages/agent-ui-spec/**"
       - "config/app/**"
+      - "config/caddy/**"
       - "config/domain/**"
       - "hatch_build.py"
       - "pyproject.toml"

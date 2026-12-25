@@ -61,21 +61,29 @@ def _plan(tmp_path: Path, ui_dir: Path | None = None) -> Plan:
 
 
 def test_persistent_ports_use_defaults_and_api_port() -> None:
-    assert local.resolve_ports(ServerOptions(), LocalOptions(), {}) == Ports(5715, 4200, 27018)
+    direct = LocalOptions(proxy=False)
+    assert local.resolve_ports(ServerOptions(), direct, {}) == Ports(5715, 4200, 27018)
+    proxied = local.resolve_ports(ServerOptions(), LocalOptions(), {}, pick=lambda: 6715)
+    assert proxied == Ports(5715, 4200, 27018, api_internal=6715), "only the API moves"
     assert local.resolve_ports(ServerOptions(), LocalOptions(), {"API_PORT": "6000"}).api == 6000
     assert local.resolve_ports(
-        ServerOptions(port=1), LocalOptions(mongo_port=2, prefect_port=3), {"MONGO_PORT": "9"}
+        ServerOptions(port=1),
+        LocalOptions(mongo_port=2, prefect_port=3, proxy=False),
+        {"MONGO_PORT": "9"},
     ) == Ports(1, 3, 2)
 
 
 def test_ephemeral_ports_are_free_and_distinct() -> None:
-    picks = iter([5000, 5000, 5000, 6000, 7000])
+    picks = iter([5000, 5000, 5000, 6000, 7000, 6000, 8000])
     ports = local.resolve_ports(
         ServerOptions(), LocalOptions(ephemeral=True), {}, pick=lambda: next(picks)
     )
-    assert ports == Ports(api=5000, prefect=6000, mongo=7000)
+    assert ports == Ports(api=5000, prefect=6000, mongo=7000, api_internal=8000)
     explicit = local.resolve_ports(
-        ServerOptions(port=8000), LocalOptions(ephemeral=True), {}, pick=iter([8000, 1, 2]).__next__
+        ServerOptions(port=8000),
+        LocalOptions(ephemeral=True, proxy=False),
+        {},
+        pick=iter([8000, 1, 2]).__next__,
     )
     assert explicit == Ports(api=8000, prefect=1, mongo=2)
 
@@ -558,7 +566,7 @@ def test_an_explicit_busy_port_still_fails(tmp_path: Path, option: str) -> None:
 
 
 def test_ephemeral_dev_picks_a_distinct_free_vite_port() -> None:
-    picks = iter([5000, 6000, 5000, 7000, 6000, 8000])
+    picks = iter([5000, 6000, 5000, 7000, 6000, 8000, 8000, 9000])
     ports = local.resolve_ports(
         ServerOptions(dev=True),
         LocalOptions(ephemeral=True, demo=True),
@@ -566,14 +574,14 @@ def test_ephemeral_dev_picks_a_distinct_free_vite_port() -> None:
         pick=lambda: next(picks),
         ui_dev=True,
     )
-    assert ports == Ports(api=5000, prefect=6000, mongo=7000, ui_dev=8000)
-    assert len(set(ports.by_name().values())) == 4
+    assert ports == Ports(api=5000, prefect=6000, mongo=7000, ui_dev=8000, api_internal=9000)
+    assert len(set(ports.by_name().values())) == 5
 
 
 def test_the_vite_port_follows_the_option_then_ui_dev_port() -> None:
     def resolve(options: LocalOptions, env: dict[str, str]) -> int | None:
         return local.resolve_ports(
-            ServerOptions(dev=True), options, env, pick=iter([1, 2, 3]).__next__, ui_dev=True
+            ServerOptions(dev=True), options, env, pick=iter([1, 2, 3, 4]).__next__, ui_dev=True
         ).ui_dev
 
     assert resolve(LocalOptions(), {}) == 5713
@@ -673,8 +681,9 @@ def test_ui_dev_port_without_a_managed_vite_is_an_options_error(tmp_path: Path) 
         )
 
 
-def test_an_ephemeral_dev_demo_records_four_distinct_ports(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_stack: list[Plan]
+@pytest.mark.parametrize("proxy", [True, False])
+def test_an_ephemeral_dev_demo_records_distinct_ports(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_stack: list[Plan], proxy: bool
 ) -> None:
     from qdash.runtime import server as server_module
 
@@ -687,12 +696,18 @@ def test_an_ephemeral_dev_demo_records_four_distinct_ports(
     home.mkdir()
     monkeypatch.setattr(local.tempfile, "mkdtemp", lambda prefix: str(home))
     status, _out, seen = _run_until_ready(
-        monkeypatch, home, ServerOptions(dev=True), LocalOptions(ephemeral=True, demo=True), _set
+        monkeypatch,
+        home,
+        ServerOptions(dev=True),
+        LocalOptions(ephemeral=True, demo=True, proxy=proxy),
+        _set,
     )
     assert status == 0
     ports = seen[0].ports
-    assert set(ports) == {"api", "prefect", "mongo", "ui_dev"}
-    assert len(set(ports.values())) == 4
+    assert set(ports) == {"api", "prefect", "mongo", "ui_dev"} | (
+        {"api_internal"} if proxy else set()
+    )
+    assert len(set(ports.values())) == len(ports)
     assert ports["ui_dev"] == fake_stack[0].ports.ui_dev
 
 

@@ -26,10 +26,14 @@ if TYPE_CHECKING:
 
 LOOPBACK = "127.0.0.1"
 DEMO_BACKEND = "qubex_emulator"
+PUBLIC_HOST_ENV = "QDASH_PUBLIC_HOST"
+"""The host of the links the API returns, as ``Settings.qdash_public_host``."""
 PREFECT_PUBLIC_URL_ENV = "QDASH_PREFECT_PUBLIC_URL"
 """The browser-facing Prefect UI, as ``Settings.qdash_prefect_public_url`` in ``qdash.config``."""
 PREFECT_UI_API_URL_ENV = "PREFECT_SERVER_UI_API_URL"
 """The Prefect API address the Prefect UI calls from the browser."""
+PREFECT_SERVE_BASE = "/prefect"
+"""Where Caddy serves Prefect; ``compose.yaml`` sets the same base path."""
 
 DEMO_DROPPED_PREFIXES = (
     "QUBEX_", "QIBOLAB_", "QDASH_SLACK_", "SLACK_", "OPENAI_", "ANTHROPIC_", "GEMINI_",
@@ -85,15 +89,28 @@ def service_env(
     dev: bool = False,
     ui_port: int | None = None,
     isolated_demo: bool = False,
+    proxy: bool = False,
+    public_host: str = LOOPBACK,
 ) -> dict[str, str]:
     """The environment of the children; ``credentials`` only for those that use MongoDB.
 
-    ``UI_PORT`` becomes ``ui_port`` (the managed Vite), else the API port, except that ``--dev``
-    (``dev``) without a managed Vite leaves it as inherited. Flow run links go to the managed
-    Prefect server (``QDASH_PREFECT_PUBLIC_URL``), since nothing serves ``/prefect`` here,
-    unless that is set; when it is, the Prefect UI calls its API at ``<that URL>/api``, so a
-    reverse proxy in front of the Prefect server serves both. Site overrides are read from ``<home>/config.d`` unless
-    ``QDASH_CONFIG_OVERRIDE_DIR`` names another directory. ``isolated_demo``
+    With ``proxy``, ``ports.api`` is Caddy's public port: ``UI_PORT`` becomes it, and Prefect
+    serves its UI under ``/prefect`` as in ``compose.yaml``, so flow run links, which default
+    to ``<public URL>/prefect``, reach it through Caddy.
+
+    Without ``proxy``, ``UI_PORT`` becomes ``ui_port`` (the managed Vite), else the API port,
+    except that ``--dev`` (``dev``) without a managed Vite leaves it as inherited. Flow run
+    links go to the managed Prefect server (``QDASH_PREFECT_PUBLIC_URL``), since nothing serves
+    ``/prefect`` then, unless that is set; when it is, the Prefect UI calls its API at
+    ``<that URL>/api``, so a reverse proxy in front of the Prefect server serves both.
+
+    ``public_host`` is the host of the address the services table shows. Links to the port this
+    instance serves use it, because the sign-in cookie belongs to one host: ``localhost`` and
+    ``127.0.0.1`` do not share it.
+
+    ``UI_PORT``, ``CLIENT_URL``, and ``QDASH_PREFECT_PUBLIC_URL`` are kept when set. Site
+    overrides are read from ``<home>/config.d`` unless ``QDASH_CONFIG_OVERRIDE_DIR`` names
+    another directory. ``isolated_demo``
     (``--ephemeral --demo``) also drops the host's configuration directories, hardware
     settings, and service credentials, keeps logs, calibration data, and the configuration tree
     in the temporary home, and makes ``qubex_emulator`` the default backend, so the demo never
@@ -139,13 +156,30 @@ def service_env(
     if not env.get("CONFIG_PATH", "").strip():
         env["CONFIG_PATH"] = str(layout.config_tree_dir)
     # settings.public_url, the base of the links the API returns, defaults to the Compose UI
-    # port 5714; a managed instance serves the UI from the API or the managed Vite.
-    served_on = ui_port if ui_port is not None else None if dev else ports.api
+    # port 5714; a managed instance serves the UI from Caddy, the API, or the managed Vite.
+    if proxy:
+        served_on: int | None = ports.api
+    else:
+        served_on = ui_port if ui_port is not None else None if dev else ports.api
     explicit = env.get("UI_PORT", "").strip() or env.get("CLIENT_URL", "").strip()
     if served_on is not None and not explicit:
         env["UI_PORT"] = str(served_on)
+    # Another UI_PORT is an address this instance does not serve or show.
+    if served_on is not None and env.get("UI_PORT", "").strip() in {"", str(served_on)}:
+        env[PUBLIC_HOST_ENV] = public_host
     prefect_public_url = env.get(PREFECT_PUBLIC_URL_ENV, "").strip()
-    if isolated_demo or not prefect_public_url:
+    if proxy:
+        env |= {
+            PREFECT_UI_API_URL_ENV: f"{PREFECT_SERVE_BASE}/api",
+            "PREFECT_SERVER_UI_SERVE_BASE": PREFECT_SERVE_BASE,
+            "PREFECT_SERVER_UI_STATIC_DIRECTORY": str(layout.prefect_ui_dir),
+            # The browser reaches Prefect with a cookie; require CSRF tokens, as Compose does.
+            "PREFECT_SERVER_API_CSRF_PROTECTION_ENABLED": "true",
+        }
+        if isolated_demo:
+            # Explicit, because an inherited CLIENT_URL would point the links elsewhere.
+            env[PREFECT_PUBLIC_URL_ENV] = f"http://{public_host}:{ports.api}{PREFECT_SERVE_BASE}"
+    elif isolated_demo or not prefect_public_url:
         env[PREFECT_PUBLIC_URL_ENV] = f"http://{LOOPBACK}:{ports.prefect}"
     else:
         # Prefect gives its UI PREFECT_API_URL, a loopback address, unless this is set; a

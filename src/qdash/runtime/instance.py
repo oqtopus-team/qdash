@@ -13,9 +13,13 @@ An instance lives in its home directory::
                             the backend configuration tree (CONFIG_PATH unless set)
     <home>/data/plugins/<plugin id>/
                             each plugin's mutable data, as resolve_plugin_data_dir finds it
+    <home>/data/caddy/      Caddy's own state directories, unless --no-proxy
     <home>/logs/            one log file per service
     <home>/run/server.lock  held by the running supervisor; a second start fails fast
     <home>/run/server.json  PIDs, process start times, addresses, and paths; no secrets
+    <home>/run/runtime-config.js
+                            the settings of the web UI that Caddy serves
+    <home>/run/empty-ui/    what Caddy serves at / when the instance has no web UI
 """
 
 from __future__ import annotations
@@ -117,6 +121,19 @@ class InstanceLayout:
         return self.data_dir / "prefect"
 
     @property
+    def prefect_ui_dir(self) -> Path:
+        """Where Prefect builds the copy of its UI for the ``/prefect`` base path.
+
+        Its default is inside the installed package, which may be read-only and which
+        instances with and without a proxy would rewrite in turn.
+        """
+        return self.prefect_dir / "ui"
+
+    @property
+    def caddy_dir(self) -> Path:
+        return self.data_dir / "caddy"
+
+    @property
     def calib_dir(self) -> Path:
         return self.data_dir / "calib"
 
@@ -127,6 +144,11 @@ class InstanceLayout:
     @property
     def run_dir(self) -> Path:
         return self.home / "run"
+
+    @property
+    def empty_ui_dir(self) -> Path:
+        """An empty static root for an instance that serves no web UI."""
+        return self.run_dir / "empty-ui"
 
     @property
     def state_file(self) -> Path:
