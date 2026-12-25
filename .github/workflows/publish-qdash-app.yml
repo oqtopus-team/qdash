@@ -61,7 +61,6 @@ jobs:
         github.event.workflow_run.event == 'workflow_dispatch'))
     outputs:
       channel: ${{ steps.release.outputs.channel || steps.check.outputs.channel }}
-      version: ${{ steps.release.outputs.version || steps.check.outputs.version }}
     name: Build and smoke-test qdash-app
     runs-on: ubuntu-latest
     timeout-minutes: 90

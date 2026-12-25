@@ -105,6 +105,8 @@ def test_a_manual_run_checks_or_publishes_to_testpypi() -> None:
 
 def test_the_build_job_holds_no_id_token() -> None:
     build = _jobs()["build"]
+    # Only the channel gates publication; jactionlint rejects an output no job reads.
+    assert set(build["outputs"]) == {"channel"}
     assert build["permissions"] == {"contents": "read", "actions": "read"}
     assert "id-token" not in str(build)
 
