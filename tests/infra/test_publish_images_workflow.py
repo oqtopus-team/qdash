@@ -430,8 +430,8 @@ def test_the_publishing_machinery_rebuilds_every_image() -> None:
 def test_every_copy_source_of_a_published_image_exists() -> None:
     missing = [
         f"{dockerfile}: {source}"
-        for dockerfile, _target in _build_matrix().values()
-        for source in _copy_sources(REPO_ROOT / dockerfile)
+        for dockerfile, target in _build_matrix().values()
+        for source in _copy_sources(REPO_ROOT / dockerfile, target=target)
         if not any(REPO_ROOT.glob(source.removeprefix("./")))
     ]
     assert missing == []

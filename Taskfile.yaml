@@ -21,7 +21,8 @@ tasks:
     cmds:
       - echo "Rebuilding and restarting API service..."
       # The image carries the installed qdash wheel, so new code needs a rebuild.
-      - docker compose up -d --build api
+      # --force-recreate also restarts it when only mounted settings changed.
+      - docker compose up -d --build --force-recreate api
     desc: Rebuild and restart the API service
 
   generate:
