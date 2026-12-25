@@ -824,8 +824,9 @@ def test_websockets_are_gated_by_direction(proxy: dict[str, Any]) -> None:
     [
         # The Sidebar's Prefect link.
         "/prefect/dashboard",
-        # The flow run links of QDash executions.
-        _flow_run_url("", DEPLOYMENT_ID),
+        # The flow run links of QDash executions, under the /prefect path that
+        # Settings.prefect_public_url names behind the Compose proxy.
+        _flow_run_url("/prefect", DEPLOYMENT_ID),
     ],
 )
 def test_prefect_pages_load_on_direct_navigation(
