@@ -178,6 +178,7 @@ class CheckReadoutMIST(QubexTask):
             "plot": False,
         }
 
+    @override
     def get_progress_plan(self) -> ProgressPlan:
         """Count the GEF calibration and population-acquisition sweeps."""
         return ProgressPlan(2, 2)

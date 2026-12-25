@@ -1,7 +1,7 @@
 """Task progress plans and capture helpers for the workflow engine.
 
 The progress models themselves are defined in ``qdash.plugin_sdk``. A task that knows how many
-progress phases its backend emits declares them through ``get_progress_plan()``; the engine
+progress phases its backend emits overrides ``BaseTask.get_progress_plan()``; the engine
 never keeps per-task plans of its own.
 """
 
@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from contextlib import AbstractContextManager, nullcontext
 from typing import TYPE_CHECKING, Any, cast
+
+from qdash.plugin_sdk import BaseTask
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -29,6 +31,9 @@ def resolve_progress_plan(task: Any) -> ProgressPlan | None:
     """Return the phase-count bounds the task declares, or ``None`` when it declares none."""
     # Tasks calculate their plan after database/snapshot resolution and user overrides have
     # been applied, so input-dependent sweep sizes are honest.
+    if isinstance(task, BaseTask):
+        return task.get_progress_plan()
+    # Engine test doubles that are not BaseTask subclasses may omit the method.
     get_progress_plan = getattr(task, "get_progress_plan", None)
     if callable(get_progress_plan):
         return cast("ProgressPlan | None", get_progress_plan())

@@ -186,6 +186,7 @@ class CheckAdaptiveChevron(QubexTask):
         ),
     )
 
+    @override
     def get_progress_plan(self) -> ProgressPlan:
         """Return the progress range emitted by the adaptive chevron attempts."""
         return ProgressPlan(2, 4)

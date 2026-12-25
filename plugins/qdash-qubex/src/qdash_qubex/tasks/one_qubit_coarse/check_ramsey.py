@@ -134,6 +134,7 @@ class CheckRamsey(QubexTask):
         params.t2_star,
     )
 
+    @override
     def get_progress_plan(self) -> ProgressPlan:
         """Return the progress range emitted by the Qubex Ramsey sweeps."""
         return ProgressPlan(2, 2)
