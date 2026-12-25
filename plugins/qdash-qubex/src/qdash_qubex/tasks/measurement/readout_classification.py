@@ -230,8 +230,8 @@ class ReadoutClassification(QubexTask):
                 targets=label,
                 save_dir=exp.classifier_dir,
                 n_shots=self.run_int("shots"),
-                shot_interval=self.run_parameters["interval"].get_value(),
-                readout_duration=self.run_parameters["readout_duration"].get_value(),
+                shot_interval=self.run_int("interval"),
+                readout_duration=self.run_float("readout_duration"),
             )
         self.save_calibration(backend)
         return RunResult(raw_result=result)
@@ -259,8 +259,8 @@ class ReadoutClassification(QubexTask):
                 # failed save fails that qubit instead of the measured group.
                 save_classifier=False,
                 n_shots=self.run_int("shots"),
-                shot_interval=self.run_parameters["interval"].get_value(),
-                readout_duration=self.run_parameters["readout_duration"].get_value(),
+                shot_interval=self.run_int("interval"),
+                readout_duration=self.run_float("readout_duration"),
                 # Without it Qubex measures the targets one after another.
                 simultaneous=True,
             )

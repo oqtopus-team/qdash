@@ -2,6 +2,7 @@ import pytest
 
 from qdash.plugin_sdk import InputParameterModel
 from qdash.workflow.service.tasks import BRINGUP_TASKS as DEFAULT_BRINGUP_CALLS
+from qdash_qubex import params
 from qdash_qubex.tasks.cw.check_control_amplitude import CheckControlAmplitude
 from qdash_qubex.tasks.cw.check_qubit_spectroscopy import CheckQubitSpectroscopy
 from qdash_qubex.tasks.one_qubit_coarse.check_adaptive_chevron import (
@@ -19,15 +20,15 @@ def test_bringup_tasks_prefer_loaded_readout_amplitude() -> None:
         task = task_cls()
         task.input_parameters["readout_amplitude"] = InputParameterModel(value=0.017, unit="a.u.")
 
-        assert task._get_calibration_value("readout_amplitude") == 0.017
+        assert task.inputs[params.readout_amplitude] == 0.017
 
 
 def test_readout_amplitude_requires_resolved_calibration_input() -> None:
     """Verify a missing readout-amplitude calibration input fails explicitly."""
     task = CheckQubitSpectroscopy()
 
-    with pytest.raises(ValueError, match="Parameter readout_amplitude not found or not loaded"):
-        task._get_calibration_value("readout_amplitude")
+    with pytest.raises(ValueError, match="readout_amplitude' is missing"):
+        task.inputs[params.readout_amplitude]
 
 
 @pytest.mark.parametrize("value", [True, float("nan"), float("inf")])
@@ -39,7 +40,7 @@ def test_readout_amplitude_rejects_non_measurement_values(value: float) -> None:
     )
 
     with pytest.raises(ValueError, match="readout_amplitude"):
-        task._get_calibration_value("readout_amplitude")
+        task.inputs[params.readout_amplitude]
 
 
 def test_bringup_tasks_declare_readout_amplitude_as_calibration_input() -> None:

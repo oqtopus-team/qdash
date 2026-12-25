@@ -222,7 +222,7 @@ class CheckBellStateTomography(QubexTask):
             target,
             zx90=zx90,
             n_shots=self.run_int("shots"),
-            shot_interval=self.run_parameters["interval"].get_value(),
+            shot_interval=self.run_int("interval"),
         )
         self.save_calibration(backend)
         return RunResult(raw_result=result)

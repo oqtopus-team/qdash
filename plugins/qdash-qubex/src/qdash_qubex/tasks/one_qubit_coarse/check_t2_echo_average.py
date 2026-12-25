@@ -138,10 +138,10 @@ class CheckT2EchoAverage(QubexTask):
             for _ in range(n_runs):
                 result = exp.t2_experiment(
                     labels,
-                    time_range=self.run_parameters["time_range"].get_value(),
+                    time_range=np.asarray(self.run_sweep("time_range")),
                     pi_cpmg=exp.pi_pulse[label].shifted(np.pi / 2),
-                    n_shots=self.run_parameters["shots"].get_value(),
-                    shot_interval=self.run_parameters["interval"].get_value(),
+                    n_shots=self.run_int("shots"),
+                    shot_interval=self.run_int("interval"),
                     save_image=False,
                 )
                 t2_values.append(from_ns(result.data[label].t2, Unit.us))

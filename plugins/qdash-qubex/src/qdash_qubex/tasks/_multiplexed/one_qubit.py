@@ -51,6 +51,7 @@ from qdash.plugin_sdk import (
     RunResult,
     run_logger,
 )
+from qdash_qubex import params
 from qdash_qubex.tasks._runtime.batch_errors import ends_batch, measured_batch_scope
 from qdash_qubex.tasks._runtime.parameter_overrides import (
     overridden_control_params,
@@ -329,13 +330,12 @@ class OneQubitBatchRunner(BatchRunner):
             raise NotImplementedError(f"{self.task.name} sets no group_pulse")
         exp = self.task.get_experiment(backend)
         pulses = getattr(exp, self.group_pulse)
-        run_parameters = self.task.run_parameters
         with self.readout_amplitudes(backend, qids) as labels:
             result = exp.repeat_sequence(
                 sequence={label: pulses[label] for label in labels},
-                repetitions=run_parameters["repetitions"].get_value(),
-                n_shots=run_parameters["shots"].get_value(),
-                shot_interval=run_parameters["interval"].get_value(),
+                repetitions=self.task.run_int("repetitions"),
+                n_shots=self.task.run_int("shots"),
+                shot_interval=self.task.run_int("interval"),
             )
         return dict.fromkeys(qids, result)
 
@@ -718,7 +718,7 @@ class OneQubitBatchRunner(BatchRunner):
         if error is None and qid not in batch.results:
             error = f"{task.name} produced no result for qid {qid}"
         if error is not None:
-            return PostProcessResult(output_parameters={}, validation_error=error)
+            return task.reject(error)
         single = RunResult(raw_result=batch.results[qid])
         # A note save here follows the batch's measurement, as in the batch run.
         with measured_batch_scope(task), self.qubit_inputs(qid):
@@ -727,12 +727,7 @@ class OneQubitBatchRunner(BatchRunner):
             except (KeyError, IndexError) as missing:
                 if ends_batch(missing):
                     raise
-                return PostProcessResult(
-                    output_parameters={},
-                    validation_error=(
-                        f"{task.name} result for {batch.labels[qid]} lacks {missing!r}"
-                    ),
-                )
+                return task.reject(f"{task.name} result for {batch.labels[qid]} lacks {missing!r}")
 
     def frequency_overrides(self, backend: QubexBackend, qids: list[str]) -> dict[str, float]:
         """The control frequencies that differ from Qubex's, by qubit label.
@@ -746,7 +741,7 @@ class OneQubitBatchRunner(BatchRunner):
             with self.qubit_inputs(qid):
                 if task._is_frequency_overridden(backend, qid):
                     label = task.get_qubit_label(backend, qid)
-                    overrides[label] = task._get_calibration_value("control_frequency")
+                    overrides[label] = task.inputs[params.control_frequency]
         return overrides
 
     @contextmanager
@@ -776,12 +771,12 @@ class OneQubitBatchRunner(BatchRunner):
             for qid in qids:
                 with self.qubit_inputs(qid):
                     readout = (
-                        task._get_calibration_value("readout_amplitude")
+                        task.inputs[params.readout_amplitude]
                         if "readout_amplitude" in task.input_parameters
                         else None
                     )
                     control = (
-                        task._get_calibration_value("control_amplitude")
+                        task.inputs[params.control_amplitude]
                         if "control_amplitude" in task.input_parameters
                         else None
                     )

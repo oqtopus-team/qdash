@@ -402,7 +402,7 @@ class CheckCrossResonance(QubexTask):
                     target,
                     x90=x90,
                     n_shots=self.run_int("shots"),
-                    shot_interval=self.run_parameters["interval"].get_value(),
+                    shot_interval=self.run_int("interval"),
                     adiabatic_safe_factor=adiabatic_safe_factor,
                     max_amplitude=max_amplitude,
                     max_time_range=self.run_int("max_time_range"),

@@ -1,6 +1,7 @@
 from functools import cached_property
 from typing import ClassVar
 
+import numpy as np
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
@@ -97,9 +98,9 @@ class CheckOptimalReadoutAmplitude(QubexTask):
 
         result = exp.find_optimal_readout_amplitude(
             target=label,
-            amplitude_range=self.run_parameters["amplitude_range"].get_value(),
-            n_shots=self.run_parameters["shots"].get_value(),
-            shot_interval=self.run_parameters["interval"].get_value(),
+            amplitude_range=np.asarray(self.run_sweep("amplitude_range")),
+            n_shots=self.run_int("shots"),
+            shot_interval=self.run_int("interval"),
         )
 
         self.save_calibration(backend)

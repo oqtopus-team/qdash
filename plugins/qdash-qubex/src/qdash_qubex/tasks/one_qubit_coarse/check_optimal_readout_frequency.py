@@ -95,8 +95,8 @@ class CheckOptimalReadoutFrequency(QubexTask):
         result = exp.find_optimal_readout_frequency(
             target=label,
             readout_amplitude=self._readout_amplitude(),
-            n_shots=self.run_parameters["shots"].get_value(),
-            shot_interval=self.run_parameters["interval"].get_value(),
+            n_shots=self.run_int("shots"),
+            shot_interval=self.run_int("interval"),
             objective="fidelity",
         )
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, ClassVar
 
+import numpy as np
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
@@ -168,7 +169,7 @@ class CheckEFRabi(QubexTask):
             # entries or patch x180(): those mutate shared session state.
             result = exp.obtain_ef_rabi_params(
                 targets=label,
-                time_range=self.run_parameters["time_range"].get_value(),
+                time_range=np.asarray(self.run_int_sweep("time_range")),
                 n_shots=self.run_int("shots"),
                 shot_interval=self.run_float("interval"),
                 plot=False,

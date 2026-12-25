@@ -117,7 +117,7 @@ class EFReadoutClassification(QubexTask):
                 save_dir=exp.classifier_dir,
                 n_shots=self.run_int("shots"),
                 shot_interval=self.run_float("interval"),
-                readout_duration=self.run_parameters["readout_duration"].get_value(),
+                readout_duration=self.run_float("readout_duration"),
                 plot=False,
             )
         self.save_calibration(backend)

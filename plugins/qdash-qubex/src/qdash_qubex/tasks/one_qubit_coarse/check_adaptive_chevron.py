@@ -308,7 +308,11 @@ class CheckAdaptiveChevron(QubexTask):
         )
 
     def _retry_power_offsets_db(self) -> list[float]:
-        return parse_retry_power_offsets(self._run_value("retry_power_offsets_db"))
+        try:
+            offsets = self._run_float_list("retry_power_offsets_db")
+        except TypeError as err:
+            raise ValueError(str(err)) from err
+        return parse_retry_power_offsets(offsets)
 
     def _validation_error(self, result: Mapping[str, Any], label: str) -> str | None:
         """The first reason ``result`` cannot be accepted, or None when it passes."""
@@ -330,8 +334,8 @@ class CheckAdaptiveChevron(QubexTask):
                 targets=[label],
                 frequencies={label: qubit_frequency},
                 amplitudes={label: control_amplitude},
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_float("interval"),
                 target_amplitude_scale_bounds=target_amplitude_scale_bounds(control_amplitude),
                 plot=False,
                 save_image=False,
@@ -495,8 +499,8 @@ class CheckAdaptiveChevron(QubexTask):
                     self._run_optional_float("max_readout_span_ghz"), exp
                 ),
                 allow_adjacent=self.run_bool("allow_adjacent_multiplex"),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_float("interval"),
                 plot=False,
                 save_image=False,
             )

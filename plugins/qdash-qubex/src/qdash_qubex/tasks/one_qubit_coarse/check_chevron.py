@@ -2,6 +2,7 @@ import logging
 from collections.abc import Mapping
 from typing import Any, ClassVar, cast
 
+import numpy as np
 import plotly.graph_objects as go
 from qubex.contrib.experiment import estimate_qubit_frequency_from_chevron
 from qubex.experiment.experiment_constants import DEFAULT_INTERVAL, DEFAULT_SHOTS
@@ -274,10 +275,10 @@ class CheckChevron(QubexTask):
                 targets=[label],
                 frequencies={label: control_frequency},
                 amplitudes={label: control_amplitude},
-                detuning_range=self.run_parameters["detuning_range"].get_value(),
-                time_range=self.run_parameters["time_range"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                detuning_range=np.asarray(self.run_sweep("detuning_range")),
+                time_range=np.asarray(self.run_sweep("time_range")),
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_float("interval"),
                 plot=False,
                 save_image=False,
             )

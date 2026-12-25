@@ -308,9 +308,9 @@ class CheckRabi(QubexTask):
             result = exp.obtain_rabi_params(
                 amplitudes={label: control_amplitude_param.value},
                 frequencies={label: control_frequency_param.value},
-                time_range=self.run_parameters["time_range"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                time_range=np.asarray(self.run_int_sweep("time_range")),
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_int("interval"),
                 targets=label,
                 store_params=False,
             )
@@ -361,9 +361,9 @@ class CheckRabi(QubexTask):
             result = self.get_experiment(backend).obtain_rabi_params(
                 amplitudes=amplitudes,
                 frequencies=frequencies,
-                time_range=self.run_parameters["time_range"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                time_range=np.asarray(self.run_int_sweep("time_range")),
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_int("interval"),
                 targets=labels,
                 store_params=False,
                 # Qubex measures several targets one at a time unless asked otherwise.

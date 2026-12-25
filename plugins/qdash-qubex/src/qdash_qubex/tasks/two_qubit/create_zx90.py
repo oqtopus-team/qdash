@@ -543,7 +543,7 @@ class CreateZX90(QubexTask):
         kwargs.update(
             x180=x180,
             n_shots=self.run_int("shots"),
-            shot_interval=self.run_parameters["interval"].get_value(),
+            shot_interval=self.run_int("interval"),
         )
 
         rough_figures: list[Any] = []

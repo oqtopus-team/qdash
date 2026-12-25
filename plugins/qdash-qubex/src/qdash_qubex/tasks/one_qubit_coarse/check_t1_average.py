@@ -134,9 +134,9 @@ class CheckT1Average(QubexTask):
         ):
             for _ in range(n_runs):
                 result = exp.t1_experiment(
-                    time_range=self.run_parameters["time_range"].get_value(),
-                    n_shots=self.run_parameters["shots"].get_value(),
-                    shot_interval=self.run_parameters["interval"].get_value(),
+                    time_range=np.asarray(self.run_sweep("time_range")),
+                    n_shots=self.run_int("shots"),
+                    shot_interval=self.run_int("interval"),
                     targets=labels,
                 )
                 t1_values.append(from_ns(result.data[label].t1, Unit.us))

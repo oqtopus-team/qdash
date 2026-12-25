@@ -148,7 +148,7 @@ class CheckZX90(QubexTask):
             sequence=zx90_pulse,
             repetitions=self.run_int("repetitions"),
             n_shots=self.run_int("shots"),
-            shot_interval=self.run_parameters["interval"].get_value(),
+            shot_interval=self.run_int("interval"),
         )
         self.save_calibration(backend)
         return RunResult(raw_result=result)
