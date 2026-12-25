@@ -49,7 +49,8 @@ dependencies = [
     # Ships qdash.plugin_sdk, the backend and task contracts the server shares with plugins.
     # 1.12.3 is the first release with plugin SDK API 1.3.0, the task contract core and the
     # built-in demo_emulator need; 1.12.2 and earlier ship API 1.2.0.
-    "qdash-plugin-sdk>=1.12.3",
+    # b0 admits the 1.12.3 betas that develop images build before v1.12.3 is tagged.
+    "qdash-plugin-sdk>=1.12.3b0",
     # Ships qdash.calibration, the calibration definitions the datamodel and worker share
     # with SDK users.
     "qdash-sdk",

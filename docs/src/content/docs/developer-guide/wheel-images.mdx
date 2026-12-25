@@ -63,9 +63,9 @@ tags keep the npm spelling, such as `1.13.1-beta.42`, which is not a PEP 440 ver
 
 Left empty, as in `compose.yaml` without `QDASH_VERSION` in `.env`, the build reads the
 `qdash-plugin-sdk>=` floor from `qdash`'s dependencies in `pyproject.toml` and adds a local
-label, for example `1.12.3+local`. Every one of these versions satisfies `qdash`'s own
-requirement and a plugin's `qdash-plugin-sdk>=1.12.3`; uv keeps an installed beta for that
-requirement. A plugin image that starts `FROM` `worker-base` and requires a higher floor makes
+label, for example `1.12.3b0+local`. The floor is a `b0` pre-release, so every one of these
+versions, betas included, satisfies `qdash`'s own requirement, and uv keeps the installed SDK
+for a plugin's unpinned `qdash-plugin-sdk` requirement. A plugin image that starts `FROM` `worker-base` and requires a higher floor makes
 uv replace the installed SDK with a PyPI release, so build a local base with the release
 version:
 

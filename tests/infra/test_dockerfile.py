@@ -220,18 +220,21 @@ def test_unset_version_satisfies_the_plugin_sdk_requirement() -> None:
     assert 'ARG QDASH_VERSION=""' in stage("core-wheels").lines("ARG")
     assert "0.0.0" not in instructions
     assert version.local == "local"
+    # The floor parses with its pre-release segment (>=1.12.3b0 gives 1.12.3b0+local).
+    (floor,) = [str(spec.version) for spec in sdk.specifier if spec.operator == ">="]
+    assert str(version) == f"{floor}+local"
     assert sdk.specifier.contains(version)
     compose = load(ROOT_COMPOSE)["services"]
     for service in COMPOSE_TARGETS:
         assert compose[service]["build"]["args"] == {"QDASH_VERSION": "${QDASH_VERSION:-}"}
 
 
-@pytest.mark.parametrize("released", ["1.13.0", "1.13.1b42"])
+@pytest.mark.parametrize("released", ["1.12.3b1", "1.12.3b1859", "1.12.3", "1.13.0", "1.13.1b42"])
 def test_published_versions_satisfy_the_plugin_sdk_requirement(released: str) -> None:
     """publish-images.yml passes a release (X.Y.Z) or a beta (X.Y.ZbN) as QDASH_VERSION.
 
-    A beta is a pre-release, which a resolver keeps once it is installed, as uv does when a
-    plugin image installs onto worker-base.
+    develop builds the next patch's betas (1.12.3bN after v1.12.2) before that patch is tagged,
+    so `uv pip check` in each role must accept them without allowing pre-releases explicitly.
     """
     pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())
     (sdk,) = [
@@ -241,7 +244,8 @@ def test_published_versions_satisfy_the_plugin_sdk_requirement(released: str) ->
     ]
 
     assert str(Version(released)) == released
-    assert sdk.specifier.contains(released, prereleases=True)
+    assert sdk.specifier.contains(released)
+    assert not sdk.specifier.contains("1.12.2")
 
 
 @pytest.mark.parametrize("name", ["api-builder", "worker-base-builder", "worker"])

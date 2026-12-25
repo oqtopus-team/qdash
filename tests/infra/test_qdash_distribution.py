@@ -203,7 +203,10 @@ def test_the_plugin_sdk_floor_excludes_releases_with_the_older_task_contract() -
         if canonicalize_name(requirement.name) == "qdash-plugin-sdk"
     ]
     assert not requirement.specifier.contains("1.12.2")
-    assert requirement.specifier.contains("1.12.3")
+    assert not requirement.specifier.contains("1.12.2b1")
+    # The develop images build the next patch's betas before its release is tagged.
+    for accepted in ("1.12.3b1", "1.12.3b1859", "1.12.3", "1.13.0"):
+        assert requirement.specifier.contains(accepted), accepted
 
 
 def test_wheel_ships_only_the_modules_qdash_owns(wheel_entries: list[str]) -> None:

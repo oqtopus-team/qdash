@@ -90,8 +90,8 @@ RUN backend=""; \
 # Their versions come from git tags, which the build context does not carry; pass the release
 # as a PEP 440 version with --build-arg QDASH_VERSION=1.13.0 (publish-images.yml passes the
 # release or beta, such as 1.13.1b42). Unset, the version is the qdash-plugin-sdk floor of
-# qdash's requirement with a +local label (1.12.3+local), which satisfies that requirement and
-# marks a build that is not a release.
+# qdash's requirement with a +local label (1.12.3b0+local), which satisfies that requirement
+# and marks a build that is not a release.
 # The UI is not bundled: Caddy serves it in the Docker stack.
 FROM builder AS core-wheels
 
@@ -105,7 +105,7 @@ ARG QDASH_VERSION=""
 RUN --mount=type=cache,target=/root/.cache/uv \
     version="${QDASH_VERSION}"; \
     if [ -z "${version}" ]; then \
-    version="$(python -c 'import re, tomllib; deps = tomllib.load(open("pyproject.toml", "rb"))["project"]["dependencies"]; (floor,) = [m.group(1) for d in deps if (m := re.fullmatch(r"qdash-plugin-sdk>=([0-9.]+)", d.replace(" ", "")))]; print(floor + "+local")')" \
+    version="$(python -c 'import re, tomllib; deps = tomllib.load(open("pyproject.toml", "rb"))["project"]["dependencies"]; (floor,) = [m.group(1) for d in deps if (m := re.fullmatch(r"qdash-plugin-sdk>=([0-9]+(?:\.[0-9]+)*(?:(?:a|b|rc)[0-9]+)?)", d.replace(" ", "")))]; print(floor + "+local")')" \
     || exit 1; \
     fi; \
     echo "QDash wheel version: ${version}"; \
