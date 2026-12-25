@@ -9,13 +9,13 @@ It plugs into QDash through a `qdash.plugins` entry point like any other plugin.
 
 ## Install
 
-The base package holds only what the API imports, and the `backend` extra adds the Qubex library
+The base package holds only what the API imports, and the `worker` extra adds the Qubex library
 that the backend adapter and the tasks drive:
 
 | Install | Adds | Installed by |
 | --- | --- | --- |
 | `qdash-qubex` | The manifest, the `qubex-config` tree rules, and the unit rules | The `qubex` extra of `qdash-app`, and `qdash-qubex-emulator` |
-| `qdash-qubex[backend]` | The `qubex` library | The `worker` image of the root `Dockerfile`, when its extras include `qubex` |
+| `qdash-qubex[worker]` | The `qubex` library | The `worker` image of the root `Dockerfile`, when its extras include `qubex` |
 
 QDash core does not require the package: the root `qdash` project lists it only in its `qubex`
 extra. The API and workflow images install that extra unless they are

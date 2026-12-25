@@ -286,7 +286,7 @@ def test_layout_and_entry_point(generated: Path) -> None:
     }
     pyproject = (generated / "pyproject.toml").read_text()
     assert 'scaffold-lab = "qdash_scaffold_lab.plugin:PLUGIN"' in pyproject
-    assert "\nbackend = []\n" in pyproject
+    assert "\nworker = []\n" in pyproject
     plugin = (generated / package / "plugin.py").read_text()
     assert 'REQUIRED_SDK_API_VERSION: Final[str] = "1.3.0"' in plugin
     # The spec names the backend package, as every backend that ships with QDash does.
@@ -332,11 +332,11 @@ def test_layout_and_entry_point(generated: Path) -> None:
     assert "from qdash.plugin_sdk import ParameterDef, Unit\n" in params
 
 
-def test_runtime_names_the_backend_extra(generated: Path) -> None:
+def test_runtime_names_the_worker_extra(generated: Path) -> None:
     runtime = (generated / "src/qdash_scaffold_lab/backend/runtime.py").read_text()
 
     assert "MISSING_VENDOR_SDK_MESSAGE" in runtime
-    assert "`pip install 'qdash-scaffold-lab[backend]'`" in runtime
+    assert "`pip install 'qdash-scaffold-lab[worker]'`" in runtime
     assert "def build_runtime_runner(" in runtime
 
 

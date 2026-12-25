@@ -42,7 +42,7 @@ templates for the `qblox` backend: `Qblox Calibration` and `Qblox Hardware Smoke
 
 QDash supports Python `>=3.11,<3.14`, and so does this package. The base package depends on
 NumPy and the plugin SDK only, so the API can discover the backend and list its tasks without
-the Qblox software. The `backend` extra adds `qblox-scheduler>=1.0.1,<2` and
+the Qblox software. The `worker` extra adds `qblox-scheduler>=1.0.1,<2` and
 `qblox-instruments>=0.17.0,<2`.
 
 The transmon device element, `BasicTransmonElement`, is not part of `qblox-scheduler`: it ships
@@ -56,7 +56,7 @@ A missing module fails the connection with an `ImportError` that names the optio
 | Environment | Installs | What works |
 | --- | --- | --- |
 | QDash API, or a worker that does not run these tasks | QDash and `qdash-qblox` (no extra) | Plugin discovery, the AST task catalog, `plugins.yaml` wiring, dummy mode with `dummy_cluster: false`, and the offline tests |
-| QDash workflow worker next to a Cluster | QDash, `qdash-qblox[backend]`, and `qblox-applications` | Everything above, plus dummy Clusters and the tasks on a real Cluster |
+| QDash workflow worker next to a Cluster | QDash, `qdash-qblox[worker]`, and `qblox-applications` | Everything above, plus dummy Clusters and the tasks on a real Cluster |
 
 Install the package into the API environment, or any environment that does not run the tasks:
 
@@ -67,7 +67,7 @@ uv pip install -e plugins/qdash-qblox
 Install it with the extra into the worker environment that reaches the Cluster:
 
 ```bash
-uv pip install -e 'plugins/qdash-qblox[backend]'
+uv pip install -e 'plugins/qdash-qblox[worker]'
 ```
 
 `uv pip install` changes the environment outside the lockfile, so a later `uv sync` removes the
@@ -91,7 +91,7 @@ directory alone:
 | Image | Dockerfile | Contents |
 | --- | --- | --- |
 | `qdash-qblox-api` | `Dockerfile.api` | `qdash-api` plus the base package (no `qblox-scheduler`), so the API lists the tasks and the Workflow Editor offers the templates |
-| `qdash-qblox-worker` | `Dockerfile` | `qdash-worker-base-py312` plus the `backend` extra, on the `qblox-pool` work pool |
+| `qdash-qblox-worker` | `Dockerfile` | `qdash-worker-base-py312` plus the `worker` extra, on the `qblox-pool` work pool |
 
 ```bash
 docker build -f plugins/qdash-qblox/Dockerfile.api -t qdash-qblox-api plugins/qdash-qblox
@@ -270,7 +270,7 @@ inputs differ). The bundled datasets for `q0` and `q1` are synthetic, generated 
 
 Bring up a new Cluster in this order:
 
-1. Install the worker next to the instrument with the `backend` extra and
+1. Install the worker next to the instrument with the `worker` extra and
    `qblox-applications`, and prepare the native files as above.
 2. Run the opt-in hardware test from the worker host. It connects in hardware mode, runs
    resonator spectroscopy, qubit spectroscopy, and Rabi on one qubit, checks each result is a
@@ -429,7 +429,7 @@ zero. The figure, a Plotly JSON `FigureArtifact`, is still saved.
 ## Develop
 
 The tests replace `qblox_scheduler` and qcodes with fakes, so they run in the default QDash
-development environment without the `backend` extra. From the repository root:
+development environment without the `worker` extra. From the repository root:
 
 ```bash
 nix develop -c env PYTHONPATH=plugins/qdash-qblox/src \

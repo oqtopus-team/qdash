@@ -38,13 +38,13 @@ Workflow Editor offers for the `laboneq` backend.
 ## Python versions and environments
 
 QDash supports Python `>=3.11,<3.14`, and so does this package. The base package depends on
-NumPy, PyYAML, and the plugin SDK only. The `backend` extra adds `laboneq>=26.10,<27` and
+NumPy, PyYAML, and the plugin SDK only. The `worker` extra adds `laboneq>=26.10,<27` and
 `laboneq-applications>=26.10,<27`; only 26.10.1 has been exercised.
 
 | Environment | Installs | What works |
 | --- | --- | --- |
 | QDash API, or a worker that does not run these tasks | QDash and `qdash-laboneq` (no extra) | Plugin discovery, the AST task catalog, `plugins.yaml` wiring, and the offline tests |
-| QDash workflow worker for the setup | QDash and `qdash-laboneq[backend]` | Everything above, plus the tasks in emulation and on hardware |
+| QDash workflow worker for the setup | QDash and `qdash-laboneq[worker]` | Everything above, plus the tasks in emulation and on hardware |
 
 This package is not a member of the QDash uv workspace, and LabOne Q is never installed into
 the root environment or `uv.lock`. Install it into the API environment, or any environment that
@@ -61,7 +61,7 @@ environment below it:
 ```bash
 echo 'setuptools<75' > /tmp/laboneq-build-constraints.txt
 uv pip install --build-constraints /tmp/laboneq-build-constraints.txt \
-  -e 'plugins/qdash-laboneq[backend]'
+  -e 'plugins/qdash-laboneq[worker]'
 ```
 
 `uv pip install` changes the environment outside the lockfile, so a later `uv sync` removes the
@@ -75,7 +75,7 @@ The images are not published; build them from this directory:
 | Image | Dockerfile | Contents |
 | --- | --- | --- |
 | `qdash-laboneq-api` | `Dockerfile.api` | `qdash-api` plus the base package (no laboneq), so the API lists the tasks and the Workflow Editor offers the template |
-| `qdash-laboneq-worker` | `Dockerfile` | `qdash-worker-base-py312` plus the `backend` extra and `examples/` (under `/opt/qdash-laboneq/examples`), on the `laboneq-pool` work pool |
+| `qdash-laboneq-worker` | `Dockerfile` | `qdash-worker-base-py312` plus the `worker` extra and `examples/` (under `/opt/qdash-laboneq/examples`), on the `laboneq-pool` work pool |
 
 ```bash
 docker build --build-arg QDASH_API_IMAGE=ghcr.io/oqtopus-team/qdash-api:latest \
@@ -275,7 +275,7 @@ recabling. It starts with resonator spectroscopy, which reads out without drivin
 
 1. Save the backend options of the setup (the `options` mapping of your `plugins.yaml`, with
    `mode: hardware`) as a YAML file, such as `/laboneq_config/smoke.yaml`.
-2. In an environment with the `backend` extra and pytest (the worker, or the one in
+2. In an environment with the `worker` extra and pytest (the worker, or the one in
    [Develop](#develop)), from `plugins/qdash-laboneq` in a checkout of the repository, run:
 
    ```bash
@@ -439,7 +439,7 @@ nix develop -c uv run --no-sync ruff check plugins/qdash-laboneq
 nix develop -c sh -c 'cd plugins/qdash-laboneq && uv run --project ../.. --no-sync ty check src tests'
 ```
 
-The tests under `tests/real_backend/` need the `backend` extra and are skipped without it. Run
+The tests under `tests/real_backend/` need the `worker` extra and are skipped without it. Run
 them in an environment of their own, never the root one:
 
 ```bash
@@ -448,7 +448,7 @@ uv venv /tmp/qdash-laboneq-venv --python 3.12
 echo 'setuptools<75' > /tmp/laboneq-build-constraints.txt
 VIRTUAL_ENV=/tmp/qdash-laboneq-venv uv pip install \
   --build-constraints /tmp/laboneq-build-constraints.txt \
-  -e ../../sdks/plugin-python -e '.[backend]' pytest
+  -e ../../sdks/plugin-python -e '.[worker]' pytest
 PYTHONPATH=src:tests /tmp/qdash-laboneq-venv/bin/python -m pytest tests/real_backend -q
 ```
 

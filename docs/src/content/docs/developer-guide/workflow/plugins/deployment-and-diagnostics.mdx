@@ -20,7 +20,7 @@ installs them into the image's virtual environment after the locked dependencies
 docker build --target api -t qdash-api:my-lab \
   --build-arg API_EXTRA_PLUGINS="my-lab-plugin==1.2.0" .
 docker build --target worker -t qdash-workflow:my-lab \
-  --build-arg WORKFLOW_EXTRA_PLUGINS="my-lab-plugin[backend]==1.2.0 git+https://github.com/example/qdash-lab-tasks.git@v1.0.0" .
+  --build-arg WORKFLOW_EXTRA_PLUGINS="my-lab-plugin[worker]==1.2.0 git+https://github.com/example/qdash-lab-tasks.git@v1.0.0" .
 ```
 
 With Docker Compose, set the same arguments under `build.args` of the `api` and
@@ -39,7 +39,7 @@ docker build --target worker-base --build-arg QDASH_VERSION=1.12.3 -t qdash-work
 
 ```dockerfile title="Dockerfile.my-lab"
 FROM qdash-worker-base
-RUN uv pip install "my-lab-plugin[backend]==1.2.0"
+RUN uv pip install "my-lab-plugin[worker]==1.2.0"
 ENV QDASH_WORKER_ROLE=backend QDASH_WORK_POOL=my-lab-pool
 ```
 
@@ -78,8 +78,8 @@ backend's dependencies need, installs the plugin into `/app/.venv`, and starts t
 
 | Plugin | Base image | Installs | `QDASH_WORK_POOL` |
 | --- | --- | --- | --- |
-| `qdash-qibocal-emulator` | `qdash-worker-base-py312:latest` | the package with its `backend` extra (Qibocal and Qibolab) | `qibocal-pool` |
-| `qdash-tergite-emulator` | `qdash-worker-base-py313:latest` | the package with its `backend` extra (tergite-tuner needs Python 3.13) | `tergite-pool` |
+| `qdash-qibocal-emulator` | `qdash-worker-base-py312:latest` | the package with its `worker` extra (Qibocal and Qibolab) | `qibocal-pool` |
+| `qdash-tergite-emulator` | `qdash-worker-base-py313:latest` | the package with its `worker` extra (tergite-tuner needs Python 3.13) | `tergite-pool` |
 
 The Tergite image is `linux/amd64` only, and its `Dockerfile` selects that platform on any
 host: quantify-core requires PyQt5, which has no Linux arm64 wheels, and Tergite's emulator simulator
@@ -152,14 +152,14 @@ against the directory it starts in, and loads `app/logging/prefect.yaml` from
 In a separate virtual environment, install the worker's dependencies the way `worker-base` does:
 sync the root `qdash-app` package with the locked dependencies, then add the plugin. The sync
 installs `qdash-app` and `qdash-plugin-sdk` from the checkout, so no `PYTHONPATH` is needed. Add
-`--extra qubex` to the sync and install `./plugins/qdash-qubex[backend]` only when the worker
+`--extra qubex` to the sync and install `./plugins/qdash-qubex[worker]` only when the worker
 also runs the Qubex backends:
 
 ```bash
 export UV_PROJECT_ENVIRONMENT="$PWD/.venv-my-lab"
 uv sync --locked --package qdash-app --no-dev
 source .venv-my-lab/bin/activate
-uv pip install "my-lab-plugin[backend]==1.2.0"
+uv pip install "my-lab-plugin[worker]==1.2.0"
 export QDASH_CONFIG_DIR="$PWD/config" CALIB_DATA_PATH="$PWD/calib_data" QDASH_LOG_DIR="$PWD/logs/my-lab"
 export PREFECT_API_URL=http://localhost:4200/api
 export MONGO_HOST=localhost MONGO_PORT=27017 MONGO_INITDB_ROOT_USERNAME=root MONGO_INITDB_ROOT_PASSWORD=example
@@ -193,7 +193,7 @@ services:
       dockerfile: ./Dockerfile
       target: worker
       args:
-        WORKFLOW_EXTRA_PLUGINS: "my-lab-plugin[backend]==1.2.0"
+        WORKFLOW_EXTRA_PLUGINS: "my-lab-plugin[worker]==1.2.0"
     depends_on:
       prefect-server:
         condition: service_started

@@ -4,7 +4,7 @@ The controller behind the backend is pluggable: :class:`MinimalLabBackend` takes
 ``runner_factory`` and hands it to its session. The default runs the in-memory mock for a
 ``mock://`` controller and loads the vendor SDK only for a real one, through
 :mod:`~qdash_minimal_lab.backend.runtime`, so QDash imports this module without the plugin's
-``backend`` extra.
+``worker`` extra.
 """
 
 from __future__ import annotations

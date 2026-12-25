@@ -75,12 +75,12 @@ Issues = "https://github.com/oqtopus-team/qdash/issues"
 # FastAPI's built-in OpenTelemetry export (OTLP over HTTP); off unless installed and configured.
 otel = ["fastapi[opentelemetry]>=0.165.2"]
 # The qubex hardware backend: its manifest, configuration tree rules, and calibration tasks.
-# Core QDash runs without it; the worker image adds the qubex library through the backend
+# Core QDash runs without it; the worker image adds the qubex library through the worker
 # extra of qdash-qubex.
 qubex = ["qdash-qubex"]
 # The qubex_emulator backend that `qdash server start --demo` runs: the Qubex calibration
 # tasks on a simulator, never hardware. It depends on qdash-qubex for those tasks; the worker
-# image adds the qubex library the simulator drives through the backend extra of
+# image adds the qubex library the simulator drives through the worker extra of
 # qdash-qubex-emulator.
 emulator = ["qdash-qubex-emulator"]
 # Posts calibration, Forum, and agent events to Slack through the qdash.plugins event hooks,
@@ -383,7 +383,7 @@ python_functions = ["test_*"]
 asyncio_default_fixture_loop_scope = "function"
 markers = [
     "integration: marks tests as integration tests that require running services",
-    "real_backend: runs on the real backend library of an emulator plugin's backend extra",
+    "real_backend: runs on the real backend library of an emulator plugin's worker extra",
 ]
 filterwarnings = [
     "ignore::DeprecationWarning:pydantic_core.*",

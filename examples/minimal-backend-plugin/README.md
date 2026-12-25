@@ -15,7 +15,7 @@ your own control software.
 | `src/qdash_minimal_lab/backend/experiment.py` | `ExperimentRequest`, which a task builds for the experiment it measures; `ControllerRunner`, the generic `run(request)` interface every runner implements; and `ExperimentResult`, what a run returns. |
 | `src/qdash_minimal_lab/backend/mock.py` | `MockController`, the in-memory controller a `mock://` address drives. |
 | `src/qdash_minimal_lab/backend/session.py` | `MinimalLabSession`, whose one `run(request)` drives the controller through a runner its `runner_factory` builds, and `MinimalLabLease`, which claims the controller for each measurement through `ResourceLease`. |
-| `src/qdash_minimal_lab/backend/runtime.py` | The only module that imports the vendor SDK, loaded only to open a real controller. Without the `backend` extra it raises an `ImportError` that names the extra. |
+| `src/qdash_minimal_lab/backend/runtime.py` | The only module that imports the vendor SDK, loaded only to open a real controller. Without the `worker` extra it raises an `ImportError` that names the extra. |
 | `src/qdash_minimal_lab/backend/adapter.py` | `MinimalLabBackend`, the `BaseBackend` QDash drives. |
 | `src/qdash_minimal_lab/tasks/base.py` | `MinimalLabTask`, the base class of the backend's tasks. `prepare_run` calls each task's `build_request` to reject an invalid run before anything is measured, and `extract_raw_data` saves each `ExperimentResult` as `PreFitRawData` before the fit. |
 | `src/qdash_minimal_lab/tasks/params.py` | The backend's own `ParameterDef` registry, which the tasks build their `input_spec` and `output_spec` from. |
@@ -30,7 +30,7 @@ your own control software.
    `HardwareRunner.run`, dispatching each `ExperimentRequest.experiment` to your SDK's calls.
    A new task builds its own `ExperimentRequest` and adds a branch there, and in
    `MockController.run` to test it offline; the session needs no new method.
-2. In `pyproject.toml`, add your SDK to the `backend` extra.
+2. In `pyproject.toml`, add your SDK to the `worker` extra.
 3. Set the `controller` backend option to the controller's address; a `mock://` address keeps
    the mock.
 
@@ -68,9 +68,9 @@ pytest
 
 Install the package into the QDash API and worker environments, then check that QDash
 finds the plugin and can import its modules. A worker that drives a real controller installs
-the `backend` extra:
+the `worker` extra:
 
 ```bash
-pip install -e '/path/to/qdash-minimal-lab[backend]'
+pip install -e '/path/to/qdash-minimal-lab[worker]'
 python -m qdash.common.plugins doctor --check-modules
 ```

@@ -10,12 +10,12 @@ worker images ship it.
 ## Install
 
 The base package holds only what the API imports, the backend manifest and the virtual device, and
-the `backend` extra adds the Qubex library and the simulation packages the simulator drives:
+the `worker` extra adds the Qubex library and the simulation packages the simulator drives:
 
 | Install | Adds | Installed by |
 | --- | --- | --- |
 | `qdash-qubex-emulator` | The manifest and the virtual device (`device.py`) | The `emulator` extra of `qdash-app` |
-| `qdash-qubex-emulator[backend]` | `qdash-qubex[backend]`, with the `qubex` library | The `worker` image of the root `Dockerfile` installs the same packages |
+| `qdash-qubex-emulator[worker]` | `qdash-qubex[worker]`, with the `qubex` library | The `worker` image of the root `Dockerfile` installs the same packages |
 
 QDash core does not require the package; an API or workflow image built with an empty
 `API_UV_EXTRAS` or `WORKFLOW_UV_EXTRAS` build argument ships without it.

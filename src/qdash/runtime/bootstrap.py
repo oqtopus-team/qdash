@@ -52,7 +52,7 @@ DEMO_BACKEND = "qubex_emulator"
 DEMO_PRESET = "qubex_emulator"
 """The configuration preset of the ``qubex_emulator`` manifest the demo chip is written from."""
 DEMO_SIMULATOR_MODULE = "qubex"
-"""The library the ``qubex_emulator`` simulator drives; its ``backend`` extra installs it."""
+"""The library the ``qubex_emulator`` simulator drives; its ``worker`` extra installs it."""
 PASSWORD_BYTES = 18
 
 logger = logging.getLogger(__name__)
@@ -282,7 +282,7 @@ def demo_backend_problem() -> str | None:
     if importlib.util.find_spec(DEMO_SIMULATOR_MODULE) is None:
         return (
             f"--demo requires the {DEMO_SIMULATOR_MODULE} library that the {DEMO_BACKEND} "
-            "simulator drives (install qdash-qubex-emulator[backend] or run from a QDash "
+            "simulator drives (install qdash-qubex-emulator[worker] or run from a QDash "
             "checkout)"
         )
     return None

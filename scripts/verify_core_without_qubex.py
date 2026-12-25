@@ -37,7 +37,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
 QUBEX_PLUGIN_MODULES = ("qdash_qubex", "qdash_qubex_emulator")
-# The Qubex libraries the plugins' backend extra installs; core must import neither.
+# The Qubex libraries the plugins' worker extra installs; core must import neither.
 QUBEX_LIBRARY_MODULES = ("qubex", "qxcore")
 QUBEX_MODULE_PREFIXES = (*QUBEX_PLUGIN_MODULES, *QUBEX_LIBRARY_MODULES)
 # The workflow-layer modules a worker on another backend imports before it builds a backend.

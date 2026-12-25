@@ -47,7 +47,7 @@ docker build --build-arg QDASH_WORKER_BASE=ghcr.io/oqtopus-team/qdash-worker-bas
   -t ghcr.io/oqtopus-team/qdash-qibocal-emulator-worker:beta plugins/qdash-qibocal-emulator
 ```
 
-`Dockerfile.api` adds the package without its `backend` extra to `qdash-api` (set
+`Dockerfile.api` adds the package without its `worker` extra to `qdash-api` (set
 `QDASH_API_IMAGE` to build on another API image); [Build the worker image](#build-the-worker-image)
 describes the worker.
 
@@ -58,7 +58,7 @@ The package has two parts with different dependencies:
 | Environment | Installs | What works |
 | --- | --- | --- |
 | QDash API, or a worker that does not run these tasks (Python 3.11 to 3.13) | `qdash-qibocal-emulator` (no extra) | Plugin discovery, the task catalog, the flow template, and `plugins.yaml` wiring |
-| QDash workflow worker for this backend | `qdash-qibocal-emulator[backend]` | Everything above, plus the tasks on Qibocal |
+| QDash workflow worker for this backend | `qdash-qibocal-emulator[worker]` | Everything above, plus the tasks on Qibocal |
 
 The base package needs only `numpy` and `qdash-plugin-sdk`. In the API environment:
 
@@ -66,12 +66,12 @@ The base package needs only `numpy` and `qdash-plugin-sdk`. In the API environme
 uv pip install -e sdks/plugin-python -e plugins/qdash-qibocal-emulator
 ```
 
-In the environment of the QDash workflow worker that runs the tasks, add the `backend` extra,
+In the environment of the QDash workflow worker that runs the tasks, add the `worker` extra,
 which brings qibo, qibolab, qibocal, and kaleido. It was tested with qibocal 0.2.7,
 qibolab 0.2.18, and qibo 0.3.7.
 
 ```bash
-uv pip install -e sdks/plugin-python -e 'plugins/qdash-qibocal-emulator[backend]'
+uv pip install -e sdks/plugin-python -e 'plugins/qdash-qibocal-emulator[worker]'
 ```
 
 In the QDash development environment, `uv sync` already installs `qdash-plugin-sdk` as a workspace
@@ -113,7 +113,7 @@ Agent may read, and points `flow_templates_dir_resolver` at `qdash_qibocal_emula
 
 The `Dockerfile` in this directory builds a QDash worker for the backend from this directory
 alone. It starts from `ghcr.io/oqtopus-team/qdash-worker-base-py312:latest` (QDash's worker
-base on Python 3.12), installs the package with its `backend` extra into the image's virtual
+base on Python 3.12), installs the package with its `worker` extra into the image's virtual
 environment, and sets `QDASH_WORKER_ROLE=backend` and `QDASH_WORK_POOL=qibocal-pool`. The base
 installs no `plotly`, so qibocal's `plotly` 7 conflicts with nothing there. The image has no
 browser for kaleido, so it saves figures as JSON only. To build on a local base from a QDash

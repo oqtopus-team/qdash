@@ -503,9 +503,9 @@ def test_the_emulator_api_images_add_only_the_plugin_base_package() -> None:
         if not name.endswith("-api"):
             continue
         text = (REPO_ROOT / dockerfile).read_text(encoding="utf-8")
-        # --no-deps keeps the API image's numpy; the backend extra would pull its runtime in.
+        # --no-deps keeps the API image's numpy; the worker extra would pull its runtime in.
         assert "--no-deps /tmp/plugin" in text, dockerfile
-        assert "[backend]" not in text, dockerfile
+        assert "[worker]" not in text, dockerfile
         assert "--mount=from=ghcr.io/astral-sh/uv:latest,source=/uv,target=/bin/uv" in text
 
 

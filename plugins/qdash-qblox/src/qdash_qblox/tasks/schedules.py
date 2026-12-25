@@ -7,7 +7,7 @@ repetitions around an inner ``linspace`` loop over the sweep, whose body ends wi
 the acquisitions with equal coordinates, which leaves one value per sweep point.
 
 ``qblox_scheduler`` is imported only when a builder runs, inside a runner that executes
-schedules, so importing this module never needs the ``backend`` extra.
+schedules, so importing this module never needs the ``worker`` extra.
 """
 
 from __future__ import annotations

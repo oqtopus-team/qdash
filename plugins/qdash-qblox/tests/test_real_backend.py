@@ -1,6 +1,6 @@
 """Opt-in smoke test on a real Qblox Cluster; never runs by default or in CI.
 
-Run it from a worker host next to the instrument, with the backend extra and the transmon
+Run it from a worker host next to the instrument, with the worker extra and the transmon
 element package installed and the lab's native files prepared (see the README):
 
     QDASH_QBLOX_HARDWARE_TEST=1 \\
@@ -36,7 +36,7 @@ pytestmark = [
     ),
     pytest.mark.skipif(
         importlib.util.find_spec("qblox_scheduler") is None,
-        reason="needs the backend extra (qblox-scheduler)",
+        reason="needs the worker extra (qblox-scheduler)",
     ),
 ]
 

@@ -172,9 +172,9 @@ def test_get_instance_connects_on_demand(make_backend, sessions):
 
 
 @pytest.mark.skipif(HAS_TERGITE, reason="tergite-tuner is installed")
-def test_connect_without_tergite_asks_for_the_backend_extra():
+def test_connect_without_tergite_asks_for_the_worker_extra():
     backend = TergiteEmulatorBackend({"chip_id": "emu"})
-    with pytest.raises(ImportError, match=r"plugins/qdash-tergite-emulator\[backend\]"):
+    with pytest.raises(ImportError, match=r"plugins/qdash-tergite-emulator\[worker\]"):
         backend.connect()
     assert not backend.is_connected
     assert "Python >=3.13,<3.14" in MISSING_TERGITE_MESSAGE

@@ -287,7 +287,7 @@ def test_common_does_not_import_backend_specific_code() -> None:
 
 
 # The modules of the qdash-qubex plugin that the API imports. They install without the
-# plugin's backend extra, so they must load without `qubex`, Prefect, or the workflow.
+# plugin's worker extra, so they must load without `qubex`, Prefect, or the workflow.
 _QUBEX_PLUGIN_API_LAYER = (
     f"{QUBEX_PLUGIN_SRC}/config",
     f"{QUBEX_PLUGIN_SRC}/manifest.py",

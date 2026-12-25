@@ -8,14 +8,14 @@
 ARG QDASH_WORKER_BASE=ghcr.io/oqtopus-team/qdash-worker-base-py312:latest
 FROM ${QDASH_WORKER_BASE}
 
-# The `backend` extra brings laboneq and laboneq-applications, which the tasks need to run.
+# The `worker` extra brings laboneq and laboneq-applications, which the tasks need to run.
 # One of their transitive dependencies still builds with pkg_resources, which setuptools 75
 # removed, so the build environment is pinned below it.
 COPY pyproject.toml README.md /tmp/plugin/
 COPY src /tmp/plugin/src
 RUN --mount=type=cache,target=/root/.cache/uv \
     echo "setuptools<75" > /tmp/build-constraints.txt \
-    && uv pip install --build-constraints /tmp/build-constraints.txt "/tmp/plugin[backend]" \
+    && uv pip install --build-constraints /tmp/build-constraints.txt "/tmp/plugin[worker]" \
     && rm -rf /tmp/plugin /tmp/build-constraints.txt
 
 # The emulation demo's plugins.yaml points at these paths.

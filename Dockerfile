@@ -71,7 +71,7 @@ EOF
 RUN chmod +x /usr/local/bin/export-role
 
 # Extras of the qdash-app distribution for the API: qubex adds the qdash-qubex manifest and
-# emulator the qdash-qubex-emulator manifest, both without their backend extra, so the API
+# emulator the qdash-qubex-emulator manifest, both without their worker extra, so the API
 # never installs the qubex library. Build with --build-arg API_UV_EXTRAS="" for an API that
 # serves only database-only custom backends.
 ARG API_UV_EXTRAS="--extra qubex --extra emulator --extra slack"
@@ -80,17 +80,17 @@ ARG API_UV_EXTRAS="--extra qubex --extra emulator --extra slack"
 RUN export-role api --package qdash-app ${API_UV_EXTRAS} \
     && export-role worker-base --package qdash-app
 # Extras of the qdash-app distribution for the worker image; qubex and emulator also add the
-# backend extra of their plugin, the qubex library its backend and tasks drive. Build with
+# worker extra of their plugin, the qubex library its backend and tasks drive. Build with
 # --build-arg WORKFLOW_UV_EXTRAS="" for a worker that runs only custom backends.
 ARG WORKFLOW_UV_EXTRAS="--extra qubex --extra emulator --extra slack"
 # WORKFLOW_UV_EXTRAS and backend are lists of uv options, so they are word-split on purpose.
 # hadolint ignore=SC2086
 RUN backend=""; \
     case " ${WORKFLOW_UV_EXTRAS} " in \
-    *" --extra qubex "*) backend="--package qdash-qubex --extra backend" ;; \
+    *" --extra qubex "*) backend="--package qdash-qubex --extra worker" ;; \
     esac; \
     case " ${WORKFLOW_UV_EXTRAS} " in \
-    *" --extra emulator "*) backend="${backend} --package qdash-qubex-emulator --extra backend" ;; \
+    *" --extra emulator "*) backend="${backend} --package qdash-qubex-emulator --extra worker" ;; \
     esac; \
     export-role worker --package qdash-app ${WORKFLOW_UV_EXTRAS} ${backend}
 

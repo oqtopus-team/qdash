@@ -5,5 +5,5 @@
 the task module. The backend runs in an explicit ``hardware`` or ``emulation`` mode;
 ``qdash_laboneq.backend.runtime`` imports ``laboneq`` and ``laboneq_applications`` only when the
 backend connects or builds an experiment, so importing any module of the package never needs
-the ``backend`` extra.
+the ``worker`` extra.
 """
