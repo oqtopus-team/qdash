@@ -8,15 +8,35 @@ import { CalibrationUpdateStatusBadge } from "@/features/metrics/ParametersTable
 import { formatParameterValue } from "@/lib/formatParameterValue";
 import { formatDateTime } from "@/lib/utils/datetime";
 import { formatSweepValue } from "@/lib/utils/task-parameters";
-import type { Task } from "@/schemas";
+import type { TaskWarning } from "@/schemas";
 
 import { hasTaskArtifactDownloads, TaskArtifactDownloads } from "./TaskArtifactDownloads";
+
+/**
+ * The fields of a task result the inspector reads. Both the `Task` embedded in a chip's task
+ * results and the `TaskResultResponse` loaded by task ID satisfy it as they are.
+ */
+interface TaskInspectorResult {
+  task_id?: string | null;
+  status?: string;
+  message?: string | null;
+  figure_path?: string[] | null;
+  json_figure_path?: string[] | null;
+  raw_data_path?: string[] | null;
+  input_parameters?: Record<string, unknown> | null;
+  output_parameters?: Record<string, unknown> | null;
+  run_parameters?: Record<string, unknown> | null;
+  warnings?: readonly TaskWarning[];
+  start_at?: string | null;
+  end_at?: string | null;
+  elapsed_time?: string | null;
+}
 
 interface TaskInspectorDetailsProps {
   /** Name of the task shown in the summary, such as "CheckRabi". */
   taskName: string;
   /** The result to describe, or null when the target has none for the task. */
-  task: Task | null;
+  task: TaskInspectorResult | null;
   /** ID the figures belong to, passed to `TaskFigure`, such as "12" or "0-1". */
   figureId: string;
 }
@@ -24,7 +44,7 @@ interface TaskInspectorDetailsProps {
 /**
  * Details of one task result for a narrow side panel: timing, message, the result figures,
  * quality warnings, output parameters, and collapsed input and run parameters and artifacts.
- * It renders only data already on the `Task`, so it makes no requests of its own.
+ * It renders only data already on `task`, so it makes no requests of its own.
  */
 export function TaskInspectorDetails({ taskName, task, figureId }: TaskInspectorDetailsProps) {
   const outputsHeadingId = useId();
