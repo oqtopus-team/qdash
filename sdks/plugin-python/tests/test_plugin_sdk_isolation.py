@@ -22,6 +22,8 @@ BLOCKED = (
     "qdash.common",
     "qdash.datamodel",
     "qdash.dbmodel",
+    # Needs NumPy, so the package must never import it.
+    "qdash.plugin_sdk.fitting",
     "qdash.repository",
     "qdash.sdk",
     "qdash.workflow",
