@@ -169,6 +169,23 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     install-role worker-base \
     && uv pip check --python /app/.venv/bin/python
 
+# worker-builder: worker-base-builder's environment with the workspace plugins and any
+# external plugins. It installs with the builder's compiler and headers, because some worker
+# dependencies, such as quel_ic_config on linux/arm64, ship no wheel and build from source.
+FROM worker-base-builder AS worker-builder
+
+RUN --mount=type=cache,target=/root/.cache/uv \
+    --mount=type=bind,from=requirements,source=/requirements,target=/requirements \
+    --mount=type=bind,from=wheels,source=/wheels,target=/wheels \
+    install-role worker
+# External plugins to add to the image, as space-separated pip requirement specs.
+ARG WORKFLOW_EXTRA_PLUGINS=""
+RUN --mount=type=cache,target=/root/.cache/uv \
+    if [ -n "${WORKFLOW_EXTRA_PLUGINS}" ]; then \
+    uv pip install ${WORKFLOW_EXTRA_PLUGINS}; \
+    fi \
+    && uv pip check --python /app/.venv/bin/python
+
 FROM python:${PYTHON_VERSION}-slim-bookworm AS api
 
 WORKDIR /app
@@ -236,18 +253,6 @@ CMD ["qdash", "worker", "start"]
 # WORKFLOW_UV_EXTRAS selects. Packages worker-base already holds are left as they are.
 FROM worker-base AS worker
 
-RUN --mount=type=cache,target=/root/.cache/uv \
-    --mount=type=bind,from=requirements,source=/requirements,target=/requirements \
-    --mount=type=bind,from=wheels,source=/wheels,target=/wheels \
-    --mount=type=bind,from=installer,source=/usr/local/bin/install-role,target=/usr/local/bin/install-role \
-    UV_COMPILE_BYTECODE=1 UV_HTTP_TIMEOUT=300 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=0 \
-    install-role worker
-# External plugins to add to the image, as space-separated pip requirement specs.
-ARG WORKFLOW_EXTRA_PLUGINS=""
-RUN --mount=type=cache,target=/root/.cache/uv \
-    if [ -n "${WORKFLOW_EXTRA_PLUGINS}" ]; then \
-    UV_LINK_MODE=copy uv pip install ${WORKFLOW_EXTRA_PLUGINS}; \
-    fi \
-    && uv pip check --python /app/.venv/bin/python
+COPY --from=worker-builder /app/.venv /app/.venv
 
 CMD ["qdash", "worker", "start"]
