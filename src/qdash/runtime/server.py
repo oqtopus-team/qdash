@@ -40,7 +40,7 @@ DEFAULT_HOST = "127.0.0.1"
 _QDASH_PACKAGE_DIR = Path(__file__).resolve().parents[1]
 
 PLUGIN_ENTRY_POINT_GROUP = "qdash.plugins"
-CHECKOUT_PROJECT_NAME = "qdash"
+CHECKOUT_PROJECT_NAME = "qdash-app"
 """The ``[project].name`` of the root ``pyproject.toml`` of a QDash source checkout."""
 
 UI_DIR_ENV = "QDASH_UI_DIR"
@@ -194,7 +194,7 @@ def checkout_root(package_dir: Path | None = None) -> Path | None:
     """The root of the QDash source checkout this ``qdash`` package runs from, or None.
 
     Only an editable install runs from a checkout: ``<root>/src/qdash`` next to the root
-    ``pyproject.toml`` of the ``qdash`` project and the ``ui/package.json`` of its web UI.
+    ``pyproject.toml`` of the ``qdash-app`` project and the ``ui/package.json`` of its web UI.
     An installed wheel lives in ``site-packages``, so this is None and nothing outside the
     package is ever looked at.
     """

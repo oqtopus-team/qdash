@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-# The QDash API and worker images. Every role installs same-commit wheels of qdash,
+# The QDash API and worker images. Every role installs same-commit wheels of qdash-app,
 # qdash-sdk, qdash-plugin-sdk, and the workspace plugins into /app/.venv, with every
 # third-party package pinned to uv.lock, so imports resolve from site-packages and the image
 # needs neither PYTHONPATH entries nor a source copy. Targets, with the GHCR image each one
@@ -69,14 +69,14 @@ uv export --locked --no-dev --no-editable --no-hashes --no-header --no-annotate 
 EOF
 RUN chmod +x /usr/local/bin/export-role
 
-# Extras of the qdash distribution for the API: qubex adds the qdash-qubex and
+# Extras of the qdash-app distribution for the API: qubex adds the qdash-qubex and
 # qdash-qubex-emulator manifests without their backend extra, so the API never installs the
 # qubex library. Build with --build-arg API_UV_EXTRAS="" for an API that serves only
 # database-only custom backends.
 ARG API_UV_EXTRAS="--extra qubex --extra slack"
-RUN export-role api --package qdash ${API_UV_EXTRAS}
-RUN export-role worker-base --package qdash
-# Extras of the qdash distribution for the worker image; qubex also adds the backend extra of
+RUN export-role api --package qdash-app ${API_UV_EXTRAS}
+RUN export-role worker-base --package qdash-app
+# Extras of the qdash-app distribution for the worker image; qubex also adds the backend extra of
 # qdash-qubex, the qubex library its backend and tasks drive. Build with
 # --build-arg WORKFLOW_UV_EXTRAS="" for a worker that runs only custom backends.
 ARG WORKFLOW_UV_EXTRAS="--extra qubex --extra slack"
@@ -84,13 +84,13 @@ RUN backend=""; \
     case " ${WORKFLOW_UV_EXTRAS} " in \
     *" --extra qubex "*) backend="--package qdash-qubex --extra backend" ;; \
     esac; \
-    export-role worker --package qdash ${WORKFLOW_UV_EXTRAS} ${backend}
+    export-role worker --package qdash-app ${WORKFLOW_UV_EXTRAS} ${backend}
 
-# core-wheels: the qdash, qdash-sdk, and qdash-plugin-sdk wheels, in /wheels/<project path>/.
+# core-wheels: the qdash-app, qdash-sdk, and qdash-plugin-sdk wheels, in /wheels/<project path>/.
 # Their versions come from git tags, which the build context does not carry; pass the release
 # as a PEP 440 version with --build-arg QDASH_VERSION=1.13.0 (publish-images.yml passes the
 # release or beta, such as 1.13.1b42). Unset, the version is the qdash-plugin-sdk floor of
-# qdash's requirement with a +local label (1.12.3b0+local), which satisfies that requirement
+# qdash-app's requirement with a +local label (1.12.3b0+local), which satisfies that requirement
 # and marks a build that is not a release.
 # The UI is not bundled: Caddy serves it in the Docker stack.
 FROM builder AS core-wheels

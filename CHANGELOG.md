@@ -130,8 +130,9 @@ it starts. `agent-exec` is now `agent-sandbox`, with new, empty volumes. Remove 
 #### Images install QDash as wheels
 
 The root `Dockerfile` replaces `src/qdash/api/Dockerfile` and `src/qdash/workflow/Dockerfile`,
-and the `qdash-api` and `qdash-workflow` dependency projects are removed: the root `qdash`
-project is the server's only project, and `uv sync --package qdash-workflow` no longer works.
+and the `qdash-api` and `qdash-workflow` dependency projects are removed: the root `qdash-app`
+project is the server's only project, and `uv sync --package qdash-workflow` no longer works. Use
+`uv sync --package qdash-app` for the server alone.
 
 - `compose.yaml` builds `api` and `user-flow-worker` from the root `Dockerfile` and mounts no
   `src/qdash`, SDK, or plugin source, so a source change needs `docker compose up -d --build`
@@ -178,9 +179,13 @@ Database migrations of 1.12.0, including the saved-flow import, are not reversed
 - Build backend, task, and notification plugins on the published `qdash-plugin-sdk`, with a
   conformance kit, plugin-contributed topologies, metrics, units, and Prefect work pools.
 - Run QDash and its plugins on Python 3.13.
-- Try QDash without Docker: `pip install qdash` and `qdash server start --demo` create a local
-  admin and a demo chip on the built-in `demo_emulator` backend, which returns synthetic demo
-  data only. `--dev` reloads the API on source changes in a checkout.
+- Try QDash without Docker, as a preview: `pip install qdash-app` and
+  `qdash server start --demo`, or `uvx qdash-app server start --ephemeral --demo`, create a
+  local admin and a demo chip on the built-in `demo_emulator` backend, which returns synthetic
+  demo data only. `--dev` reloads the API on source changes in a checkout. The server is
+  published on PyPI as `qdash-app` until the `qdash` name is available; it installs the `qdash`
+  Python package and the `qdash` command, plus a `qdash-app` alias. Docker Compose remains the
+  production path.
 - The API and worker images install same-commit wheels of QDash, built by the root
   `Dockerfile` (`api`, `worker-base`, and `worker` targets), instead of source copies on
   `PYTHONPATH`. The GHCR image names stay `qdash-api`, `qdash-workflow`, and

@@ -111,6 +111,27 @@ def test_version_without_plugins(
     assert capsys.readouterr().out.splitlines()[2].split() == ["Plugins:", "none"]
 
 
+def test_version_reads_the_qdash_app_distribution(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The wheel is published as qdash-app until the qdash name is available on PyPI."""
+    asked: list[str] = []
+
+    def version(name: str) -> str:
+        asked.append(name)
+        return "1.2.3"
+
+    monkeypatch.setattr(cli, "version", version)
+    assert cli.qdash_version() == "1.2.3"
+    assert asked == ["qdash-app"]
+
+
+def test_version_is_unknown_without_the_distribution(monkeypatch: pytest.MonkeyPatch) -> None:
+    def version(name: str) -> str:
+        raise cli.PackageNotFoundError(name)
+
+    monkeypatch.setattr(cli, "version", version)
+    assert cli.qdash_version() == "unknown"
+
+
 def test_plugin_names_read_entry_points_without_loading_them(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

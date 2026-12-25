@@ -150,14 +150,14 @@ against the directory it starts in, and loads `app/logging/prefect.yaml` from
 ### Start the worker on a host
 
 In a separate virtual environment, install the worker's dependencies the way `worker-base` does:
-sync the root `qdash` package with the locked dependencies, then add the plugin. The sync
-installs `qdash` and `qdash-plugin-sdk` from the checkout, so no `PYTHONPATH` is needed. Add
+sync the root `qdash-app` package with the locked dependencies, then add the plugin. The sync
+installs `qdash-app` and `qdash-plugin-sdk` from the checkout, so no `PYTHONPATH` is needed. Add
 `--extra qubex` to the sync and install `./plugins/qdash-qubex[backend]` only when the worker
 also runs the Qubex backends:
 
 ```bash
 export UV_PROJECT_ENVIRONMENT="$PWD/.venv-my-lab"
-uv sync --locked --package qdash --no-dev
+uv sync --locked --package qdash-app --no-dev
 source .venv-my-lab/bin/activate
 uv pip install "my-lab-plugin[backend]==1.2.0"
 export QDASH_CONFIG_DIR="$PWD/config" CALIB_DATA_PATH="$PWD/calib_data" QDASH_LOG_DIR="$PWD/logs/my-lab"

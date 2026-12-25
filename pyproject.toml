@@ -1,5 +1,7 @@
 [project]
-name = "qdash"
+# The distribution is published as qdash-app until the qdash name is available on PyPI. The
+# import package (qdash) and the primary command (qdash) keep their names.
+name = "qdash-app"
 description = "Web platform for managing and monitoring qubit calibration workflows"
 authors = [
     {name = "OQTOPUS Team", email = "oqtopus-team@googlegroups.com"}
@@ -57,9 +59,11 @@ dependencies = [
 ]
 
 # The qdash command; it also runs qdash-sdk's `qdash config` subcommands, so qdash-sdk ships
-# no console script of its own.
+# no console script of its own. qdash-app is the same command under the distribution's name,
+# so `uvx qdash-app ...` works as well as `uvx --from qdash-app qdash ...`.
 [project.scripts]
 qdash = "qdash.runtime.cli:entrypoint"
+qdash-app = "qdash.runtime.cli:entrypoint"
 
 # The built-in demo backend: pure Python on the plugin SDK, synthetic demo data only. It loads
 # through this entry point like any external plugin; core never imports it.
@@ -257,6 +261,8 @@ extend-immutable-calls = [
 "scripts/check_plugin_sdk_api.py" = ["S603"]
 "scripts/check_frozen_plugin_fixtures.py" = ["S603"]
 "scripts/codegen/python_options.py" = ["S603"]
+# Runs uv, the installed qdash command, and the built wheel in a clean virtual environment.
+"scripts/verify_qdash_app_dist.py" = ["S603"]
 "tests/**" = [
     "ANN",  # Test functions and fixtures stay unannotated
     "S101",

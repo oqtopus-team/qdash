@@ -31,7 +31,11 @@ or skill changes. [Pi Extension Design](/developer-guide/agent/extensions/) expl
 `.github/workflows/publish-typescript-packages.yml` owns the release sequence:
 client → TypeScript SDK → pi packages. The SDK includes its generated API client and has no
 dependency on the legacy client package. The client job’s verified release record supplies the Python client
-and SDK versions to `publish-qdash-client.yml`.
+and SDK versions to `publish-qdash-client.yml`, and the same record versions the `qdash-app` server
+distribution in `publish-qdash-app.yml`. That workflow builds the web UI into the wheel, runs
+`scripts/verify_qdash_app_dist.py` on the wheel and sdist and in a clean virtual environment, and
+only then publishes; a manual run with `publish_target: testpypi` uploads its validation build to
+TestPyPI. `qdash-app` is the PyPI name until `qdash` is available.
 
 | Trigger | Result |
 | --- | --- |
@@ -61,6 +65,7 @@ Configure Trusted Publishing for organization `oqtopus-team`, repository `qdash`
 | --- | --- | --- |
 | npm | Client, SDK, both pi packages | `publish-typescript-packages.yml` |
 | PyPI | `qdash-client`, `qdash-sdk`, `qdash-plugin-sdk` | `publish-qdash-client.yml` |
+| PyPI, TestPyPI | `qdash-app` | `publish-qdash-app.yml` |
 
 Authorize the calling npm workflow, not the reusable client workflow. Enable direct npm publishing.
 Create new packages/pending publishers before release; repository configuration alone does not

@@ -11,7 +11,7 @@ resolution-markers = [
 
 [manifest]
 members = [
-    "qdash",
+    "qdash-app",
     "qdash-client",
     "qdash-plugin-sdk",
     "qdash-qubex",
@@ -3601,7 +3601,7 @@ wheels = [
 ]
 
 [[package]]
-name = "qdash"
+name = "qdash-app"
 source = { editable = "." }
 dependencies = [
     { name = "bcrypt" },
