@@ -201,6 +201,42 @@ def test_sources_name_each_origin(capsys: pytest.CaptureFixture[str], tmp_path: 
     assert sources["worker.work_pool"] == "default"
 
 
+def test_public_urls_name_the_public_host_as_their_source(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    env_file = tmp_path / "qdash.env"
+    env_file.write_text("CLIENT_URL=https://client.example\n", encoding="utf-8")
+    host = _env(tmp_path, QDASH_PUBLIC_HOST="qdash.example")
+
+    def public(options: ConfigOptions, environ: dict[str, str]) -> list[tuple[str, str]]:
+        view = _view(capsys, tmp_path, environ, options, show_sources=True)
+        return [
+            (view["public"][name], view["sources"][f"public.{name}"])
+            for name in ("public_url", "prefect_public_url")
+        ]
+
+    external = ConfigOptions(external=True)
+    assert public(external, _env(tmp_path)) == [
+        ("http://localhost:5714", "default"),
+        ("http://localhost:5714/prefect", "default"),
+    ]
+    assert public(external, host) == [
+        ("http://qdash.example:5714", "env"),
+        ("http://qdash.example:5714/prefect", "env"),
+    ]
+    # CLIENT_URL, then QDASH_PREFECT_PUBLIC_URL for Prefect, still come first.
+    with_client = ConfigOptions(external=True, env_file=str(env_file))
+    assert public(with_client, host) == [
+        ("https://client.example", "env-file"),
+        ("https://client.example/prefect", "env-file"),
+    ]
+    prefect = host | {"QDASH_PREFECT_PUBLIC_URL": "https://prefect.example"}
+    assert public(with_client, prefect) == [
+        ("https://client.example", "env-file"),
+        ("https://prefect.example", "env"),
+    ]
+
+
 def test_text_view_lists_sources(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
     status = run_view(
         ConfigOptions(home="home"), show_sources=True, environ=_env(tmp_path), cwd=tmp_path

@@ -1367,11 +1367,25 @@ def test_readiness_detects_a_caddy_the_reservation_missed(tmp_path: Path) -> Non
         assert ready.count(True) <= 1
 
 
+def test_without_caddy_no_mock_server_is_started(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("CADDY_BIN", raising=False)
+    monkeypatch.setattr(shutil, "which", lambda _name: None)
+    started: list[object] = []
+    monkeypatch.setattr(sys.modules[__name__], "MockServer", lambda *args: started.append(args))
+    with pytest.raises(pytest.skip.Exception), _two_instances(tmp_path):
+        pytest.fail("the block must not run")
+    assert started == []
+
+
 @contextmanager
 def _two_instances(
     tmp_path: Path, *, dev: bool = False, separate_locks: bool = False
 ) -> Generator[tuple[int, list[ServiceSpec]]]:
     """Caddy of two instances with their own home, cache, and API, on one public port."""
+    # Before any server starts: without Caddy this skips, and nothing would stop them.
+    caddy = Path(caddy_executable())
     port = free_port()
     specs = []
     apis = []
@@ -1385,9 +1399,7 @@ def _two_instances(
         layout.create()
         specs.append(
             caddy_service(
-                ProxyPlan(
-                    Path(caddy_executable()), "test", DEV_CADDYFILE if dev else SPA_CADDYFILE
-                ),
+                ProxyPlan(caddy, "test", DEV_CADDYFILE if dev else SPA_CADDYFILE),
                 layout,
                 base_env={"HOME": str(layout.home), "XDG_CACHE_HOME": str(layout.home / "cache")},
                 host="127.0.0.1",

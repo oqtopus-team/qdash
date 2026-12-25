@@ -380,12 +380,12 @@ def build_view(inputs: ConfigInputs, effective: Mapping[str, str]) -> ConfigView
     public = {
         "public_url": item(
             "public.public_url",
-            ("CLIENT_URL", "UI_PORT"),
+            ("CLIENT_URL", "UI_PORT", "QDASH_PUBLIC_HOST"),
             settings.public_url if settings else None,
         ),
         "prefect_public_url": item(
             "public.prefect_public_url",
-            ("QDASH_PREFECT_PUBLIC_URL", "CLIENT_URL", "UI_PORT"),
+            ("QDASH_PREFECT_PUBLIC_URL", "CLIENT_URL", "UI_PORT", "QDASH_PUBLIC_HOST"),
             settings.prefect_public_url if settings else None,
         ),
     }
