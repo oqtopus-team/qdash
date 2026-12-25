@@ -1,5 +1,5 @@
 from collections.abc import Iterable
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated, ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -232,3 +232,41 @@ class ExecutionLockDocument(Document):
             {"$set": {"locked": False, "execution_id": None}},
         )
         return bool(released.modified_count)
+
+    @classmethod
+    def release_expired_claim(
+        cls, project_id: str, execution_id: str, claimed_before: datetime
+    ) -> bool:
+        """Drop the owner's claim only if it was taken before ``claimed_before``.
+
+        The age is checked in the same atomic update that pulls the claim, so an owner that
+        renewed its ``claimed_at`` after a caller read the claim keeps it. The lock is
+        released once no claim remains. A naive ``claimed_before`` is read as UTC.
+
+        Returns:
+            Whether the claim was pulled.
+        """
+        if claimed_before.tzinfo is None:
+            claimed_before = claimed_before.replace(tzinfo=UTC)
+        collection = cls.get_collection()
+        pulled = collection.update_one(
+            {"project_id": project_id},
+            {
+                "$pull": {
+                    "claims": {
+                        "execution_id": execution_id,
+                        "claimed_at": {"$lt": claimed_before.astimezone(UTC)},
+                    }
+                }
+            },
+        )
+        if not pulled.modified_count:
+            return False
+        collection.update_one(
+            {
+                "project_id": project_id,
+                "$or": [{"claims": {"$exists": False}}, {"claims": {"$size": 0}}],
+            },
+            {"$set": {"locked": False, "execution_id": None}},
+        )
+        return True
