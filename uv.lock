@@ -3643,12 +3643,14 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+emulator = [
+    { name = "qdash-qubex-emulator" },
+]
 otel = [
     { name = "fastapi", extra = ["opentelemetry"] },
 ]
 qubex = [
     { name = "qdash-qubex" },
-    { name = "qdash-qubex-emulator" },
 ]
 slack = [
     { name = "qdash-slack", extra = ["bot"] },
@@ -3705,7 +3707,7 @@ requires-dist = [
     { name = "pyyaml", specifier = "==6.0.3" },
     { name = "qdash-plugin-sdk", editable = "sdks/plugin-python" },
     { name = "qdash-qubex", marker = "extra == 'qubex'", editable = "plugins/qdash-qubex" },
-    { name = "qdash-qubex-emulator", marker = "extra == 'qubex'", editable = "plugins/qdash-qubex-emulator" },
+    { name = "qdash-qubex-emulator", marker = "extra == 'emulator'", editable = "plugins/qdash-qubex-emulator" },
     { name = "qdash-sdk", editable = "sdks/python" },
     { name = "qdash-slack", extras = ["bot"], marker = "extra == 'slack'", editable = "plugins/qdash-slack" },
     { name = "reportlab", specifier = ">=4.4.1" },
@@ -3716,7 +3718,7 @@ requires-dist = [
     { name = "typing-extensions", specifier = ">=4.12.0" },
     { name = "uvicorn", extras = ["standard"] },
 ]
-provides-extras = ["otel", "qubex", "slack"]
+provides-extras = ["emulator", "otel", "qubex", "slack"]
 
 [package.metadata.requires-dev]
 dev = [

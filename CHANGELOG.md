@@ -27,6 +27,13 @@ The `fake` backend is now the `qubex_emulator` backend of the `qdash-qubex-emula
 existing project's Docker volumes. `task deploy`, `task deploy-local`, and `task deploy-image` stop
 before starting anything while `DEFAULT_BACKEND` is `fake`.
 
+#### `qubex` and `emulator` extras of `qdash-app`
+
+The `qubex` extra of `qdash-app` now installs only `qdash-qubex`; `qdash-qubex-emulator` moved to
+the new `emulator` extra. An installation that used `qdash-app[qubex]` for the `qubex_emulator`
+backend installs `qdash-app[qubex,emulator]`. An image built with custom `API_UV_EXTRAS` or
+`WORKFLOW_UV_EXTRAS` adds `--extra emulator` to keep that backend; the defaults include it.
+
 #### Backends and tasks move into plugins
 
 - Rename `config/app/backend.yaml` to `config/app/plugins.yaml`, in `config/` and in the
@@ -179,10 +186,13 @@ Database migrations of 1.12.0, including the saved-flow import, are not reversed
 - Build backend, task, and notification plugins on the published `qdash-plugin-sdk`, with a
   conformance kit, plugin-contributed topologies, metrics, units, and Prefect work pools.
 - Run QDash and its plugins on Python 3.13.
-- Try QDash without Docker, as a preview: `pip install qdash-app` and
-  `qdash server start --demo`, or `uvx qdash-app server start --ephemeral --demo`, create a
-  local admin and a demo chip on the built-in `demo_emulator` backend, which returns synthetic
-  demo data only. `--dev` reloads the API on source changes in a checkout. The server is
+- Try QDash without Docker, as a preview: `pip install qdash-app` and `qdash server start`, or
+  `uvx qdash-app server start --ephemeral`, create a local admin with a generated password.
+  `qdash server start --demo` adds the `demo-16q` chip on the `qubex_emulator` backend, which
+  runs the Qubex calibration tasks on a simulator; it needs the `qdash-app[emulator]` extra and
+  the `qubex` library, so until `qubex` is on PyPI it runs from a QDash checkout, and without the
+  plugin it exits before starting any service. `--dev` reloads the API on source changes in a
+  checkout. The server is
   published on PyPI as `qdash-app` until the `qdash` name is available; it installs the `qdash`
   Python package and the `qdash` command, plus a `qdash-app` alias. Docker Compose remains the
   production path.

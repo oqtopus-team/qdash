@@ -2,8 +2,8 @@
 
 The test writes a minimal plugin wheel (a backend, one task, and a ``qdash.plugins`` entry
 point), installs it with ``uv pip install --target``, and asks a fresh interpreter with that
-directory on its path what QDash discovers. The plugin appears next to the built-in
-``demo_emulator``, and its task loads through the workflow's task loader, exactly as after
+directory on its path what QDash discovers. The plugin appears next to the workspace
+``qubex_emulator`` plugin, and its task loads through the workflow's task loader, exactly as after
 ``pip install my-lab-plugin`` into the QDash environment.
 """
 
@@ -170,7 +170,7 @@ def test_an_installed_external_plugin_is_discovered(tmp_path: Path) -> None:
     )
     assert probe.returncode == 0, probe.stderr
     report = json.loads(probe.stdout.strip().splitlines()[-1])
-    assert {"lab-example", "demo_emulator"} <= set(report["plugins"])
-    assert {"lab_example", "demo_emulator"} <= set(report["backends"])
+    assert {"lab-example", "qubex_emulator"} <= set(report["plugins"])
+    assert {"lab_example", "qubex_emulator"} <= set(report["backends"])
     assert report["tasks"] == ["CheckLab"]
     assert Path(report["origin"]).is_relative_to(target)

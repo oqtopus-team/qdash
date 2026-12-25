@@ -14,7 +14,7 @@ that the backend adapter and the tasks drive:
 
 | Install | Adds | Installed by |
 | --- | --- | --- |
-| `qdash-qubex` | The manifest, the `qubex-config` tree rules, and the unit rules | The `qubex` extra of `qdash`, and `qdash-qubex-emulator` |
+| `qdash-qubex` | The manifest, the `qubex-config` tree rules, and the unit rules | The `qubex` extra of `qdash-app`, and `qdash-qubex-emulator` |
 | `qdash-qubex[backend]` | The `qubex` library | The `worker` image of the root `Dockerfile`, when its extras include `qubex` |
 
 QDash core does not require the package: the root `qdash` project lists it only in its `qubex`

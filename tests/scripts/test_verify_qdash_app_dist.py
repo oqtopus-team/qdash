@@ -17,7 +17,7 @@ import tarfile
 import time
 import zipfile
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -51,7 +51,6 @@ GOOD_ENTRIES = [
     "qdash/_resources/config/domain/topologies/square.yaml",
     "qdash/runtime/cli.py",
     "qdash/agent/service.py",
-    "qdash_demo_emulator/plugin.py",
 ]
 GOOD_METADATA = f"""Metadata-Version: 2.4
 Name: qdash-app
@@ -63,9 +62,6 @@ Requires-Dist: qdash-qubex; extra == 'qubex'
 GOOD_ENTRY_POINTS = """[console_scripts]
 qdash = qdash.runtime.cli:entrypoint
 qdash-app = qdash.runtime.cli:entrypoint
-
-[qdash.plugins]
-demo_emulator = qdash_demo_emulator.plugin:PLUGIN
 """
 
 
@@ -84,6 +80,9 @@ def test_a_complete_wheel_passes() -> None:
         ("qdash/_resources/config/qubex-config/chip.yaml", "deployment configuration"),
         ("qdash/_resources/config/caddy/Caddyfile", "deployment configuration"),
         ("qdash/_resources/config/agent/settings.yaml", "deployment configuration"),
+        ("qdash_demo_emulator/plugin.py", "plugin package"),
+        ("qdash_qubex_emulator/plugin.py", "plugin package"),
+        ("qdash_qubex/plugin.py", "plugin package"),
     ],
 )
 def test_a_wheel_with_a_forbidden_file_fails(entry: str, problem: str) -> None:
@@ -93,7 +92,7 @@ def test_a_wheel_with_a_forbidden_file_fails(entry: str, problem: str) -> None:
 
 @pytest.mark.parametrize(
     "missing",
-    ["qdash/web/index.html", "qdash/web/assets/index-abc.js", "qdash_demo_emulator/plugin.py"],
+    ["qdash/web/index.html", "qdash/web/assets/index-abc.js", "qdash/runtime/cli.py"],
 )
 def test_a_wheel_without_a_bundled_resource_fails(missing: str) -> None:
     assert verify.wheel_problems([entry for entry in GOOD_ENTRIES if entry != missing])
@@ -126,7 +125,7 @@ def test_metadata_must_name_qdash_app_and_the_built_version() -> None:
     ]
 
 
-def test_both_commands_and_the_demo_plugin_are_entry_points() -> None:
+def test_both_commands_are_entry_points() -> None:
     assert verify.entry_point_problems(GOOD_ENTRY_POINTS) == []
     without_alias = GOOD_ENTRY_POINTS.replace("qdash-app = qdash.runtime.cli:entrypoint\n", "")
     assert verify.entry_point_problems(without_alias) == [
@@ -278,3 +277,76 @@ def test_leftover_cleanup_kills_a_recorded_service_of_a_killed_supervisor(tmp_pa
 
 def test_leftover_cleanup_without_a_recorded_instance_does_nothing(tmp_path: Path) -> None:
     assert verify.stop_leftover_services("/usr/bin/false", tmp_path, tmp_path, {}) == []
+
+
+def test_the_demo_refusal_matches_the_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    from qdash.runtime import bootstrap
+
+    monkeypatch.setattr("qdash.common.plugins.iter_backend_specs", tuple)
+    problem = bootstrap.demo_backend_problem()
+
+    assert problem is not None
+    assert problem.startswith(verify.DEMO_REFUSAL)
+
+
+FAKE_DEMO = """#!{python}
+import json, os, subprocess, sys, tempfile, time
+from pathlib import Path
+
+# `qdash server start --ephemeral --demo` as {mode}: refuse, or start a detached service in its
+# own session, record it in an ephemeral home like the real supervisor, then exit or hang.
+mode = "{mode}"
+if mode == "refuse":
+    sys.stderr.write("qdash: error: {refusal}); it is not installed\\n")
+    sys.exit({returncode})
+if sys.argv[1:3] != ["server", "start"]:
+    sys.exit(1)
+home = Path(tempfile.mkdtemp(prefix="qdash-ephemeral-"))
+service = subprocess.Popen(
+    [sys.executable, "-c", "import time; time.sleep(120)"], start_new_session=True
+)
+(home / "run").mkdir(parents=True)
+state = {{"supervisor": {{"pid": os.getpid()}}, "services": [{{"pid": service.pid}}]}}
+(home / "run" / "server.json").write_text(json.dumps(state))
+Path(os.environ["SERVICE_PID_FILE"]).write_text(str(service.pid))
+print("QDash is running", flush=True)
+if mode == "hang":
+    time.sleep(120)
+"""
+
+
+def _demo_venv(tmp_path: Path, mode: str, returncode: int = 1) -> Any:
+    script = tmp_path / "venv" / "bin" / "qdash"
+    script.parent.mkdir(parents=True)
+    script.write_text(
+        FAKE_DEMO.format(
+            python=sys.executable, mode=mode, refusal=verify.DEMO_REFUSAL, returncode=returncode
+        ),
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+    return verify.Venv(tmp_path / "venv")
+
+
+@pytest.mark.parametrize("returncode", [1, 2])
+def test_demo_without_the_emulator_must_fail_with_guidance(tmp_path: Path, returncode: int) -> None:
+    venv = _demo_venv(tmp_path, "refuse", returncode)
+    verify.smoke_demo_requires_the_emulator(venv, tmp_path, {**os.environ})
+
+
+@pytest.mark.parametrize(
+    ("mode", "message"), [("start", "exited 0"), ("hang", "still running after 1s")]
+)
+def test_a_demo_that_starts_is_a_failure_and_leaves_no_service(
+    tmp_path: Path, mode: str, message: str
+) -> None:
+    pid_file = tmp_path / "service.pid"
+    env = {**os.environ, "SERVICE_PID_FILE": str(pid_file)}
+
+    with pytest.raises(verify.VerificationError, match=message):
+        verify.smoke_demo_requires_the_emulator(
+            _demo_venv(tmp_path, mode), tmp_path, env, timeout=1
+        )
+
+    service = int(pid_file.read_text())
+    _wait_for(lambda: not verify.alive(service))

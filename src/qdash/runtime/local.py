@@ -10,7 +10,7 @@ Without Docker, the command runs every dependency itself, as children of one sup
 3. The database migrations, ``python -m qdash.dbmodel.migration run --execute``.
 4. The first-run setup, ``python -m qdash.runtime.bootstrap`` (:mod:`qdash.runtime.bootstrap`):
    the local admin and its project on an empty database and, with ``--demo``, the
-   ``demo_emulator`` chip and tasks. It never overwrites existing users, projects, or chips.
+   ``qubex_emulator`` chip and tasks. It never overwrites existing users, projects, or chips.
 5. ``qdash server start --external`` for the API and the built web UI.
 6. ``qdash worker start``, unless ``--no-worker``.
 
@@ -72,7 +72,7 @@ DEFAULT_MONGO_PORT = 27018
 """Not 27017, so the local runtime never collides with a system or Compose MongoDB."""
 DEFAULT_WORK_POOL = "user-flows-pool"
 """As in ``qdash.common.work_pools``; repeated so the summary imports no workflow code."""
-DEMO_BACKEND = "demo_emulator"
+DEMO_BACKEND = "qubex_emulator"
 DEMO_CHIP_ID = "demo-16q"
 """As in ``qdash.runtime.bootstrap``; repeated so the summary imports no database code."""
 UNAVAILABLE_FEATURES = (
@@ -93,7 +93,7 @@ class LocalOptions:
     mongo_port: int | None = None
     prefect_port: int | None = None
     demo: bool = False
-    """Set up the ``demo_emulator`` chip and make it the default backend."""
+    """Set up the ``qubex_emulator`` demo chip and make it the default backend."""
 
 
 @dataclass(frozen=True)
@@ -283,8 +283,10 @@ def service_env(
     ports: Ports,
     credentials: MongoCredentials | None,
     environ: Mapping[str, str] | None = None,
+    *,
+    dev: bool = False,
 ) -> dict[str, str]:
-    """The environment of the children; ``credentials`` only for those that use MongoDB."""
+    """The children's environment; ``credentials`` only for those that use MongoDB."""
     env = _with_own_bin(dict(os.environ if environ is None else environ))
     for name in ("MONGO_INITDB_ROOT_USERNAME", "MONGO_INITDB_ROOT_PASSWORD"):
         env.pop(name, None)
@@ -312,6 +314,13 @@ def service_env(
         env["QDASH_LOG_DIR"] = str(layout.logs_dir)
     if not env.get("CALIB_DATA_PATH", "").strip():
         env["CALIB_DATA_PATH"] = str(layout.calib_dir)
+    # The configuration tree root that tree-based backends such as qubex_emulator resolve.
+    if not env.get("CONFIG_PATH", "").strip():
+        env["CONFIG_PATH"] = str(layout.config_tree_dir)
+    # settings.public_url, the base of the links the API returns, defaults to the Compose UI
+    # port 5714; the API serves the UI on its own port, except with --dev (Vite on UI_PORT).
+    if not dev and not env.get("UI_PORT", "").strip() and not env.get("CLIENT_URL", "").strip():
+        env["UI_PORT"] = str(ports.api)
     if credentials is not None:
         env["MONGO_INITDB_ROOT_USERNAME"] = credentials.username
         env["MONGO_INITDB_ROOT_PASSWORD"] = credentials.password
@@ -386,8 +395,8 @@ def build_steps(plan: Plan, server: ServerOptions, local: LocalOptions) -> list[
     from qdash.runtime.mongod import DATA_MARKER_NAME
 
     layout, ports = plan.layout, plan.ports
-    plain_env = service_env(layout, ports, None)
-    db_env = service_env(layout, ports, plan.credentials)
+    plain_env = service_env(layout, ports, None, dev=server.dev)
+    db_env = service_env(layout, ports, plan.credentials, dev=server.dev)
     if local.demo and not db_env.get("DEFAULT_BACKEND", "").strip():
         db_env["DEFAULT_BACKEND"] = DEMO_BACKEND
     api_url = f"http://{url_host(server.host)}:{ports.api}"
@@ -580,7 +589,7 @@ def _state(
             "Credentials": f"{layout.credentials_file} (0600, not shown)",
             "Admin login": f"{layout.admin_credentials_file} (0600, not shown)",
             **(
-                {"Demo": f"chip {DEMO_CHIP_ID} on {DEMO_BACKEND} (synthetic data, no hardware)"}
+                {"Demo": f"chip {DEMO_CHIP_ID} on {DEMO_BACKEND} (simulated, no hardware)"}
                 if local.demo
                 else {}
             ),

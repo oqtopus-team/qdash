@@ -2,8 +2,9 @@
 
 An empty database gets the ``admin`` user, its ``Local`` project, and a ``0600`` credentials
 file; any existing user turns the admin setup off, except the local admin an interrupted run
-left without its project. ``--demo`` adds the demo chip and the
-``demo_emulator`` task definitions without touching what exists. The password never reaches
+left without its project. ``--demo`` adds the demo chip on ``qubex_emulator``, its directory in
+the configuration tree, and the task definitions without touching what exists. The password
+never reaches
 stdout, stderr, the logs, or the report.
 """
 
@@ -29,14 +30,29 @@ from qdash.runtime.bootstrap import (
 if TYPE_CHECKING:
     from pathlib import Path
 
-DEMO_TASKS = ["CheckQubitFrequency", "CheckRabi", "CheckT1", "CheckT2Echo"]
+
+@pytest.fixture
+def config_tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The configuration tree ``qdash server start`` names in ``CONFIG_PATH``."""
+    tree = tmp_path / "home" / "data" / "config-tree"
+    tree.mkdir(parents=True)
+    monkeypatch.setenv("CONFIG_PATH", str(tree))
+    return tree
 
 
 @pytest.fixture
-def credentials_file(tmp_path: Path, init_db: Any, monkeypatch: pytest.MonkeyPatch) -> Path:
+def credentials_file(
+    tmp_path: Path, init_db: Any, config_tree: Path, monkeypatch: pytest.MonkeyPatch
+) -> Path:
     for name in ("QDASH_ADMIN_USERNAME", "QDASH_ADMIN_PASSWORD"):
         monkeypatch.delenv(name, raising=False)
     return tmp_path / "home" / "config" / "admin-credentials.json"
+
+
+def _demo_tasks() -> list[str]:
+    from qdash.common.config.plugins import get_tasks
+
+    return sorted(get_tasks(DEMO_BACKEND))
 
 
 def _users() -> list[Any]:
@@ -277,7 +293,7 @@ def _chips() -> list[Any]:
 
 
 def test_demo_adds_the_chip_backend_and_tasks_to_the_local_project(
-    credentials_file: Path,
+    credentials_file: Path, config_tree: Path
 ) -> None:
     from qdash.dbmodel.backend import BackendDocument
     from qdash.dbmodel.qubit import QubitDocument
@@ -296,18 +312,25 @@ def test_demo_adds_the_chip_backend_and_tasks_to_the_local_project(
     [backend] = BackendDocument.find({"project_id": report.project_id}).run()
     assert backend.name == DEMO_BACKEND
     tasks = TaskDocument.find({"project_id": report.project_id}).run()
-    assert sorted(task.name for task in tasks) == DEMO_TASKS
+    assert DEMO_BACKEND == "qubex_emulator"
+    assert sorted(task.name for task in tasks) == _demo_tasks()
+    assert {"QubexEmulatorBringUp", "CheckRabi"} <= {task.name for task in tasks}
     rabi = next(task for task in tasks if task.name == "CheckRabi")
     assert rabi.backend == DEMO_BACKEND
-    assert "Synthetic demo data" in rabi.description
     assert rabi.input_parameters is not None
-    assert rabi.input_parameters["qubit_frequency"]["unit"] == "GHz"
+    assert rabi.input_parameters["control_frequency"]["unit"] == "GHz"
     assert rabi.output_parameters is not None
-    assert "synthetic demo data" in rabi.output_parameters["pi_amplitude"]["description"]
-    assert any("synthetic demo data only" in line for line in report.lines())
+    assert "rabi_amplitude" in rabi.output_parameters
+    chip_dir = config_tree / DEMO_CHIP_ID
+    assert (chip_dir / "config" / "wiring.yaml").is_file()
+    assert (chip_dir / "params" / "readout_frequency.yaml").is_file()
+    assert f"wrote configuration {DEMO_CHIP_ID}/ (qubex_emulator preset)" in report.demo
+    assert any("qubex_emulator simulator, no hardware" in line for line in report.lines())
 
 
-def test_demo_twice_keeps_the_chip_and_its_calibration_data(credentials_file: Path) -> None:
+def test_demo_twice_keeps_the_chip_and_its_calibration_data(
+    credentials_file: Path, config_tree: Path
+) -> None:
     from qdash.dbmodel.qubit import QubitDocument
     from qdash.dbmodel.task import TaskDocument
 
@@ -317,6 +340,8 @@ def test_demo_twice_keeps_the_chip_and_its_calibration_data(credentials_file: Pa
     qubit.data = {"t1": {"value": 33.3, "unit": "μs"}}
     qubit.save()
     [chip] = _chips()
+    wiring = config_tree / DEMO_CHIP_ID / "config" / "wiring.yaml"
+    wiring.write_text("edited: true\n", encoding="utf-8")
 
     second = run_bootstrap(credentials_file, demo=True, environ={})
 
@@ -326,8 +351,10 @@ def test_demo_twice_keeps_the_chip_and_its_calibration_data(credentials_file: Pa
     reread = QubitDocument.find_one({"chip_id": DEMO_CHIP_ID, "qid": "0"}).run()
     assert reread is not None
     assert reread.data["t1"]["value"] == 33.3
-    assert len(TaskDocument.find({"project_id": first.project_id}).run()) == len(DEMO_TASKS)
+    assert len(TaskDocument.find({"project_id": first.project_id}).run()) == len(_demo_tasks())
     assert f"chip {DEMO_CHIP_ID} already exists; kept as it is" in second.demo
+    assert f"configuration {DEMO_CHIP_ID}/ already exists; kept as it is" in second.demo
+    assert wiring.read_text(encoding="utf-8") == "edited: true\n"
 
 
 def test_demo_never_touches_other_chips_or_task_definitions(credentials_file: Path) -> None:
@@ -391,10 +418,45 @@ def test_demo_without_an_admin_project_is_skipped(credentials_file: Path) -> Non
     assert _chips() == []
 
 
-def test_demo_needs_the_demo_plugin(
+def test_demo_needs_the_emulator_plugin(
     credentials_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr("qdash.common.plugins.iter_backend_specs", list)
 
-    with pytest.raises(BootstrapError, match="demo_emulator plugin is not installed"):
+    with pytest.raises(BootstrapError, match=r"requires the qubex_emulator plugin \(install"):
         run_bootstrap(credentials_file, demo=True, environ={})
+    assert _chips() == []
+
+
+def test_demo_needs_the_simulator_library(monkeypatch: pytest.MonkeyPatch) -> None:
+    import importlib.util
+
+    find_spec = importlib.util.find_spec
+    monkeypatch.setattr(
+        importlib.util,
+        "find_spec",
+        lambda name, *args: None if name == "qubex" else find_spec(name, *args),
+    )
+
+    problem = bootstrap.demo_backend_problem()
+
+    assert problem is not None
+    assert "qdash-qubex-emulator[backend]" in problem
+
+
+def test_demo_backend_is_available_in_the_checkout() -> None:
+    assert bootstrap.demo_backend_problem() is None
+
+
+def test_demo_without_a_configuration_tree_fails_before_the_chip(
+    credentials_file: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from qdash_qubex.config import paths
+
+    monkeypatch.setenv("CONFIG_PATH", str(tmp_path / "missing"))
+    monkeypatch.setattr(paths, "QUBEX_CONFIG_BASE", tmp_path / "no-container")
+    monkeypatch.setattr(paths, "REPO_QUBEX_CONFIG_BASE", tmp_path / "no-repo")
+
+    with pytest.raises(BootstrapError, match=f"cannot write the {DEMO_CHIP_ID} configuration"):
+        run_bootstrap(credentials_file, demo=True, environ={})
+    assert _chips() == []

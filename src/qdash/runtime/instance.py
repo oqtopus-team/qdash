@@ -72,6 +72,11 @@ class InstanceLayout:
         return self.mongo_dir / "db"
 
     @property
+    def config_tree_dir(self) -> Path:
+        """The backend configuration tree (``CONFIG_PATH``), such as the demo chip's files."""
+        return self.data_dir / "config-tree"
+
+    @property
     def prefect_dir(self) -> Path:
         return self.data_dir / "prefect"
 
@@ -101,6 +106,7 @@ class InstanceLayout:
             self.home,
             self.mongo_dbpath,
             self.prefect_dir,
+            self.config_tree_dir,
             self.logs_dir,
             self.run_dir,
         ):

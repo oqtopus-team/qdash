@@ -73,7 +73,6 @@ def test_pull_requests_validate_every_input_of_the_distribution() -> None:
     assert pull_request["branches"] == ["develop"]
     assert set(pull_request["paths"]) >= {
         "src/qdash/**",
-        "src/qdash_demo_emulator/**",
         "ui/**",
         "packages/agent-ui-spec/**",
         "config/app/**",

@@ -6,7 +6,8 @@
   temporary home deleted on exit; ``--external`` serves only the API and UI against the
   MongoDB and Prefect the environment names, and starts or stops neither. A managed
   instance creates a local admin on its first start (``qdash.runtime.bootstrap``);
-  ``--demo`` adds the synthetic ``demo_emulator`` chip, and ``--dev`` reloads on source changes.
+  ``--demo`` adds a chip on the ``qubex_emulator`` simulator, and ``--dev`` reloads on source
+  changes.
 - ``qdash server status`` and ``qdash server stop`` show and stop the managed instance.
 - ``qdash worker start`` sets up and starts the Prefect worker.
 - ``qdash version`` prints the QDash and Python versions and the installed plugins.
@@ -161,6 +162,14 @@ def _server_start_local(args: argparse.Namespace, options: ServerOptions) -> int
     from qdash.runtime.local import LocalOptions, run_local_server
     from qdash.runtime.server import ServerOptionsError
 
+    if args.demo:
+        # Checked before anything starts, so a missing emulator leaves no MongoDB or Prefect.
+        from qdash.runtime.bootstrap import demo_backend_problem
+
+        problem = demo_backend_problem()
+        if problem is not None:
+            _error(problem)
+            return EXIT_FAILURE
     local = LocalOptions(
         home=Path(args.home) if args.home else None,
         ephemeral=args.ephemeral,
@@ -287,8 +296,9 @@ def _parser() -> argparse.ArgumentParser:
         "--demo",
         action="store_true",
         help=(
-            "set up the demo_emulator chip (synthetic data, never hardware) and make it the "
-            "default backend; existing chips and results are kept"
+            "set up the demo-16q chip on the qubex_emulator simulator (never hardware; needs "
+            "qdash-app[emulator]) and make it the default backend; existing chips and "
+            "results are kept"
         ),
     )
     server_start.add_argument(

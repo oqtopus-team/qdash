@@ -1,11 +1,11 @@
 ---
 title: "Run Without Docker"
-description: "How to install the qdash-app package, start QDash with qdash server start, sign in with the generated admin, try the demo emulator, and upgrade or roll back."
+description: "How to install the qdash-app package, start QDash with qdash server start, sign in with the generated admin, try the Qubex emulator demo, and upgrade or roll back."
 ---
 
 `qdash server start` runs a complete QDash instance on one machine without Docker: MongoDB,
 a Prefect server, the API with the web UI, and the worker. Use it to evaluate QDash or to try
-calibration workflows on synthetic data.
+calibration workflows on a simulated chip.
 
 <Aside type="caution">
 Running without Docker is a preview. Docker Compose remains the supported path for production
@@ -48,36 +48,58 @@ To try QDash without installing it, run it with [uv](https://docs.astral.sh/uv/)
 starts a temporary instance:
 
 ```bash
-uvx qdash-app server start --ephemeral --demo
-uvx --from qdash-app qdash server start --ephemeral --demo
+uvx qdash-app server start --ephemeral
+uvx --from qdash-app qdash server start --ephemeral
 ```
 
-The package includes the web UI and the built-in `demo_emulator` backend. The Qubex backends
-(`qdash-app[qubex]`) are not installable from PyPI yet, because they need the `qubex` library
-from Git. Until `qubex` is published on PyPI, use the
-[Qubex emulator](/user-guide/setup/qubex-emulator/) or [Qubex](/user-guide/setup/qubex-backend/)
-with Docker Compose.
+The package includes the web UI and no calibration backend. Each backend is an extra of
+`qdash-app`:
 
-## Start QDash with the Demo Emulator
+| Extra | Plugin | Backend |
+| --- | --- | --- |
+| `qdash-app[emulator]` | `qdash-qubex-emulator` | `qubex_emulator`, the Qubex calibration tasks on a simulator; `--demo` runs it |
+| `qdash-app[qubex]` | `qdash-qubex` | `qubex`, the Qubex calibration tasks on hardware |
+
+Neither extra is installable from PyPI yet, because both backends need the `qubex` library from
+Git. Until `qubex` is published on PyPI, run `--demo` from a QDash checkout, as described next,
+or use the [Qubex emulator](/user-guide/setup/qubex-emulator/) or
+[Qubex](/user-guide/setup/qubex-backend/) with Docker Compose. Without the `qubex_emulator`
+plugin, `qdash server start --demo` exits with status 1 before it starts any service and names
+what to install.
+
+## Start QDash with the Qubex Emulator Demo
+
+The `qubex_emulator` backend runs the production Qubex calibration tasks on a simulated
+16-qubit chip. A QDash checkout installs it with the `qubex` library:
 
 <Steps>
 
-1. Start an instance with the demo chip:
+1. Install the checkout's packages, all extras included, from the repository root:
 
    ```bash
-   qdash server start --demo
+   uv sync --all-packages --all-extras
+   ```
+
+2. Start an instance with the demo chip:
+
+   ```bash
+   uv run qdash server start --demo
    ```
 
    The first start downloads MongoDB and can take a few minutes. The services table lists the
    web UI address, `http://127.0.0.1:5715` by default.
 
-2. Open the **Admin login** file the table names, `~/.local/share/qdash/config/admin-credentials.json`
+3. Open the **Admin login** file the table names, `~/.local/share/qdash/config/admin-credentials.json`
    by default. It holds the username `admin` and a generated password, readable only by you;
    the password is never printed.
 
-3. Open the web UI and sign in as `admin`. The **Local** project holds the chip `demo-16q`.
+4. Open the web UI and sign in as `admin`. The **Local** project holds the chip `demo-16q`
+   on the `qubex_emulator` backend.
 
-4. Run `CheckQubitFrequency`, then `CheckRabi`, `CheckT1`, and `CheckT2Echo` on `demo-16q`.
+5. Run the `qubex_emulator_calibration` workflow template on `demo-16q`, or run its tasks one
+   at a time with **Update calibration values** selected, so each task reads what the previous
+   one recorded: `QubexEmulatorBringUp` records the simulator's device parameters, then
+   `CheckChevron`, `CheckRabi`, and the tasks after them calibrate the qubit.
 
 </Steps>
 
@@ -85,8 +107,7 @@ Press Ctrl-C to stop every service. `qdash server status` and `qdash server stop
 an instance started in another terminal.
 
 <Aside type="caution">
-The `demo_emulator` backend returns synthetic demo data from a model of a virtual chip. It never
-contacts hardware, and every result, figure, and task description says so. Do not use its
+The `qubex_emulator` backend simulates its chip and never contacts hardware. Do not use its
 values for a real device.
 </Aside>
 
@@ -96,16 +117,20 @@ values for a real device.
 | --- | --- |
 | `qdash server start` | Kept in `~/.local/share/qdash` (`$XDG_DATA_HOME/qdash`, or `--home`, `QDASH_HOME`) across restarts |
 | `qdash server start --demo` | The same, with the demo chip added when it is missing |
-| `qdash server start --ephemeral --demo` | A temporary home on free ports, deleted on exit |
+| `qdash server start --ephemeral` | A temporary home on free ports, deleted on exit |
 
 The first start on an empty database creates the `admin` user and the **Local** project, unless
 `QDASH_ADMIN_USERNAME` is set to name your own administrator. Later starts, and any start on a
 database that already has users, change nothing; the exception is a first start that stopped
 before the **Local** project was ready, which the next start completes for the `admin` user
 the credentials file names. Running with
-`--demo` again keeps the existing demo chip and its calibration results, and never changes
-another chip. `--demo` also makes `demo_emulator` the default backend unless `DEFAULT_BACKEND`
-is set.
+`--demo` again keeps the existing demo chip, its configuration files, and its calibration
+results, and never changes another chip. `--demo` also makes `qubex_emulator` the default
+backend unless `DEFAULT_BACKEND` is set.
+
+The demo chip's configuration files are in `data/config-tree/demo-16q` under the home, the
+configuration tree an instance uses unless `CONFIG_PATH` names another. Links the API returns,
+such as the execution URL of a task run, point at the API's own port.
 
 ## Features Not Available Without Docker
 
