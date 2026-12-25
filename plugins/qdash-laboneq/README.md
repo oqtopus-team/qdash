@@ -433,10 +433,10 @@ The offline tests replace the LabOne Q API with a fake, so they run in the defau
 development environment without laboneq. From the repository root:
 
 ```bash
-nix develop -c env PYTHONPATH=plugins/qdash-laboneq/src \
+mise exec -- env PYTHONPATH=plugins/qdash-laboneq/src \
   uv run --no-sync pytest plugins/qdash-laboneq/tests -q
-nix develop -c uv run --no-sync ruff check plugins/qdash-laboneq
-nix develop -c sh -c 'cd plugins/qdash-laboneq && uv run --project ../.. --no-sync ty check src tests'
+mise exec -- uv run --no-sync ruff check plugins/qdash-laboneq
+mise exec -- sh -c 'cd plugins/qdash-laboneq && uv run --project ../.. --no-sync ty check src tests'
 ```
 
 The tests under `tests/real_backend/` need the `worker` extra and are skipped without it. Run

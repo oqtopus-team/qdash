@@ -40,8 +40,12 @@ GENERATED_PREFIXES = (
     "docs/oas/openapi.json",
 )
 
-LOCAL_COMMAND = "nix develop .#codeql -c task code-quality-local"
-HINT = f"Run via: {LOCAL_COMMAND}"
+LOCAL_COMMAND = "task code-quality-local"
+HINT = (
+    "Install the GitHub CodeQL CLI bundle "
+    "(codeql-bundle-* from https://github.com/github/codeql-action/releases), put its codeql "
+    f"directory on PATH, and run: {LOCAL_COMMAND}"
+)
 
 # High-volume rules whose findings are mostly intentional in this codebase (re-exports,
 # docstring-style expressions, module-level constants read by other tools). The weekly report

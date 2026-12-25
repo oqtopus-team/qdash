@@ -302,14 +302,14 @@ config that matches its wiring, and is out of scope.
 ## Develop
 
 The tests replace the Tergite session with an in-memory double, so they run in the default
-QDash development environment (Python 3.11 under `nix develop`) without tergite-tuner. From the
+QDash development environment (Python 3.11 from mise) without tergite-tuner. From the
 repository root:
 
 ```bash
-nix develop -c env PYTHONPATH=plugins/qdash-tergite-emulator/src \
+mise exec -- env PYTHONPATH=plugins/qdash-tergite-emulator/src \
   uv run --no-sync pytest plugins/qdash-tergite-emulator/tests -q
-nix develop -c uv run --no-sync ruff check plugins/qdash-tergite-emulator
-nix develop -c sh -c 'cd plugins/qdash-tergite-emulator && uv run --project ../.. --no-sync ty check --python ../../.venv src tests'
+mise exec -- uv run --no-sync ruff check plugins/qdash-tergite-emulator
+mise exec -- sh -c 'cd plugins/qdash-tergite-emulator && uv run --project ../.. --no-sync ty check --python ../../.venv src tests'
 ```
 
 `tests/test_real_tergite.py` runs the tasks on real tergite-tuner in dummy mode and is skipped

@@ -47,7 +47,7 @@ src = ["src", "../../sdks/plugin-python/src", "../../src", "../../sdks/python/sr
 # User-facing flow templates ship commented-out overrides to uncomment.
 "src/qdash_qubex/templates/**" = ["ERA001"]
 
-# Own pytest config, so the suite finds src/ even where PYTHONPATH is overridden (nix develop).
+# Own pytest config, so the suite finds src/ even where PYTHONPATH is overridden.
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]

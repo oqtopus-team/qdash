@@ -2,15 +2,14 @@
 # Fail before any leak scan when the betterleaks on PATH is not the pinned release.
 # Other releases ship different default rules and flag the repository's sample values.
 # The expected version comes from the betterleaks entry of mise.toml. The DevContainer
-# (BETTERLEAKS_VERSION in .devcontainer/Dockerfile) and flake.nix pin the same release, which
+# (BETTERLEAKS_VERSION in .devcontainer/Dockerfile) pins the same release, which
 # tests/scripts/test_tool_versions.py enforces; there is intentionally no constant here.
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 mise_toml="$script_dir/../mise.toml"
 fix_hint="Run checks and commits with the pinned toolchain: after mise install --locked, use
-mise run check or mise exec -- git commit; in the Nix shell, nix develop -c task check or
-nix develop -c git commit. The DevContainer also provides the pinned release."
+mise run check or mise exec -- git commit. The DevContainer also provides the pinned release."
 
 fail() {
   echo "betterleaks version check failed: $1" >&2

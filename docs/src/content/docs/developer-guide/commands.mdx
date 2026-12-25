@@ -3,8 +3,8 @@ title: "Developer Commands"
 description: "The task commands for running, testing, checking, and generating code during development."
 ---
 
-Run commands from the repository root. On the host, run checks and commits inside Nix
-(`nix develop -c task check`); in the DevContainer, run them directly.
+Run commands from the repository root. On the host, run checks and commits with the pinned mise
+toolchain (`mise run check`, `mise exec -- git commit`); in the DevContainer, run them directly.
 
 <Aside type="tip" title="Before every push">
 Run the full `task check` and require exit status 0, even for documentation-only changes.

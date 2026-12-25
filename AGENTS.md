@@ -74,11 +74,11 @@ SDK-only regeneration uses `task generate-python-sdk` or `task generate-typescri
 
 Run commands from the repository root unless a directory is specified.
 
-On the host, run the full check with the pinned toolchain, either `mise run check` (after
-`mise install --locked` and `mise run setup-plugins`) or `nix develop -c task check`, and create
-commits the same way (`mise exec -- git commit` or `nix develop -c git commit`) so the leak scans
-and pre-commit hook use the Betterleaks release pinned in `mise.toml` (mirrored by
-`.devcontainer/Dockerfile` and `flake.nix`). Inside the DevContainer, run the commands directly.
+On the host, run the full check with the pinned mise toolchain, `mise run check` (after
+`mise install --locked` and `mise run setup-plugins`), and create commits the same way
+(`mise exec -- git commit`) so the leak scans and pre-commit hook use the Betterleaks release
+pinned in `mise.toml` (mirrored by `.devcontainer/Dockerfile`). Inside the DevContainer, run the
+commands directly.
 Any brief that delegates checks or commits must carry this requirement. If
 `task check-betterleaks-version` fails, fix the environment; do not bypass the hook or edit leak
 allowlists to silence findings from another release.
@@ -118,9 +118,9 @@ lock shared by the repository's linked worktrees, so full checks take turns; a d
 - TypeScript package (outside `ui/`) lint/format with fixes: `task lint-ts`; check only: `task ci-ts-lint`
 - UI production build: `task build` or `task ci-ui-build`
 - Docs dev server: `task docs`
-- Docs build: `task build-docs` (Nimbus on Astro; needs Node.js 22.23.4 or later, provided by `nix develop`)
+- Docs build: `task build-docs` (Nimbus on Astro; needs Node.js 22.23.4 or later, provided by mise)
 - Docs checks: `task check-docs` (Nimbus check, lint, and type check after a build), `task check-docs-links`, `task check-docs-mermaid`
-- Optional local CodeQL (GitHub Code Quality) check: `nix develop .#codeql -c task code-quality-local`
+- Optional local CodeQL (GitHub Code Quality) check, when the `codeql` CLI bundle is on `PATH`: `task code-quality-local`
 
 Use `task check-fast` or focused tests during development. Before every push, run the full `task check`
 regardless of change size, including documentation-only changes.
@@ -215,7 +215,7 @@ procedures are in `docs/src/content/docs/developer-guide/workflow/plugins/compat
 - For PR text, follow `.github/pull_request_template.md` and `.github/instructions/pull-request-description-instructions.md`.
 - Branches usually start from `develop`; common prefixes are `feature/`, `bugfix/`, and `hotfix/`.
 - Before every push, including updates to an existing PR, run `task check` from the
-  repository root (`mise run check` or `nix develop -c task check` on the host) and require exit status 0.
+  repository root (`mise run check` on the host) and require exit status 0.
   Focused tests, pre-commit hooks, and CI do not replace this gate. Follow the [pre-push procedure](docs/src/content/docs/developer-guide/development-flow.mdx#before-pushing).
 - Stage intended new files before checking so the leak scan includes them. Fetch the
   PR target and use `LEAKS_BASE=origin/<target>` when it is not `develop`.

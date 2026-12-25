@@ -50,12 +50,10 @@ def test_devcontainer_python_and_node_match_mise() -> None:
     assert dockerfile_arg("NODE_VERSION") == mise_version("node").split(".")[0]
 
 
-def test_hadolint_ci_and_nix_match_mise() -> None:
+def test_hadolint_ci_matches_mise() -> None:
     hadolint = mise_version("github:hadolint/hadolint")
     workflow = (ROOT / ".github/workflows/hadolint.yml").read_text()
     assert re.findall(r"HADOLINT_VERSION:\s*(\S+)", workflow) == [hadolint]
-    flake = (ROOT / "flake.nix").read_text()
-    assert re.findall(r'hadolintVersion = "([^"]+)";', flake) == [hadolint]
 
 
 def test_bun_workspace_package_manager_matches_mise() -> None:

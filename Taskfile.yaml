@@ -170,7 +170,7 @@ tasks:
       - ffmpeg -v error -y -ss 6.5 -i out/qdash-demo.mp4 -frames:v 1 -vf "scale=1280:-2" ../../public/images/qdash-demo-poster.png
 
   # =============================================================================
-  # Lightweight local development (Nix shell + Docker services)
+  # Lightweight local development (host toolchain + Docker services)
   # =============================================================================
 
   dev-services:
@@ -594,7 +594,7 @@ tasks:
     cmds:
       - |
         if ! command -v hadolint >/dev/null 2>&1; then
-          echo "hadolint is not installed. Run in the Nix shell (nix develop -c task lint-dockerfiles) or the DevContainer." >&2
+          echo "hadolint is not installed. Run with the mise toolchain (mise exec -- task lint-dockerfiles) or in the DevContainer." >&2
           exit 1
         fi
         git ls-files -z -- Dockerfile 'Dockerfile.*' '*/Dockerfile' '*/Dockerfile.*' \
@@ -652,7 +652,7 @@ tasks:
   # =============================================================================
 
   code-quality-local:
-    desc: Run GitHub Code Quality CodeQL suites locally (nix develop .#codeql -c task code-quality-local)
+    desc: Run GitHub Code Quality CodeQL suites locally (needs the codeql CLI bundle on PATH)
     # LANGS rather than LANG, which would clobber the locale. Example: LANGS=python
     # EXTENDED=true switches to the *-code-quality-extended suites.
     cmds:

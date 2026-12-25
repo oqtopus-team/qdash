@@ -77,7 +77,7 @@ parsing the sources of `qdash_qubex/tasks/`, and writes the emulator's catalog i
 rename, or change a task, regenerate the catalogs from the repository root:
 
 ```bash
-nix develop -c task generate-task-catalog
+mise exec -- task generate-task-catalog
 ```
 
 To add a task category, create its package under `tasks/` and list its tasks in
@@ -88,9 +88,9 @@ To add a task category, create its package under `tasks/` and list its tasks in
 Run the plugin's checks from the repository root:
 
 ```bash
-nix develop -c uv run --no-sync pytest plugins/qdash-qubex/tests -q -n auto --dist loadgroup
-nix develop -c uv run --no-sync ruff check plugins/qdash-qubex
-nix develop -c sh -c 'cd plugins/qdash-qubex && uv run --project ../.. ty check src tests'
+mise exec -- uv run --no-sync pytest plugins/qdash-qubex/tests -q -n auto --dist loadgroup
+mise exec -- uv run --no-sync ruff check plugins/qdash-qubex
+mise exec -- sh -c 'cd plugins/qdash-qubex && uv run --project ../.. ty check src tests'
 ```
 
 `task test`, `task ci-test`, and `task ci-typecheck` include these tests and the type check.
