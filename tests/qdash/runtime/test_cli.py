@@ -53,7 +53,10 @@ def test_help_lists_every_command(capsys: pytest.CaptureFixture[str]) -> None:
         (["server", "start", "--help"], ("--skip-migrations", "--config-dir", "--log-dir")),
         (["server", "start", "--help"], ("--ui", "--no-ui", "--ui-dir")),
         (["server", "start", "--help"], ("--ephemeral", "--external", "--no-worker", "--home")),
-        (["server", "start", "--help"], ("--mongod-path", "--mongo-port", "--prefect-port")),
+        (
+            ["server", "start", "--help"],
+            ("--mongod-path", "--mongo-port", "--prefect-port", "--ui-dev-port"),
+        ),
         (["server", "status", "--help"], ("--home",)),
         (["server", "stop", "--help"], ("--home", "--timeout")),
         (["worker", "start", "--help"], ("--pool", "--role", "--backend-only")),
@@ -274,6 +277,15 @@ def test_server_start_local_options(monkeypatch: pytest.MonkeyPatch, tmp_path: P
     )
 
 
+def test_server_start_demo_dev_ephemeral(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _record_local(monkeypatch)
+    argv = ["server", "start", "--demo", "--dev", "--ephemeral", "--ui-dev-port", "15713"]
+    assert cli.main(argv) == 0
+    assert calls == [
+        (ServerOptions(dev=True), LocalOptions(ephemeral=True, demo=True, ui_dev_port=15713))
+    ]
+
+
 def test_server_start_ephemeral(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = _record_local(monkeypatch)
     assert cli.main(["server", "start", "--ephemeral", "--no-worker"]) == 0
@@ -289,6 +301,9 @@ def test_server_start_ephemeral(monkeypatch: pytest.MonkeyPatch) -> None:
         (["--ephemeral", "--home", "h"], "--ephemeral uses a temporary home"),
         (["--mongo-port", "0"], "--mongo-port must be between 1 and 65535"),
         (["--prefect-port", "70000"], "--prefect-port must be between 1 and 65535"),
+        (["--ui-dev-port", "0"], "--ui-dev-port must be between 1 and 65535"),
+        (["--ui-dev-port", "65536"], "--ui-dev-port must be between 1 and 65535"),
+        (["--external", "--ui-dev-port", "5800"], "--ui-dev-port cannot be combined"),
     ],
 )
 def test_server_start_rejects_conflicting_modes(

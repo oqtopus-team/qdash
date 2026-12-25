@@ -12,11 +12,16 @@ Without Docker, the command runs every dependency itself, as children of one sup
    the local admin and its project on an empty database and, with ``--demo``, the
    ``demo_emulator`` chip and tasks. It never overwrites existing users, projects, or chips.
 5. ``qdash server start --external`` for the API and the built web UI.
-6. ``qdash worker start``, unless ``--no-worker``.
+6. With ``--dev`` in a source checkout, unless ``--no-ui`` or ``--ui-dir``: the Vite dev server
+   (``bun run --cwd ui dev``) with hot reload, pointed at this instance's API. The API then
+   serves no built UI, and lets the Vite origin call it (CORS).
+7. ``qdash worker start``, unless ``--no-worker``.
 
 Ctrl-C or SIGTERM stops them in reverse order. ``--ephemeral`` runs the same stack in a new
 temporary home that is deleted on exit and, by default, on free ports chosen by the OS.
-Every service listens on ``127.0.0.1`` except the API, which follows ``--host``.
+``--ephemeral --demo`` also keeps the host's hardware configuration and credentials (see
+:data:`DEMO_DROPPED_PREFIXES`) out of every child. Every service listens on ``127.0.0.1``
+except the API and the Vite dev server, which follow ``--host``.
 """
 
 from __future__ import annotations
@@ -31,7 +36,7 @@ import tempfile
 import threading
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -56,6 +61,14 @@ from qdash.runtime.supervisor import (
     service_states,
     stop_instance,
 )
+from qdash.runtime.vite import (
+    VITE_SERVICE,
+    api_env_for_vite,
+    check_vite_tools,
+    managed_ui_checkout,
+    validate_vite_options,
+    vite_service,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping
@@ -79,7 +92,29 @@ UNAVAILABLE_FEATURES = (
     "Agent Runtime and its /mcp endpoint, isolated metric script runner (Docker Compose only)"
 )
 
-PORT_NAMES = {"api": "QDash API/UI", "prefect": "Prefect server", "mongo": "MongoDB"}
+PORT_NAMES = {
+    "api": "QDash API/UI",
+    "prefect": "Prefect server",
+    "mongo": "MongoDB",
+    "ui_dev": VITE_SERVICE,
+}
+
+DEMO_DROPPED_PREFIXES = (
+    "QUBEX_", "QIBOLAB_", "QDASH_SLACK_", "SLACK_", "OPENAI_", "ANTHROPIC_", "GEMINI_",
+    "CLASSIFIER_", "CF_ACCESS_", "AWS_",
+)  # fmt: skip
+"""Hardware-backend settings and service credentials (``AWS_*`` holds the Bedrock token) an
+ephemeral demo never inherits."""
+DEMO_DROPPED_NAMES = (
+    "CONFIG_PATH", "HARDWARE_CONFIG_TYPE", "QDASH_CONFIG_DIR", "QDASH_CONFIG_OVERRIDE_DIR",
+    "QDASH_CONFIG_OVERRIDE_PATH", "CONFIG_REPO_URL", "KNOWLEDGE_REPO_URL", "GITHUB_TOKEN",
+    "GITHUB_USER", "QDASH_GIT_TOKEN", "TUNNEL_TOKEN", "AGENT_RUNTIME_TOKEN",
+    "AGENT_RUNTIME_TOKEN_FILE", "QDASH_ADMIN_USERNAME", "QDASH_ADMIN_PASSWORD",
+    "POSTGRES_USER", "POSTGRES_PASSWORD",
+)  # fmt: skip
+"""Lab configuration, repository tokens, and admin logins an ephemeral demo never inherits.
+
+Without ``QDASH_CONFIG_DIR`` the demo reads the configuration bundled with QDash."""
 
 
 @dataclass(frozen=True)
@@ -94,18 +129,24 @@ class LocalOptions:
     prefect_port: int | None = None
     demo: bool = False
     """Set up the ``demo_emulator`` chip and make it the default backend."""
+    ui_dev_port: int | None = None
+    """The port of the managed Vite dev server (``--dev`` in a source checkout)."""
 
 
 @dataclass(frozen=True)
 class Ports:
-    """The ports of one instance."""
+    """The ports of one instance; ``ui_dev`` only when it runs the Vite dev server."""
 
     api: int
     prefect: int
     mongo: int
+    ui_dev: int | None = None
 
     def by_name(self) -> dict[str, int]:
-        return {"api": self.api, "prefect": self.prefect, "mongo": self.mongo}
+        ports = {"api": self.api, "prefect": self.prefect, "mongo": self.mongo}
+        if self.ui_dev is not None:
+            ports["ui_dev"] = self.ui_dev
+        return ports
 
 
 class ConsoleReporter:
@@ -127,22 +168,31 @@ class ConsoleReporter:
         ui.fail(self.console, message)
 
 
+def _port_from_env(name: str, environ: Mapping[str, str] | None) -> int | None:
+    from qdash.runtime.server import ServerOptionsError
+
+    env = os.environ if environ is None else environ
+    value = env.get(name, "").strip()
+    if not value:
+        return None
+    if not value.isdigit() or not 0 < int(value) < 65536:
+        msg = f"{name} must be a port between 1 and 65535, not {value!r}"
+        raise ServerOptionsError(msg)
+    return int(value)
+
+
 def api_port_from_env(environ: Mapping[str, str] | None = None) -> int | None:
     """``API_PORT`` as a port, or None when it is unset or blank.
 
     Raises :class:`qdash.runtime.server.ServerOptionsError` for any other value that is not
     a port between 1 and 65535, instead of silently serving on the default.
     """
-    from qdash.runtime.server import ServerOptionsError
+    return _port_from_env("API_PORT", environ)
 
-    env = os.environ if environ is None else environ
-    value = env.get("API_PORT", "").strip()
-    if not value:
-        return None
-    if not value.isdigit() or not 0 < int(value) < 65536:
-        msg = f"API_PORT must be a port between 1 and 65535, not {value!r}"
-        raise ServerOptionsError(msg)
-    return int(value)
+
+def ui_dev_port_from_env(environ: Mapping[str, str] | None = None) -> int | None:
+    """``UI_DEV_PORT`` as a port, or None when it is unset or blank; as :func:`api_port_from_env`."""
+    return _port_from_env("UI_DEV_PORT", environ)
 
 
 def resolve_ports(
@@ -151,16 +201,25 @@ def resolve_ports(
     environ: Mapping[str, str] | None = None,
     *,
     pick: Callable[[], int] = free_port,
+    ui_dev: bool = False,
 ) -> Ports:
     """Explicit ports win. Ephemeral instances pick free ports, persistent ones the defaults.
 
     The API port also follows ``API_PORT``, in both modes; ``MONGO_PORT`` is not read,
-    because in an existing ``.env`` it names the Compose MongoDB.
+    because in an existing ``.env`` it names the Compose MongoDB. ``ui_dev`` adds the port of
+    the managed Vite dev server, which also follows ``UI_DEV_PORT``.
     """
+    from qdash.runtime.server import UI_DEV_PORT
+
     api_port = server.port if server.port is not None else api_port_from_env(environ)
+    ui_dev_port = None
+    if ui_dev:
+        ui_dev_port = local.ui_dev_port or ui_dev_port_from_env(environ)
     if local.ephemeral:
         taken = {
-            port for port in (api_port, local.prefect_port, local.mongo_port) if port is not None
+            port
+            for port in (api_port, local.prefect_port, local.mongo_port, ui_dev_port)
+            if port is not None
         }
 
         def unique() -> int:
@@ -176,11 +235,13 @@ def resolve_ports(
             api=api_port or unique(),
             prefect=local.prefect_port or unique(),
             mongo=local.mongo_port or unique(),
+            ui_dev=(ui_dev_port or unique()) if ui_dev else None,
         )
     return Ports(
         api=api_port or DEFAULT_API_PORT,
         prefect=local.prefect_port or DEFAULT_PREFECT_PORT,
         mongo=local.mongo_port or DEFAULT_MONGO_PORT,
+        ui_dev=(ui_dev_port or UI_DEV_PORT) if ui_dev else None,
     )
 
 
@@ -189,20 +250,28 @@ FALLBACK_SCAN = 100
 
 
 def explicit_ports(
-    server: ServerOptions, local: LocalOptions, environ: Mapping[str, str] | None = None
+    server: ServerOptions,
+    local: LocalOptions,
+    environ: Mapping[str, str] | None = None,
+    *,
+    ui_dev: bool = False,
 ) -> set[str]:
-    """The names in :meth:`Ports.by_name` the user chose: an option, or ``API_PORT``."""
+    """The names in :meth:`Ports.by_name` the user chose: an option, ``API_PORT``, or
+    ``UI_DEV_PORT`` when ``ui_dev`` runs the Vite dev server."""
     explicit = {
         name
         for name, value in (
             ("api", server.port),
             ("prefect", local.prefect_port),
             ("mongo", local.mongo_port),
+            ("ui_dev", local.ui_dev_port if ui_dev else None),
         )
         if value is not None
     }
     if api_port_from_env(environ) is not None:
         explicit.add("api")
+    if ui_dev and ui_dev_port_from_env(environ) is not None:
+        explicit.add("ui_dev")
     return explicit
 
 
@@ -283,11 +352,24 @@ def service_env(
     ports: Ports,
     credentials: MongoCredentials | None,
     environ: Mapping[str, str] | None = None,
+    *,
+    isolated_demo: bool = False,
 ) -> dict[str, str]:
-    """The environment of the children; ``credentials`` only for those that use MongoDB."""
+    """The environment of the children; ``credentials`` only for those that use MongoDB.
+
+    ``isolated_demo`` (``--ephemeral --demo``) also drops the host's configuration
+    directories, hardware settings, and service credentials, keeps logs and calibration data in
+    the temporary home, and makes ``demo_emulator`` the default backend, so the demo never
+    reaches a real device, account, or lab data whatever the shell or ``.env`` exports.
+    """
     env = _with_own_bin(dict(os.environ if environ is None else environ))
     for name in ("MONGO_INITDB_ROOT_USERNAME", "MONGO_INITDB_ROOT_PASSWORD"):
         env.pop(name, None)
+    if isolated_demo:
+        for name in list(env):
+            if name.startswith(DEMO_DROPPED_PREFIXES) or name in DEMO_DROPPED_NAMES:
+                del env[name]
+        env["DEFAULT_BACKEND"] = DEMO_BACKEND
     # Prefect reads PREFECT_SERVER_DATABASE_* before the PREFECT_API_DATABASE_* aliases, so an
     # inherited value under either name would take the managed server off its own database.
     for name in list(env):
@@ -308,9 +390,9 @@ def service_env(
     }
     if not env.get("MONGO_DB_NAME", "").strip():
         env["MONGO_DB_NAME"] = "qdash"
-    if not env.get("QDASH_LOG_DIR", "").strip():
+    if isolated_demo or not env.get("QDASH_LOG_DIR", "").strip():
         env["QDASH_LOG_DIR"] = str(layout.logs_dir)
-    if not env.get("CALIB_DATA_PATH", "").strip():
+    if isolated_demo or not env.get("CALIB_DATA_PATH", "").strip():
         env["CALIB_DATA_PATH"] = str(layout.calib_dir)
     if credentials is not None:
         env["MONGO_INITDB_ROOT_USERNAME"] = credentials.username
@@ -378,6 +460,9 @@ class Plan:
     mongod_version: str
     credentials: MongoCredentials
     ui_dir: Path | None
+    ui_checkout: Path | None = None
+    """The source checkout whose Vite dev server runs, with ``ports.ui_dev``."""
+    bun: str = "bun"
 
 
 def build_steps(plan: Plan, server: ServerOptions, local: LocalOptions) -> list[Step]:
@@ -386,11 +471,20 @@ def build_steps(plan: Plan, server: ServerOptions, local: LocalOptions) -> list[
     from qdash.runtime.mongod import DATA_MARKER_NAME
 
     layout, ports = plan.layout, plan.ports
-    plain_env = service_env(layout, ports, None)
-    db_env = service_env(layout, ports, plan.credentials)
+    isolated = local.demo and local.ephemeral
+    plain_env = service_env(layout, ports, None, isolated_demo=isolated)
+    db_env = service_env(layout, ports, plan.credentials, isolated_demo=isolated)
     if local.demo and not db_env.get("DEFAULT_BACKEND", "").strip():
         db_env["DEFAULT_BACKEND"] = DEMO_BACKEND
-    api_url = f"http://{url_host(server.host)}:{ports.api}"
+    host = url_host(server.host)
+    api_url = f"http://{host}:{ports.api}"
+    vite_port = ports.ui_dev if plan.ui_checkout is not None else None
+    api_env = dict(db_env)
+    api_server = server
+    if vite_port is not None:
+        # The managed Vite serves the UI; the API serves only /api, for that Vite's origin.
+        api_server = replace(server, ui=False)
+        api_env = api_env_for_vite(db_env, host, vite_port)
     steps: list[Step] = [
         ServiceSpec(
             name="MongoDB",
@@ -446,8 +540,8 @@ def build_steps(plan: Plan, server: ServerOptions, local: LocalOptions) -> list[
     steps.append(
         ServiceSpec(
             name="QDash API/UI",
-            argv=api_argv(server, plan.ui_dir, ports.api),
-            env=db_env,
+            argv=api_argv(api_server, plan.ui_dir, ports.api),
+            env=api_env,
             log_name="server.log",
             ready=http_ready(f"{api_url}/api/health"),
             ready_timeout=180.0,
@@ -456,6 +550,19 @@ def build_steps(plan: Plan, server: ServerOptions, local: LocalOptions) -> list[
             ready_message="QDash API" + (" and web UI" if plan.ui_dir else "") + " ready",
         )
     )
+    if plan.ui_checkout is not None and vite_port is not None:
+        steps.append(
+            vite_service(
+                bun=plan.bun,
+                checkout=plan.ui_checkout,
+                host=server.host,
+                url_host=host,
+                port=vite_port,
+                env=plain_env,
+                api_url=api_url,
+                ready=http_ready,
+            )
+        )
     if local.worker:
         steps.append(
             ServiceSpec(
@@ -484,6 +591,10 @@ def summary_from_state(
             if state.ui:
                 endpoints.append(ui.Endpoint("Web UI", record.address, record.pid, status))
             endpoints.append(ui.Endpoint("API", f"{record.address}/api", record.pid, status))
+        elif record.name == VITE_SERVICE:
+            endpoints.append(
+                ui.Endpoint("Web UI (Vite, hot reload)", record.address, record.pid, status)
+            )
         else:
             endpoints.append(ui.Endpoint(record.name, record.address, record.pid, status))
     if states is not None:
@@ -538,7 +649,10 @@ def prepare(
     from qdash.runtime.server import resolve_ui_dir, validate_options
 
     validate_options(server)
-    ui_dir = resolve_ui_dir(server)
+    ui_checkout = managed_ui_checkout(server) if ports.ui_dev is not None else None
+    # The managed Vite dev server serves the UI, so no built UI is looked for.
+    ui_dir = None if ui_checkout is not None else resolve_ui_dir(server)
+    bun = check_vite_tools(ui_checkout) if ui_checkout is not None else "bun"
     check_ports({PORT_NAMES[name]: port for name, port in ports.by_name().items()})
 
     reporter.step("Resolving mongod")
@@ -557,7 +671,9 @@ def prepare(
     if marker is None:
         write_data_marker(marker_path, DataMarker(version=format_version(version)))
     credentials = load_or_create_credentials(layout.credentials_file)
-    return Plan(layout, ports, resolved.path, format_version(version), credentials, ui_dir)
+    return Plan(
+        layout, ports, resolved.path, format_version(version), credentials, ui_dir, ui_checkout, bun
+    )
 
 
 def _state(
@@ -637,8 +753,10 @@ def run_local_server(
     ui.print_banner(console, version, mode)
     try:
         with stop_on_signals(event), instance_lock(layout):
+            vite = validate_vite_options(server, local.ui_dev_port)
             ports, notices = avoid_busy_defaults(
-                resolve_ports(server, local), explicit_ports(server, local)
+                resolve_ports(server, local, ui_dev=vite),
+                explicit_ports(server, local, ui_dev=vite),
             )
             for notice in notices:
                 reporter.warn(notice)
@@ -711,14 +829,26 @@ def run_local_server(
             ui.ok(console, "Ephemeral data deleted", str(home))
 
 
-def dev_hints(server: ServerOptions, api_url: str, checkout: Path | None) -> list[str]:
-    """What ``--dev`` reloads, and how to run the web UI with hot reload from a checkout."""
+def dev_hints(
+    server: ServerOptions, api_url: str, checkout: Path | None, vite_url: str | None = None
+) -> list[str]:
+    """What ``--dev`` reloads, and how to reach or run the web UI with hot reload.
+
+    ``vite_url`` is the Vite dev server the instance runs; without it, a checkout gets the
+    command to run one by hand.
+    """
     if not server.dev:
         return []
     from qdash.runtime.server import UI_DEV_PORT, hmr_command
 
     hints = ["The API restarts when QDash or editable plugin sources change."]
-    if checkout is not None and server.ui is not False and (checkout / "ui/package.json").is_file():
+    if vite_url is not None:
+        hints.append(
+            f"Web UI with hot reload: open {vite_url} (it calls the API at {api_url}/api)."
+        )
+    elif (
+        checkout is not None and server.ui is not False and (checkout / "ui/package.json").is_file()
+    ):
         hints += [
             f"Web UI with hot reload: run `{hmr_command(api_url)}` in {checkout}",
             f"then open http://localhost:{UI_DEV_PORT} (the API stays at {api_url}/api).",
@@ -733,7 +863,10 @@ def print_dev_hints(console: Console, server: ServerOptions, plan: Plan) -> None
     api_url = f"http://{url_host(server.host)}:{plan.ports.api}"
     from rich.markup import escape
 
-    for hint in dev_hints(server, api_url, checkout_root()):
+    vite_url = None
+    if plan.ui_checkout is not None and plan.ports.ui_dev is not None:
+        vite_url = f"http://{url_host(server.host)}:{plan.ports.ui_dev}"
+    for hint in dev_hints(server, api_url, checkout_root(), vite_url):
         console.print(f"  {escape(hint)}")
     if server.dev:
         console.print()

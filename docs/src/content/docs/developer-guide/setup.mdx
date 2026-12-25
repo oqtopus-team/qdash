@@ -194,17 +194,26 @@ uv run qdash server start --dev --demo
 The API runs as one process that restarts when a file changes under `src/` or under the source
 directory of any editable-installed distribution that publishes a `qdash.plugins` entry point,
 such as `plugins/qdash-qubex/src`; `--dev` refuses `--workers`. Each flow run starts a new worker
-process, so workflow and task changes apply to the next run. The startup summary prints the
-command for UI hot reload, which needs Bun only when you run it:
+process, so workflow and task changes apply to the next run. In the checkout, `--dev` also runs
+the web UI's Vite dev server with hot reload, which needs Bun and `bun install` at the
+repository root; `--no-ui` skips it, and `--ui-dir` serves that built UI instead. Open the
+**Web UI (Vite, hot reload)** address the summary prints, `http://127.0.0.1:5713` by default.
+When 5713 is busy, the default moves to the next free port; a port set with `--ui-dev-port` or
+`UI_DEV_PORT` is never moved, and the start fails if it is busy. The Vite dev server needs one
+address browsers open, so `--dev` refuses `--host 0.0.0.0` or `::` while it runs Vite: pass a
+specific address such as `--host 192.0.2.10`, or `--no-ui` or `--ui-dir`. That Vite points the
+UI at this instance's API, and the API allows its origin through `API_CORS_ORIGINS`, added to
+any origins `API_CORS_ORIGINS` or `CLIENT_URL` already sets. The first start creates the `admin`
+user; its password is in the **Admin login** file the summary names. The Agent Runtime (`/mcp`) and the isolated metric runner
+stay unavailable natively; use `task dev-local` when you work on them.
 
-```bash
-API_URL=http://127.0.0.1:5715/api bun run --cwd ui dev
-```
-
-Open `http://localhost:5713`. `--dev` allows that origin through `API_CORS_ORIGINS` unless
-`API_CORS_ORIGINS` or `CLIENT_URL` is set. The first start creates the `admin` user; its password
-is in the **Admin login** file the summary names. The Agent Runtime (`/mcp`) and the isolated
-metric runner stay unavailable natively; use `task dev-local` when you work on them.
+For an isolated demo per worktree, run `uv run qdash server start --demo --dev --ephemeral` in
+each: every instance gets its own temporary data and free ports, including Vite's, and
+`qdash server stop --home <Home>` or Ctrl-C stops one without touching the others. An ephemeral
+demo ignores configuration directories, hardware settings, and service credentials from the
+environment, such as `QDASH_CONFIG_DIR`, `QUBEX_*`, `CONFIG_PATH`, `AWS_*`, and Slack or model
+API tokens; keeps logs and calibration data in its temporary home; and always uses
+`demo_emulator`.
 
 ## Check Core Without Docker
 
