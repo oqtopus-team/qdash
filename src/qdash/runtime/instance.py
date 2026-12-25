@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import contextlib
 import json
+import shutil
+import time
 from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -72,6 +74,11 @@ class InstanceLayout:
         return self.mongo_dir / "db"
 
     @property
+    def config_tree_dir(self) -> Path:
+        """The backend configuration tree (``CONFIG_PATH``), such as the demo chip's files."""
+        return self.data_dir / "config-tree"
+
+    @property
     def prefect_dir(self) -> Path:
         return self.data_dir / "prefect"
 
@@ -101,6 +108,7 @@ class InstanceLayout:
             self.home,
             self.mongo_dbpath,
             self.prefect_dir,
+            self.config_tree_dir,
             self.logs_dir,
             self.run_dir,
         ):
@@ -219,9 +227,14 @@ def remove_state_if_current(layout: InstanceLayout, instance_id: str) -> bool:
 
     A replacement instance that started meanwhile holds the lock and owns the file, so the
     check runs under a non-blocking lock and leaves the file alone when another holds it.
+    Without ``server.json`` there is nothing to delete, and the lock is not taken:
+    ``FileLock`` creates missing parent directories, so taking it after the supervisor of an
+    ephemeral instance deleted its home would bring ``<home>/run`` back.
     """
     from filelock import FileLock, Timeout
 
+    if not layout.state_file.exists():
+        return False
     lock = FileLock(str(layout.lock_file))
     try:
         lock.acquire(timeout=0)
@@ -238,3 +251,19 @@ def remove_state_if_current(layout: InstanceLayout, instance_id: str) -> bool:
         return True
     finally:
         lock.release()
+
+
+def delete_home(home: Path, *, attempts: int = 5, delay: float = 0.2) -> bool:
+    """Delete an ephemeral ``home``; True once it is gone.
+
+    A ``qdash server stop`` that is still finishing may recreate an entry, such as
+    ``run/server.lock``, while the tree is being deleted, so the deletion is retried instead
+    of leaving the home behind silently.
+    """
+    for attempt in range(attempts):
+        shutil.rmtree(home, ignore_errors=True)
+        if not home.exists():
+            return True
+        if attempt + 1 < attempts:
+            time.sleep(delay)
+    return False

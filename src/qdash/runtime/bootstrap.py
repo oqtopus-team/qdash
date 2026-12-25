@@ -14,18 +14,20 @@ Every step is idempotent and never overwrites what exists:
   never printed or logged. When any user exists, or ``QDASH_ADMIN_USERNAME`` names the
   operator's own admin, nothing is created; the one exception is the admin a run interrupted
   before linking its project, which a retry completes.
-- ``--demo`` adds the ``demo-16q`` chip (topology ``square-lattice-mux-16``) and the
-  ``demo_emulator`` backend and task definitions to the local admin's default project. A chip,
-  backend record, or task definition that already exists is left as it is, so calibration
-  results recorded on an earlier run are kept. The demo backend returns synthetic demo data
-  only and never contacts hardware.
+- ``--demo`` adds the ``demo-16q`` chip (topology ``square-lattice-mux-16``) on the
+  ``qubex_emulator`` backend of the ``qdash-qubex-emulator`` plugin: the chip's directory in
+  the configuration tree (``CONFIG_PATH``), written from the plugin's ``qubex_emulator``
+  preset, and the backend record and task definitions of the local admin's default project.
+  A chip, directory, backend record, or task definition that already exists is left as it
+  is, so calibration results recorded on an earlier run are kept. The backend runs the Qubex
+  calibration tasks on a simulator and never contacts hardware.
 """
 
 from __future__ import annotations
 
 import argparse
 import contextlib
-import importlib
+import importlib.util
 import json
 import logging
 import os
@@ -46,7 +48,11 @@ LOCAL_PROJECT_NAME = "Local"
 DEMO_CHIP_ID = "demo-16q"
 DEMO_TOPOLOGY_ID = "square-lattice-mux-16"
 DEMO_CHIP_SIZE = 16
-DEMO_BACKEND = "demo_emulator"
+DEMO_BACKEND = "qubex_emulator"
+DEMO_PRESET = "qubex_emulator"
+"""The configuration preset of the ``qubex_emulator`` manifest the demo chip is written from."""
+DEMO_SIMULATOR_MODULE = "qubex"
+"""The library the ``qubex_emulator`` simulator drives; its ``backend`` extra installs it."""
 PASSWORD_BYTES = 18
 
 logger = logging.getLogger(__name__)
@@ -260,23 +266,70 @@ def _demo_owner(credentials_file: Path, report: BootstrapReport) -> tuple[str, s
     return None
 
 
-def _demo_task_classes() -> list[type[BaseTask]]:
-    """The demo backend's tasks, loaded through its ``qdash.plugins`` spec.
+def demo_backend_problem() -> str | None:
+    """Why ``--demo`` cannot run in this environment, or None when it can.
 
-    Raises:
-        BootstrapError: The ``demo_emulator`` plugin is not installed or enabled.
+    The ``qubex_emulator`` plugin must be installed and enabled, and the ``qubex`` library its
+    simulator drives must be importable. Nothing is imported beyond the plugin specs.
     """
     from qdash.common.plugins import iter_backend_specs
 
-    for _plugin, backend in iter_backend_specs():
-        if backend.name == DEMO_BACKEND and backend.task_catalog is not None:
-            module, _, attribute = backend.task_catalog.partition(":")
-            target: Any = importlib.import_module(module)
-            for part in attribute.split("."):
-                target = getattr(target, part)
-            return list(target)
-    msg = f"the {DEMO_BACKEND} plugin is not installed or is disabled in plugins.yaml"
-    raise BootstrapError(msg)
+    if not any(backend.name == DEMO_BACKEND for _plugin, backend in iter_backend_specs()):
+        return (
+            f"--demo requires the {DEMO_BACKEND} plugin (install qdash-app[emulator] or run "
+            "from a QDash checkout); it is not installed or is disabled in plugins.yaml"
+        )
+    if importlib.util.find_spec(DEMO_SIMULATOR_MODULE) is None:
+        return (
+            f"--demo requires the {DEMO_SIMULATOR_MODULE} library that the {DEMO_BACKEND} "
+            "simulator drives (install qdash-qubex-emulator[backend] or run from a QDash "
+            "checkout)"
+        )
+    return None
+
+
+def _demo_task_classes() -> list[type[BaseTask]]:
+    """The tasks the demo backend exposes, loaded as the worker loads them.
+
+    The ``qubex_emulator`` backend implements its bring-up task and borrows the Qubex tasks
+    ``plugins.yaml`` lists for it.
+
+    Raises:
+        BootstrapError: The ``qubex_emulator`` plugin is not installed or enabled.
+    """
+    problem = demo_backend_problem()
+    if problem is not None:
+        raise BootstrapError(problem)
+    from qdash.common.config.plugins import resolve_tasks
+    from qdash.plugin_sdk import BaseTask
+    from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
+
+    ensure_backend_tasks_loaded(DEMO_BACKEND)
+    registry = BaseTask.registry.get(DEMO_BACKEND, {})
+    return [registry[name] for name in resolve_tasks(DEMO_BACKEND, registry) if name in registry]
+
+
+def _ensure_demo_config(report: BootstrapReport) -> None:
+    """Write the demo chip's directory in the configuration tree from the emulator preset.
+
+    Raises:
+        BootstrapError: The preset cannot be written, for example without a tree.
+    """
+    from qdash.api.services.chip.config_setup import ChipConfigError, ChipConfigSetup
+
+    try:
+        outcome = (
+            ChipConfigSetup()
+            .for_backend(DEMO_BACKEND)
+            .create(chip_id=DEMO_CHIP_ID, n_qubits=DEMO_CHIP_SIZE, preset=DEMO_PRESET)
+        )
+    except ChipConfigError as exc:
+        msg = f"cannot write the {DEMO_CHIP_ID} configuration: {exc}"
+        raise BootstrapError(msg) from exc
+    if outcome.status == "created":
+        report.demo.append(f"wrote configuration {outcome.path}/ ({DEMO_PRESET} preset)")
+    else:
+        report.demo.append(f"configuration {outcome.path}/ already exists; kept as it is")
 
 
 def _spec_record(spec: Any, *, with_default: bool) -> dict[str, Any]:
@@ -291,7 +344,7 @@ def _spec_record(spec: Any, *, with_default: bool) -> dict[str, Any]:
 
 
 def ensure_demo(credentials_file: Path, report: BootstrapReport) -> None:
-    """Add the demo chip, backend record, and task definitions where they are missing."""
+    """Add the demo chip, its configuration, backend record, and task definitions."""
     from qdash.api.services.chip.initializer import ChipAlreadyExistsError, ChipInitializer
     from qdash.datamodel.task import TaskModel
     from qdash.dbmodel.backend import BackendDocument
@@ -303,6 +356,8 @@ def ensure_demo(credentials_file: Path, report: BootstrapReport) -> None:
         report.demo.append("skipped (no admin with a default project)")
         return
     username, project_id = owner
+    task_classes = _demo_task_classes()
+    _ensure_demo_config(report)
 
     if ChipInitializer.repository.chip_exists(project_id, DEMO_CHIP_ID):
         report.demo.append(f"chip {DEMO_CHIP_ID} already exists; kept as it is")
@@ -330,7 +385,7 @@ def ensure_demo(credentials_file: Path, report: BootstrapReport) -> None:
         report.demo.append(f"registered backend {DEMO_BACKEND}")
 
     added: list[str] = []
-    for task in _demo_task_classes():
+    for task in task_classes:
         if TaskDocument.find_one({"project_id": project_id, "name": task.name}).run() is not None:
             continue
         documentation = task.documentation
@@ -353,7 +408,7 @@ def ensure_demo(credentials_file: Path, report: BootstrapReport) -> None:
         added.append(task.name)
     if added:
         report.demo.append(f"registered tasks {', '.join(added)}")
-    report.demo.append(f"project {project_id}: synthetic demo data only, no hardware")
+    report.demo.append(f"project {project_id}: {DEMO_BACKEND} simulator, no hardware")
 
 
 def run_bootstrap(
@@ -380,7 +435,9 @@ def _parser() -> argparse.ArgumentParser:
         help="where the generated admin password is stored (0600)",
     )
     parser.add_argument(
-        "--demo", action="store_true", help="add the demo_emulator chip and task definitions"
+        "--demo",
+        action="store_true",
+        help=f"add the {DEMO_CHIP_ID} chip and task definitions on {DEMO_BACKEND}",
     )
     return parser
 

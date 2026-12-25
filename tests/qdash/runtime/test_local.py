@@ -443,16 +443,16 @@ def test_an_error_after_startup_stops_services_before_deleting_the_home(
         events.append("shutdown")
         original_shutdown(self, rollback=rollback)
 
-    original_rmtree = local.shutil.rmtree
+    original_delete_home = local.delete_home
 
-    def rmtree(path: Path, **kwargs: Any) -> None:
-        events.append("rmtree")
+    def delete_home(path: Path, **kwargs: Any) -> bool:
+        events.append("delete_home")
         assert all(not pid_alive(pid) for pid in pids), "services must be stopped first"
-        original_rmtree(path, **kwargs)
+        return original_delete_home(path, **kwargs)
 
     monkeypatch.setattr(local.ui, "print_summary", broken_summary)
     monkeypatch.setattr(local.Supervisor, "shutdown", shutdown)
-    monkeypatch.setattr(local.shutil, "rmtree", rmtree)
+    monkeypatch.setattr(local, "delete_home", delete_home)
     stream = io.StringIO()
     status = local.run_local_server(
         ServerOptions(),
@@ -463,7 +463,7 @@ def test_an_error_after_startup_stops_services_before_deleting_the_home(
     assert status == 1
     assert "terminal went away" in stream.getvalue()
     assert events[0] == "shutdown"
-    assert events[-1] == "rmtree"
+    assert events[-1] == "delete_home"
     assert len(pids) == 2
     assert not home.exists()
 
@@ -633,9 +633,10 @@ def test_an_ephemeral_demo_inherits_no_hardware_config_or_credentials(
     steps = local.build_steps(plan, ServerOptions(dev=dev), LocalOptions(ephemeral=True, demo=True))
     for step in steps:
         for name in HOST_HARDWARE_ENV:
-            if name != "DEFAULT_BACKEND":
+            if name not in {"DEFAULT_BACKEND", "CONFIG_PATH"}:
                 assert name not in step.env, f"{name} leaks into {step.name}"
-        assert step.env["DEFAULT_BACKEND"] == "demo_emulator"
+        assert step.env["DEFAULT_BACKEND"] == "qubex_emulator"
+        assert step.env["CONFIG_PATH"] == str(plan.layout.config_tree_dir)
         assert step.env["CALIB_DATA_PATH"] == str(plan.layout.calib_dir)
         assert step.env["QDASH_LOG_DIR"] == str(plan.layout.logs_dir)
 
@@ -643,7 +644,7 @@ def test_an_ephemeral_demo_inherits_no_hardware_config_or_credentials(
 def test_a_persistent_demo_keeps_an_explicit_default_backend(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """As documented: --demo makes demo_emulator the default unless DEFAULT_BACKEND is set."""
+    """As documented: --demo makes qubex_emulator the default unless DEFAULT_BACKEND is set."""
     for name, value in HOST_HARDWARE_ENV.items():
         monkeypatch.setenv(name, value)
     steps = local.build_steps(_plan(tmp_path), ServerOptions(), LocalOptions(demo=True))

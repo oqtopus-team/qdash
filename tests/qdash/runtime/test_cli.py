@@ -279,6 +279,7 @@ def test_server_start_local_options(monkeypatch: pytest.MonkeyPatch, tmp_path: P
 
 def test_server_start_demo_dev_ephemeral(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = _record_local(monkeypatch)
+    monkeypatch.setattr("qdash.runtime.bootstrap.demo_backend_problem", lambda: None)
     argv = ["server", "start", "--demo", "--dev", "--ephemeral", "--ui-dev-port", "15713"]
     assert cli.main(argv) == 0
     assert calls == [
@@ -290,6 +291,26 @@ def test_server_start_ephemeral(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = _record_local(monkeypatch)
     assert cli.main(["server", "start", "--ephemeral", "--no-worker"]) == 0
     assert calls == [(ServerOptions(), LocalOptions(ephemeral=True, worker=False))]
+
+
+def test_server_start_demo_runs_with_the_emulator(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _record_local(monkeypatch)
+    monkeypatch.setattr("qdash.runtime.bootstrap.demo_backend_problem", lambda: None)
+    assert cli.main(["server", "start", "--ephemeral", "--demo"]) == 0
+    assert calls == [(ServerOptions(), LocalOptions(ephemeral=True, demo=True))]
+
+
+def test_demo_without_the_emulator_fails_before_anything_starts(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls = _record_local(monkeypatch)
+    monkeypatch.setattr("qdash.common.plugins.iter_backend_specs", tuple)
+
+    assert cli.main(["server", "start", "--ephemeral", "--demo"]) == cli.EXIT_FAILURE
+
+    err = capsys.readouterr().err
+    assert "--demo requires the qubex_emulator plugin (install qdash-app[emulator]" in err
+    assert calls == [], "MongoDB and Prefect never start"
 
 
 @pytest.mark.parametrize(

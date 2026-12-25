@@ -5,7 +5,8 @@
 # third-party package pinned to uv.lock, so imports resolve from site-packages and the image
 # needs neither PYTHONPATH entries nor a source copy. Targets, with the GHCR image each one
 # publishes (.github/scripts/image-catalog.json):
-#   api          qdash-api: the API server; the qubex manifests without the qubex library
+#   api          qdash-api: the API server; the qubex and qubex_emulator manifests without the
+#                qubex library
 #   worker-base  qdash-worker-base: the worker without workspace plugins; the base of a
 #                custom backend's image
 #   worker       qdash-workflow: worker-base with the workspace plugins and the qubex library
@@ -69,24 +70,27 @@ uv export --locked --no-dev --no-editable --no-hashes --no-header --no-annotate 
 EOF
 RUN chmod +x /usr/local/bin/export-role
 
-# Extras of the qdash-app distribution for the API: qubex adds the qdash-qubex and
-# qdash-qubex-emulator manifests without their backend extra, so the API never installs the
-# qubex library. Build with --build-arg API_UV_EXTRAS="" for an API that serves only
-# database-only custom backends.
-ARG API_UV_EXTRAS="--extra qubex --extra slack"
+# Extras of the qdash-app distribution for the API: qubex adds the qdash-qubex manifest and
+# emulator the qdash-qubex-emulator manifest, both without their backend extra, so the API
+# never installs the qubex library. Build with --build-arg API_UV_EXTRAS="" for an API that
+# serves only database-only custom backends.
+ARG API_UV_EXTRAS="--extra qubex --extra emulator --extra slack"
 # API_UV_EXTRAS is a list of uv options, so it is word-split on purpose.
 # hadolint ignore=SC2086
 RUN export-role api --package qdash-app ${API_UV_EXTRAS} \
     && export-role worker-base --package qdash-app
-# Extras of the qdash-app distribution for the worker image; qubex also adds the backend extra of
-# qdash-qubex, the qubex library its backend and tasks drive. Build with
+# Extras of the qdash-app distribution for the worker image; qubex and emulator also add the
+# backend extra of their plugin, the qubex library its backend and tasks drive. Build with
 # --build-arg WORKFLOW_UV_EXTRAS="" for a worker that runs only custom backends.
-ARG WORKFLOW_UV_EXTRAS="--extra qubex --extra slack"
+ARG WORKFLOW_UV_EXTRAS="--extra qubex --extra emulator --extra slack"
 # WORKFLOW_UV_EXTRAS and backend are lists of uv options, so they are word-split on purpose.
 # hadolint ignore=SC2086
 RUN backend=""; \
     case " ${WORKFLOW_UV_EXTRAS} " in \
     *" --extra qubex "*) backend="--package qdash-qubex --extra backend" ;; \
+    esac; \
+    case " ${WORKFLOW_UV_EXTRAS} " in \
+    *" --extra emulator "*) backend="${backend} --package qdash-qubex-emulator --extra backend" ;; \
     esac; \
     export-role worker --package qdash-app ${WORKFLOW_UV_EXTRAS} ${backend}
 

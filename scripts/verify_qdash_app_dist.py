@@ -14,16 +14,18 @@ on a developer machine after a local build::
     python scripts/verify_qdash_app_dist.py smoke --dist dist --local-deps local-deps \\
         --version 1.2.3
 
-``artifacts`` checks the wheel and the sdist: the bundled web UI, default configuration, and
-demo emulator; no ``qdash/__init__.py``, source maps, ``.env`` files, ``node_modules``, or
-deployment-only configuration; publishable ``METADATA``; and a wheel rebuilt from the sdist
-with ``QDASH_REQUIRE_UI_BUILD=1`` that carries the same files.
+``artifacts`` checks the wheel and the sdist: the bundled web UI and default configuration;
+no ``qdash/__init__.py``, backend plugin packages, source maps, ``.env`` files,
+``node_modules``, or deployment-only configuration; publishable ``METADATA``; and a wheel
+rebuilt from the sdist with ``QDASH_REQUIRE_UI_BUILD=1`` that carries the same files.
 
 ``smoke`` installs the wheel with same-commit ``qdash-sdk`` and ``qdash-plugin-sdk`` wheels in
-a fresh virtual environment outside the checkout, checks the commands, runs
-``qdash server start --ephemeral --demo`` and a persistent ``--home`` instance with
-``--demo``, signs in with the generated admin, runs a synthetic demo task, stops the instance,
-and uninstalls the distribution. It uses only the standard library and ``uv``.
+a fresh virtual environment outside the checkout, without any backend plugin, and checks the
+commands. It runs ``qdash server start --ephemeral`` and a persistent ``--home`` instance:
+each serves the API and the bundled UI, signs in with the generated admin, reports
+``qdash server status``, and stops with ``qdash server stop``. It then checks that
+``qdash server start --ephemeral --demo`` refuses to start without the ``qubex_emulator``
+plugin, and uninstalls the distribution. It uses only the standard library and ``uv``.
 """
 
 from __future__ import annotations
@@ -59,7 +61,6 @@ COMMANDS = ("qdash", "qdash-app")
 ENTRY_POINTS = (
     "qdash = qdash.runtime.cli:entrypoint",
     "qdash-app = qdash.runtime.cli:entrypoint",
-    "demo_emulator = qdash_demo_emulator.plugin:PLUGIN",
 )
 
 WEB_PREFIX = "qdash/web/"
@@ -69,19 +70,21 @@ REQUIRED_WHEEL_FILES = (
     "qdash/_resources/config/app/settings.yaml",
     "qdash/_resources/config/app/plugins.yaml",
     "qdash/runtime/cli.py",
-    "qdash_demo_emulator/plugin.py",
 )
-REQUIRED_WHEEL_PREFIXES = ("qdash/web/assets/", CONFIG_PREFIX, "qdash_demo_emulator/")
+REQUIRED_WHEEL_PREFIXES = ("qdash/web/assets/", CONFIG_PREFIX)
+PLUGIN_PACKAGES = re.compile(r"qdash_(?:demo_emulator|qubex|qubex_emulator|slack)/")
+"""Backend and event plugins, which ship in their own distributions, never in this wheel."""
 DEPLOYMENT_CONFIG = frozenset({"qubex-config", "caddy", "agent", "qubex"})
 """Configuration directories that belong to a deployment, never to the wheel."""
 FORBIDDEN_REQUIREMENT = re.compile(r"\s@\s|file:|git\+|hg\+|svn\+|bzr\+|https?://", re.IGNORECASE)
 """A direct, VCS, or local reference, which PyPI refuses and a user cannot resolve."""
 
-DEMO_CHIP = "demo-16q"
-DEMO_BACKEND = "demo_emulator"
-DEMO_TASK = "CheckQubitFrequency"
-DEMO_QID = "0"
-TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled"})
+STATUS_ROWS = (
+    ("Web UI", re.compile(r"^\s*Web UI\s+https?://\S+\s+\d+\s+running\s*$", re.MULTILINE)),
+    ("API", re.compile(r"^\s*API\s+https?://\S+/api\s+\d+\s+running\s*$", re.MULTILINE)),
+)
+DEMO_REFUSAL = "--demo requires the qubex_emulator plugin (install qdash-app[emulator]"
+"""What ``qdash server start --demo`` prints without the emulator plugin."""
 ISOLATED_ENV_PREFIXES = ("QDASH_", "MONGO_", "PREFECT_", "UV_PROJECT", "CALIB_DATA")
 ISOLATED_ENV_NAMES = frozenset(
     {"API_PORT", "DEFAULT_BACKEND", "VIRTUAL_ENV", "PYTHONPATH", "PYTHONHOME", "CONDA_PREFIX"}
@@ -132,6 +135,8 @@ def wheel_problems(entries: Sequence[str]) -> list[str]:
             problems.append(f"ships an environment file: {entry}")
         if "node_modules" in parts:
             problems.append(f"ships node_modules: {entry}")
+        if PLUGIN_PACKAGES.match(entry):
+            problems.append(f"ships a plugin package: {entry}")
         if entry.startswith(CONFIG_PREFIX):
             config_parts = entry.removeprefix(CONFIG_PREFIX).split("/")
             if config_parts[0] in DEPLOYMENT_CONFIG:
@@ -453,54 +458,6 @@ def login(port: int, credentials_file: Path) -> dict[str, str]:
     return {"Authorization": f"Bearer {token['access_token']}", "X-Project-Id": str(project)}
 
 
-def check_demo_setup(port: int, headers: Mapping[str, str]) -> None:
-    chips = request(port, "GET", "/api/chips", headers=headers)
-    require(chips.status == 200, f"/api/chips returned {chips.status}")
-    chip_ids = [chip["chip_id"] for chip in chips.json()["chips"]]
-    require(DEMO_CHIP in chip_ids, f"{DEMO_CHIP} is not among the chips {chip_ids}")
-    backends = request(port, "GET", "/api/backends", headers=headers)
-    require(backends.status == 200, f"/api/backends returned {backends.status}")
-    data = backends.json()
-    names = [backend["name"] for backend in data["backends"]]
-    require(DEMO_BACKEND in names, f"{DEMO_BACKEND} is not among the backends {names}")
-    require(
-        data.get("default_backend") == DEMO_BACKEND,
-        f"the default backend is {data.get('default_backend')!r}, not {DEMO_BACKEND}",
-    )
-    say(f"chip {DEMO_CHIP} and backend {DEMO_BACKEND} are set up")
-
-
-def run_demo_task(port: int, headers: Mapping[str, str], timeout: float) -> None:
-    """Run one synthetic demo task through the API and the worker; wait for it to complete."""
-    payload = json.dumps({"chip_id": DEMO_CHIP, "qid": DEMO_QID, "backend_name": DEMO_BACKEND})
-    deadline = time.monotonic() + timeout
-    while True:
-        reply = request(
-            port,
-            "POST",
-            f"/api/tasks/{DEMO_TASK}/execute",
-            headers={**headers, "Content-Type": "application/json"},
-            body=payload.encode(),
-        )
-        # 503 until the worker that `qdash server start` launched last registers its
-        # deployment with Prefect.
-        if reply.status != 503 or time.monotonic() >= deadline:
-            break
-        time.sleep(3)
-    require(reply.status == 200, f"{DEMO_TASK} returned {reply.status}: {reply.body[:300]!r}")
-    execution_id = reply.json()["execution_id"]
-    status = ""
-    while time.monotonic() < deadline:
-        execution = request(port, "GET", f"/api/executions/{execution_id}", headers=headers)
-        if execution.status == 200:
-            status = str(execution.json().get("status", ""))
-            if status in TERMINAL_STATUSES:
-                break
-        time.sleep(3)
-    require(status == "completed", f"{DEMO_TASK} execution {execution_id} ended as {status!r}")
-    say(f"{DEMO_TASK} on {DEMO_CHIP} qubit {DEMO_QID} completed ({execution_id})")
-
-
 @contextlib.contextmanager
 def started_server(
     venv: Venv,
@@ -631,40 +588,69 @@ def stop_server(
     return server.wait(timeout=timeout)
 
 
+def status_problems(text: str) -> list[str]:
+    """The rows (name, address, PID, state) a running instance with the UI lacks in status."""
+    problems = [] if "QDash is running" in text else ["no 'QDash is running' title"]
+    return problems + [
+        f"no running {name} row" for name, row in STATUS_ROWS if not row.search(text)
+    ]
+
+
+def check_status(qdash: str, home: Path, work: Path, env: Mapping[str, str]) -> None:
+    status = run([qdash, "server", "status", "--home", str(home)], cwd=work, env=env, check=False)
+    require(status.returncode == 0, f"qdash server status exited {status.returncode}")
+    problems = status_problems(status.stdout)
+    require(not problems, f"qdash server status: {problems}; it printed {status.stdout!r}")
+
+
+def check_stopped(code: int, home: Path, pids: Sequence[int]) -> None:
+    """``qdash server start`` exited 0 and every process it recorded is gone."""
+    require(code == 0, f"qdash server start exited with {code} after qdash server stop")
+    require(not (home / "run" / "server.json").exists(), "server.json was kept after stop")
+    deadline = time.monotonic() + 30
+    while any(alive(pid) for pid in pids) and time.monotonic() < deadline:
+        time.sleep(1)
+    survivors = [pid for pid in pids if alive(pid)]
+    require(not survivors, f"processes survived qdash server stop: {survivors}")
+
+
 def smoke_ephemeral(venv: Venv, work: Path, env: dict[str, str], timeout: float) -> None:
-    """``qdash server start --ephemeral --demo`` serves, signs in, and deletes its home."""
+    """``qdash server start --ephemeral`` serves, signs in, stops, and deletes its home."""
     tmp = work / "ephemeral-tmp"
     tmp.mkdir()
     env = {**env, "TMPDIR": str(tmp)}
     port = free_port()
     log = work / "ephemeral.log"
-    args = ["--ephemeral", "--demo", "--port", str(port)]
+    qdash = venv.command("qdash")
 
     def homes() -> list[Path]:
         return list(tmp.glob("qdash-ephemeral-*"))
 
+    args = ["--ephemeral", "--port", str(port)]
     with started_server(venv, args, work, env, log, homes) as server:
         wait_for_health(port, server, timeout)
         check_web(port)
-        (home,) = tmp.glob("qdash-ephemeral-*")
-        headers = login(port, home / "config" / "admin-credentials.json")
-        check_demo_setup(port, headers)
-        server.send_signal(signal.SIGTERM)
-        code = server.wait(timeout=180)
-        require(code == 0, f"the ephemeral server exited with {code} on SIGTERM")
-    leftover = list(tmp.glob("qdash-ephemeral-*"))
-    require(not leftover, f"the ephemeral home was not deleted: {leftover}")
-    say("--ephemeral --demo started, served, stopped on SIGTERM, and deleted its home")
+        (home,) = homes()
+        try:
+            login(port, home / "config" / "admin-credentials.json")
+            check_status(qdash, home, work, env)
+            pids = recorded_pids(home / "run" / "server.json")
+            code = stop_server(qdash, home, server, work, env)
+        except BaseException:
+            dump_service_logs(home)
+            raise
+    check_stopped(code, home, pids)
+    require(not homes(), f"the ephemeral home was not deleted: {homes()}")
+    say("--ephemeral started, served, reported its status, stopped, and deleted its home")
 
 
 def smoke_persistent(venv: Venv, work: Path, env: dict[str, str], timeout: float) -> None:
-    """A ``--home`` instance with ``--demo``: a demo task, status, stop, and cleanup."""
+    """A ``--home`` instance: serve, sign in, status, stop, and status after the stop."""
     home = work / "home"
     port, mongo_port, prefect_port = free_port(), free_port(), free_port()
     args = [
         "--home",
         str(home),
-        "--demo",
         "--port",
         str(port),
         "--mongo-port",
@@ -677,25 +663,65 @@ def smoke_persistent(venv: Venv, work: Path, env: dict[str, str], timeout: float
         try:
             wait_for_health(port, server, timeout)
             check_web(port)
-            headers = login(port, home / "config" / "admin-credentials.json")
-            check_demo_setup(port, headers)
-            run_demo_task(port, headers, timeout)
-            run([qdash, "server", "status", "--home", str(home)], cwd=work, env=env)
+            login(port, home / "config" / "admin-credentials.json")
+            check_status(qdash, home, work, env)
             pids = recorded_pids(home / "run" / "server.json")
             code = stop_server(qdash, home, server, work, env)
         except BaseException:
             dump_service_logs(home)
             raise
-    require(code == 0, f"qdash server start exited with {code} after qdash server stop")
-    require(not (home / "run" / "server.json").exists(), "server.json was kept after stop")
-    deadline = time.monotonic() + 30
-    while any(alive(pid) for pid in pids) and time.monotonic() < deadline:
-        time.sleep(1)
-    survivors = [pid for pid in pids if alive(pid)]
-    require(not survivors, f"processes survived qdash server stop: {survivors}")
+    check_stopped(code, home, pids)
     status = run([qdash, "server", "status", "--home", str(home)], cwd=work, env=env, check=False)
     require(status.returncode == 3, f"qdash server status after stop exited {status.returncode}")
-    say("qdash server status and qdash server stop passed; every service stopped")
+    say("--home started, served, reported its status, and stopped every service")
+
+
+def smoke_demo_requires_the_emulator(
+    venv: Venv, work: Path, env: dict[str, str], timeout: float = 120
+) -> None:
+    """Without ``qdash-qubex-emulator``, ``--demo`` fails before any service or home exists.
+
+    Should a regression start the instance instead, the probe never leaks it: the supervisor's
+    process group and every service recorded under the probe's temporary directory are stopped
+    before this returns or raises, as :func:`started_server` does.
+    """
+    tmp = work / "demo-tmp"
+    tmp.mkdir()
+    qdash = venv.command("qdash")
+    probe_env = {**env, "TMPDIR": str(tmp)}
+    log = work / "demo-refusal.log"
+    # A file, not a pipe: a service a regression starts would hold a pipe open after the
+    # supervisor exits.
+    with log.open("wb") as sink:
+        probe = subprocess.Popen(
+            [qdash, "server", "start", "--ephemeral", "--demo"],
+            cwd=work,
+            env=probe_env,
+            stdout=sink,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+    try:
+        probe.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise VerificationError(
+            f"--demo without the emulator was still running after {timeout:.0f}s"
+        ) from None
+    finally:
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            if probe.poll() is not None:
+                break
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(probe.pid, sig)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                probe.wait(timeout=90)
+        for home in tmp.glob("qdash-ephemeral-*"):
+            stop_leftover_services(qdash, home, work, probe_env)
+    output = log.read_text(encoding="utf-8", errors="replace")
+    require(probe.returncode != 0, f"--demo without the emulator exited 0:\n{output}")
+    require(DEMO_REFUSAL in output, f"--demo did not name the missing plugin:\n{output}")
+    require(not list(tmp.iterdir()), f"--demo created {list(tmp.iterdir())} before failing")
+    say(f"--demo without qubex_emulator exited {probe.returncode} with install guidance")
 
 
 def uninstall(venv: Venv, work: Path) -> None:
@@ -724,6 +750,7 @@ def smoke(
         check_commands(venv, version, work, env)
         smoke_ephemeral(venv, work, env, timeout)
         smoke_persistent(venv, work, env, timeout)
+        smoke_demo_requires_the_emulator(venv, work, env)
         uninstall(venv, work)
     finally:
         if keep:
@@ -748,7 +775,7 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     smoke_parser.add_argument("--python", default="3.11", help="the interpreter of the venv")
     smoke_parser.add_argument(
-        "--timeout", type=float, default=900, help="seconds to wait for startup and the task"
+        "--timeout", type=float, default=900, help="seconds to wait for each startup"
     )
     smoke_parser.add_argument("--keep", action="store_true", help="keep the work directory")
     return parser.parse_args(argv)

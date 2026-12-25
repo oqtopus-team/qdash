@@ -273,7 +273,6 @@ def test_builtin_endpoints_serve_without_task_sources(builtin_only: None, test_c
     backends = test_client.get("/task-files/backends", headers=headers)
     assert backends.status_code == 200, backends.text
     assert [backend["name"] for backend in backends.json()["backends"]] == [
-        "demo_emulator",
         "qubex",
         "qubex_emulator",
     ]

@@ -1,0 +1,126 @@
+"""The managed children's UI_PORT and CONFIG_PATH, which the API's links and the demo chip use.
+
+``settings.public_url`` builds ``qdash_ui_url`` and ``flow_run_url`` from ``UI_PORT``, whose
+default is the Compose UI port 5714. A managed instance serves the UI from the API's own port,
+or the managed Vite of ``--dev`` from a checkout, so the children get that port, unless the
+operator chose ``UI_PORT`` or ``CLIENT_URL``, or ``--dev`` without a managed Vite leaves it.
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from qdash.runtime import local
+from qdash.runtime.instance import InstanceLayout
+from qdash.runtime.local import LocalOptions, Plan, Ports
+from qdash.runtime.local_mongo import MongoCredentials
+from qdash.runtime.server import ServerOptions
+
+CREDENTIALS = MongoCredentials("qdash-local", "not-a-real-password")
+
+
+@pytest.fixture(autouse=True)
+def _isolated_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("API_PORT", "UI_PORT", "CLIENT_URL", "CONFIG_PATH", "DEFAULT_BACKEND"):
+        monkeypatch.delenv(name, raising=False)
+
+
+def _plan(tmp_path: Path, api: int = 5715) -> Plan:
+    return Plan(
+        layout=InstanceLayout(tmp_path / "home"),
+        ports=Ports(api=api, prefect=14200, mongo=17018),
+        mongod=Path("/opt/mongodb/bin/mongod"),
+        mongod_version="9.0.8",
+        credentials=CREDENTIALS,
+        ui_dir=None,
+    )
+
+
+def _envs(plan: Plan, server: ServerOptions, options: LocalOptions | None = None) -> list[Any]:
+    return [step.env for step in local.build_steps(plan, server, options or LocalOptions())]
+
+
+def test_managed_children_link_to_the_api_port(tmp_path: Path) -> None:
+    for env in _envs(_plan(tmp_path), ServerOptions()):
+        assert env["UI_PORT"] == "5715"
+
+
+def test_a_fallback_api_port_reaches_the_links(tmp_path: Path) -> None:
+    ports, notices = local.avoid_busy_defaults(
+        Ports(5715, 4200, 27018), set(), in_use=lambda port: port == 5715
+    )
+    assert ports.api == 5716
+    assert notices
+
+    plan = _plan(tmp_path, api=ports.api)
+    for env in _envs(plan, ServerOptions(), LocalOptions(demo=True)):
+        assert env["UI_PORT"] == "5716"
+
+
+@pytest.mark.parametrize(
+    ("name", "value"), [("UI_PORT", "8080"), ("CLIENT_URL", "https://qdash.example")]
+)
+def test_an_explicit_ui_port_or_client_url_is_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, value: str
+) -> None:
+    monkeypatch.setenv(name, value)
+    for env in _envs(_plan(tmp_path), ServerOptions()):
+        assert env[name] == value
+        if name == "CLIENT_URL":
+            assert "UI_PORT" not in env
+
+
+def test_a_blank_ui_port_is_replaced(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("UI_PORT", "  ")
+    plan = _plan(tmp_path)
+    env = local.service_env(plan.layout, plan.ports, None)
+    assert env["UI_PORT"] == "5715"
+
+
+def test_dev_leaves_ui_port_to_the_vite_server(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for env in _envs(_plan(tmp_path), ServerOptions(dev=True)):
+        assert "UI_PORT" not in env
+    monkeypatch.setenv("UI_PORT", "5800")
+    for env in _envs(_plan(tmp_path), ServerOptions(dev=True)):
+        assert env["UI_PORT"] == "5800"
+
+
+def test_links_follow_the_managed_vite(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    plan = replace(
+        _plan(tmp_path),
+        ports=Ports(api=15715, prefect=14200, mongo=17018, ui_dev=15713),
+        ui_checkout=tmp_path / "checkout",
+    )
+    for env in _envs(plan, ServerOptions(dev=True)):
+        assert env["UI_PORT"] == "15713"
+    monkeypatch.setenv("UI_PORT", "5800")
+    for env in _envs(plan, ServerOptions(dev=True)):
+        assert env["UI_PORT"] == "5800"
+
+
+def test_the_configuration_tree_lives_in_the_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = _plan(tmp_path)
+    for env in _envs(plan, ServerOptions(), LocalOptions(demo=True)):
+        assert env["CONFIG_PATH"] == str(plan.layout.config_tree_dir)
+    plan.layout.create()
+    assert plan.layout.config_tree_dir.is_dir()
+
+    monkeypatch.setenv("CONFIG_PATH", "/lab/qubex-config")
+    env = local.service_env(plan.layout, plan.ports, None)
+    assert env["CONFIG_PATH"] == "/lab/qubex-config"
+
+
+def test_demo_makes_the_emulator_the_default_backend(tmp_path: Path) -> None:
+    steps = local.build_steps(_plan(tmp_path), ServerOptions(), LocalOptions(demo=True))
+    by_name = {step.name: step.env for step in steps}
+    assert by_name["QDash API/UI"]["DEFAULT_BACKEND"] == "qubex_emulator"
+    assert by_name["QDash worker"]["DEFAULT_BACKEND"] == "qubex_emulator"
+    assert "DEFAULT_BACKEND" not in by_name["MongoDB"]

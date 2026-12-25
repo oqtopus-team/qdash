@@ -107,8 +107,12 @@ _default_qubex_paths: QubexPaths | None = None
 
 
 def get_qubex_paths() -> QubexPaths:
-    """Get the default QubexPaths instance."""
+    """Get the default QubexPaths instance, rooted at :func:`resolve_qubex_config_dir`.
+
+    The worker then reads the same tree the API writes chips to: the container tree in Docker
+    Compose, and ``CONFIG_PATH``, such as the home of ``qdash server start``, on a host.
+    """
     global _default_qubex_paths
     if _default_qubex_paths is None:
-        _default_qubex_paths = QubexPaths()
+        _default_qubex_paths = QubexPaths(resolve_qubex_config_dir())
     return _default_qubex_paths

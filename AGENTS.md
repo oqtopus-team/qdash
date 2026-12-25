@@ -92,7 +92,7 @@ lock shared by the repository's linked worktrees, so full checks take turns; a d
 - Show available tasks: `task -l`
 - Install the locked toolchain with mise: `mise install --locked`
 - Core-only setup without plugins or Docker: `mise run setup`; add every plugin and extra: `mise run setup-plugins`
-- Isolated per-worktree demo with API reload and Vite HMR, no Docker or `.env`: `mise run dev` (extra flags after `--`, such as `mise run dev -- --no-ui`)
+- Isolated per-worktree instance with API reload and Vite HMR, no Docker or `.env`: `mise run dev` (extra flags after `--`, such as `mise run dev -- --no-ui`; the emulator demo, `mise run dev -- --demo`, needs `mise run setup-plugins` first)
 - Docker-free Core check without the Qubex plugins: `mise run check-core` (does not replace `task check`)
 - Full pre-push check, serialized across worktrees: `mise run check`
 - Install host-side local dependencies: `task dev-local-setup`
