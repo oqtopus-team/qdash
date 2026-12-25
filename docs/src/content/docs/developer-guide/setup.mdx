@@ -6,6 +6,61 @@ description: "How to set up the QDash toolchain on the host with mise or Nix, or
 Use mise or Nix on the host, or the DevContainer, to get QDash's toolchain. Nix and the
 DevContainer use Docker for services; mise also covers Docker-free Core development.
 
+## Choose a Workflow
+
+| Work | Environment |
+| --- | --- |
+| Core, UI, or SDK changes, and parallel worktrees | mise with `mise run dev` (recommended; no Docker or `.env`) |
+| Agent Runtime (`/mcp`) or the Qubex Compose stack | `task dev-local` with Docker Compose and `.env` |
+| The isolated metric runner | The full Docker Compose stack, `task deploy-local` (`compose.yaml`), with `.env` |
+| Local CodeQL (`nix develop .#codeql`) or Nix-managed system libraries | `nix develop` |
+| A containerized editor | [DevContainer](#devcontainer) |
+
+## Recommended Workflow
+
+For day-to-day Core and UI work, run these from the repository root with mise:
+
+<Steps>
+
+1. Install the pinned toolchain once per checkout (see [mise host toolchain](#mise-host-toolchain)):
+
+   ```bash
+   mise trust && mise install --locked
+   ```
+
+2. Install the Core dependencies (see [Install Dependencies](#install-dependencies)):
+
+   ```bash
+   mise run setup
+   ```
+
+3. Start an isolated instance with API reload and Vite hot reload, without `.env` or Docker:
+
+   ```bash
+   mise run dev
+   ```
+
+   It runs `uv run qdash server start --dev --ephemeral` and appends extra arguments, such as
+   `mise run dev -- --no-ui`. For the demo chip on the `qubex_emulator` simulator, run
+   `mise run setup-plugins` and then `mise run dev -- --demo`. Each worktree gets its own
+   instance; see [Run Natively Without Docker](#run-natively-without-docker).
+
+4. While editing, run `mise run check-core` or `task check-fast`. Both run in parallel across
+   worktrees; see [Check Core Without Docker](#check-core-without-docker).
+
+5. Before pushing, install every plugin, run the full check, and commit with the pinned scanners:
+
+   ```bash
+   mise run setup-plugins
+   mise run check
+   mise exec -- git commit
+   ```
+
+   `mise run check` runs one worktree at a time; see
+   [Before Pushing](/developer-guide/development-flow/#before-pushing).
+
+</Steps>
+
 ## Prerequisites
 
 For the Docker development stack, install Docker with Compose v2.24.4 or later and start the
@@ -20,8 +75,9 @@ For a deployed system rather than a development environment, follow [Setup](/use
 
 ## Prepare the Environment
 
-Before starting a DevContainer or development services, create `.env` in the checkout with
-`cp .env.example .env` and set the administrator password;
+The Docker Compose stack and the DevContainer need `.env`; `mise run setup`, `mise run dev`,
+and `mise run check-core` do not. Before starting a DevContainer or the Docker Compose stack,
+create `.env` in the checkout with `cp .env.example .env` and set the administrator password;
 [Configure Shared Deployment Settings](/user-guide/setup/#configure-shared-deployment-settings)
 lists the other settings. The example selects the Qubex emulator for a first local start. Start
 the development stack below instead of the operator guide's commands.
@@ -49,12 +105,12 @@ mise trust
 mise install --locked
 ```
 
-`mise.toml` pins Python, uv, Node.js, Bun, Task, Betterleaks, Trufflehog, Lefthook, and Lychee,
-and `mise.lock` records their download URLs and checksums for Linux and macOS on x64 and arm64.
+`mise.toml` pins Python, uv, Node.js, Bun, Task, Betterleaks, Trufflehog, Lefthook, Hadolint,
+and Lychee, and `mise.lock` records their download URLs and checksums for Linux and macOS on x64 and arm64.
 Inside the checkout, mise puts these tools on `PATH` when its shell activation is set up; otherwise
 prefix commands with `mise exec --`. The DevContainer pins the same releases, except that it
-follows Node.js by major version. `flake.nix` pins the same Betterleaks release, and takes the
-other tools, such as Python 3.11, Node.js 26, and uv, from its locked nixpkgs revision, so their
+follows Node.js by major version. `flake.nix` pins the same Betterleaks and Hadolint releases, and takes
+the other tools, such as Python 3.11, Node.js 26, and uv, from its locked nixpkgs revision, so their
 exact versions can differ from `mise.toml`.
 
 If your global mise configuration declares tools that are not in this lockfile,
@@ -150,6 +206,49 @@ For documentation work, also run `bun install --cwd docs --frozen-lockfile`, the
 provide.
 A successful build ends with `[build] Complete!`.
 
+## Run Natively Without Docker
+
+`qdash server start --dev` runs the managed local instance of
+[Run Without Docker](/user-guide/setup/native/) from the checkout, with no images to rebuild.
+`mise run dev` starts an isolated instance with it:
+
+```bash
+mise run dev                     # uv run qdash server start --dev --ephemeral
+mise run dev -- --no-ui          # extra arguments are appended
+mise run dev -- --demo           # the emulator demo; needs mise run setup-plugins
+```
+
+To keep data between starts, run `uv run qdash server start --dev --demo` instead.
+
+The API runs as one process that restarts when a file changes under `src/` or under the source
+directory of any editable-installed distribution that publishes a `qdash.plugins` entry point,
+such as `plugins/qdash-qubex/src`; `--dev` refuses `--workers`. Each flow run starts a new worker
+process, so workflow and task changes apply to the next run. In the checkout, `--dev` also runs
+the web UI's Vite dev server with hot reload, which needs Bun and `bun install` at the
+repository root; `--no-ui` skips it, and `--ui-dir` serves that built UI instead. Open the
+**Web UI (Vite, hot reload)** address the summary prints. Without `--ephemeral`, as in
+`uv run qdash server start --dev --demo`, it is `http://127.0.0.1:5713` by default; `mise run dev`
+passes `--ephemeral`, which picks a free port. When 5713 is busy, the default moves to the next
+free port; a port set with `--ui-dev-port` or
+`UI_DEV_PORT` is never moved, and the start fails if it is busy. The Vite dev server needs one
+address browsers open, so `--dev` refuses `--host 0.0.0.0` or `::` while it runs Vite: pass a
+specific address such as `--host 192.0.2.10`, or `--no-ui` or `--ui-dir`. That Vite points the
+UI at this instance's API, and the API allows its origin through `API_CORS_ORIGINS`, added to
+any origins `API_CORS_ORIGINS` or `CLIENT_URL` already sets. The first start creates the `admin`
+user; its password is in the **Admin login** file the summary names. The Agent Runtime (`/mcp`) and the isolated metric runner
+stay unavailable natively. Use `task dev-local` for the Agent Runtime; for the isolated metric
+runner, use the full Docker Compose stack with `task deploy-local`, because `task dev-local` runs
+metric scripts as local subprocesses.
+
+For an isolated demo per worktree, run `mise run dev -- --demo` in each, after
+`mise run setup-plugins`: every instance gets its own temporary data and free ports, including
+Vite's, and
+`qdash server stop --home <Home>` or Ctrl-C stops one without touching the others. An ephemeral
+demo ignores configuration directories, hardware settings, and service credentials from the
+environment, such as `QDASH_CONFIG_DIR`, `QUBEX_*`, `CONFIG_PATH`, `AWS_*`, and Slack or model
+API tokens; keeps logs and calibration data in its temporary home; and always uses
+`qubex_emulator`, with its configuration files in that home as well.
+
 ## Run the Development Stack
 
 From the host checkout, or `$QDASH_HOST_WORKSPACE` inside the DevContainer:
@@ -181,39 +280,6 @@ For two stacks, give each a distinct `ENV`, `UI_PORT`, `API_PORT`, and `UI_DEV_P
 loopback ports: `MONGO_PORT`, `PREFECT_PORT`, and `AGENT_RUNTIME_PORT`. See
 [development routing](/developer-guide/architecture/#development-routing) for bind-address settings
 and Caddy 502 troubleshooting.
-
-## Run Natively Without Docker
-
-`qdash server start --dev` runs the managed local instance of
-[Run Without Docker](/user-guide/setup/native/) from the checkout, with no images to rebuild:
-
-```bash
-uv run qdash server start --dev --demo
-```
-
-The API runs as one process that restarts when a file changes under `src/` or under the source
-directory of any editable-installed distribution that publishes a `qdash.plugins` entry point,
-such as `plugins/qdash-qubex/src`; `--dev` refuses `--workers`. Each flow run starts a new worker
-process, so workflow and task changes apply to the next run. In the checkout, `--dev` also runs
-the web UI's Vite dev server with hot reload, which needs Bun and `bun install` at the
-repository root; `--no-ui` skips it, and `--ui-dir` serves that built UI instead. Open the
-**Web UI (Vite, hot reload)** address the summary prints, `http://127.0.0.1:5713` by default.
-When 5713 is busy, the default moves to the next free port; a port set with `--ui-dev-port` or
-`UI_DEV_PORT` is never moved, and the start fails if it is busy. The Vite dev server needs one
-address browsers open, so `--dev` refuses `--host 0.0.0.0` or `::` while it runs Vite: pass a
-specific address such as `--host 192.0.2.10`, or `--no-ui` or `--ui-dir`. That Vite points the
-UI at this instance's API, and the API allows its origin through `API_CORS_ORIGINS`, added to
-any origins `API_CORS_ORIGINS` or `CLIENT_URL` already sets. The first start creates the `admin`
-user; its password is in the **Admin login** file the summary names. The Agent Runtime (`/mcp`) and the isolated metric runner
-stay unavailable natively; use `task dev-local` when you work on them.
-
-For an isolated demo per worktree, run `uv run qdash server start --demo --dev --ephemeral` in
-each: every instance gets its own temporary data and free ports, including Vite's, and
-`qdash server stop --home <Home>` or Ctrl-C stops one without touching the others. An ephemeral
-demo ignores configuration directories, hardware settings, and service credentials from the
-environment, such as `QDASH_CONFIG_DIR`, `QUBEX_*`, `CONFIG_PATH`, `AWS_*`, and Slack or model
-API tokens; keeps logs and calibration data in its temporary home; and always uses
-`demo_emulator`.
 
 ## Check Core Without Docker
 

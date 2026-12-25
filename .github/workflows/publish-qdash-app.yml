@@ -15,7 +15,6 @@ on:
     branches: [develop]
     paths:
       - "src/qdash/**"
-      - "src/qdash_demo_emulator/**"
       - "ui/**"
       - "packages/agent-ui-spec/**"
       - "config/app/**"
@@ -162,8 +161,8 @@ jobs:
           test -f "local-deps/qdash_sdk-$APP_VERSION-py3-none-any.whl"
           test -f "local-deps/qdash_plugin_sdk-$APP_VERSION-py3-none-any.whl"
 
-      # The wheel bundles the UI, default configuration, and demo emulator, leaves out
-      # qdash/__init__.py, source maps, .env files, node_modules, and deployment configuration,
+      # The wheel bundles the UI and default configuration, leaves out qdash/__init__.py,
+      # plugin packages, source maps, .env files, node_modules, and deployment configuration,
       # and has publishable METADATA; a wheel rebuilt from the sdist with
       # QDASH_REQUIRE_UI_BUILD=1 carries the same files.
       - name: Verify built artifacts
@@ -174,9 +173,10 @@ jobs:
           uv run --no-project --python 3.11 python scripts/verify_qdash_app_dist.py artifacts
           --dist dist --version "$APP_VERSION"
 
-      # A fresh virtual environment outside the checkout: install with uv pip check, the
-      # qdash and qdash-app commands, qdash server start --ephemeral --demo, a --home --demo
-      # instance that runs a synthetic demo task, qdash server status and stop, and uninstall.
+      # A fresh virtual environment outside the checkout, without any backend plugin: install
+      # with uv pip check, the qdash and qdash-app commands, qdash server start --ephemeral and
+      # a --home instance with login, qdash server status and stop, --demo refusing to start
+      # without the qubex_emulator plugin, and uninstall.
       - name: Smoke-test in a clean virtual environment
         working-directory: source
         env:

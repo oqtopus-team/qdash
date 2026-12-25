@@ -10,7 +10,7 @@ Without Docker, the command runs every dependency itself, as children of one sup
 3. The database migrations, ``python -m qdash.dbmodel.migration run --execute``.
 4. The first-run setup, ``python -m qdash.runtime.bootstrap`` (:mod:`qdash.runtime.bootstrap`):
    the local admin and its project on an empty database and, with ``--demo``, the
-   ``demo_emulator`` chip and tasks. It never overwrites existing users, projects, or chips.
+   ``qubex_emulator`` chip and tasks. It never overwrites existing users, projects, or chips.
 5. ``qdash server start --external`` for the API and the built web UI.
 6. With ``--dev`` in a source checkout, unless ``--no-ui`` or ``--ui-dir``: the Vite dev server
    (``bun run --cwd ui dev``) with hot reload, pointed at this instance's API. The API then
@@ -20,7 +20,7 @@ Without Docker, the command runs every dependency itself, as children of one sup
 Ctrl-C or SIGTERM stops them in reverse order. ``--ephemeral`` runs the same stack in a new
 temporary home that is deleted on exit and, by default, on free ports chosen by the OS.
 ``--ephemeral --demo`` also keeps the host's hardware configuration and credentials (see
-:data:`DEMO_DROPPED_PREFIXES`) out of every child. Every service listens on ``127.0.0.1``
+:data:`qdash.runtime.local_env.DEMO_DROPPED_PREFIXES`) out of every child. Every service listens on ``127.0.0.1``
 except the API and the Vite dev server, which follow ``--host``.
 """
 
@@ -29,7 +29,6 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-import shutil
 import signal
 import subprocess
 import sys
@@ -47,12 +46,20 @@ from qdash.runtime.instance import (
     InstanceState,
     StateReadError,
     SupervisorError,
+    delete_home,
     instance_lock,
     lock_is_held,
     read_state,
     write_state,
 )
-from qdash.runtime.paths import CONFIG_OVERRIDE_DIR_ENV
+from qdash.runtime.local_env import (
+    DEMO_BACKEND,
+    LOOPBACK,
+    api_port_from_env,
+    explicit_ports,
+    service_env,
+    ui_dev_port_from_env,
+)
 from qdash.runtime.processes import ProcessRecord, free_port, port_in_use, process_started
 from qdash.runtime.supervisor import (
     ServiceSpec,
@@ -80,16 +87,12 @@ if TYPE_CHECKING:
     from qdash.runtime.local_mongo import MongoCredentials
     from qdash.runtime.server import ServerOptions
 
-LOOPBACK = "127.0.0.1"
 DEFAULT_API_PORT = 5715
 DEFAULT_PREFECT_PORT = 4200
 DEFAULT_MONGO_PORT = 27018
 """Not 27017, so the local runtime never collides with a system or Compose MongoDB."""
 DEFAULT_WORK_POOL = "user-flows-pool"
 """As in ``qdash.common.work_pools``; repeated so the summary imports no workflow code."""
-DEMO_BACKEND = "demo_emulator"
-PREFECT_PUBLIC_URL_ENV = "QDASH_PREFECT_PUBLIC_URL"
-"""The browser-facing Prefect UI, as ``Settings.qdash_prefect_public_url`` in ``qdash.config``."""
 AVAILABLE_BACKENDS_PROBE = (
     "import json\n"
     "from qdash.common.config.plugins import load_plugins_config\n"
@@ -114,23 +117,6 @@ PORT_NAMES = {
     "ui_dev": VITE_SERVICE,
 }
 
-DEMO_DROPPED_PREFIXES = (
-    "QUBEX_", "QIBOLAB_", "QDASH_SLACK_", "SLACK_", "OPENAI_", "ANTHROPIC_", "GEMINI_",
-    "CLASSIFIER_", "CF_ACCESS_", "AWS_",
-)  # fmt: skip
-"""Hardware-backend settings and service credentials (``AWS_*`` holds the Bedrock token) an
-ephemeral demo never inherits."""
-DEMO_DROPPED_NAMES = (
-    "CONFIG_PATH", "HARDWARE_CONFIG_TYPE", "QDASH_CONFIG_DIR", "QDASH_CONFIG_OVERRIDE_DIR",
-    "QDASH_CONFIG_OVERRIDE_PATH", "CONFIG_REPO_URL", "KNOWLEDGE_REPO_URL", "GITHUB_TOKEN",
-    "GITHUB_USER", "QDASH_GIT_TOKEN", "TUNNEL_TOKEN", "AGENT_RUNTIME_TOKEN",
-    "AGENT_RUNTIME_TOKEN_FILE", "QDASH_ADMIN_USERNAME", "QDASH_ADMIN_PASSWORD",
-    "POSTGRES_USER", "POSTGRES_PASSWORD",
-)  # fmt: skip
-"""Lab configuration, repository tokens, and admin logins an ephemeral demo never inherits.
-
-Without ``QDASH_CONFIG_DIR`` the demo reads the configuration bundled with QDash."""
-
 
 @dataclass(frozen=True)
 class LocalOptions:
@@ -143,7 +129,7 @@ class LocalOptions:
     mongo_port: int | None = None
     prefect_port: int | None = None
     demo: bool = False
-    """Set up the ``demo_emulator`` chip and make it the default backend."""
+    """Set up the ``qubex_emulator`` demo chip and make it the default backend."""
     ui_dev_port: int | None = None
     """The port of the managed Vite dev server (``--dev`` in a source checkout)."""
 
@@ -181,33 +167,6 @@ class ConsoleReporter:
 
     def fail(self, message: str) -> None:
         ui.fail(self.console, message)
-
-
-def _port_from_env(name: str, environ: Mapping[str, str] | None) -> int | None:
-    from qdash.runtime.server import ServerOptionsError
-
-    env = os.environ if environ is None else environ
-    value = env.get(name, "").strip()
-    if not value:
-        return None
-    if not value.isdigit() or not 0 < int(value) < 65536:
-        msg = f"{name} must be a port between 1 and 65535, not {value!r}"
-        raise ServerOptionsError(msg)
-    return int(value)
-
-
-def api_port_from_env(environ: Mapping[str, str] | None = None) -> int | None:
-    """``API_PORT`` as a port, or None when it is unset or blank.
-
-    Raises :class:`qdash.runtime.server.ServerOptionsError` for any other value that is not
-    a port between 1 and 65535, instead of silently serving on the default.
-    """
-    return _port_from_env("API_PORT", environ)
-
-
-def ui_dev_port_from_env(environ: Mapping[str, str] | None = None) -> int | None:
-    """``UI_DEV_PORT`` as a port, or None when it is unset or blank; as :func:`api_port_from_env`."""
-    return _port_from_env("UI_DEV_PORT", environ)
 
 
 def resolve_ports(
@@ -264,32 +223,6 @@ FALLBACK_SCAN = 100
 """How many ports above a busy default are tried before asking the OS for any free one."""
 
 
-def explicit_ports(
-    server: ServerOptions,
-    local: LocalOptions,
-    environ: Mapping[str, str] | None = None,
-    *,
-    ui_dev: bool = False,
-) -> set[str]:
-    """The names in :meth:`Ports.by_name` the user chose: an option, ``API_PORT``, or
-    ``UI_DEV_PORT`` when ``ui_dev`` runs the Vite dev server."""
-    explicit = {
-        name
-        for name, value in (
-            ("api", server.port),
-            ("prefect", local.prefect_port),
-            ("mongo", local.mongo_port),
-            ("ui_dev", local.ui_dev_port if ui_dev else None),
-        )
-        if value is not None
-    }
-    if api_port_from_env(environ) is not None:
-        explicit.add("api")
-    if ui_dev and ui_dev_port_from_env(environ) is not None:
-        explicit.add("ui_dev")
-    return explicit
-
-
 def avoid_busy_defaults(
     ports: Ports,
     explicit: set[str],
@@ -335,100 +268,6 @@ def url_host(host: str) -> str:
     return address
 
 
-def _with_own_bin(env: dict[str, str]) -> dict[str, str]:
-    bin_dir = str(Path(sys.executable).parent)
-    entries = [entry for entry in env.get("PATH", "").split(os.pathsep) if entry]
-    env["PATH"] = os.pathsep.join([bin_dir, *(entry for entry in entries if entry != bin_dir)])
-    return env
-
-
-_INHERITED_PREFECT_PREFIXES = ("PREFECT_SERVER_DATABASE_", "PREFECT_API_DATABASE_")
-"""Prefect database settings, under either alias; the managed server owns its SQLite file."""
-_INHERITED_PREFECT_NAMES = (
-    "PREFECT_API_KEY",
-    "PREFECT_API_AUTH_STRING",
-    "PREFECT_SERVER_API_AUTH_STRING",
-    "PREFECT_PROFILE",
-    "PREFECT_PROFILES_PATH",
-    "PREFECT_UI_API_URL",
-    "PREFECT_SERVER_UI_API_URL",
-    "PREFECT_SERVER_UI_SERVE_BASE",
-)
-"""Inherited Prefect settings that would point the children at another server or profile."""
-
-
-def prefect_database_url(layout: InstanceLayout) -> str:
-    """The SQLite database of the managed Prefect server."""
-    return f"sqlite+aiosqlite:///{layout.prefect_dir / 'prefect.db'}"
-
-
-def service_env(
-    layout: InstanceLayout,
-    ports: Ports,
-    credentials: MongoCredentials | None,
-    environ: Mapping[str, str] | None = None,
-    *,
-    isolated_demo: bool = False,
-    public_url: str | None = None,
-) -> dict[str, str]:
-    """The environment of the children; ``credentials`` only for those that use MongoDB.
-
-    ``public_url`` is the address browsers open the web UI on: it becomes ``CLIENT_URL``,
-    which QDash links point at, unless ``CLIENT_URL`` is already set. Flow run links go to
-    the managed Prefect server (``QDASH_PREFECT_PUBLIC_URL``), since nothing serves
-    ``/prefect`` here, unless that is set too. Site overrides are read from
-    ``<home>/config.d`` unless ``QDASH_CONFIG_OVERRIDE_DIR`` names another directory.
-
-    ``isolated_demo`` (``--ephemeral --demo``) also drops the host's configuration
-    directories, hardware settings, and service credentials, keeps logs and calibration data in
-    the temporary home, and makes ``demo_emulator`` the default backend, so the demo never
-    reaches a real device, account, or lab data whatever the shell or ``.env`` exports. Its
-    links always point at its own services, and it reads no override directory.
-    """
-    env = _with_own_bin(dict(os.environ if environ is None else environ))
-    for name in ("MONGO_INITDB_ROOT_USERNAME", "MONGO_INITDB_ROOT_PASSWORD"):
-        env.pop(name, None)
-    if isolated_demo:
-        for name in list(env):
-            if name.startswith(DEMO_DROPPED_PREFIXES) or name in DEMO_DROPPED_NAMES:
-                del env[name]
-        env["DEFAULT_BACKEND"] = DEMO_BACKEND
-    # Prefect reads PREFECT_SERVER_DATABASE_* before the PREFECT_API_DATABASE_* aliases, so an
-    # inherited value under either name would take the managed server off its own database.
-    for name in list(env):
-        if name.startswith(_INHERITED_PREFECT_PREFIXES) or name in _INHERITED_PREFECT_NAMES:
-            del env[name]
-    database_url = prefect_database_url(layout)
-    env |= {
-        "QDASH_HOME": str(layout.home),
-        "MONGO_HOST": LOOPBACK,
-        "MONGO_PORT": str(ports.mongo),
-        "API_PORT": str(ports.api),
-        "PREFECT_HOME": str(layout.prefect_dir),
-        "PREFECT_API_URL": f"http://{LOOPBACK}:{ports.prefect}/api",
-        "PREFECT_SERVER_DATABASE_CONNECTION_URL": database_url,
-        "PREFECT_API_DATABASE_CONNECTION_URL": database_url,
-        "PREFECT_SERVER_API_HOST": LOOPBACK,
-        "PREFECT_SERVER_API_PORT": str(ports.prefect),
-    }
-    if not env.get("MONGO_DB_NAME", "").strip():
-        env["MONGO_DB_NAME"] = "qdash"
-    if public_url is not None and (isolated_demo or not env.get("CLIENT_URL", "").strip()):
-        env["CLIENT_URL"] = public_url
-    if isolated_demo or not env.get(PREFECT_PUBLIC_URL_ENV, "").strip():
-        env[PREFECT_PUBLIC_URL_ENV] = f"http://{LOOPBACK}:{ports.prefect}"
-    if not isolated_demo and not env.get(CONFIG_OVERRIDE_DIR_ENV, "").strip():
-        env[CONFIG_OVERRIDE_DIR_ENV] = str(layout.config_override_dir)
-    if isolated_demo or not env.get("QDASH_LOG_DIR", "").strip():
-        env["QDASH_LOG_DIR"] = str(layout.logs_dir)
-    if isolated_demo or not env.get("CALIB_DATA_PATH", "").strip():
-        env["CALIB_DATA_PATH"] = str(layout.calib_dir)
-    if credentials is not None:
-        env["MONGO_INITDB_ROOT_USERNAME"] = credentials.username
-        env["MONGO_INITDB_ROOT_PASSWORD"] = credentials.password
-    return env
-
-
 def available_backends(env: Mapping[str, str]) -> frozenset[str] | None:
     """The backend names the children can use, or None when they cannot be listed.
 
@@ -466,12 +305,12 @@ def demo_default_backend(
     """The ``DEFAULT_BACKEND`` ``--demo`` gives the children, and a warning, if any.
 
     ``env`` is the children's environment. Without ``--demo`` nothing is chosen (None). An
-    ephemeral demo, or an unset ``DEFAULT_BACKEND``, uses ``demo_emulator``. An explicit
-    ``DEFAULT_BACKEND`` is kept when ``available(env)``, :func:`available_backends` by
-    default, lists it, and replaced with ``demo_emulator`` when it does not, such as
-    ``qubex`` from a Compose ``.env`` on a host without the Qubex plugin, which would leave
-    the demo without a backend to run on. When the backends cannot be listed, the explicit
-    value is kept.
+    ephemeral demo, or an unset ``DEFAULT_BACKEND``, uses :data:`DEMO_BACKEND`
+    (``qubex_emulator``). An explicit ``DEFAULT_BACKEND`` is kept when ``available(env)``,
+    :func:`available_backends` by default, lists it, and replaced with :data:`DEMO_BACKEND`
+    when it does not, such as ``qubex`` from a Compose ``.env`` on a host without the Qubex
+    plugin, which would leave the demo without a backend to run on. When the backends cannot
+    be listed, the explicit value is kept.
     """
     if not local.demo:
         return None, None
@@ -562,33 +401,28 @@ def build_steps(plan: Plan, server: ServerOptions, local: LocalOptions) -> list[
     """The startup steps, in order."""
     from qdash.runtime.local_mongo import bootstrap_auth, mongo_ping, mongod_argv
     from qdash.runtime.mongod import DATA_MARKER_NAME
-    from qdash.runtime.server import dev_cors_environment
 
     layout, ports = plan.layout, plan.ports
-    isolated = local.demo and local.ephemeral
-    host = url_host(server.host)
-    api_url = f"http://{host}:{ports.api}"
     vite_port = ports.ui_dev if plan.ui_checkout is not None else None
-    public_url = api_url if vite_port is None else f"http://{host}:{vite_port}"
-    inherited = os.environ
-    plain_env = service_env(layout, ports, None, isolated_demo=isolated, public_url=public_url)
-    db_env = service_env(
-        layout, ports, plan.credentials, isolated_demo=isolated, public_url=public_url
+    isolated = local.demo and local.ephemeral
+    plain_env, db_env = (
+        service_env(
+            layout, ports, credentials, dev=server.dev, ui_port=vite_port, isolated_demo=isolated
+        )
+        for credentials in (None, plan.credentials)
     )
     if plan.default_backend is not None:
         db_env["DEFAULT_BACKEND"] = plan.default_backend
     elif local.demo and not db_env.get("DEFAULT_BACKEND", "").strip():
         db_env["DEFAULT_BACKEND"] = DEMO_BACKEND
+    host = url_host(server.host)
+    api_url = f"http://{host}:{ports.api}"
     api_env = dict(db_env)
     api_server = server
     if vite_port is not None:
         # The managed Vite serves the UI; the API serves only /api, for that Vite's origin.
         api_server = replace(server, ui=False)
         api_env = api_env_for_vite(db_env, host, vite_port)
-    elif server.dev and (isolated or not inherited.get("CLIENT_URL", "").strip()):
-        # The API's --dev CORS defaults, for a Vite dev server run by hand, stop at an
-        # explicit CLIENT_URL; the one set above only names this instance's own origin.
-        api_env |= dev_cors_environment({**api_env, "CLIENT_URL": ""})
     steps: list[Step] = [
         ServiceSpec(
             name="MongoDB",
@@ -801,7 +635,7 @@ def _state(
             "Credentials": f"{layout.credentials_file} (0600, not shown)",
             "Admin login": f"{layout.admin_credentials_file} (0600, not shown)",
             **(
-                {"Demo": f"chip {DEMO_CHIP_ID} on {DEMO_BACKEND} (synthetic data, no hardware)"}
+                {"Demo": f"chip {DEMO_CHIP_ID} on {DEMO_BACKEND} (simulated, no hardware)"}
                 if local.demo
                 else {}
             ),
@@ -935,9 +769,10 @@ def run_local_server(
     finally:
         if local.ephemeral and keep_home:
             ui.warn(console, f"Ephemeral data kept in {home}: QDash processes are still running")
-        elif local.ephemeral:
-            shutil.rmtree(home, ignore_errors=True)
+        elif local.ephemeral and delete_home(home):
             ui.ok(console, "Ephemeral data deleted", str(home))
+        elif local.ephemeral:
+            ui.warn(console, f"Ephemeral data could not be deleted: remove {home} yourself")
 
 
 def dev_hints(

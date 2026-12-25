@@ -60,8 +60,11 @@ If a check fails because installed Bun packages differ from `bun.lock`, run the 
 `bun install --frozen-lockfile` command and rerun (see
 [Install Dependencies](/developer-guide/setup/#refresh-dependencies)).
 
-While developing, run `task check-fast` to check only changed files (staged, unstaged, and
-untracked) in seconds. Pass `-- --dry-run` to preview checks or `-- --base origin/main` to compare
+While developing, run the app with `mise run dev` and check with `mise run check-core` or
+`task check-fast`; these run in parallel across worktrees (see the
+[Recommended Workflow](/developer-guide/setup/#recommended-workflow)). Switch to the full gate,
+`mise run setup-plugins` and then `mise run check`, before you push. `task check-fast` checks only
+changed files (staged, unstaged, and untracked) in seconds. Pass `-- --dry-run` to preview checks or `-- --base origin/main` to compare
 against another branch.
 
 When you add a workflow or change a `uses:` line under `.github/workflows/`, regenerate

@@ -196,6 +196,15 @@ class MongoExecutionLockRepository:
         """
         ExecutionLockDocument.unlock(project_id=project_id, execution_id=execution_id)
 
+    def unlock_if_expired(
+        self, project_id: str, execution_id: str, claimed_before: datetime
+    ) -> bool:
+        """Release the owner's claim only if it is still older than ``claimed_before``.
+
+        Returns whether it was released; a claim renewed since it was read is kept.
+        """
+        return ExecutionLockDocument.release_expired_claim(project_id, execution_id, claimed_before)
+
     def find_by_project(self, project_id: str) -> ExecutionLockDocument | None:
         """Return the project's lock record, or None when it has never been locked."""
         return ExecutionLockDocument.find_one({"project_id": project_id}).run()

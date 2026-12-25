@@ -258,18 +258,18 @@ def test_each_role_checks_its_installed_metadata(name: str) -> None:
 def test_api_installs_the_qubex_manifests_without_the_qubex_library() -> None:
     api_export = export_line("api")
     pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())
-    qubex_extra = [
-        Requirement(spec) for spec in pyproject["project"]["optional-dependencies"]["qubex"]
-    ]
+    extras = pyproject["project"]["optional-dependencies"]
+    qubex_extra = [Requirement(spec) for spec in extras["qubex"]]
+    emulator_extra = [Requirement(spec) for spec in extras["emulator"]]
 
     assert "--package qdash-app " in f"{api_export} "
     assert "backend" not in api_export
-    assert {requirement.name for requirement in qubex_extra} == {
-        "qdash-qubex",
-        "qdash-qubex-emulator",
-    }
-    assert all(not requirement.extras for requirement in qubex_extra)
-    assert 'ARG API_UV_EXTRAS="--extra qubex --extra slack"' in stage("requirements").lines("ARG")
+    assert [requirement.name for requirement in qubex_extra] == ["qdash-qubex"]
+    assert [requirement.name for requirement in emulator_extra] == ["qdash-qubex-emulator"]
+    assert all(not requirement.extras for requirement in [*qubex_extra, *emulator_extra])
+    assert 'ARG API_UV_EXTRAS="--extra qubex --extra emulator --extra slack"' in stage(
+        "requirements"
+    ).lines("ARG")
     assert "install-role api" in " ".join(stage("api-builder").lines("RUN"))
 
 
@@ -285,13 +285,55 @@ def test_worker_adds_the_qubex_backend() -> None:
     worker_export = export_line("worker")
 
     assert "${WORKFLOW_UV_EXTRAS}" in worker_export
+    assert 'ARG WORKFLOW_UV_EXTRAS="--extra qubex --extra emulator --extra slack"' in stage(
+        "requirements"
+    ).lines("ARG")
     assert '*" --extra qubex "*) backend="--package qdash-qubex --extra backend"' in worker_export
+    assert (
+        '*" --extra emulator "*) backend="${backend} --package qdash-qubex-emulator '
+        '--extra backend"'
+    ) in worker_export
     assert "--extra" not in export_line("worker-base").split("export-role worker-base", 1)[1]
     plugin = tomllib.loads((REPO_ROOT / "plugins/qdash-qubex/pyproject.toml").read_text())
     backend = [
         Requirement(spec).name for spec in plugin["project"]["optional-dependencies"]["backend"]
     ]
     assert backend == ["qubex"]
+    emulator = tomllib.loads(
+        (REPO_ROOT / "plugins/qdash-qubex-emulator/pyproject.toml").read_text()
+    )
+    assert emulator["project"]["optional-dependencies"]["backend"] == ["qdash-qubex[backend]"]
+
+
+@pytest.mark.parametrize(
+    ("extras", "packages"),
+    [
+        ("--extra qubex --extra emulator --extra slack", ["qdash-qubex", "qdash-qubex-emulator"]),
+        ("--extra qubex", ["qdash-qubex"]),
+        ("--extra emulator --extra slack", ["qdash-qubex-emulator"]),
+        ("--extra slack", []),
+        ("", []),
+    ],
+)
+def test_the_worker_backend_extra_follows_its_extras(
+    tmp_path: Path, extras: str, packages: list[str]
+) -> None:
+    """Run the worker export's shell with a stub export-role and read the packages it passes."""
+    stub = tmp_path / "export-role"
+    stub.write_text('#!/bin/sh\necho "$@"\n', encoding="utf-8")
+    stub.chmod(0o755)
+    script = export_line("worker").removeprefix("RUN ")
+    argv = subprocess.run(  # noqa: S603 - /bin/sh with the Dockerfile's own command
+        ["/bin/sh", "-c", script],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={"PATH": f"{tmp_path}:/usr/bin:/bin", "WORKFLOW_UV_EXTRAS": extras},
+    ).stdout.split()
+
+    passed = [argv[i + 1] for i, arg in enumerate(argv) if arg == "--package"]
+    assert passed == ["qdash-app", *packages]
+    assert ("backend" in argv) is bool(packages)
 
 
 def test_api_stage_runs_migrations_then_the_installed_app() -> None:

@@ -10,7 +10,7 @@ commit. `compose.yaml` builds its `api` and `user-flow-worker` services from it,
 
 | Target | GHCR image | Contents |
 | --- | --- | --- |
-| `api` | `qdash-api` | `qdash-app` with the `qubex` and `slack` extras, without the `qubex` library |
+| `api` | `qdash-api` | `qdash-app` with the `qubex`, `emulator`, and `slack` extras, without the `qubex` library |
 | `worker-base` | `qdash-worker-base`, `qdash-worker-base-py312`, `qdash-worker-base-py313` | QDash core and the SDKs without workspace plugins, with `uv` for plugin images |
 | `worker` | `qdash-workflow` | `worker-base` plus the workspace plugins and the `qubex` library; the default target |
 
@@ -37,7 +37,7 @@ them.
 
 The `api` image installs the `qdash-qubex` and `qdash-qubex-emulator` manifests without their
 `backend` extra, so `import qubex` fails there by design. The `worker` image adds
-`qdash-qubex[backend]`. `config/` is copied to `/app/config`, and the API also gets a read-only
+`qdash-qubex[backend]` and `qdash-qubex-emulator[backend]`. `config/` is copied to `/app/config`, and the API also gets a read-only
 copy of `src/qdash` at `/app/source/qdash`, which the Agent searches when it investigates a
 failure. The worker starts with `qdash worker start`; the API runs
 `python -m qdash.dbmodel.migration run --execute` and then `gunicorn qdash.api.main:app`.
@@ -49,8 +49,8 @@ The `api` image has no `uv`. A plugin's `Dockerfile.api` mounts `uv` from
 | Argument | Default | Effect |
 | --- | --- | --- |
 | `PYTHON_VERSION` | `3.11` | Python of every stage; `3.12` and `3.13` also resolve from `uv.lock` |
-| `API_UV_EXTRAS` | `--extra qubex --extra slack` | Extras of `qdash-app` in the API; empty serves only database-only custom backends |
-| `WORKFLOW_UV_EXTRAS` | `--extra qubex --extra slack` | Extras in `worker`; `--extra qubex` also installs `qdash-qubex[backend]`. `worker-base` ignores it |
+| `API_UV_EXTRAS` | `--extra qubex --extra emulator --extra slack` | Extras of `qdash-app` in the API: `qubex` adds `qdash-qubex`, `emulator` adds `qdash-qubex-emulator`; empty serves only database-only custom backends |
+| `WORKFLOW_UV_EXTRAS` | `--extra qubex --extra emulator --extra slack` | Extras in `worker`; `--extra qubex` also installs `qdash-qubex[backend]`, and `--extra emulator` `qdash-qubex-emulator[backend]`. `worker-base` ignores it |
 | `API_EXTRA_PLUGINS`, `WORKFLOW_EXTRA_PLUGINS` | empty | External plugin requirement specs, installed with dependency resolution |
 | `QDASH_VERSION` | empty | PEP 440 version of the `qdash-app`, `qdash-sdk`, and `qdash-plugin-sdk` wheels |
 

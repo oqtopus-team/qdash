@@ -43,9 +43,8 @@ OWNED_MODULES = (
     "qdash/repository/",
     "qdash/runtime/",
     "qdash/workflow/",
-    "qdash_demo_emulator/",
 )
-"""The server modules, and the built-in ``demo_emulator`` plugin, which only the SDK imports."""
+"""The server modules; backend plugins, such as qubex_emulator, ship in their own wheels."""
 RESOURCE_DIRS = ("qdash/_resources/config/", "qdash/web/")
 """Package data hatch_build.py adds: the default configuration and the built web UI."""
 BUNDLED_CONFIG = (
@@ -198,7 +197,7 @@ def test_root_dependencies_are_publishable() -> None:
 
 
 def test_the_plugin_sdk_floor_excludes_releases_with_the_older_task_contract() -> None:
-    """qdash-plugin-sdk 1.12.2 ships API 1.2.0, which core and demo_emulator cannot run on."""
+    """qdash-plugin-sdk 1.12.2 ships API 1.2.0, which core and the plugins cannot run on."""
     [requirement] = [
         requirement
         for requirement in _requirements(_pyproject())
@@ -251,8 +250,7 @@ def test_wheel_exposes_the_qdash_command(
     assert "[console_scripts]" in text
     assert "qdash = qdash.runtime.cli:entrypoint" in text
     assert "qdash-app = qdash.runtime.cli:entrypoint" in text
-    assert "[qdash.plugins]" in text
-    assert "demo_emulator = qdash_demo_emulator.plugin:PLUGIN" in text
+    assert "[qdash.plugins]" not in text, "core registers no plugin of its own"
 
 
 def test_only_the_qdash_app_distribution_declares_the_qdash_command() -> None:

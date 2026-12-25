@@ -1,10 +1,10 @@
 """QDash core installs and runs without its workspace plugins.
 
-``qdash-qubex`` and ``qdash-qubex-emulator`` are the ``qubex`` extra, and ``qdash-slack`` the
-``slack`` extra, of the root ``qdash`` project; none is a required dependency. The probe runs in a fresh interpreter in which an import hook refuses the plugins,
-the qubex library, ``slack_sdk``, and the built-in ``demo_emulator`` plugin that the ``qdash``
-wheel ships, and entry point discovery returns no ``qdash.*`` entry point, as in an environment
-synced without the extras.
+``qdash-qubex`` is the ``qubex`` extra, ``qdash-qubex-emulator`` the ``emulator`` extra, and
+``qdash-slack`` the ``slack`` extra of the root ``qdash-app`` project; none is a required
+dependency. The probe runs in a fresh interpreter in which an import hook refuses the plugins,
+the qubex library, and ``slack_sdk``, and entry point discovery returns no ``qdash.*`` entry
+point, as in an environment synced without the extras.
 """
 
 from __future__ import annotations
@@ -24,7 +24,6 @@ BLOCKED = (
     "qdash_qubex",
     "qdash_qubex_emulator",
     "qdash_slack",
-    "qdash_demo_emulator",
     "qubex",
     "slack_sdk",
 )
@@ -121,18 +120,20 @@ def test_plugins_are_not_required_dependencies() -> None:
 
     assert required.isdisjoint(PLUGIN_DISTRIBUTIONS), (
         f"{pyproject} lists {sorted(required & set(PLUGIN_DISTRIBUTIONS))} in "
-        "[project].dependencies. Plugins belong in an extra (`qubex`, `slack`) so QDash core "
-        "installs without them."
+        "[project].dependencies. Plugins belong in an extra (`qubex`, `emulator`, `slack`) so "
+        "QDash core installs without them."
     )
 
 
-def test_qubex_extra_installs_both_plugins() -> None:
+def test_qubex_and_emulator_extras_install_one_plugin_each() -> None:
     pyproject = PYPROJECT
     data = tomllib.loads((REPO_ROOT / pyproject).read_text(encoding="utf-8"))
-    extra = data["project"]["optional-dependencies"]["qubex"]
-    names = {requirement.split("[", 1)[0] for requirement in extra}
+    extras = data["project"]["optional-dependencies"]
 
-    assert names == set(QUBEX_DISTRIBUTIONS)
+    # Without the backend extra: the API installs both and never the qubex library.
+    assert extras["qubex"] == ["qdash-qubex"]
+    assert extras["emulator"] == ["qdash-qubex-emulator"]
+    assert {*extras["qubex"], *extras["emulator"]} == set(QUBEX_DISTRIBUTIONS)
 
 
 def test_slack_extra_installs_only_the_slack_plugin() -> None:

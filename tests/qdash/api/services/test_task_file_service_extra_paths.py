@@ -101,7 +101,7 @@ def test_extra_backend_is_listed_and_served(tmp_path: Path) -> None:
     service = TaskFileService(extra_paths=[tmp_path])
 
     backends = [backend.name for backend in service.list_backends().backends]
-    assert backends == sorted({*load_bundled_task_catalog()["backends"], "demo_emulator", "labsim"})
+    assert backends == sorted({*load_bundled_task_catalog()["backends"], "labsim"})
     assert [task.name for task in service.list_task_info("labsim").tasks] == ["LabSimProbe"]
     assert service.task_names("labsim") == ["LabSimProbe"]
 
@@ -182,7 +182,6 @@ def test_extras_overlay_a_legacy_calib_tasks_path(tmp_path: Path) -> None:
     service = TaskFileService(base, extra_paths=[extra])
 
     assert [backend.name for backend in service.list_backends().backends] == [
-        "demo_emulator",
         "labsim",
         "qubex",
     ]
@@ -203,7 +202,6 @@ def test_legacy_calib_tasks_path_without_extras_is_unchanged(
 
     assert service._extra_paths == ()
     assert [backend.name for backend in service.list_backends().backends] == [
-        "demo_emulator",
         "qubex",
     ]
     assert service.task_names("qubex") == ["BaseOnly"]

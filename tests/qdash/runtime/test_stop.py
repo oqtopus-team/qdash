@@ -8,7 +8,7 @@ import signal
 import subprocess
 import sys
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -244,6 +244,49 @@ def test_stop_leaves_the_state_alone_while_another_supervisor_holds_the_lock(
         assert layout.state_file.exists()
     assert inst.remove_state_if_current(layout, "old")
     assert not layout.state_file.exists()
+
+
+def test_stop_does_not_bring_back_an_ephemeral_home_its_supervisor_deleted(
+    layout: InstanceLayout,
+) -> None:
+    """The supervisor deletes an ephemeral home on exit, before `server stop` finishes."""
+    inst.write_state(layout.state_file, _dead_instance(layout, "ephemeral"))
+
+    def supervisor_deletes_the_home() -> None:
+        assert inst.delete_home(layout.home)
+
+    assert sv.stop_instance(layout, Recorder(), on_supervisor_exit=supervisor_deletes_the_home)
+    assert not layout.home.exists(), "the stop recreated run/server.lock"
+    assert not inst.remove_state_if_current(layout, "ephemeral")
+    assert not inst.lock_is_held(layout)
+    assert not layout.home.exists()
+
+
+def test_deleting_a_home_retries_an_entry_recreated_meanwhile(
+    layout: InstanceLayout, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[Path] = []
+    real_rmtree = inst.shutil.rmtree
+
+    def rmtree(path: Path, **kwargs: Any) -> None:
+        calls.append(path)
+        real_rmtree(path, **kwargs)
+        if len(calls) == 1:
+            layout.run_dir.mkdir(parents=True)
+            layout.lock_file.touch()
+
+    monkeypatch.setattr(inst.shutil, "rmtree", rmtree)
+    assert inst.delete_home(layout.home, delay=0)
+    assert len(calls) == 2
+    assert not layout.home.exists()
+
+
+def test_deleting_a_home_reports_one_that_keeps_coming_back(
+    layout: InstanceLayout, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(inst.shutil, "rmtree", lambda _path, **_kwargs: None)
+    assert not inst.delete_home(layout.home, attempts=3, delay=0)
+    assert layout.home.exists()
 
 
 def _instance(
