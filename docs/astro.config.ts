@@ -231,6 +231,7 @@ const nimbusConfig = defineNimbusConfig({
           { label: "Overview", link: "/developer-guide/" },
           { label: "Architecture", link: "/developer-guide/architecture/" },
           { label: "Setup", link: "/developer-guide/setup/" },
+          { label: "Wheel-Based Images", link: "/developer-guide/wheel-images/" },
           { label: "Codebase", link: "/developer-guide/codebase/" },
           { label: "Commands", link: "/developer-guide/commands/" },
           { label: "Testing", link: "/developer-guide/testing/" },

@@ -1,0 +1,44 @@
+# Preview of the wheel-based images: the api and user-flow-worker services build from the
+# root Dockerfile and run the installed qdash wheels instead of bind-mounted source.
+#   docker compose -f compose.yaml -f compose.wheel.yaml up -d --build
+# Roll back with `docker compose up -d --build`, which rebuilds both services from their
+# own Dockerfiles. Every other service, port, health check, and environment variable comes
+# from compose.yaml unchanged. A source edit needs a rebuild here: no source is mounted.
+# !override replaces compose.yaml's volume list (Docker Compose 2.24.4 or later).
+services:
+  api:
+    build:
+      context: .
+      dockerfile: ./Dockerfile
+      target: api
+      args:
+        QDASH_VERSION: ${QDASH_VERSION:-}
+    volumes: !override
+      - ./config:/app/config # QDash app/domain/agent config files
+      - ${QDASH_CONFIG_OVERRIDE_PATH:-./config.local}:/app/config.d:ro # Site config overrides
+      - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
+      - ${CONFIG_PATH:-./config/qubex-config}:/app/config/qubex-config # Qubex backend configuration repository/data
+      - api-logs:/app/logs
+      - agent-runtime-auth:/run/agent-runtime-auth:ro # Written by agent-runtime
+      - metric-runner-socket:/run/metric-runner:ro
+      # Read-only source the Agent searches when investigating a failure; nothing imports it.
+      - ./src/qdash:/app/source/qdash:ro
+      - ${CALIB_TASKS_PATH:-${CALIBTASKS_PATH:-./src/qdash/workflow/calibtasks}}:/app/source/qdash/workflow/calibtasks:ro
+    command: ["sh", "-c", "python -m qdash.dbmodel.migration run --execute && exec gunicorn qdash.api.main:app --workers ${API_WORKERS:-4} --worker-class uvicorn.workers.UvicornWorker --bind :${API_PORT:-5715} --forwarded-allow-ips=* --log-level ${API_LOG_LEVEL:-info}"]
+  user-flow-worker:
+    build:
+      context: .
+      dockerfile: ./Dockerfile
+      target: worker
+      args:
+        QDASH_VERSION: ${QDASH_VERSION:-}
+    # The built-in calibration tasks are installed with qdash; add custom tasks through
+    # CALIB_TASKS_EXTRA_PATHS and a mount, as compose.yaml describes.
+    volumes: !override
+      - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
+      - ${CONFIG_PATH:-./config/qubex-config}:/app/config/qubex-config # Qubex backend configuration repository/data
+      - ./config:/app/config # QDash app/domain/agent config files
+      - ${QDASH_CONFIG_OVERRIDE_PATH:-./config.local}:/app/config.d:ro # Site config overrides
+      - ${QUELWARE_CLIENT_PATH:-${HOME}/.config/quelware-client}:/root/.config/quelware-client # quelware-client PAT path
+      - worker-logs:/app/logs
+    command: ["qdash", "worker", "start"]
