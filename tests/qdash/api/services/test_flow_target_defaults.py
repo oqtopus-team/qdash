@@ -170,7 +170,7 @@ def test_dynamic_or_invalid_coupling_defaults_remain_unknown(expression):
 
 PAIR_RUN = "CalibService(u, c).run({targets}, steps={steps})"
 PAIRS = "CouplingTargets(p)"
-AUTOMATIC = "[GenerateCRSchedule(), TwoQubit(tasks=FULL_2Q_TASKS)]"
+AUTOMATIC = "[GenerateCRSchedule(), TwoQubit(tasks=PAIR_TASKS)]"
 
 
 def _modes(body: str, prefix: str = "") -> list[TargetMode]:
@@ -189,18 +189,18 @@ def _modes(body: str, prefix: str = "") -> list[TargetMode]:
         ),
         # Automatic steps schedule only the directed target pairs.
         (
-            PAIR_RUN.format(targets=PAIRS, steps="[TwoQubit(tasks=FULL_2Q_TASKS)]"),
+            PAIR_RUN.format(targets=PAIRS, steps="[TwoQubit(tasks=PAIR_TASKS)]"),
             ["coupling_pairs"],
         ),
         # Building a schedule does not count unless the executed pipeline uses it.
         (
             f"unused = {AUTOMATIC}\n"
-            + PAIR_RUN.format(targets=PAIRS, steps="[TwoQubit(tasks=FULL_2Q_TASKS)]"),
+            + PAIR_RUN.format(targets=PAIRS, steps="[TwoQubit(tasks=PAIR_TASKS)]"),
             ["coupling_pairs"],
         ),
         (
             "GenerateCRSchedule()\n"
-            + PAIR_RUN.format(targets=PAIRS, steps="[TwoQubit(tasks=FULL_2Q_TASKS)]"),
+            + PAIR_RUN.format(targets=PAIRS, steps="[TwoQubit(tasks=PAIR_TASKS)]"),
             ["coupling_pairs"],
         ),
         (
@@ -302,7 +302,7 @@ def test_saved_sources_that_still_pass_the_run_name_keep_their_target_modes():
 )
 def test_unused_pair_step_does_not_enable_pair_overrides(steps):
     assert _modes(
-        "unused = TwoQubit(tasks=FULL_2Q_TASKS)\n" + PAIR_RUN.format(targets=PAIRS, steps=steps)
+        "unused = TwoQubit(tasks=PAIR_TASKS)\n" + PAIR_RUN.format(targets=PAIRS, steps=steps)
     ) == ["mux_ids", "qids"]
 
 
@@ -315,7 +315,7 @@ def test_each_run_requires_a_pair_step():
 
 
 @pytest.mark.parametrize("initial", ["[]", "[GenerateCRSchedule()]"])
-@pytest.mark.parametrize("pair", ["TwoQubit(tasks=FULL_2Q_TASKS)", "TwoQubit(tasks=[])"])
+@pytest.mark.parametrize("pair", ["TwoQubit(tasks=PAIR_TASKS)", "TwoQubit(tasks=[])"])
 @pytest.mark.parametrize(
     "addition",
     [
@@ -335,21 +335,21 @@ def test_pair_additions_enable_overrides(initial, pair, addition):
 @pytest.mark.parametrize(
     "body",
     [
-        "steps = []\n{run}\nsteps.append(TwoQubit(tasks=FULL_2Q_TASKS))",
-        "steps = []\nif s:\n    steps.append(TwoQubit(tasks=FULL_2Q_TASKS))\n{run}",
-        "steps = []\nif s:\n    steps += [TwoQubit(tasks=FULL_2Q_TASKS)]\n{run}",
-        "steps = []\nsteps.append(TwoQubit(tasks=FULL_2Q_TASKS))\nsteps = []\n{run}",
-        "steps = [TwoQubit(tasks=FULL_2Q_TASKS)]\nif s:\n    steps = []\n{run}",
-        "steps = []\n{run}\nsteps.extend([TwoQubit(tasks=FULL_2Q_TASKS)])\n{run}",
-        "steps = [TwoQubit(tasks=FULL_2Q_TASKS)]\n{run}\nsteps = []\n{run}",
-        "steps = []\nsteps.append(TwoQubit(tasks=FULL_2Q_TASKS))\nsteps.clear()\n{run}",
-        "steps = []\nsteps.append(TwoQubit(tasks=FULL_2Q_TASKS))\nalias = steps\n{run}",
-        "steps = alias = []\nsteps.append(TwoQubit(tasks=FULL_2Q_TASKS))\nalias.clear()\n{run}",
-        "steps = []\nsteps.append(TwoQubit(tasks=FULL_2Q_TASKS))\nedit(steps)\n{run}",
-        "steps = []\nsteps.append(TwoQubit(tasks=FULL_2Q_TASKS))\nsteps[0] = ConfigureAll()\n{run}",
-        "steps = []\nsteps.extend(build_steps())\nsteps.append(TwoQubit(tasks=FULL_2Q_TASKS))\n{run}",
-        "steps = []\nsteps.append(OpaqueStep())\nsteps.append(TwoQubit(tasks=FULL_2Q_TASKS))\n{run}",
-        "steps = []\nif s:\n    steps.append(TwoQubit(tasks=FULL_2Q_TASKS))\nelse:\n    {run}",
+        "steps = []\n{run}\nsteps.append(TwoQubit(tasks=PAIR_TASKS))",
+        "steps = []\nif s:\n    steps.append(TwoQubit(tasks=PAIR_TASKS))\n{run}",
+        "steps = []\nif s:\n    steps += [TwoQubit(tasks=PAIR_TASKS)]\n{run}",
+        "steps = []\nsteps.append(TwoQubit(tasks=PAIR_TASKS))\nsteps = []\n{run}",
+        "steps = [TwoQubit(tasks=PAIR_TASKS)]\nif s:\n    steps = []\n{run}",
+        "steps = []\n{run}\nsteps.extend([TwoQubit(tasks=PAIR_TASKS)])\n{run}",
+        "steps = [TwoQubit(tasks=PAIR_TASKS)]\n{run}\nsteps = []\n{run}",
+        "steps = []\nsteps.append(TwoQubit(tasks=PAIR_TASKS))\nsteps.clear()\n{run}",
+        "steps = []\nsteps.append(TwoQubit(tasks=PAIR_TASKS))\nalias = steps\n{run}",
+        "steps = alias = []\nsteps.append(TwoQubit(tasks=PAIR_TASKS))\nalias.clear()\n{run}",
+        "steps = []\nsteps.append(TwoQubit(tasks=PAIR_TASKS))\nedit(steps)\n{run}",
+        "steps = []\nsteps.append(TwoQubit(tasks=PAIR_TASKS))\nsteps[0] = ConfigureAll()\n{run}",
+        "steps = []\nsteps.extend(build_steps())\nsteps.append(TwoQubit(tasks=PAIR_TASKS))\n{run}",
+        "steps = []\nsteps.append(OpaqueStep())\nsteps.append(TwoQubit(tasks=PAIR_TASKS))\n{run}",
+        "steps = []\nif s:\n    steps.append(TwoQubit(tasks=PAIR_TASKS))\nelse:\n    {run}",
     ],
 )
 def test_pair_additions_require_guaranteed_presence_at_every_run(body):
@@ -362,12 +362,12 @@ def test_pair_additions_require_guaranteed_presence_at_every_run(body):
 @pytest.mark.parametrize(
     "body",
     [
-        "steps = []\nsteps.append(TwoQubit(tasks=FULL_2Q_TASKS))\n{run}\nsteps.append(ConfigureAll())\n{run}",
-        "steps = []\nif s:\n    steps.append(TwoQubit(tasks=FULL_2Q_TASKS))\n    {run}",
-        "steps = []\nif s:\n    steps.append(TwoQubit(tasks=FULL_2Q_TASKS))\n    {run}\nelse:\n    steps.append(TwoQubit(tasks=[]))\n    {run}",
-        "steps = [TwoQubit(tasks=FULL_2Q_TASKS)]\nif s:\n    steps.append(ConfigureAll())\n{run}",
-        "steps = [TwoQubit(tasks=FULL_2Q_TASKS)]\n{run}\nsteps = []\nsteps.append(TwoQubit(tasks=[]))\n{run}",
-        "pair = TwoQubit(tasks=FULL_2Q_TASKS)\nsteps = [pair]\n{run}",
+        "steps = []\nsteps.append(TwoQubit(tasks=PAIR_TASKS))\n{run}\nsteps.append(ConfigureAll())\n{run}",
+        "steps = []\nif s:\n    steps.append(TwoQubit(tasks=PAIR_TASKS))\n    {run}",
+        "steps = []\nif s:\n    steps.append(TwoQubit(tasks=PAIR_TASKS))\n    {run}\nelse:\n    steps.append(TwoQubit(tasks=[]))\n    {run}",
+        "steps = [TwoQubit(tasks=PAIR_TASKS)]\nif s:\n    steps.append(ConfigureAll())\n{run}",
+        "steps = [TwoQubit(tasks=PAIR_TASKS)]\n{run}\nsteps = []\nsteps.append(TwoQubit(tasks=[]))\n{run}",
+        "pair = TwoQubit(tasks=PAIR_TASKS)\nsteps = [pair]\n{run}",
     ],
 )
 def test_pair_presence_follows_enclosing_blocks_and_each_run(body):
