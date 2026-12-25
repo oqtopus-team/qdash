@@ -249,6 +249,35 @@ def test_create_ef_pulse_tasks_do_not_save_non_finite_fit(
     save_calibration.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    ("task_type", "method_name", "duration_name"),
+    [
+        (CreateEFHPIPulse, "calibrate_ef_hpi_pulse", "ef_hpi_duration"),
+        (CreateEFPIPulse, "calibrate_ef_pi_pulse", "ef_pi_duration"),
+    ],
+)
+def test_create_ef_pulse_tasks_reject_non_finite_duration(
+    monkeypatch: pytest.MonkeyPatch,
+    task_type: type[CreateEFHPIPulse | CreateEFPIPulse],
+    method_name: str,
+    duration_name: str,
+) -> None:
+    task = task_type()
+    _set_inputs(task)
+    exp = _experiment()
+    getattr(exp, method_name).return_value = SimpleNamespace(data={"Q00-ef": _PulseData()})
+    save_calibration = MagicMock()
+    monkeypatch.setattr(task, "save_calibration", save_calibration)
+
+    run_result = task.run(_backend(exp), "0")
+    task.run_parameters[duration_name].value = float("nan")
+    processed = task.postprocess(_backend(exp), "0", run_result)
+
+    assert processed.validation_error is not None
+    assert "duration for Q00-ef" in processed.validation_error
+    assert processed.output_parameters == {}
+
+
 @pytest.mark.parametrize("task_type", [CreateEFHPIPulse, CreateEFPIPulse])
 def test_create_ef_pulse_tasks_group_rabi_context_in_ui(
     task_type: type[CreateEFHPIPulse | CreateEFPIPulse],
