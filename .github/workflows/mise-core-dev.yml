@@ -71,14 +71,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install mise
+      # The action installs the tools before it exports the mise environment, which needs them.
+      # It caches the install, keyed on mise.toml and mise.lock.
+      - name: Install mise and the locked toolchain
         uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: ${{ env.MISE_VERSION }}
-          install: false
-
-      - name: Install the locked toolchain
-        run: mise install --locked
+          install_args: --locked
 
       - name: Verify the pinned betterleaks
         run: mise exec -- bash scripts/check_betterleaks_version.sh
@@ -118,14 +117,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install mise
+      # The action installs the tools before it exports the mise environment, which needs them.
+      # It caches the install, keyed on mise.toml and mise.lock.
+      - name: Install mise and the locked toolchain
         uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: ${{ env.MISE_VERSION }}
-          install: false
-
-      - name: Install the locked toolchain
-        run: mise install --locked
+          install_args: --locked
 
       - name: Run each tool
         run: |
