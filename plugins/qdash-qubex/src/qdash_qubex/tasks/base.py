@@ -1,8 +1,10 @@
 import math
+import numbers
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Literal
 
+import numpy as np
 from typing_extensions import override
 
 from qdash.plugin_sdk import (
@@ -49,6 +51,28 @@ __all__ = [
     "readout_duration_run_parameter",
     "required_rabi_normalization_inputs",
 ]
+
+
+def _finite_float(value: object, description: str) -> float:
+    """Return ``value`` as a finite float, as ``BaseTask.run_float`` checks a value.
+
+    Raises:
+        TypeError: ``value`` is not a real number.
+        ValueError: ``value`` is a bool (Python or NumPy) or not finite.
+    """
+    # A bool is refused as a value, not as a type, as the SDK accessors refuse it.
+    is_bool = isinstance(value, (bool, np.bool_))
+    if is_bool:
+        raise ValueError(f"{description} must be a number, not a bool: {value!r}")
+    if not isinstance(value, numbers.Real):
+        raise TypeError(f"{description} must be a number: {value!r}")
+    try:
+        number = float(value)
+    except OverflowError as e:
+        raise ValueError(f"{description} must be finite: {value!r}") from e
+    if not math.isfinite(number):
+        raise ValueError(f"{description} must be finite: {value!r}")
+    return number
 
 
 def readout_duration_run_parameter() -> RunParameterSpec:
@@ -489,6 +513,30 @@ class QubexTask(BaseTask):
         if parameter is None:
             parameter = self.run_spec[name].create_model()
         return None if parameter.value is None else parameter.get_value()
+
+    def _run_optional_float(self, name: str) -> float | None:
+        """Float run parameter ``name``, or ``None`` when blank so Qubex uses its default.
+
+        Raises:
+            TypeError: The value is not a number.
+            ValueError: The value is a bool or not finite.
+        """
+        return None if self._run_model(name).value is None else self.run_float(name)
+
+    def _run_float_list(self, name: str) -> tuple[float, ...]:
+        """List run parameter ``name`` as finite floats; a blank value reads as ``()``.
+
+        Raises:
+            TypeError: The value is not a list, or an item is not a number.
+            ValueError: An item is a bool or not finite.
+        """
+        value = self._run_model(name).value
+        description = f"{self.name or type(self).__name__} run parameter {name!r}"
+        if value is None:
+            return ()
+        if not isinstance(value, (list, tuple)):
+            raise TypeError(f"{description} must be a list of numbers: {value!r}")
+        return tuple(_finite_float(item, f"{description} item") for item in value)
 
     def _is_frequency_overridden(self, backend: "QubexBackend", qid: str) -> bool:
         """Check if control_frequency was explicitly overridden from default.

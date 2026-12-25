@@ -16,9 +16,7 @@ from qdash.plugin_sdk import (
     RunResult,
     TaskDocumentation,
     Unit,
-    float_param,
     inputs,
-    int_param,
     outputs,
     r2_quality_metrics,
 )
@@ -83,8 +81,6 @@ class CheckEFRabi(QubexTask):
         params.readout_frequency.required(fallback_parameter_names=("resonator_frequency",)),
         **required_rabi_normalization_inputs(),
     )
-    # Kept as entries: readout_duration comes from a shared helper, and sweep_param has no
-    # range constructor.
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "time_range": RunParameterSpec(
@@ -93,17 +89,19 @@ class CheckEFRabi(QubexTask):
             default=(0, 401, 8),
             description="EF Rabi drive-time sweep",
         ),
+        "shots": RunParameterSpec(
+            unit=Unit.au,
+            value_type="int",
+            default=CALIBRATION_SHOTS,
+            description="Shots per EF Rabi point",
+        ),
+        "interval": RunParameterSpec(
+            unit=Unit.ns,
+            value_type="float",
+            default=DEFAULT_INTERVAL,
+            description="Time interval between shots",
+        ),
     }
-    shots = int_param(
-        default=CALIBRATION_SHOTS,
-        unit=Unit.au,
-        description="Shots per EF Rabi point",
-    )
-    interval = float_param(
-        default=DEFAULT_INTERVAL,
-        unit=Unit.ns,
-        description="Time interval between shots",
-    )
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.ef_rabi_amplitude,
         params.ef_rabi_frequency,
@@ -171,8 +169,8 @@ class CheckEFRabi(QubexTask):
             result = exp.obtain_ef_rabi_params(
                 targets=label,
                 time_range=self.run_parameters["time_range"].get_value(),
-                n_shots=self.shots,
-                shot_interval=self.interval,
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_float("interval"),
                 plot=False,
             )
         if self._validation_error(result.rabi_params[ef_label], ef_label) is None:

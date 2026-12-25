@@ -12,13 +12,12 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
+    RunParameterSpec,
     RunResult,
     TaskDocumentation,
     Unit,
     inputs,
-    int_param,
     outputs,
-    sweep_param,
 )
 from qdash_laboneq.analysis.fitting import FitError, FitResult, fit_exponential_decay
 from qdash_laboneq.analysis.plotting import fit_figure
@@ -58,13 +57,20 @@ class CheckT1(LabOneQTask):
         params.readout_frequency.optional(),
         params.pi_amplitude.optional(),
     )
-    delay_range = sweep_param(
-        value_type="np.linspace",
-        default=(0, 120_000, 61),
-        unit=Unit.ns,
-        description="Delay between the pi pulse and the readout as [start, stop, num]",
-    )
-    count = int_param(default=DEFAULT_COUNT, description="Averages per delay")
+    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
+        "delay_range": RunParameterSpec(
+            unit=Unit.ns,
+            value_type="np.linspace",
+            default=(0, 120_000, 61),
+            description="Delay between the pi pulse and the readout as [start, stop, num]",
+        ),
+        "count": RunParameterSpec(
+            unit=Unit.none,
+            value_type="int",
+            default=DEFAULT_COUNT,
+            description="Averages per delay",
+        ),
+    }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.t1.with_description("T1 fitted from the decay of the excited-state population"),
     )
@@ -81,7 +87,7 @@ class CheckT1(LabOneQTask):
             ValueError: If a delay is negative, or the count or an input is invalid.
 
         """
-        delays_ns = self.increasing_points("delay_range", self.delay_range)
+        delays_ns = self.increasing_points("delay_range", self.run_sweep("delay_range"))
         if delays_ns[0] < 0:
             raise ValueError("delay_range must not be negative")
         return ExperimentRequest(
@@ -89,7 +95,7 @@ class CheckT1(LabOneQTask):
             qubit=uid,
             sweep=delays_ns * _S_PER_NS,
             temporary_parameters=self.temporary_parameters(),
-            options={"count": self.positive_count("count", self.count)},
+            options={"count": self.positive_count("count", self.run_int("count"))},
         )
 
     @override

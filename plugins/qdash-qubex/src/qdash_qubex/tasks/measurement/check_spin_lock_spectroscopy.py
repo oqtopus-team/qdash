@@ -20,9 +20,7 @@ from qdash.plugin_sdk import (
     RunResult,
     TaskDocumentation,
     Unit,
-    float_param,
     inputs,
-    int_param,
 )
 from qdash_qubex import params
 from qdash_qubex.tasks.base import (
@@ -158,13 +156,19 @@ class CheckSpinLockSpectroscopy(QubexTask):
                 "echo values or use 100 ns to 200 μs when both are unavailable."
             ),
         ),
+        "shots": RunParameterSpec(
+            unit=Unit.au,
+            value_type="int",
+            default=DEFAULT_SHOTS,
+            description="Shots per expectation value",
+        ),
+        "interval": RunParameterSpec(
+            unit=Unit.ns,
+            value_type="float",
+            default=DEFAULT_INTERVAL,
+            description="Interval between shots",
+        ),
     }
-    shots = int_param(
-        default=DEFAULT_SHOTS, unit=Unit.au, description="Shots per expectation value"
-    )
-    interval = float_param(
-        default=DEFAULT_INTERVAL, unit=Unit.ns, description="Interval between shots"
-    )
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
 
     def _requested_frequencies(self) -> np.ndarray:
@@ -260,8 +264,8 @@ class CheckSpinLockSpectroscopy(QubexTask):
                     duration_range=duration_range,
                     t1=t1_ns,
                     t2_echo=t2_echo_ns,
-                    n_shots=self.shots,
-                    shot_interval=self.interval,
+                    n_shots=self.run_int("shots"),
+                    shot_interval=self.run_float("interval"),
                     plot=False,
                     save_image=False,
                 )

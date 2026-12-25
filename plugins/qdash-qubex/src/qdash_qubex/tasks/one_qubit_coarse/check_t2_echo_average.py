@@ -17,7 +17,6 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     Unit,
     inputs,
-    int_param,
     outputs,
 )
 from qdash_qubex import params
@@ -81,8 +80,6 @@ class CheckT2EchoAverage(QubexTask):
         **required_rabi_normalization_inputs(),
     )
 
-    # Kept as entries, in declared order: readout_duration comes from a shared helper, and
-    # interval's default is the integral float Qubex declares, which int_param cannot record.
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "time_range": RunParameterSpec(
@@ -103,12 +100,13 @@ class CheckT2EchoAverage(QubexTask):
             default=DEFAULT_INTERVAL,
             description="Time interval for T2 echo time",
         ),
+        "n_runs": RunParameterSpec(
+            unit=Unit.none,
+            value_type="int",
+            default=10,
+            description="Number of T2 echo measurement repetitions",
+        ),
     }
-    n_runs = int_param(
-        default=10,
-        unit=Unit.none,
-        description="Number of T2 echo measurement repetitions",
-    )
 
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.t2_echo_average,
@@ -117,7 +115,7 @@ class CheckT2EchoAverage(QubexTask):
 
     def get_progress_plan(self) -> ProgressPlan:
         """Return one progress phase per repeated T2 echo measurement."""
-        n_runs = self.n_runs
+        n_runs = self.run_int("n_runs")
         return ProgressPlan(n_runs, n_runs)
 
     @override
@@ -126,7 +124,7 @@ class CheckT2EchoAverage(QubexTask):
         label = self.get_qubit_label(backend, qid)
         labels = [label]
 
-        n_runs = self.n_runs
+        n_runs = self.run_int("n_runs")
 
         t2_values = []
         t2_err_values = []

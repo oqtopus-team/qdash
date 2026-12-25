@@ -17,9 +17,7 @@ from qdash.plugin_sdk import (
     RunResult,
     TaskDocumentation,
     Unit,
-    bool_param,
     inputs,
-    optional_float_param,
     outputs,
     run_logger,
 )
@@ -145,37 +143,40 @@ class CheckAdaptiveChevron(QubexTask):
                 "and repeated amplitudes are skipped. Empty measures once."
             ),
         ),
+        "multiplex_qubits": RunParameterSpec(
+            unit=Unit.none,
+            value_type="bool",
+            default=False,
+            description=(
+                "Beta. Measure the qubits of one MUX together, a readout-band pair at a time "
+                "(diagonal MUX slots first), through a temporary QDash-side shim. Steps then "
+                "run this call as one batch per MUX; drive-power retries rerun only the "
+                "qubits that failed. False measures one qubit at a time."
+            ),
+        ),
+        "max_readout_span_ghz": RunParameterSpec(
+            unit=Unit.GHz,
+            value_type="float",
+            default=None,
+            description=(
+                "Largest readout frequency span in GHz of qubits measured together when "
+                "multiplex_qubits is true; a wider pair is measured one qubit at a time. Leave "
+                "blank to use the backend default, recorded before the run: 0.375 GHz fits "
+                "QuEL-1's +/-200 MHz AWG range around a centered carrier, and 0.95 GHz fits "
+                "QuEL-3's 1.0 GHz readout bandwidth with a 50 MHz margin."
+            ),
+        ),
+        "allow_adjacent_multiplex": RunParameterSpec(
+            unit=Unit.none,
+            value_type="bool",
+            default=False,
+            description=(
+                "When multiplex_qubits is true, also pair qubits in adjacent MUX slots when the "
+                "diagonal pairs exceed max_readout_span_ghz and adjacent pairs need fewer "
+                "measurements."
+            ),
+        ),
     }
-    multiplex_qubits = bool_param(
-        default=False,
-        unit=Unit.none,
-        description=(
-            "Beta. Measure the qubits of one MUX together, a readout-band pair at a time "
-            "(diagonal MUX slots first), through a temporary QDash-side shim. Steps then "
-            "run this call as one batch per MUX; drive-power retries rerun only the "
-            "qubits that failed. False measures one qubit at a time."
-        ),
-    )
-    max_readout_span_ghz = optional_float_param(
-        default=None,
-        unit=Unit.GHz,
-        description=(
-            "Largest readout frequency span in GHz of qubits measured together when "
-            "multiplex_qubits is true; a wider pair is measured one qubit at a time. Leave "
-            "blank to use the backend default, recorded before the run: 0.375 GHz fits "
-            "QuEL-1's +/-200 MHz AWG range around a centered carrier, and 0.95 GHz fits "
-            "QuEL-3's 1.0 GHz readout bandwidth with a 50 MHz margin."
-        ),
-    )
-    allow_adjacent_multiplex = bool_param(
-        default=False,
-        unit=Unit.none,
-        description=(
-            "When multiplex_qubits is true, also pair qubits in adjacent MUX slots when the "
-            "diagonal pairs exceed max_readout_span_ghz and adjacent pairs need fewer "
-            "measurements."
-        ),
-    )
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.qubit_frequency.publish("qubit_frequency", "control_frequency").with_description(
             "Qubit bare frequency estimated by adaptive Chevron analysis"
@@ -302,7 +303,7 @@ class CheckAdaptiveChevron(QubexTask):
                 self.run_parameters[name] = self.run_spec[name].create_model()
         record_default_max_readout_span(
             self.run_parameters,
-            multiplexed=self.multiplex_qubits,
+            multiplexed=self.run_bool("multiplex_qubits"),
             get_exp=lambda: self.get_experiment(backend),
         )
 
@@ -371,7 +372,7 @@ class CheckAdaptiveChevron(QubexTask):
         units, qid_slots = measurement_units(
             backend,
             [qid for qid in qids if labels[qid] in inputs],
-            multiplex=self.multiplex_qubits,
+            multiplex=self.run_bool("multiplex_qubits"),
         )
         unit_labels = [[labels[qid] for qid in unit] for unit in units]
         slots = {labels[qid]: slot for qid, slot in qid_slots.items()}
@@ -447,7 +448,7 @@ class CheckAdaptiveChevron(QubexTask):
             for active in ([label for label in unit if label in amplitudes] for unit in units)
             if active
         ]
-        if self.multiplex_qubits:
+        if self.run_bool("multiplex_qubits"):
             if active_units:
                 result = self._run_multiplexed(exp, active_units, inputs, amplitudes, slots)
                 merged["readout_groups"].extend(result["readout_groups"])
@@ -490,8 +491,10 @@ class CheckAdaptiveChevron(QubexTask):
                 readout_amplitudes={label: inputs[label].readout_amplitude for label in labels},
                 mux_slots={label: slots[label] for label in labels if label in slots} or None,
                 mux_units=mux_units,
-                max_readout_span_ghz=max_readout_span_ghz(self.max_readout_span_ghz, exp),
-                allow_adjacent=self.allow_adjacent_multiplex,
+                max_readout_span_ghz=max_readout_span_ghz(
+                    self._run_optional_float("max_readout_span_ghz"), exp
+                ),
+                allow_adjacent=self.run_bool("allow_adjacent_multiplex"),
                 n_shots=self.run_parameters["shots"].get_value(),
                 shot_interval=self.run_parameters["interval"].get_value(),
                 plot=False,

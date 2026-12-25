@@ -14,9 +14,7 @@ from qdash.plugin_sdk import (
     RunResult,
     TaskDocumentation,
     Unit,
-    float_param,
     inputs,
-    int_param,
     outputs,
 )
 from qdash_qubex import params
@@ -71,13 +69,19 @@ class EFReadoutClassification(QubexTask):
     )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
+        "shots": RunParameterSpec(
+            unit=Unit.au,
+            value_type="int",
+            default=CALIBRATION_SHOTS,
+            description="Shots per prepared state",
+        ),
+        "interval": RunParameterSpec(
+            unit=Unit.ns,
+            value_type="float",
+            default=DEFAULT_INTERVAL,
+            description="Time interval between shots",
+        ),
     }
-    shots = int_param(
-        default=CALIBRATION_SHOTS, unit=Unit.au, description="Shots per prepared state"
-    )
-    interval = float_param(
-        default=DEFAULT_INTERVAL, unit=Unit.ns, description="Time interval between shots"
-    )
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.average_ef_readout_fidelity,
         params.ef_readout_fidelity_g,
@@ -111,8 +115,8 @@ class EFReadoutClassification(QubexTask):
                 targets=label,
                 n_states=3,
                 save_dir=exp.classifier_dir,
-                n_shots=self.shots,
-                shot_interval=self.interval,
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_float("interval"),
                 readout_duration=self.run_parameters["readout_duration"].get_value(),
                 plot=False,
             )

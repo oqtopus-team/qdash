@@ -14,9 +14,7 @@ from qdash.plugin_sdk import (
     RunResult,
     TaskDocumentation,
     Unit,
-    float_param,
     inputs,
-    int_param,
     outputs,
 )
 from qdash_qibocal_emulator.tasks import params
@@ -68,13 +66,19 @@ class CheckRabi(QibocalEmulatorTask):
             default=(0.0, 0.5, 0.01),
             description="Drive amplitude sweep as [start, stop, step] in a.u.",
         ),
+        "pulse_duration": RunParameterSpec(
+            unit=Unit.ns,
+            value_type="float",
+            default=40.0,
+            description="Drive pulse duration held fixed during the sweep",
+        ),
+        "shots": RunParameterSpec(
+            unit=Unit.none,
+            value_type="int",
+            default=1024,
+            description="Number of shots per amplitude point",
+        ),
     }
-    pulse_duration = float_param(
-        default=40.0,
-        unit=Unit.ns,
-        description="Drive pulse duration held fixed during the sweep",
-    )
-    shots = int_param(default=1024, description="Number of shots per amplitude point")
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.pi_amplitude.with_description("Pi pulse amplitude fitted from the Rabi sweep"),
         params.pi_duration.with_description("Pi pulse duration used in the Rabi sweep"),
@@ -88,8 +92,8 @@ class CheckRabi(QibocalEmulatorTask):
                 "min_amp": start,
                 "max_amp": stop,
                 "step_amp": step,
-                "pulse_length": self.pulse_duration,
-                "nshots": self.shots,
+                "pulse_length": self.run_float("pulse_duration"),
+                "nshots": self.run_int("shots"),
             },
         )
 

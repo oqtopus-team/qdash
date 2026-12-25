@@ -15,9 +15,7 @@ from qdash.plugin_sdk import (
     RunResult,
     TaskDocumentation,
     Unit,
-    float_param,
     inputs,
-    int_param,
     outputs,
 )
 from qdash_qibocal_emulator.tasks import params
@@ -70,28 +68,37 @@ class CheckQubitSpectroscopy(QibocalEmulatorTask):
                 "frequency_width around the platform's drive frequency."
             ),
         ),
+        "frequency_width": RunParameterSpec(
+            unit=Unit.MHz,
+            value_type="float",
+            default=40.0,
+            description="Sweep width around the drive frequency when frequency_range is blank",
+        ),
+        "frequency_step": RunParameterSpec(
+            unit=Unit.MHz,
+            value_type="float",
+            default=0.5,
+            description="Sweep step when frequency_range is blank",
+        ),
+        "drive_duration": RunParameterSpec(
+            unit=Unit.ns,
+            value_type="int",
+            default=2000,
+            description="Saturation drive pulse duration",
+        ),
+        "drive_amplitude": RunParameterSpec(
+            unit=Unit.au,
+            value_type="float",
+            default=0.1,
+            description="Saturation drive pulse amplitude",
+        ),
+        "shots": RunParameterSpec(
+            unit=Unit.none,
+            value_type="int",
+            default=1024,
+            description="Number of shots per frequency point",
+        ),
     }
-    frequency_width = float_param(
-        default=40.0,
-        unit=Unit.MHz,
-        description="Sweep width around the drive frequency when frequency_range is blank",
-    )
-    frequency_step = float_param(
-        default=0.5,
-        unit=Unit.MHz,
-        description="Sweep step when frequency_range is blank",
-    )
-    drive_duration = int_param(
-        default=2000,
-        unit=Unit.ns,
-        description="Saturation drive pulse duration",
-    )
-    drive_amplitude = float_param(
-        default=0.1,
-        unit=Unit.au,
-        description="Saturation drive pulse amplitude",
-    )
-    shots = int_param(default=1024, description="Number of shots per frequency point")
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.qubit_frequency.with_description(
             "Qubit 0-1 frequency fitted by Qibocal qubit spectroscopy"
@@ -104,12 +111,12 @@ class CheckQubitSpectroscopy(QibocalEmulatorTask):
             {
                 "frequency": frequency_sweep(
                     self.optional_run_bounds("frequency_range"),
-                    self.frequency_width,
-                    self.frequency_step,
+                    self.run_float("frequency_width"),
+                    self.run_float("frequency_step"),
                 ),
-                "drive_duration": self.drive_duration,
-                "drive_amplitude": self.drive_amplitude,
-                "nshots": self.shots,
+                "drive_duration": self.run_int("drive_duration"),
+                "drive_amplitude": self.run_float("drive_amplitude"),
+                "nshots": self.run_int("shots"),
             },
         )
 
