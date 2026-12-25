@@ -319,6 +319,8 @@ def _never() -> bool:
 
 
 CANCEL_POLL_SECONDS = 0.1
+CANCEL_JOIN_SECONDS = 2.0
+"""How long a cancelled download waits for its aborted transfer thread to finish."""
 
 
 def _abort_reply(replies: list[Any]) -> None:
@@ -373,7 +375,7 @@ def download(url: str, destination: Path, cancelled: Cancelled = _never) -> None
             break
     if cancelled():
         _abort_reply(replies)
-        worker.join(timeout=2.0)
+        worker.join(timeout=CANCEL_JOIN_SECONDS)
         msg = f"the download of {url} was cancelled"
         raise DownloadCancelledError(msg)
     if errors:
