@@ -35,9 +35,9 @@ class StepSequence:
 
     Example:
         sequence = StepSequence([
-            OneQubit(tasks=CHECK_1Q_TASKS),
+            OneQubit(tasks=[TaskCall(name="CheckRabi")]),
             FilterByStatus(),
-            TwoQubit(tasks=FULL_2Q_TASKS),
+            TwoQubit(tasks=[TaskCall(name="CheckCrossResonance")]),
         ])
         # Raises ValueError if dependencies are not satisfied
     """

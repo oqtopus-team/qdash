@@ -123,19 +123,13 @@ couplings. `ConfigureAll` uses step-level `mux_ids` when set, otherwise target-d
 either overrides `call.run.mux_ids`. Define per-task settings on each `TaskCall`; see
 [Task Calls](/developer-guide/workflow/task-calls/).
 
-### Standard task lists
+### Default task lists
 
-`qdash.datamodel.calibration_pipeline` defines the standard call sequences, and
-`qdash.workflow.service.tasks` re-exports them. Pass one as a step's `tasks`, or copy its calls
-into a JSON spec; the catalog lists the tasks a chip supports.
-
-| List | Calls |
-| --- | --- |
-| `BRINGUP_TASKS` | Resonator and qubit spectroscopy, control amplitude, adaptive chevron |
-| `CHECK_1Q_TASKS` | `CheckRabi`, `CreateHPIPulse`, `CreatePIPulse` |
-| `FULL_1Q_TASKS_AFTER_CHECK` | Rabi, HPI/PI and DRAG pulses, readout classification, T1, T2 echo, coherence limit, RB, X90 interleaved RB |
-| `FULL_1Q_TASKS` | `CHECK_1Q_TASKS` then `FULL_1Q_TASKS_AFTER_CHECK`, with call IDs for the repeated tasks |
-| `FULL_2Q_TASKS` | Cross resonance, ZX90, Bell state and tomography, 2Q coherence limit, ZX90 interleaved RB |
+Only `BringUp` has a default task list: `BRINGUP_TASKS`, defined in
+`qdash.datamodel.calibration_pipeline` and re-exported by `qdash.workflow.service.tasks`. It runs
+resonator and qubit spectroscopy, control amplitude, and adaptive chevron. `OneQubit` and
+`TwoQubit` have no default; list the calls each one runs in its `tasks`. The catalog lists the
+tasks a chip supports.
 
 ### Execution Modes
 
@@ -182,10 +176,10 @@ Set `spec_version` to 3 and apply these replacements; validation names each one 
 
 | Version 2 | Version 3 |
 | --- | --- |
-| `OneQubitCheck` | `OneQubit` with `step_id: "one_qubit_check"` and `CHECK_1Q_TASKS` |
-| `OneQubitFineTune` | `OneQubit` with `step_id: "one_qubit_fine_tune"` and `FULL_1Q_TASKS_AFTER_CHECK` |
+| `OneQubitCheck` | `OneQubit` with `step_id: "one_qubit_check"` and explicit `tasks` |
+| `OneQubitFineTune` | `OneQubit` with `step_id: "one_qubit_fine_tune"` and explicit `tasks` |
 | `CustomOneQubit` | `OneQubit` with the same `tasks` |
-| `TwoQubitCalibration` | `TwoQubit` with `step_id: "two_qubit_calibration"` and `FULL_2Q_TASKS` |
+| `TwoQubitCalibration` | `TwoQubit` with `step_id: "two_qubit_calibration"` and explicit `tasks` |
 | `CustomTwoQubit` | `TwoQubit` with the same `tasks` |
 | `step_name` | `step_id` |
 | `configure: true` | A `{"name": "Configure"}` call first in `tasks` |
