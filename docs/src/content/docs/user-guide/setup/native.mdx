@@ -1,6 +1,6 @@
 ---
 title: "Run Without Docker"
-description: "How to install the qdash-app package, start QDash with qdash server start, sign in with the generated admin, try the demo emulator, and upgrade or roll back."
+description: "How to install the qdash-app package, start QDash with qdash server start, sign in with the generated admin, try the demo emulator, configure the instance, and upgrade or roll back."
 ---
 
 `qdash server start` runs a complete QDash instance on one machine without Docker: MongoDB,
@@ -105,9 +105,79 @@ before the **Local** project was ready, which the next start completes for the `
 the credentials file names. Running with
 `--demo` again keeps the existing demo chip and its calibration results, and never changes
 another chip. `--demo` also makes `demo_emulator` the default backend unless `DEFAULT_BACKEND`
-is set. With `--ephemeral`, `--demo` always uses `demo_emulator`, keeps logs and calibration
-data in the temporary home, and ignores configuration directories, hardware settings, and
-service credentials in the environment.
+names an available backend: one that an installed, enabled plugin declares, or one that
+`app/plugins.yaml` configures with an `adapter`. Any other `DEFAULT_BACKEND`, such as `qubex`
+from a Docker Compose `.env` on a host without the Qubex plugin, is replaced with a warning. With `--ephemeral`, `--demo` always uses
+`demo_emulator`, keeps logs and calibration data in the temporary home, and ignores configuration
+directories, hardware settings, and service credentials in the environment.
+
+## Configure the Instance
+
+`qdash server start` and `qdash worker start` read their settings from environment variables,
+like the Docker Compose services, but never read a `.env` file on their own. A `.env` in the
+current directory may belong to a Docker Compose installation, whose host paths and service
+names such as `MONGO_HOST=mongo` do not apply here. Name the file to read with `--env-file`:
+
+```bash
+qdash server start --env-file ~/qdash/qdash.env
+```
+
+A missing file stops the command before anything starts. Settings take effect in this order,
+from the highest:
+
+1. The variables a local instance sets to connect its own services, such as `MONGO_HOST`,
+   `MONGO_PORT`, `PREFECT_API_URL`, and `QDASH_HOME`.
+2. Command-line options, such as `--port` or `--config-dir`.
+3. Variables set in the shell, even empty ones.
+4. Variables from `--env-file`.
+5. The defaults of QDash.
+
+Relative paths are resolved against the directory the command runs in, whether they come from an
+option, the shell, or the file. This applies to `QDASH_CONFIG_DIR`, `QDASH_CONFIG_OVERRIDE_DIR`,
+`QDASH_LOG_DIR`, `CALIB_DATA_PATH`, `CONFIG_PATH`, and each directory in
+`CALIB_TASKS_EXTRA_PATHS`.
+
+A worker sets `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS`, `MKL_NUM_THREADS`, and
+`NUMEXPR_NUM_THREADS` to `1` and `QDASH_MONGO_MAX_POOL_SIZE` to `10` when they are unset or empty,
+the same defaults the Docker Compose worker uses; see
+[Limit Parallel Calibration Workers](/user-guide/setup/#limit-parallel-calibration-workers).
+
+### Override the Configuration
+
+The package bundles QDash's configuration, such as `app/settings.yaml` and `app/plugins.yaml`. To
+change it, put a file at the same relative path in the override directory: its keys are
+deep-merged over the bundled file, as files in `/app/config.d` are in Docker Compose. A logging
+file, such as `app/logging/prefect.yaml`, replaces the bundled one instead.
+
+A local instance reads the override directory `config.d` in its home,
+`~/.local/share/qdash/config.d` by default. `--config-override-dir` or `QDASH_CONFIG_OVERRIDE_DIR`
+names another directory, and `qdash worker start` reads only the one they name.
+`--ephemeral --demo` reads no override directory.
+
+Keep QDash's server files out of `~/.config/qdash` (`$XDG_CONFIG_HOME/qdash`). That directory
+holds only the `config.toml` that `qdash config init` writes for the SDK, and the server never
+reads it. `qdash server start` warns when its home or the override directory points into it,
+and `qdash worker start` when the override directory does.
+
+### Set the Public Address
+
+QDash builds the links it returns to its own pages, such as a calibration run's QDash link,
+from `CLIENT_URL`. Unless `CLIENT_URL` is already set, a local instance sets it to the web UI
+address in the services table, which is the Vite dev server when `--dev` runs one. Links to a
+flow run in the Prefect UI come from `QDASH_PREFECT_PUBLIC_URL` instead. Unless it is already
+set, a local instance sets it to the **Prefect server** address, because only the Docker Compose
+proxy serves `/prefect`. `--ephemeral --demo` always uses its own addresses for both.
+
+Set `CLIENT_URL` and `QDASH_PREFECT_PUBLIC_URL` when browsers reach the instance at another
+address, such as through a reverse proxy. A Docker Compose `.env` sets `CLIENT_URL` to the Compose
+UI port, so remove it from a file you pass with `--env-file`.
+
+### Find the Logs
+
+`logs/` in the home holds the output of each service, such as `server.log` for the API and
+`worker-stdout.log` for the worker, next to the logs QDash writes itself: `api.log`,
+`worker.log`, and `prefect.log` for flow runs. `--log-dir` or `QDASH_LOG_DIR` moves the logs
+QDash writes.
 
 ## Features Not Available Without Docker
 
@@ -123,8 +193,8 @@ The Prefect UI is available at the **Prefect server** address in the services ta
 
 ## Upgrade and Roll Back
 
-The home directory holds the MongoDB data, the Prefect database, calibration data, logs, and the
-generated credentials in `config/`. `qdash server start` applies pending database migrations on
+The home directory holds the MongoDB data, the Prefect database, calibration data, logs, the
+generated credentials in `config/`, and configuration overrides in `config.d/`. `qdash server start` applies pending database migrations on
 every start, so an older release may not read data a newer one has migrated. Back up the home
 before you upgrade:
 

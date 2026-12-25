@@ -302,7 +302,7 @@ class SystemFlowLauncher:
         return ExecuteFlowResponse(
             execution_id=operation_id,
             flow_run_id=operation_id,
-            flow_run_url=f"{settings.public_url}/prefect/runs/flow-run/{operation_id}",
+            flow_run_url=f"{settings.prefect_public_url}/runs/flow-run/{operation_id}",
             qdash_ui_url=f"{settings.public_url}/",
             message=f"Agent candidate commit '{commit_id}' queued for backend application",
         )

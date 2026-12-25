@@ -300,7 +300,11 @@ def test_without_a_checkout_no_vite_step_runs(tmp_path: Path, no_cors_env: None)
     assert "Vite dev server" not in [step.name for step in steps]
     api = next(step for step in steps if step.name == "QDash API/UI")
     assert "--no-ui" not in api.argv
-    assert "API_CORS_ORIGINS" not in api.env
+    assert api.env["CLIENT_URL"] == "http://127.0.0.1:15715"
+    # CLIENT_URL names this instance's origin; a Vite dev server run by hand is still allowed.
+    origins = json.loads(api.env["API_CORS_ORIGINS"])
+    assert "http://localhost:5713" in origins
+    assert "http://127.0.0.1:5713" in origins
 
 
 @pytest.mark.parametrize("host", ["0.0.0.0", "::", ""])  # noqa: S104 - refused, never bound

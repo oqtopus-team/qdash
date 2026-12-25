@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
-from qdash.runtime.paths import PathOverrides, apply_path_overrides, qdash_home
+from qdash.runtime.paths import (
+    PathOverrides,
+    apply_path_overrides,
+    qdash_home,
+    sdk_config_conflicts,
+    sdk_config_dir,
+)
 
 
 def test_overrides_resolve_against_the_given_directory(tmp_path: Path) -> None:
@@ -38,3 +45,58 @@ def test_home_directory(tmp_path: Path) -> None:
     assert qdash_home({"QDASH_HOME": str(tmp_path / "home")}) == (tmp_path / "home").resolve()
     assert qdash_home({"XDG_DATA_HOME": str(tmp_path)}) == (tmp_path / "qdash").resolve()
     assert qdash_home({}) == (Path.home() / ".local" / "share" / "qdash").resolve()
+
+
+def test_override_dir_and_backend_config_path_become_absolute(tmp_path: Path) -> None:
+    env = {"QDASH_CONFIG_OVERRIDE_DIR": "/inherited", "CONFIG_PATH": "lab/qubex-config"}
+    resolved = apply_path_overrides(PathOverrides(config_override_dir="site"), env, cwd=tmp_path)
+    assert env == {
+        "QDASH_CONFIG_OVERRIDE_DIR": str((tmp_path / "site").resolve()),
+        "CONFIG_PATH": str((tmp_path / "lab" / "qubex-config").resolve()),
+    }
+    assert set(resolved) == set(env)
+
+
+def test_every_extra_task_directory_becomes_absolute(tmp_path: Path) -> None:
+    entries = ["tasks", " ", "/abs/tasks", "../more"]
+    env: dict[str, str] = {"CALIB_TASKS_EXTRA_PATHS": os.pathsep.join(entries)}
+    resolved = apply_path_overrides(PathOverrides(), env, cwd=tmp_path / "work")
+    assert env["CALIB_TASKS_EXTRA_PATHS"].split(os.pathsep) == [
+        str((tmp_path / "work" / "tasks").resolve()),
+        str(Path("/abs/tasks").resolve()),
+        str((tmp_path / "more").resolve()),
+    ]
+    assert "CALIB_TASKS_EXTRA_PATHS" not in resolved
+
+
+def test_a_blank_extra_task_list_stays_as_it_is(tmp_path: Path) -> None:
+    env = {"CALIB_TASKS_EXTRA_PATHS": f" {os.pathsep} "}
+    apply_path_overrides(PathOverrides(), env, cwd=tmp_path)
+    assert env == {"CALIB_TASKS_EXTRA_PATHS": f" {os.pathsep} "}
+
+
+def test_sdk_config_dir_follows_xdg_config_home(tmp_path: Path) -> None:
+    assert sdk_config_dir({"XDG_CONFIG_HOME": str(tmp_path)}) == (tmp_path / "qdash").resolve()
+    assert sdk_config_dir({}) == (Path.home() / ".config" / "qdash").resolve()
+
+
+def test_server_files_inside_the_sdk_config_dir_are_reported(tmp_path: Path) -> None:
+    env = {
+        "XDG_CONFIG_HOME": str(tmp_path / "xdg"),
+        "QDASH_CONFIG_OVERRIDE_DIR": str(tmp_path / "xdg" / "qdash" / "config.d"),
+    }
+    warnings = sdk_config_conflicts(tmp_path / "xdg" / "qdash", env)
+    assert [message.split()[0] for message in warnings] == [
+        "QDASH_HOME",
+        "QDASH_CONFIG_OVERRIDE_DIR",
+    ]
+    assert "config.toml" in warnings[0]
+
+
+def test_server_files_elsewhere_are_not_reported(tmp_path: Path) -> None:
+    env = {
+        "XDG_CONFIG_HOME": str(tmp_path / "xdg"),
+        "QDASH_CONFIG_OVERRIDE_DIR": str(tmp_path / "site"),
+    }
+    assert sdk_config_conflicts(tmp_path / "home", env) == []
+    assert sdk_config_conflicts(None, {"XDG_CONFIG_HOME": str(tmp_path / "xdg")}) == []

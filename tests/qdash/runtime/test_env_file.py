@@ -1,0 +1,91 @@
+"""``--env-file`` adds a dotenv file's variables below the environment's own."""
+
+from __future__ import annotations
+
+import os
+from typing import TYPE_CHECKING
+
+import pytest
+
+from qdash.runtime.env_file import EnvFileError, load_env_file
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+def test_the_environment_wins_over_the_file(tmp_path: Path) -> None:
+    env_file = tmp_path / "qdash.env"
+    env_file.write_text(
+        "# a comment\n"
+        "MONGO_DB_NAME=from-file\n"
+        "LOG_LEVEL=DEBUG\n"
+        "EMPTY_IN_ENV=from-file\n"
+        "UI_PORT=6000\n"
+        "CLIENT_URL=http://localhost:${UI_PORT}\n"
+        "NO_VALUE\n"
+    )
+    env = {"MONGO_DB_NAME": "from-env", "EMPTY_IN_ENV": ""}
+
+    added = load_env_file(str(env_file), env)
+
+    assert added == ["LOG_LEVEL", "UI_PORT", "CLIENT_URL"]
+    assert env == {
+        "MONGO_DB_NAME": "from-env",
+        "EMPTY_IN_ENV": "",
+        "LOG_LEVEL": "DEBUG",
+        "UI_PORT": "6000",
+        "CLIENT_URL": "http://localhost:6000",
+    }
+
+
+@pytest.mark.parametrize("name", ["missing.env", "."])
+def test_a_missing_file_is_an_error(tmp_path: Path, name: str) -> None:
+    env: dict[str, str] = {}
+    with pytest.raises(EnvFileError, match="no such file"):
+        load_env_file(str(tmp_path / name), env)
+    assert env == {}
+
+
+def test_an_unreadable_file_is_an_error(tmp_path: Path) -> None:
+    env_file = tmp_path / "binary.env"
+    env_file.write_bytes(b"NAME=\xff\xfe\n")
+    with pytest.raises(EnvFileError, match="cannot be read"):
+        load_env_file(str(env_file), {})
+
+
+def test_references_see_the_environment_before_the_file(tmp_path: Path) -> None:
+    """A file value the environment overrides never reaches a reference to it."""
+    env_file = tmp_path / "qdash.env"
+    env_file.write_text("UI_PORT=5714\nCLIENT_URL=http://localhost:${UI_PORT}\n")
+    env = {"UI_PORT": "6000"}
+
+    assert load_env_file(str(env_file), env) == ["CLIENT_URL"]
+
+    assert env == {"UI_PORT": "6000", "CLIENT_URL": "http://localhost:6000"}
+
+
+def test_references_fall_back_to_earlier_file_values_and_defaults(tmp_path: Path) -> None:
+    env_file = tmp_path / "qdash.env"
+    env_file.write_text(
+        "BASE=/srv/qdash\nCALIB_DATA_PATH=${BASE}/calib\nLOG_LEVEL=${QDASH_UNSET_LEVEL:-INFO}\n"
+    )
+    env: dict[str, str] = {}
+
+    load_env_file(str(env_file), env)
+
+    assert env == {"BASE": "/srv/qdash", "CALIB_DATA_PATH": "/srv/qdash/calib", "LOG_LEVEL": "INFO"}
+
+
+@pytest.mark.skipif(
+    not hasattr(os, "geteuid") or os.geteuid() == 0, reason="root can search any directory"
+)
+def test_a_file_in_an_unsearchable_directory_is_an_error(tmp_path: Path) -> None:
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    (locked / "qdash.env").write_text("NAME=value\n")
+    locked.chmod(0)
+    try:
+        with pytest.raises(EnvFileError, match="cannot be read"):
+            load_env_file(str(locked / "qdash.env"), {})
+    finally:
+        locked.chmod(0o700)

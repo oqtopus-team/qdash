@@ -183,7 +183,7 @@ class ExecutionCoordinator:
         settings = get_settings()
         return DispatchResult(
             flow_run_id=flow_run_id,
-            flow_run_url=_flow_run_url(settings.public_url, flow_run_id),
+            flow_run_url=_flow_run_url(settings.prefect_public_url, flow_run_id),
             execution_id=execution_id,
             qdash_ui_url=_qdash_ui_url(settings.public_url, chip_id, execution_id),
         )
@@ -419,9 +419,9 @@ def _run_backend(parameters: Mapping[str, Any]) -> str | None:
     return backend if isinstance(backend, str) and backend else None
 
 
-def _flow_run_url(public_url: str, flow_run_id: str) -> str:
-    """Build the Prefect UI URL of a flow run, served under /prefect of the QDash URL."""
-    return f"{public_url}/prefect/runs/flow-run/{flow_run_id}"
+def _flow_run_url(prefect_public_url: str, flow_run_id: str) -> str:
+    """Build the Prefect UI URL of a flow run (see ``Settings.prefect_public_url``)."""
+    return f"{prefect_public_url}/runs/flow-run/{flow_run_id}"
 
 
 def _qdash_ui_url(public_url: str, chip_id: str | None, execution_id: str | None) -> str:

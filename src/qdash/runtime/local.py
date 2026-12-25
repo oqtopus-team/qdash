@@ -27,6 +27,7 @@ except the API and the Vite dev server, which follow ``--host``.
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import shutil
 import signal
@@ -51,6 +52,7 @@ from qdash.runtime.instance import (
     read_state,
     write_state,
 )
+from qdash.runtime.paths import CONFIG_OVERRIDE_DIR_ENV
 from qdash.runtime.processes import ProcessRecord, free_port, port_in_use, process_started
 from qdash.runtime.supervisor import (
     ServiceSpec,
@@ -86,6 +88,19 @@ DEFAULT_MONGO_PORT = 27018
 DEFAULT_WORK_POOL = "user-flows-pool"
 """As in ``qdash.common.work_pools``; repeated so the summary imports no workflow code."""
 DEMO_BACKEND = "demo_emulator"
+PREFECT_PUBLIC_URL_ENV = "QDASH_PREFECT_PUBLIC_URL"
+"""The browser-facing Prefect UI, as ``Settings.qdash_prefect_public_url`` in ``qdash.config``."""
+AVAILABLE_BACKENDS_PROBE = (
+    "import json\n"
+    "from qdash.common.config.plugins import load_plugins_config\n"
+    "from qdash.common.plugins import iter_backend_specs\n"
+    "names = [backend.name for _plugin, backend in iter_backend_specs()]\n"
+    "names += [name for name, definition in load_plugins_config().backends.items()\n"
+    "          if definition.adapter]\n"
+    "print(json.dumps(names))\n"
+)
+"""Prints the backends that have an implementation: those the enabled plugins declare and
+those ``plugins.yaml`` names with an explicit ``adapter``."""
 DEMO_CHIP_ID = "demo-16q"
 """As in ``qdash.runtime.bootstrap``; repeated so the summary imports no database code."""
 UNAVAILABLE_FEATURES = (
@@ -354,13 +369,21 @@ def service_env(
     environ: Mapping[str, str] | None = None,
     *,
     isolated_demo: bool = False,
+    public_url: str | None = None,
 ) -> dict[str, str]:
     """The environment of the children; ``credentials`` only for those that use MongoDB.
+
+    ``public_url`` is the address browsers open the web UI on: it becomes ``CLIENT_URL``,
+    which QDash links point at, unless ``CLIENT_URL`` is already set. Flow run links go to
+    the managed Prefect server (``QDASH_PREFECT_PUBLIC_URL``), since nothing serves
+    ``/prefect`` here, unless that is set too. Site overrides are read from
+    ``<home>/config.d`` unless ``QDASH_CONFIG_OVERRIDE_DIR`` names another directory.
 
     ``isolated_demo`` (``--ephemeral --demo``) also drops the host's configuration
     directories, hardware settings, and service credentials, keeps logs and calibration data in
     the temporary home, and makes ``demo_emulator`` the default backend, so the demo never
-    reaches a real device, account, or lab data whatever the shell or ``.env`` exports.
+    reaches a real device, account, or lab data whatever the shell or ``.env`` exports. Its
+    links always point at its own services, and it reads no override directory.
     """
     env = _with_own_bin(dict(os.environ if environ is None else environ))
     for name in ("MONGO_INITDB_ROOT_USERNAME", "MONGO_INITDB_ROOT_PASSWORD"):
@@ -390,6 +413,12 @@ def service_env(
     }
     if not env.get("MONGO_DB_NAME", "").strip():
         env["MONGO_DB_NAME"] = "qdash"
+    if public_url is not None and (isolated_demo or not env.get("CLIENT_URL", "").strip()):
+        env["CLIENT_URL"] = public_url
+    if isolated_demo or not env.get(PREFECT_PUBLIC_URL_ENV, "").strip():
+        env[PREFECT_PUBLIC_URL_ENV] = f"http://{LOOPBACK}:{ports.prefect}"
+    if not isolated_demo and not env.get(CONFIG_OVERRIDE_DIR_ENV, "").strip():
+        env[CONFIG_OVERRIDE_DIR_ENV] = str(layout.config_override_dir)
     if isolated_demo or not env.get("QDASH_LOG_DIR", "").strip():
         env["QDASH_LOG_DIR"] = str(layout.logs_dir)
     if isolated_demo or not env.get("CALIB_DATA_PATH", "").strip():
@@ -398,6 +427,68 @@ def service_env(
         env["MONGO_INITDB_ROOT_USERNAME"] = credentials.username
         env["MONGO_INITDB_ROOT_PASSWORD"] = credentials.password
     return env
+
+
+def available_backends(env: Mapping[str, str]) -> frozenset[str] | None:
+    """The backend names the children can use, or None when they cannot be listed.
+
+    A child interpreter with the children's environment lists the backends that have an
+    implementation: those the enabled ``qdash.plugins`` plugins declare, by backend name,
+    which need not match the plugin id (``minimal_lab`` of the plugin ``minimal-lab``), and
+    those ``plugins.yaml`` names with an explicit ``adapter``. A ``plugins.yaml`` entry
+    without one, such as the bundled ``qubex`` entry, only configures a plugin's backend
+    and counts only while that plugin is installed and enabled. The child reads the same
+    configuration and override directories as the children, and the supervisor imports no
+    plugin.
+    """
+    try:
+        result = subprocess.run(  # noqa: S603 - this interpreter with a fixed probe
+            [sys.executable, "-c", AVAILABLE_BACKENDS_PROBE],
+            env=dict(env),
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=120.0,
+        )
+        names = json.loads(result.stdout.strip().splitlines()[-1])
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        return None
+    if not isinstance(names, list):
+        return None
+    return frozenset(name for name in names if isinstance(name, str))
+
+
+def demo_default_backend(
+    local: LocalOptions,
+    env: Mapping[str, str],
+    available: Callable[[Mapping[str, str]], frozenset[str] | None] | None = None,
+) -> tuple[str | None, str | None]:
+    """The ``DEFAULT_BACKEND`` ``--demo`` gives the children, and a warning, if any.
+
+    ``env`` is the children's environment. Without ``--demo`` nothing is chosen (None). An
+    ephemeral demo, or an unset ``DEFAULT_BACKEND``, uses ``demo_emulator``. An explicit
+    ``DEFAULT_BACKEND`` is kept when ``available(env)``, :func:`available_backends` by
+    default, lists it, and replaced with ``demo_emulator`` when it does not, such as
+    ``qubex`` from a Compose ``.env`` on a host without the Qubex plugin, which would leave
+    the demo without a backend to run on. When the backends cannot be listed, the explicit
+    value is kept.
+    """
+    if not local.demo:
+        return None, None
+    backend = env.get("DEFAULT_BACKEND", "").strip()
+    if local.ephemeral or not backend or backend == DEMO_BACKEND:
+        return DEMO_BACKEND, None
+    names = (available or available_backends)(env)
+    if names is None:
+        return backend, (
+            f"Could not list the available backends; --demo keeps DEFAULT_BACKEND={backend}."
+        )
+    if backend in names:
+        return backend, None
+    return DEMO_BACKEND, (
+        f"DEFAULT_BACKEND={backend} is not an available backend; --demo uses {DEMO_BACKEND} "
+        "instead."
+    )
 
 
 def http_ready(url: str) -> Callable[[], bool]:
@@ -463,28 +554,41 @@ class Plan:
     ui_checkout: Path | None = None
     """The source checkout whose Vite dev server runs, with ``ports.ui_dev``."""
     bun: str = "bun"
+    default_backend: str | None = None
+    """The ``DEFAULT_BACKEND`` of the children, when :func:`demo_default_backend` chose one."""
 
 
 def build_steps(plan: Plan, server: ServerOptions, local: LocalOptions) -> list[Step]:
     """The startup steps, in order."""
     from qdash.runtime.local_mongo import bootstrap_auth, mongo_ping, mongod_argv
     from qdash.runtime.mongod import DATA_MARKER_NAME
+    from qdash.runtime.server import dev_cors_environment
 
     layout, ports = plan.layout, plan.ports
     isolated = local.demo and local.ephemeral
-    plain_env = service_env(layout, ports, None, isolated_demo=isolated)
-    db_env = service_env(layout, ports, plan.credentials, isolated_demo=isolated)
-    if local.demo and not db_env.get("DEFAULT_BACKEND", "").strip():
-        db_env["DEFAULT_BACKEND"] = DEMO_BACKEND
     host = url_host(server.host)
     api_url = f"http://{host}:{ports.api}"
     vite_port = ports.ui_dev if plan.ui_checkout is not None else None
+    public_url = api_url if vite_port is None else f"http://{host}:{vite_port}"
+    inherited = os.environ
+    plain_env = service_env(layout, ports, None, isolated_demo=isolated, public_url=public_url)
+    db_env = service_env(
+        layout, ports, plan.credentials, isolated_demo=isolated, public_url=public_url
+    )
+    if plan.default_backend is not None:
+        db_env["DEFAULT_BACKEND"] = plan.default_backend
+    elif local.demo and not db_env.get("DEFAULT_BACKEND", "").strip():
+        db_env["DEFAULT_BACKEND"] = DEMO_BACKEND
     api_env = dict(db_env)
     api_server = server
     if vite_port is not None:
         # The managed Vite serves the UI; the API serves only /api, for that Vite's origin.
         api_server = replace(server, ui=False)
         api_env = api_env_for_vite(db_env, host, vite_port)
+    elif server.dev and (isolated or not inherited.get("CLIENT_URL", "").strip()):
+        # The API's --dev CORS defaults, for a Vite dev server run by hand, stop at an
+        # explicit CLIENT_URL; the one set above only names this instance's own origin.
+        api_env |= dev_cors_environment({**api_env, "CLIENT_URL": ""})
     steps: list[Step] = [
         ServiceSpec(
             name="MongoDB",
@@ -569,7 +673,8 @@ def build_steps(plan: Plan, server: ServerOptions, local: LocalOptions) -> list[
                 name="QDash worker",
                 argv=[sys.executable, "-m", "qdash.runtime", "worker", "start"],
                 env=db_env,
-                log_name="worker.log",
+                # The worker writes its own worker.log there (RotatingFileHandler).
+                log_name="worker-stdout.log",
                 ready=lambda: True,
                 stop_timeout=20.0,
                 address=f"pool {DEFAULT_WORK_POOL}",
@@ -768,6 +873,12 @@ def run_local_server(
             if event.is_set():
                 reporter.fail("interrupted before the services started")
                 return 1
+            isolated = local.demo and local.ephemeral
+            child_env = service_env(plan.layout, plan.ports, None, isolated_demo=isolated)
+            backend, backend_notice = demo_default_backend(local, child_env)
+            if backend_notice is not None:
+                reporter.warn(backend_notice)
+            plan = replace(plan, default_backend=backend)
 
             def record(records: list[ProcessRecord]) -> None:
                 write_state(layout.state_file, _state(plan, mode, local, records, instance_id))

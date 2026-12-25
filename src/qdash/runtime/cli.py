@@ -13,6 +13,9 @@
 - ``qdash version`` prints the QDash and Python versions and the installed plugins.
 - ``qdash config ...`` is the qdash-sdk command (``qdash config init``), run unchanged.
 
+``qdash server start`` and ``qdash worker start`` read no ``.env`` file unless ``--env-file``
+names one (``qdash.runtime.env_file``), whose variables rank below the environment's own.
+
 ``python -m qdash.runtime`` runs the same command. Each command imports the server, the
 worker, or the SDK only when it runs, so ``qdash --help`` and ``qdash version`` start fast and
 never touch the database, the API, or the workflow engine.
@@ -56,6 +59,10 @@ def _error(message: str) -> None:
     sys.stderr.write(f"{PROG}: error: {message}\n")
 
 
+def _warn(message: str) -> None:
+    sys.stderr.write(f"{PROG}: warning: {message}\n")
+
+
 def qdash_version() -> str:
     """The installed version of the ``qdash-app`` distribution, or ``unknown``."""
     try:
@@ -92,8 +99,30 @@ def _path_overrides(args: argparse.Namespace) -> None:
             config_dir=args.config_dir,
             log_dir=args.log_dir,
             calib_data_dir=args.calib_data_dir,
+            config_override_dir=args.config_override_dir,
         )
     )
+
+
+def _load_env_file(args: argparse.Namespace) -> bool:
+    """Load ``--env-file`` when given; False, with the error reported, when it cannot."""
+    if not args.env_file:
+        return True
+    from qdash.runtime.env_file import EnvFileError, load_env_file
+
+    try:
+        load_env_file(args.env_file)
+    except EnvFileError as exc:
+        _error(str(exc))
+        return False
+    return True
+
+
+def _warn_sdk_config_conflicts(home: Path | None) -> None:
+    from qdash.runtime.paths import sdk_config_conflicts
+
+    for message in sdk_config_conflicts(home):
+        _warn(message)
 
 
 _LOCAL_ONLY_OPTIONS = (
@@ -134,6 +163,8 @@ def _server_start(args: argparse.Namespace) -> int:
             _error(f"{flag} must be between 1 and 65535")
             return EXIT_USAGE
 
+    if not _load_env_file(args):
+        return EXIT_USAGE
     options = ServerOptions(
         host=args.host,
         port=args.port,
@@ -146,7 +177,11 @@ def _server_start(args: argparse.Namespace) -> int:
     )
     _path_overrides(args)
     if not args.external:
+        # An ephemeral demo uses a temporary home and drops QDASH_CONFIG_OVERRIDE_DIR.
+        if not (args.ephemeral and args.demo):
+            _warn_sdk_config_conflicts(None if args.ephemeral else _home(args))
         return _server_start_local(args, options)
+    _warn_sdk_config_conflicts(None)
     if not args.no_banner:
         _print_external_banner(options)
     # Shows the migration progress; the API replaces this configuration when it starts.
@@ -235,7 +270,10 @@ def _server_stop(args: argparse.Namespace) -> int:
 def _worker_start(args: argparse.Namespace) -> int:
     from qdash.runtime.worker import WorkerOptions, start_worker
 
+    if not _load_env_file(args):
+        return EXIT_USAGE
     _path_overrides(args)
+    _warn_sdk_config_conflicts(None)
     start_worker(WorkerOptions(pool=args.pool, role=args.role, backend_only=args.backend_only))
     return EXIT_OK
 
@@ -253,6 +291,22 @@ def _add_path_options(parser: argparse.ArgumentParser) -> None:
         "--calib-data-dir",
         metavar="DIR",
         help="calibration data directory; sets CALIB_DATA_PATH",
+    )
+    parser.add_argument(
+        "--config-override-dir",
+        metavar="DIR",
+        help=(
+            "site configuration overrides merged over the configuration directory; sets "
+            "QDASH_CONFIG_OVERRIDE_DIR (default for a local instance: <home>/config.d)"
+        ),
+    )
+    parser.add_argument(
+        "--env-file",
+        metavar="PATH",
+        help=(
+            "read environment variables from this dotenv file; variables already set win, "
+            "and no .env file is ever read without this option"
+        ),
     )
 
 
