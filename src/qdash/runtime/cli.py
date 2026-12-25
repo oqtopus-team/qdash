@@ -6,7 +6,8 @@
   temporary home deleted on exit; ``--external`` serves only the API and UI against the
   MongoDB and Prefect the environment names, and starts or stops neither. A managed
   instance creates a local admin on its first start (``qdash.runtime.bootstrap``);
-  ``--demo`` adds the synthetic ``demo_emulator`` chip, and ``--dev`` reloads on source changes.
+  ``--demo`` adds the synthetic ``demo_emulator`` chip, and ``--dev`` reloads on source changes
+  and, in a source checkout, runs the Vite dev server of the web UI.
 - ``qdash server status`` and ``qdash server stop`` show and stop the managed instance.
 - ``qdash worker start`` sets up and starts the Prefect worker.
 - ``qdash version`` prints the QDash and Python versions and the installed plugins.
@@ -102,6 +103,7 @@ _LOCAL_ONLY_OPTIONS = (
     ("mongod_path", "--mongod-path"),
     ("mongo_port", "--mongo-port"),
     ("prefect_port", "--prefect-port"),
+    ("ui_dev_port", "--ui-dev-port"),
     ("demo", "--demo"),
 )
 
@@ -123,7 +125,11 @@ def _server_start(args: argparse.Namespace) -> int:
     elif args.ephemeral and args.home:
         _error("--ephemeral uses a temporary home; it cannot be combined with --home")
         return EXIT_USAGE
-    for flag, port in (("--mongo-port", args.mongo_port), ("--prefect-port", args.prefect_port)):
+    for flag, port in (
+        ("--mongo-port", args.mongo_port),
+        ("--prefect-port", args.prefect_port),
+        ("--ui-dev-port", args.ui_dev_port),
+    ):
         if port is not None and not 0 < port < 65536:
             _error(f"{flag} must be between 1 and 65535")
             return EXIT_USAGE
@@ -169,6 +175,7 @@ def _server_start_local(args: argparse.Namespace, options: ServerOptions) -> int
         mongo_port=args.mongo_port,
         prefect_port=args.prefect_port,
         demo=args.demo,
+        ui_dev_port=args.ui_dev_port,
     )
     try:
         return run_local_server(options, local, make_console(), version=qdash_version())
@@ -310,6 +317,14 @@ def _parser() -> argparse.ArgumentParser:
         type=int,
         help="local Prefect server port (default: 4200; free with --ephemeral)",
     )
+    server_start.add_argument(
+        "--ui-dev-port",
+        type=int,
+        help=(
+            "port of the Vite dev server --dev runs in a source checkout (default: "
+            "$UI_DEV_PORT or 5713; free with --ephemeral)"
+        ),
+    )
     server_start.add_argument("--no-banner", action="store_true", help=argparse.SUPPRESS)
     server_start.add_argument(
         "--host", default="127.0.0.1", help="interface to bind (default: 127.0.0.1)"
@@ -332,7 +347,8 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help=(
             "development mode: one API process that reloads when QDash or editable plugin "
-            "sources change, with web UI hot-reload instructions in a source checkout"
+            "sources change and, in a source checkout, the web UI's Vite dev server with hot "
+            "reload (needs Bun; --no-ui skips it)"
         ),
     )
     server_start.add_argument(

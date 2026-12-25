@@ -105,7 +105,9 @@ before the **Local** project was ready, which the next start completes for the `
 the credentials file names. Running with
 `--demo` again keeps the existing demo chip and its calibration results, and never changes
 another chip. `--demo` also makes `demo_emulator` the default backend unless `DEFAULT_BACKEND`
-is set.
+is set. With `--ephemeral`, `--demo` always uses `demo_emulator`, keeps logs and calibration
+data in the temporary home, and ignores configuration directories, hardware settings, and
+service credentials in the environment.
 
 ## Features Not Available Without Docker
 

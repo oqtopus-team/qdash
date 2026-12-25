@@ -182,7 +182,9 @@ Database migrations of 1.12.0, including the saved-flow import, are not reversed
 - Try QDash without Docker, as a preview: `pip install qdash-app` and
   `qdash server start --demo`, or `uvx qdash-app server start --ephemeral --demo`, create a
   local admin and a demo chip on the built-in `demo_emulator` backend, which returns synthetic
-  demo data only. `--dev` reloads the API on source changes in a checkout. The server is
+  demo data only. `--dev` reloads the API on source changes in a checkout and runs the web UI's
+  Vite dev server with hot reload; `--demo --dev --ephemeral` gives each worktree an isolated
+  demo on its own ports. The server is
   published on PyPI as `qdash-app` until the `qdash` name is available; it installs the `qdash`
   Python package and the `qdash` command, plus a `qdash-app` alias. Docker Compose remains the
   production path.

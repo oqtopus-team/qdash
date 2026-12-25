@@ -13,7 +13,8 @@ wheel, else, in an editable install from a source checkout, the checkout's built
 ``--no-ui`` serves the API alone, and ``--ui`` makes a missing UI an error.
 
 ``--dev`` is ``--reload`` for development: a single process that restarts when the QDash
-sources or the sources of an editable-installed ``qdash.plugins`` plugin change.
+sources or the sources of an editable-installed ``qdash.plugins`` plugin change, and that lets
+the Vite dev server's origin call the API.
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote, urlparse
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
 APP_IMPORT_STRING = "qdash.api.main:app"
 WEB_APP_FACTORY = "qdash.runtime.web:create_web_app_from_environment"
@@ -47,7 +48,9 @@ UI_DIR_ENV = "QDASH_UI_DIR"
 """As in ``qdash.runtime.web``; repeated so option checks import no web code."""
 
 UI_DEV_PORT = 5713
-"""The port of the Vite dev server (``bun run --cwd ui dev``), as in ``ui/vite.config.ts``."""
+"""The default port of the Vite dev server (``bun run --cwd ui dev``), as in ``ui/vite.config.ts``.
+
+``UI_DEV_PORT`` overrides it, there and here."""
 CORS_ORIGINS_ENV = "API_CORS_ORIGINS"
 
 logger = logging.getLogger(__name__)
@@ -172,21 +175,58 @@ def hmr_command(api_url: str) -> str:
     return f"API_URL={api_url}/api bun run --cwd ui dev"
 
 
-def dev_cors_environment(environ: Mapping[str, str] | None = None) -> dict[str, str]:
+def ui_dev_origins(port: int, hosts: Sequence[str] = ()) -> list[str]:
+    """The browser origins of a Vite dev server on ``port``: localhost, 127.0.0.1, ``hosts``."""
+    names = dict.fromkeys(("localhost", "127.0.0.1", *hosts))
+    return [f"http://{host}:{port}" for host in names]
+
+
+def _explicit_cors_origins(env: Mapping[str, str]) -> list[str] | None:
+    """The origins ``API_CORS_ORIGINS`` (a JSON list) or ``CLIENT_URL`` choose, or None."""
+    value = env.get(CORS_ORIGINS_ENV, "").strip()
+    if value:
+        try:
+            parsed = json.loads(value)
+        except json.JSONDecodeError:
+            return None
+        if isinstance(parsed, list) and all(isinstance(item, str) for item in parsed):
+            return list(parsed)
+        return None
+    client_url = env.get("CLIENT_URL", "").strip()
+    return [client_url] if client_url else None
+
+
+def dev_cors_environment(
+    environ: Mapping[str, str] | None = None,
+    *,
+    ui_dev_port: int | None = None,
+    ui_dev_hosts: Sequence[str] = (),
+) -> dict[str, str]:
     """The variables ``--dev`` adds so the Vite dev server's origin may call the API.
 
-    Nothing is added when ``API_CORS_ORIGINS`` or ``CLIENT_URL`` already chooses the origins.
-    The local defaults of ``qdash.config`` are kept next to the dev server's origins.
+    Without ``ui_dev_port``, the Vite port is ``UI_DEV_PORT`` (default 5713), and nothing is
+    added when ``API_CORS_ORIGINS`` or ``CLIENT_URL`` already chooses the origins.
+    ``ui_dev_port`` names a Vite dev server the local runtime manages: its origins are always
+    added, after the origins ``API_CORS_ORIGINS`` or ``CLIENT_URL`` choose, so an ephemeral
+    port that cannot be known in advance is still allowed. An ``API_CORS_ORIGINS`` that is not
+    a JSON list of strings is left for the API to reject. The local defaults of
+    ``qdash.config`` are kept next to the dev server's origins.
     """
     env = os.environ if environ is None else environ
-    if env.get(CORS_ORIGINS_ENV, "").strip() or env.get("CLIENT_URL", "").strip():
-        return {}
-    ui_port = env.get("UI_PORT", "").strip() or "5714"
-    origins = [
-        f"http://{host}:{port}"
-        for port in (str(UI_DEV_PORT), ui_port)
-        for host in ("localhost", "127.0.0.1")
-    ]
+    explicit = _explicit_cors_origins(env)
+    if ui_dev_port is None:
+        if env.get(CORS_ORIGINS_ENV, "").strip() or env.get("CLIENT_URL", "").strip():
+            return {}
+        port_value = env.get("UI_DEV_PORT", "").strip()
+        port = int(port_value) if port_value.isdigit() else UI_DEV_PORT
+    else:
+        if env.get(CORS_ORIGINS_ENV, "").strip() and explicit is None:
+            return {}
+        port = ui_dev_port
+    if explicit is None:
+        ui_port = env.get("UI_PORT", "").strip() or "5714"
+        explicit = [f"http://{host}:{ui_port}" for host in ("localhost", "127.0.0.1")]
+    origins = [*ui_dev_origins(port, ui_dev_hosts), *explicit]
     return {CORS_ORIGINS_ENV: json.dumps(list(dict.fromkeys(origins)))}
 
 

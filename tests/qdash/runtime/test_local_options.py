@@ -294,3 +294,26 @@ def test_a_migration_that_outlives_sigkill_keeps_the_state_and_the_ephemeral_hom
         for record in state.services if state else []:
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(record.pid, signal.SIGKILL)
+
+
+def test_dev_without_bun_fails_before_any_service_starts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from qdash.runtime import server as server_module
+
+    checkout = tmp_path / "checkout"
+    (checkout / "ui").mkdir(parents=True)
+    (checkout / "ui" / "package.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(server_module, "checkout_root", lambda: checkout)
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    resolved: list[Any] = []
+    monkeypatch.setattr(mongod, "resolve_mongod", lambda *a, **k: resolved.append(a))
+    server, options = _free_options(tmp_path)
+    stream, console = _console()
+    dev = ServerOptions(port=server.port, dev=True)
+    assert local.run_local_server(dev, options, console, stop_event=threading.Event()) == 1
+    out = stream.getvalue()
+    assert "bun is not on PATH" in out
+    assert "--no-ui" in out
+    assert resolved == [], "mongod is never resolved"
+    assert not (tmp_path / "home" / "run" / "server.json").exists()
