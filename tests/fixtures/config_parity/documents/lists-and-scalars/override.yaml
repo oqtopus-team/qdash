@@ -1,0 +1,4 @@
+backends:
+  - qubex_emulator
+retries: 5
+mode: quick

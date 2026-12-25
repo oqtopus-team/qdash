@@ -1,6 +1,6 @@
 ---
 title: "Run Without Docker"
-description: "How to install the qdash-app package, start QDash with qdash server start, sign in with the generated admin, try the Qubex emulator demo, configure the instance, and upgrade or roll back."
+description: "How to install the qdash-app package, start QDash with qdash server start, sign in with the generated admin, try the Qubex emulator demo, configure the instance, run several instances on one host, and upgrade or roll back."
 ---
 
 `qdash server start` runs a complete QDash instance on one machine without Docker: MongoDB,
@@ -197,7 +197,9 @@ set, a local instance sets it to the **Prefect server** address, because only th
 proxy serves `/prefect`; `--ephemeral --demo` always uses its own Prefect server.
 
 Set `CLIENT_URL` and `QDASH_PREFECT_PUBLIC_URL` when browsers reach the instance at another
-address, such as through a reverse proxy. A Docker Compose `.env` sets `UI_PORT` and
+address, such as through a reverse proxy. With `QDASH_PREFECT_PUBLIC_URL` set, the Prefect UI
+calls its API at that address plus `/api`, so serve the Prefect server at the root of its own
+host name, as in [Route Each Instance Through Caddy](#route-each-instance-through-caddy). A Docker Compose `.env` sets `UI_PORT` and
 `CLIENT_URL` to the Compose UI port, so remove both from a file you pass with `--env-file`.
 
 ### Check the Configuration
@@ -232,6 +234,176 @@ container uses it.
 `worker-stdout.log` for the worker, next to the logs QDash writes itself: `api.log`,
 `worker.log`, and `prefect.log` for flow runs. `--log-dir` or `QDASH_LOG_DIR` moves the logs
 QDash writes.
+
+## Run Multiple Instances on One Host
+
+One host can run several instances, such as `staging` and `dev`, when each has its own home,
+its own `--env-file`, and its own ports. An instance keeps its MongoDB data, Prefect database,
+calibration data, logs, run lock, and `config.d` in its home, so two homes share no state. A
+second `qdash server start` on a home that is already running exits with an error.
+
+### Separate the Homes and Settings
+
+Give each instance a home `/srv/qdash/<name>` and a settings file `/etc/qdash/<name>.env`, and
+choose three ports per instance:
+
+| Instance | `API_PORT` (API and web UI) | `--prefect-port` | `--mongo-port` |
+| --- | --- | --- | --- |
+| `staging` | `6715` | `4210` | `27028` |
+| `dev` | `7715` | `4220` | `27038` |
+
+Set every port. A port you set stops the start when it is busy, while a default port that is
+busy moves to the next free one with a warning and no longer matches your proxy.
+
+```bash title="/etc/qdash/staging.env"
+API_PORT=6715
+CLIENT_URL=https://staging.qdash.example.org
+QDASH_PREFECT_PUBLIC_URL=https://prefect-staging.qdash.example.org
+QDASH_MAX_PARALLEL_WORKERS=4
+QDASH_DASK_WORKER_MEMORY_LIMIT=2GiB
+QDASH_MONGO_MAX_POOL_SIZE=5
+```
+
+The file may hold credentials; [Run Each Instance with systemd](#run-each-instance-with-systemd)
+makes it readable only by root and the `qdash` account. Each instance reads its own
+`/srv/qdash/<name>/config.d`. Before the first start, check what the instance would use:
+
+```bash
+qdash server config view --home /srv/qdash/staging --env-file /etc/qdash/staging.env --show-sources
+qdash server config validate --home /srv/qdash/staging --env-file /etc/qdash/staging.env
+```
+
+The view shows the default Prefect and MongoDB ports, because `--prefect-port` and
+`--mongo-port` are options of `qdash server start` only. `qdash server status` and
+`qdash server stop` act on the instance in `--home`, or in `QDASH_HOME` or the default home
+without it, so always name the home:
+`sudo -u qdash /opt/qdash/venv/bin/qdash server status --home /srv/qdash/staging`.
+
+### Run Each Instance with systemd
+
+The services run as a system account from one shared installation. Prepare them once, as
+root:
+
+<Steps>
+
+1. Create the `qdash` account, which cannot log in:
+
+   ```bash
+   sudo useradd --system --home-dir /srv/qdash --shell /usr/sbin/nologin qdash
+   ```
+
+2. Install QDash into a shared virtual environment with Python 3.11, 3.12, or 3.13:
+
+   ```bash
+   sudo python3 -m venv /opt/qdash/venv
+   sudo /opt/qdash/venv/bin/pip install qdash-app
+   ```
+
+3. Create a home for each instance and the shared download cache, owned by `qdash`:
+
+   ```bash
+   sudo install -d -o qdash -g qdash -m 750 /srv/qdash/staging /srv/qdash/dev /var/cache/qdash
+   ```
+
+4. Let `qdash` read the settings files, and nobody else:
+
+   ```bash
+   sudo chown root:qdash /etc/qdash /etc/qdash/*.env
+   sudo chmod 750 /etc/qdash
+   sudo chmod 640 /etc/qdash/*.env
+   ```
+
+</Steps>
+
+A template unit starts the instance its name gives, so `qdash@staging` runs in
+`/srv/qdash/staging` with `/etc/qdash/staging.env`:
+
+```ini title="/etc/systemd/system/qdash@.service"
+[Unit]
+Description=QDash instance %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=qdash
+Group=qdash
+Environment=QDASH_HOME=/srv/qdash/%i
+# One MongoDB download for every instance.
+Environment=XDG_CACHE_HOME=/var/cache/qdash
+ExecStart=/opt/qdash/venv/bin/qdash server start --env-file /etc/qdash/%i.env $QDASH_INSTANCE_OPTIONS
+KillMode=mixed
+TimeoutStopSec=180
+Restart=on-failure
+RestartSec=10
+MemoryMax=8G
+CPUQuota=400%
+
+[Install]
+WantedBy=multi-user.target
+```
+
+`KillMode=mixed` sends SIGTERM to the `qdash` supervisor alone, which stops MongoDB, Prefect,
+the API, and the worker in order. `MemoryMax=` and `CPUQuota=` cap the instance with every
+process it starts. Set the ports, and any other limits, per instance with
+`sudo systemctl edit qdash@staging`:
+
+```ini title="/etc/systemd/system/qdash@staging.service.d/override.conf"
+[Service]
+Environment="QDASH_INSTANCE_OPTIONS=--prefect-port 4210 --mongo-port 27028"
+MemoryMax=16G
+CPUQuota=800%
+```
+
+Then run `sudo systemctl enable --now qdash@staging`. `journalctl -u qdash@staging` shows the
+supervisor's output; the services write to `logs/` in the home.
+
+### Route Each Instance Through Caddy
+
+A Caddy server on the host can give each instance its own host names: one for the API and web
+UI, which the API port serves together, and one for the Prefect server. The `CLIENT_URL` and
+`QDASH_PREFECT_PUBLIC_URL` of each instance's file must name the same addresses:
+
+```text title="/etc/caddy/Caddyfile"
+staging.qdash.example.org {
+	reverse_proxy 127.0.0.1:6715
+}
+
+prefect-staging.qdash.example.org {
+	basic_auth {
+		operator <hash from caddy hash-password>
+	}
+	reverse_proxy 127.0.0.1:4210
+}
+
+dev.qdash.example.org {
+	reverse_proxy 127.0.0.1:7715
+}
+```
+
+The Prefect server has no sign-in of its own; Docker Compose lets only signed-in QDash users
+reach it. Protect every Prefect host name, as `basic_auth` does here, or leave it off the proxy.
+MongoDB and the Prefect server always listen on `127.0.0.1`, and so does the API unless
+`--host` names another interface, so only the proxy reaches the instances from outside.
+
+### Size the Instances and Share Hardware
+
+Each instance runs its own MongoDB, Prefect server, API, and worker, and its worker starts up to
+`QDASH_MAX_PARALLEL_WORKERS` processes for a parallel step. Divide the host among the instances
+in their files; [Limit Parallel Calibration Workers](/user-guide/setup/#limit-parallel-calibration-workers)
+describes each setting:
+
+| Variable | Per instance |
+| --- | --- |
+| `QDASH_MAX_PARALLEL_WORKERS` | The instance's share of the CPU cores, such as `4` for `CPUQuota=400%`; the default `16` assumes the whole host |
+| `QDASH_DASK_WORKER_MEMORY_LIMIT` | `MemoryMax=` less what MongoDB, Prefect, and the API use, divided by `QDASH_MAX_PARALLEL_WORKERS` |
+| `QDASH_MONGO_MAX_POOL_SIZE` | Lower than the default `10`, such as `5`, so many worker processes keep few connections open |
+
+<Aside type="caution">
+Each instance keeps its execution lock in its own MongoDB, so instances never see each other's
+running calibrations. Let only one instance use a physical quantum device or a given
+`CONFIG_PATH`. Point every other instance at an emulator, such as `qubex_emulator`, or at
+another device.
+</Aside>
 
 ## Features Not Available Without Docker
 

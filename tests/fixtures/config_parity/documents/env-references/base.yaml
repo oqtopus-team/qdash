@@ -1,0 +1,6 @@
+braced: "${QDASH_PARITY_HOST}/api"
+bare: "$QDASH_PARITY_HOST"
+unset: "${QDASH_PARITY_UNSET}"
+with_default: "${QDASH_PARITY_UNSET:-fallback}"
+nested:
+  - "${QDASH_PARITY_HOST}"

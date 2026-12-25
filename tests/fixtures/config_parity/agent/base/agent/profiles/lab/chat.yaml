@@ -1,0 +1,3 @@
+chat_models:
+  - provider: openai
+    name: lab-chat

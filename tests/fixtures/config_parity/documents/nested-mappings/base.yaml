@@ -1,0 +1,7 @@
+ui:
+  theme: light
+  table:
+    page_size: 50
+    dense: false
+calibration:
+  default_flow: full
