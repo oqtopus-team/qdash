@@ -5,10 +5,11 @@
   and Prefect (``--no-proxy`` leaves it out), and the worker, stopped in reverse order on
   Ctrl-C (``qdash.runtime.local``). ``--ephemeral`` runs it in a temporary home deleted on
   exit; ``--external`` serves only the API and UI against the MongoDB and Prefect the
-  environment names, and starts or stops neither. A managed instance creates a local admin on
-  its first start (``qdash.runtime.bootstrap``);
-  ``--demo`` adds a chip on the ``qubex_emulator`` simulator, and ``--dev`` reloads on source
-  changes and, in a source checkout, runs the Vite dev server of the web UI.
+  environment names, and starts or stops neither; the API image runs it with
+  ``--server gunicorn``. A managed instance creates a local admin on its first start
+  (``qdash.runtime.bootstrap``); ``--demo`` adds a chip on the ``qubex_emulator`` simulator, and
+  ``--dev`` reloads on source changes and, in a source checkout, runs the Vite dev server of
+  the web UI.
 - ``qdash server status`` and ``qdash server stop`` show and stop the managed instance.
 - ``qdash server config view`` and ``qdash server config validate`` show and check the
   configuration a server would run with, without starting anything
@@ -49,6 +50,9 @@ PLUGIN_ENTRY_POINT_GROUP = "qdash.plugins"
 
 WORKER_ROLES = ("default", "backend")
 """The roles of ``qdash.workflow.start_worker``, repeated so ``--help`` imports no workflow code."""
+
+SERVERS = ("uvicorn", "gunicorn")
+"""The ``ServerName`` values of ``qdash.runtime.server``, repeated so ``--help`` does not import it."""
 
 EXIT_OK = 0
 EXIT_FAILURE = 1
@@ -150,8 +154,27 @@ def _home(args: argparse.Namespace) -> Path:
     return Path(args.home).expanduser().resolve() if args.home else qdash_home()
 
 
+def _server_options(args: argparse.Namespace) -> ServerOptions:
+    """The options of ``qdash server start``; raise ``ServerOptionsError`` for a bad number."""
+    from qdash.runtime.server import ServerOptions, parse_port, parse_workers
+
+    return ServerOptions(
+        host=args.host,
+        port=None if args.port is None else parse_port("--port", args.port),
+        workers=None if args.workers is None else parse_workers("--workers", args.workers),
+        reload=args.reload,
+        skip_migrations=args.skip_migrations,
+        ui=args.ui,
+        ui_dir=Path(args.ui_dir) if args.ui_dir else None,
+        dev=args.dev,
+        server=args.server,
+        forwarded_allow_ips=args.forwarded_allow_ips,
+        log_level=args.log_level,
+    )
+
+
 def _server_start(args: argparse.Namespace) -> int:
-    from qdash.runtime.server import ServerOptions, ServerOptionsError, start_server
+    from qdash.runtime.server import ServerOptionsError, start_server
 
     if args.external:
         given = [flag for name, flag in _LOCAL_ONLY_OPTIONS if getattr(args, name)]
@@ -175,16 +198,11 @@ def _server_start(args: argparse.Namespace) -> int:
 
     if not _load_env_file(args):
         return EXIT_USAGE
-    options = ServerOptions(
-        host=args.host,
-        port=args.port,
-        workers=args.workers,
-        reload=args.reload,
-        skip_migrations=args.skip_migrations,
-        ui=args.ui,
-        ui_dir=Path(args.ui_dir) if args.ui_dir else None,
-        dev=args.dev,
-    )
+    try:
+        options = _server_options(args)
+    except ServerOptionsError as exc:
+        _error(str(exc))
+        return EXIT_USAGE
     _path_overrides(args)
     if not args.external:
         # An ephemeral demo uses a temporary home and drops QDASH_CONFIG_OVERRIDE_DIR.
@@ -513,14 +531,36 @@ def _parser() -> argparse.ArgumentParser:
     )
     server_start.add_argument(
         "--port",
-        type=int,
         help=(
             "port browsers open: the web UI, /api, and /prefect (default: $API_PORT or 5715; "
             "free with --ephemeral)"
         ),
     )
     server_start.add_argument(
-        "--workers", type=int, default=1, help="number of server processes (default: 1)"
+        "--workers",
+        help="number of server processes (default: 1; with --server gunicorn, $API_WORKERS or 4)",
+    )
+    server_start.add_argument(
+        "--server",
+        choices=SERVERS,
+        default="uvicorn",
+        help=(
+            "server that runs the API (default: uvicorn); gunicorn, which the API image uses, "
+            "needs --external and serves no web UI"
+        ),
+    )
+    server_start.add_argument(
+        "--forwarded-allow-ips",
+        metavar="IPS",
+        help=(
+            "comma-separated proxies whose X-Forwarded headers the API trusts, or * for all; "
+            "needs --external (default: $FORWARDED_ALLOW_IPS or loopback)"
+        ),
+    )
+    server_start.add_argument(
+        "--log-level",
+        metavar="LEVEL",
+        help="log level of gunicorn itself; needs --server gunicorn (default: info)",
     )
     server_start.add_argument(
         "--reload",

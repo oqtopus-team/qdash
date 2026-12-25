@@ -8,13 +8,13 @@ import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 
 from qdash.runtime import cli
 from qdash.runtime.local import LocalOptions
-from qdash.runtime.server import ServerOptions
+from qdash.runtime.server import ServerName, ServerOptions
 from qdash.runtime.worker import WorkerOptions
 from qdash.workflow import start_worker
 
@@ -66,6 +66,7 @@ def test_help_lists_every_command(capsys: pytest.CaptureFixture[str]) -> None:
         (["server", "start", "--help"], ("--host", "--port", "--workers", "--reload")),
         (["server", "start", "--help"], ("--skip-migrations", "--config-dir", "--log-dir")),
         (["server", "start", "--help"], ("--ui", "--no-ui", "--ui-dir")),
+        (["server", "start", "--help"], ("--server", "--forwarded-allow-ips", "--log-level")),
         (["server", "start", "--help"], ("--ephemeral", "--external", "--no-worker", "--home")),
         (
             ["server", "start", "--help"],
@@ -96,6 +97,7 @@ def test_start_help_lists_options(
         ["server"],
         ["server", "restart"],
         ["server", "start", "--ephemeral", "--external"],
+        ["server", "start", "--external", "--server", "hypercorn"],
         ["worker", "start", "--role", "nope"],
     ],
 )
@@ -448,6 +450,48 @@ def test_server_start_reports_invalid_options(capsys: pytest.CaptureFixture[str]
     argv = ["server", "start", "--external", "--no-banner", "--reload", "--workers", "2"]
     assert cli.main(argv) == cli.EXIT_USAGE
     assert "--reload" in capsys.readouterr().err
+
+
+def test_server_start_gunicorn_options(monkeypatch: pytest.MonkeyPatch) -> None:
+    started: list[ServerOptions] = []
+    monkeypatch.setattr("qdash.runtime.server.start_server", started.append)
+    argv = [
+        "server", "start", "--external", "--no-ui", "--no-banner", "--server", "gunicorn",
+        "--host", "::", "--forwarded-allow-ips", "*", "--log-level", "debug",
+    ]  # fmt: skip
+    assert cli.main(argv) == 0
+    assert started == [
+        ServerOptions(
+            host="::", ui=False, server="gunicorn", forwarded_allow_ips="*", log_level="debug"
+        )
+    ]
+
+
+def test_servers_match_the_server_names() -> None:
+    assert get_args(ServerName) == cli.SERVERS
+
+
+@pytest.mark.parametrize(
+    ("argv", "message"),
+    [
+        (["--external", "--server", "gunicorn", "--reload"], "--reload cannot be combined"),
+        (["--external", "--server", "gunicorn", "--dev"], "--dev cannot be combined"),
+        (["--external", "--server", "gunicorn", "--ui"], "--ui cannot be combined"),
+        (["--external", "--server", "gunicorn", "--ui-dir", "d"], "--ui-dir cannot be combined"),
+        (["--external", "--log-level", "debug"], "--log-level needs --server gunicorn"),
+        (["--server", "gunicorn"], "--server gunicorn can only be used with --external"),
+        (["--ephemeral", "--server", "gunicorn"], "--server gunicorn can only be used"),
+        (["--forwarded-allow-ips", "*"], "--forwarded-allow-ips can only be used with --external"),
+        (["--log-level", "debug"], "--log-level can only be used with --external"),
+    ],
+)
+def test_server_start_rejects_unusable_server_options(
+    capsys: pytest.CaptureFixture[str], argv: list[str], message: str
+) -> None:
+    assert cli.main(["server", "start", "--no-banner", *argv]) == cli.EXIT_USAGE
+    captured = capsys.readouterr()
+    assert message in captured.err
+    assert captured.out == ""
 
 
 def test_worker_start_forwards_options(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

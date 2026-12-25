@@ -219,9 +219,10 @@ ENV QDASH_SOURCE_ROOT=/app/source/qdash
 # Written once per deployment by agent-runtime on its first start; mounted read-only here.
 ENV AGENT_RUNTIME_TOKEN_FILE=/run/agent-runtime-auth/token
 
-# Pending database migrations run first, once, before gunicorn forks its workers. They are in
-# CMD, not an ENTRYPOINT, so one-off commands (`docker compose run --rm api ...`) skip them.
-CMD ["sh", "-c", "python -m qdash.dbmodel.migration run --execute && exec gunicorn qdash.api.main:app --workers ${API_WORKERS:-4} --worker-class uvicorn.workers.UvicornWorker --bind :${API_PORT:-5715} --forwarded-allow-ips=*"]
+# Pending database migrations run first, once; `qdash` then execs gunicorn, which binds API_PORT
+# (default 5715) with API_WORKERS workers (default 4). This is CMD, not an ENTRYPOINT, so one-off
+# commands (`docker compose run --rm api ...`) skip the migrations.
+CMD ["qdash", "server", "start", "--external", "--no-ui", "--no-banner", "--server", "gunicorn", "--host", "0.0.0.0", "--forwarded-allow-ips", "*"]
 
 # worker-base: QDash core, the SDKs, and the default config without the workspace plugins.
 # A custom backend's image starts FROM it and installs its plugin with `uv pip install`

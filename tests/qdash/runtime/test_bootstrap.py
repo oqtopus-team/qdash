@@ -133,6 +133,25 @@ def test_an_existing_user_turns_the_admin_setup_off(credentials_file: Path) -> N
     assert not credentials_file.exists()
 
 
+def test_an_admin_another_process_creates_meanwhile_is_kept(
+    credentials_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from qdash.dbmodel.project import ProjectDocument
+    from qdash.repository.user import MongoUserRepository
+
+    _insert_user("admin")
+    [before] = _users()
+    monkeypatch.setattr(MongoUserRepository, "count", lambda _self: 0)
+
+    report = run_bootstrap(credentials_file, environ={})
+
+    assert report.admin == "skipped ('admin' already exists)"
+    assert report.project_id is None
+    [user] = _users()
+    assert user.model_dump() == before.model_dump()
+    assert ProjectDocument.find({}).run() == []
+
+
 def test_an_environment_admin_is_left_to_the_api(credentials_file: Path) -> None:
     environ = {"QDASH_ADMIN_USERNAME": "root", "QDASH_ADMIN_PASSWORD": "from-env"}
 

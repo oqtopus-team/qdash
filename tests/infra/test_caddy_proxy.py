@@ -16,7 +16,6 @@ import http.client
 import json
 import os
 import re
-import shlex
 import shutil
 import socket
 import subprocess
@@ -35,11 +34,12 @@ from typing_extensions import override
 
 from qdash.api.lib.prefect_access import is_prefect_read_request
 from qdash.api.services.flow.execution import _flow_run_url
-from qdash.runtime import port_lock
+from qdash.runtime import cli, port_lock
 from qdash.runtime.instance import InstanceLayout
 from qdash.runtime.local import http_ready
 from qdash.runtime.local_caddy import ProxyPlan, caddy_env, caddy_service, write_runtime_config
 from qdash.runtime.port_lock import PortLock, PortReservedError
+from qdash.runtime.server import gunicorn_argv
 from qdash.runtime.supervisor import ServiceSpec, StartupError
 
 # Module-scoped fixtures are built once per worker, so pytest-xdist's loadgroup keeps
@@ -327,19 +327,6 @@ def caddy(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Any]]:
             server.server_close()
 
 
-def server_command(command: str | list[str]) -> list[str]:
-    """Return the server part of a Compose command, without the steps that run before it.
-
-    The api service runs ``sh -c "<migrations> && exec gunicorn ..."``; only the gunicorn
-    command is kept, so these tests never migrate a database. A plain string or list
-    command is returned as its arguments.
-    """
-    arguments = shlex.split(command) if isinstance(command, str) else list(command)
-    if arguments[:2] == ["sh", "-c"] and len(arguments) == 3:
-        arguments = shlex.split(arguments[2].rsplit("&&", 1)[-1])
-    return arguments[1:] if arguments[:1] == ["exec"] else arguments
-
-
 def compose_environment(service: dict[str, Any]) -> dict[str, str]:
     """Return a Compose service's environment, written as a mapping or as KEY=VALUE items."""
     environment = service.get("environment") or {}
@@ -353,45 +340,21 @@ def compose_defaults(argument: str) -> str:
     return re.sub(r"\$\{\w+:-([^}]*)\}", r"\1", argument)
 
 
-def compose_server_command() -> list[str]:
-    """Return compose.yaml's api server command with unset variables at their defaults."""
+def compose_server_argv() -> list[str]:
+    """The gunicorn command compose.yaml's api service execs, with unset variables at defaults."""
     compose = yaml.safe_load((REPO_ROOT / "compose.yaml").read_text())
-    return [compose_defaults(a) for a in server_command(compose["services"]["api"]["command"])]
+    program, *arguments = [compose_defaults(a) for a in compose["services"]["api"]["command"]]
+    assert program == "qdash"
+    return gunicorn_argv(cli._server_options(cli._parser().parse_args(arguments)))
 
 
 def compose_api_command(module: str, port: int) -> list[str]:
-    """Return the api service command of compose.yaml for a local app module and port."""
-    command = compose_server_command()
+    """That gunicorn command, without the migrations, for a local app module and port."""
+    command = compose_server_argv()
     assert command[:2] == ["gunicorn", "qdash.api.main:app"], command
-    local: list[str] = [sys.executable, "-m", "gunicorn", module]
-    arguments = iter(command[2:])
-    for argument in arguments:
-        if argument == "--reload":
-            continue
-        if argument in {"--workers", "--bind"}:
-            next(arguments)
-            local += [argument, "1" if argument == "--workers" else f"127.0.0.1:{port}"]
-            continue
-        local.append(argument)
-    return local
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        "gunicorn qdash.api.main:app --bind :5715",
-        ["gunicorn", "qdash.api.main:app", "--bind", ":5715"],
-        [
-            "sh",
-            "-c",
-            "python -m qdash.dbmodel.migration run --execute && exec gunicorn qdash.api.main:app --bind :5715",
-        ],
-    ],
-    ids=["string", "list", "shell-with-migrations"],
-)
-def test_server_command_keeps_only_the_server(command: str | list[str]) -> None:
-    """These tests run compose.yaml's server, never the migrations that precede it."""
-    assert server_command(command) == ["gunicorn", "qdash.api.main:app", "--bind", ":5715"]
+    command[command.index("--workers") + 1] = "1"
+    command[command.index("--bind") + 1] = f"127.0.0.1:{port}"
+    return [sys.executable, "-m", "gunicorn", module, *command[2:]]
 
 
 def test_compose_api_command_runs_one_local_gunicorn_worker() -> None:
@@ -402,16 +365,15 @@ def test_compose_api_command_runs_one_local_gunicorn_worker() -> None:
     assert command[command.index("--workers") + 1] == "1"
     assert command[command.index("--bind") + 1] == "127.0.0.1:8123"
     assert "--forwarded-allow-ips=*" in command
-    assert not [argument for argument in command if "migration" in argument]
 
 
 def test_compose_api_server_runs_without_reload_at_info_level() -> None:
     """The deployed API neither watches files nor logs at debug unless configured to."""
     compose = yaml.safe_load((REPO_ROOT / "compose.yaml").read_text())
-    raw = server_command(compose["services"]["api"]["command"])
-    command = compose_server_command()
+    raw = compose["services"]["api"]["command"]
+    command = compose_server_argv()
 
-    assert "--reload" not in command
+    assert "--reload" not in raw
     assert raw[raw.index("--workers") + 1] == "${API_WORKERS:-4}"
     assert raw[raw.index("--log-level") + 1] == "${API_LOG_LEVEL:-info}"
     assert command[command.index("--workers") + 1] == "4"
@@ -420,7 +382,7 @@ def test_compose_api_server_runs_without_reload_at_info_level() -> None:
 
 def test_compose_defaults_resolves_unset_variables() -> None:
     assert compose_defaults(":${API_PORT:-5715}") == ":5715"
-    assert compose_defaults("--forwarded-allow-ips=*") == "--forwarded-allow-ips=*"
+    assert compose_defaults("*") == "*"
 
 
 def test_compose_environment_reads_mappings_and_lists() -> None:
