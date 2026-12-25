@@ -16,6 +16,7 @@ from qdash.api.services.execution_reconciliation import (
     MISSING_FLOW_RUN_GRACE_SECONDS,
     ORPHAN_LOCK_GRACE_SECONDS,
 )
+from qdash.common.execution_resources import MIGRATION_LOCK_LEASE
 from qdash.common.utils.datetime import now
 from qdash.dbmodel.execution_lock import ExecutionLockDocument
 from qdash.repository.execution_lock import MongoExecutionLockRepository
@@ -133,6 +134,54 @@ def test_an_unrecorded_claim_is_released_after_the_grace_window(
     # A recorded owner is never an orphan, however old its claim.
     assert result.lock is True
     assert _owners() == ["recorded"]
+
+
+_MIGRATION_OWNER = "migration:rename-quel3-capture-delay-ns-v1:" + "0" * 32
+
+
+def test_a_migration_claim_outlives_the_orphan_grace_window(monkeypatch: Any, init_db: Any) -> None:
+    """A running database migration records no execution, yet keeps executions out."""
+    _claim(_MIGRATION_OWNER)
+    _age_claim(_MIGRATION_OWNER, 5 * 60)
+    _stub_prefect(monkeypatch, [])
+
+    _make_service().reconcile_project_locks(PROJECT_ID)
+
+    assert ORPHAN_LOCK_GRACE_SECONDS < 5 * 60
+    assert _owners() == [_MIGRATION_OWNER]
+
+
+def test_a_migration_claim_is_released_after_its_lease(monkeypatch: Any, init_db: Any) -> None:
+    """A migration that died holding its claim stops blocking executions after the lease."""
+    _claim(_MIGRATION_OWNER)
+    _age_claim(_MIGRATION_OWNER, MIGRATION_LOCK_LEASE.total_seconds() + 60)
+    _stub_prefect(monkeypatch, [])
+
+    _make_service().reconcile_project_locks(PROJECT_ID)
+
+    assert _owners() == []
+
+
+def test_a_migration_claim_renewed_after_it_was_read_is_kept(
+    monkeypatch: Any, init_db: Any
+) -> None:
+    """The migration renews its lease between the reconciler's read and its release."""
+    _claim(_MIGRATION_OWNER)
+    _age_claim(_MIGRATION_OWNER, MIGRATION_LOCK_LEASE.total_seconds() + 60)
+    _stub_prefect(monkeypatch, [])
+    original_list_claims = MongoExecutionLockRepository.list_claims
+
+    def list_then_renew(self: MongoExecutionLockRepository, project_id: str) -> Any:
+        claims = original_list_claims(self, project_id)
+        _age_claim(_MIGRATION_OWNER, 0)
+        return claims
+
+    monkeypatch.setattr(MongoExecutionLockRepository, "list_claims", list_then_renew)
+
+    _make_service().reconcile_project_locks(PROJECT_ID)
+
+    assert _owners() == [_MIGRATION_OWNER]
+    assert MongoExecutionLockRepository().is_locked(PROJECT_ID)
 
 
 def test_a_legacy_claim_without_a_timestamp_ages_from_the_lock_record(
