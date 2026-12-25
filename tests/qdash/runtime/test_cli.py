@@ -279,6 +279,7 @@ def test_server_start_local_options(monkeypatch: pytest.MonkeyPatch, tmp_path: P
 
 def test_server_start_demo_dev_ephemeral(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = _record_local(monkeypatch)
+    monkeypatch.setattr("qdash.runtime.bootstrap.demo_backend_problem", lambda: None)
     argv = ["server", "start", "--demo", "--dev", "--ephemeral", "--ui-dev-port", "15713"]
     assert cli.main(argv) == 0
     assert calls == [

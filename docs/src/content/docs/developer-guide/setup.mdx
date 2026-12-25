@@ -34,15 +34,16 @@ For day-to-day Core and UI work, run these from the repository root with mise:
    mise run setup
    ```
 
-3. Start an isolated demo with API reload and Vite hot reload, without `.env` or Docker:
+3. Start an isolated instance with API reload and Vite hot reload, without `.env` or Docker:
 
    ```bash
    mise run dev
    ```
 
-   It runs `uv run qdash server start --demo --dev --ephemeral` and appends extra arguments,
-   such as `mise run dev -- --no-ui`. Each worktree gets its own instance; see
-   [Run Natively Without Docker](#run-natively-without-docker).
+   It runs `uv run qdash server start --dev --ephemeral` and appends extra arguments, such as
+   `mise run dev -- --no-ui`. For the demo chip on the `qubex_emulator` simulator, run
+   `mise run setup-plugins` and then `mise run dev -- --demo`. Each worktree gets its own
+   instance; see [Run Natively Without Docker](#run-natively-without-docker).
 
 4. While editing, run `mise run check-core` or `task check-fast`. Both run in parallel across
    worktrees; see [Check Core Without Docker](#check-core-without-docker).
@@ -209,11 +210,12 @@ A successful build ends with `[build] Complete!`.
 
 `qdash server start --dev` runs the managed local instance of
 [Run Without Docker](/user-guide/setup/native/) from the checkout, with no images to rebuild.
-`mise run dev` starts an isolated demo with it:
+`mise run dev` starts an isolated instance with it:
 
 ```bash
-mise run dev                     # uv run qdash server start --demo --dev --ephemeral
+mise run dev                     # uv run qdash server start --dev --ephemeral
 mise run dev -- --no-ui          # extra arguments are appended
+mise run dev -- --demo           # the emulator demo; needs mise run setup-plugins
 ```
 
 To keep data between starts, run `uv run qdash server start --dev --demo` instead.
@@ -238,7 +240,9 @@ stay unavailable natively. Use `task dev-local` for the Agent Runtime; for the i
 runner, use the full Docker Compose stack with `task deploy-local`, because `task dev-local` runs
 metric scripts as local subprocesses.
 
-For an isolated demo per worktree, run `mise run dev` in each: every instance gets its own temporary data and free ports, including Vite's, and
+For an isolated demo per worktree, run `mise run dev -- --demo` in each, after
+`mise run setup-plugins`: every instance gets its own temporary data and free ports, including
+Vite's, and
 `qdash server stop --home <Home>` or Ctrl-C stops one without touching the others. An ephemeral
 demo ignores configuration directories, hardware settings, and service credentials from the
 environment, such as `QDASH_CONFIG_DIR`, `QUBEX_*`, `CONFIG_PATH`, `AWS_*`, and Slack or model

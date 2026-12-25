@@ -4,12 +4,15 @@ An empty database gets the ``admin`` user, its ``Local`` project, and a ``0600``
 file; any existing user turns the admin setup off, except the local admin an interrupted run
 left without its project. ``--demo`` adds the demo chip on ``qubex_emulator``, its directory in
 the configuration tree, and the task definitions without touching what exists. The password
-never reaches
-stdout, stderr, the logs, or the report.
+never reaches stdout, stderr, the logs, or the report.
+
+The demo tests need the ``qdash-qubex-emulator`` plugin; the Core-only environment of
+``mise run setup`` lacks it, so they are skipped there and checked to refuse instead.
 """
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import logging
 from typing import TYPE_CHECKING, Any
@@ -29,6 +32,12 @@ from qdash.runtime.bootstrap import (
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+HAS_EMULATOR = importlib.util.find_spec("qdash_qubex_emulator") is not None
+needs_emulator = pytest.mark.skipif(
+    not HAS_EMULATOR, reason="needs the qdash-qubex-emulator plugin (qdash-app[emulator])"
+)
+DEMO_CASES = [False, pytest.param(True, marks=needs_emulator)]
 
 
 @pytest.fixture
@@ -175,7 +184,7 @@ def _assert_linked_local_project(report: Any) -> Any:
     return project
 
 
-@pytest.mark.parametrize("demo", [False, True])
+@pytest.mark.parametrize("demo", DEMO_CASES)
 @pytest.mark.parametrize("step", ["create_project", "set_user_default_project"])
 def test_an_interrupted_setup_is_completed_on_retry(
     credentials_file: Path, monkeypatch: pytest.MonkeyPatch, step: str, *, demo: bool
@@ -266,16 +275,20 @@ def test_the_login_file_is_never_replaced(tmp_path: Path) -> None:
     assert "first" not in repr(loaded)
 
 
+@pytest.mark.parametrize("demo", DEMO_CASES)
 def test_the_password_never_reaches_the_output_or_the_logs(
     credentials_file: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     caplog: pytest.LogCaptureFixture,
+    *,
+    demo: bool,
 ) -> None:
     monkeypatch.setattr("qdash.api.db.session.init_db", lambda: None)
     caplog.set_level(logging.DEBUG)
 
-    status = bootstrap.main(["--credentials-file", str(credentials_file), "--demo"])
+    argv = ["--credentials-file", str(credentials_file), *(["--demo"] if demo else [])]
+    status = bootstrap.main(argv)
 
     assert status == 0
     password = json.loads(credentials_file.read_text(encoding="utf-8"))["password"]
@@ -292,6 +305,7 @@ def _chips() -> list[Any]:
     return ChipDocument.find({}).run()
 
 
+@needs_emulator
 def test_demo_adds_the_chip_backend_and_tasks_to_the_local_project(
     credentials_file: Path, config_tree: Path
 ) -> None:
@@ -328,6 +342,7 @@ def test_demo_adds_the_chip_backend_and_tasks_to_the_local_project(
     assert any("qubex_emulator simulator, no hardware" in line for line in report.lines())
 
 
+@needs_emulator
 def test_demo_twice_keeps_the_chip_and_its_calibration_data(
     credentials_file: Path, config_tree: Path
 ) -> None:
@@ -357,6 +372,7 @@ def test_demo_twice_keeps_the_chip_and_its_calibration_data(
     assert wiring.read_text(encoding="utf-8") == "edited: true\n"
 
 
+@needs_emulator
 def test_demo_never_touches_other_chips_or_task_definitions(credentials_file: Path) -> None:
     from qdash.api.services.chip.initializer import ChipInitializer
     from qdash.datamodel.task import TaskModel
@@ -388,6 +404,7 @@ def test_demo_never_touches_other_chips_or_task_definitions(credentials_file: Pa
     assert (t1.backend, t1.description) == ("qubex", "Hardware T1")
 
 
+@needs_emulator
 def test_demo_with_existing_users_uses_the_first_admin_project(credentials_file: Path) -> None:
     from qdash.api.services.project_service import ProjectService
     from qdash.datamodel.user import SystemRole
@@ -428,6 +445,7 @@ def test_demo_needs_the_emulator_plugin(
     assert _chips() == []
 
 
+@needs_emulator
 def test_demo_needs_the_simulator_library(monkeypatch: pytest.MonkeyPatch) -> None:
     import importlib.util
 
@@ -444,10 +462,23 @@ def test_demo_needs_the_simulator_library(monkeypatch: pytest.MonkeyPatch) -> No
     assert "qdash-qubex-emulator[backend]" in problem
 
 
+@needs_emulator
 def test_demo_backend_is_available_in_the_checkout() -> None:
     assert bootstrap.demo_backend_problem() is None
 
 
+@pytest.mark.skipif(HAS_EMULATOR, reason="the qdash-qubex-emulator plugin is installed")
+def test_core_without_the_emulator_refuses_the_demo(credentials_file: Path) -> None:
+    problem = bootstrap.demo_backend_problem()
+
+    assert problem is not None
+    assert "install qdash-app[emulator]" in problem
+    with pytest.raises(BootstrapError, match=r"requires the qubex_emulator plugin"):
+        run_bootstrap(credentials_file, demo=True, environ={})
+    assert _chips() == []
+
+
+@needs_emulator
 def test_demo_without_a_configuration_tree_fails_before_the_chip(
     credentials_file: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

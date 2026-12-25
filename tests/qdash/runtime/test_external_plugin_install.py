@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import importlib.util
 import json
 import os
 import shutil
@@ -170,7 +171,11 @@ def test_an_installed_external_plugin_is_discovered(tmp_path: Path) -> None:
     )
     assert probe.returncode == 0, probe.stderr
     report = json.loads(probe.stdout.strip().splitlines()[-1])
-    assert {"lab-example", "qubex_emulator"} <= set(report["plugins"])
-    assert {"lab_example", "qubex_emulator"} <= set(report["backends"])
+    assert "lab-example" in report["plugins"]
+    assert "lab_example" in report["backends"]
+    # The external plugin is discovered beside the installed ones, not instead of them.
+    if importlib.util.find_spec("qdash_qubex_emulator") is not None:
+        assert "qubex_emulator" in report["plugins"]
+        assert "qubex_emulator" in report["backends"]
     assert report["tasks"] == ["CheckLab"]
     assert Path(report["origin"]).is_relative_to(target)
