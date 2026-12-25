@@ -118,7 +118,7 @@ backend without a capability gets the behavior in the Default column.
 | `SessionModeCapability.task_mode(task_name)` | Single-task runs | `None` |
 | `BeforeTaskRunHook.before_task_run(task_name, qid)` | `TaskExecutor`, just before a task measures; raising refuses the run | No check |
 | `CalibrationNoteCapability.save_note(...)`, `update_note(...)` | `ResultSaver` (`update_note`, for accepted and rejected results); backend-owned setup/persistence (`save_note`) | No calibration note |
-| `SharedResourceCapability.resource_keys`, `mode`, `lock_scope`, `lock_timeout_s`, `cross_process` | Not called by core: it describes the lease the backend acquires and releases itself, for operators and plugin tests | No shared resource |
+| `SharedResourceCapability.resource_keys`, `mode`, `lock_scope`, `lock_timeout_s`, `cross_process` | `ExecutionRunner`, which logs these fields with the backend name after `connect()` succeeds; the backend acquires and releases the lease itself | No shared resource; nothing is logged |
 
 `ParameterExportCapability` and `ConfigSyncCapability` are independent: a backend that writes
 parameter files the configuration repository does not track offers only the first. The base
