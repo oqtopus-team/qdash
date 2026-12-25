@@ -3,9 +3,10 @@ title: "Run Without Docker"
 description: "How to install the qdash-app package, start QDash with qdash server start, sign in with the generated admin, try the Qubex emulator demo, configure the instance, run several instances on one host, and upgrade or roll back."
 ---
 
-`qdash server start` runs a complete QDash instance on one machine without Docker: MongoDB,
-a Prefect server, the API with the web UI, and the worker. Use it to evaluate QDash or to try
-calibration workflows on a simulated chip.
+`qdash server start` runs a complete QDash instance on one machine without Docker: MongoDB, a
+Prefect server, the API, the worker, and a Caddy proxy that serves the web UI, the API, and the
+Prefect UI from one address. Use it to evaluate QDash or to try calibration workflows on a
+simulated chip.
 
 <Aside type="caution">
 Running without Docker is a preview. Docker Compose remains the supported path for production
@@ -14,8 +15,8 @@ and laboratory hardware; use the [Docker Compose setup](/user-guide/setup/) ther
 
 ## Check the Platform
 
-The command downloads the official MongoDB build for the host on first start, so it runs where
-MongoDB publishes one:
+The command downloads the official MongoDB and Caddy builds for the host on first start. Caddy
+publishes one for every platform below, so the command runs where MongoDB publishes one:
 
 | Platform | Architectures |
 | --- | --- |
@@ -28,9 +29,12 @@ It needs Python 3.11, 3.12, or 3.13. Windows is not supported yet; use WSL with 
 another Linux distribution, point `--mongod-path` (or `QDASH_MONGOD_PATH`) at an installed
 `mongod`.
 
-The first start downloads MongoDB to `~/.cache/qdash/mongod` (`$XDG_CACHE_HOME/qdash/mongod`)
-and later starts reuse it, so they work offline. On a host without internet access, install
-MongoDB 9.0 from your own mirror and pass its `mongod` with `--mongod-path` instead.
+The first start downloads MongoDB to `~/.cache/qdash/mongod` and Caddy 2.11.9 to
+`~/.cache/qdash/caddy` (under `$XDG_CACHE_HOME` when it is set), and checks both against pinned
+SHA-256 digests. Later starts reuse them, so they work offline. On a host without internet
+access, install MongoDB 9.0 and Caddy from your own mirror and pass their binaries with
+`--mongod-path` and `--caddy-path` (or `QDASH_CADDY_PATH`) instead. To run without Caddy, see
+[Start Without the Proxy](#start-without-the-proxy).
 
 ## Install QDash
 
@@ -86,7 +90,7 @@ The `qubex_emulator` backend runs the production Qubex calibration tasks on a si
    uv run qdash server start --demo
    ```
 
-   The first start downloads MongoDB and can take a few minutes. The services table lists the
+   The first start downloads MongoDB and Caddy and can take a few minutes. The services table lists the
    web UI address, `http://127.0.0.1:5715` by default.
 
 3. Open the **Admin login** file the table names, `~/.local/share/qdash/config/admin-credentials.json`
@@ -153,6 +157,32 @@ These defaults keep each home's plugin data apart. Two instances share it only w
 them: by giving both the same `CONFIG_PATH` or plugin variable, or by linking a directory of one
 home into the other.
 
+## Open the Web UI, API, and Prefect
+
+Caddy is the only service browsers reach. It listens on `API_PORT` (`--port`), `5715` by
+default, and on the interface `--host` names, `127.0.0.1` by default:
+
+| Address | Serves |
+| --- | --- |
+| `http://127.0.0.1:5715` | Web UI |
+| `http://127.0.0.1:5715/api` | API |
+| `http://127.0.0.1:5715/prefect` | Prefect UI, for signed-in QDash users |
+
+As with Docker Compose, administrators can change Prefect objects and other users can only read
+them. The API and the Prefect server themselves listen on `127.0.0.1` only, on ports of their
+own.
+
+### Start Without the Proxy
+
+`--no-proxy` starts no Caddy and downloads none. The API then serves the web UI on `API_PORT`,
+and `/prefect` is not available: open the **Prefect server** address in the services table
+instead.
+
+<Aside type="caution">
+The Prefect server has no sign-in of its own. With `--no-proxy`, anyone who reaches its port can
+change its data. It listens on `127.0.0.1` only; do not publish it without access control.
+</Aside>
+
 ## Configure the Instance
 
 `qdash server start` and `qdash worker start` read their settings from environment variables,
@@ -214,18 +244,19 @@ and `qdash worker start` when the override directory does.
 ### Set the Public Address
 
 QDash builds the links it returns to its own pages, such as the execution URL of a task run,
-from `CLIENT_URL`, or from `http://localhost:<UI_PORT>` when `CLIENT_URL` is unset. Unless
-`UI_PORT` or `CLIENT_URL` is already set, a local instance sets `UI_PORT` to the port that serves
-the web UI: the API's own port, or the Vite dev server's port when `--dev` runs it. Links to a
-flow run in the Prefect UI come from `QDASH_PREFECT_PUBLIC_URL` instead. Unless it is already
-set, a local instance sets it to the **Prefect server** address, because only the Docker Compose
-proxy serves `/prefect`; `--ephemeral --demo` always uses its own Prefect server.
+from `CLIENT_URL`. Without it, they use the web UI address in the services table, such as
+`http://127.0.0.1:5715`, unless `UI_PORT` names another port. Open QDash at that address: a
+browser signed in at `127.0.0.1` is not signed in at `localhost`. Links to a flow run in the Prefect UI use the same address plus `/prefect`, unless
+`QDASH_PREFECT_PUBLIC_URL` names another; `--ephemeral --demo` always links to its own Prefect.
 
-Set `CLIENT_URL` and `QDASH_PREFECT_PUBLIC_URL` when browsers reach the instance at another
-address, such as through a reverse proxy. With `QDASH_PREFECT_PUBLIC_URL` set, the Prefect UI
-calls its API at that address plus `/api`, so serve the Prefect server at the root of its own
-host name, as in [Route Each Instance Through Caddy](#route-each-instance-through-caddy). A Docker Compose `.env` sets `UI_PORT` and
-`CLIENT_URL` to the Compose UI port, so remove both from a file you pass with `--env-file`.
+Set `CLIENT_URL` when browsers reach the instance at another address, such as through a reverse
+proxy that adds HTTPS, and leave `QDASH_PREFECT_PUBLIC_URL` unset. A Docker Compose `.env` sets
+`UI_PORT` and `CLIENT_URL` to the Compose UI port, so remove both from a file you pass with
+`--env-file`.
+
+With `--no-proxy`, `QDASH_PREFECT_PUBLIC_URL` defaults to the **Prefect server** address. If you
+set it, the Prefect UI calls its API at that address plus `/api`, so serve the Prefect server at
+the root of a host name of its own.
 
 ### Check the Configuration
 
@@ -242,7 +273,7 @@ qdash server config view --env-file ~/qdash/qdash.env --show-sources
 ```
 
 `qdash server config validate` checks the same configuration. It exits with status 1 on an
-error, such as an invalid port, a home or override directory inside `~/.config/qdash`, an
+error, such as an invalid port, a `QDASH_CADDY_PATH` that is not an executable file, a home or override directory inside `~/.config/qdash`, an
 override YAML file that does not parse, or a plugin configuration that cannot load, such as a
 `plugins/*.yaml` file with an unknown setting or a `config` that an enabled, installed plugin's
 `config_schema` rejects. The messages name the plugin and the setting, never its value. It only
@@ -253,15 +284,15 @@ Compose, such as `MONGO_HOST=mongo` or `/app/...` paths that do not exist:
 qdash server config validate --env-file ~/qdash/qdash.env
 ```
 
-Both commands accept `--home`, `--env-file`, and the directory options of
-`qdash server start`, so you can check another instance before you start it. `--json` prints
-the result for scripts, and `--external` evaluates the environment as `--external` or a
-container uses it.
+Both commands accept `--home`, `--env-file`, and the directory options of `qdash server start`,
+so you can check another instance before you start it. Pass `--no-proxy` if you start the
+instance with it. `--json` prints the result for scripts, and `--external` evaluates the
+environment as `--external` or a container uses it.
 
 ### Find the Logs
 
-`logs/` in the home holds the output of each service, such as `server.log` for the API and
-`worker-stdout.log` for the worker, next to the logs QDash writes itself: `api.log`,
+`logs/` in the home holds the output of each service, such as `server.log` for the API,
+`caddy.log` for the proxy, and `worker-stdout.log` for the worker, next to the logs QDash writes itself: `api.log`,
 `worker.log`, and `prefect.log` for flow runs. `--log-dir` or `QDASH_LOG_DIR` moves the logs
 QDash writes.
 
@@ -277,18 +308,19 @@ second `qdash server start` on a home that is already running exits with an erro
 Give each instance a home `/srv/qdash/<name>` and a settings file `/etc/qdash/<name>.env`, and
 choose three ports per instance:
 
-| Instance | `API_PORT` (API and web UI) | `--prefect-port` | `--mongo-port` |
+| Instance | `API_PORT` (Caddy) | `--prefect-port` | `--mongo-port` |
 | --- | --- | --- | --- |
 | `staging` | `6715` | `4210` | `27028` |
 | `dev` | `7715` | `4220` | `27038` |
 
 Set every port. A port you set stops the start when it is busy, while a default port that is
-busy moves to the next free one with a warning and no longer matches your proxy.
+busy moves to the next free one with a warning and no longer matches your proxy. The API behind
+Caddy takes any free port. Instances of one account reserve their ports in
+`/tmp/qdash-port-locks-<uid>`, so do not set `PrivateTmp=` in their systemd units.
 
 ```bash title="/etc/qdash/staging.env"
 API_PORT=6715
 CLIENT_URL=https://staging.qdash.example.org
-QDASH_PREFECT_PUBLIC_URL=https://prefect-staging.qdash.example.org
 QDASH_MAX_PARALLEL_WORKERS=4
 QDASH_DASK_WORKER_MEMORY_LIMIT=2GiB
 QDASH_MONGO_MAX_POOL_SIZE=5
@@ -358,7 +390,7 @@ Wants=network-online.target
 User=qdash
 Group=qdash
 Environment=QDASH_HOME=/srv/qdash/%i
-# One MongoDB download for every instance.
+# One MongoDB and Caddy download for every instance.
 Environment=XDG_CACHE_HOME=/var/cache/qdash
 ExecStart=/opt/qdash/venv/bin/qdash server start --env-file /etc/qdash/%i.env $QDASH_INSTANCE_OPTIONS
 KillMode=mixed
@@ -372,10 +404,10 @@ CPUQuota=400%
 WantedBy=multi-user.target
 ```
 
-`KillMode=mixed` sends SIGTERM to the `qdash` supervisor alone, which stops MongoDB, Prefect,
-the API, and the worker in order. `MemoryMax=` and `CPUQuota=` cap the instance with every
-process it starts. Set the ports, and any other limits, per instance with
-`sudo systemctl edit qdash@staging`:
+`KillMode=mixed` sends SIGTERM to the `qdash` supervisor alone, which stops the worker, Caddy,
+the API, Prefect, and MongoDB in order. `MemoryMax=` and `CPUQuota=` cap the instance with every
+process it starts. Set the ports, and any other limits, per instance with `sudo systemctl edit
+qdash@staging`:
 
 ```ini title="/etc/systemd/system/qdash@staging.service.d/override.conf"
 [Service]
@@ -389,20 +421,13 @@ supervisor's output; the services write to `logs/` in the home.
 
 ### Route Each Instance Through Caddy
 
-A Caddy server on the host can give each instance its own host names: one for the API and web
-UI, which the API port serves together, and one for the Prefect server. The `CLIENT_URL` and
-`QDASH_PREFECT_PUBLIC_URL` of each instance's file must name the same addresses:
+Each instance runs its own Caddy on its `API_PORT`. A Caddy server on the host can add HTTPS and
+give each instance one host name, which serves its web UI, API, and Prefect UI. The `CLIENT_URL`
+in each instance's file must name the same address:
 
 ```text title="/etc/caddy/Caddyfile"
 staging.qdash.example.org {
 	reverse_proxy 127.0.0.1:6715
-}
-
-prefect-staging.qdash.example.org {
-	basic_auth {
-		operator <hash from caddy hash-password>
-	}
-	reverse_proxy 127.0.0.1:4210
 }
 
 dev.qdash.example.org {
@@ -410,10 +435,10 @@ dev.qdash.example.org {
 }
 ```
 
-The Prefect server has no sign-in of its own; Docker Compose lets only signed-in QDash users
-reach it. Protect every Prefect host name, as `basic_auth` does here, or leave it off the proxy.
-MongoDB and the Prefect server always listen on `127.0.0.1`, and so does the API unless
-`--host` names another interface, so only the proxy reaches the instances from outside.
+`https://staging.qdash.example.org/prefect` requires a QDash sign-in. Do not route a host name to
+the `--prefect-port` itself, because the Prefect server has no sign-in of its own. MongoDB, the
+Prefect server, and the API always listen on `127.0.0.1`, and so does the instance's Caddy unless
+`--host` names another interface, so only the host's proxy is reachable from outside.
 
 ### Size the Instances and Share Hardware
 
@@ -443,9 +468,6 @@ The services table lists these under **Not available**:
   Runtime container.
 - Metric scripts run only in the isolated metric runner container; without it, running a
   metric script fails with an unavailable error.
-
-The Prefect UI is available at the **Prefect server** address in the services table, not under
-`/prefect`.
 
 ## Upgrade and Roll Back
 

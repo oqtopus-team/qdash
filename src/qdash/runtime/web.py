@@ -1,8 +1,8 @@
 """Serve the built web UI and the QDash API from one origin, for ``qdash server start``.
 
-The Docker Compose stack puts Caddy in front of the API (``config/caddy/``); a native
-``qdash server start`` has no proxy, so this ASGI application takes its place when a built
-UI is available. It routes requests the way ``Caddyfile`` and ``Caddyfile.common`` do:
+The Docker Compose stack and a managed ``qdash server start`` put Caddy in front of the API
+(``config/caddy/``). ``--no-proxy`` and ``--external`` run none, so this ASGI application takes
+its place when a built UI is available. It routes requests the way ``Caddyfile`` and ``Caddyfile.common`` do:
 
 - ``/api`` and ``/api/*`` go to the QDash API unchanged. The API keeps the ``/api`` prefix
   and its ``root_path`` removes it for routing, exactly as behind Caddy, so redirects, SSE
@@ -11,7 +11,7 @@ UI is available. It routes requests the way ``Caddyfile`` and ``Caddyfile.common
   writes it, in memory: nothing is written to the UI or package directory.
 - ``/assets/*`` are content-hashed build files, cached for good; a missing one is a 404.
 - ``/prefect`` and ``/mcp`` answer 503: the Prefect UI and the Agent Runtime's remote MCP
-  endpoint are other services that only the Compose stack proxies.
+  endpoint are other services, which only a proxy reaches.
 - Any other path is a file of the build, or a page of the app: ``index.html``, never cached.
 
 The API application ``qdash.api.main:app`` that gunicorn and Caddy run is not changed.
@@ -47,12 +47,12 @@ IMMUTABLE_CACHE = "public, max-age=31536000, immutable"
 NO_STORE = "no-store"
 
 UNAVAILABLE_SERVICES = {
-    "/prefect": "The Prefect UI is not available from `qdash server start`; open the Prefect "
-    "server's own address instead.",
+    "/prefect": "The Prefect UI is not available from `qdash server start` without its proxy; "
+    "open the Prefect server's own address instead.",
     "/mcp": "The remote MCP endpoint is not available from `qdash server start`; it is served "
     "by the Agent Runtime behind the Docker Compose proxy.",
 }
-"""Paths the Compose proxy sends to other services, with the reason each one is missing."""
+"""Paths Caddy sends to other services, with the reason each one is missing."""
 
 PAGE_REDIRECTS = {
     "/files": ("/config", 308),

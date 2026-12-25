@@ -2,9 +2,10 @@
 
 The local runtime (:mod:`qdash.runtime.local`) runs it as one more supervised service, after
 the API: ``bun run --cwd <checkout>/ui dev`` on the instance's own port, with ``API_URL``
-pointing ``/runtime-config.js`` at that instance's API. The API then serves only ``/api`` and
-allows the Vite origin through ``API_CORS_ORIGINS``, so instances in separate worktrees never
-call each other.
+pointing ``/runtime-config.js`` at that instance's API, so instances in separate worktrees
+never call each other. Behind the managed Caddy, Vite listens on loopback and the UI calls
+``/api`` on its own origin. With ``--no-proxy`` browsers open Vite itself; the API then serves
+only ``/api`` and allows the Vite origin through ``API_CORS_ORIGINS``.
 """
 
 from __future__ import annotations
@@ -43,11 +44,14 @@ def managed_ui_checkout(server: ServerOptions) -> Path | None:
     return root
 
 
-def validate_vite_options(server: ServerOptions, ui_dev_port: int | None) -> bool:
+def validate_vite_options(
+    server: ServerOptions, ui_dev_port: int | None, *, proxy: bool = False
+) -> bool:
     """Whether the Vite dev server runs; raise ``ServerOptionsError`` for options it rejects.
 
-    A wildcard ``--host`` is refused: the UI would have to name one address for the API and
-    the API one origin for the UI, and a wildcard is neither.
+    Without the managed Caddy (``proxy``), a wildcard ``--host`` is refused: the UI would have
+    to name one address for the API and the API one origin for the UI, and a wildcard is
+    neither. Caddy serves both from one origin, whatever the address.
     """
     from qdash.runtime.server import ServerOptionsError
 
@@ -58,12 +62,12 @@ def validate_vite_options(server: ServerOptions, ui_dev_port: int | None) -> boo
             "only then does QDash run the Vite dev server"
         )
         raise ServerOptionsError(msg)
-    if managed and server.host in WILDCARD_HOSTS:
+    if managed and not proxy and server.host in WILDCARD_HOSTS:
         shown = server.host or "''"
         msg = (
-            f"--dev runs the web UI's Vite dev server, which cannot use --host {shown}: "
-            "pass the address browsers open it on (for example --host 192.0.2.10), or pass "
-            "--no-ui or --ui-dir to run no Vite dev server"
+            f"--dev --no-proxy opens the web UI's Vite dev server, which cannot use --host {shown}: "
+            "leave out --no-proxy, pass the address browsers open it on (for example --host "
+            "192.0.2.10), or pass --no-ui or --ui-dir to run no Vite dev server"
         )
         raise ServerOptionsError(msg)
     return managed
@@ -102,7 +106,10 @@ def vite_argv(bun: str, checkout: Path, host: str, port: int) -> list[str]:
 
 
 def vite_env(base: Mapping[str, str], api_url: str, port: int) -> dict[str, str]:
-    """The Vite child's environment: ``/runtime-config.js`` points the UI at ``api_url``."""
+    """The Vite child's environment: ``/runtime-config.js`` points the UI at ``api_url``.
+
+    An empty ``api_url`` is the UI's own origin, behind Caddy.
+    """
     env = dict(base)
     # vite.config.ts reads PORT before UI_DEV_PORT, and the API URL under older names too.
     for name in ("PORT", "NEXT_PUBLIC_API_URL", "VITE_API_URL"):

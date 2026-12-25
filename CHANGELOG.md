@@ -204,7 +204,10 @@ Database migrations of 1.12.0, including the saved-flow import, are not reversed
   the `qubex` library, so until `qubex` is on PyPI it runs from a QDash checkout, and without the
   plugin it exits before starting any service. `--dev` reloads the API on source changes in a
   checkout and runs the web UI's Vite dev server with hot reload; `--demo --dev --ephemeral`
-  gives each worktree an isolated demo on its own ports. The server is
+  gives each worktree an isolated demo on its own ports. A managed Caddy 2.11.9 serves the web
+  UI, the API, and the Prefect UI at `/prefect`, for signed-in users, from one port with the
+  Docker Compose Caddyfiles; `--caddy-path` (`QDASH_CADDY_PATH`) names an installed one and
+  `--no-proxy` starts none. The server is
   published on PyPI as `qdash-app` until the `qdash` name is available; it installs the `qdash`
   Python package and the `qdash` command, plus a `qdash-app` alias. Docker Compose remains the
   production path.

@@ -8,8 +8,8 @@ package and the primary command stay ``qdash``.
 distribution owns. It is the only project of the server: the root Dockerfile installs its wheel
 in every API and worker image, so no dependency project under ``src/qdash`` remains.
 
-``hatch_build.py`` adds the default configuration under ``qdash/_resources/config`` and, when
-``ui/dist`` is built, the web UI under ``qdash/web``; ``QDASH_REQUIRE_UI_BUILD=1`` makes a
+``hatch_build.py`` adds the default configuration under ``qdash/_resources/config``, the Caddy
+files under ``qdash/_resources/caddy``, and, when ``ui/dist`` is built, the web UI under ``qdash/web``; ``QDASH_REQUIRE_UI_BUILD=1`` makes a
 missing UI build fail.
 """
 
@@ -45,8 +45,9 @@ OWNED_MODULES = (
     "qdash/workflow/",
 )
 """The server modules; backend plugins, such as qubex_emulator, ship in their own wheels."""
-RESOURCE_DIRS = ("qdash/_resources/config/", "qdash/web/")
-"""Package data hatch_build.py adds: the default configuration and the built web UI."""
+RESOURCE_DIRS = ("qdash/_resources/config/", "qdash/_resources/caddy/", "qdash/web/")
+"""Package data hatch_build.py adds: the configuration, the Caddy files, and the built UI."""
+BUNDLED_CADDY = ("Caddyfile", "Caddyfile.common")
 BUNDLED_CONFIG = (
     "app/logging/api.yaml",
     "app/logging/prefect.yaml",
@@ -289,6 +290,20 @@ def test_wheel_bundles_the_default_configuration(wheel_entries: list[str]) -> No
     assert bundled == sorted([*BUNDLED_CONFIG, *topologies])
 
 
+def test_wheel_bundles_the_caddy_files_unchanged(
+    built_distributions: tuple[Path, Path], wheel_entries: list[str]
+) -> None:
+    """The native server runs the Caddyfiles of the Docker image, byte for byte."""
+    prefix = "qdash/_resources/caddy/"
+    assert sorted(entry for entry in wheel_entries if entry.startswith(prefix)) == [
+        f"{prefix}{name}" for name in BUNDLED_CADDY
+    ]
+    with zipfile.ZipFile(built_distributions[1]) as wheel:
+        for name in BUNDLED_CADDY:
+            source = REPO_ROOT / "config" / "caddy" / name
+            assert wheel.read(f"{prefix}{name}") == source.read_bytes(), name
+
+
 def test_wheel_leaves_deployment_configuration_out(wheel_entries: list[str]) -> None:
     for excluded in ("qubex-config", "caddy", "agent", "qubex", "task-knowledge"):
         leaked = [entry for entry in wheel_entries if f"/config/{excluded}/" in entry]
@@ -302,6 +317,7 @@ def test_sdist_carries_the_configuration_and_the_build_hook(sdist_entries: list[
         f"config/{name}"
         for name in [
             *BUNDLED_CONFIG,
+            *(f"caddy/{name}" for name in BUNDLED_CADDY),
             *(
                 path.relative_to(REPO_ROOT / "config").as_posix()
                 for path in (REPO_ROOT / "config" / "domain" / "topologies").glob("*.yaml")

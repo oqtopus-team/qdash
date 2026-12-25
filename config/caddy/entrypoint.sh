@@ -1,14 +1,16 @@
 #!/bin/sh
 # Entry point of the caddy service image (ui/Dockerfile). Writes the deployment settings
-# the UI reads at startup to /srv/runtime-config.js, then runs Caddy, so one image serves
-# every deployment. The settings come from the container environment:
+# the UI reads at startup to runtime-config.js beside the built UI (/srv, or
+# QDASH_STATIC_ROOT), then runs Caddy, so one image serves every deployment. The settings come from the container environment:
 #   ENV            environment badge; empty shows none
 #   DEFAULT_THEME  theme before the user picks one (NEXT_PUBLIC_DEFAULT_THEME also accepted)
 #   TIMEZONE       display timezone; empty keeps the UI default
 #   API_URL        API base URL in the browser; default /api, the path Caddy proxies
 set -eu
 
-QDASH_STATIC_ROOT="${QDASH_STATIC_ROOT:-/srv}"
+# Exported for the Caddyfile, which reads the same two variables.
+export QDASH_STATIC_ROOT="${QDASH_STATIC_ROOT:-/srv}"
+export QDASH_RUNTIME_CONFIG_DIR="${QDASH_RUNTIME_CONFIG_DIR:-$QDASH_STATIC_ROOT}"
 
 # awk reads the values from its environment, so no shell quoting reaches the output.
 RUNTIME_ENV="${ENV:-}" \
@@ -34,7 +36,7 @@ RUNTIME_ENV="${ENV:-}" \
 			json(ENVIRON["RUNTIME_DEFAULT_THEME"]),
 			json(ENVIRON["RUNTIME_API_URL"]),
 			json(ENVIRON["RUNTIME_TIMEZONE"])
-	}' >"$QDASH_STATIC_ROOT/runtime-config.js.tmp"
-mv "$QDASH_STATIC_ROOT/runtime-config.js.tmp" "$QDASH_STATIC_ROOT/runtime-config.js"
+	}' >"$QDASH_RUNTIME_CONFIG_DIR/runtime-config.js.tmp"
+mv "$QDASH_RUNTIME_CONFIG_DIR/runtime-config.js.tmp" "$QDASH_RUNTIME_CONFIG_DIR/runtime-config.js"
 
 exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile

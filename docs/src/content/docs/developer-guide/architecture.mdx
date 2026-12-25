@@ -56,6 +56,12 @@ Caddyfile. When the container starts, `config/caddy/entrypoint.sh` writes `ENV` 
 that file are never cached. Internal services use Compose service names. Separate production
 stacks need different `ENV` and `UI_PORT` values.
 
+`qdash server start` runs the same Caddyfiles on the host. Every address and path that differs is
+an environment variable whose default is the container's value, such as
+`{$QDASH_STATIC_ROOT:/srv}`; `src/qdash/runtime/local_caddy.py` sets them for the instance. Add a
+route to the shared files, never to one deployment, and give a new variable a Compose default. The
+native Caddy has no Agent Runtime, so it sends `/mcp` to its own API, which answers 404.
+
 ### Development Routing
 
 `task dev-local` adds `compose.dev-local.yaml`: Caddy runs `config/caddy/Caddyfile.dev`, which
@@ -77,4 +83,5 @@ cancellation when changing proxy configuration.
 ### Proxy Tests
 
 Run `uv run pytest tests/infra tests/qdash/api/lib/test_prefect_access.py tests/qdash/api/routers/test_auth_prefect_access.py` from the repository root.
-Proxy integration tests need Caddy on `PATH` or `CADDY_BIN`; otherwise they skip.
+Proxy integration tests need Caddy on `PATH` or `CADDY_BIN`; otherwise they skip. They run the
+Caddyfiles with the environment of both deployments.

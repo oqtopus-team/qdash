@@ -337,8 +337,17 @@ def _abort_reply(replies: list[Any]) -> None:
             reply.close()
 
 
-def download(url: str, destination: Path, cancelled: Cancelled = _never) -> None:
+def download(
+    url: str,
+    destination: Path,
+    cancelled: Cancelled = _never,
+    *,
+    path_option: str = "--mongod-path",
+) -> None:
     """Stream ``url`` into ``destination`` over HTTPS; stop promptly when ``cancelled()``.
+
+    ``path_option`` is the option a failed download suggests instead;
+    :mod:`qdash.runtime.caddy` downloads through this function too.
 
     The transfer runs in a worker thread while this thread polls ``cancelled``. A server
     that stalls mid-response would otherwise block a socket read for the whole timeout, so
@@ -368,7 +377,7 @@ def download(url: str, destination: Path, cancelled: Cancelled = _never) -> None
         finally:
             done.set()
 
-    worker = threading.Thread(target=transfer, name="qdash-mongod-download", daemon=True)
+    worker = threading.Thread(target=transfer, name="qdash-download", daemon=True)
     worker.start()
     while not done.wait(CANCEL_POLL_SECONDS):
         if cancelled():
@@ -383,7 +392,7 @@ def download(url: str, destination: Path, cancelled: Cancelled = _never) -> None
         if isinstance(error, httpx.HTTPError):
             msg = (
                 f"could not download {url}: {type(error).__name__}: {error}. "
-                "Retry, or pass --mongod-path."
+                f"Retry, or pass {path_option}."
             )
             raise MongodError(msg) from error
         raise error

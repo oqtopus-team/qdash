@@ -1,7 +1,7 @@
 """Two managed instances on one host, each with its own home, ``--env-file``, and ``config.d``.
 
-A ``staging`` instance behind a reverse proxy and a ``dev`` instance on loopback share the
-host and the bundled configuration. Nothing of one may reach the other: not the lock, a
+A ``staging`` instance behind the host's reverse proxy and a ``dev`` instance on loopback share
+the host and the bundled configuration. Each runs its own Caddy, or none with ``--no-proxy``. Nothing of one may reach the other: not the lock, a
 directory, a port, the Prefect database, a public URL, a configuration override, the
 evaluated configuration, or the ``status`` and ``stop`` commands.
 """
@@ -32,6 +32,7 @@ from qdash.runtime.instance import (
     write_state,
 )
 from qdash.runtime.local import LocalOptions, Plan, Ports
+from qdash.runtime.local_caddy import ProxyPlan
 from qdash.runtime.local_env import service_env
 from qdash.runtime.local_mongo import MongoCredentials
 from qdash.runtime.processes import ProcessRecord
@@ -44,7 +45,6 @@ if TYPE_CHECKING:
 STAGING_ENV = """\
 API_PORT=6715
 CLIENT_URL=https://staging.qdash.example.org
-QDASH_PREFECT_PUBLIC_URL=https://prefect-staging.qdash.example.org
 QDASH_MAX_PARALLEL_WORKERS=4
 QDASH_MONGO_MAX_POOL_SIZE=5
 """
@@ -106,11 +106,11 @@ class Instance:
         load_env_file(str(self.env_file), env)
         return env
 
-    def children_env(self, shell: dict[str, str]) -> dict[str, str]:
+    def children_env(self, shell: dict[str, str], *, proxy: bool = True) -> dict[str, str]:
         """``service_env`` of a supervisor started from ``shell`` with ``--env-file``."""
         inherited = dict(shell)
         load_env_file(str(self.env_file), inherited)
-        return service_env(self.layout, self.ports, self.credentials, inherited)
+        return service_env(self.layout, self.ports, self.credentials, inherited, proxy=proxy)
 
 
 @pytest.fixture(autouse=True)
@@ -134,14 +134,14 @@ def instances(tmp_path: Path) -> tuple[Instance, Instance]:
         "staging",
         InstanceLayout(tmp_path / "srv" / "staging"),
         etc / "staging.env",
-        Ports(api=6715, prefect=4200, mongo=27018),
+        Ports(api=6715, prefect=4200, mongo=27018, api_internal=36715),
         MongoCredentials("qdash-staging", "staging-secret"),
     )
     dev = Instance(
         "dev",
         InstanceLayout(tmp_path / "srv" / "dev"),
         etc / "dev.env",
-        Ports(api=7715, prefect=4201, mongo=27019),
+        Ports(api=7715, prefect=4201, mongo=27019, api_internal=37715),
         MongoCredentials("qdash-dev", "dev-secret"),
     )
     for instance in (staging, dev):
@@ -201,12 +201,13 @@ def test_each_home_has_its_own_lock(tmp_path: Path, instances: tuple[Instance, I
     assert staging.layout.lock_file != dev.layout.lock_file
 
 
+@pytest.mark.parametrize("proxy", [True, False])
 def test_services_get_their_own_directories_ports_and_database(
-    instances: tuple[Instance, Instance],
+    instances: tuple[Instance, Instance], proxy: bool
 ) -> None:
     staging, dev = instances
     shell = {"PATH": "/usr/bin", "LANG": "C.UTF-8"}
-    envs = {instance.name: instance.children_env(shell) for instance in instances}
+    envs = {instance.name: instance.children_env(shell, proxy=proxy) for instance in instances}
 
     for instance, other in ((staging, dev), (dev, staging)):
         env = envs[instance.name]
@@ -227,24 +228,39 @@ def test_services_get_their_own_directories_ports_and_database(
         assert env["MONGO_INITDB_ROOT_USERNAME"] == instance.credentials.username
         assert _mentions(env, other) == []
 
-    # staging is reached through its proxy; dev links to its own loopback ports.
+    # staging is reached through the host's proxy; dev links to its own loopback ports.
     assert envs["staging"]["CLIENT_URL"] == "https://staging.qdash.example.org"
     assert "UI_PORT" not in envs["staging"]
-    assert envs["staging"]["QDASH_PREFECT_PUBLIC_URL"] == (
-        "https://prefect-staging.qdash.example.org"
-    )
-    assert envs["staging"]["PREFECT_SERVER_UI_API_URL"] == (
-        "https://prefect-staging.qdash.example.org/api"
-    )
     assert "CLIENT_URL" not in envs["dev"]
     assert envs["dev"]["UI_PORT"] == "7715"
-    assert envs["dev"]["QDASH_PREFECT_PUBLIC_URL"] == "http://127.0.0.1:4201"
-    assert "PREFECT_SERVER_UI_API_URL" not in envs["dev"]
+    for instance in instances:
+        env = envs[instance.name]
+        if proxy:
+            # <public URL>/prefect, which each instance's own Caddy serves.
+            assert "QDASH_PREFECT_PUBLIC_URL" not in env
+            assert env["PREFECT_SERVER_UI_API_URL"] == "/prefect/api"
+            assert env["PREFECT_SERVER_UI_STATIC_DIRECTORY"] == str(instance.layout.prefect_ui_dir)
+        else:
+            assert env["QDASH_PREFECT_PUBLIC_URL"] == f"http://127.0.0.1:{instance.ports.prefect}"
+            assert "PREFECT_SERVER_UI_API_URL" not in env
     assert envs["staging"]["QDASH_MAX_PARALLEL_WORKERS"] == "4"
     assert envs["dev"]["QDASH_MAX_PARALLEL_WORKERS"] == "2"
 
 
-def _plan(instance: Instance) -> Plan:
+def test_an_explicit_prefect_url_stays_in_its_instance(
+    instances: tuple[Instance, Instance],
+) -> None:
+    """With ``--no-proxy``, a Prefect server may have a host name of its own."""
+    staging, dev = instances
+    with staging.env_file.open("a", encoding="utf-8") as file:
+        file.write("QDASH_PREFECT_PUBLIC_URL=https://prefect-staging.qdash.example.org\n")
+    env = staging.children_env({}, proxy=False)
+    assert env["QDASH_PREFECT_PUBLIC_URL"] == "https://prefect-staging.qdash.example.org"
+    assert env["PREFECT_SERVER_UI_API_URL"] == "https://prefect-staging.qdash.example.org/api"
+    assert dev.children_env({}, proxy=False)["QDASH_PREFECT_PUBLIC_URL"] == "http://127.0.0.1:4201"
+
+
+def _plan(instance: Instance, *, proxy: bool) -> Plan:
     return Plan(
         layout=instance.layout,
         ports=instance.ports,
@@ -252,11 +268,13 @@ def _plan(instance: Instance) -> Plan:
         mongod_version="9.0.8",
         credentials=instance.credentials,
         ui_dir=None,
+        proxy=ProxyPlan(Path("/opt/caddy"), "2.11.9", Path("/caddy/Caddyfile")) if proxy else None,
     )
 
 
+@pytest.mark.parametrize("proxy", [True, False])
 def test_plans_start_every_service_inside_their_own_instance(
-    monkeypatch: pytest.MonkeyPatch, instances: tuple[Instance, Instance]
+    monkeypatch: pytest.MonkeyPatch, instances: tuple[Instance, Instance], proxy: bool
 ) -> None:
     """Each supervisor loads its ``--env-file`` into its own process environment."""
     steps: dict[str, list[Any]] = {}
@@ -265,7 +283,9 @@ def test_plans_start_every_service_inside_their_own_instance(
             for name, value in instance.file_env().items():
                 patch.setenv(name, value)
             steps[instance.name] = local.build_steps(
-                _plan(instance), ServerOptions(), LocalOptions(home=instance.layout.home)
+                _plan(instance, proxy=proxy),
+                ServerOptions(),
+                LocalOptions(home=instance.layout.home, proxy=proxy),
             )
 
     staging, dev = instances
@@ -276,8 +296,15 @@ def test_plans_start_every_service_inside_their_own_instance(
         assert mongod[mongod.index("--port") + 1] == str(instance.ports.mongo)
         prefect = by_name["Prefect server"].argv
         assert prefect[prefect.index("--port") + 1] == str(instance.ports.prefect)
-        api = by_name["QDash API/UI"].argv
-        assert api[api.index("--port") + 1] == str(instance.ports.api)
+        api = by_name["QDash API" if proxy else "QDash API/UI"].argv
+        api_port = instance.ports.api_internal if proxy else instance.ports.api
+        assert api[api.index("--port") + 1] == str(api_port)
+        if proxy:
+            caddy = by_name["Proxy (Caddy)"]
+            assert caddy.env["QDASH_LISTEN_ADDR"] == f":{instance.ports.api}"
+            assert caddy.env["QDASH_RUNTIME_CONFIG_DIR"] == str(instance.layout.run_dir)
+            assert caddy.env["XDG_DATA_HOME"].startswith(str(instance.layout.home))
+            assert caddy.log_name == "caddy.log"
         bootstrap = by_name["First-run setup"].argv
         credentials_file = bootstrap[bootstrap.index("--credentials-file") + 1]
         assert credentials_file == str(instance.layout.admin_credentials_file)
@@ -356,12 +383,11 @@ def test_config_view_and_validate_evaluate_each_instance_alone(
         assert view["ports"]["api_port"] == instance.ports.api
     assert views["staging"]["public"] == {
         "public_url": "https://staging.qdash.example.org",
-        "prefect_public_url": "https://prefect-staging.qdash.example.org",
+        "prefect_public_url": "https://staging.qdash.example.org/prefect",
     }
-    # The view has no --prefect-port, so it shows the default Prefect port.
     assert views["dev"]["public"] == {
-        "public_url": "http://localhost:7715",
-        "prefect_public_url": "http://127.0.0.1:4200",
+        "public_url": "http://127.0.0.1:7715",
+        "prefect_public_url": "http://127.0.0.1:7715/prefect",
     }
     resources = {name: view["worker"]["resource_defaults"] for name, view in views.items()}
     assert resources["staging"]["QDASH_MONGO_MAX_POOL_SIZE"] == "5"

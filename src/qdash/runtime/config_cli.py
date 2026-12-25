@@ -7,7 +7,8 @@ configuration and exits 1 on an error, 0 otherwise:
 
 - Errors: the home or override directory inside the SDK's ``$XDG_CONFIG_HOME/qdash`` or
   holding a ``config.toml``, an invalid port or count, a value :class:`qdash.config.Settings`
-  rejects, an override YAML file that does not parse, and a plugin configuration that cannot
+  rejects, a ``QDASH_CADDY_PATH`` that is not an executable file (unless ``--no-proxy`` or
+  ``--external``), an override YAML file that does not parse, and a plugin configuration that cannot
   be loaded: an ``app/plugins.yaml`` or ``plugins/<plugin id>.yaml`` that holds an unknown or
   invalid setting, a ``config`` that an enabled, installed plugin's ``config_schema``
   rejects, or a plugin file with an invalid name or a link out of the override directory. A
@@ -407,6 +408,24 @@ def _public_port_findings(
         )
 
 
+def _caddy_findings(inputs: ConfigInputs) -> Iterator[Finding]:
+    """A ``QDASH_CADDY_PATH`` that ``qdash server start`` would refuse; nothing is downloaded."""
+    from qdash.runtime.caddy import CADDY_PATH_ENV, InvalidCaddyPathError, check_executable
+
+    value = inputs.environ.get(CADDY_PATH_ENV, "").strip()
+    if inputs.mode != MODE_MANAGED or not inputs.proxy or not value:
+        return
+    try:
+        check_executable(value, CADDY_PATH_ENV)
+    except InvalidCaddyPathError as exc:
+        yield Finding(
+            "error",
+            "caddy-path",
+            f"{CADDY_PATH_ENV} {exc.reason}; name an executable caddy, unset it to use the "
+            "pinned download, or start with --no-proxy",
+        )
+
+
 def validate_config(
     inputs: ConfigInputs,
     effective: Mapping[str, str],
@@ -419,6 +438,7 @@ def validate_config(
     findings = [
         *_sdk_findings(inputs, effective),
         *_number_findings(inputs, effective, view),
+        *_caddy_findings(inputs),
         *_yaml_findings(yaml_problems),
         *_plugin_findings(effective, {path for path, _problem in yaml_problems}),
     ]

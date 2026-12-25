@@ -30,7 +30,7 @@ from qdash.common.env_registry import (
 from qdash.common.plugins import registry as plugin_registry
 from qdash.common.work_pools import DEFAULT_WORK_POOL
 from qdash.config import Settings
-from qdash.runtime import cli, local, local_env, web
+from qdash.runtime import caddy, cli, local, local_caddy, local_env, web
 from qdash.runtime import paths as runtime_paths
 from qdash.runtime.config_cli import view_json
 from qdash.runtime.config_view import ConfigOptions, resolve_view
@@ -68,8 +68,7 @@ TOPOLOGY_KEYS = frozenset(
         "paths.plugins_data_dir",
         # Read from config_dir: the container's /app/config does not exist on the test host.
         "plugins.default_backend",
-        # Compose publishes the UI on 5714 through Caddy; a managed instance serves it from
-        # the API port and has no /prefect proxy.
+        # Compose publishes Caddy on 5714 (UI_PORT), a managed instance on 5715 (API_PORT).
         "public.public_url",
         "public.prefect_public_url",
         "ports.ui_port",
@@ -146,7 +145,7 @@ def _entrypoint_runtime_config() -> tuple[list[str], set[str], str]:
     printf = re.search(r'printf "window\.__QDASH_CONFIG__ = \{(.*?)\};', text)
     assert printf is not None
     keys = [str(key) for key in re.findall(r'\\"(\w+)\\":%s', printf.group(1))]
-    assignments = re.findall(r'RUNTIME_\w+="([^"]*)"', text)
+    assignments = re.findall(r'\bRUNTIME_\w+="([^"]*)"', text)
     names = {str(name) for value in assignments for name in re.findall(r"\$\{(\w+)", value)}
     return keys, names, text
 
@@ -194,10 +193,23 @@ def _service_env_names(tmp_path: Path) -> set[str]:
     layout = InstanceLayout(tmp_path / "home")
     ports = local.Ports(api=5715, prefect=4200, mongo=27018)
     credentials = MongoCredentials("qdash", "pw")
+    proxied = local_env.service_env(layout, ports, credentials, {}, proxy=True)
     variants = (
         local_env.service_env(layout, ports, credentials, {}),
         local_env.service_env(layout, ports, credentials, {}, dev=True, ui_port=5713),
         local_env.service_env(layout, ports, credentials, {}, isolated_demo=True),
+        proxied,
+        local_caddy.caddy_env(
+            proxied,
+            layout,
+            host="127.0.0.1",
+            port=5715,
+            api_port=6715,
+            prefect_port=4200,
+            ui_dir=None,
+            vite_port=5713,
+        ),
+        {"FORWARDED_ALLOW_IPS": "127.0.0.1"},
     )
     return {name for env in variants for name in env} - SYSTEM_ENVS
 
@@ -222,12 +234,50 @@ def test_runtime_variables_are_registered(tmp_path: Path) -> None:
         | set(local_env._INHERITED_PREFECT_NAMES)
         | set(runtime_paths.PATH_ENVS)
         | set(runtime_paths.PATH_LIST_ENVS)
-        | {runtime_paths.HOME_ENV, web.UI_DIR_ENV}
+        | {runtime_paths.HOME_ENV, web.UI_DIR_ENV, caddy.CADDY_PATH_ENV}
         | {start_worker.WORKER_ROLE_ENV, start_worker.LOG_DIR_ENV, WORK_POOL_ENV}
         | {start_worker._PREFECT_LOG_FILE_ENV, "PREFECT_LOGGING_SETTINGS_PATH"}
         | set(start_worker.RESOURCE_DEFAULTS)
     )
     assert sorted(used - set(ENV_VARS)) == []
+
+
+def _caddyfile_variables() -> dict[str, str | None]:
+    """The ``{$NAME:default}`` variables of the Caddyfiles, with their defaults."""
+    found: dict[str, str | None] = {}
+    for name in ("Caddyfile", "Caddyfile.common", "Caddyfile.dev"):
+        text = (CADDYFILE_COMMON.parent / name).read_text(encoding="utf-8")
+        for variable, colon, default in re.findall(r"\{\$(\w+)(:?)([^}]*)\}", text):
+            found[variable] = default if colon else None
+    return found
+
+
+def test_caddyfile_variables_are_registered_and_set_by_the_managed_instance(
+    tmp_path: Path,
+) -> None:
+    variables = _caddyfile_variables()
+    assert "QDASH_LISTEN_ADDR" in variables
+    assert sorted(set(variables) - _service_env_names(tmp_path)) == []
+    for name, default in variables.items():
+        assert name in ENV_VARS, name
+        if default is not None:
+            assert ENV_VARS[name].default == default, name
+
+
+def test_the_managed_prefect_uses_the_compose_proxy_settings(tmp_path: Path) -> None:
+    compose = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+    environment = compose["services"]["prefect-server"]["environment"]
+    if isinstance(environment, list):
+        environment = dict(item.split("=", 1) for item in environment)
+    env = local_env.service_env(
+        InstanceLayout(tmp_path), local.Ports(5715, 4200, 27018), None, {}, proxy=True
+    )
+    for name in (
+        "PREFECT_SERVER_UI_SERVE_BASE",
+        "PREFECT_SERVER_UI_API_URL",
+        "PREFECT_SERVER_API_CSRF_PROTECTION_ENABLED",
+    ):
+        assert env[name] == environment[name], name
 
 
 def test_managed_instance_never_sets_client_variables(tmp_path: Path) -> None:

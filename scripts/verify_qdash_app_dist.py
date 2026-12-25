@@ -22,8 +22,8 @@ rebuilt from the sdist with ``QDASH_REQUIRE_UI_BUILD=1`` that carries the same f
 ``smoke`` installs the wheel with same-commit ``qdash-sdk`` and ``qdash-plugin-sdk`` wheels in
 a fresh virtual environment outside the checkout, without any backend plugin, and checks the
 commands. It runs ``qdash server start --ephemeral`` and a persistent ``--home`` instance:
-each serves the API and the bundled UI, signs in with the generated admin, reports
-``qdash server status``, and stops with ``qdash server stop``. It then checks that
+each serves the API, the bundled UI, and Prefect behind Caddy, signs in with the generated
+admin, reports ``qdash server status``, and stops with ``qdash server stop``. It then checks that
 ``qdash server start --ephemeral --demo`` refuses to start without the ``qubex_emulator``
 plugin, and uninstalls the distribution. It uses only the standard library and ``uv``.
 """
@@ -69,6 +69,8 @@ REQUIRED_WHEEL_FILES = (
     "qdash/web/index.html",
     "qdash/_resources/config/app/settings.yaml",
     "qdash/_resources/config/app/plugins.yaml",
+    "qdash/_resources/caddy/Caddyfile",
+    "qdash/_resources/caddy/Caddyfile.common",
     "qdash/runtime/cli.py",
 )
 REQUIRED_WHEEL_PREFIXES = ("qdash/web/assets/", CONFIG_PREFIX)
@@ -415,7 +417,11 @@ def wait_for_health(port: int, server: subprocess.Popen[bytes], timeout: float) 
 
 
 def check_web(port: int) -> None:
-    """The API health, the bundled UI, one of its assets, and the runtime configuration."""
+    """The API health, the bundled UI and an asset, the runtime configuration, and Prefect.
+
+    The last request proves that Caddy serves the instance: without a sign-in, it redirects a
+    Prefect page to the login page.
+    """
     health = request(port, "GET", "/api/health")
     require(health.status == 200, f"/api/health returned {health.status}")
     index = request(port, "GET", "/")
@@ -431,7 +437,10 @@ def check_web(port: int) -> None:
     require(runtime.status == 200, f"/runtime-config.js returned {runtime.status}")
     cache = runtime.headers.get("cache-control", "")
     require("no-store" in cache, f"/runtime-config.js Cache-Control is {cache!r}")
-    say("/api/health, the bundled UI and its assets, and /runtime-config.js are served")
+    prefect = request(port, "GET", "/prefect/dashboard", headers={"Accept": "text/html"})
+    require(prefect.status == 302, f"/prefect without a sign-in returned {prefect.status}")
+    require(prefect.headers.get("location") == "/login", "/prefect did not redirect to /login")
+    say("/api/health, the bundled UI, /runtime-config.js, and the /prefect sign-in are served")
 
 
 def login(port: int, credentials_file: Path) -> dict[str, str]:

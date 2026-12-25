@@ -58,6 +58,8 @@ class ConfigOptions:
     calib_data_dir: str | None = None
     external: bool = False
     """Resolve as ``qdash server start --external`` or a container: no managed instance."""
+    proxy: bool = True
+    """Resolve as an instance behind the managed Caddy; False as with ``--no-proxy``."""
 
     def path_overrides(self) -> PathOverrides:
         return PathOverrides(
@@ -80,6 +82,7 @@ class ConfigInputs:
     shell_names: frozenset[str]
     env_file_names: frozenset[str]
     cli_names: frozenset[str]
+    proxy: bool = True
 
 
 @dataclass(frozen=True)
@@ -137,6 +140,7 @@ def load_inputs(
         shell_names=frozenset(shell),
         env_file_names=env_file_names,
         cli_names=cli_names,
+        proxy=options.proxy,
     )
 
 
@@ -174,7 +178,9 @@ def effective_environment(inputs: ConfigInputs) -> dict[str, str]:
         api_port = DEFAULT_API_PORT  # validate reports the invalid API_PORT
     layout = InstanceLayout(inputs.home)
     ports = Ports(api=api_port, prefect=DEFAULT_PREFECT_PORT, mongo=DEFAULT_MONGO_PORT)
-    return service_env(layout, ports, stored_credentials(layout), inputs.environ)
+    return service_env(
+        layout, ports, stored_credentials(layout), inputs.environ, proxy=inputs.proxy
+    )
 
 
 def settings_from(environ: Mapping[str, str]) -> Settings:
@@ -374,12 +380,12 @@ def build_view(inputs: ConfigInputs, effective: Mapping[str, str]) -> ConfigView
     public = {
         "public_url": item(
             "public.public_url",
-            ("CLIENT_URL", "UI_PORT"),
+            ("CLIENT_URL", "UI_PORT", "QDASH_PUBLIC_HOST"),
             settings.public_url if settings else None,
         ),
         "prefect_public_url": item(
             "public.prefect_public_url",
-            ("QDASH_PREFECT_PUBLIC_URL", "CLIENT_URL", "UI_PORT"),
+            ("QDASH_PREFECT_PUBLIC_URL", "CLIENT_URL", "UI_PORT", "QDASH_PUBLIC_HOST"),
             settings.prefect_public_url if settings else None,
         ),
     }

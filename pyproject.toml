@@ -135,8 +135,9 @@ only-include = [
 ]
 sources = ["src"]
 
-# hatch_build.py adds the default configuration (qdash/_resources/config) and, when ui/dist
-# is built, the web UI (qdash/web). QDASH_REQUIRE_UI_BUILD=1 makes a missing UI build fail.
+# hatch_build.py adds the default configuration (qdash/_resources/config), the Caddy files
+# (qdash/_resources/caddy) and, when ui/dist is built, the web UI (qdash/web).
+# QDASH_REQUIRE_UI_BUILD=1 makes a missing UI build fail.
 [tool.hatch.build.targets.wheel.hooks.custom]
 
 [tool.hatch.build.targets.sdist]

@@ -93,6 +93,8 @@ class ServiceSpec:
     ready: Callable[[], bool]
     ready_timeout: float = 60.0
     stop_timeout: float = DEFAULT_STOP_TIMEOUT
+    before_start: Callable[[], None] | None = None
+    """Run right before the process starts; a failure rolls back without starting it."""
     after_ready: Callable[[], None] | None = None
     """Run once the service is ready, before the next step; a failure rolls back."""
     address: str = ""
@@ -197,6 +199,8 @@ class Supervisor:
 
     def _start_service(self, spec: ServiceSpec) -> None:
         self.reporter.step(spec.starting_message or f"Starting {spec.name}")
+        if spec.before_start is not None:
+            spec.before_start()
         log = self._open_log(spec.log_name)
         try:
             popen = self._spawn(spec.argv, spec.env, log)

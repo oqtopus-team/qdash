@@ -8,8 +8,10 @@ class Settings(BaseSettings):
 
     env: str = "dev"
     client_url: str = ""
-    # The browser-facing Prefect UI; empty means /prefect of the QDash URL, as the Compose
-    # proxy serves it. ``qdash server start`` sets it to its own Prefect server.
+    # The host of public_url without CLIENT_URL; ``qdash server start`` sets the one it prints.
+    qdash_public_host: str = "localhost"
+    # The browser-facing Prefect UI; empty means /prefect of the QDash URL, where Caddy serves
+    # it. ``qdash server start --no-proxy`` sets it to its own Prefect server.
     qdash_prefect_public_url: str = ""
     api_cors_origins: tuple[str, ...] = ()
     prefect_api_url: str = "http://prefect-server:4200/api"
@@ -33,8 +35,8 @@ class Settings(BaseSettings):
 
     @property
     def public_url(self) -> str:
-        """Return the browser-facing QDash URL: CLIENT_URL, else the local UI port."""
-        return self.client_url.rstrip("/") or f"http://localhost:{self.ui_port}"
+        """Return the browser-facing QDash URL: CLIENT_URL, else the UI port on this host."""
+        return self.client_url.rstrip("/") or f"http://{self.qdash_public_host}:{self.ui_port}"
 
     @property
     def prefect_public_url(self) -> str:

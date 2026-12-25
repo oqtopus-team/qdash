@@ -1,11 +1,12 @@
 """The ``qdash`` command: run the QDash server and worker from an installed package.
 
 - ``qdash server start`` runs a managed local instance: the official ``mongod``, a Prefect
-  server on SQLite, the database migrations, the API with the built web UI, and the worker,
-  stopped in reverse order on Ctrl-C (``qdash.runtime.local``). ``--ephemeral`` runs it in a
-  temporary home deleted on exit; ``--external`` serves only the API and UI against the
-  MongoDB and Prefect the environment names, and starts or stops neither. A managed
-  instance creates a local admin on its first start (``qdash.runtime.bootstrap``);
+  server on SQLite, the database migrations, the API, Caddy in front of the web UI, the API,
+  and Prefect (``--no-proxy`` leaves it out), and the worker, stopped in reverse order on
+  Ctrl-C (``qdash.runtime.local``). ``--ephemeral`` runs it in a temporary home deleted on
+  exit; ``--external`` serves only the API and UI against the MongoDB and Prefect the
+  environment names, and starts or stops neither. A managed instance creates a local admin on
+  its first start (``qdash.runtime.bootstrap``);
   ``--demo`` adds a chip on the ``qubex_emulator`` simulator, and ``--dev`` reloads on source
   changes and, in a source checkout, runs the Vite dev server of the web UI.
 - ``qdash server status`` and ``qdash server stop`` show and stop the managed instance.
@@ -134,6 +135,8 @@ _LOCAL_ONLY_OPTIONS = (
     ("no_worker", "--no-worker"),
     ("home", "--home"),
     ("mongod_path", "--mongod-path"),
+    ("caddy_path", "--caddy-path"),
+    ("no_proxy", "--no-proxy"),
     ("mongo_port", "--mongo-port"),
     ("prefect_port", "--prefect-port"),
     ("ui_dev_port", "--ui-dev-port"),
@@ -157,6 +160,9 @@ def _server_start(args: argparse.Namespace) -> int:
             return EXIT_USAGE
     elif args.ephemeral and args.home:
         _error("--ephemeral uses a temporary home; it cannot be combined with --home")
+        return EXIT_USAGE
+    elif args.no_proxy and args.caddy_path:
+        _error("--no-proxy starts no Caddy; it cannot be combined with --caddy-path")
         return EXIT_USAGE
     for flag, port in (
         ("--mongo-port", args.mongo_port),
@@ -223,6 +229,8 @@ def _server_start_local(args: argparse.Namespace, options: ServerOptions) -> int
         prefect_port=args.prefect_port,
         demo=args.demo,
         ui_dev_port=args.ui_dev_port,
+        proxy=not args.no_proxy,
+        caddy_path=args.caddy_path,
     )
     try:
         return run_local_server(options, local, make_console(), version=qdash_version())
@@ -291,18 +299,30 @@ def _config_options(args: argparse.Namespace) -> ConfigOptions:
         log_dir=args.log_dir,
         calib_data_dir=args.calib_data_dir,
         external=args.external,
+        proxy=not args.no_proxy,
     )
+
+
+def _config_usage_error(args: argparse.Namespace) -> bool:
+    if args.external and args.no_proxy:
+        _error("--no-proxy cannot be combined with --external")
+        return True
+    return False
 
 
 def _server_config_view(args: argparse.Namespace) -> int:
     from qdash.runtime.config_cli import run_view
 
+    if _config_usage_error(args):
+        return EXIT_USAGE
     return run_view(_config_options(args), show_sources=args.show_sources, as_json=args.json)
 
 
 def _server_config_validate(args: argparse.Namespace) -> int:
     from qdash.runtime.config_cli import run_validate
 
+    if _config_usage_error(args):
+        return EXIT_USAGE
     return run_validate(_config_options(args), as_json=args.json)
 
 
@@ -386,6 +406,11 @@ def _add_config_parser(server_actions: argparse._SubParsersAction[Any]) -> None:
                 "as it is, without a managed instance's MongoDB, Prefect, and directories"
             ),
         )
+        parser_.add_argument(
+            "--no-proxy",
+            action="store_true",
+            help="evaluate as `qdash server start --no-proxy`: no Caddy, so no /prefect",
+        )
         _add_path_options(parser_)
         if action == "view":
             parser_.add_argument(
@@ -406,10 +431,11 @@ def _parser() -> argparse.ArgumentParser:
     server_actions = server.add_subparsers(dest="action", required=True, metavar="<action>")
     server_start = server_actions.add_parser(
         "start",
-        help="run QDash locally: MongoDB, Prefect, migrations, API/UI, and the worker",
+        help="run QDash locally: MongoDB, Prefect, migrations, API/UI, Caddy, and the worker",
         description=(
             "Run a managed local QDash instance: the official mongod, a Prefect server on "
-            "SQLite, the database migrations, the API and web UI, and the worker. Ctrl-C "
+            "SQLite, the database migrations, the API, the worker, and Caddy, which serves the "
+            "web UI at /, the API at /api, and Prefect at /prefect on one port. Ctrl-C "
             "stops them in reverse order. --external instead serves only the API and UI "
             "against an existing MongoDB and Prefect. Relative directories are resolved "
             "against the current directory."
@@ -453,6 +479,19 @@ def _parser() -> argparse.ArgumentParser:
         help="mongod to run instead of the pinned download (default: $QDASH_MONGOD_PATH)",
     )
     server_start.add_argument(
+        "--caddy-path",
+        metavar="PATH",
+        help="caddy to run instead of the pinned download (default: $QDASH_CADDY_PATH)",
+    )
+    server_start.add_argument(
+        "--no-proxy",
+        action="store_true",
+        help=(
+            "start no Caddy: the API serves the web UI itself, and Prefect is reachable only "
+            "on its own loopback port, without a sign-in"
+        ),
+    )
+    server_start.add_argument(
         "--mongo-port", type=int, help="local MongoDB port (default: 27018; free with --ephemeral)"
     )
     server_start.add_argument(
@@ -475,7 +514,10 @@ def _parser() -> argparse.ArgumentParser:
     server_start.add_argument(
         "--port",
         type=int,
-        help="API and UI port (default: $API_PORT or 5715; free with --ephemeral)",
+        help=(
+            "port browsers open: the web UI, /api, and /prefect (default: $API_PORT or 5715; "
+            "free with --ephemeral)"
+        ),
     )
     server_start.add_argument(
         "--workers", type=int, default=1, help="number of server processes (default: 1)"
