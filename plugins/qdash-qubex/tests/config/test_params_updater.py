@@ -2,6 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 import pytest
 from filelock import FileLock, Timeout
@@ -227,6 +228,44 @@ def test_mux_files_are_keyed_by_mux_index_with_integer_values(tmp_path, monkeypa
     assert list(word) == ["meta", "data"]
     assert delay["meta"]["unit"] == "ndelay"
     assert "# MUX" in (tmp_path / "capture_delay.yaml").read_text()
+
+
+def _repo_params_updater_settings() -> dict[str, Any]:
+    root = Path(__file__).resolve().parents[4]
+    settings = YAML(typ="safe").load((root / "config" / "app" / "workflow.yaml").read_text())
+    return {"params_updater": settings["params_updater"]}
+
+
+def test_quel3_capture_delay_ns_writes_capture_delay_yaml_in_ns(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        "qdash_qubex.config.params_updater._workflow_settings", _repo_params_updater_settings
+    )
+    (tmp_path / "capture_delay.yaml").write_text("meta:\n  unit: ns\ndata:\n  0: 640.0\n")
+    updater = YamlParamsUpdater(tmp_path, "Q05")
+
+    assert updater.update("5", {"capture_delay_ns": {"value": 704.0, "unit": "ns"}}) == {
+        "capture_delay.yaml"
+    }
+
+    delay = YAML().load((tmp_path / "capture_delay.yaml").read_text())
+    assert delay["meta"]["unit"] == "ns"
+    assert dict(delay["data"]) == {0: 640.0, 1: 704.0}
+    assert not (tmp_path / "capture_delay_word.yaml").exists()
+
+
+def test_quel3_capture_delay_ns_refuses_a_quel1_capture_delay_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        "qdash_qubex.config.params_updater._workflow_settings", _repo_params_updater_settings
+    )
+    path = tmp_path / "capture_delay.yaml"
+    before = "meta:\n  unit: ndelay\ndata:\n  1: 9\n"
+    path.write_text(before)
+    updater = YamlParamsUpdater(tmp_path, "Q05")
+
+    with pytest.raises(ValueError, match=r"declares meta\.unit='ndelay'"):
+        updater.update("5", {"capture_delay_ns": {"value": 704.0, "unit": "ns"}})
+
+    assert path.read_text() == before
 
 
 def test_missing_unit_is_added_even_when_the_value_is_unchanged(tmp_path, monkeypatch):
