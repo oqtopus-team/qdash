@@ -8,6 +8,7 @@ ARG TRUFFLEHOG_VERSION=3.95.3
 ARG BETTERLEAKS_VERSION=v1.3.1
 ARG LEFTHOOK_VERSION=2.1.6
 ARG LYCHEE_VERSION=0.24.2
+ARG HADOLINT_VERSION=2.17.0
 ARG UV_VERSION=0.13.5
 ARG BUN_VERSION=1.4.0
 ARG CODEX_VERSION=0.130.0
@@ -16,6 +17,9 @@ FROM ghcr.io/betterleaks/betterleaks:${BETTERLEAKS_VERSION} AS betterleaks-bin
 FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv-bin
 FROM oven/bun:${BUN_VERSION} AS bun-bin
 FROM python:3.11.14-slim-bookworm AS base
+
+# Fail a RUN when any command of a pipeline fails, such as a curl piped into gpg or sh.
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # Keep Python bundled trust stores at the eMudhra-remediation release.
 RUN python -m pip install --no-cache-dir --upgrade pip==26.2.2 certifi==2026.10.19
@@ -69,6 +73,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     sudo \
     && rm -rf /var/lib/apt/lists/*
 
+# USERNAME is the login name of the dev user, not a credential.
+# hadolint ignore=DL3064
 ARG USERNAME=vscode
 ARG USER_UID=1000
 ARG USER_GID=${USER_UID}
@@ -91,6 +97,7 @@ ARG TRUFFLEHOG_VERSION
 ARG BETTERLEAKS_VERSION
 ARG LEFTHOOK_VERSION
 ARG LYCHEE_VERSION
+ARG HADOLINT_VERSION
 
 # 3.2 Secret scanning tools (betterleaks + trufflehog) and git hooks manager (lefthook)
 RUN curl -sSfL https://raw.githubusercontent.com/trufflesecurity/trufflehog/main/scripts/install.sh \
@@ -108,6 +115,21 @@ RUN chmod 0755 /tmp/install-lychee.sh \
     && LYCHEE_VERSION="${LYCHEE_VERSION}" LYCHEE_INSTALL_DIR=/usr/local/bin \
       /tmp/install-lychee.sh \
     && rm /tmp/install-lychee.sh
+
+# 3.4 Dockerfile linter; keep the checksums in sync with HADOLINT_VERSION
+# (https://github.com/hadolint/hadolint/releases/download/v<version>/checksums.sha256).
+RUN case "$(dpkg --print-architecture)" in \
+      amd64) hadolint_arch=x86_64; hadolint_sha256=f6b18723466c74b16396a3d9a7018a7822592978a7246ddb6f4e2de1357706b3 ;; \
+      arm64) hadolint_arch=arm64; hadolint_sha256=10253e832d05a2a0abeae267260d2b046517b7e6249340f55672b6eb300f6ecf ;; \
+      *) echo "Unsupported architecture for hadolint: $(dpkg --print-architecture)" >&2; exit 1 ;; \
+    esac \
+    && curl --fail --location --silent --show-error \
+      --output /tmp/hadolint \
+      "https://github.com/hadolint/hadolint/releases/download/v${HADOLINT_VERSION}/hadolint-linux-${hadolint_arch}" \
+    && echo "${hadolint_sha256}  /tmp/hadolint" | sha256sum --check - \
+    && install -m 0755 /tmp/hadolint /usr/local/bin/hadolint \
+    && rm /tmp/hadolint \
+    && hadolint --version
 
 # 4. Editors and shells (Change frequency: Medium)
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -129,7 +151,7 @@ FROM toolchain AS node-env
 
 ARG NODE_VERSION=26
 RUN curl -fsSL https://deb.nodesource.com/setup_${NODE_VERSION}.x | bash - && \
-    apt-get install -y nodejs && \
+    apt-get install -y --no-install-recommends nodejs && \
     apt-get clean && rm -rf /var/lib/apt/lists/* && \
     node -v && npm -v && \
     node -e "if (require('tls').rootCertificates.some(p => new (require('crypto').X509Certificate)(p).subject.includes('emSign ECC Root CA - G3'))) throw new Error('Node.js still trusts the compromised emSign ECC Root CA - G3')"
@@ -165,6 +187,9 @@ RUN mkdir -p /opt/codex /home/vscode/.local /home/vscode/.npm \
 USER vscode
 RUN npm install -g "@openai/codex@${CODEX_VERSION}" && \
     codex --version
+# The entrypoint (start-container) runs as root to grant vscode the Docker socket group;
+# devcontainer.json sets remoteUser to vscode for every interactive session.
+# hadolint ignore=DL3002
 USER root
 
 # Configure Zsh.
@@ -178,7 +203,9 @@ RUN git clone --depth=1 https://github.com/romkatv/powerlevel10k.git /opt/powerl
 COPY ./zshrc.qdash /opt/qdash-devcontainer/zshrc.qdash
 COPY ./p10k.zsh /opt/qdash-devcontainer/p10k.zsh
 
-# Setup workspace and cache directories.
+# Setup workspace and cache directories. The single-quoted PATH lines are written
+# literally so $HOME and $PATH expand when the shell starts, not at build time.
+# hadolint ignore=SC2016
 RUN mkdir -p \
         /workspace/qdash/ui \
         /commandhistory \

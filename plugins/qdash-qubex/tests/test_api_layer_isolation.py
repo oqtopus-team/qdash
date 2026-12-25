@@ -47,6 +47,7 @@ import qdash_qubex.config.preflight
 import qdash_qubex.device_topology
 import qdash_qubex.params
 import qdash_qubex.reanalysis
+import qdash_qubex.task_catalog_helpers
 import qdash_qubex.units
 from qdash_qubex.manifest import MANIFEST
 from qdash_qubex.plugin import PLUGIN

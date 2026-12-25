@@ -265,8 +265,14 @@ class TwoQubit(CalibrationStep):
     exactly as written instead, and ``max_parallel_ops`` is rejected.
 
     Example:
-        # The full two-qubit calibration
-        TwoQubit(tasks=FULL_2Q_TASKS)
+        # Cross resonance, then the ZX90 pulse
+        TwoQubit(
+            tasks=[
+                TaskCall(name="CheckCrossResonance"),
+                TaskCall(name="CreateZX90"),
+                TaskCall(name="CheckZX90"),
+            ]
+        )
 
         # Run ZX90 calibration twice with different settings
         TwoQubit(

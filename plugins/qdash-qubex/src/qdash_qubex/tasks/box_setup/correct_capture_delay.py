@@ -7,7 +7,8 @@ verifies the candidate, and then remeasures the final value.
 
 - QuEL-1 sweeps ``capture_delay`` (128 ns) with ``capture_delay_word`` fixed at 0,
   then sweeps the word (8 ns, 32 ns steps) at the chosen coarse delay.
-- QuEL-3 sweeps ``capture_delay`` in ns once (0.8 ns sampling grid).
+- QuEL-3 sweeps the capture delay in ns once (0.8 ns sampling grid) and
+  publishes it as ``capture_delay_ns``.
   Both backends select calibrated delays on a 32 ns grid.
 
 When ring-down broadens the pulse beyond the capture window, the delay centers
@@ -178,7 +179,8 @@ class CorrectCaptureDelay(QubexTask):
 
     This is a MUX-level task: it runs once for the representative qubit and
     writes the same capture delay to every qubit in the MUX: ``capture_delay``
-    and ``capture_delay_word`` on QuEL-1, ``capture_delay`` in ns on QuEL-3.
+    and ``capture_delay_word`` on QuEL-1, ``capture_delay_ns`` on QuEL-3. Both
+    backends write the delay back to the Qubex ``capture_delay.yaml`` params file.
     The delay is a setting of the MUX, so the task captures only the
     representative qubit's readout at a fixed tone frequency. The capture units
     of a MUX read the same ADC samples, so capturing more qubits adds no information.
@@ -189,9 +191,10 @@ class CorrectCaptureDelay(QubexTask):
     documentation: ClassVar[TaskDocumentation] = TaskDocumentation(
         description=(
             "MUX-level task that sweeps the readout capture delay with a fixed readout tone and"
-            " picks a delay that centers the readout pulse in the capture window. It writes "
-            "capture_delay (and capture_delay_word on QuEL-1) for every qubit of the MUX and "
-            "updates the Qubex params files."
+            " picks a delay that centers the readout pulse in the capture window. For every qubit "
+            "of the MUX it writes capture_delay (128 ns units) and capture_delay_word (8 ns "
+            "units) on QuEL-1, or capture_delay_ns (ns) on QuEL-3. It updates the Qubex "
+            "capture_delay.yaml params file, plus capture_delay_word.yaml on QuEL-1."
         ),
         when_to_use=(
             "Run it first during box setup, before resonator spectroscopy, on QuEL-1 or QuEL-3 "
@@ -271,6 +274,7 @@ class CorrectCaptureDelay(QubexTask):
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.capture_delay,
         params.capture_delay_word,
+        params.capture_delay_ns,
     )
 
     def _mux(self, exp: Any, label: str) -> int:
@@ -611,11 +615,11 @@ class CorrectCaptureDelay(QubexTask):
         if result.backend == "quel1":
             delay, word = split_total_delay(final_total)
             output_parameters["capture_delay"].value = delay
-            output_parameters["capture_delay"].value_type = "int"
             output_parameters["capture_delay_word"].value = word
+            del output_parameters["capture_delay_ns"]
         else:
-            output_parameters["capture_delay"].value = final_total
-            output_parameters["capture_delay"].unit = "ns"
+            output_parameters["capture_delay_ns"].value = final_total
+            del output_parameters["capture_delay"]
             del output_parameters["capture_delay_word"]
         return PostProcessResult(output_parameters=output_parameters, figures=figures)
 

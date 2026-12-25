@@ -20,6 +20,7 @@ from qdash.api.lib.task_catalog.manifest import (
     TASK_CATALOG_VERSION,
     TaskCatalog,
 )
+from qdash.api.lib.task_catalog.parameter_helpers import installed_parameter_helpers
 from qdash.api.lib.task_catalog.plugins import task_inheritance
 from qdash.common.config.plugins import resolve_inherited_tasks
 
@@ -27,6 +28,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
     from pathlib import Path
 
+    from qdash.api.lib.task_catalog.parameter_helpers import ParameterHelpers
     from qdash.api.schemas.task_file import TaskInfo
 
 
@@ -38,6 +40,7 @@ def build_task_catalog(
     base_path: Path,
     packages: Mapping[str, Path] | None = None,
     inheritance: Mapping[str, str] | None = None,
+    helpers: ParameterHelpers | None = None,
 ) -> TaskCatalog:
     """Return deterministic task metadata for every backend under ``base_path``.
 
@@ -45,8 +48,9 @@ def build_task_catalog(
     backend name to a task package directory outside ``base_path``, such as a bundled
     plugin's ``qdash_qubex/tasks``, whose tasks are listed under that backend.
     ``inheritance`` maps a backend to the backend it inherits its unimplemented tasks from;
-    it defaults to the registered manifests' ``inherits_tasks_from``. Nothing is
-    imported from the task sources.
+    it defaults to the registered manifests' ``inherits_tasks_from``. ``helpers`` reads the
+    backend helper calls of parameter declarations and defaults to the parameter helpers of
+    the installed backend plugins. Nothing is imported from the task sources.
 
     Raises
     ------
@@ -58,6 +62,7 @@ def build_task_catalog(
 
     """
     collector = task_constant_collector(base_path)
+    helpers = installed_parameter_helpers() if helpers is None else helpers
     sources = [
         (backend_path.name, base_path, backend_path)
         for backend_path in sorted(base_path.iterdir())
@@ -73,7 +78,7 @@ def build_task_catalog(
     discovered: dict[str, dict[str, TaskInfo]] = {}
     documentation_errors: list[str] = []
     for backend, root, backend_path in sorted(sources):
-        discovery = discover_tasks(root, backend_path, collector)
+        discovery = discover_tasks(root, backend_path, collector, helpers=helpers)
         discovered[backend] = select_tasks_by_name(discovery.tasks)
         documentation_errors.extend(
             error for error in discovery.documentation_errors if error not in documentation_errors

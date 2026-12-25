@@ -168,17 +168,10 @@ def _template_task_names(source: str) -> set[str]:
 
 
 def _used_task_names() -> set[str]:
-    from qdash.datamodel.calibration_pipeline import (
-        BRINGUP_TASKS,
-        CHECK_1Q_TASKS,
-        CONFIGURE_ALL_CALL,
-        FULL_1Q_TASKS,
-        FULL_2Q_TASKS,
-    )
+    from qdash.datamodel.calibration_pipeline import BRINGUP_TASKS, CONFIGURE_ALL_CALL
 
-    defaults = [*BRINGUP_TASKS, *CHECK_1Q_TASKS, *FULL_1Q_TASKS, *FULL_2Q_TASKS]
     # Configure is a TaskCall a step lists, and ConfigureAll the call of its own step.
-    names = {call.name for call in defaults} | {"Configure", CONFIGURE_ALL_CALL.name}
+    names = {call.name for call in BRINGUP_TASKS} | {"Configure", CONFIGURE_ALL_CALL.name}
     for template_dir in _template_dirs():
         for path in template_dir.glob("*.py"):
             names |= _template_task_names(path.read_text(encoding="utf-8"))

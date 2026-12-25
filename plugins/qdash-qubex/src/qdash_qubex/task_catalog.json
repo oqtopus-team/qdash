@@ -7353,9 +7353,9 @@
       },
       {
         "class_name": "CorrectCaptureDelay",
-        "description": "MUX-level task that sweeps the readout capture delay with a fixed readout tone and picks a delay that centers the readout pulse in the capture window. It writes capture_delay (and capture_delay_word on QuEL-1) for every qubit of the MUX and updates the Qubex params files.",
+        "description": "MUX-level task that sweeps the readout capture delay with a fixed readout tone and picks a delay that centers the readout pulse in the capture window. For every qubit of the MUX it writes capture_delay (128 ns units) and capture_delay_word (8 ns units) on QuEL-1, or capture_delay_ns (ns) on QuEL-3. It updates the Qubex capture_delay.yaml params file, plus capture_delay_word.yaml on QuEL-1.",
         "documentation": {
-          "description": "MUX-level task that sweeps the readout capture delay with a fixed readout tone and picks a delay that centers the readout pulse in the capture window. It writes capture_delay (and capture_delay_word on QuEL-1) for every qubit of the MUX and updates the Qubex params files.",
+          "description": "MUX-level task that sweeps the readout capture delay with a fixed readout tone and picks a delay that centers the readout pulse in the capture window. For every qubit of the MUX it writes capture_delay (128 ns units) and capture_delay_word (8 ns units) on QuEL-1, or capture_delay_ns (ns) on QuEL-3. It updates the Qubex capture_delay.yaml params file, plus capture_delay_word.yaml on QuEL-1.",
           "evaluation_guidance": "",
           "prerequisites": [
             "None from calibration storage. The default tone sits 0.25 GHz above the readout box's default resonator spectroscopy range, away from the resonators."
@@ -7367,7 +7367,8 @@
         "name": "CorrectCaptureDelay",
         "output_parameters": [
           "capture_delay",
-          "capture_delay_word"
+          "capture_delay_word",
+          "capture_delay_ns"
         ],
         "run_parameters": {
           "capture_delay_ns_range": {

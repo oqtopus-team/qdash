@@ -183,7 +183,7 @@ def _set_base_task_run_override(task: BaseTask, name: str, data: object) -> None
     previous = None if parameter is None else (parameter.value, parameter.value_type)
     had_override = name in task.run_overrides
     previous_override = task.run_overrides.get(name)
-    task._set_run_overrides({name: data})
+    task.set_run_overrides({name: data})
     try:
         converted = task.run_overrides[name]
         _require_finite(name, converted)

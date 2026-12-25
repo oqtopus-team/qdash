@@ -6,11 +6,9 @@ from typing import Any
 import pytest
 import yaml
 
-from qdash.api.lib.task_catalog import RABI_NORMALIZATION_INPUT_UNITS
 from qdash.common.units import convert_unit
 from qdash.plugin_sdk import BaseTask, ParameterDef, Unit, unit_family
 from qdash_qubex import params
-from qdash_qubex.tasks.base import RABI_CONTEXT_PARAMETERS
 
 ROOT = Path(__file__).resolve().parents[4]
 METRICS_PATH = ROOT / "config/domain/metrics.yaml"
@@ -105,8 +103,3 @@ def test_metrics_display_qubex_outputs_in_their_storage_unit() -> None:
         else:
             assert (display, scale) == (str(storage), 1), name
     assert checked > 30
-
-
-def test_static_rabi_normalization_units_match_the_registry() -> None:
-    registry_units = {definition.name: definition.unit for definition in RABI_CONTEXT_PARAMETERS}
-    assert registry_units == RABI_NORMALIZATION_INPUT_UNITS

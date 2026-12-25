@@ -22,6 +22,7 @@ from qdash_qubex.config.preflight import QUBEX_SESSION_RUN_POLICY
 from qdash_qubex.config.seed_import import QUBEX_SEED_IMPORT
 from qdash_qubex.device_topology import DEVICE_TOPOLOGY_NOTE_READER
 from qdash_qubex.reanalysis import REANALYSIS
+from qdash_qubex.task_catalog_helpers import TASK_CATALOG_PARAMETER_HELPERS
 from qdash_qubex_emulator import device
 
 EMULATOR_PRESET: Final = ConfigPreset(
@@ -93,6 +94,8 @@ MANIFEST: Final = BackendManifest(
         REANALYSIS,
         # The emulator writes Qubex calibration notes, so the device topology reads them alike.
         DEVICE_TOPOLOGY_NOTE_READER,
+        # The emulator's task sources call the Qubex parameter helpers too.
+        TASK_CATALOG_PARAMETER_HELPERS,
     ),
 )
 """Manifest of the ``qubex_emulator`` backend.

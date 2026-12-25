@@ -43,11 +43,7 @@ from qdash.datamodel.calibration_pipeline.catalog import (
 )
 from qdash.datamodel.calibration_pipeline.defaults import (
     BRINGUP_TASKS,
-    CHECK_1Q_TASKS,
     CONFIGURE_ALL_CALL,
-    FULL_1Q_TASKS,
-    FULL_1Q_TASKS_AFTER_CHECK,
-    FULL_2Q_TASKS,
     SPEC_VERSION,
     STEP_ID_PATTERN,
     configure_all_call,
@@ -84,12 +80,8 @@ from qdash.datamodel.calibration_pipeline.targets import (
 __all__ = [
     "BRINGUP_METRICS",
     "BRINGUP_TASKS",
-    "CHECK_1Q_TASKS",
     "CONFIGURE_ALL_CALL",
     "FORMER_ONE_QUBIT_METRICS",
-    "FULL_1Q_TASKS",
-    "FULL_1Q_TASKS_AFTER_CHECK",
-    "FULL_2Q_TASKS",
     "INITIAL_CONTEXT_KEYS",
     "REMOVED_STEP_TYPES",
     "SPEC_V3_CHANGES",

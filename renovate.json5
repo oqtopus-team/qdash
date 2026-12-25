@@ -19,6 +19,11 @@
       versioningTemplate: "semver",
     },
   ],
+  constraints: {
+    // The gh-actions-lock release that regenerates .github/workflows/actions.lock. Keep it in
+    // step with GH_ACTIONS_LOCK_VERSION in .github/workflows/arbitre.yml, which verifies it.
+    ghActionsLock: "v0.5.1",
+  },
   minimumReleaseAge: "3 days",
   prConcurrentLimit: 5,
   prHourlyLimit: 2,

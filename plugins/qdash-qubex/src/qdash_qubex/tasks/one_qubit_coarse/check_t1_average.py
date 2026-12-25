@@ -110,6 +110,7 @@ class CheckT1Average(QubexTask):
         params.t1_std,
     )
 
+    @override
     def get_progress_plan(self) -> ProgressPlan:
         """Return one progress phase per repeated T1 measurement."""
         n_runs = self.run_int("n_runs")

@@ -170,6 +170,7 @@ class CheckCrossResonance(QubexTask):
         params.cr_adiabatic_safe_factor.role("coupling"),
     )
 
+    @override
     def get_progress_plan(self) -> ProgressPlan:
         """Return the progress range emitted by Qubex CR calibration."""
         return ProgressPlan(4, 8)

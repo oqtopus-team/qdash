@@ -406,6 +406,7 @@ class CheckResonatorQubitMapping(QubexTask):
             rep: list(members) for rep, members in participants_by_rep.items()
         }
 
+    @override
     def get_progress_plan(self) -> ProgressPlan:
         """One qubit spectroscopy per measured pair: 2x2 up to 4x4 in a MUX."""
         return ProgressPlan(4, 16)

@@ -74,12 +74,16 @@ RUN chmod +x /usr/local/bin/export-role
 # qubex library. Build with --build-arg API_UV_EXTRAS="" for an API that serves only
 # database-only custom backends.
 ARG API_UV_EXTRAS="--extra qubex --extra slack"
-RUN export-role api --package qdash-app ${API_UV_EXTRAS}
-RUN export-role worker-base --package qdash-app
+# API_UV_EXTRAS is a list of uv options, so it is word-split on purpose.
+# hadolint ignore=SC2086
+RUN export-role api --package qdash-app ${API_UV_EXTRAS} \
+    && export-role worker-base --package qdash-app
 # Extras of the qdash-app distribution for the worker image; qubex also adds the backend extra of
 # qdash-qubex, the qubex library its backend and tasks drive. Build with
 # --build-arg WORKFLOW_UV_EXTRAS="" for a worker that runs only custom backends.
 ARG WORKFLOW_UV_EXTRAS="--extra qubex --extra slack"
+# WORKFLOW_UV_EXTRAS and backend are lists of uv options, so they are word-split on purpose.
+# hadolint ignore=SC2086
 RUN backend=""; \
     case " ${WORKFLOW_UV_EXTRAS} " in \
     *" --extra qubex "*) backend="--package qdash-qubex --extra backend" ;; \

@@ -137,6 +137,7 @@ class CheckCKP(QubexTask):
             raise ValueError(f"{name} must contain finite values")
         return values
 
+    @override
     def get_progress_plan(self) -> ProgressPlan:
         """Return the progress range for Qubex's default rough search."""
         return ProgressPlan(5, 18)

@@ -24,7 +24,6 @@ HEADER = """
 from qdash.calibration import (
     CouplingTargets, MuxTargets, OneQubit, QubitTargets, TaskCall, TwoQubit,
 )
-from qdash.workflow.service.tasks import FULL_2Q_TASKS
 from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
 """
 
@@ -125,13 +124,15 @@ def test_target_defaults_and_pair_overrides_follow_the_new_syntax() -> None:
 context = resolve_calib_context(username, chip_id, project_id=project_id)
 session = CalibrationSession.from_context(context)
 targets = CouplingTargets([("0", "1")])
-return session.run(targets=targets, steps=[TwoQubit(tasks=FULL_2Q_TASKS)], name=flow_name)
+steps = [TwoQubit(tasks=[TaskCall(name="CheckCrossResonance")])]
+return session.run(targets=targets, steps=steps, name=flow_name)
 """,
     )
     assert supported_target_modes(pairs, "my_flow") == ["coupling_pairs"]
     manual = pairs.replace(
-        "TwoQubit(tasks=FULL_2Q_TASKS)",
-        'TwoQubit(tasks=FULL_2Q_TASKS, execution_mode="manual", rounds=[[("0", "1")]])',
+        'TwoQubit(tasks=[TaskCall(name="CheckCrossResonance")])',
+        'TwoQubit(tasks=[TaskCall(name="CheckCrossResonance")], execution_mode="manual",'
+        ' rounds=[[("0", "1")]])',
     )
     assert supported_target_modes(manual, "my_flow") == []
     response = build_execution_plan(

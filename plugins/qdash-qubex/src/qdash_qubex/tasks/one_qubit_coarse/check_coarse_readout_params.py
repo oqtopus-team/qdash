@@ -194,6 +194,7 @@ class CheckCoarseReadoutParams(QubexTask):
         amplitudes = np.unique(np.minimum(amplitude * ratios, 1.0))
         return frequencies, amplitudes
 
+    @override
     def get_progress_plan(self) -> ProgressPlan | None:
         """Count one Rabi sweep per effective readout frequency/amplitude pair.
 
