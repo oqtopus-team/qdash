@@ -29,7 +29,7 @@ on:
   # The build job verifies the triggering run with default-branch code before it checks
   # out or runs the triggering commit, and has no id-token; the publish jobs run no
   # repository code. PyPI does not support reusable-workflow publishers.
-  # jactionlint ignore=dangerous-triggers
+  # arbitre ignore=dangerous-triggers
   workflow_run:
     workflows: [Publish TypeScript packages]
     types: [completed]
@@ -211,7 +211,7 @@ jobs:
           path: dist
 
       - name: Publish package
-        uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: dist
           # Rerunning this run reuses the same record, so it finds the version published.
@@ -241,7 +241,7 @@ jobs:
           path: dist
 
       - name: Publish package
-        uses: pypa/gh-action-pypi-publish@dc37677b2e1c63e2034f94d8a5b11f265b73ba33 # release/v1
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: dist
           repository-url: https://test.pypi.org/legacy/

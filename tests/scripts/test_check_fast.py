@@ -217,6 +217,56 @@ def test_a_mixed_change_runs_each_check_once() -> None:
     ]
 
 
+def test_dockerfile_changes_run_hadolint_on_the_remaining_dockerfiles() -> None:
+    commands = _commands(
+        ["Dockerfile", "plugins/qdash-qm/Dockerfile.api", "ui/Dockerfile", "compose.yaml"],
+        deleted=frozenset({"ui/Dockerfile"}),
+    )
+
+    assert commands["hadolint"] == ("hadolint", "Dockerfile", "plugins/qdash-qm/Dockerfile.api")
+
+
+def test_a_hadolint_policy_change_lints_every_tracked_and_changed_dockerfile() -> None:
+    tracked = ["Dockerfile", "ui/Dockerfile", "plugins/qdash-qm/Dockerfile.api"]
+    files = [".hadolint.yaml", "Dockerfile", "plugins/new/Dockerfile"]
+    every = set(files) | set(tracked)
+
+    plan = cf.build_plan(files, every.__contains__, lambda: XDIST, tracked)
+
+    assert {step.title: step.command for step in plan.steps} == {
+        "hadolint": (
+            "hadolint",
+            "Dockerfile",
+            "plugins/new/Dockerfile",
+            "plugins/qdash-qm/Dockerfile.api",
+            "ui/Dockerfile",
+        )
+    }
+
+
+def test_tracked_dockerfiles_use_the_pathspecs_of_task_lint_dockerfiles() -> None:
+    git = _git(
+        {"ls-files -z -- " + " ".join(cf.DOCKERFILE_PATHSPECS): (0, "Dockerfile\0ui/Dockerfile\0")}
+    )
+
+    assert cf.tracked_dockerfiles(git) == ["Dockerfile", "ui/Dockerfile"]
+    taskfile = (ROOT / "Taskfile.yaml").read_text()
+    assert (
+        " ".join(f"'{spec}'" if "*" in spec else spec for spec in cf.DOCKERFILE_PATHSPECS)
+        in taskfile
+    )
+
+
+def test_main_lints_tracked_dockerfiles_when_the_hadolint_policy_changes(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cf, "changed_files", lambda _base, _git: ([".hadolint.yaml"], []))
+    monkeypatch.setattr(cf, "tracked_dockerfiles", lambda _git: ["Dockerfile"])
+
+    assert cf.main(["--dry-run"]) == 0
+    assert "hadolint Dockerfile" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize(
     "files", [[], ["docs/src/content/docs/developer-guide/development-flow.mdx", "README.md"]]
 )
