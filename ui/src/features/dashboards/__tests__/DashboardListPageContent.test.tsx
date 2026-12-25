@@ -7,7 +7,9 @@ import {
   DASHBOARD_LIST_SEARCH_DEFAULTS,
   dashboardListSearchSchema,
 } from "@/hooks/url-state/useDashboardListUrlState";
+import { expectNoA11yViolations } from "@/test/a11y";
 import { renderAtRoute } from "@/test/router";
+import { resetFeatures, setFeatureUnavailable } from "@/test/runtimeCapabilities";
 
 import { DashboardListPageContent } from "../DashboardListPageContent";
 
@@ -27,6 +29,11 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/contexts/ChatDockContext", () => ({
   useOptionalChatDock: () => (mocks.withDock ? { openGeneralChat: mocks.openGeneralChat } : null),
 }));
+
+vi.mock(
+  "@/contexts/RuntimeCapabilitiesContext",
+  async () => (await import("@/test/runtimeCapabilities")).runtimeCapabilitiesMocks,
+);
 
 vi.mock("@/client/metric-script/metric-script", () => {
   const mutation = (mutate: unknown) => () => ({ mutate, isPending: false, variables: undefined });
@@ -213,6 +220,7 @@ describe("DashboardListPageContent", () => {
 
   afterEach(() => {
     cleanup();
+    resetFeatures();
     vi.clearAllMocks();
   });
 
@@ -288,6 +296,17 @@ describe("DashboardListPageContent", () => {
     expect(screen.getByText("No dashboards yet")).toBeInTheDocument();
   });
 
+  it("disables Create with Agent on a server without the Agent Runtime", async () => {
+    setFeatureUnavailable("agent_runtime", "Docker Compose only.");
+    mocks.withDock = true;
+    await renderPage();
+
+    const withAi = screen.getByRole("button", { name: "Create with Agent" });
+    expect(withAi).toBeDisabled();
+    expect(withAi).toHaveAccessibleDescription("Docker Compose only.");
+    expect(screen.getByRole("button", { name: "New dashboard" })).toBeEnabled();
+  });
+
   it("leads with Create with Agent, which opens a draft and the Agent panel without creating", async () => {
     mocks.withDock = true;
     const { navigate } = await renderPage();
@@ -345,6 +364,7 @@ describe("DashboardListPageContent scripts tab", () => {
 
   afterEach(() => {
     cleanup();
+    resetFeatures();
     vi.clearAllMocks();
   });
 
@@ -394,6 +414,19 @@ describe("DashboardListPageContent scripts tab", () => {
       screen.queryByRole("button", { name: "Delete Team collisions" }),
     ).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Delete ZX90 median" })).toBeInTheDocument();
+  });
+
+  it("offers no new script on a server without the script runner", async () => {
+    setFeatureUnavailable("metric_script_runner", "Docker Compose only.");
+    mocks.tab = "scripts";
+    const { container } = await renderPage();
+
+    expect(screen.getByRole("note")).toHaveTextContent("Docker Compose only.");
+    const create = screen.getByRole("button", { name: "New script" });
+    expect(create).toBeDisabled();
+    expect(create).toHaveAccessibleDescription("Docker Compose only.");
+    expect(screen.getByRole("button", { name: "Copy Team collisions" })).toBeEnabled();
+    await expectNoA11yViolations(container);
   });
 
   it("creates a script from a template", async () => {

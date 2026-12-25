@@ -4,6 +4,7 @@ import typing
 
 import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
+from .runtime_capabilities import RuntimeCapabilities
 from .ui_settings import UiSettings
 
 
@@ -15,5 +16,9 @@ class AllConfigResponse(UniversalBaseModel):
     ui: typing.Optional[UiSettings] = None
     metrics: typing.Optional[typing.Dict[str, typing.Any]] = None
     agent: typing.Optional[typing.Dict[str, typing.Any]] = None
+    capabilities: typing.Optional[RuntimeCapabilities] = pydantic.Field(default=None)
+    """
+    Optional features of this deployment, and why one is not available
+    """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

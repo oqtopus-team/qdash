@@ -9,6 +9,7 @@ import {
   dashboardSearchSchema,
 } from "@/hooks/url-state/useDashboardUrlState";
 import { renderAtRoute, renderWithRouter } from "@/test/router";
+import { resetFeatures, setFeatureUnavailable } from "@/test/runtimeCapabilities";
 
 import { DashboardPageContent } from "../DashboardPageContent";
 import { COLUMN_PITCH, installGridEnvironment, pointerDrag, ROW_PITCH } from "./gridEnvironment";
@@ -24,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   evaluateDraft: vi.fn(),
   preview: null as unknown,
   previewError: null as unknown,
+  previewFetching: false,
   previewedTemplates: [] as string[],
   toastError: vi.fn(),
   withDock: true,
@@ -56,6 +58,11 @@ vi.mock("@/contexts/ChatDockContext", () => ({
       : null,
 }));
 
+vi.mock(
+  "@/contexts/RuntimeCapabilitiesContext",
+  async () => (await import("@/test/runtimeCapabilities")).runtimeCapabilitiesMocks,
+);
+
 vi.mock("@/client/dashboard/dashboard", () => {
   const mutation = () => ({ mutate: vi.fn(), isPending: false });
   return {
@@ -79,6 +86,7 @@ vi.mock("@/client/dashboard/dashboard", () => {
       return {
         data: options.query.enabled && mocks.preview ? { data: mocks.preview } : undefined,
         isLoading: false,
+        isFetching: options.query.enabled && mocks.previewFetching,
         isError: options.query.enabled && mocks.previewError !== null,
         error: mocks.previewError,
       };
@@ -227,6 +235,7 @@ describe("DashboardPageContent", () => {
 
   afterEach(() => {
     cleanup();
+    resetFeatures();
     vi.clearAllMocks();
   });
 
@@ -671,6 +680,7 @@ describe("DashboardPageContent with the Agent", () => {
 
   afterEach(() => {
     cleanup();
+    resetFeatures();
     vi.clearAllMocks();
   });
 
@@ -835,6 +845,7 @@ describe("DashboardPageContent for a new dashboard", () => {
   beforeEach(() => {
     mocks.preview = null;
     mocks.previewError = null;
+    mocks.previewFetching = false;
     mocks.previewedTemplates = [];
     mocks.canEdit = true;
     mocks.dashboard = null;
@@ -846,6 +857,7 @@ describe("DashboardPageContent for a new dashboard", () => {
 
   afterEach(() => {
     cleanup();
+    resetFeatures();
     vi.clearAllMocks();
   });
 
@@ -965,6 +977,67 @@ describe("DashboardPageContent for a new dashboard", () => {
     );
   });
 
+  it("explains, on a server without the script runner, why the template cannot be saved", () => {
+    setFeatureUnavailable("metric_script_runner", "Docker Compose only.");
+    mocks.preview = templatePreview();
+    renderNewPage();
+
+    applyDraft({ name: "Collisions", template_id: "frequency-collision-map", panels: [] });
+
+    // The script panel gives the reason in place of its result; the others still render.
+    expect(screen.getByRole("region", { name: "Type1A — GE–GE proximity" })).toHaveTextContent(
+      "Docker Compose only.",
+    );
+    expect(screen.getByText("Read the maps like this")).toBeInTheDocument();
+    expect(mocks.evaluateDraft).not.toHaveBeenCalled();
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    expect(save).toHaveAccessibleDescription("Docker Compose only.");
+  });
+
+  const previewFailure = { response: { status: 500, data: { detail: "database unavailable" } } };
+  it.each([
+    { state: "is loading", cached: false, fetching: true, error: null },
+    { state: "failed", cached: false, fetching: false, error: previewFailure },
+    { state: "is cached but refetching", cached: true, fetching: true, error: null },
+    {
+      state: "is cached but its refetch failed",
+      cached: true,
+      fetching: false,
+      error: previewFailure,
+    },
+  ])(
+    "blocks Save without the script runner while the template preview $state",
+    ({ cached, fetching, error }) => {
+      setFeatureUnavailable("metric_script_runner", "Docker Compose only.");
+      mocks.preview = cached ? templatePreview({ existing: true }) : null;
+      mocks.previewFetching = fetching;
+      mocks.previewError = error;
+      renderNewPage();
+
+      applyDraft({ name: "Collisions", template_id: "frequency-collision-map", panels: [] });
+
+      const save = screen.getByRole("button", { name: "Save" });
+      expect(save).toBeDisabled();
+      expect(save).toHaveAccessibleDescription(
+        "It is not known whether this template adds metric scripts. Docker Compose only.",
+      );
+      fireEvent.click(save);
+      expect(mocks.create).not.toHaveBeenCalled();
+    },
+  );
+
+  it("saves a template that adds no script without the script runner", () => {
+    setFeatureUnavailable("metric_script_runner", "Docker Compose only.");
+    mocks.preview = templatePreview({ existing: true });
+    renderNewPage();
+
+    applyDraft({ name: "Collisions", template_id: "frequency-collision-map", panels: [] });
+
+    expect(mocks.evaluate).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+  });
+
   it("pins previewed script panels to the project's script when it already exists", async () => {
     mocks.evaluate.mockResolvedValue(new Promise(() => {}));
     mocks.preview = templatePreview({ existing: true });
@@ -1057,6 +1130,7 @@ describe("DashboardPageContent layout editing on the grid", () => {
 
   afterEach(() => {
     cleanup();
+    resetFeatures();
     grid.restore();
     vi.clearAllMocks();
   });
@@ -1150,6 +1224,7 @@ describe("DashboardPageContent layout editing on the grid", () => {
     expect(screen.queryByRole("toolbar", { name: "Edit dashboard" })).not.toBeInTheDocument();
 
     cleanup();
+    resetFeatures();
     mocks.canEdit = false;
     await renderPage();
     expect(screen.queryByRole("button", { name: /^Move / })).not.toBeInTheDocument();

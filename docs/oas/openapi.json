@@ -28825,6 +28825,10 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Agent"
+          },
+          "capabilities": {
+            "$ref": "#/components/schemas/RuntimeCapabilities",
+            "description": "Optional features of this deployment, and why one is not available"
           }
         },
         "type": "object",
@@ -39046,6 +39050,31 @@
         ],
         "title": "ExecutionTriagesResponse",
         "description": "The diagnoses of one execution, newest first."
+      },
+      "FeatureAvailability": {
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "title": "Available"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "available"
+        ],
+        "title": "FeatureAvailability",
+        "description": "Whether a feature can be used here."
       },
       "FidelityCondition": {
         "properties": {
@@ -50505,6 +50534,31 @@
         ],
         "title": "RunTriageStatus",
         "description": "Where a run's triage is.\n\n``pending``: waiting for the run's flow run to end. ``evaluating_gate``: claimed by one API\nprocess, which evaluates the gate. ``skipped_clean``: nothing was flagged, or the run was\ncancelled or crashed, so no Agent turn ran. ``running``: the Agent chat is working.\n``completed``: the chat ended and its summary is recorded. ``failed``: the triage could not\nrun or ended with an error."
+      },
+      "RuntimeCapabilities": {
+        "properties": {
+          "agent_runtime": {
+            "$ref": "#/components/schemas/FeatureAvailability"
+          },
+          "mcp": {
+            "$ref": "#/components/schemas/FeatureAvailability"
+          },
+          "metric_script_runner": {
+            "$ref": "#/components/schemas/FeatureAvailability"
+          },
+          "prefect_proxy": {
+            "$ref": "#/components/schemas/FeatureAvailability"
+          }
+        },
+        "type": "object",
+        "required": [
+          "agent_runtime",
+          "mcp",
+          "metric_script_runner",
+          "prefect_proxy"
+        ],
+        "title": "RuntimeCapabilities",
+        "description": "The optional features of a deployment."
       },
       "SaveFileRequest": {
         "properties": {

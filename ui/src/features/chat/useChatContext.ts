@@ -53,6 +53,8 @@ export interface CompactNotice {
 }
 
 interface UseChatContextOptions {
+  /** The Agent Runtime, which holds the context, is there to ask. */
+  available: boolean;
   sessionId: string | undefined;
   /** The chat has messages: a chat without any has an empty context and is not asked. */
   hasMessages: boolean;
@@ -66,12 +68,13 @@ interface UseChatContextOptions {
  * brief for a new chat. The context is read again whenever a turn ends.
  */
 export function useChatContext({
+  available,
   sessionId,
   hasMessages,
   isStreaming,
   messageCount,
 }: UseChatContextOptions) {
-  const enabled = Boolean(sessionId) && hasMessages;
+  const enabled = available && Boolean(sessionId) && hasMessages;
   const query = useGetAgentChatContext(sessionId ?? "", {
     query: { enabled, staleTime: 60_000, retry: false },
   });

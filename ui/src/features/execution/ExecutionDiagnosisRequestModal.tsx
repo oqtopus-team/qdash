@@ -4,7 +4,9 @@ import { useState } from "react";
 
 import { getGetExecutionTriageQueryKey, useTriageExecution } from "@/client/execution/execution";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
+import { FeatureUnavailableNotice } from "@/components/ui/FeatureUnavailableNotice";
 import { useToast } from "@/components/ui/Toast";
+import { useFeatureAvailability } from "@/contexts/RuntimeCapabilitiesContext";
 import { useChatModelSelection } from "@/hooks/useChatModelSelection";
 import { useEvaluationModelSelection } from "@/hooks/useEvaluationModelSelection";
 import {
@@ -144,6 +146,7 @@ export function ExecutionDiagnosisRequestModal({
   onStarted,
 }: ExecutionDiagnosisRequestModalProps) {
   const { start, isPending } = useStartExecutionTriage(executionId);
+  const agent = useFeatureAvailability("agent_runtime");
   const chatModels = useChatModelSelection();
   // A model picked for this request only; null keeps the Settings default.
   const [modelKey, setModelKey] = useState<string | null>(null);
@@ -173,7 +176,10 @@ export function ExecutionDiagnosisRequestModal({
   // what is sent.
   const noEvaluationModel = evaluationModels.status === "none";
   const blocked =
-    noModel || chatModels.status === "loading" || evaluationModels.status === "loading";
+    !agent.available ||
+    noModel ||
+    chatModels.status === "loading" ||
+    evaluationModels.status === "loading";
 
   // The modal stays mounted between requests, so every way out clears the per-request
   // choices: a reopened request starts from the Settings default.
@@ -231,6 +237,9 @@ export function ExecutionDiagnosisRequestModal({
         </DialogDescription>
 
         <div className="mt-4 space-y-4 text-sm">
+          {!agent.available && (
+            <FeatureUnavailableNotice title="Agent is not available" reason={agent.reason} />
+          )}
           <div className="rounded-md bg-base-200 px-3 py-2">
             <div className="flex justify-between gap-3">
               <span className="text-base-content/60">Execution</span>
@@ -271,7 +280,7 @@ export function ExecutionDiagnosisRequestModal({
               </p>
             </fieldset>
           )}
-          {noModel && (
+          {noModel && agent.available && (
             <div role="status" className="alert alert-warning alert-soft text-sm">
               <span>
                 No chat model is available: none of the models in chat_models has its API key set.

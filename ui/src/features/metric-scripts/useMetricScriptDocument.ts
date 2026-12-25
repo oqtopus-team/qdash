@@ -43,6 +43,8 @@ export interface MetricScriptDocument {
   setSettings: (patch: Partial<MetricScriptSettings>) => void;
   /** The draft code or settings differ from the saved script. */
   isDirty: boolean;
+  /** The draft code differs, so a save sends source that the server has to validate. */
+  isCodeDirty: boolean;
   /**
    * Save the draft with the revision it was opened from. A conflict (409) keeps the draft,
    * moves the baseline to the version saved elsewhere and offers to load it. Resolves with
@@ -217,10 +219,11 @@ export function useMetricScriptDocument(scriptId: string): MetricScriptDocument 
     ],
   );
 
+  const isCodeDirty = isReady && baseline !== null && code !== baseline.code;
   const isDirty =
     isReady &&
     baseline !== null &&
-    (code !== baseline.code ||
+    (isCodeDirty ||
       settings.name !== baseline.name ||
       settings.description !== baseline.description ||
       settings.visibility !== baseline.visibility);
@@ -235,6 +238,7 @@ export function useMetricScriptDocument(scriptId: string): MetricScriptDocument 
     settings,
     setSettings,
     isDirty,
+    isCodeDirty,
     save,
     isSaving: isPreparing || updateMutation.isPending,
     discardDraft,

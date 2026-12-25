@@ -41,6 +41,9 @@ const { passThrough } = vi.hoisted(() => ({
   passThrough: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock("@/contexts/AuthContext", () => ({ AuthProvider: passThrough }));
+vi.mock("@/contexts/RuntimeCapabilitiesContext", () => ({
+  RuntimeCapabilitiesProvider: passThrough,
+}));
 vi.mock("@/contexts/ProjectContext", () => ({ ProjectProvider: passThrough }));
 
 const TASK_RESULT = {

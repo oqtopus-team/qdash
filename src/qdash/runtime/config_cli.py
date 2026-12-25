@@ -519,10 +519,11 @@ def _resolve(
     options: ConfigOptions, environ: Mapping[str, str] | None, cwd: Path | None
 ) -> tuple[ConfigInputs, dict[str, str], ConfigView] | None:
     from qdash.runtime.env_file import EnvFileError
+    from qdash.runtime.server import ServerOptionsError
 
     try:
         return resolve_view(options, environ, cwd=cwd)
-    except EnvFileError as exc:
+    except (EnvFileError, ServerOptionsError) as exc:
         sys.stderr.write(f"qdash: error: {exc}\n")
         return None
 
@@ -535,7 +536,7 @@ def run_view(
     environ: Mapping[str, str] | None = None,
     cwd: Path | None = None,
 ) -> int:
-    """``qdash server config view``: 0, or 2 when ``--env-file`` cannot be read."""
+    """``qdash server config view``: 0, or 2 for a bad ``--env-file`` or UI option."""
     resolved = _resolve(options, environ, cwd)
     if resolved is None:
         return EXIT_USAGE
@@ -556,7 +557,7 @@ def run_validate(
     cwd: Path | None = None,
     container: bool | None = None,
 ) -> int:
-    """``qdash server config validate``: 0 when valid, 1 on an error, 2 for a bad ``--env-file``."""
+    """``qdash server config validate``: 0 when valid, 1 on an error, 2 for a bad option."""
     resolved = _resolve(options, environ, cwd)
     if resolved is None:
         return EXIT_USAGE

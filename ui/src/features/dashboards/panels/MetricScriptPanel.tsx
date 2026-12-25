@@ -9,6 +9,7 @@ import {
 } from "@/client/metric-script/metric-script";
 import type { DashboardPanelResponse } from "@/schemas";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/Tooltip";
+import { useFeatureAvailability } from "@/contexts/RuntimeCapabilitiesContext";
 import { formatParams } from "@/features/metric-scripts/parameters";
 import { formatPeriod } from "@/features/metric-scripts/periods";
 import { MetricResultView } from "@/features/metric-scripts/render/MetricResultView";
@@ -57,6 +58,7 @@ export function MetricScriptPanel({
     setDirection(config.direction);
   }
 
+  const runner = useFeatureAvailability("metric_script_runner");
   const query = useQuery({
     queryKey: [
       "metric-script-evaluate",
@@ -86,13 +88,14 @@ export function MetricScriptPanel({
             signal,
           );
     },
-    enabled: !!chipId && configError === null,
+    enabled: runner.available && !!chipId && configError === null,
     staleTime: 30_000,
     retry: false,
   });
   const result = query.data?.data;
 
   if (configError) return <PanelMessage tone="warning">{configError}</PanelMessage>;
+  if (!runner.available) return <PanelMessage>{runner.reason}</PanelMessage>;
   if (!chipId) return <PanelMessage>Select a chip to show this panel</PanelMessage>;
 
   const latest = panel.latest_revision ?? null;

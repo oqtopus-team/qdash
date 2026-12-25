@@ -31,10 +31,12 @@ import type { MetricInfo, MetricScriptResponseVisibility, ScriptDiagnostic } fro
 import { CopyLinkButton } from "@/components/ui/CopyLinkButton";
 import { VisibilityLabel } from "@/components/ui/VisibilityLabel";
 import { ErrorCard } from "@/components/ui/ErrorCard";
+import { FeatureUnavailableNotice } from "@/components/ui/FeatureUnavailableNotice";
 import { PageContainer } from "@/components/ui/PageContainer";
 import { useToast } from "@/components/ui/Toast";
 import { useChatDock } from "@/contexts/ChatDockContext";
 import { useProject } from "@/contexts/ProjectContext";
+import { useFeatureAvailability } from "@/contexts/RuntimeCapabilitiesContext";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { monoFontFamily, remeasureMonacoFontsWhenLoaded } from "@/lib/fonts";
 import {
@@ -145,6 +147,8 @@ export function MetricScriptEditorPageContent({ scriptId }: { scriptId: string }
   const { script, isReady, code, setCode, settings, setSettings, isDirty } = doc;
   const mayEdit = canEdit && Boolean(script?.can_edit);
   const readOnly = !mayEdit;
+  // Validating, previewing, and saving new source all run the script on the server.
+  const runner = useFeatureAvailability("metric_script_runner");
 
   const validateMutation = useValidateMetricScript();
   const draftMutation = useEvaluateMetricScriptDraft();
@@ -321,14 +325,16 @@ export function MetricScriptEditorPageContent({ scriptId }: { scriptId: string }
   const previewTargets = isSeriesMetric(metric)
     ? parseTargets(preview.targets, metric?.target)
     : null;
-  const previewBlocked: string | null = !chipId
-    ? "Select a chip"
-    : !metric
-      ? "No metric to preview"
-      : (periodError(preview.period, { series: isSeriesMetric(metric) }) ??
-        (Object.keys(paramErrors).length > 0 ? "Fix the highlighted parameters" : null) ??
-        previewTargets?.error ??
-        null);
+  const previewBlocked: string | null = !runner.available
+    ? runner.reason
+    : !chipId
+      ? "Select a chip"
+      : !metric
+        ? "No metric to preview"
+        : (periodError(preview.period, { series: isSeriesMetric(metric) }) ??
+          (Object.keys(paramErrors).length > 0 ? "Fix the highlighted parameters" : null) ??
+          previewTargets?.error ??
+          null);
 
   const handlePreview = () => {
     if (previewBlocked || !metric) return;
@@ -378,8 +384,14 @@ export function MetricScriptEditorPageContent({ scriptId }: { scriptId: string }
     return run.text;
   };
 
+  const saveNeedsRunner = !runner.available && doc.isCodeDirty;
   const canSave =
-    mayEdit && isReady && !doc.isSaving && !isFormatting && settings.name.trim() !== "";
+    !saveNeedsRunner &&
+    mayEdit &&
+    isReady &&
+    !doc.isSaving &&
+    !isFormatting &&
+    settings.name.trim() !== "";
   const save = async () => {
     if (!canSave) return;
     const saved = await doc.save(formatForSave);
@@ -666,7 +678,8 @@ export function MetricScriptEditorPageContent({ scriptId }: { scriptId: string }
               type="button"
               className="btn btn-sm"
               onClick={handleValidate}
-              disabled={!isReady || validateMutation.isPending}
+              disabled={!isReady || validateMutation.isPending || !runner.available}
+              title={runner.reason ?? undefined}
             >
               {validateMutation.isPending ? (
                 <span data-icon="inline-start" className="loading loading-spinner loading-xs" />
@@ -723,7 +736,11 @@ export function MetricScriptEditorPageContent({ scriptId }: { scriptId: string }
               className="btn btn-primary btn-sm"
               onClick={() => void save()}
               disabled={!canSave}
-              title={`Save (${formatForDisplay(appHotkeys["metricScript.save"].defaultHotkey)})`}
+              title={
+                saveNeedsRunner && runner.reason
+                  ? runner.reason
+                  : `Save (${formatForDisplay(appHotkeys["metricScript.save"].defaultHotkey)})`
+              }
             >
               {doc.isSaving ? (
                 <span data-icon="inline-start" className="loading loading-spinner loading-xs" />
@@ -736,6 +753,16 @@ export function MetricScriptEditorPageContent({ scriptId }: { scriptId: string }
         </div>
       </header>
 
+      {!runner.available && (
+        <FeatureUnavailableNotice
+          title="Metric scripts cannot run here"
+          reason={runner.reason}
+          className="rounded-none px-3 py-2"
+        >
+          Validate, Preview, and saving changed code are off. The name, description, and visibility
+          can still be saved.
+        </FeatureUnavailableNotice>
+      )}
       {status === "invalid" && (
         <div
           role="status"

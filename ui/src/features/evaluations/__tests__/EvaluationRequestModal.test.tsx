@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { expectNoA11yViolations } from "@/test/a11y";
 import { renderWithRouter } from "@/test/router";
+import { resetFeatures, setFeatureUnavailable } from "@/test/runtimeCapabilities";
 
 import {
   buildEvaluationRunRequest,
@@ -13,6 +14,11 @@ import {
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("@/components/ui/Toast", () => ({ useToast: () => toast }));
+
+vi.mock(
+  "@/contexts/RuntimeCapabilitiesContext",
+  async () => (await import("@/test/runtimeCapabilities")).runtimeCapabilitiesMocks,
+);
 
 const ISING = { provider: "openai-compatible-evaluation", name: "nvidia/Ising-Calibration" };
 const QWEN = { provider: "openai-compatible-chat", name: "qwen" };
@@ -47,6 +53,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  resetFeatures();
   mutateAsync.mockReset();
   uploadDraft.mockReset();
   toast.success.mockClear();
@@ -122,6 +129,28 @@ describe("buildEvaluationRunRequest", () => {
 });
 
 describe("EvaluationRequestModal", () => {
+  it("gives the reason once and queues nothing on a server without the Agent Runtime", async () => {
+    setFeatureUnavailable("agent_runtime", "Docker Compose only.");
+    agentConfig.evaluationModels = [];
+    renderWithRouter(
+      <QueryClientProvider client={new QueryClient()}>
+        <EvaluationRequestModal
+          isOpen
+          onClose={vi.fn()}
+          scope={scope}
+          scopeLabel="all qubits on 64Qv3"
+        />
+      </QueryClientProvider>,
+    );
+
+    const notice = screen.getByRole("note");
+    expect(notice).toHaveTextContent("Docker Compose only.");
+    expect(screen.getByRole("button", { name: /^Evaluate$/ })).toBeDisabled();
+    expect(screen.queryByText(/No evaluation model is available/)).toBeNull();
+    // Scoped like the test of the model picker below, because of the hidden file input.
+    await expectNoA11yViolations(notice);
+  });
+
   it("starts a planner run and offers to open it", async () => {
     mutateAsync.mockResolvedValue({
       data: {

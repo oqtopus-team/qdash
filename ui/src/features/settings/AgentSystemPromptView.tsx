@@ -3,6 +3,8 @@ import { useState } from "react";
 import { Lock } from "lucide-react";
 
 import { useGetAgentSystemPrompt } from "@/client/agent/agent";
+import { FeatureUnavailableNotice } from "@/components/ui/FeatureUnavailableNotice";
+import { useFeatureAvailability } from "@/contexts/RuntimeCapabilitiesContext";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
 
 /**
@@ -12,10 +14,11 @@ import { getApiErrorMessage } from "@/lib/utils/apiError";
  */
 export function AgentSystemPromptView() {
   const [open, setOpen] = useState(false);
+  const agent = useFeatureAvailability("agent_runtime");
   const { data, isLoading, error } = useGetAgentSystemPrompt({
-    query: { enabled: open, staleTime: 30_000 },
+    query: { enabled: open && agent.available, staleTime: 30_000 },
   });
-  const shown = data?.data;
+  const shown = agent.available ? data?.data : undefined;
 
   return (
     <details
@@ -30,12 +33,18 @@ export function AgentSystemPromptView() {
         </span>
       </summary>
       <div className="space-y-3 px-4 pb-4">
+        {!agent.available && (
+          <FeatureUnavailableNotice
+            title="The system prompt is not available"
+            reason={agent.reason}
+          />
+        )}
         {isLoading && (
           <div className="flex justify-center py-4">
             <span className="loading loading-spinner loading-sm" />
           </div>
         )}
-        {error != null && (
+        {agent.available && error != null && (
           <div className="alert alert-warning py-2 text-sm">
             {getApiErrorMessage(error, "The system prompt is not available right now")}
           </div>

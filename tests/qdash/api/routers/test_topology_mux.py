@@ -236,6 +236,30 @@ def test_static_config_responses_are_cacheable_by_the_browser(
     assert response.headers["cache-control"] == "private, max-age=300"
 
 
+def test_config_all_tells_which_features_are_available(
+    test_client, test_project, auth_headers, monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    for name in ("PI_AGENT_RUNTIME_URL", "METRIC_RUNNER_MODE", "QDASH_UI_DIR"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("METRIC_RUNNER_SOCKET", str(tmp_path / "none.sock"))
+    monkeypatch.setenv("QDASH_MANAGED_PROXY", "true")
+
+    native = test_client.get("/config/all", headers=auth_headers).json()["capabilities"]
+
+    assert set(native) == {"agent_runtime", "mcp", "metric_script_runner", "prefect_proxy"}
+    assert native["prefect_proxy"] == {"available": True, "reason": None}
+    for name in ("agent_runtime", "mcp", "metric_script_runner"):
+        assert native[name]["available"] is False
+        assert native[name]["reason"]
+
+    monkeypatch.delenv("QDASH_MANAGED_PROXY")
+    monkeypatch.setenv("PI_AGENT_RUNTIME_URL", "http://agent-runtime:8002")
+    monkeypatch.setenv("AGENT_RUNTIME_TOKEN", "secret")
+    monkeypatch.setenv("METRIC_RUNNER_MODE", "local")
+    compose = test_client.get("/config/all", headers=auth_headers).json()["capabilities"]
+    assert all(feature == {"available": True, "reason": None} for feature in compose.values())
+
+
 def test_a_missing_topology_is_not_cached(test_client, test_project, auth_headers) -> None:
     response = test_client.get("/topology/no-such-topology", headers=auth_headers)
 

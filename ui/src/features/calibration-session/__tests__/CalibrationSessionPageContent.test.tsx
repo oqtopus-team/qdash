@@ -9,6 +9,7 @@ import {
   sessionReturnSearchSchema,
 } from "@/hooks/url-state/useSessionReturnUrlState";
 import { renderAtRoute } from "@/test/router";
+import { resetFeatures, setFeatureUnavailable } from "@/test/runtimeCapabilities";
 
 const state = vi.hoisted(() => ({
   detail: null as null | Record<string, unknown>,
@@ -23,6 +24,10 @@ const state = vi.hoisted(() => ({
 vi.mock("@/client/agent/agent", () => ({
   useGetAgentConfig: () => ({ data: { data: { enabled: state.agentEnabled } } }),
 }));
+vi.mock(
+  "@/contexts/RuntimeCapabilitiesContext",
+  async () => (await import("@/test/runtimeCapabilities")).runtimeCapabilitiesMocks,
+);
 vi.mock("@/contexts/ChatDockContext", () => ({
   useOptionalChatDock: () => ({ openMiniChatForSession: state.openChat }),
 }));
@@ -731,6 +736,8 @@ describe("CalibrationSessionPageContent", () => {
 });
 
 describe("CalibrationSessionPageContent Agent Triage", () => {
+  afterEach(resetFeatures);
+
   const [first] = DETAIL.pipeline_runs;
   const ended = {
     ...first,
@@ -799,6 +806,18 @@ describe("CalibrationSessionPageContent Agent Triage", () => {
     expect(
       within(panel).getByText("User bob may no longer edit project lab-a"),
     ).toBeInTheDocument();
+  });
+
+  it("disables the triage with the reason on a server without the Agent Runtime", async () => {
+    setFeatureUnavailable("agent_runtime", "Docker Compose only.");
+    state.agentEnabled = true;
+    state.detail = { ...DETAIL, pipeline_runs: [ended] };
+    await renderPage();
+
+    const button = screen.getByRole("button", { name: "Run Triage" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription("Docker Compose only.");
+    expect(screen.getByText("Docker Compose only.")).toBeVisible();
   });
 
   it("offers a triage of an ended run when the Agent is enabled", async () => {

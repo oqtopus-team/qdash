@@ -120,9 +120,6 @@ AVAILABLE_BACKENDS_PROBE = (
 those ``plugins.yaml`` names with an explicit ``adapter``."""
 DEMO_CHIP_ID = "demo-16q"
 """As in ``qdash.runtime.bootstrap``; repeated so the summary imports no database code."""
-UNAVAILABLE_FEATURES = (
-    "Agent Runtime and its /mcp endpoint, isolated metric script runner (Docker Compose only)"
-)
 
 PORT_NAMES = {
     "api": "QDash API/UI",
@@ -738,10 +735,25 @@ def prepare(
     )
 
 
+def unavailable_features(plan: Plan, local: LocalOptions) -> str | None:
+    """What this instance does not serve, by the environment its API gets; None when nothing."""
+    from qdash.common.capabilities import format_unavailable_features, resolve_runtime_capabilities
+
+    env = service_env(
+        plan.layout,
+        plan.ports,
+        None,
+        isolated_demo=local.demo and local.ephemeral,
+        proxy=plan.proxy is not None,
+    )
+    return format_unavailable_features(resolve_runtime_capabilities(env))
+
+
 def _state(
     plan: Plan, mode: str, local: LocalOptions, records: list[ProcessRecord], instance_id: str
 ) -> InstanceState:
     layout = plan.layout
+    unavailable = unavailable_features(plan, local)
     pid = os.getpid()
     return InstanceState(
         mode=mode,
@@ -762,7 +774,7 @@ def _state(
                 if local.demo
                 else {}
             ),
-            "Not available": UNAVAILABLE_FEATURES,
+            **({"Not available": unavailable} if unavailable is not None else {}),
         },
         ui=plan.ui_dir is not None,
         instance_id=instance_id,

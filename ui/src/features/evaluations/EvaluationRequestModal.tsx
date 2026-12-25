@@ -9,7 +9,9 @@ import {
   useCreateEvaluationRun,
 } from "@/client/evaluation/evaluation";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
+import { FeatureUnavailableNotice } from "@/components/ui/FeatureUnavailableNotice";
 import { useToast } from "@/components/ui/Toast";
+import { useFeatureAvailability } from "@/contexts/RuntimeCapabilitiesContext";
 import { useEvaluationModelSelection } from "@/hooks/useEvaluationModelSelection";
 import { resolveEvaluationModelOption, type ModelOverride } from "@/lib/agentChat/agentModels";
 import type { CreateEvaluationRunRequest, KnowledgeDraftResponse, Task } from "@/schemas";
@@ -341,6 +343,7 @@ export function EvaluationRequestModal({
   // Targets the person unticked; empty means the whole chip view, as before.
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const create = useCreateEvaluationRun();
+  const agent = useFeatureAvailability("agent_runtime");
   const evaluationModels = useEvaluationModelSelection();
   const evaluationModel =
     evaluationModelKey === null
@@ -451,6 +454,9 @@ export function EvaluationRequestModal({
         </DialogDescription>
 
         <div className="mt-4 space-y-4 text-sm">
+          {!agent.available && (
+            <FeatureUnavailableNotice title="Agent is not available" reason={agent.reason} />
+          )}
           <div className="rounded-md bg-base-200 px-3 py-2">
             <div className="flex justify-between gap-3">
               <span className="text-base-content/60">Task</span>
@@ -528,7 +534,7 @@ export function EvaluationRequestModal({
                   </p>
                 </fieldset>
               )}
-              {noEvaluationModel && (
+              {noEvaluationModel && agent.available && (
                 <div role="status" className="alert alert-warning alert-soft text-sm">
                   <span>
                     No evaluation model is available: none of the models in evaluation_models has
@@ -607,7 +613,11 @@ export function EvaluationRequestModal({
             type="button"
             className="btn btn-sm btn-primary"
             onClick={submit}
-            disabled={isSubmitting || (!chatting && (nothingChosen || evaluationBlocked))}
+            disabled={
+              isSubmitting ||
+              !agent.available ||
+              (!chatting && (nothingChosen || evaluationBlocked))
+            }
           >
             {isSubmitting ? (
               <span data-icon="inline-start" className="loading loading-spinner loading-xs" />

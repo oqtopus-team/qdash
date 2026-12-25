@@ -55,8 +55,13 @@ class QDashAuth:
 
 
 def runtime_headers() -> dict[str, str]:
-    """Return the internal runtime credential, failing closed when it is absent."""
+    """Return the internal runtime credential, failing closed when it is absent.
+
+    A blank ``AGENT_RUNTIME_TOKEN`` counts as unset, as in ``qdash.common.capabilities``.
+    """
     token = os.environ.get("AGENT_RUNTIME_TOKEN", "")
+    if not token.strip():
+        token = ""
     if not token and (token_file := os.environ.get("AGENT_RUNTIME_TOKEN_FILE", "")):
         token = Path(token_file).read_text().strip()
     if not token:

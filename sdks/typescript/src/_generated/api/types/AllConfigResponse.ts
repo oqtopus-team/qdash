@@ -9,4 +9,6 @@ export interface AllConfigResponse {
     ui?: QDashApi.UiSettings | undefined;
     metrics?: Record<string, unknown> | undefined;
     agent?: Record<string, unknown> | undefined;
+    /** Optional features of this deployment, and why one is not available */
+    capabilities?: QDashApi.RuntimeCapabilities | undefined;
 }

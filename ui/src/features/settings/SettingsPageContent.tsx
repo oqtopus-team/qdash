@@ -6,10 +6,12 @@ import { ApiAccessTokenPanel } from "@/features/settings/ApiAccessTokenPanel";
 import { AppearanceSettingsPanel } from "@/features/settings/AppearanceSettingsPanel";
 import { PasswordChangeCard } from "@/features/settings/PasswordChangeCard";
 import { ProfileSettingsPanel } from "@/features/settings/ProfileSettingsPanel";
+import { FeatureUnavailableNotice } from "@/components/ui/FeatureUnavailableNotice";
 import { PageContainer } from "@/components/ui/PageContainer";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { SelectedLabel } from "@/components/ui/SelectedLabel";
 import { useAuth } from "@/contexts/AuthContext";
+import { useFeatureAvailability } from "@/contexts/RuntimeCapabilitiesContext";
 import { useSettingsUrlState } from "@/hooks/url-state";
 import { useChatModelSelection } from "@/hooks/useChatModelSelection";
 
@@ -21,6 +23,7 @@ import { ProjectSettingsPanel } from "./ProjectSettingsPanel";
 /** Agent settings for the chat and evaluation models, custom instructions and system prompt. */
 function AgentSettingsPanel() {
   const { options, selected, select, status, unavailableModel } = useChatModelSelection();
+  const agent = useFeatureAvailability("agent_runtime");
   const effective = selected.resolvedModel;
   const canSwitch = status === "ready" && options.length > 1;
 
@@ -29,6 +32,11 @@ function AgentSettingsPanel() {
       <div className="card-body">
         <h2 className="card-title mb-4">Agent Settings</h2>
         <div className="flex flex-col gap-6">
+          {!agent.available && (
+            <FeatureUnavailableNotice title="Agent is not available" reason={agent.reason}>
+              These settings apply once the server has an Agent Runtime.
+            </FeatureUnavailableNotice>
+          )}
           <div className="flex flex-col gap-3">
             <label className="text-sm font-medium" htmlFor="agent-chat-model">
               Default chat model

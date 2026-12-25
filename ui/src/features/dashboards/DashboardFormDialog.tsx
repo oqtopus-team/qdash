@@ -1,10 +1,17 @@
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 
+import { useQueries } from "@tanstack/react-query";
+
 import { useListChips } from "@/client/chip/chip";
-import { useListDashboardTemplates } from "@/client/dashboard/dashboard";
+import {
+  getPreviewDashboardTemplateQueryOptions,
+  useListDashboardTemplates,
+} from "@/client/dashboard/dashboard";
 import type { DashboardResponseVisibility, DashboardTemplateResponse } from "@/schemas";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
+import { FeatureUnavailableNotice } from "@/components/ui/FeatureUnavailableNotice";
 import { VisibilitySelector } from "@/components/ui/VisibilitySelector";
+import { useFeatureAvailability } from "@/contexts/RuntimeCapabilitiesContext";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
 import { sortChipsByDefaultPriority } from "@/lib/utils/chips";
 
@@ -29,12 +36,36 @@ interface DashboardFormProps {
   onSubmit: (values: DashboardFormValues) => void;
 }
 
+/**
+ * The templates that cannot be created without the metric script runner: creating one adds its
+ * starter scripts, which the server validates by running them. A template whose scripts the
+ * project already has stays usable; one that cannot be checked does not.
+ */
+function useBlockedTemplates(templates: DashboardTemplateResponse[], runnerAvailable: boolean) {
+  const scripted = runnerAvailable
+    ? []
+    : templates.filter((entry) => entry.panel_types.includes("metric_script"));
+  const previews = useQueries({
+    queries: scripted.map((entry) =>
+      getPreviewDashboardTemplateQueryOptions(entry.template_id, { query: { retry: false } }),
+    ),
+  });
+  return {
+    blocked: scripted.filter(
+      (_entry, index) => previews[index].data?.data.scripts_to_create.length !== 0,
+    ),
+    checking: previews.some((preview) => preview.isPending),
+  };
+}
+
 function TemplateChoice({
   name,
   value,
   checked,
   title,
   detail,
+  disabled = false,
+  describedBy,
   onChange,
 }: {
   name: string;
@@ -42,6 +73,8 @@ function TemplateChoice({
   checked: boolean;
   title: string;
   detail: string;
+  disabled?: boolean;
+  describedBy?: string;
   onChange: () => void;
 }) {
   return (
@@ -56,6 +89,8 @@ function TemplateChoice({
         value={value}
         className="radio radio-sm"
         checked={checked}
+        disabled={disabled}
+        aria-describedby={describedBy}
         onChange={onChange}
       />
       <span>
@@ -96,6 +131,9 @@ function DashboardForm({
     () => templatesQuery.data?.data?.templates ?? [],
     [templatesQuery.data],
   );
+  const runner = useFeatureAvailability("metric_script_runner");
+  const { blocked, checking } = useBlockedTemplates(templates, runner.available);
+  const isBlocked = (choice: string) => blocked.some((entry) => entry.template_id === choice);
   const templatesLoading = isCreate && !!templatesQuery.isLoading;
   const templatesFailed = isCreate && !!templatesQuery.isError;
   // "" until a default is chosen; the first template once they load, else the blank start.
@@ -105,23 +143,25 @@ function DashboardForm({
 
   // The name follows the chosen template until the user types one of their own.
   const nameEdited = useRef(!isCreate);
+  const templateDefaulted = useRef(!isCreate);
   const applyTemplateChoice = (choice: string) => {
+    // The user's choice stands, even when made before the default was known.
+    templateDefaulted.current = true;
     setTemplateChoice(choice);
     if (nameEdited.current) return;
     const next = templates.find((entry) => entry.template_id === choice);
     setName(next?.name ?? "");
   };
 
-  // Default to the first template once the list arrives; a failed or empty list starts blank.
-  const templateDefaulted = useRef(!isCreate);
+  // Default to the first usable template once it is known; a failed or empty list starts blank.
+  const firstTemplate = templates.find((entry) => !blocked.includes(entry));
   useEffect(() => {
-    if (templateDefaulted.current || templatesLoading) return;
+    if (templateDefaulted.current || templatesLoading || checking) return;
     if (!templatesFailed && templates.length === 0 && templatesQuery.data === undefined) return;
     templateDefaulted.current = true;
-    const first = templates[0]?.template_id ?? BLANK;
-    setTemplateChoice(first);
-    if (!nameEdited.current) setName(templates[0]?.name ?? "");
-  }, [templates, templatesFailed, templatesLoading, templatesQuery.data]);
+    setTemplateChoice(firstTemplate?.template_id ?? BLANK);
+    if (!nameEdited.current) setName(firstTemplate?.name ?? "");
+  }, [checking, firstTemplate, templates, templatesFailed, templatesLoading, templatesQuery.data]);
 
   // A new dashboard defaults to the most recently installed active chip, once.
   const chipDefaulted = useRef(initial !== null);
@@ -134,7 +174,7 @@ function DashboardForm({
   const trimmedName = name.trim();
   const nameError = trimmedName ? null : "Enter a name";
   // Never submit a blank dashboard on the user's behalf while the templates are still unknown.
-  const startUndecided = isCreate && templateChoice === "";
+  const startUndecided = isCreate && (templateChoice === "" || isBlocked(templateChoice));
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -191,6 +231,8 @@ function DashboardForm({
                     checked={templateChoice === entry.template_id}
                     title={entry.name}
                     detail={`${entry.description}. ${entry.panel_count} panels, ready to use on your chip.`}
+                    disabled={isBlocked(entry.template_id)}
+                    describedBy={isBlocked(entry.template_id) ? `${id}-blocked` : undefined}
                     onChange={() => applyTemplateChoice(entry.template_id)}
                   />
                 ))}
@@ -203,6 +245,16 @@ function DashboardForm({
                   onChange={() => applyTemplateChoice(BLANK)}
                 />
               </div>
+            )}
+            {!runner.available && !checking && blocked.length > 0 && (
+              <FeatureUnavailableNotice
+                id={`${id}-blocked`}
+                title={`Not available here: ${blocked.map((entry) => entry.name).join(", ")}`}
+                reason={runner.reason}
+                className="mt-2"
+              >
+                Creating a dashboard from it adds metric scripts, which have to run once.
+              </FeatureUnavailableNotice>
             )}
             {templatesFailed ? (
               <div role="alert" className="alert alert-warning alert-soft mt-2 text-sm">

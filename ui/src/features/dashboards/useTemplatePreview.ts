@@ -17,8 +17,9 @@ export function useTemplatePreview(listEnabled: boolean, templateId: string | nu
     query: { enabled: listEnabled, staleTime: Infinity },
   });
   const templates = templatesQuery.data?.data?.templates;
+  const listed = templates?.find((entry) => entry.template_id === templateId);
   const pendingTemplate: PendingTemplate | null = templateId
-    ? (templates?.find((entry) => entry.template_id === templateId) ?? {
+    ? (listed ?? {
         template_id: templateId,
         name: templateId,
         panel_count: null,
@@ -39,5 +40,22 @@ export function useTemplatePreview(listEnabled: boolean, templateId: string | nu
   );
   const previewPanels = useMemo(() => sortPanels(templatePreview?.panels ?? []), [templatePreview]);
 
-  return { pendingTemplate, templatePreviewQuery, templatePreview, starterScripts, previewPanels };
+  // Whether Save would add starter scripts: null until the preview says so, or when it failed.
+  // A cached preview survives a refetch and its failure, but no longer settles the answer.
+  const previewSettled = !templatePreviewQuery.isFetching && !templatePreviewQuery.isError;
+  const addsScripts =
+    !pendingTemplate || (listed && !listed.panel_types.includes("metric_script"))
+      ? false
+      : templatePreview && previewSettled
+        ? templatePreview.scripts_to_create.length > 0
+        : null;
+
+  return {
+    addsScripts,
+    pendingTemplate,
+    templatePreviewQuery,
+    templatePreview,
+    starterScripts,
+    previewPanels,
+  };
 }
