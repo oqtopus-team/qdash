@@ -23,12 +23,14 @@ from typing import TYPE_CHECKING, Final
 from qdash.api.lib.confined_tree import ConfinedTree
 from qdash.api.lib.task_catalog.constants import ConstantCollector, default_import_roots
 from qdash.api.lib.task_catalog.extraction import extract_tasks_from_source
+from qdash.api.lib.task_catalog.parameter_helpers import installed_parameter_helpers
 from qdash.common.config.path_resolver import is_extension_module_name
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
 
     from qdash.api.lib.confined_tree import TreeEntry
+    from qdash.api.lib.task_catalog.parameter_helpers import ParameterHelpers
     from qdash.api.schemas.task_file import TaskInfo
 
 logger = logging.getLogger(__name__)
@@ -51,6 +53,7 @@ def discover_tasks(
     include: Callable[[str, bool], bool] | None = None,
     *,
     include_package_init: bool = False,
+    helpers: ParameterHelpers | None = None,
 ) -> TaskDiscovery:
     """Return the tasks declared by the Python files under ``directory``.
 
@@ -69,9 +72,13 @@ def discover_tasks(
     include_package_init : bool
         Also parse ``__init__.py`` files, each ordered after the other entries of its
         directory, as a package's own classes register after the submodules it imports.
+    helpers : ParameterHelpers | None
+        Reads backend helper calls in parameter declarations. Defaults to the parameter
+        helpers of the installed backend plugins, looked up once for the whole walk.
 
     """
     collector = collector or task_constant_collector(base_path)
+    helpers = installed_parameter_helpers() if helpers is None else helpers
     tasks_by_file: list[tuple[tuple[tuple[int, str], ...], list[TaskInfo]]] = []
     discovery = TaskDiscovery()
     for entry in iter_python_files(base_path, directory, include):
@@ -84,7 +91,7 @@ def discover_tasks(
         if content is None:
             continue
         extraction = extract_tasks_from_source(
-            content, relative_path, collector, origin=directory / relative
+            content, relative_path, collector, origin=directory / relative, helpers=helpers
         )
         # A package's __init__.py sorts after every sibling entry of its directory.
         sort_key = (

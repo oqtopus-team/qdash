@@ -18,6 +18,10 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex import params
 from qdash_qubex.config.constants import DEFAULT_READOUT_DURATION
+from qdash_qubex.task_catalog_helpers import (
+    RABI_NORMALIZATION_UI_GROUP,
+    READOUT_DURATION_DESCRIPTION,
+)
 from qdash_qubex.tasks._runtime import context_restore
 from qdash_qubex.tasks._runtime.batch_errors import batch_note_save
 from qdash_qubex.tasks._runtime.context_restore import (
@@ -81,7 +85,7 @@ def readout_duration_run_parameter() -> RunParameterSpec:
         unit=Unit.ns,
         value_type="float",
         default=DEFAULT_READOUT_DURATION,
-        description="Readout pulse duration shared by the Qubex calibration session.",
+        description=READOUT_DURATION_DESCRIPTION,
     )
 
 
@@ -96,7 +100,7 @@ def required_rabi_normalization_inputs(
             parameter_name=parameter.name,
             qid_role=qid_role,
             unit=parameter.unit,
-            ui_group="Rabi normalization",
+            ui_group=RABI_NORMALIZATION_UI_GROUP,
             ui_group_collapsed=True,
         )
         for parameter in RABI_CONTEXT_PARAMETERS

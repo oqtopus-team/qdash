@@ -24,6 +24,7 @@ from qdash_qubex.config.preflight import QUBEX_SESSION_RUN_POLICY
 from qdash_qubex.config.seed_import import QUBEX_SEED_IMPORT
 from qdash_qubex.device_topology import DEVICE_TOPOLOGY_NOTE_READER
 from qdash_qubex.reanalysis import REANALYSIS
+from qdash_qubex.task_catalog_helpers import TASK_CATALOG_PARAMETER_HELPERS
 
 if TYPE_CHECKING:
     from contextlib import AbstractContextManager
@@ -85,6 +86,7 @@ MANIFEST: Final = BackendManifest(
         QUBEX_SESSION_RUN_POLICY,
         REANALYSIS,
         DEVICE_TOPOLOGY_NOTE_READER,
+        TASK_CATALOG_PARAMETER_HELPERS,
     ),
 )
 """Manifest of the ``qubex`` backend: a Qubex configuration tree with params YAML sync."""
