@@ -48,6 +48,10 @@ Run migrations with:
     python -m qdash.dbmodel.migration run --execute  # execute all pending migrations
 """
 
+from qdash.dbmodel.migration.capture_delay import (
+    RENAME_QUEL3_CAPTURE_DELAY_MIGRATION_ID,
+    migrate_rename_quel3_capture_delay_ns,
+)
 from qdash.dbmodel.migration.cleanup import (
     migrate_fix_invalid_fidelity,
     migrate_remove_best_data,
@@ -108,6 +112,7 @@ __all__ = [
     "RENAME_AGENT_CANDIDATE_SET_COMMITS_MIGRATION_ID",
     "RENAME_CHECK_CHEVRON_MIGRATION_ID",
     "RENAME_CHECK_EF_CHEVRON_MIGRATION_ID",
+    "RENAME_QUEL3_CAPTURE_DELAY_MIGRATION_ID",
     "USER_ID_FIELD_MIGRATIONS",
     "DatabaseMigration",
     "MigrationError",
@@ -127,6 +132,7 @@ __all__ = [
     "migrate_rename_check_chevron",
     "migrate_rename_check_ef_chevron",
     "migrate_rename_database",
+    "migrate_rename_quel3_capture_delay_ns",
     "migrate_slim_execution_history",
     "run_pending_database_migrations",
     "run_pending_migrations_from_environment",

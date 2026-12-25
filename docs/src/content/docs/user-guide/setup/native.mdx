@@ -126,11 +126,15 @@ before the **Local** project was ready, which the next start completes for the `
 the credentials file names. Running with
 `--demo` again keeps the existing demo chip, its configuration files, and its calibration
 results, and never changes another chip. `--demo` also makes `qubex_emulator` the default
-backend unless `DEFAULT_BACKEND` is set.
+backend unless `DEFAULT_BACKEND` is set. With `--ephemeral`, `--demo` always uses
+`qubex_emulator`, keeps logs, calibration data, and configuration files in the temporary home,
+and ignores configuration directories, hardware settings, and service credentials in the
+environment.
 
 The demo chip's configuration files are in `data/config-tree/demo-16q` under the home, the
 configuration tree an instance uses unless `CONFIG_PATH` names another. Links the API returns,
-such as the execution URL of a task run, point at the API's own port.
+such as the execution URL of a task run, point at the port that serves the web UI: the API's
+own port, or the Vite dev server's port when `--dev` runs it.
 
 ## Features Not Available Without Docker
 

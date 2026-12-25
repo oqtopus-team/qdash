@@ -269,6 +269,7 @@ def test_prepare_run_restores_ge_and_ef_pi_pulses() -> None:
     ("name", "value", "message"),
     [
         ("cycle_gap", -1.0, "finite and nonnegative"),
+        ("cycle_gap", float("nan"), "cycle_gap must be finite and nonnegative"),
         ("measure_reference", 1, "must be boolean"),
         ("shots", 1, "shots must be at least two"),
         ("calibration_shots", 1, "calibration_shots must be at least two"),

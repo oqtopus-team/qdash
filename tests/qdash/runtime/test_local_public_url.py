@@ -2,12 +2,13 @@
 
 ``settings.public_url`` builds ``qdash_ui_url`` and ``flow_run_url`` from ``UI_PORT``, whose
 default is the Compose UI port 5714. A managed instance serves the UI from the API's own port,
-so the children get that port, unless ``--dev`` runs Vite on ``UI_PORT`` or the operator chose
-``UI_PORT`` or ``CLIENT_URL``.
+or the managed Vite of ``--dev`` from a checkout, so the children get that port, unless the
+operator chose ``UI_PORT`` or ``CLIENT_URL``, or ``--dev`` without a managed Vite leaves it.
 """
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -87,6 +88,19 @@ def test_dev_leaves_ui_port_to_the_vite_server(
         assert "UI_PORT" not in env
     monkeypatch.setenv("UI_PORT", "5800")
     for env in _envs(_plan(tmp_path), ServerOptions(dev=True)):
+        assert env["UI_PORT"] == "5800"
+
+
+def test_links_follow_the_managed_vite(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    plan = replace(
+        _plan(tmp_path),
+        ports=Ports(api=15715, prefect=14200, mongo=17018, ui_dev=15713),
+        ui_checkout=tmp_path / "checkout",
+    )
+    for env in _envs(plan, ServerOptions(dev=True)):
+        assert env["UI_PORT"] == "15713"
+    monkeypatch.setenv("UI_PORT", "5800")
+    for env in _envs(plan, ServerOptions(dev=True)):
         assert env["UI_PORT"] == "5800"
 
 

@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from prefect import get_run_logger
 
 from qdash.common.mux_mapping import MuxMappingError, canonical_qid
+from qdash.workflow.backends.adapters import backend_shared_resource
 from qdash.workflow.backends.factory import create_backend_for_execution
 from qdash.workflow.engine.execution.record import ExecutionRecord
 from qdash.workflow.engine.execution_context import build_execution_context
@@ -214,6 +215,7 @@ class ExecutionRunner:
             self._backend = self._create_backend()
             if config.connect_backend:
                 self._backend.connect()
+                self._log_shared_resource(self._backend, logger)
         except Exception:
             if self._backend is not None:
                 try:
@@ -229,6 +231,27 @@ class ExecutionRunner:
 
         self._initialized = True
         logger.info("Session initialized: execution_id=%s", config.execution_id)
+
+    @staticmethod
+    def _log_shared_resource(backend: BaseBackend, logger: Any) -> None:
+        """Report the shared-resource lease a connected backend declares, if any.
+
+        Read after ``connect()`` so leases whose keys depend on the opened session or the
+        loaded native configuration are reported as the backend will claim them.
+        """
+        lease = backend_shared_resource(backend)
+        if lease is None:
+            return
+        logger.info(
+            "Backend shared resource lease: backend=%s resource_keys=%s mode=%s "
+            "lock_scope=%s lock_timeout_s=%s cross_process=%s",
+            backend.name,
+            ",".join(lease.resource_keys),
+            lease.mode,
+            lease.lock_scope,
+            lease.lock_timeout_s,
+            lease.cross_process,
+        )
 
     def _create_directories(self) -> None:
         """Create the backend-neutral execution directory structure.

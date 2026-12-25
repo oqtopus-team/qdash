@@ -192,7 +192,8 @@ Database migrations of 1.12.0, including the saved-flow import, are not reversed
   runs the Qubex calibration tasks on a simulator; it needs the `qdash-app[emulator]` extra and
   the `qubex` library, so until `qubex` is on PyPI it runs from a QDash checkout, and without the
   plugin it exits before starting any service. `--dev` reloads the API on source changes in a
-  checkout. The server is
+  checkout and runs the web UI's Vite dev server with hot reload; `--demo --dev --ephemeral`
+  gives each worktree an isolated demo on its own ports. The server is
   published on PyPI as `qdash-app` until the `qdash` name is available; it installs the `qdash`
   Python package and the `qdash` command, plus a `qdash-app` alias. Docker Compose remains the
   production path.

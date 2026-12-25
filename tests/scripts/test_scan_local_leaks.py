@@ -5,10 +5,10 @@ to scan, so they check exactly which bytes the scanner would see with each tar o
 """
 
 import os
-import re
 import shutil
 import stat
 import subprocess
+import tomllib
 from pathlib import Path
 from typing import cast
 
@@ -144,10 +144,8 @@ def test_detects_secrets_in_read_only_files(repo: Path) -> None:
 
 
 def pinned_version() -> str:
-    text = (ROOT / ".devcontainer/Dockerfile").read_text()
-    match = re.search(r"^ARG BETTERLEAKS_VERSION=v?(\d+\.\d+\.\d+)\s*$", text, re.MULTILINE)
-    assert match, "Dockerfile must pin BETTERLEAKS_VERSION"
-    return cast("str", match.group(1))
+    tools = tomllib.loads((ROOT / "mise.toml").read_text())["tools"]
+    return cast("str", tools["github:betterleaks/betterleaks"])
 
 
 def tar_implementations() -> list[str]:

@@ -1,0 +1,189 @@
+"""The environment of the children of a managed local instance (:mod:`qdash.runtime.local`).
+
+Every child inherits the shell's environment with the instance's own ports, homes, and Prefect
+database, so it never reaches another instance's services; ``API_PORT`` and ``UI_DEV_PORT``
+count as ports the user chose. ``--ephemeral --demo`` also drops
+the host's hardware configuration and credentials (:data:`DEMO_DROPPED_PREFIXES`,
+:data:`DEMO_DROPPED_NAMES`).
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from qdash.runtime.instance import InstanceLayout
+    from qdash.runtime.local import LocalOptions, Ports
+    from qdash.runtime.local_mongo import MongoCredentials
+    from qdash.runtime.server import ServerOptions
+
+LOOPBACK = "127.0.0.1"
+DEMO_BACKEND = "qubex_emulator"
+
+DEMO_DROPPED_PREFIXES = (
+    "QUBEX_", "QIBOLAB_", "QDASH_SLACK_", "SLACK_", "OPENAI_", "ANTHROPIC_", "GEMINI_",
+    "CLASSIFIER_", "CF_ACCESS_", "AWS_",
+)  # fmt: skip
+"""Hardware-backend settings and service credentials (``AWS_*`` holds the Bedrock token) an
+ephemeral demo never inherits."""
+DEMO_DROPPED_NAMES = (
+    "CONFIG_PATH", "HARDWARE_CONFIG_TYPE", "QDASH_CONFIG_DIR", "QDASH_CONFIG_OVERRIDE_DIR",
+    "QDASH_CONFIG_OVERRIDE_PATH", "CONFIG_REPO_URL", "KNOWLEDGE_REPO_URL", "GITHUB_TOKEN",
+    "GITHUB_USER", "QDASH_GIT_TOKEN", "TUNNEL_TOKEN", "AGENT_RUNTIME_TOKEN",
+    "AGENT_RUNTIME_TOKEN_FILE", "QDASH_ADMIN_USERNAME", "QDASH_ADMIN_PASSWORD",
+    "POSTGRES_USER", "POSTGRES_PASSWORD",
+)  # fmt: skip
+"""Lab configuration, repository tokens, and admin logins an ephemeral demo never inherits.
+
+Without ``QDASH_CONFIG_DIR`` the demo reads the configuration bundled with QDash."""
+
+
+def _with_own_bin(env: dict[str, str]) -> dict[str, str]:
+    bin_dir = str(Path(sys.executable).parent)
+    entries = [entry for entry in env.get("PATH", "").split(os.pathsep) if entry]
+    env["PATH"] = os.pathsep.join([bin_dir, *(entry for entry in entries if entry != bin_dir)])
+    return env
+
+
+_INHERITED_PREFECT_PREFIXES = ("PREFECT_SERVER_DATABASE_", "PREFECT_API_DATABASE_")
+"""Prefect database settings, under either alias; the managed server owns its SQLite file."""
+_INHERITED_PREFECT_NAMES = (
+    "PREFECT_API_KEY",
+    "PREFECT_API_AUTH_STRING",
+    "PREFECT_SERVER_API_AUTH_STRING",
+    "PREFECT_PROFILE",
+    "PREFECT_PROFILES_PATH",
+    "PREFECT_UI_API_URL",
+    "PREFECT_SERVER_UI_API_URL",
+    "PREFECT_SERVER_UI_SERVE_BASE",
+)
+"""Inherited Prefect settings that would point the children at another server or profile."""
+
+
+def prefect_database_url(layout: InstanceLayout) -> str:
+    """The SQLite database of the managed Prefect server."""
+    return f"sqlite+aiosqlite:///{layout.prefect_dir / 'prefect.db'}"
+
+
+def service_env(
+    layout: InstanceLayout,
+    ports: Ports,
+    credentials: MongoCredentials | None,
+    environ: Mapping[str, str] | None = None,
+    *,
+    dev: bool = False,
+    ui_port: int | None = None,
+    isolated_demo: bool = False,
+) -> dict[str, str]:
+    """The environment of the children; ``credentials`` only for those that use MongoDB.
+
+    ``UI_PORT`` becomes ``ui_port`` (the managed Vite), else the API port, except that ``--dev``
+    (``dev``) without a managed Vite leaves it as inherited. ``isolated_demo``
+    (``--ephemeral --demo``) also drops the host's configuration directories, hardware
+    settings, and service credentials, keeps logs, calibration data, and the configuration tree
+    in the temporary home, and makes ``qubex_emulator`` the default backend, so the demo never
+    reaches a real device, account, or lab data whatever the shell or ``.env`` exports.
+    """
+    env = _with_own_bin(dict(os.environ if environ is None else environ))
+    for name in ("MONGO_INITDB_ROOT_USERNAME", "MONGO_INITDB_ROOT_PASSWORD"):
+        env.pop(name, None)
+    if isolated_demo:
+        for name in list(env):
+            if name.startswith(DEMO_DROPPED_PREFIXES) or name in DEMO_DROPPED_NAMES:
+                del env[name]
+        env["DEFAULT_BACKEND"] = DEMO_BACKEND
+    # Prefect reads PREFECT_SERVER_DATABASE_* before the PREFECT_API_DATABASE_* aliases, so an
+    # inherited value under either name would take the managed server off its own database.
+    for name in list(env):
+        if name.startswith(_INHERITED_PREFECT_PREFIXES) or name in _INHERITED_PREFECT_NAMES:
+            del env[name]
+    database_url = prefect_database_url(layout)
+    env |= {
+        "QDASH_HOME": str(layout.home),
+        "MONGO_HOST": LOOPBACK,
+        "MONGO_PORT": str(ports.mongo),
+        "API_PORT": str(ports.api),
+        "PREFECT_HOME": str(layout.prefect_dir),
+        "PREFECT_API_URL": f"http://{LOOPBACK}:{ports.prefect}/api",
+        "PREFECT_SERVER_DATABASE_CONNECTION_URL": database_url,
+        "PREFECT_API_DATABASE_CONNECTION_URL": database_url,
+        "PREFECT_SERVER_API_HOST": LOOPBACK,
+        "PREFECT_SERVER_API_PORT": str(ports.prefect),
+    }
+    if not env.get("MONGO_DB_NAME", "").strip():
+        env["MONGO_DB_NAME"] = "qdash"
+    if isolated_demo or not env.get("QDASH_LOG_DIR", "").strip():
+        env["QDASH_LOG_DIR"] = str(layout.logs_dir)
+    if isolated_demo or not env.get("CALIB_DATA_PATH", "").strip():
+        env["CALIB_DATA_PATH"] = str(layout.calib_dir)
+    # The configuration tree root that tree-based backends such as qubex_emulator resolve.
+    if not env.get("CONFIG_PATH", "").strip():
+        env["CONFIG_PATH"] = str(layout.config_tree_dir)
+    # settings.public_url, the base of the links the API returns, defaults to the Compose UI
+    # port 5714; a managed instance serves the UI from the API or the managed Vite.
+    served_on = ui_port if ui_port is not None else None if dev else ports.api
+    explicit = env.get("UI_PORT", "").strip() or env.get("CLIENT_URL", "").strip()
+    if served_on is not None and not explicit:
+        env["UI_PORT"] = str(served_on)
+    if credentials is not None:
+        env["MONGO_INITDB_ROOT_USERNAME"] = credentials.username
+        env["MONGO_INITDB_ROOT_PASSWORD"] = credentials.password
+    return env
+
+
+def _port_from_env(name: str, environ: Mapping[str, str] | None) -> int | None:
+    from qdash.runtime.server import ServerOptionsError
+
+    env = os.environ if environ is None else environ
+    value = env.get(name, "").strip()
+    if not value:
+        return None
+    if not value.isdigit() or not 0 < int(value) < 65536:
+        msg = f"{name} must be a port between 1 and 65535, not {value!r}"
+        raise ServerOptionsError(msg)
+    return int(value)
+
+
+def api_port_from_env(environ: Mapping[str, str] | None = None) -> int | None:
+    """``API_PORT`` as a port, or None when it is unset or blank.
+
+    Raises :class:`qdash.runtime.server.ServerOptionsError` for any other value that is not
+    a port between 1 and 65535, instead of silently serving on the default.
+    """
+    return _port_from_env("API_PORT", environ)
+
+
+def ui_dev_port_from_env(environ: Mapping[str, str] | None = None) -> int | None:
+    """``UI_DEV_PORT`` as a port, or None when it is unset or blank; as :func:`api_port_from_env`."""
+    return _port_from_env("UI_DEV_PORT", environ)
+
+
+def explicit_ports(
+    server: ServerOptions,
+    local: LocalOptions,
+    environ: Mapping[str, str] | None = None,
+    *,
+    ui_dev: bool = False,
+) -> set[str]:
+    """The names in :meth:`Ports.by_name` the user chose: an option, ``API_PORT``, or
+    ``UI_DEV_PORT`` when ``ui_dev`` runs the Vite dev server."""
+    explicit = {
+        name
+        for name, value in (
+            ("api", server.port),
+            ("prefect", local.prefect_port),
+            ("mongo", local.mongo_port),
+            ("ui_dev", local.ui_dev_port if ui_dev else None),
+        )
+        if value is not None
+    }
+    if api_port_from_env(environ) is not None:
+        explicit.add("api")
+    if ui_dev and ui_dev_port_from_env(environ) is not None:
+        explicit.add("ui_dev")
+    return explicit

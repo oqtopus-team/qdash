@@ -443,16 +443,16 @@ def test_an_error_after_startup_stops_services_before_deleting_the_home(
         events.append("shutdown")
         original_shutdown(self, rollback=rollback)
 
-    original_rmtree = local.shutil.rmtree
+    original_delete_home = local.delete_home
 
-    def rmtree(path: Path, **kwargs: Any) -> None:
-        events.append("rmtree")
+    def delete_home(path: Path, **kwargs: Any) -> bool:
+        events.append("delete_home")
         assert all(not pid_alive(pid) for pid in pids), "services must be stopped first"
-        original_rmtree(path, **kwargs)
+        return original_delete_home(path, **kwargs)
 
     monkeypatch.setattr(local.ui, "print_summary", broken_summary)
     monkeypatch.setattr(local.Supervisor, "shutdown", shutdown)
-    monkeypatch.setattr(local.shutil, "rmtree", rmtree)
+    monkeypatch.setattr(local, "delete_home", delete_home)
     stream = io.StringIO()
     status = local.run_local_server(
         ServerOptions(),
@@ -463,7 +463,7 @@ def test_an_error_after_startup_stops_services_before_deleting_the_home(
     assert status == 1
     assert "terminal went away" in stream.getvalue()
     assert events[0] == "shutdown"
-    assert events[-1] == "rmtree"
+    assert events[-1] == "delete_home"
     assert len(pids) == 2
     assert not home.exists()
 
@@ -550,3 +550,140 @@ def test_an_explicit_busy_port_still_fails(tmp_path: Path, option: str) -> None:
     assert f"port {busy} for " in out
     assert "is already in use" in out
     assert f"Port {busy} " not in out, "an explicit port is never moved"
+
+
+def test_ephemeral_dev_picks_a_distinct_free_vite_port() -> None:
+    picks = iter([5000, 6000, 5000, 7000, 6000, 8000])
+    ports = local.resolve_ports(
+        ServerOptions(dev=True),
+        LocalOptions(ephemeral=True, demo=True),
+        {"UI_DEV_PORT": ""},
+        pick=lambda: next(picks),
+        ui_dev=True,
+    )
+    assert ports == Ports(api=5000, prefect=6000, mongo=7000, ui_dev=8000)
+    assert len(set(ports.by_name().values())) == 4
+
+
+def test_the_vite_port_follows_the_option_then_ui_dev_port() -> None:
+    def resolve(options: LocalOptions, env: dict[str, str]) -> int | None:
+        return local.resolve_ports(
+            ServerOptions(dev=True), options, env, pick=iter([1, 2, 3]).__next__, ui_dev=True
+        ).ui_dev
+
+    assert resolve(LocalOptions(), {}) == 5713
+    assert resolve(LocalOptions(), {"UI_DEV_PORT": "6013"}) == 6013
+    assert resolve(LocalOptions(ui_dev_port=6113), {"UI_DEV_PORT": "6013"}) == 6113
+    assert resolve(LocalOptions(ephemeral=True), {"UI_DEV_PORT": "6013"}) == 6013
+    assert local.explicit_ports(ServerOptions(), LocalOptions(), {"UI_DEV_PORT": "6013"}) == set()
+    assert local.explicit_ports(
+        ServerOptions(), LocalOptions(), {"UI_DEV_PORT": "6013"}, ui_dev=True
+    ) == {"ui_dev"}
+
+
+def test_without_vite_no_port_is_reserved() -> None:
+    ports = local.resolve_ports(
+        ServerOptions(dev=True, ui=False), LocalOptions(ui_dev_port=6000), {}, ui_dev=False
+    )
+    assert ports.ui_dev is None
+    assert "ui_dev" not in ports.by_name()
+
+
+def test_a_busy_vite_default_moves_to_the_next_free_port() -> None:
+    ports, notices = local.avoid_busy_defaults(
+        Ports(5715, 4200, 27018, ui_dev=5713), set(), in_use=_busy(5713)
+    )
+    assert ports.ui_dev == 5714
+    assert notices == ["Port 5713 for Vite dev server is in use; using 5714 instead."]
+
+
+def test_an_invalid_ui_dev_port_is_an_options_error() -> None:
+    from qdash.runtime.server import ServerOptionsError
+
+    with pytest.raises(ServerOptionsError, match="UI_DEV_PORT must be a port"):
+        local.resolve_ports(ServerOptions(), LocalOptions(), {"UI_DEV_PORT": "x"}, ui_dev=True)
+    assert local.resolve_ports(ServerOptions(), LocalOptions(), {"UI_DEV_PORT": "x"}).ui_dev is None
+
+
+HOST_HARDWARE_ENV = {
+    "QUBEX_CONFIGURATION_MODE": "ge-ef-cr",
+    "QIBOLAB_PLATFORMS": "/lab/platforms",
+    "CONFIG_PATH": "/lab/config",
+    "QDASH_CONFIG_OVERRIDE_DIR": "/lab/config.d",
+    "QDASH_SLACK_BOT_TOKEN": "xoxb-real",
+    "GITHUB_TOKEN": "ghp_real",
+    "OPENAI_API_KEY": "sk-real",
+    "AWS_BEARER_TOKEN_BEDROCK": "bedrock-real",
+    "AWS_REGION": "ap-northeast-1",
+    "QDASH_CONFIG_DIR": "/lab/config-tree",
+    "QDASH_ADMIN_PASSWORD": "lab-admin",
+    "DEFAULT_BACKEND": "qubex",
+}
+
+
+@pytest.mark.parametrize("dev", [False, True])
+def test_an_ephemeral_demo_inherits_no_hardware_config_or_credentials(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dev: bool
+) -> None:
+    for name, value in HOST_HARDWARE_ENV.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("CALIB_DATA_PATH", "/lab/calib")
+    monkeypatch.setenv("QDASH_LOG_DIR", "/lab/logs")
+    plan = _plan(tmp_path)
+    steps = local.build_steps(plan, ServerOptions(dev=dev), LocalOptions(ephemeral=True, demo=True))
+    for step in steps:
+        for name in HOST_HARDWARE_ENV:
+            if name not in {"DEFAULT_BACKEND", "CONFIG_PATH"}:
+                assert name not in step.env, f"{name} leaks into {step.name}"
+        assert step.env["DEFAULT_BACKEND"] == "qubex_emulator"
+        assert step.env["CONFIG_PATH"] == str(plan.layout.config_tree_dir)
+        assert step.env["CALIB_DATA_PATH"] == str(plan.layout.calib_dir)
+        assert step.env["QDASH_LOG_DIR"] == str(plan.layout.logs_dir)
+
+
+def test_a_persistent_demo_keeps_an_explicit_default_backend(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As documented: --demo makes qubex_emulator the default unless DEFAULT_BACKEND is set."""
+    for name, value in HOST_HARDWARE_ENV.items():
+        monkeypatch.setenv(name, value)
+    steps = local.build_steps(_plan(tmp_path), ServerOptions(), LocalOptions(demo=True))
+    api = next(step for step in steps if step.name == "QDash API/UI")
+    assert api.env["DEFAULT_BACKEND"] == "qubex"
+    assert api.env["QUBEX_CONFIGURATION_MODE"] == "ge-ef-cr"
+    assert api.env["QDASH_CONFIG_DIR"] == "/lab/config-tree"
+
+
+def test_ui_dev_port_without_a_managed_vite_is_an_options_error(tmp_path: Path) -> None:
+    from qdash.runtime.server import ServerOptionsError
+
+    with pytest.raises(ServerOptionsError, match="--ui-dev-port needs --dev"):
+        local.run_local_server(
+            ServerOptions(dev=True, ui=False),
+            LocalOptions(home=tmp_path / "home", ui_dev_port=6000),
+            ui.make_console(io.StringIO(), colour=False),
+            stop_event=threading.Event(),
+        )
+
+
+def test_an_ephemeral_dev_demo_records_four_distinct_ports(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_stack: list[Plan]
+) -> None:
+    from qdash.runtime import server as server_module
+
+    checkout = tmp_path / "checkout"
+    (checkout / "ui").mkdir(parents=True)
+    (checkout / "ui" / "package.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(server_module, "checkout_root", lambda: checkout)
+    monkeypatch.delenv("UI_DEV_PORT", raising=False)
+    home = tmp_path / "ephemeral-home"
+    home.mkdir()
+    monkeypatch.setattr(local.tempfile, "mkdtemp", lambda prefix: str(home))
+    status, _out, seen = _run_until_ready(
+        monkeypatch, home, ServerOptions(dev=True), LocalOptions(ephemeral=True, demo=True), _set
+    )
+    assert status == 0
+    ports = seen[0].ports
+    assert set(ports) == {"api", "prefect", "mongo", "ui_dev"}
+    assert len(set(ports.values())) == 4
+    assert ports["ui_dev"] == fake_stack[0].ports.ui_dev

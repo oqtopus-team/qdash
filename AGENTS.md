@@ -74,14 +74,26 @@ SDK-only regeneration uses `task generate-python-sdk` or `task generate-typescri
 
 Run commands from the repository root unless a directory is specified.
 
-On the host, run `task check` as `nix develop -c task check` and create commits inside the Nix
-shell (for example `nix develop -c git commit`) so the leak scans and pre-commit hook use the
-Betterleaks release pinned by `BETTERLEAKS_VERSION` in `.devcontainer/Dockerfile`. Inside the
-DevContainer, run the commands directly. Any brief that delegates checks or commits must carry
-this requirement. If `task check-betterleaks-version` fails, fix the environment; do not bypass
-the hook or edit leak allowlists to silence findings from another release.
+On the host, run the full check with the pinned toolchain, either `mise run check` (after
+`mise install --locked` and `mise run setup-plugins`) or `nix develop -c task check`, and create
+commits the same way (`mise exec -- git commit` or `nix develop -c git commit`) so the leak scans
+and pre-commit hook use the Betterleaks release pinned in `mise.toml` (mirrored by
+`.devcontainer/Dockerfile` and `flake.nix`). Inside the DevContainer, run the commands directly.
+Any brief that delegates checks or commits must carry this requirement. If
+`task check-betterleaks-version` fails, fix the environment; do not bypass the hook or edit leak
+allowlists to silence findings from another release.
+
+`mise.toml` and `mise.lock` are the source of truth for tool versions; when you change a pin,
+update the matching `.devcontainer/Dockerfile` ARG (enforced by
+`tests/scripts/test_tool_versions.py`) and run `mise lock`. `mise run check` holds a mise task
+lock shared by the repository's linked worktrees, so full checks take turns; a direct
+`task check` bypasses it. `mise run check-core` takes no lock.
 
 - Show available tasks: `task -l`
+- Install the locked toolchain with mise: `mise install --locked`
+- Core-only setup without plugins or Docker: `mise run setup`; add every plugin and extra: `mise run setup-plugins`
+- Docker-free Core check without the Qubex plugins: `mise run check-core` (does not replace `task check`)
+- Full pre-push check, serialized across worktrees: `mise run check`
 - Install host-side local dependencies: `task dev-local-setup`
 - Start lightweight host-side stack: `task dev-local`
 - Start full Docker Compose stack: `task deploy-local`
@@ -99,7 +111,7 @@ the hook or edit leak allowlists to silence findings from another release.
 - Agent runtime tests and typecheck: `task ci-agent-runtime`
 - Python CI checks: `task ci`
 - Fast changed-files check during development: `task check-fast` (does not replace `task check`)
-- Required before every push: `task check` (`task check-all` is an alias)
+- Required before every push: `task check` (`task check-all` is an alias; `mise run check` wraps it)
 - Python lint/format with fixes: `task lint-python`
 - UI lint/format with fixes: `task lint-ui`
 - TypeScript package (outside `ui/`) lint/format with fixes: `task lint-ts`; check only: `task ci-ts-lint`
@@ -202,7 +214,7 @@ procedures are in `docs/src/content/docs/developer-guide/workflow/plugins/compat
 - For PR text, follow `.github/pull_request_template.md` and `.github/instructions/pull-request-description-instructions.md`.
 - Branches usually start from `develop`; common prefixes are `feature/`, `bugfix/`, and `hotfix/`.
 - Before every push, including updates to an existing PR, run `task check` from the
-  repository root (`nix develop -c task check` on the host) and require exit status 0.
+  repository root (`mise run check` or `nix develop -c task check` on the host) and require exit status 0.
   Focused tests, pre-commit hooks, and CI do not replace this gate. Follow the [pre-push procedure](docs/src/content/docs/developer-guide/development-flow.mdx#before-pushing).
 - Stage intended new files before checking so the leak scan includes them. Fetch the
   PR target and use `LEAKS_BASE=origin/<target>` when it is not `develop`.

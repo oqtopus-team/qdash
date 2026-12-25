@@ -426,6 +426,16 @@ def test_invalid_readout_duration_stops_before_measurement(
     coarse_readout: SimpleNamespace, duration: float
 ) -> None:
     coarse_readout.task.run_parameters["readout_duration"].value = duration
-    with pytest.raises(ValueError, match="readout_duration"):
+    with pytest.raises(ValueError, match="readout_duration must be finite and positive"):
         coarse_readout.task.run(coarse_readout.backend, "0")
+    coarse_readout.characterize.assert_not_called()
+
+
+@pytest.mark.parametrize("duration", [0, np.nan, np.inf])
+def test_invalid_readout_duration_stops_group_before_measurement(
+    coarse_readout: SimpleNamespace, duration: float
+) -> None:
+    coarse_readout.task.run_parameters["readout_duration"].value = duration
+    with pytest.raises(ValueError, match="readout_duration must be finite and positive"):
+        coarse_readout.task._measure_group(coarse_readout.backend, ["0"])
     coarse_readout.characterize.assert_not_called()

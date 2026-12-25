@@ -265,3 +265,6 @@ packages/*/.test-dist/
 
 # Task checksums of up-to-date builds and generation checks (method: checksum).
 .task/
+# Personal mise overrides of mise.toml.
+/mise.local.toml
+/mise.local.lock
