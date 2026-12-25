@@ -170,7 +170,6 @@ def worker_spec_contract() -> dict[str, Any]:
             snapshot=SnapshotSource(
                 execution_id="exec-src", task_id="task-src", exempt_tasks=frozenset({"Configure"})
             ),
-            force_update_params=True,
         ).for_worker(),
         lease=WorkerLease(
             execution_id="exec-1",

@@ -1824,7 +1824,6 @@ def _rerun_settings(**overrides: Any) -> RuntimeSettings:
         "snapshot": SnapshotSource(
             execution_id="exec-src", task_id="task-src", exempt_tasks=frozenset({"Configure"})
         ),
-        "force_update_params": True,
         "github": GitHubPolicy.pull_and_push(),
     }
     values.update(overrides)
@@ -1832,7 +1831,7 @@ def _rerun_settings(**overrides: Any) -> RuntimeSettings:
 
 
 def test_worker_spec_inherits_every_measurement_setting(mock_flow_session_deps, mock_lock_repo):
-    """Snapshot source, exempt tasks and force updates reach workers; GitHub does not."""
+    """Snapshot source and exempt tasks reach workers; GitHub does not."""
     import pickle
 
     from qdash.common.execution_resources import resolve_execution_resource_scope
@@ -1848,7 +1847,6 @@ def test_worker_spec_inherits_every_measurement_setting(mock_flow_session_deps, 
 
     assert spec.settings == owner.settings.model_copy(update={"github": GitHubPolicy.disabled()})
     assert spec.settings.snapshot == owner.settings.snapshot
-    assert spec.settings.force_update_params is True
     assert spec.lease.execution_id == "exec-step"
     assert spec.lease.reservation == ReservationScope.of(
         resolve_execution_resource_scope(
@@ -1859,9 +1857,7 @@ def test_worker_spec_inherits_every_measurement_setting(mock_flow_session_deps, 
     assert pickle.loads(pickle.dumps(spec)) == spec  # noqa: S301
 
 
-def test_workers_apply_the_inherited_snapshot_and_force_override(
-    mock_flow_session_deps, monkeypatch
-):
+def test_workers_apply_the_inherited_snapshot(mock_flow_session_deps, monkeypatch):
     loaders: list[dict[str, Any]] = []
 
     class RecordingLoader:
@@ -1880,7 +1876,6 @@ def test_workers_apply_the_inherited_snapshot_and_force_override(
     with borrowed_session(spec, ["0"]) as worker:
         assert worker._runner is not None
         config = worker._runner.config
-        assert config.force_update_params is True
         assert config.configuration_mode == "ge-ef-cr"
         assert config.task_parameters == spec.settings.task_defaults
         assert config.default_run_parameters == spec.settings.default_run_parameters

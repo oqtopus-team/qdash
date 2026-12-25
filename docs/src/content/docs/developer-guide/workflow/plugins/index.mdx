@@ -66,7 +66,8 @@ follow its files.
 
 2. **Write the tasks.** `CheckT1` in `tasks/one_qubit_coarse/check_t1.py` builds its
    `input_spec` and `output_spec` from the backend's own `ParameterDef` registry in
-   `tasks/params.py`. Its `build_request` validates the run parameters and inputs and builds
+   `tasks/params.py` and declares its sweep and shot count directly in `run_spec`. Its
+   `build_request` validates the run parameters and inputs and builds
    the T1 experiment as an `ExperimentRequest`; `prepare_run` calls it to reject an invalid run
    before anything is measured. Its `run` runs that request through the session's generic
    `run(request)`, which returns an `ExperimentResult`, so a new task adds its own request and no
@@ -84,6 +85,15 @@ follow its files.
        input_spec: ClassVar[Mapping[str, InputParameterSpec]] = inputs(
            params.qubit_frequency.or_default(5.0),
        )
+       run_spec: ClassVar[Mapping[str, RunParameterSpec]] = {
+           "delays": RunParameterSpec(
+               unit=Unit.us,
+               value_type="np.linspace",
+               default=(0.0, 200.0, 41),
+               description="Delays after the pi pulse",
+           ),
+           "shots": RunParameterSpec(value_type="int", default=1024, description="Shots per delay"),
+       }
        output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = outputs(
            params.t1,
        )
@@ -91,7 +101,7 @@ follow its files.
        def build_request(self, config: MinimalLabConfig, qid: str) -> ExperimentRequest:
            delays = self.run_sweep("delays")
            shots = self.run_int("shots")
-           frequency = self.input_float("qubit_frequency", unit=Unit.GHz)
+           frequency = self.inputs.get(params.qubit_frequency, unit=Unit.GHz)
            ...  # raise ValueError for a sweep, shot count, or frequency that cannot run
            return t1_experiment(qid, delays_us=delays, shots=shots, qubit_frequency_ghz=frequency)
 
