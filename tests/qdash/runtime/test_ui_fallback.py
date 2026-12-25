@@ -15,13 +15,15 @@ import pytest
 from qdash.runtime import server
 from qdash.runtime.server import ServerOptions, ServerOptionsError
 
-PYPROJECT = '[project]\nname = "qdash"\n'
+PROJECT_NAME = "qdash-app"
+"""The root project's distribution name; the import package stays ``qdash``."""
+PYPROJECT = f'[project]\nname = "{PROJECT_NAME}"\n'
 
 
-def _checkout(root: Path, *, built: bool = True, name: str = "qdash") -> Path:
+def _checkout(root: Path, *, built: bool = True, name: str = PROJECT_NAME) -> Path:
     """A minimal source checkout: pyproject, src/qdash, ui/package.json, and maybe ui/dist."""
     (root / "src" / "qdash").mkdir(parents=True)
-    (root / "pyproject.toml").write_text(PYPROJECT.replace("qdash", name), encoding="utf-8")
+    (root / "pyproject.toml").write_text(f'[project]\nname = "{name}"\n', encoding="utf-8")
     (root / "ui").mkdir()
     (root / "ui" / "package.json").write_text("{}", encoding="utf-8")
     if built:
@@ -69,6 +71,11 @@ def test_an_installed_package_is_not_a_checkout(tmp_path: Path, package: str) ->
 
 def test_another_project_is_not_a_qdash_checkout(tmp_path: Path) -> None:
     root = _checkout(tmp_path / "repo", name="something-else")
+    assert server.checkout_root(root / "src" / "qdash") is None
+
+
+def test_a_checkout_of_the_former_qdash_distribution_name_is_not_used(tmp_path: Path) -> None:
+    root = _checkout(tmp_path / "repo", name="qdash")
     assert server.checkout_root(root / "src" / "qdash") is None
 
 

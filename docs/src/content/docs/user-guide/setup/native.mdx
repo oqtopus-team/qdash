@@ -1,12 +1,16 @@
 ---
 title: "Run Without Docker"
-description: "How to install QDash with pip, start it with qdash server start, sign in with the generated admin, and try the built-in demo emulator."
+description: "How to install the qdash-app package, start QDash with qdash server start, sign in with the generated admin, try the demo emulator, and upgrade or roll back."
 ---
 
 `qdash server start` runs a complete QDash instance on one machine without Docker: MongoDB,
 a Prefect server, the API with the web UI, and the worker. Use it to evaluate QDash or to try
-calibration workflows on synthetic data; for laboratory hardware, use the
-[Docker Compose setup](/user-guide/setup/).
+calibration workflows on synthetic data.
+
+<Aside type="caution">
+Running without Docker is a preview. Docker Compose remains the supported path for production
+and laboratory hardware; use the [Docker Compose setup](/user-guide/setup/) there.
+</Aside>
 
 ## Check the Platform
 
@@ -20,23 +24,38 @@ MongoDB publishes one:
 | Debian 12, 13 | x86_64 |
 | RHEL 8, RHEL 9 and compatible | x86_64, aarch64 |
 
-It needs Python 3.11, 3.12, or 3.13. Windows is not supported; use WSL with Ubuntu. On another
-Linux distribution, point `--mongod-path` (or `QDASH_MONGOD_PATH`) at an installed `mongod`.
+It needs Python 3.11, 3.12, or 3.13. Windows is not supported yet; use WSL with Ubuntu. On
+another Linux distribution, point `--mongod-path` (or `QDASH_MONGOD_PATH`) at an installed
+`mongod`.
+
+The first start downloads MongoDB to `~/.cache/qdash/mongod` (`$XDG_CACHE_HOME/qdash/mongod`)
+and later starts reuse it, so they work offline. On a host without internet access, install
+MongoDB 9.0 from your own mirror and pass its `mongod` with `--mongod-path` instead.
 
 ## Install QDash
 
-Install the `qdash` package into a virtual environment:
+QDash is published on PyPI as `qdash-app`, a name it keeps until the `qdash` name is available.
+The package still installs the `qdash` Python package and the `qdash` command, and adds a
+`qdash-app` command that does the same. Install it into a virtual environment:
 
 ```bash
 python -m venv ~/.venvs/qdash
 source ~/.venvs/qdash/bin/activate
-pip install qdash
+pip install qdash-app
+```
+
+To try QDash without installing it, run it with [uv](https://docs.astral.sh/uv/). Either command
+starts a temporary instance:
+
+```bash
+uvx qdash-app server start --ephemeral --demo
+uvx --from qdash-app qdash server start --ephemeral --demo
 ```
 
 The package includes the web UI and the built-in `demo_emulator` backend. The Qubex backends
-(`qdash[qubex]`) are not installable from PyPI yet, because they need the `qubex` library from
-Git; once `qubex` is published on PyPI, `pip install "qdash[qubex]"` adds them. Until then, use
-the [Qubex emulator](/user-guide/setup/qubex-emulator/) or [Qubex](/user-guide/setup/qubex-backend/)
+(`qdash-app[qubex]`) are not installable from PyPI yet, because they need the `qubex` library
+from Git. Until `qubex` is published on PyPI, use the
+[Qubex emulator](/user-guide/setup/qubex-emulator/) or [Qubex](/user-guide/setup/qubex-backend/)
 with Docker Compose.
 
 ## Start QDash with the Demo Emulator
@@ -75,7 +94,7 @@ values for a real device.
 
 | Command | Data |
 | --- | --- |
-| `qdash server start` | Kept in `~/.local/share/qdash` (or `--home`, `QDASH_HOME`) across restarts |
+| `qdash server start` | Kept in `~/.local/share/qdash` (`$XDG_DATA_HOME/qdash`, or `--home`, `QDASH_HOME`) across restarts |
 | `qdash server start --demo` | The same, with the demo chip added when it is missing |
 | `qdash server start --ephemeral --demo` | A temporary home on free ports, deleted on exit |
 
@@ -99,3 +118,37 @@ The services table lists these under **Not available**:
 
 The Prefect UI is available at the **Prefect server** address in the services table, not under
 `/prefect`.
+
+## Upgrade and Roll Back
+
+The home directory holds the MongoDB data, the Prefect database, calibration data, logs, and the
+generated credentials in `config/`. `qdash server start` applies pending database migrations on
+every start, so an older release may not read data a newer one has migrated. Back up the home
+before you upgrade:
+
+<Steps>
+
+1. Stop the instance:
+
+   ```bash
+   qdash server stop
+   ```
+
+2. Copy the home directory to a backup location:
+
+   ```bash
+   cp -a ~/.local/share/qdash ~/qdash-backup-$(date +%Y%m%d)
+   ```
+
+3. Upgrade the package and start QDash again:
+
+   ```bash
+   pip install --upgrade qdash-app
+   qdash server start
+   ```
+
+</Steps>
+
+To roll back, stop the instance, replace the home directory with the backup, and install the
+earlier release, such as `pip install "qdash-app==1.12.0"`. `qdash version` prints the
+installed release.

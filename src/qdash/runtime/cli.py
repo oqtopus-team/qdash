@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from qdash.runtime.server import ServerOptions
 
 PROG = "qdash"
-DISTRIBUTION = "qdash"
+DISTRIBUTION = "qdash-app"
 PLUGIN_ENTRY_POINT_GROUP = "qdash.plugins"
 """The entry point group of QDash plugins, as in ``qdash.common.plugins.registry``."""
 
@@ -56,7 +56,7 @@ def _error(message: str) -> None:
 
 
 def qdash_version() -> str:
-    """The installed version of the ``qdash`` distribution, or ``unknown``."""
+    """The installed version of the ``qdash-app`` distribution, or ``unknown``."""
     try:
         return version(DISTRIBUTION)
     except PackageNotFoundError:

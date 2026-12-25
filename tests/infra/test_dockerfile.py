@@ -262,7 +262,7 @@ def test_api_installs_the_qubex_manifests_without_the_qubex_library() -> None:
         Requirement(spec) for spec in pyproject["project"]["optional-dependencies"]["qubex"]
     ]
 
-    assert "--package qdash " in f"{api_export} "
+    assert "--package qdash-app " in f"{api_export} "
     assert "backend" not in api_export
     assert {requirement.name for requirement in qubex_extra} == {
         "qdash-qubex",
@@ -271,6 +271,14 @@ def test_api_installs_the_qubex_manifests_without_the_qubex_library() -> None:
     assert all(not requirement.extras for requirement in qubex_extra)
     assert 'ARG API_UV_EXTRAS="--extra qubex --extra slack"' in stage("requirements").lines("ARG")
     assert "install-role api" in " ".join(stage("api-builder").lines("RUN"))
+
+
+def test_every_role_exports_the_qdash_app_distribution() -> None:
+    """The root distribution is qdash-app; uv rejects ``--package qdash``, which no longer exists."""
+    for role in ("api", "worker-base", "worker"):
+        line = export_line(role)
+        assert "--package qdash-app " in f"{line} ", role
+        assert "--package qdash " not in f"{line} ", role
 
 
 def test_worker_adds_the_qubex_backend() -> None:

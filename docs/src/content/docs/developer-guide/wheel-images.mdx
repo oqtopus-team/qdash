@@ -10,20 +10,20 @@ commit. `compose.yaml` builds its `api` and `user-flow-worker` services from it,
 
 | Target | GHCR image | Contents |
 | --- | --- | --- |
-| `api` | `qdash-api` | `qdash` with the `qubex` and `slack` extras, without the `qubex` library |
+| `api` | `qdash-api` | `qdash-app` with the `qubex` and `slack` extras, without the `qubex` library |
 | `worker-base` | `qdash-worker-base`, `qdash-worker-base-py312`, `qdash-worker-base-py313` | QDash core and the SDKs without workspace plugins, with `uv` for plugin images |
 | `worker` | `qdash-workflow` | `worker-base` plus the workspace plugins and the `qubex` library; the default target |
 
 ## How the Images Are Built
 
 Every image installs into `/app/.venv`, and Python imports QDash from its `site-packages`. No
-stage sets `PYTHONPATH` or copies `src/qdash` to an import path, and the root `qdash` project is
+stage sets `PYTHONPATH` or copies `src/qdash` to an import path, and the root `qdash-app` project is
 the only project of the server: no dependency project under `src/qdash` remains.
 
 | Stage | Role |
 | --- | --- |
 | `requirements` | Runs `uv export --locked` once per role: pinned third-party requirements with hashes, and the list of workspace projects the role needs |
-| `core-wheels` | Runs `uv build --wheel` for `qdash`, `qdash-sdk`, and `qdash-plugin-sdk`, versioned with `QDASH_VERSION` |
+| `core-wheels` | Runs `uv build --wheel` for `qdash-app`, `qdash-sdk`, and `qdash-plugin-sdk`, versioned with `QDASH_VERSION` |
 | `wheels` | Adds the `qdash-qubex`, `qdash-qubex-emulator`, and `qdash-slack` wheels, which carry their own versions |
 | `api`, `worker-base`, `worker` | The images in the table above |
 
@@ -49,10 +49,10 @@ The `api` image has no `uv`. A plugin's `Dockerfile.api` mounts `uv` from
 | Argument | Default | Effect |
 | --- | --- | --- |
 | `PYTHON_VERSION` | `3.11` | Python of every stage; `3.12` and `3.13` also resolve from `uv.lock` |
-| `API_UV_EXTRAS` | `--extra qubex --extra slack` | Extras of `qdash` in the API; empty serves only database-only custom backends |
+| `API_UV_EXTRAS` | `--extra qubex --extra slack` | Extras of `qdash-app` in the API; empty serves only database-only custom backends |
 | `WORKFLOW_UV_EXTRAS` | `--extra qubex --extra slack` | Extras in `worker`; `--extra qubex` also installs `qdash-qubex[backend]`. `worker-base` ignores it |
 | `API_EXTRA_PLUGINS`, `WORKFLOW_EXTRA_PLUGINS` | empty | External plugin requirement specs, installed with dependency resolution |
-| `QDASH_VERSION` | empty | PEP 440 version of the `qdash`, `qdash-sdk`, and `qdash-plugin-sdk` wheels |
+| `QDASH_VERSION` | empty | PEP 440 version of the `qdash-app`, `qdash-sdk`, and `qdash-plugin-sdk` wheels |
 
 ## Versions
 
@@ -62,9 +62,9 @@ packages of the same commit get: `1.13.0` for a release and `1.13.1b42` for a be
 tags keep the npm spelling, such as `1.13.1-beta.42`, which is not a PEP 440 version.
 
 Left empty, as in `compose.yaml` without `QDASH_VERSION` in `.env`, the build reads the
-`qdash-plugin-sdk>=` floor from `qdash`'s dependencies in `pyproject.toml` and adds a local
+`qdash-plugin-sdk>=` floor from `qdash-app`'s dependencies in `pyproject.toml` and adds a local
 label, for example `1.12.3b0+local`. The floor is a `b0` pre-release, so every one of these
-versions, betas included, satisfies `qdash`'s own requirement, and uv keeps the installed SDK
+versions, betas included, satisfies `qdash-app`'s own requirement, and uv keeps the installed SDK
 for a plugin's unpinned `qdash-plugin-sdk` requirement. A plugin image that starts `FROM` `worker-base` and requires a higher floor makes
 uv replace the installed SDK with a PyPI release, so build a local base with the release
 version:
