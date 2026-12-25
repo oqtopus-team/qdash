@@ -248,7 +248,7 @@ def test_published_versions_satisfy_the_plugin_sdk_requirement(released: str) ->
     assert not sdk.specifier.contains("1.12.2")
 
 
-@pytest.mark.parametrize("name", ["api-builder", "worker-base-builder", "worker"])
+@pytest.mark.parametrize("name", ["api-builder", "worker-base-builder", "worker-builder"])
 def test_each_role_checks_its_installed_metadata(name: str) -> None:
     runs = stage(name).lines("RUN")
 
@@ -323,12 +323,35 @@ def test_workers_start_through_the_qdash_command(name: str) -> None:
 
 
 def test_worker_installs_its_role_and_extra_plugins() -> None:
-    worker = stage("worker")
-    runs = worker.lines("RUN")
+    builder = stage("worker-builder")
+    runs = builder.lines("RUN")
 
     assert "install-role worker" in runs[0]
-    assert 'ARG WORKFLOW_EXTRA_PLUGINS=""' in worker.lines("ARG")
+    assert 'ARG WORKFLOW_EXTRA_PLUGINS=""' in builder.lines("ARG")
     assert "${WORKFLOW_EXTRA_PLUGINS}" in runs[1]
+
+
+def test_worker_installs_with_a_compiler_and_ships_without_one() -> None:
+    """Some worker dependencies build from source, such as quel_ic_config on linux/arm64.
+
+    worker-builder derives from the builder stage, which has build-essential, so those builds
+    find a compiler; the worker image copies the finished environment and stays slim.
+    """
+    chain: list[str] = []
+    name: str | None = "worker-builder"
+    names = {s.name for s in stages()}
+    while name in names:
+        chain.append(name)
+        name = stage(name).base
+    assert chain[:2] == ["worker-builder", "worker-base-builder"]
+    assert "builder" in chain
+    assert " build-essential " in f" {' '.join(stage('builder').lines('RUN'))} "
+
+    worker = stage("worker")
+    assert worker.base == "worker-base"
+    assert "COPY --from=worker-builder /app/.venv /app/.venv" in worker.lines("COPY")
+    assert worker.lines("RUN") == []
+    assert worker.lines("ARG") == []
 
 
 def test_api_installs_extra_plugins_from_a_build_arg() -> None:
