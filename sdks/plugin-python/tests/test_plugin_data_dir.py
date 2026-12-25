@@ -181,6 +181,18 @@ def test_tilde_in_qdash_home_expands_against_the_given_home(
     assert resolved == (tmp_path / "given-home").resolve() / "qdash/data/plugins/my-lab"
 
 
+@pytest.mark.parametrize("value", ["~//qdash", "~///qdash/"])
+def test_repeated_separators_after_a_tilde_keep_the_given_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path / "process-home"))
+    environ = {"HOME": str(tmp_path / "given-home"), "QDASH_HOME": value}
+
+    resolved = resolve_plugin_data_dir("my-lab", environ=environ)
+
+    assert resolved == (tmp_path / "given-home").resolve() / "qdash/data/plugins/my-lab"
+
+
 def test_tilde_in_an_env_variable_expands_against_the_given_home(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

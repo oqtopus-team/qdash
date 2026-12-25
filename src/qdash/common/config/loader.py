@@ -202,8 +202,9 @@ def _override_file_problem(path: Path, plugin_id: str | None, root: Path) -> str
     if plugin_id is None:
         return "the file name is not a plugin id followed by .yaml, such as 'my-lab.yaml'"
     try:
-        # A symbolic link loop raises RuntimeError before Python 3.13 and OSError after.
-        resolved = path.resolve()
+        # strict: without it Python 3.13 resolves a loop silently. A loop raises
+        # RuntimeError before Python 3.13 and OSError from it; a broken link, OSError.
+        resolved = path.resolve(strict=True)
     except (OSError, RuntimeError):
         return "a symbolic link that cannot be resolved, such as a loop"
     if not resolved.is_relative_to(root):

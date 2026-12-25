@@ -294,6 +294,27 @@ def test_a_symbolic_link_loop_is_a_problem_not_a_crash(layers: tuple[Path, Path]
         ConfigLoader.load_plugins()
 
 
+def test_a_broken_symbolic_link_is_a_problem(layers: tuple[Path, Path]) -> None:
+    _, override = layers
+    (override / "plugins").mkdir()
+    (override / "plugins/slack.yaml").symlink_to(override / "plugins/missing.yaml")
+
+    [file] = list_plugin_override_files(override)
+
+    assert file.problem == "a symbolic link that cannot be resolved, such as a loop"
+
+
+def test_a_directory_named_like_a_plugin_file_is_not_a_regular_file(
+    layers: tuple[Path, Path],
+) -> None:
+    _, override = layers
+    (override / "plugins/slack.yaml").mkdir(parents=True)
+
+    [file] = list_plugin_override_files(override)
+
+    assert file.problem == "not a regular file"
+
+
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads any directory")
 def test_an_unlistable_plugins_directory_is_a_problem_not_a_crash(
     layers: tuple[Path, Path],

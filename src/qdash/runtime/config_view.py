@@ -247,8 +247,11 @@ def plugins_data_dir(effective: Mapping[str, str]) -> Path | None:
     Without ``QDASH_HOME`` each plugin falls back to its own container or repository path
     (see ``qdash.plugin_sdk.resolve_plugin_data_dir``), so there is no common directory.
     """
-    home = effective.get(HOME_ENV, "").strip()
-    return Path(home).expanduser().resolve() / "data" / "plugins" if home else None
+    home = effective.get(HOME_ENV, "")
+    # Blank means unset; any other value is a path as given, spaces included, as in the SDK.
+    if not home.strip():
+        return None
+    return Path(home).expanduser().resolve() / "data" / "plugins"
 
 
 def plugins_section(

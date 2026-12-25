@@ -63,6 +63,8 @@ def _expand_user(value: str, environ: Mapping[str, str] | None) -> Path:
     if head:
         return path.expanduser()
     home = _user_home(environ)
+    # "~//data" leaves "/data"; joined as is, that absolute tail would discard the home.
+    tail = tail.lstrip("/")
     return home / tail if tail else home
 
 

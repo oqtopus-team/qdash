@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from qdash.common.env_registry import REDACTED
+from qdash.plugin_sdk import resolve_plugin_data_dir
 from qdash.runtime import cli
 from qdash.runtime.config_cli import run_validate, run_view
 from qdash.runtime.config_view import ConfigOptions
@@ -507,6 +508,18 @@ def test_external_view_has_no_plugins_data_dir_without_a_home(
     view = _view(capsys, tmp_path, _env(tmp_path), ConfigOptions(external=True))
 
     assert view["paths"]["plugins_data_dir"] is None
+
+
+def test_external_view_keeps_the_spaces_of_qdash_home(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    home = tmp_path / "site "
+    env = _env(tmp_path, QDASH_HOME=str(home))
+
+    view = _view(capsys, tmp_path, env, ConfigOptions(external=True))
+
+    assert view["paths"]["plugins_data_dir"] == str(home.resolve() / "data" / "plugins")
+    assert resolve_plugin_data_dir("slack", environ=env).parent == home.resolve() / "data/plugins"
 
 
 def test_view_reports_a_plugin_configuration_that_cannot_load(
