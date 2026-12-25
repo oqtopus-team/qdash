@@ -33,6 +33,7 @@ def dockerfile_arg(name: str) -> str:
         ("github:betterleaks/betterleaks", "BETTERLEAKS_VERSION"),
         ("github:astral-sh/uv", "UV_VERSION"),
         ("github:evilmartians/lefthook", "LEFTHOOK_VERSION"),
+        ("github:hadolint/hadolint", "HADOLINT_VERSION"),
         ("bun", "BUN_VERSION"),
         ("github:lycheeverse/lychee", "LYCHEE_VERSION"),
         ("trufflehog", "TRUFFLEHOG_VERSION"),
@@ -47,6 +48,14 @@ def test_devcontainer_python_and_node_match_mise() -> None:
     assert python
     assert python.group(1) == mise_version("python")
     assert dockerfile_arg("NODE_VERSION") == mise_version("node").split(".")[0]
+
+
+def test_hadolint_ci_and_nix_match_mise() -> None:
+    hadolint = mise_version("github:hadolint/hadolint")
+    workflow = (ROOT / ".github/workflows/hadolint.yml").read_text()
+    assert re.findall(r"HADOLINT_VERSION:\s*(\S+)", workflow) == [hadolint]
+    flake = (ROOT / "flake.nix").read_text()
+    assert re.findall(r'hadolintVersion = "([^"]+)";', flake) == [hadolint]
 
 
 def test_bun_workspace_package_manager_matches_mise() -> None:
