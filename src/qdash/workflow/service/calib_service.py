@@ -94,8 +94,8 @@ LEGACY_OPTION_MIGRATIONS: dict[str, str] = {
     "parameter still restores from it",
     "source_task_id": "snapshot re-execution is the single-task executor's job",
     "snapshot_exempt_tasks": "snapshot re-execution is the single-task executor's job",
-    "force_update_params": "force updates are a single-task re-execution option "
-    "(update_params); TaskCall(..., update_calibration_parameters=False) controls saving",
+    "force_update_params": "a rejected result never updates calibration values, so there "
+    "is nothing to force; TaskCall(..., update_calibration_parameters=False) controls saving",
     "persist_output_parameters": "use TaskCall(..., update_calibration_parameters=False) "
     "for measurement-only calls",
     "user_repo": "resolve the context with resolve_calib_context(...) and pass it to "

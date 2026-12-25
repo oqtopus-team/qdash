@@ -9,8 +9,8 @@ Inheritance policy for isolated workers (``RuntimeSettings.for_worker``):
 
 - inherited unchanged: context, backend, configuration mode, run metadata,
   ``default_run_parameters``, per-task defaults, the snapshot source
-  (``source_execution_id``, ``source_task_id``, exempt tasks) and
-  ``force_update_params``. A worker therefore measures exactly as its parent.
+  (``source_execution_id``, ``source_task_id``, exempt tasks). A worker therefore
+  measures exactly as its parent.
 - replaced by lifecycle policy: GitHub pull and push are disabled (the owner
   pulls before the step and pushes when it finishes); the worker borrows the
   owner's Execution and hardware reservation (:class:`WorkerLease`) and never
@@ -140,7 +140,6 @@ class RuntimeSettings(BaseModel):
     task_defaults: dict[str, dict[str, Any]] = Field(default_factory=dict)
     configuration_mode: str | None = None
     snapshot: SnapshotSource = Field(default_factory=SnapshotSource)
-    force_update_params: bool = False
     github: GitHubPolicy = Field(default_factory=GitHubPolicy.disabled)
 
     @override

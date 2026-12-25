@@ -86,8 +86,6 @@ class TaskExecutor:
     ``state_manager`` holds task state, ``result_processor`` validates results,
     ``history_recorder`` records task history, and ``data_saver`` saves figures and raw
     data, for the run ``execution_id`` of ``username`` under ``calib_dir``.
-    ``force_update_params`` is kept for callers only: a rejected result never updates
-    backend parameters, so it changes nothing.
     """
 
     def __init__(
@@ -102,7 +100,6 @@ class TaskExecutor:
         data_saver: FilesystemCalibDataSaver | None = None,
         snapshot_loader: SnapshotParameterLoader | None = None,
         source_task_id: str | None = None,
-        force_update_params: bool = False,
         update_calibration_parameters: bool = True,
         mux_mapping: "MuxMapping | None" = None,
     ) -> None:
@@ -111,7 +108,6 @@ class TaskExecutor:
         self.task_manager_id = task_manager_id
         self.username = username
         self.calib_dir = calib_dir
-        self.force_update_params = force_update_params
         self.result_processor = result_processor or TaskResultProcessor()
         self.data_saver = data_saver or FilesystemCalibDataSaver(calib_dir)
         self._parameter_resolver = TaskParameterResolver(state_manager, snapshot_loader)

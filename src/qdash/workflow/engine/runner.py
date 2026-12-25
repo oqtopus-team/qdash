@@ -208,7 +208,6 @@ class ExecutionRunner:
                 qids=config.qids,
                 calib_dir=config.calib_data_path,
                 history_recorder=self._create_history_recorder(),
-                force_update_params=config.force_update_params,
                 mux_mapping=config.mux_mapping,
             )
 
