@@ -15,6 +15,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from pydantic import ValidationError
+
 from qdash.plugin_sdk import inputs, run_logger
 from qdash.plugin_sdk.qubit import canonical_qid
 from qdash_qubex import params
@@ -23,7 +25,7 @@ from qdash_qubex.tasks._multiplexed.sweep import (
     MultiplexedReadout,
     group_resonators_by_readout_band,
 )
-from qdash_qubex.tasks._runtime.input_units import stored_input_in_declared_unit
+from qdash_qubex.tasks._runtime.input_loading import resolve_stored_record
 
 logger = logging.getLogger(__name__)
 
@@ -140,10 +142,17 @@ def stored_frequency_ghz(data: Mapping[str, Any], *names: str) -> float | None:
         record = entry if isinstance(entry, Mapping) else {"value": entry}
         if record.get("value") is None:
             continue
-        value, _error, _unit = stored_input_in_declared_unit(name, _READOUT_FREQUENCY_SPEC, record)
-        is_number = isinstance(value, (int, float)) and not isinstance(value, bool)
-        if is_number and math.isfinite(value):
-            return float(value)
+        try:
+            model = resolve_stored_record(
+                name,
+                _READOUT_FREQUENCY_SPEC,
+                {"value": record["value"], "unit": record.get("unit")},
+            )
+        except ValidationError:
+            # A non-numeric or non-finite value is not a frequency; try the next name.
+            continue
+        if model is not None and model.value is not None:
+            return float(model.value)
     return None
 
 

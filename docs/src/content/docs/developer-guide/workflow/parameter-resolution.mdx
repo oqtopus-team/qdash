@@ -84,20 +84,26 @@ is supplied. Forbidden overrides and batch input overrides are rejected.
 
 ### Database input units
 
-When a Qubex task resolves a database input whose `InputParameterSpec.unit` is a frequency
-or time unit, it converts the stored value into the declared unit. For example, 5000 MHz
-becomes 5 GHz for a GHz input, and 25500 ns becomes 25.5 μs for a μs input. The legacy
-spellings `KHz` and `us` are read as kHz and μs. A stored error is converted with its
-value, so 5000 ± 20 MHz becomes 5 ± 0.02 GHz.
+Qubex tasks read each stored record with the plugin SDK's `resolve_database_inputs`, the same
+conversion every backend uses. When a database input's `InputParameterSpec.unit` is a
+frequency or time unit, the stored value is converted into the declared unit. For example,
+5000 MHz becomes 5 GHz for a GHz input, and 25500 ns becomes 25.5 μs for a μs input. The
+legacy spellings `KHz` and `us` are read as kHz and μs. A stored error is converted with its
+value, so 5000 ± 20 MHz becomes 5 ± 0.02 GHz; a record without an error keeps `None`.
 
-- A stored unit in another dimension, one QDash does not recognize, or a missing or empty unit
-  on a finite value raises `ValueError` and fails preprocessing. A numeric string is checked
-  and converted like the number it becomes. For a `database_optional` input, this error, or
-  a malformed record, is logged as a warning and the input stays unset instead.
-- A value that is not a finite number, or an input whose declared unit is not a frequency or
-  time unit, is used as stored.
-- A record without a value resolves to the declared default, which is already in the
-  declared unit, with zero error.
+- Any other declared unit, such as `a.u.` or `rad`, is not converted: the stored unit must be
+  that unit. A finite value stored without a unit is accepted only when the declared unit is
+  empty.
+- A stored unit in another dimension, one QDash does not recognize, a stored unit that differs
+  from a non-convertible declared unit, or a missing unit where one is declared raises
+  `ValueError` and fails preprocessing. A numeric string is checked and converted like the
+  number it becomes. For a `database_optional` input, this error, or a malformed record, is
+  logged as a warning and the input stays unset instead.
+- A record without a value, or with a `null` value, counts as not stored: the next name or
+  source is searched, and an input found nowhere keeps its declared default.
+- A coupling task's `control` and `target` inputs search their qubit's record and then the
+  coupling record for the parameter name and aliases before any fallback name. A missing
+  `database_required` input fails with an error that names its role.
 
 ## Execution-level parameter policy
 

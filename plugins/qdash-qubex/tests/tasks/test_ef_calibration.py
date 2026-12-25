@@ -10,6 +10,7 @@ import plotly.graph_objects as go
 import pytest
 
 from qdash.plugin_sdk import InputParameterModel
+from qdash_qubex.tasks._runtime.input_loading import populate_input_parameters
 from qdash_qubex.tasks.measurement.ef_readout_classification import (
     EFReadoutClassification,
 )
@@ -110,12 +111,6 @@ def test_ef_tasks_resolve_control_frequency_before_measured_frequency(
     expected_source: str,
 ) -> None:
     task = task_type()
-    _set_inputs(task)
-    other_inputs = {
-        name: parameter.model_dump()
-        for name, parameter in task.input_parameters.items()
-        if name != "control_frequency_ef"
-    }
     sources: list[dict[str, Any]] = [
         {
             name: {
@@ -128,9 +123,11 @@ def test_ef_tasks_resolve_control_frequency_before_measured_frequency(
         }
         for source in frequency_sources
     ]
-    sources[0].update(other_inputs)
+    declaration = task_type.input_spec["control_frequency_ef"]
 
-    task._populate_parameters({"self": sources})
+    populate_input_parameters(
+        task.input_parameters, {"control_frequency_ef": declaration}, {"self": sources}
+    )
 
     frequency = task.input_parameters["control_frequency_ef"]
     assert frequency.value == pytest.approx(4.7)

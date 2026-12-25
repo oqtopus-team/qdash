@@ -1,5 +1,11 @@
 """Resolve declared Qubex task inputs from stored calibration data.
 
+Reading a stored record, converting it into the declared unit, and building its
+``InputParameterModel`` are done by the SDK's ``resolve_database_inputs``. This module
+adds what Qubex needs on top: a coupling task searches role-keyed data sources, a
+missing required input is reported with its role, and a malformed optional record is
+ignored instead of failing the task.
+
 The functions here are free of repository access: ``QubexTask`` reads the stored
 calibration through its backend and passes it in as role-keyed data sources.
 """
@@ -8,15 +14,11 @@ import logging
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from qdash.plugin_sdk import InputParameterModel, InputParameterSpec, ParameterModel, Unit
-from qdash_qubex.tasks._runtime.input_units import stored_input_in_declared_unit
+from qdash.plugin_sdk import InputParameterModel, InputParameterSpec, resolve_database_inputs
 
 logger = logging.getLogger(__name__)
 
 RoleDataSources = Mapping[str, Sequence[Mapping[str, Any]]]
-InputDeclaration = InputParameterSpec | ParameterModel | None
-
-_COPIED_METADATA = ("unit", "description", "calibrated_at", "execution_id", "task_id")
 
 
 def qubit_role_data_sources(calib_data: Mapping[str, Any]) -> RoleDataSources:
@@ -44,81 +46,41 @@ def coupling_role_data_sources(
 
 def populate_input_parameters(
     input_parameters: dict[str, InputParameterModel],
-    declarations: Mapping[str, InputDeclaration],
+    declarations: Mapping[str, InputParameterSpec],
     role_data_sources: RoleDataSources,
 ) -> None:
-    """Populate ``input_parameters`` in place from the sources matching each ``qid_role``."""
-    for param_name, declaration in declarations.items():
-        if isinstance(declaration, (InputParameterSpec, ParameterModel)):
-            lookup_key = declaration.parameter_name or param_name
-            qid_role = declaration.qid_role
-        else:
-            lookup_key = param_name
-            qid_role = ""
-        sources = role_data_sources.get(qid_role, role_data_sources.get("", []))
+    """Populate ``input_parameters`` in place from the sources matching each ``qid_role``.
 
-        primary_keys: tuple[str, ...] = (lookup_key,)
-        fallback_keys: tuple[str, ...] = ()
-        if isinstance(declaration, InputParameterSpec):
-            primary_keys += declaration.parameter_aliases
-            fallback_keys = declaration.fallback_parameter_names
+    A declaration reads its ``parameter_name`` (or its key) and ``parameter_aliases``
+    from every source of its role before it reads any ``fallback_parameter_names``, and
+    takes the first record with a value. An input that is not stored keeps its current
+    model.
 
-        db_value, resolved_name = _find_stored_value(sources, primary_keys, fallback_keys)
-        if db_value is not None:
-            if isinstance(db_value, dict):
-                _apply_stored_value(
-                    input_parameters, param_name, declaration, db_value, resolved_name
-                )
-        else:
-            _apply_missing_value(input_parameters, param_name, declaration, lookup_key, qid_role)
-
-
-def _find_stored_value(
-    sources: Sequence[Mapping[str, Any]],
-    primary_keys: tuple[str, ...],
-    fallback_keys: tuple[str, ...],
-) -> tuple[Any, str]:
-    """Return the first stored value and the key it was found under.
-
-    Source priority is preserved for equivalent names, but semantic fallbacks are
-    only used when no canonical name or alias exists in any source.
+    Raises:
+        ValueError: A ``database_required`` input is not stored, or a stored record of a
+            required or defaulted input is malformed or not convertible to the declared
+            unit. Such a record of a ``database_optional`` input is logged and ignored.
     """
-    for lookup_keys in (primary_keys, fallback_keys):
-        for source in sources:
-            for candidate_key in lookup_keys:
-                if candidate_key in source:
-                    return source[candidate_key], candidate_key
-    return None, primary_keys[0]
-
-
-def _apply_stored_value(
-    input_parameters: dict[str, InputParameterModel],
-    param_name: str,
-    declaration: InputDeclaration,
-    db_value: dict[str, Any],
-    resolved_name: str,
-) -> None:
-    param = input_parameters[param_name]
-    if isinstance(declaration, InputParameterSpec):
+    for key, declaration in declarations.items():
         if declaration.resolution == "default_only":
-            return
+            continue
+        sources = role_data_sources.get(declaration.qid_role, role_data_sources.get("", []))
+        found = _find_stored_record(key, declaration, sources)
+        if found is None:
+            if declaration.resolution == "database_required":
+                lookup_key = declaration.parameter_name or key
+                msg = (
+                    f"Required input parameter '{lookup_key}' for role "
+                    f"'{declaration.qid_role or 'self'}' was not found in the calibration "
+                    "database"
+                )
+                raise ValueError(msg)
+            continue
+        name, record = found
+        current = {key: input_parameters[key]} if key in input_parameters else {}
         try:
-            value, error, unit = stored_input_in_declared_unit(resolved_name, declaration, db_value)
             # Pydantic's ValidationError is a ValueError, so a malformed record is caught too.
-            resolved = InputParameterModel(
-                parameter_name=resolved_name,
-                qid_role=declaration.qid_role,
-                value=value,
-                value_type=declaration.value_type,
-                error=error,
-                unit=unit,
-                description=db_value.get("description", declaration.description),
-                ui_group=declaration.ui_group,
-                ui_group_collapsed=declaration.ui_group_collapsed,
-                calibrated_at=db_value.get("calibrated_at", param.calibrated_at),
-                execution_id=db_value.get("execution_id", ""),
-                task_id=db_value.get("task_id", ""),
-            )
+            resolved = resolve_database_inputs({key: declaration}, {name: record}, current)
         except ValueError as exc:
             if declaration.resolution != "database_optional":
                 raise
@@ -126,54 +88,45 @@ def _apply_stored_value(
             # unconvertible, is treated as absent: the task skips what depends on it instead
             # of failing or misreading it.
             logger.warning(
-                "Ignoring optional input %r for role %r: %s",
-                param_name,
-                declaration.qid_role,
-                exc,
+                "Ignoring optional input %r for role %r: %s", key, declaration.qid_role, exc
             )
-            return
-        input_parameters[param_name] = resolved
-    elif declaration is None:
-        input_parameters[param_name] = InputParameterModel(
-            value=db_value.get("value", 0),
-            unit=db_value.get("unit", ""),
-            description=db_value.get("description", ""),
-        )
-    else:
-        if "value" in db_value:
-            param.value = db_value["value"]
-        for metadata_name in _COPIED_METADATA:
-            if metadata_name in db_value:
-                setattr(param, metadata_name, db_value[metadata_name])
+            continue
+        input_parameters[key] = resolved.inputs[key]
 
 
-def _apply_missing_value(
-    input_parameters: dict[str, InputParameterModel],
-    param_name: str,
-    declaration: InputDeclaration,
-    lookup_key: str,
-    qid_role: str,
-) -> None:
-    required = (
-        isinstance(declaration, InputParameterSpec)
-        and declaration.resolution == "database_required"
-    ) or (
-        isinstance(declaration, ParameterModel)
-        and declaration.source == "database"
-        and declaration.required
+def _find_stored_record(
+    key: str, declaration: InputParameterSpec, sources: Sequence[Mapping[str, Any]]
+) -> tuple[str, Mapping[str, Any]] | None:
+    """Return the first stored record with a value, and the name it is stored under.
+
+    Source order decides between equivalent names, but a semantic fallback name is only
+    read when no source stores the canonical name or an alias.
+    """
+    primary_names = (declaration.parameter_name or key, *declaration.parameter_aliases)
+    for names in (primary_names, declaration.fallback_parameter_names):
+        for source in sources:
+            for name in names:
+                record = source.get(name)
+                if isinstance(record, Mapping) and record.get("value") is not None:
+                    return name, record
+    return None
+
+
+def resolve_stored_record(
+    name: str, declaration: InputParameterSpec, record: Mapping[str, Any]
+) -> InputParameterModel | None:
+    """Read one stored ``record`` under ``name`` as ``declaration`` reads a database input.
+
+    Returns ``None`` when the record has no value or the declaration is ``default_only``.
+
+    Raises:
+        ValueError: As ``resolve_database_inputs`` does for a record without a usable unit,
+            or a ``pydantic.ValidationError`` for a malformed value.
+    """
+    lookup = declaration.model_copy(
+        update={"parameter_name": name, "parameter_aliases": (), "fallback_parameter_names": ()}
     )
-    if required:
-        raise ValueError(
-            f"Required input parameter '{lookup_key}' for role "
-            f"'{qid_role or 'self'}' was not found in the calibration database"
-        )
-    if declaration is None:
-        # Deprecated compatibility behavior for legacy declarations.
-        input_parameters[param_name] = InputParameterModel(
-            unit=Unit.none,
-            description=f"Parameter {param_name} not found in DB",
-        )
-    # Otherwise the instance keeps the explicit default it was initialized with.
+    return resolve_database_inputs({name: lookup}, {name: record}, {}).inputs.get(name)
 
 
 def resolve_available_inputs(

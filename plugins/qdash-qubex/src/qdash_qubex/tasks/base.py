@@ -11,7 +11,6 @@ from qdash.plugin_sdk import (
     BaseTask,
     InputParameterModel,
     InputParameterSpec,
-    ParameterModel,
     RunParameterSpec,
     RunResult,
     Unit,
@@ -123,13 +122,12 @@ class QubexTask(BaseTask):
     def resolve_inputs(self, backend: "QubexBackend", qid: str) -> None:
         """Resolve the declared inputs from the stored calibration, as ``BaseTask`` does.
 
-        This keeps its own resolver instead of ``BaseTask.resolve_inputs`` because Qubex
-        tasks rely on behavior the SDK default does not have: a coupling task's
-        ``control`` and ``target`` inputs fall back to the coupling record, a missing
-        ``database_required`` input raises here (which the executor defers until input
-        overrides are applied), a malformed optional record is ignored, legacy
-        ``ParameterModel`` declarations still resolve, and nothing is read without a
-        project and chip. A system task, a call without a qid, a task without inputs,
+        Each stored record is read and converted by the SDK's ``resolve_database_inputs``,
+        but Qubex tasks rely on behavior ``BaseTask.resolve_inputs`` does not have: a
+        coupling task's ``control`` and ``target`` inputs fall back to the coupling record,
+        a missing ``database_required`` input raises here with its role (which the executor
+        defers until input overrides are applied), a malformed optional record is ignored,
+        and nothing is read without a project and chip. A system task, a call without a qid, a task without inputs,
         and a re-execution with a complete snapshot read nothing.
 
         Args:
@@ -323,17 +321,10 @@ class QubexTask(BaseTask):
             declarations, qubit_role_data_sources(backend.get_qubit_calibration_data(qid))
         )
 
-    def _input_declarations(self) -> Mapping[str, InputParameterSpec | ParameterModel | None]:
-        """Return the class input_spec, or the instance parameters of a legacy task.
-
-        Legacy declarations may hold None entries, which the resolver still accepts.
-        """
-        return self.__class__.input_spec or self.input_parameters
-
     def _populate_parameters(self, role_data_sources: RoleDataSources) -> None:
         """Populate input_parameters from the data sources matching each ``qid_role``."""
         populate_input_parameters(
-            self.input_parameters, self._input_declarations(), role_data_sources
+            self.input_parameters, self.__class__.input_spec, role_data_sources
         )
 
     @contextmanager
