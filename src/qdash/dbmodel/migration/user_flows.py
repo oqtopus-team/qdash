@@ -19,9 +19,12 @@ IMPORT_USER_FLOWS_MIGRATION_ID = "import-user-flows-to-mongodb-v1"
 
 LEGACY_USER_FLOWS_DIR_NAME = "user_flows"
 # Where the legacy files are, in that order: the API container's mount of the shared
-# volume (or of a checkout's ``src/qdash``), and a checkout when the API runs on the host.
+# volume (or of a checkout's ``src/qdash``) in releases that imported from source; the
+# read-only ``src/qdash`` mount at /app/source/qdash, which compose.yaml keeps for the Agent now
+# that the API image installs qdash as a wheel; and a checkout when the API runs on the host.
 LEGACY_USER_FLOW_ROOTS: tuple[Path, ...] = (
     Path("/app/qdash/workflow/user_flows"),
+    Path("/app/source/qdash/workflow/user_flows"),
     Path("src/qdash/workflow/user_flows"),
 )
 

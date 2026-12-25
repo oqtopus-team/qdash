@@ -1,9 +1,9 @@
 """Check that every Prefect pin in the repository names the same release.
 
 The worker, API and Prefect server must run one Prefect release. The root ``qdash``
-distribution and the workflow and API ``pyproject.toml`` files pin ``prefect[dask]`` and
-``prefect-client`` exactly, ``uv.lock`` resolves those pins, and ``compose.yaml`` runs the
-matching ``prefecthq/prefect`` image.
+distribution, which every API and worker image installs, pins ``prefect[dask]`` exactly,
+``uv.lock`` resolves that pin, and ``compose.yaml`` runs the matching ``prefecthq/prefect``
+image.
 Renovate updates all of them in one ``prefect`` group: the pep621 manager handles the pins
 and lock file, and a regex custom manager handles the compose image. Exact pins keep lock
 file maintenance (``uv lock --upgrade``) from moving Prefect on its own.
@@ -76,17 +76,15 @@ def renovate_package_rule(match_package_names: list[str]) -> dict[str, Any]:
     return rules[0]
 
 
-def test_prefect_and_prefect_client_are_locked_to_the_same_release() -> None:
-    assert locked_version("prefect") == locked_version("prefect-client")
+def test_prefect_client_is_not_locked_beside_prefect() -> None:
+    """prefect ships prefect-client's modules; a second distribution could drift from it."""
+    lock = tomllib.loads((REPO_ROOT / "uv.lock").read_text(encoding="utf-8"))
+    assert "prefect-client" not in {package["name"] for package in lock["package"]}
 
 
 def test_pyproject_files_pin_the_locked_prefect_release() -> None:
     locked = locked_version("prefect")
-    expected = {
-        "pyproject.toml": f"prefect[dask]=={locked}",
-        "src/qdash/workflow/pyproject.toml": f"prefect[dask]=={locked}",
-        "src/qdash/api/pyproject.toml": f"prefect-client=={locked}",
-    }
+    expected = {"pyproject.toml": f"prefect[dask]=={locked}"}
     for pyproject, requirement in expected.items():
         assert requirement in project_dependencies(pyproject), (
             f"{pyproject} must pin {requirement} so lock file maintenance cannot move "

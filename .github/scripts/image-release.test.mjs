@@ -30,11 +30,13 @@ test("a develop push publishes the QDash beta by the package version rule", () =
     should_push: true,
     channel: "beta",
     version: "1.9.21-beta.1271",
+    python_version: "1.9.21b1271",
     tags: ["beta", "1.9.21-beta.1271", "sha-0123456"],
     short_sha: "0123456",
     owner: "oqtopus-team",
   });
   assert.equal(imageRelease(input()).version, qdashRelease(input()).version);
+  assert.equal(imageRelease(input()).python_version, qdashRelease(input()).python);
 });
 
 test("a QDash tag push publishes the release under the tags installations pin", () => {
@@ -42,6 +44,7 @@ test("a QDash tag push publishes the release under the tags installations pin", 
     should_push: true,
     channel: "latest",
     version: "1.9.21",
+    python_version: "1.9.21",
     tags: ["1.9.21", "v1.9.21", "latest", "sha-0123456"],
     short_sha: "0123456",
     owner: "oqtopus-team",
@@ -64,11 +67,14 @@ test("pull requests and manual runs only build", () => {
   }
   assert.equal(imageRelease(input({ event: "pull_request", ref: "refs/pull/12/merge" })).version,
     "1.9.21-beta.1271");
+  assert.equal(imageRelease(input({ event: "pull_request", ref: "refs/pull/12/merge" })).python_version,
+    "1.9.21b1271");
 });
 
 test("a manual run on an older or non-stable tag validates instead of refusing", () => {
   const check = {
-    should_push: false, channel: "check", version: "1.10.1-beta.1271", tags: [], short_sha: "0123456",
+    should_push: false, channel: "check", version: "1.10.1-beta.1271", python_version: "1.10.1b1271", tags: [],
+    short_sha: "0123456",
     owner: "oqtopus-team",
   };
   const tags = ["v1.9.21", "v1.10.0"];

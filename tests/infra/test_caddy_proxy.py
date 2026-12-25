@@ -359,7 +359,7 @@ def compose_server_command() -> list[str]:
 def compose_api_command(module: str, port: int) -> list[str]:
     """Return the api service command of compose.yaml for a local app module and port."""
     command = compose_server_command()
-    assert command[:2] == ["gunicorn", "main:app"], command
+    assert command[:2] == ["gunicorn", "qdash.api.main:app"], command
     local: list[str] = [sys.executable, "-m", "gunicorn", module]
     arguments = iter(command[2:])
     for argument in arguments:
@@ -376,19 +376,19 @@ def compose_api_command(module: str, port: int) -> list[str]:
 @pytest.mark.parametrize(
     "command",
     [
-        "gunicorn main:app --bind :5715",
-        ["gunicorn", "main:app", "--bind", ":5715"],
+        "gunicorn qdash.api.main:app --bind :5715",
+        ["gunicorn", "qdash.api.main:app", "--bind", ":5715"],
         [
             "sh",
             "-c",
-            "python -m qdash.dbmodel.migration run --execute && exec gunicorn main:app --bind :5715",
+            "python -m qdash.dbmodel.migration run --execute && exec gunicorn qdash.api.main:app --bind :5715",
         ],
     ],
     ids=["string", "list", "shell-with-migrations"],
 )
 def test_server_command_keeps_only_the_server(command: str | list[str]) -> None:
     """These tests run compose.yaml's server, never the migrations that precede it."""
-    assert server_command(command) == ["gunicorn", "main:app", "--bind", ":5715"]
+    assert server_command(command) == ["gunicorn", "qdash.api.main:app", "--bind", ":5715"]
 
 
 def test_compose_api_command_runs_one_local_gunicorn_worker() -> None:

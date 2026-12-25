@@ -55,13 +55,12 @@ point, imports only `qdash.plugin_sdk` and the standard library, and no core mod
 `tests/qdash/runtime/test_demo_emulator.py` checks both. All four
 distributions take one version from the `v*` Git tag through `hatch-vcs`.
 
-`src/qdash/api/pyproject.toml` (`qdash-api`) and `src/qdash/workflow/pyproject.toml`
-(`qdash-workflow`) are `package = false` dependency projects that the API and worker images sync
-with `uv sync --locked --package`. They install no code and stay out of the `qdash` wheel. The root
-project must require every package and extra they require, with `prefect[dask]` in place of the
-API's `prefect-client`; `tests/infra/test_qdash_distribution.py` checks that and the wheel
-contents. All three pin the locked Prefect release, which
-`tests/infra/test_prefect_version_alignment.py` checks.
+The root project is the only project of the server: the root `Dockerfile` installs the `qdash`
+wheel, with the third-party packages `uv.lock` pins, in every API and worker image
+([Container Images](/developer-guide/wheel-images/)). `tests/infra/test_qdash_distribution.py`
+checks the wheel contents and that no dependency project returns under `src/qdash`. The root
+project pins the locked Prefect release, which `tests/infra/test_prefect_version_alignment.py`
+checks.
 
 The build hook `hatch_build.py` adds two resource trees to the wheel. The default configuration
 files of `config/app` and `config/domain` go to `qdash/_resources/config`, the last fallback of

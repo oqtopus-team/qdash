@@ -14,8 +14,8 @@ the `backend` extra adds the Qubex library and the simulation packages the simul
 
 | Install | Adds | Installed by |
 | --- | --- | --- |
-| `qdash-qubex-emulator` | The manifest and the virtual device (`device.py`) | The `qubex` extra of `qdash-api` and `qdash-workflow` |
-| `qdash-qubex-emulator[backend]` | `qdash-qubex[backend]`, with the `qubex` library | The `qubex` extra of `qdash-workflow` installs the same packages |
+| `qdash-qubex-emulator` | The manifest and the virtual device (`device.py`) | The `qubex` extra of `qdash` |
+| `qdash-qubex-emulator[backend]` | `qdash-qubex[backend]`, with the `qubex` library | The `worker` image of the root `Dockerfile` installs the same packages |
 
 QDash core does not require the package; an API or workflow image built with an empty
 `API_UV_EXTRAS` or `WORKFLOW_UV_EXTRAS` build argument ships without it.

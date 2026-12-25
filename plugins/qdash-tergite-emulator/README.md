@@ -116,8 +116,8 @@ program with qblox-instruments' `q1asm_linux`, an x86-64 binary. To build on a l
 QDash checkout, build that base for `linux/amd64` too:
 
 ```bash
-docker build --platform linux/amd64 --target worker-base --build-arg WORKFLOW_UV_EXTRAS="" \
-  --build-arg PYTHON_VERSION=3.13 -f src/qdash/workflow/Dockerfile -t qdash-worker-base:local-py313 .
+docker build --platform linux/amd64 --target worker-base --build-arg PYTHON_VERSION=3.13 \
+  -t qdash-worker-base:local-py313 .
 docker build --build-arg QDASH_WORKER_BASE=qdash-worker-base:local-py313 \
   -t qdash-tergite-emulator:local plugins/qdash-tergite-emulator
 docker run --rm qdash-tergite-emulator:local \

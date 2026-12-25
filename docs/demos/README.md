@@ -70,6 +70,6 @@ Keep the CR animation fixture aligned with `docs/diagrams/cr-schedule-conflict-g
 Check both the schedule and the copied assets:
 
 ```bash
-uv run --package qdash-workflow --locked pytest tests/qdash/workflow/engine/scheduler/test_cr_schedule_docs_example.py
+uv run --locked pytest tests/qdash/workflow/engine/scheduler/test_cr_schedule_docs_example.py
 uv run pytest tests/docs/test_execution_help_assets.py
 ```

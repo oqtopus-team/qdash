@@ -92,8 +92,10 @@ services:
       # Custom calibration tasks added to the built-in ones (also in user-flow-worker); set
       # CALIB_TASKS_EXTRA_PATHS=/app/plugins/calibtasks in .env:
       # - ./plugins/calibtasks:/app/plugins/calibtasks:ro
-      # Legacy: a full copy of the task package that replaces the built-in tasks (also in
-      # user-flow-worker), with CALIB_TASKS_PATH uncommented in the environment above:
+      # Legacy: a full copy of the task package that replaces the built-in tasks in the API's
+      # catalog, with CALIB_TASKS_PATH uncommented in the environment above. The worker
+      # imports its tasks from the installed packages; give it custom tasks through
+      # CALIB_TASKS_EXTRA_PATHS instead:
       # - ./calibtasks:/app/source/qdash/workflow/calibtasks:ro
       # QDash config overrides (also in user-flow-worker and agent-runtime): a file under
       # ./config, such as ./config/app/settings.yaml, is merged over the image's file at the
@@ -144,8 +146,6 @@ services:
       - worker-logs:/app/logs
       # Custom calibration tasks added to the built-in ones (also in api):
       # - ./plugins/calibtasks:/app/plugins/calibtasks:ro
-      # Legacy: a full copy of the task package that replaces the built-in tasks:
-      # - ./calibtasks:/app/qdash/workflow/calibtasks:ro
       # quelware-client credentials for QuEL hardware:
       # - ${QUELWARE_CLIENT_PATH:-~/.config/quelware-client}:/root/.config/quelware-client:ro
     depends_on:

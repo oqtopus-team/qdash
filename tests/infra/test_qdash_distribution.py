@@ -3,8 +3,8 @@
 The root project publishes the server modules under ``src/qdash`` as the ``qdash`` wheel.
 ``qdash`` is a namespace package shared with ``qdash-sdk``, ``qdash-plugin-sdk``, and
 ``qdash-client``, so the wheel must not ship ``qdash/__init__.py`` or a module another
-distribution owns. ``src/qdash/api`` and ``src/qdash/workflow`` keep their virtual dependency
-projects for the production images; those are repository files, not part of the wheel.
+distribution owns. It is the only project of the server: the root Dockerfile installs its wheel
+in every API and worker image, so no dependency project under ``src/qdash`` remains.
 
 ``hatch_build.py`` adds the default configuration under ``qdash/_resources/config`` and, when
 ``ui/dist`` is built, the web UI under ``qdash/web``; ``QDASH_REQUIRE_UI_BUILD=1`` makes a
@@ -30,7 +30,6 @@ from packaging.utils import canonicalize_name
 pytestmark = pytest.mark.xdist_group("qdash_distribution")
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-VIRTUAL_PROJECTS = ("src/qdash/api/pyproject.toml", "src/qdash/workflow/pyproject.toml")
 SDK_PROJECTS = ("sdks/python/pyproject.toml", "sdks/plugin-python/pyproject.toml")
 OWNED_MODULES = (
     "qdash/agent/",
@@ -174,13 +173,20 @@ def test_root_project_versions_from_vcs_like_the_sdks() -> None:
         assert raw == sdk_raw, f"the version options must match {sdk_project}"
 
 
+def test_the_root_project_is_the_only_server_project() -> None:
+    """The images install the qdash wheel; no dependency project may come back beside it."""
+    nested = sorted(
+        path.relative_to(REPO_ROOT).as_posix()
+        for path in (REPO_ROOT / "src").rglob("pyproject.toml")
+    )
+    assert nested == []
+    members = _pyproject()["tool"]["uv"]["workspace"]["members"]
+    assert not [member for member in members if member.startswith("src/")]
+
+
 def test_root_dependencies_are_publishable() -> None:
     requirements = _requirements(_pyproject())
     names = {canonicalize_name(requirement.name) for requirement in requirements}
-    virtual = {canonicalize_name(_pyproject(path)["project"]["name"]) for path in VIRTUAL_PROJECTS}
-    assert not names & virtual, (
-        f"{sorted(names & virtual)} are package = false projects and cannot be published"
-    )
     assert "prefect" in names
     assert "prefect-client" not in names, "prefect already ships prefect-client's modules"
     extras = _pyproject()["project"]["optional-dependencies"].values()
@@ -189,34 +195,18 @@ def test_root_dependencies_are_publishable() -> None:
     assert not direct, f"a published distribution cannot require direct URLs: {direct}"
 
 
-@pytest.mark.parametrize("path", ["pyproject.toml", "src/qdash/workflow/pyproject.toml"])
-def test_the_plugin_sdk_floor_excludes_releases_with_the_older_task_contract(path: str) -> None:
+def test_the_plugin_sdk_floor_excludes_releases_with_the_older_task_contract() -> None:
     """qdash-plugin-sdk 1.12.2 ships API 1.2.0, which core and demo_emulator cannot run on."""
     [requirement] = [
         requirement
-        for requirement in _requirements(_pyproject(path))
+        for requirement in _requirements(_pyproject())
         if canonicalize_name(requirement.name) == "qdash-plugin-sdk"
     ]
     assert not requirement.specifier.contains("1.12.2")
-    assert requirement.specifier.contains("1.12.3")
-
-
-def test_root_dependencies_cover_the_virtual_projects() -> None:
-    """Root requires every package and extra the image projects install, so the wheel runs both."""
-    required: dict[str, set[str]] = {}
-    for requirement in _requirements(_pyproject()):
-        required.setdefault(canonicalize_name(requirement.name), set()).update(requirement.extras)
-    for path in VIRTUAL_PROJECTS:
-        missing = [
-            str(requirement)
-            for requirement in _requirements(_pyproject(path))
-            if requirement.name != "prefect-client"
-            and (
-                canonicalize_name(requirement.name) not in required
-                or not requirement.extras <= required[canonicalize_name(requirement.name)]
-            )
-        ]
-        assert not missing, f"qdash must require what {path} installs: {missing}"
+    assert not requirement.specifier.contains("1.12.2b1")
+    # The develop images build the next patch's betas before its release is tagged.
+    for accepted in ("1.12.3b1", "1.12.3b1859", "1.12.3", "1.13.0"):
+        assert requirement.specifier.contains(accepted), accepted
 
 
 def test_wheel_ships_only_the_modules_qdash_owns(wheel_entries: list[str]) -> None:

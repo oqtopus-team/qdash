@@ -1,6 +1,8 @@
 """publish-images.yml builds exactly the images deploy/compose.yaml runs, from the Dockerfiles
-the development compose.yaml builds them with, and the worker bases a custom backend's worker
-starts FROM, on each supported Python, for linux/amd64 and linux/arm64.
+and targets the development compose.yaml builds them with, and the worker bases a custom
+backend's worker starts FROM, on each supported Python, for linux/amd64 and linux/arm64. The
+root Dockerfile builds qdash-api, qdash-workflow, and the worker bases from wheels versioned
+with the run's PEP 440 version.
 
 The images and the paths each one copies live in .github/scripts/image-catalog.json, from which
 image-selection.mjs picks the images a develop push changed. A Dockerfile that copies a path the
@@ -30,7 +32,14 @@ WORKER_BASE_VARIANTS = {
     "qdash-worker-base-py313": "3.13",
 }
 WORKER_BASES = {WORKER_BASE, *WORKER_BASE_VARIANTS}
-WORKFLOW_DOCKERFILE = "src/qdash/workflow/Dockerfile"
+ROOT_DOCKERFILE = "Dockerfile"
+# The images the root Dockerfile builds, by target.
+WHEEL_IMAGES = {
+    "qdash-api": "api",
+    "qdash-workflow": "worker",
+    WORKER_BASE: "worker-base",
+    **dict.fromkeys(WORKER_BASE_VARIANTS, "worker-base"),
+}
 PLUGIN_BASE_ARG = re.compile(
     r"^ARG QDASH_WORKER_BASE=ghcr\.io/oqtopus-team/(?P<image>[^:]+):", re.MULTILINE
 )
@@ -60,73 +69,135 @@ def _images() -> dict[str, dict[str, str]]:
     }
 
 
-def _build_matrix() -> dict[str, str]:
-    """Image name to Dockerfile, as the build job's matrix lists them."""
-    return {name: image["dockerfile"] for name, image in _images().items()}
+def _build_matrix() -> dict[str, tuple[str, str | None]]:
+    """Image name to Dockerfile and target, as the build job's matrix lists them."""
+    return {name: (image["dockerfile"], image.get("target")) for name, image in _images().items()}
 
 
-def _published_dockerfiles() -> dict[str, str]:
-    """Each QDash image of deploy/compose.yaml and the Dockerfile compose.yaml builds it from."""
+def _published_dockerfiles() -> dict[str, tuple[str, str | None]]:
+    """Each QDash image of deploy/compose.yaml and the Dockerfile and target compose.yaml builds."""
     deployed = _load(REPO_ROOT / "deploy/compose.yaml")["services"]
     built = _load(REPO_ROOT / "compose.yaml")["services"]
-    result: dict[str, str] = {}
+    result: dict[str, tuple[str, str | None]] = {}
     for service, spec in deployed.items():
         match = IMAGE_NAME.search(str(spec.get("image", "")))
         if match is None:
             continue
-        dockerfile = built[service]["build"]["dockerfile"]
-        result[match["name"]] = Path(dockerfile).as_posix()
+        build = built[service]["build"]
+        result[match["name"]] = (Path(build["dockerfile"]).as_posix(), build.get("target"))
     return result
 
 
-def _copy_sources(dockerfile: Path, target: str | None = None) -> list[str]:
-    """The build-context sources of every COPY, continuations joined, stage copies left out.
-
-    With ``target``, the stages after the target stage are left out too.
-    """
-    sources: list[str] = []
+def _stages(dockerfile: Path) -> list[tuple[str | None, str, list[list[str]]]]:
+    """Each stage's name, base, and instructions split into words, heredoc bodies left out."""
+    stages: list[tuple[str | None, str, list[list[str]]]] = []
     pending = ""
-    in_target = False
+    heredoc_end: str | None = None
     for raw in dockerfile.read_text(encoding="utf-8").splitlines():
         line = raw.strip()
+        if heredoc_end is not None:
+            heredoc_end = None if line == heredoc_end else heredoc_end
+            continue
         if line.startswith("#") and not pending:
             continue
         if line.endswith("\\"):
             pending += line[:-1] + " "
             continue
         instruction, pending = (pending + line).split(), ""
-        if instruction and instruction[0].upper() == "FROM" and target is not None:
-            if in_target:
-                break
-            in_target = instruction[-2:] == ["AS", target]
-        if not instruction or instruction[0].upper() != "COPY":
+        if any(word.startswith("<<") for word in instruction):
+            heredoc_end = next(w for w in instruction if w.startswith("<<"))[2:].strip("'\"-")
+        if instruction and instruction[0].upper() == "FROM":
+            name = (
+                instruction[3] if len(instruction) > 3 and instruction[2].upper() == "AS" else None
+            )
+            stages.append((name, instruction[1], []))
+        elif instruction and stages:
+            stages[-1][2].append(instruction)
+    return stages
+
+
+def _stage_references(base: str, instructions: list[list[str]]) -> set[str]:
+    """The names a stage starts FROM, copies from, or bind-mounts from."""
+    references = {base}
+    for instruction in instructions:
+        for word in instruction:
+            for option in word.split(","):
+                if option.startswith(("--from=", "from=")):
+                    references.add(option.split("=", 1)[1])
+    return references
+
+
+def _copy_sources(dockerfile: Path, target: str | None = None) -> list[str]:
+    """The build-context sources of every COPY the target builds, stage copies left out.
+
+    The target, the last stage by default, builds its own stage and every stage it starts
+    FROM, copies from, or bind-mounts from, as BuildKit builds them.
+    """
+    stages = _stages(dockerfile)
+    by_name = {
+        name: (base, instructions) for name, base, instructions in stages if name is not None
+    }
+    if target is None:
+        final = stages[-1]
+        queue = sorted(_stage_references(final[1], final[2]))
+    else:
+        final = None
+        queue = [target]
+    needed: set[str] = set()
+    while queue:
+        name = queue.pop()
+        if name in needed or name not in by_name:
             continue
-        arguments = instruction[1:]
-        if any(argument.startswith("--from=") for argument in arguments):
-            continue
-        paths = [argument for argument in arguments if not argument.startswith("--")]
-        sources.extend(paths[:-1])
+        needed.add(name)
+        queue.extend(_stage_references(*by_name[name]))
+    selected = [stage for stage in stages if stage[0] is not None and stage[0] in needed]
+    if final is not None and final not in selected:
+        selected.append(final)
+    sources: list[str] = []
+    for _name, _base, instructions in selected:
+        for instruction in instructions:
+            if instruction[0].upper() != "COPY":
+                continue
+            arguments = instruction[1:]
+            if any(argument.startswith("--from=") for argument in arguments):
+                continue
+            paths = [a for a in arguments if not a.startswith(("--", "<<"))]
+            sources.extend(paths[:-1])
     return sources
 
 
 def test_the_workflow_builds_every_published_image_from_its_compose_dockerfile() -> None:
-    deployed = {name: path for name, path in _build_matrix().items() if name not in WORKER_BASES}
+    deployed = {name: spec for name, spec in _build_matrix().items() if name not in WORKER_BASES}
     assert deployed == _published_dockerfiles()
     assert len(deployed) == 6
-    # Only the worker bases pick a stage or build arguments; the others ship their final stage.
+    # Only the root Dockerfile's images pick a stage and take the run's version; the others
+    # ship their final stage.
     for name, image in _images().items():
-        if name not in WORKER_BASES:
+        if name not in WHEEL_IMAGES:
             assert set(image) == {"name", "dockerfile"}, name
 
 
+def test_the_root_dockerfile_builds_the_api_worker_and_worker_base_images() -> None:
+    images = _images()
+    for name, target in WHEEL_IMAGES.items():
+        assert images[name]["dockerfile"] == ROOT_DOCKERFILE, name
+        assert images[name]["target"] == target, name
+        assert images[name]["qdash-version"] is True, name
+
+
 def test_the_worker_base_ships_core_without_the_workspace_plugins() -> None:
+    # worker-base installs no workspace plugin whatever the extras, so it takes no build args.
     assert _images()[WORKER_BASE] == {
         "name": WORKER_BASE,
-        "dockerfile": WORKFLOW_DOCKERFILE,
+        "dockerfile": ROOT_DOCKERFILE,
         "target": "worker-base",
-        # Empty, so neither Qubex nor the Slack plugin is installed.
-        "build-args": "WORKFLOW_UV_EXTRAS=",
+        "qdash-version": True,
     }
+    sources = _copy_sources(REPO_ROOT / ROOT_DOCKERFILE, "worker-base")
+    plugin_sources = [source for source in sources if source.startswith("plugins/")]
+    # Only the project files uv export reads; the plugin sources stay out.
+    assert plugin_sources
+    assert all(source.endswith(("/pyproject.toml", "/README.md")) for source in plugin_sources)
 
 
 def test_the_python_variants_build_the_same_worker_base_on_their_python() -> None:
@@ -134,18 +205,33 @@ def test_the_python_variants_build_the_same_worker_base_on_their_python() -> Non
     for name, python in WORKER_BASE_VARIANTS.items():
         assert images[name] == {
             "name": name,
-            "dockerfile": WORKFLOW_DOCKERFILE,
+            "dockerfile": ROOT_DOCKERFILE,
             "target": "worker-base",
-            "build-args": f"WORKFLOW_UV_EXTRAS=\nPYTHON_VERSION={python}\n",
+            "build-args": f"PYTHON_VERSION={python}",
+            "qdash-version": True,
         }, name
 
 
 def test_the_unsuffixed_worker_base_keeps_the_dockerfile_default_python() -> None:
-    dockerfile = (REPO_ROOT / WORKFLOW_DOCKERFILE).read_text(encoding="utf-8")
+    dockerfile = (REPO_ROOT / ROOT_DOCKERFILE).read_text(encoding="utf-8")
     # Declared before the first FROM, the only place a FROM line can read it from.
     before_first_from = dockerfile.split("\nFROM ", 1)[0]
     assert "\nARG PYTHON_VERSION=3.11\n" in before_first_from
-    assert "PYTHON_VERSION" not in _images()[WORKER_BASE]["build-args"]
+    assert "build-args" not in _images()[WORKER_BASE]
+
+
+def test_the_build_versions_the_wheels_with_the_pep440_release() -> None:
+    """The root Dockerfile's images get QDASH_VERSION; npm-style X.Y.Z-beta.N is not PEP 440."""
+    plan = _jobs()["plan"]
+    assert plan["outputs"]["python_version"] == "${{ steps.release.outputs.python_version }}"
+    (build,) = [step for step in _jobs()["build"]["steps"] if step["name"] == "Build image"]
+    args = build["with"]["build-args"].splitlines()
+    assert args == [
+        "${{ matrix.image.build-args }}",
+        "${{ matrix.image.qdash-version && format('QDASH_VERSION={0}', "
+        "needs.plan.outputs.python_version) || '' }}",
+    ]
+    assert build["with"]["target"] == "${{ matrix.image.target }}"
 
 
 def test_the_plugin_dockerfiles_start_from_a_published_worker_base() -> None:
@@ -344,8 +430,8 @@ def test_the_publishing_machinery_rebuilds_every_image() -> None:
 def test_every_copy_source_of_a_published_image_exists() -> None:
     missing = [
         f"{dockerfile}: {source}"
-        for dockerfile in _build_matrix().values()
-        for source in _copy_sources(REPO_ROOT / dockerfile)
+        for dockerfile, target in _build_matrix().values()
+        for source in _copy_sources(REPO_ROOT / dockerfile, target=target)
         if not any(REPO_ROOT.glob(source.removeprefix("./")))
     ]
     assert missing == []
