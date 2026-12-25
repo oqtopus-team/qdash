@@ -76,9 +76,9 @@ on the source.
 Run the plugin's checks from the repository root:
 
 ```bash
-nix develop -c uv run --no-sync pytest plugins/qdash-qubex-emulator/tests -q -n auto --dist loadgroup
-nix develop -c uv run --no-sync ruff check plugins/qdash-qubex-emulator
-nix develop -c sh -c 'cd plugins/qdash-qubex-emulator && uv run --project ../.. ty check src tests'
+mise exec -- uv run --no-sync pytest plugins/qdash-qubex-emulator/tests -q -n auto --dist loadgroup
+mise exec -- uv run --no-sync ruff check plugins/qdash-qubex-emulator
+mise exec -- sh -c 'cd plugins/qdash-qubex-emulator && uv run --project ../.. ty check src tests'
 ```
 
 `task test`, `task ci-test`, and `task ci-typecheck` include these tests and the type check.

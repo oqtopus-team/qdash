@@ -1,7 +1,7 @@
 # Docker-free development toolchain for QDash. `mise install --locked` installs these exact
-# releases from the URLs and checksums in mise.lock. The Nix shell (flake.nix) and the
-# DevContainer (.devcontainer/Dockerfile) remain supported; tests/scripts/test_tool_versions.py
-# keeps the Dockerfile and package.json pins equal to the versions below.
+# releases from the URLs and checksums in mise.lock. The DevContainer (.devcontainer/Dockerfile)
+# remains supported; tests/scripts/test_tool_versions.py keeps the Dockerfile and package.json
+# pins equal to the versions below.
 [tools]
 python = "3.11.14"
 node = "26.15.1"
@@ -22,7 +22,7 @@ trufflehog = "3.95.3"
 "github:evilmartians/lefthook" = { version = "2.1.6", bin = "lefthook" }
 # task lint-dockerfiles runs hadolint, which also publishes bare platform binaries. mise 2026.11.15
 # cannot verify its attestations (gh attestation verify can), so mise.lock records only the
-# checksums, which match the release's checksums.sha256, flake.nix, and .devcontainer/Dockerfile.
+# checksums, which match the release's checksums.sha256 and .devcontainer/Dockerfile.
 "github:hadolint/hadolint" = { version = "2.17.0", bin = "hadolint", github_attestations = false }
 # The static musl builds on Linux, as .devcontainer/install-lychee.sh installs: the glibc builds
 # need glibc 2.39 or later.

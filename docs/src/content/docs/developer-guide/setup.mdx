@@ -1,10 +1,10 @@
 ---
 title: "Developer Setup"
-description: "How to set up the QDash toolchain on the host with mise or Nix, or in the DevContainer."
+description: "How to set up the QDash toolchain on the host with mise, or in the DevContainer."
 ---
 
-Use mise or Nix on the host, or the DevContainer, to get QDash's toolchain. Nix and the
-DevContainer use Docker for services; mise also covers Docker-free Core development.
+Use mise on the host, or the DevContainer, to get QDash's toolchain. Both use Docker for the
+Compose services; mise also covers Docker-free Core development.
 
 ## Choose a Workflow
 
@@ -13,7 +13,6 @@ DevContainer use Docker for services; mise also covers Docker-free Core developm
 | Core, UI, or SDK changes, and parallel worktrees | mise with `mise run dev` (recommended; no Docker or `.env`) |
 | Agent Runtime (`/mcp`) or the Qubex Compose stack | `task dev-local` with Docker Compose and `.env` |
 | The isolated metric runner | The full Docker Compose stack, `task deploy-local` (`compose.yaml`), with `.env` |
-| Local CodeQL (`nix develop .#codeql`) or Nix-managed system libraries | `nix develop` |
 | A containerized editor | [DevContainer](#devcontainer) |
 
 ## Recommended Workflow
@@ -89,7 +88,6 @@ Create `.env` on the host before starting the DevContainer so both share the sam
 ## Choose an Environment
 
 <a id="mise-host-toolchain"></a>
-<a id="nix-host-shell"></a>
 <a id="devcontainer"></a>
 
 Every environment continues with [Install Dependencies](#install-dependencies).
@@ -109,24 +107,11 @@ mise install --locked
 and Lychee, and `mise.lock` records their download URLs and checksums for Linux and macOS on x64 and arm64.
 Inside the checkout, mise puts these tools on `PATH` when its shell activation is set up; otherwise
 prefix commands with `mise exec --`. The DevContainer pins the same releases, except that it
-follows Node.js by major version. `flake.nix` pins the same Betterleaks and Hadolint releases, and takes
-the other tools, such as Python 3.11, Node.js 26, and uv, from its locked nixpkgs revision, so their
-exact versions can differ from `mise.toml`.
+follows Node.js by major version.
 
 If your global mise configuration declares tools that are not in this lockfile,
 `mise install --locked` fails on them. Run it as
 `MISE_IGNORED_CONFIG_PATHS=~/.config/mise mise install --locked` to install only the project's tools.
-
-</TabItem>
-<TabItem label="Nix host shell">
-
-Install Nix with `nix-command` and `flakes` enabled, then enter the shell:
-
-```bash
-nix develop
-```
-
-The shell supplies Python, Bun, Node.js, Task, and the pinned secret scanners. It does not start services.
 
 </TabItem>
 <TabItem label="DevContainer">
@@ -182,7 +167,7 @@ mise run setup-plugins
 Running `mise run setup` again returns the environment to Core only.
 
 </TabItem>
-<TabItem label="Nix or DevContainer">
+<TabItem label="DevContainer">
 
 ```bash
 task dev-local-setup
@@ -202,7 +187,7 @@ TypeScript SDK under one `bun.lock`. Each checkout or worktree keeps its own `.v
 these commands is safe when refreshing dependencies.
 
 For documentation work, also run `bun install --cwd docs --frozen-lockfile`, then
-`task build-docs`. The docs site needs Node.js 22.23.4 or later, which mise and `nix develop`
+`task build-docs`. The docs site needs Node.js 22.23.4 or later, which mise and the DevContainer
 provide.
 A successful build ends with `[build] Complete!`.
 
@@ -268,7 +253,7 @@ This starts Docker services and hot-reload API/UI processes. Default browser add
 When the login page loads, sign in with the administrator credentials from `.env`; API docs should
 also load. If either fails, inspect the terminal running `task dev-local` and use
 [Operations](/user-guide/operations/#resolve-common-failures). Keep that terminal running and
-make changes in a second terminal with the same Nix or DevContainer environment.
+make changes in a second terminal with the same mise or DevContainer environment.
 
 `UI_PORT` changes the browser port. `task dev-local-down` stops the stack.
 `task deploy-local` runs the API and worker from images built from the checkout, without source
@@ -299,7 +284,6 @@ the [full pre-push check](/developer-guide/development-flow/#before-pushing).
 ## Secret Scanning Tools
 
 On the host, run checks and commits with the pinned scanners: `mise run check` and
-`mise exec -- git commit` with mise, or `nix develop -c task check` and `nix develop -c git commit`
-with Nix. Inside the DevContainer, run them directly. Never bypass a
+`mise exec -- git commit`. Inside the DevContainer, run them directly. Never bypass a
 scanner-version failure—see [Credential Scanning](/developer-guide/conventions/credential-scan/)
 and [Development Flow](/developer-guide/development-flow/#before-pushing).

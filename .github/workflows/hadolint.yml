@@ -43,7 +43,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # Keep the version in step with HADOLINT_VERSION in .devcontainer/Dockerfile and flake.nix.
+      # Keep the version in step with HADOLINT_VERSION in .devcontainer/Dockerfile.
       - name: Install verified hadolint
         shell: bash
         env:

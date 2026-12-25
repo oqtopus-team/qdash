@@ -432,10 +432,10 @@ The tests replace `qblox_scheduler` and qcodes with fakes, so they run in the de
 development environment without the `worker` extra. From the repository root:
 
 ```bash
-nix develop -c env PYTHONPATH=plugins/qdash-qblox/src \
+mise exec -- env PYTHONPATH=plugins/qdash-qblox/src \
   uv run --no-sync pytest plugins/qdash-qblox/tests -q
-nix develop -c uv run --no-sync ruff check plugins/qdash-qblox
-nix develop -c sh -c 'cd plugins/qdash-qblox && uv run --project ../.. --no-sync ty check src tests'
+mise exec -- uv run --no-sync ruff check plugins/qdash-qblox
+mise exec -- sh -c 'cd plugins/qdash-qblox && uv run --project ../.. --no-sync ty check src tests'
 ```
 
 `backend/runtime.py` imports `qblox_scheduler` only inside `open_runner`, and the schedule

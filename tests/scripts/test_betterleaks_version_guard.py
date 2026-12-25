@@ -92,14 +92,14 @@ def test_rejects_other_version_with_expected_actual_and_fix(tmp_path: Path, fake
     assert f"expected betterleaks {pinned_version()}" in result.stderr
     assert f"actual: {WRONG_VERSION}" in result.stderr
     assert "mise run check" in result.stderr
-    assert "nix develop -c task check" in result.stderr
+    assert "mise exec -- git commit" in result.stderr
 
 
 def test_rejects_missing_scanner(tmp_path: Path) -> None:
     result = run(GUARD, tmp_path, None)
     assert result.returncode == 1
     assert "actual: not installed" in result.stderr
-    assert "nix develop -c task check" in result.stderr
+    assert "mise run check" in result.stderr
 
 
 @pytest.mark.parametrize(("output", "status"), [("dev", 0), (pinned_version(), 2)])
@@ -109,7 +109,7 @@ def test_rejects_unreadable_version(
     result = run(GUARD, tmp_path, fake_bin, output, status)
     assert result.returncode == 1
     assert f"expected betterleaks {pinned_version()}" in result.stderr
-    assert "nix develop -c task check" in result.stderr
+    assert "mise run check" in result.stderr
 
 
 def guard_in_tree(tmp_path: Path, mise_toml: str) -> Path:

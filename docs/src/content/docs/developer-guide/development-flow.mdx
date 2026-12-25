@@ -37,8 +37,8 @@ Set the optional template with `git config --local commit.template .gitmessage`.
 
 Use `.github/pull_request_template.md`. Describe the problem, changed behavior, and verification.
 Keep the PR focused on one change. After the pre-push check passes, stage and review the intended
-diff, commit with the pinned scanners (`mise exec -- git commit`, `nix develop -c git commit`, or
-directly in the DevContainer), and push your branch.
+diff, commit with the pinned scanners (`mise exec -- git commit`, or `git commit` directly in the
+DevContainer), and push your branch.
 Target `develop` as the PR base (contributors without write access push to their fork). Record the
 check command and result in the PR description.
 
@@ -94,33 +94,36 @@ To force cached SDK generation or build checks to rerun, pass `--force` (for exa
 `task --force check-python-sdk-generated`).
 
 1. Stage intended new files so the leak scan includes them.
-2. Fetch the PR target and run the full check from the repository root with mise or Nix (run
+2. Fetch the PR target and run the full check from the repository root with mise (run
    `task check` directly inside the DevContainer):
 
    ```bash
    git fetch origin develop
-   mise run check            # or: nix develop -c task check
+   mise run check
    ```
 
    For a target other than `develop`, fetch it and set `LEAKS_BASE`:
 
    ```bash
    git fetch origin main
-   LEAKS_BASE=origin/main mise run check   # or: nix develop -c task check LEAKS_BASE=origin/main
+   LEAKS_BASE=origin/main mise run check
    ```
 
 3. Review auto-fixes and include intended changes. If you edit files afterward, rerun `task check`.
-4. Commit with mise (`mise exec -- git commit`), inside Nix (`nix develop -c git commit`), or in
-   the DevContainer, require exit status 0
+4. Commit with mise (`mise exec -- git commit`) or in the DevContainer, require exit status 0
    before pushing, and record the command and result in the PR and handoff.
 
 ### Check Code Quality Locally
 
-To run the CodeQL `code-quality` suites for Python and JavaScript/TypeScript before pushing, use
-the opt-in `codeql` Nix shell:
+To run the CodeQL `code-quality` suites for Python and JavaScript/TypeScript before pushing,
+install the CodeQL CLI bundle, which includes the precompiled query packs. Download the
+`codeql-bundle-*` archive for your platform from the
+[`github/codeql-action` releases](https://github.com/github/codeql-action/releases), extract it,
+and put its `codeql` directory on `PATH`. The bundle is distributed under the GitHub CodeQL Terms
+and Conditions, so mise and the DevContainer do not install it. Then run:
 
 ```bash
-nix develop .#codeql -c task code-quality-local
+task code-quality-local
 ```
 
 The command analyzes Git-tracked files (including local edits), writes SARIF to

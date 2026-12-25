@@ -275,9 +275,9 @@ The tests replace the Qibocal session with an in-memory emulator double, so they
 QDash development environment without Qibocal. From the repository root:
 
 ```bash
-nix develop -c uv run --no-sync pytest plugins/qdash-qibocal-emulator/tests -q
-nix develop -c uv run --no-sync ruff check plugins
-nix develop -c sh -c 'cd plugins/qdash-qibocal-emulator && uv run --project ../.. --no-sync ty check --python ../../.venv src tests'
+mise exec -- uv run --no-sync pytest plugins/qdash-qibocal-emulator/tests -q
+mise exec -- uv run --no-sync ruff check plugins
+mise exec -- sh -c 'cd plugins/qdash-qibocal-emulator && uv run --project ../.. --no-sync ty check --python ../../.venv src tests'
 ```
 
 The package has two subpackages. `qdash_qibocal_emulator/backend/` holds the QDash adapter
@@ -307,7 +307,7 @@ without Qibocal. Run it in a throwaway environment that adds Qibocal to QDash's 
 with QDash's `plotly` pin dropped:
 
 ```bash
-nix develop -c sh -c 'uv export --frozen --no-hashes --no-emit-project --all-packages \
+mise exec -- sh -c 'uv export --frozen --no-hashes --no-emit-project --all-packages \
   | grep -v -e "^plotly==" -e "^kaleido==" -e "^-e " > /tmp/qdash-reqs.txt'
 PYTHONPATH=src:sdks/plugin-python/src:sdks/python/src:clients/python/src:plugins/qdash-qibocal-emulator/src \
   uv run --python 3.12 --no-project --with-requirements /tmp/qdash-reqs.txt \

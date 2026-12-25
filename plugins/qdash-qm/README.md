@@ -312,10 +312,10 @@ The tests replace the QM runtime with an offline runner, so they run in the defa
 development environment without qm-qua or QuAM. From the repository root:
 
 ```bash
-nix develop -c env PYTHONPATH=plugins/qdash-qm/src \
+mise exec -- env PYTHONPATH=plugins/qdash-qm/src \
   uv run --no-sync pytest plugins/qdash-qm/tests -q
-nix develop -c uv run --no-sync ruff check plugins/qdash-qm
-nix develop -c sh -c 'cd plugins/qdash-qm && uv run --project ../.. --no-sync ty check src tests'
+mise exec -- uv run --no-sync ruff check plugins/qdash-qm
+mise exec -- sh -c 'cd plugins/qdash-qm && uv run --project ../.. --no-sync ty check src tests'
 ```
 
 `backend/runtime.py` imports `qm` and `quam` only inside `open_qm_runner`, and the program
