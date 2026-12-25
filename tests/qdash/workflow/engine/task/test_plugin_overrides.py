@@ -190,3 +190,20 @@ def test_input_overrides_inside_the_declared_bounds_are_applied() -> None:
     apply_task_overrides(task, {"input": {"detuning": "0.5"}})
 
     assert task.input_overrides == {"detuning": 0.5}
+
+
+def test_run_overrides_go_through_the_public_task_method() -> None:
+    calls: list[Mapping[str, object]] = []
+
+    class RecordingTask(OverriddenTask):
+        @override
+        def set_run_overrides(self, overrides: Mapping[str, object]) -> None:
+            calls.append(dict(overrides))
+            super().set_run_overrides(overrides)
+
+    task = RecordingTask()
+
+    apply_task_overrides(task, {"run": {"shots": "256"}})
+
+    assert calls == [{"shots": "256"}]
+    assert task.run_overrides == {"shots": 256}

@@ -30,6 +30,7 @@ from qdash.plugin_sdk.parameters import (
     _is_bool_like,
     compatible_value_type,
 )
+from qdash.plugin_sdk.progress import ProgressPlan
 from qdash.plugin_sdk.qubit import resolve_qid
 from qdash.plugin_sdk.results import PostProcessResult, RunResult, _is_finite_real
 from qdash.plugin_sdk.units import Unit
@@ -214,6 +215,16 @@ class BaseTask(ABC):
         explicit and snapshot run parameter values.
         """
 
+    def get_progress_plan(self) -> ProgressPlan | None:
+        """Return the bounds on the backend progress phases this task emits, or ``None``.
+
+        A task whose backend reports several sequential measurement phases overrides
+        this to declare their minimum and maximum count. The executor calls it after
+        inputs, overrides, and run parameters are resolved, so the plan may depend on
+        them. The default declares no plan.
+        """
+        return None
+
     def _convert_value_to_type(self, value: Any, value_type: str) -> Any:
         """Convert value to the specified type.
 
@@ -270,7 +281,7 @@ class BaseTask(ABC):
             self._set_run_parameters(params["input_parameters"])
         # Explicit run parameter values set for this task
         if "run" in params:
-            self._set_run_overrides(params["run"])
+            self.set_run_overrides(params["run"])
 
         # Calibration input overrides. ``calibration_inputs`` is the legacy key.
         if "calibration_inputs" in params:
@@ -306,15 +317,23 @@ class BaseTask(ABC):
                 self.run_parameters[name].value = converted_value
                 self.run_parameters[name].value_type = value_type
 
-    def _set_run_overrides(self, overrides: Mapping[str, Any]) -> None:
+    def set_run_overrides(self, overrides: Mapping[str, Any]) -> None:
         """Set and record explicit run parameter values.
 
+        Each value is converted to the parameter's type, stored on ``run_parameters``,
+        and recorded in ``run_overrides`` so it survives a re-execution snapshot.
         Unlike ``_set_run_parameters``, an undeclared name fails because the value
         was set for this task specifically.
 
         Args:
         ----
             overrides: Run parameter names mapped to a value or ``{"value": ...}``
+
+        Raises:
+        ------
+            ValueError: A name is not declared in ``run_spec``, a value is missing, or a
+                value cannot be converted to the parameter's type.
+            TypeError: An ``int`` or ``float`` value is neither a number nor a string.
 
         """
         for name, data in overrides.items():
@@ -329,6 +348,10 @@ class BaseTask(ABC):
             self.run_parameters[name].value = converted_value
             self.run_parameters[name].value_type = value_type
             self.run_overrides[name] = converted_value
+
+    def _set_run_overrides(self, overrides: Mapping[str, Any]) -> None:
+        """Backward-compatible alias of :meth:`set_run_overrides`."""
+        self.set_run_overrides(overrides)
 
     def _resolve_run_value_type(self, name: str, requested: Any) -> str:
         """Return the ``value_type`` a run value sets on the parameter ``name``.

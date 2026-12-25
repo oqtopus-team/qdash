@@ -301,6 +301,7 @@ class CreateZX90(QubexTask):
         params.cr_ramptime.role("coupling"),
     )
 
+    @override
     def get_progress_plan(self) -> ProgressPlan:
         """Return the progress range emitted by Qubex ZX90 calibration."""
         return ProgressPlan(3, 4)
