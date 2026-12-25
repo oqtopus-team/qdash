@@ -104,9 +104,9 @@ class CheckHPIPulse(QubexTask):
         ):
             result = exp.repeat_sequence(
                 sequence={label: exp.hpi_pulse[label]},
-                repetitions=self.run_parameters["repetitions"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                repetitions=self.run_int("repetitions"),
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_int("interval"),
             )
         self.save_calibration(backend)
         return RunResult(raw_result=result)

@@ -419,7 +419,7 @@ class CheckControlAmplitude(QubexTask):
                     readout_amplitude=readout_amplitude,
                     target_rabi_rate=target_rabi_rate,
                     n_shots=self.run_int("shots"),
-                    shot_interval=float(self.run_parameters["interval"].get_value()),
+                    shot_interval=self.run_float("interval"),
                 )
                 fit = evaluate_attempt(
                     measured, amplitude, frequency_range, target_rabi_rate, min_r2, label
@@ -512,7 +512,7 @@ class CheckControlAmplitude(QubexTask):
             target_rabi_rate=target_rabi_rate,
             simultaneous_drive=self.run_bool("simultaneous_drive"),
             shots=self.run_int("shots"),
-            interval=float(self.run_parameters["interval"].get_value()),
+            interval=self.run_float("interval"),
             max_readout_span_ghz=max_readout_span_ghz(
                 self._run_optional_float("max_readout_span_ghz"), exp
             ),

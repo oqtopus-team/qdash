@@ -148,8 +148,8 @@ class CheckT1(QubexTask):
         """
         with self.session_overrides(backend, readout_amplitude=readout_amplitudes):
             return self.get_experiment(backend).t1_experiment(
-                time_range=self.run_parameters["time_range"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                time_range=np.asarray(self.run_sweep("time_range")),
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_int("interval"),
                 targets=list(readout_amplitudes),
             )

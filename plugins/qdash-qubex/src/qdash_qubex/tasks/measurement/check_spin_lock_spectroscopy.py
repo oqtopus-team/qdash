@@ -172,9 +172,7 @@ class CheckSpinLockSpectroscopy(QubexTask):
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
 
     def _requested_frequencies(self) -> np.ndarray:
-        frequencies = np.asarray(
-            self.run_parameters["spin_lock_frequency_range"].get_value(), dtype=float
-        )
+        frequencies = np.asarray(self.run_sweep("spin_lock_frequency_range"), dtype=float)
         if frequencies.ndim != 1 or frequencies.size == 0:
             raise ValueError("spin_lock_frequency_range must be a non-empty 1D array")
         if not np.isfinite(frequencies).all() or np.any(frequencies <= 0):

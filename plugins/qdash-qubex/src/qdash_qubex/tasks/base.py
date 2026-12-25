@@ -17,6 +17,7 @@ from qdash.plugin_sdk import (
     Unit,
     resolve_qid,
 )
+from qdash_qubex import params
 from qdash_qubex.config.constants import DEFAULT_READOUT_DURATION
 from qdash_qubex.tasks._runtime import context_restore
 from qdash_qubex.tasks._runtime.batch_errors import batch_note_save
@@ -488,32 +489,6 @@ class QubexTask(BaseTask):
             exp = self.get_experiment(backend)
             exp.calib_note.save()
 
-    def _get_calibration_value(self, param_name: str) -> float:
-        """Return calibration input ``param_name`` as a finite float.
-
-        Raises:
-        ------
-            KeyError: The task declares no input parameter ``param_name``.
-            ValueError: The input is missing, a bool, or not finite.
-            TypeError: The value is not a number.
-
-        """
-        value = self.input_float(param_name)
-        if value is None:
-            raise ValueError(f"Parameter {param_name} not found or not loaded")
-        return value
-
-    def _run_value(self, name: str) -> Any:
-        """A run parameter's value, or its declared default when the snapshot lacks it.
-
-        Re-executions replay snapshots recorded before a run parameter existed, so a
-        missing key falls back to the ``run_spec`` default. A blank value is ``None``.
-        """
-        parameter = self.run_parameters.get(name)
-        if parameter is None:
-            parameter = self.run_spec[name].create_model()
-        return None if parameter.value is None else parameter.get_value()
-
     def _run_optional_float(self, name: str) -> float | None:
         """Float run parameter ``name``, or ``None`` when blank so Qubex uses its default.
 
@@ -563,7 +538,7 @@ class QubexTask(BaseTask):
         label = self.get_qubit_label(backend, qid)
 
         # Get current frequency from input_parameters
-        current_freq = self._get_calibration_value("control_frequency")
+        current_freq = self.inputs[params.control_frequency]
 
         # Get default frequency from quantum system
         default_freq = exp.experiment_system.quantum_system.get_qubit(label).frequency
@@ -596,17 +571,17 @@ class QubexTask(BaseTask):
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         readout_amplitude = (
-            self._get_calibration_value("readout_amplitude")
+            self.inputs[params.readout_amplitude]
             if "readout_amplitude" in self.input_parameters
             else None
         )
         control_amplitude = (
-            self._get_calibration_value("control_amplitude")
+            self.inputs[params.control_amplitude]
             if "control_amplitude" in self.input_parameters
             else None
         )
         control_frequency = (
-            self._get_calibration_value("control_frequency")
+            self.inputs[params.control_frequency]
             if self._is_frequency_overridden(backend, qid)
             else None
         )
@@ -626,9 +601,7 @@ class QubexTask(BaseTask):
         """
         if not self._is_frequency_overridden(backend, qid):
             return {}
-        return {
-            self.get_qubit_label(backend, qid): self._get_calibration_value("control_frequency")
-        }
+        return {self.get_qubit_label(backend, qid): self.inputs[params.control_frequency]}
 
     @contextmanager
     def session_overrides(
@@ -652,7 +625,7 @@ class QubexTask(BaseTask):
             ```python
             with self.session_overrides(
                 backend,
-                readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+                readout_amplitude={label: self.inputs[params.readout_amplitude]},
                 frequencies={ef_label: ef_frequency},
             ):
                 result = exp.ef_rabi_experiment(...)

@@ -164,7 +164,7 @@ class CheckGEFRelaxation(QubexTask):
 
     def _run_kwargs(self) -> dict[str, Any]:
         """Return validated options passed directly to Qubex."""
-        supplied_time = self.run_parameters["time_range"].get_value()
+        supplied_time = np.asarray(self.run_sweep("time_range"))
         object_time = np.asarray(supplied_time, dtype=object)
         if object_time.ndim != 1 or any(
             isinstance(value, (bool, np.bool_)) or not isinstance(value, Real)

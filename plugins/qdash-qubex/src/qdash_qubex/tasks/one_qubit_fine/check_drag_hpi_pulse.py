@@ -110,9 +110,9 @@ class CheckDRAGHPIPulse(QubexTask):
             drag_hpi_pulse = {qubit: exp.drag_hpi_pulse[qubit] for qubit in labels}
             result = exp.repeat_sequence(
                 sequence=drag_hpi_pulse,
-                repetitions=self.run_parameters["repetitions"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                repetitions=self.run_int("repetitions"),
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_int("interval"),
             )
         self.save_calibration(backend)
         return RunResult(raw_result=result)

@@ -117,7 +117,7 @@ class CheckJAZZ(QubexTask):
                 spectator: exp.hpi_pulse[spectator].repeated(2),
             },
             n_shots=self.run_int("shots"),
-            shot_interval=self.run_parameters["interval"].get_value(),
+            shot_interval=self.run_int("interval"),
             plot=False,
         )
         return RunResult(raw_result=result)
