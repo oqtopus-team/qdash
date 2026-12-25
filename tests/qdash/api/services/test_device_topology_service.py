@@ -12,6 +12,10 @@ from qdash.api.schemas.device_topology import (
     FidelityCondition,
     parse_within,
 )
+from qdash.api.services.device_topology_gate_durations import (
+    CouplingGateDurationEntry,
+    DeviceGateDurations,
+)
 from qdash.api.services.device_topology_service import DeviceTopologyService
 
 if TYPE_CHECKING:
@@ -29,6 +33,15 @@ def _topology() -> SimpleNamespace:
     return SimpleNamespace(num_qubits=2, couplings=[[0, 1]])
 
 
+def _couplings(*entries: tuple[str, str, float]) -> DeviceGateDurations:
+    return DeviceGateDurations(
+        couplings=tuple(
+            CouplingGateDurationEntry(control=control, target=target, rzx90=rzx90)
+            for control, target, rzx90 in entries
+        )
+    )
+
+
 @pytest.mark.parametrize(
     ("cr_direction", "expected_pairs"),
     [
@@ -44,14 +57,9 @@ def test_build_couplings_filters_by_cr_direction(
 ) -> None:
     request = DeviceTopologyRequest(qubits=["0", "1"])
     request.condition.cr_direction = cr_direction
-    cr_params: dict[str, dict[str, Any]] = {
-        "Q00-Q01": {"duration": 20},
-        "Q01-Q00": {"duration": 30},
-    }
-
     couplings = _service()._build_couplings(
         request=request,
-        cr_params=cr_params,
+        gate_durations=_couplings(("0", "1", 20), ("1", "0", 30)),
         coupling_models={},
         topology=_topology(),
         id_mapping={"0": 0, "1": 1},
@@ -108,11 +116,16 @@ def test_build_device_topology_resolves_chip_with_project_scope() -> None:
     note_repo = MagicMock()
     note_repo.find_latest_master_by_project.return_value = SimpleNamespace(
         chip_id="chip-1",
+        execution_id="exec-1",
         username="alice",
-        note={"cr_params": {}, "drag_hpi_params": {}, "drag_pi_params": {}},
+        note={"gates": {}},
         timestamp=None,
     )
-    service = DeviceTopologyService(chip_repo, note_repo)
+    reader = MagicMock()
+    reader.read_device_topology_gate_durations.return_value = {"qubits": {}, "couplings": []}
+    service = DeviceTopologyService(
+        chip_repo, note_repo, note_reader_provider=lambda _backend: reader
+    )
     request = DeviceTopologyRequest(qubits=[])
 
     with (
@@ -123,6 +136,7 @@ def test_build_device_topology_resolves_chip_with_project_scope() -> None:
     ):
         service.build_device_topology("proj-1", request)
 
+    reader.read_device_topology_gate_durations.assert_called_once_with({"gates": {}})
     chip_repo.find_by_id.assert_called_once_with(project_id="proj-1", chip_id="chip-1")
     chip_repo.get_current_chip.assert_not_called()
 
@@ -279,8 +293,7 @@ def _build_qubit(request: DeviceTopologyRequest, age: timedelta) -> Any:
         qubit_models=cast("Any", {"0": _qubit_model(age)}),
         topology=topology,
         id_mapping={"0": 0, "1": 1},
-        drag_hpi_params={},
-        drag_pi_params={},
+        gate_durations=DeviceGateDurations(),
         reference=_REFERENCE,
     )
     assert len(qubits) == 1
@@ -364,7 +377,7 @@ def test_build_couplings_applies_coupling_freshness_window(
 
     couplings = _service()._build_couplings(
         request=request,
-        cr_params={"Q00-Q01": {"duration": 20}},
+        gate_durations=_couplings(("0", "1", 20)),
         coupling_models=cast("Any", coupling_models),
         topology=_topology(),
         id_mapping={"0": 0, "1": 1},
@@ -379,24 +392,24 @@ def test_build_couplings_indexes_cr_params_and_applies_exclusions_once() -> None
         qubits=["0", "1", "2"],
         exclude_couplings=["2-1"],
     )
-    cr_params: dict[str, dict[str, Any]] = {
-        "Q00-Q01": {"duration": 20},
-        "Q01-Q02": {"duration": 30},
-        "Q01-Q00": {"duration": 40},
-        "Q02-Q01": {"duration": 50},
-        "Q03-Q02": {"duration": 60},
-    }
+    gate_durations = _couplings(
+        ("0", "1", 20),
+        ("1", "2", 30),
+        ("1", "0", 40),
+        ("2", "1", 50),
+        ("3", "2", 60),
+    )
 
     couplings = _service()._build_couplings(
         request=request,
-        cr_params=cr_params,
+        gate_durations=gate_durations,
         coupling_models={},
         topology=SimpleNamespace(num_qubits=4, couplings=[[0, 1], [1, 2], [2, 3]]),
         id_mapping={"0": 0, "1": 1, "2": 2},
     )
 
-    # Grouped by control in request order, cr_params order within a control; 1-2 and 2-1 are
-    # excluded in either direction, and Q03 is not requested.
+    # Grouped by control in request order, note order within a control; 1-2 and 2-1 are
+    # excluded in either direction, and qubit 3 is not requested.
     assert [(c.control, c.target, c.gate_duration.rzx90) for c in couplings] == [
         (0, 1, 20),
         (1, 0, 40),
@@ -410,7 +423,7 @@ def test_build_couplings_parses_exclusions_only_when_a_coupling_is_built() -> No
     assert (
         _service()._build_couplings(
             request=malformed,
-            cr_params={"Q01-Q00": {"duration": 20}},
+            gate_durations=_couplings(("1", "0", 20)),
             coupling_models={},
             topology=_topology(),
             id_mapping={"0": 0, "1": 1},

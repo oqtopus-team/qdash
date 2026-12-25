@@ -279,6 +279,7 @@ def get_device_topology_service() -> DeviceTopologyService:
     return DeviceTopologyService(
         chip_repository=get_chip_repository(),
         calibration_note_repository=get_calibration_note_repository(),
+        execution_repository=get_execution_history_repository(),
     )
 
 
