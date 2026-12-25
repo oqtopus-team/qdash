@@ -350,3 +350,67 @@ def test_a_demo_that_starts_is_a_failure_and_leaves_no_service(
 
     service = int(pid_file.read_text())
     _wait_for(lambda: not verify.alive(service))
+
+
+def _real_status(tmp_path: Path, *, ui: bool, supervisor_alive: bool = True) -> tuple[int, str]:
+    """``qdash server status`` as the runtime prints it for a recorded instance."""
+    from qdash.runtime import console as ui_console
+    from qdash.runtime.instance import InstanceLayout, InstanceState, write_state
+    from qdash.runtime.local import server_status
+    from qdash.runtime.processes import ProcessRecord, process_started
+
+    pid = os.getpid()
+    alive = ProcessRecord("QDash API/UI", pid, process_started(pid), "http://127.0.0.1:36417")
+    layout = InstanceLayout(tmp_path / "home")
+    layout.create()
+    supervisor = (
+        ProcessRecord("Supervisor", pid, process_started(pid))
+        if supervisor_alive
+        else ProcessRecord("Supervisor", 2**22 + 7, "gone")
+    )
+    write_state(
+        layout.state_file,
+        InstanceState(
+            mode="local ephemeral",
+            home=str(layout.home),
+            ephemeral=True,
+            started_at=time.time(),
+            supervisor=supervisor,
+            services=[alive],
+            ui=ui,
+        ),
+    )
+    stream = io.StringIO()
+    code = server_status(layout.home, ui_console.make_console(stream, colour=False))
+    return code, stream.getvalue()
+
+
+def test_status_check_accepts_the_real_status_table(tmp_path: Path) -> None:
+    code, text = _real_status(tmp_path, ui=True)
+
+    assert code == 0
+    assert verify.status_problems(text) == []
+
+
+def test_status_check_needs_the_web_ui_row(tmp_path: Path) -> None:
+    _code, text = _real_status(tmp_path, ui=False)
+
+    assert verify.status_problems(text) == ["no running Web UI row"]
+
+
+def test_status_check_refuses_a_stale_instance(tmp_path: Path) -> None:
+    _code, text = _real_status(tmp_path, ui=True, supervisor_alive=False)
+
+    assert "no 'QDash is running' title" in verify.status_problems(text)
+
+
+def test_check_status_reports_the_missing_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _code, text = _real_status(tmp_path, ui=False)
+    monkeypatch.setattr(
+        verify, "run", lambda *_a, **_k: subprocess.CompletedProcess([], 0, text, "")
+    )
+
+    with pytest.raises(verify.VerificationError, match="no running Web UI row"):
+        verify.check_status("qdash", tmp_path / "home", tmp_path, {})

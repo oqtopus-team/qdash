@@ -79,6 +79,10 @@ DEPLOYMENT_CONFIG = frozenset({"qubex-config", "caddy", "agent", "qubex"})
 FORBIDDEN_REQUIREMENT = re.compile(r"\s@\s|file:|git\+|hg\+|svn\+|bzr\+|https?://", re.IGNORECASE)
 """A direct, VCS, or local reference, which PyPI refuses and a user cannot resolve."""
 
+STATUS_ROWS = (
+    ("Web UI", re.compile(r"^\s*Web UI\s+https?://\S+\s+\d+\s+running\s*$", re.MULTILINE)),
+    ("API", re.compile(r"^\s*API\s+https?://\S+/api\s+\d+\s+running\s*$", re.MULTILINE)),
+)
 DEMO_REFUSAL = "--demo requires the qubex_emulator plugin (install qdash-app[emulator]"
 """What ``qdash server start --demo`` prints without the emulator plugin."""
 ISOLATED_ENV_PREFIXES = ("QDASH_", "MONGO_", "PREFECT_", "UV_PROJECT", "CALIB_DATA")
@@ -584,10 +588,19 @@ def stop_server(
     return server.wait(timeout=timeout)
 
 
+def status_problems(text: str) -> list[str]:
+    """The rows (name, address, PID, state) a running instance with the UI lacks in status."""
+    problems = [] if "QDash is running" in text else ["no 'QDash is running' title"]
+    return problems + [
+        f"no running {name} row" for name, row in STATUS_ROWS if not row.search(text)
+    ]
+
+
 def check_status(qdash: str, home: Path, work: Path, env: Mapping[str, str]) -> None:
     status = run([qdash, "server", "status", "--home", str(home)], cwd=work, env=env, check=False)
     require(status.returncode == 0, f"qdash server status exited {status.returncode}")
-    require("QDash API/UI" in status.stdout, f"qdash server status printed {status.stdout!r}")
+    problems = status_problems(status.stdout)
+    require(not problems, f"qdash server status: {problems}; it printed {status.stdout!r}")
 
 
 def check_stopped(code: int, home: Path, pids: Sequence[int]) -> None:
