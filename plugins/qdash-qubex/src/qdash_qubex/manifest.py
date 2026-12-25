@@ -22,6 +22,7 @@ from qdash_qubex.config.params_updater import YamlParamsUpdater, resolve_param_y
 from qdash_qubex.config.paths import qubex_wiring_path, resolve_qubex_config_dir
 from qdash_qubex.config.preflight import QUBEX_SESSION_RUN_POLICY
 from qdash_qubex.config.seed_import import QUBEX_SEED_IMPORT
+from qdash_qubex.device_topology import DEVICE_TOPOLOGY_NOTE_READER
 from qdash_qubex.reanalysis import REANALYSIS
 
 if TYPE_CHECKING:
@@ -83,6 +84,7 @@ MANIFEST: Final = BackendManifest(
         ),
         QUBEX_SESSION_RUN_POLICY,
         REANALYSIS,
+        DEVICE_TOPOLOGY_NOTE_READER,
     ),
 )
 """Manifest of the ``qubex`` backend: a Qubex configuration tree with params YAML sync."""

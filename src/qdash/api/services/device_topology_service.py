@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import io
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 import matplotlib.colors as mcolors
 import matplotlib.pyplot as plt
@@ -25,9 +25,13 @@ from qdash.api.schemas.device_topology import (
     QubitGateDuration,
     QubitLifetime,
 )
+from qdash.api.services.device_topology_gate_durations import (
+    DeviceGateDurations,
+    NoteReaderProvider,
+    backend_note_reader,
+)
 from qdash.common.config.topology import load_topology
 from qdash.common.utils.datetime import ensure_timezone, now, to_datetime
-from qdash.plugin_sdk.qubit import qid_to_label
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -37,6 +41,22 @@ if TYPE_CHECKING:
     from qdash.repository.types import CalibrationEntity
 
 logger = logging.getLogger(__name__)
+
+
+class _RecordedExecution(Protocol):
+    @property
+    def backend(self) -> str | None: ...
+
+
+class ExecutionBackendLookup(Protocol):
+    """Finds the execution a calibration note was written by, to learn its backend."""
+
+    def find_on_chip(
+        self, project_id: str, chip_id: str, execution_id: str
+    ) -> _RecordedExecution | None:
+        """The project's execution with this ID, only when it ran on ``chip_id``."""
+        ...
+
 
 # Constants for position calculation
 POSITION_SCALE = 50
@@ -71,35 +91,22 @@ def _get_value_with_cutoff_fallback(
     return fallback
 
 
-def _index_coupling_data_by_control_qid(
-    cr_params: dict[str, Any],
-) -> dict[str, list[tuple[str, Any]]]:
-    """Group coupling data by control qubit label, keeping ``cr_params`` order in each group.
+def _qid_key(qid: str) -> str:
+    """Return the canonical QDash qubit ID of a requested ``qid``, such as ``"5"`` for ``"05"``.
 
-    The key's part before the first ``-`` is the control label; a key without one is its own
-    label. Built once so each requested qubit is a lookup instead of a scan of ``cr_params``.
+    Raises:
+        ValueError: ``qid`` is not a decimal number.
     """
-    indexed: dict[str, list[tuple[str, Any]]] = {}
-    for key, value in cr_params.items():
-        left_side = key.split("-")[0] if "-" in key else key
-        indexed.setdefault(left_side, []).append((key, value))
-    return indexed
+    if not qid.isdecimal():
+        msg = f"Invalid qid format: {qid!r}"
+        raise ValueError(msg)
+    return str(int(qid))
 
 
 def _normalize_coupling_key(control: str, target: str) -> str:
     """Normalize coupling key by sorting the qubits."""
     qubits = sorted([control, target])
     return f"{qubits[0]}-{qubits[1]}"
-
-
-def _split_q_string(cr_label: str) -> tuple[str, str]:
-    """Split a string of the form 'Q31-Q29' into two parts."""
-    parts = cr_label.split("-")
-    if len(parts) != 2:
-        raise ValueError("Invalid format. Expected 'Q31-Q29'.")
-    left = parts[0].removeprefix("Q")
-    right = parts[1].removeprefix("Q")
-    return str(int(left)), str(int(right))
 
 
 def _directional_topology_pairs(
@@ -131,9 +138,26 @@ class DeviceTopologyService:
         self,
         chip_repository: ChipRepository,
         calibration_note_repository: CalibrationNoteRepository,
+        execution_repository: ExecutionBackendLookup | None = None,
+        note_reader_provider: NoteReaderProvider = backend_note_reader,
     ) -> None:
         self._chip_repo = chip_repository
         self._calibration_note_repo = calibration_note_repository
+        self._execution_repo = execution_repository
+        self._note_reader_provider = note_reader_provider
+
+    def _note_backend(self, project_id: str, chip_id: str, execution_id: str) -> str | None:
+        """The backend the note's execution ran on, or ``None`` when it is not recorded.
+
+        ``None`` selects the deployment's default backend, as for notes written before
+        executions stored their backend.
+        """
+        if self._execution_repo is None or not execution_id:
+            return None
+        execution = self._execution_repo.find_on_chip(project_id, chip_id, execution_id)
+        if execution is None:
+            return None
+        return execution.backend or None
 
     def build_device_topology(
         self,
@@ -159,9 +183,11 @@ class DeviceTopologyService:
         if latest is None:
             raise ValueError(f"No master calibration note found for project {project_id}")
 
-        cr_params = latest.note["cr_params"]
-        drag_hpi_params = latest.note["drag_hpi_params"]
-        drag_pi_params = latest.note["drag_pi_params"]
+        gate_durations = DeviceGateDurations.from_payload(
+            self._note_reader_provider(
+                self._note_backend(project_id, latest.chip_id, latest.execution_id)
+            ).read_device_topology_gate_durations(latest.note)
+        )
 
         chip_model = self._chip_repo.find_by_id(project_id=project_id, chip_id=latest.chip_id)
         if chip_model is None:
@@ -180,12 +206,11 @@ class DeviceTopologyService:
             qubit_models,
             topology,
             id_mapping,
-            drag_hpi_params,
-            drag_pi_params,
+            gate_durations,
             reference=reference,
         )
         couplings = self._build_couplings(
-            request, cr_params, coupling_models, topology, id_mapping, reference=reference
+            request, gate_durations, coupling_models, topology, id_mapping, reference=reference
         )
 
         filtered_qubits, filtered_couplings = self._apply_filters(qubits, couplings, request)
@@ -204,8 +229,7 @@ class DeviceTopologyService:
         qubit_models: Mapping[str, CalibrationEntity],
         topology: Any,
         id_mapping: dict[str, int],
-        drag_hpi_params: dict[str, Any],
-        drag_pi_params: dict[str, Any],
+        gate_durations: DeviceGateDurations,
         reference: datetime | None = None,
     ) -> list[Qubit]:
         """Build qubit list from calibration data.
@@ -229,12 +253,8 @@ class DeviceTopologyService:
             t2 = _get_value_with_cutoff_fallback(
                 qubit_doc.data.get("t2_echo", {}), qubit_cutoff, 100.0
             )
-            drag_hpi_duration = drag_hpi_params.get(
-                qid_to_label(qid, topology.num_qubits), {"duration": 20}
-            )["duration"]
-            drag_pi_duration = drag_pi_params.get(
-                qid_to_label(qid, topology.num_qubits), {"duration": 20}
-            )["duration"]
+            sx_duration = gate_durations.qubit_sx(_qid_key(qid))
+            x_duration = gate_durations.qubit_x(_qid_key(qid))
             readout_fidelity_0 = _get_value_with_cutoff_fallback(
                 qubit_doc.data.get("readout_fidelity_0", {}), readout_cutoff, 0.25
             )
@@ -263,7 +283,7 @@ class DeviceTopologyService:
                         readout_assignment_error=readout_assignment_error,
                     ),
                     qubit_lifetime=QubitLifetime(t1=t1, t2=t2),
-                    gate_duration=QubitGateDuration(rz=0, sx=drag_hpi_duration, x=drag_pi_duration),
+                    gate_duration=QubitGateDuration(rz=0, sx=sx_duration, x=x_duration),
                 )
             )
 
@@ -280,7 +300,7 @@ class DeviceTopologyService:
     def _build_couplings(
         self,
         request: DeviceTopologyRequest,
-        cr_params: dict[str, Any],
+        gate_durations: DeviceGateDurations,
         coupling_models: Mapping[str, CalibrationEntity],
         topology: Any,
         id_mapping: dict[str, int],
@@ -301,14 +321,13 @@ class DeviceTopologyService:
         coupling_fidelity_metric = (
             request.condition.coupling_fidelity.metric or "zx90_gate_fidelity"
         )
-        cr_params_by_control = _index_coupling_data_by_control_qid(cr_params)
+        couplings_by_control = gate_durations.couplings_by_control()
         # Parsed on first use, as before, so a malformed exclusion fails only when it matters.
         excluded_couplings: set[str] | None = None
         for qid in request.qubits:
-            search_result = cr_params_by_control.get(qid_to_label(qid, topology.num_qubits), [])
-            for cr_key, cr_value in search_result:
+            for entry in couplings_by_control.get(_qid_key(qid), []):
                 candidate_count += 1
-                control, target = _split_q_string(cr_key)
+                control, target = entry.control, entry.target
                 if not _matches_cr_direction(control, target, allowed_direction_pairs):
                     direction_skipped_count += 1
                     continue
@@ -316,7 +335,7 @@ class DeviceTopologyService:
                 if len(direction_matched_samples) < 8:
                     direction_matched_samples.append(f"{control}-{target}")
 
-                cr_duration = cr_value.get("duration", 20)
+                cr_duration = entry.rzx90
 
                 coupling_key = f"{control}-{target}"
                 coupling_doc = coupling_models.get(coupling_key)
