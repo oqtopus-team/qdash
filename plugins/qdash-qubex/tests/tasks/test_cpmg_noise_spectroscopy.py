@@ -242,6 +242,7 @@ def test_run_falls_back_to_plain_pi_when_drag_is_unavailable_or_incomplete(
         ("shots", 0, "shots must be positive"),
         ("interval", float("inf"), "interval must be finite and positive"),
         ("pi_pulse_pattern", "invalid", "pi_pulse_pattern must be one of"),
+        ("pi_pulse_pattern", None, "pi_pulse_pattern must be one of"),
     ],
 )
 def test_run_rejects_invalid_options(
