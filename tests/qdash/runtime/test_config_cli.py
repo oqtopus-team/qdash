@@ -1,0 +1,452 @@
+"""``qdash server config view`` and ``qdash server config validate``."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from qdash.common.env_registry import REDACTED
+from qdash.runtime import cli
+from qdash.runtime.config_cli import run_validate, run_view
+from qdash.runtime.config_view import ConfigOptions
+from qdash.runtime.instance import InstanceLayout
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+SECRETS = ("hunter2-secret", "prefect-secret", "client-secret", "stored-secret", "gh-secret")
+
+
+def _env(tmp_path: Path, **extra: str) -> dict[str, str]:
+    return {
+        "XDG_CONFIG_HOME": str(tmp_path / "xdg-config"),
+        "XDG_DATA_HOME": str(tmp_path / "xdg-data"),
+        **extra,
+    }
+
+
+def _view(
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    environ: dict[str, str],
+    options: ConfigOptions | None = None,
+    *,
+    show_sources: bool = False,
+) -> dict[str, Any]:
+    status = run_view(
+        options or ConfigOptions(),
+        show_sources=show_sources,
+        as_json=True,
+        environ=environ,
+        cwd=tmp_path,
+    )
+    assert status == 0
+    return json.loads(capsys.readouterr().out)
+
+
+def _validate(
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    environ: dict[str, str],
+    options: ConfigOptions | None = None,
+    *,
+    container: bool = False,
+) -> tuple[int, dict[str, Any]]:
+    status = run_validate(
+        options or ConfigOptions(),
+        as_json=True,
+        environ=environ,
+        cwd=tmp_path,
+        container=container,
+    )
+    return status, json.loads(capsys.readouterr().out)
+
+
+def _codes(report: dict[str, Any], key: str) -> list[str]:
+    return [finding["code"] for finding in report[key]]
+
+
+def test_managed_view_shows_the_instance_layout(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    view = _view(capsys, tmp_path, _env(tmp_path), ConfigOptions(home="home"))
+    layout = InstanceLayout((tmp_path / "home").resolve())
+
+    assert view["mode"] == "managed"
+    assert view["home"] == str(layout.home)
+    assert view["paths"]["config_override_dir"] == str(layout.config_override_dir)
+    assert view["paths"]["log_dir"] == str(layout.logs_dir)
+    assert view["paths"]["calib_data_dir"] == str(layout.calib_dir)
+    assert view["paths"]["config_path"] == str(layout.config_tree_dir)
+    assert view["mongo"]["host"] == "127.0.0.1"
+    assert view["mongo"]["port"] == 27018
+    assert view["prefect"]["api_url"] == "http://127.0.0.1:4200/api"
+    assert view["public"] == {
+        "public_url": "http://localhost:5715",
+        "prefect_public_url": "http://127.0.0.1:4200",
+    }
+    assert view["ports"] == {"api_port": 5715, "ui_port": 5715}
+    assert view["worker"]["resource_defaults"]["QDASH_MONGO_MAX_POOL_SIZE"] == "10"
+    assert not layout.home.exists(), "view must not create the home"
+
+
+def test_sources_name_each_origin(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+    env_file = tmp_path / "qdash.env"
+    env_file.write_text("QDASH_LOG_DIR=file-logs\nDEFAULT_BACKEND=from-file\n", encoding="utf-8")
+    environ = _env(tmp_path, DEFAULT_BACKEND="qubex_emulator")
+    options = ConfigOptions(home="home", env_file=str(env_file), config_dir="cfg")
+
+    view = _view(capsys, tmp_path, environ, options, show_sources=True)
+
+    sources = view["sources"]
+    assert sources["home"] == "cli"
+    assert sources["paths.config_dir"] == "cli"
+    assert view["paths"]["config_dir"] == str((tmp_path / "cfg").resolve())
+    assert sources["paths.log_dir"] == "env-file"
+    assert view["paths"]["log_dir"] == str((tmp_path / "file-logs").resolve())
+    # The shell wins over the file.
+    assert (view["backend"]["default_backend"], sources["backend.default_backend"]) == (
+        "qubex_emulator",
+        "env",
+    )
+    assert sources["paths.calib_data_dir"] == "instance-default"
+    assert sources["mongo.host"] == "instance-default"
+    assert sources["worker.work_pool"] == "default"
+
+
+def test_text_view_lists_sources(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+    status = run_view(
+        ConfigOptions(home="home"), show_sources=True, environ=_env(tmp_path), cwd=tmp_path
+    )
+    out = capsys.readouterr().out
+    assert status == 0
+    assert out.startswith("QDash server configuration (managed)")
+    assert "[instance-default]" in out
+    assert "[cli]" in out
+
+
+def test_env_file_is_read_into_a_copy(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    env_file = tmp_path / "qdash.env"
+    env_file.write_text("QDASH_CONFIG_PARITY_PROBE=from-file\nDEFAULT_BACKEND=x\n")
+    monkeypatch.delenv("QDASH_CONFIG_PARITY_PROBE", raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg-config"))
+    before = dict(os.environ)
+
+    status = cli.main(
+        ["server", "config", "view", "--home", str(tmp_path / "h"), "--env-file", str(env_file)]
+    )
+
+    assert status == 0
+    assert dict(os.environ) == before
+    assert "QDASH_CONFIG_PARITY_PROBE" not in os.environ
+    capsys.readouterr()
+
+
+@pytest.mark.parametrize("action", ["view", "validate"])
+def test_missing_env_file_is_a_usage_error(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, action: str
+) -> None:
+    status = cli.main(["server", "config", action, "--env-file", str(tmp_path / "missing.env")])
+    assert status == 2
+    assert "no such file" in capsys.readouterr().err
+
+
+def test_external_view_redacts_every_secret(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    environ = _env(
+        tmp_path,
+        MONGO_HOST="db.example",
+        MONGO_PORT="27017",
+        MONGO_INITDB_ROOT_USERNAME="root",
+        MONGO_INITDB_ROOT_PASSWORD="hunter2-secret",
+        PREFECT_API_URL="http://user:prefect-secret@prefect.example/api",
+        CLIENT_URL="https://user:client-secret@qdash.example",
+        GITHUB_TOKEN="gh-secret",
+    )
+    options = ConfigOptions(external=True)
+
+    view = _view(capsys, tmp_path, environ, options, show_sources=True)
+    assert view["mongo"]["username"] == "root"
+    assert view["mongo"]["password"] == REDACTED
+    assert view["prefect"]["api_url"] == "http://***@prefect.example/api"
+    assert view["public"]["public_url"] == "https://***@qdash.example"
+
+    run_view(options, show_sources=True, environ=environ, cwd=tmp_path)
+    run_validate(options, environ=environ, cwd=tmp_path, container=False)
+    printed = json.dumps(view) + capsys.readouterr().out
+    assert not [secret for secret in SECRETS if secret in printed]
+
+
+def test_managed_view_hides_the_stored_credentials(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    layout = InstanceLayout(tmp_path / "home")
+    layout.config_dir.mkdir(parents=True)
+    layout.credentials_file.write_text(
+        json.dumps({"username": "qdash-admin", "password": "stored-secret"})
+    )
+    view = _view(capsys, tmp_path, _env(tmp_path), ConfigOptions(home=str(layout.home)))
+    assert view["mongo"]["username"] == "qdash-admin"
+    assert view["mongo"]["password"] == REDACTED
+    assert "stored-secret" not in json.dumps(view)
+
+
+def test_clean_managed_configuration_is_valid(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    status, report = _validate(capsys, tmp_path, _env(tmp_path), ConfigOptions(home="home"))
+    assert status == 0
+    assert report["ok"] is True
+    assert report["errors"] == report["warnings"] == []
+
+
+def test_home_in_the_sdk_config_dir_is_an_error(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    home = tmp_path / "xdg-config" / "qdash" / "server"
+    status, report = _validate(capsys, tmp_path, _env(tmp_path), ConfigOptions(home=str(home)))
+    assert status == 1
+    assert _codes(report, "errors") == ["sdk-config-conflict"]
+
+
+def test_override_dir_holding_config_toml_is_an_error(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    override = tmp_path / "site"
+    override.mkdir()
+    (override / "config.toml").write_text("[default]\n")
+    status, report = _validate(
+        capsys, tmp_path, _env(tmp_path), ConfigOptions(home="h", config_override_dir="site")
+    )
+    assert status == 1
+    assert _codes(report, "errors") == ["sdk-config-conflict"]
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("UI_PORT", "70000"),
+        ("UI_PORT", "abc"),
+        ("API_PORT", "0"),
+        ("QDASH_MONGO_MAX_POOL_SIZE", "0"),
+        ("OMP_NUM_THREADS", "two"),
+        ("QDASH_SLOW_REQUEST_MS", "fast"),
+    ],
+)
+def test_invalid_numbers_are_errors(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, name: str, value: str
+) -> None:
+    environ = _env(tmp_path, **{name: value})
+    status, report = _validate(capsys, tmp_path, environ, ConfigOptions(external=True))
+    assert status == 1
+    # One error per variable, even when Settings rejects it too.
+    assert _codes(report, "errors") == ["invalid-number"]
+    assert name in report["errors"][0]["message"]
+
+
+def test_settings_rejections_are_errors(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+    environ = _env(tmp_path, API_CORS_ORIGINS="{not json")
+    status, report = _validate(capsys, tmp_path, environ, ConfigOptions(external=True))
+    assert status == 1
+    assert _codes(report, "errors") == ["invalid-setting"]
+
+
+def test_broken_override_yaml_is_an_error(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    override = tmp_path / "site" / "app"
+    override.mkdir(parents=True)
+    (override / "settings.yaml").write_text("ok: true\n")
+    (override / "plugins.yml").write_text("backends: [unclosed\n")
+    status, report = _validate(
+        capsys, tmp_path, _env(tmp_path), ConfigOptions(home="h", config_override_dir="site")
+    )
+    assert status == 1
+    assert _codes(report, "errors") == ["override-yaml"]
+    assert "plugins.yml" in report["errors"][0]["message"]
+
+
+COMPOSE_ENV = {
+    "MONGO_HOST": "mongo",
+    "PREFECT_API_URL": "http://prefect-server:4200/api",
+    "CONFIG_PATH": "/app/qdash-parity-missing/qubex-config",
+    "CALIB_TASKS_EXTRA_PATHS": "/app/qdash-parity-missing/calibtasks",
+}
+
+
+@pytest.mark.parametrize("external", [False, True])
+def test_compose_values_are_warnings_outside_a_container(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, external: bool
+) -> None:
+    options = ConfigOptions(home=None if external else "h", external=external)
+    status, report = _validate(capsys, tmp_path, _env(tmp_path, **COMPOSE_ENV), options)
+    assert status == 0
+    assert report["errors"] == []
+    assert _codes(report, "warnings") == ["compose-value"] * 4
+    messages = " ".join(finding["message"] for finding in report["warnings"])
+    assert "MONGO_HOST=mongo" in messages
+    assert "prefect-server" in messages
+    assert "CALIB_TASKS_EXTRA_PATHS" in messages
+    assert ("a managed instance replaces it" in messages) is not external
+
+
+def test_compose_values_are_expected_in_a_container(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    options = ConfigOptions(external=True)
+    environ = _env(tmp_path, **COMPOSE_ENV)
+    status, report = _validate(capsys, tmp_path, environ, options, container=True)
+    assert status == 0
+    assert report["warnings"] == []
+    assert _codes(report, "notes") == ["container"]
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [{"UI_PORT": "5714"}, {"CLIENT_URL": "http://localhost:5714"}],
+)
+def test_compose_ui_port_misses_a_managed_instance(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, extra: dict[str, str]
+) -> None:
+    status, report = _validate(capsys, tmp_path, _env(tmp_path, **extra), ConfigOptions(home="h"))
+    assert status == 0
+    assert _codes(report, "warnings") == ["public-url"]
+
+
+def test_text_validate_reports_errors(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+    status = run_validate(
+        ConfigOptions(external=True),
+        environ=_env(tmp_path, UI_PORT="99999"),
+        cwd=tmp_path,
+        container=False,
+    )
+    out = capsys.readouterr().out
+    assert status == 1
+    assert "error: UI_PORT must be a port between 1 and 65535" in out
+    assert "1 error(s)" in out
+
+
+def test_cli_parses_every_option(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg-config"))
+    status = cli.main(
+        [
+            "server",
+            "config",
+            "view",
+            "--home",
+            "h",
+            "--config-dir",
+            "c",
+            "--config-override-dir",
+            "o",
+            "--log-dir",
+            "l",
+            "--calib-data-dir",
+            "d",
+            "--show-sources",
+            "--json",
+        ]
+    )
+    view = json.loads(capsys.readouterr().out)
+    assert status == 0
+    assert view["paths"]["log_dir"] == str((tmp_path / "l").resolve())
+    assert view["paths"]["calib_data_dir"] == str((tmp_path / "d").resolve())
+    assert view["paths"]["config_override_dir"] == str((tmp_path / "o").resolve())
+    assert {view["sources"][f"paths.{key}"] for key in ("log_dir", "calib_data_dir")} == {"cli"}
+
+
+LEAKED = "REVIEW_SECRET"
+
+
+def _validate_both_ways(tmp_path: Path, environ: dict[str, str], options: ConfigOptions) -> None:
+    """Run validate as text, then as JSON; each must exit 1."""
+    for as_json in (False, True):
+        status = run_validate(
+            options, as_json=as_json, environ=environ, cwd=tmp_path, container=False
+        )
+        assert status == 1
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        f"[{LEAKED}",  # an unclosed flow sequence, quoted in the snippet
+        f"*{LEAKED}",  # an undefined alias, quoted in the problem itself
+        f"!{LEAKED} value",  # an unknown tag, quoted in the problem itself
+    ],
+)
+def test_broken_yaml_never_echoes_its_text(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, value: str
+) -> None:
+    override = tmp_path / "site" / "app"
+    override.mkdir(parents=True)
+    (override / "settings.yaml").write_text(f"database:\n  password: {value}\n")
+    options = ConfigOptions(home="h", config_override_dir="site")
+
+    _validate_both_ways(tmp_path, _env(tmp_path), options)
+    captured = capsys.readouterr()
+
+    assert LEAKED not in captured.out + captured.err
+    text, document = captured.out.split("{", 1)
+    report = json.loads("{" + document)
+    assert _codes(report, "errors") == ["override-yaml"]
+    message = report["errors"][0]["message"]
+    assert "settings.yaml cannot be read as YAML" in message
+    assert re.search(r"cannot be read as YAML: invalid YAML at line \d+, column \d+$", message)
+    assert re.search(r"invalid YAML at line \d+, column \d+", text)
+
+
+@pytest.mark.parametrize("name", ["QDASH_MONGO_MAX_POOL_SIZE", "API_PORT", "UI_PORT"])
+@pytest.mark.parametrize("external", [False, True])
+def test_invalid_values_never_echo_credentials(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, name: str, external: bool
+) -> None:
+    environ = _env(tmp_path, **{name: f"https://user:{LEAKED}@host"})
+    options = ConfigOptions(home=None if external else "h", external=external)
+
+    _validate_both_ways(tmp_path, environ, options)
+    run_view(options, show_sources=True, environ=environ, cwd=tmp_path)
+    run_view(options, show_sources=True, as_json=True, environ=environ, cwd=tmp_path)
+    captured = capsys.readouterr()
+
+    assert LEAKED not in captured.out + captured.err
+    assert f"{name} must be" in captured.out
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("API_PORT", "oops"),
+        ("UI_PORT", "99999"),
+        ("MONGO_PORT", "oops"),
+        ("PREFECT_PORT", "0"),
+        ("UI_DEV_PORT", "65536"),
+    ],
+)
+def test_managed_mode_reports_ports_the_instance_replaces(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, name: str, value: str
+) -> None:
+    status, report = _validate(
+        capsys, tmp_path, _env(tmp_path, **{name: value}), ConfigOptions(home="h")
+    )
+    assert status == 1
+    assert report["ok"] is False
+    assert _codes(report, "errors") == ["invalid-number"]
+    assert report["errors"][0]["message"] == f"{name} must be a port between 1 and 65535"
+
+
+def test_managed_view_still_renders_with_an_invalid_api_port(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    view = _view(capsys, tmp_path, _env(tmp_path, API_PORT="oops"), ConfigOptions(home="h"))
+    assert view["ports"]["api_port"] == 5715

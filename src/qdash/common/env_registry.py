@@ -1,0 +1,330 @@
+"""The canonical list of the environment variables QDash reads or sets.
+
+Each :class:`EnvVarSpec` records who reads the variable (``owners``), the default its owner
+applies, and whether its value is a secret. ``tests/infra/test_runtime_parity.py`` checks that
+every variable of ``.env.example``, ``deploy/.env.example``, :class:`qdash.config.Settings`,
+and :func:`qdash.runtime.local_env.service_env` is registered here, so a new variable cannot
+reach one deployment (Docker Compose or ``qdash server start``) without the other being
+considered.
+
+``client_only`` variables belong to the SDK and the API clients (``QDASH_BASE_URL``,
+``QDASH_API_TOKEN``); a server process never reads them and the managed instance never sets
+them. ``host_only`` variables only make sense outside a container, such as ``QDASH_HOME``.
+
+:func:`redact_value` is the one way to print a variable's value: a secret becomes ``***`` and
+a URL loses its credentials.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Literal
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+Category = Literal[
+    "paths",
+    "public",
+    "api",
+    "ui",
+    "mongo",
+    "prefect",
+    "worker",
+    "agent",
+    "backend",
+    "auth",
+    "integration",
+    "client",
+    "compose",
+    "system",
+]
+Owner = Literal["api", "worker", "runtime", "caddy", "agent-runtime", "compose", "client", "plugin"]
+Kind = Literal["string", "path", "path-list", "url", "port", "positive-int", "int", "bool"]
+
+REDACTED = "***"
+
+
+@dataclass(frozen=True)
+class EnvVarSpec:
+    """One environment variable: its name, who reads it, and how to show its value."""
+
+    name: str
+    category: Category
+    owners: tuple[Owner, ...]
+    default: str | None = None
+    """The value the owner uses when the variable is unset; None when there is none."""
+    kind: Kind = "string"
+    secret: bool = False
+    host_only: bool = False
+    client_only: bool = False
+    description: str = ""
+
+
+_API_WORKER: tuple[Owner, ...] = ("api", "worker")
+_SERVER: tuple[Owner, ...] = ("api", "worker", "runtime")
+_AGENT: tuple[Owner, ...] = ("agent-runtime",)
+
+
+def _specs() -> tuple[EnvVarSpec, ...]:
+    s = EnvVarSpec
+    return (
+        # Directories
+        s("QDASH_HOME", "paths", ("runtime",), kind="path", host_only=True,
+          description="Home of a managed local instance; default $XDG_DATA_HOME/qdash"),
+        s("QDASH_CONFIG_DIR", "paths", _SERVER, kind="path",
+          description="QDash configuration tree; Compose sets /app/config"),
+        s("QDASH_CONFIG_OVERRIDE_DIR", "paths", (*_SERVER, "agent-runtime"), kind="path",
+          description="Site overrides merged over the configuration tree"),
+        s("QDASH_CONFIG_OVERRIDE_PATH", "compose", ("compose",), default="./config.local",
+          kind="path", host_only=True,
+          description="Host directory Compose mounts at /app/config.d"),
+        s("QDASH_LOG_DIR", "paths", _SERVER, kind="path", description="Log file directory"),
+        s("CALIB_DATA_PATH", "paths", (*_SERVER, "compose"), default="./calib_data",
+          kind="path",
+          description="Calibration data; a host path in .env, /app/calib_data in Compose"),
+        s("CONFIG_PATH", "paths", ("worker", "runtime", "compose", "plugin"), kind="path",
+          description="Backend configuration repository, such as the qubex-config tree"),
+        s("CALIB_TASKS_EXTRA_PATHS", "paths", _SERVER, kind="path-list",
+          description="Custom calibration task directories, os.pathsep-separated"),
+        s("CALIB_TASKS_PATH", "paths", ("api", "compose"), kind="path",
+          description="Mounted custom task source; set only by Compose"),
+        s("CALIBTASKS_PATH", "paths", ("compose",), kind="path",
+          description="Legacy name of CALIB_TASKS_PATH"),
+        s("MONGO_DATA_PATH", "compose", ("compose",), default="./mongo_data/data/db",
+          kind="path", host_only=True),
+        s("POSTGRES_DATA_PATH", "compose", ("compose",), default="./postgres_data",
+          kind="path", host_only=True),
+        s("QDASH_UI_DIR", "paths", ("runtime",), kind="path", host_only=True,
+          description="Built web UI the native server serves"),
+        s("QDASH_MONGOD_PATH", "paths", ("runtime",), kind="path", host_only=True,
+          description="mongod binary instead of the pinned download"),
+        s("XDG_DATA_HOME", "system", ("runtime",), kind="path", host_only=True),
+        s("XDG_CONFIG_HOME", "system", ("runtime", "client"), kind="path", host_only=True),
+        s("XDG_STATE_HOME", "system", ("worker",), kind="path", host_only=True),
+        # Public addresses and the web UI
+        s("CLIENT_URL", "public", ("api", "caddy", "compose"), default="", kind="url",
+          description="Browser-facing QDash URL"),
+        s("UI_PORT", "public", ("api", "compose", "runtime"), default="5714", kind="port",
+          description="Port browsers reach the UI on; the base of public_url"),
+        s("QDASH_PREFECT_PUBLIC_URL", "public", ("api", "runtime"), default="", kind="url",
+          description="Browser-facing Prefect UI; empty means <public_url>/prefect"),
+        s("API_CORS_ORIGINS", "api", ("api",), description="Allowed CORS origins"),
+        s("UI_DEV_PORT", "ui", ("runtime",), default="5713", kind="port", host_only=True,
+          description="Vite dev server of qdash server start --dev"),
+        s("DEFAULT_THEME", "ui", ("caddy", "runtime", "compose"), default="light"),
+        s("NEXT_PUBLIC_DEFAULT_THEME", "ui", ("caddy", "runtime"), default="light",
+          description="Legacy name of DEFAULT_THEME"),
+        s("API_URL", "ui", ("caddy",), default="/api", kind="url",
+          description="API base URL the browser uses"),
+        # API
+        s("ENV", "api", ("api", "caddy", "compose", "runtime"), default="dev",
+          description="Environment badge and Compose project name"),
+        s("API_PORT", "api", ("api", "runtime", "compose"), default="5715", kind="port"),
+        s("LOG_LEVEL", "api", _SERVER, default="INFO"),
+        s("TIMEZONE", "api", ("api", "caddy", "runtime"), default="Asia/Tokyo"),
+        s("QDASH_SLOW_REQUEST_MS", "api", ("api",), default="500", kind="int"),
+        s("PI_AGENT_RUNTIME_URL", "agent", ("api", "compose"), kind="url"),
+        s("QDASH_VERSION", "compose", ("compose",), default="latest",
+          description="Image tag of the qdash-* images"),
+        s("QDASH_IMAGE_REGISTRY", "compose", ("compose",), default="ghcr.io/oqtopus-team"),
+        s("MONGO_EXPRESS_PORT", "compose", ("compose",), default="8081", kind="port"),
+        s("POSTGRES_PORT", "compose", ("compose",), default="5432", kind="port"),
+        s("TUNNEL_TOKEN", "compose", ("compose",), secret=True),
+        # MongoDB
+        s("MONGO_HOST", "mongo", _SERVER, default="mongo",
+          description="MongoDB host; mongo is the Compose service"),
+        s("MONGO_PORT", "mongo", (*_SERVER, "compose"), default="27017", kind="port",
+          description="Ignored when MONGO_HOST is mongo, which listens on 27017"),
+        s("MONGO_DB_NAME", "mongo", _SERVER, default="qdash"),
+        s("MONGO_INITDB_ROOT_USERNAME", "mongo", (*_SERVER, "compose")),
+        s("MONGO_INITDB_ROOT_PASSWORD", "mongo", (*_SERVER, "compose"), secret=True),
+        s("MONGO_VERSION", "compose", ("compose",), description="MongoDB image tag"),
+        s("QDASH_MONGO_MAX_POOL_SIZE", "worker", ("worker",), default="10",
+          kind="positive-int", description="MongoDB pool of each worker process"),
+        # Prefect
+        s("PREFECT_API_URL", "prefect", _SERVER, default="http://prefect-server:4200/api",
+          kind="url"),
+        s("PREFECT_PORT", "compose", ("compose",), default="4200", kind="port"),
+        s("PREFECT_HOME", "prefect", ("runtime", "worker"), kind="path"),
+        s("PREFECT_SERVER_DATABASE_CONNECTION_URL", "prefect", ("runtime",), kind="url",
+          secret=True),
+        s("PREFECT_API_DATABASE_CONNECTION_URL", "prefect", ("runtime", "compose"),
+          kind="url", secret=True),
+        s("PREFECT_SERVER_API_HOST", "prefect", ("runtime",)),
+        s("PREFECT_SERVER_API_PORT", "prefect", ("runtime",), kind="port"),
+        s("PREFECT_API_KEY", "prefect", _SERVER, secret=True),
+        s("PREFECT_API_AUTH_STRING", "prefect", _SERVER, secret=True),
+        s("PREFECT_SERVER_API_AUTH_STRING", "prefect", ("runtime",), secret=True),
+        s("PREFECT_PROFILE", "prefect", _SERVER),
+        s("PREFECT_PROFILES_PATH", "prefect", _SERVER, kind="path"),
+        s("PREFECT_UI_API_URL", "prefect", ("runtime", "compose"), kind="url"),
+        s("PREFECT_SERVER_UI_API_URL", "prefect", ("runtime", "compose"), kind="url"),
+        s("PREFECT_SERVER_UI_SERVE_BASE", "prefect", ("runtime", "compose")),
+        s("PREFECT_LOGGING_SETTINGS_PATH", "prefect", ("worker", "compose"), kind="path"),
+        s("PREFECT_LOGGING_HANDLERS_FILE_FILENAME", "prefect", ("worker",), kind="path"),
+        s("POSTGRES_USER", "compose", ("compose",), default="postgres"),
+        s("POSTGRES_PASSWORD", "compose", ("compose",), secret=True),
+        s("POSTGRES_DB", "compose", ("compose",), default="prefect"),
+        # Worker
+        s("QDASH_WORK_POOL", "worker", ("worker",), default="user-flows-pool"),
+        s("QDASH_WORKER_ROLE", "worker", ("worker",), default="default"),
+        s("OMP_NUM_THREADS", "worker", ("worker", "compose"), default="1",
+          kind="positive-int"),
+        s("OPENBLAS_NUM_THREADS", "worker", ("worker", "compose"), default="1",
+          kind="positive-int"),
+        s("MKL_NUM_THREADS", "worker", ("worker", "compose"), default="1",
+          kind="positive-int"),
+        s("NUMEXPR_NUM_THREADS", "worker", ("worker", "compose"), default="1",
+          kind="positive-int"),
+        s("QDASH_MAX_PARALLEL_WORKERS", "worker", _API_WORKER, kind="positive-int"),
+        s("QDASH_SKIP_FIGURE_PNG_EXPORT", "worker", _API_WORKER, default="false",
+          kind="bool"),
+        s("QDASH_DASK_WORKER_MEMORY_LIMIT", "worker", ("worker",)),
+        # Backends
+        s("DEFAULT_BACKEND", "backend", _SERVER,
+          description="Empty leaves the choice to default_backend in plugins.yaml"),
+        s("QUBEX_CONFIGURATION_MODE", "backend", ("plugin",)),
+        s("HARDWARE_CONFIG_TYPE", "backend", ("plugin",)),
+        # Sign-in and service credentials
+        s("QDASH_ADMIN_USERNAME", "auth", ("api", "runtime")),
+        s("QDASH_ADMIN_PASSWORD", "auth", ("api", "runtime"), secret=True),
+        s("AGENT_RUNTIME_TOKEN", "auth", ("api", "agent-runtime"), secret=True),
+        s("AGENT_RUNTIME_TOKEN_FILE", "auth", ("api", "agent-runtime"), kind="path"),
+        # Agent models
+        s("QDASH_AGENT_PROFILE", "agent", _AGENT),
+        s("OPENAI_API_KEY", "agent", _AGENT, secret=True),
+        s("ANTHROPIC_API_KEY", "agent", _AGENT, secret=True),
+        s("GEMINI_API_KEY", "agent", _AGENT, secret=True),
+        *(
+            spec
+            for suffix in ("CHAT", "EVALUATION", "DEEPSEEK")
+            for spec in (
+                s(f"OPENAI_COMPATIBLE_BASE_URL_{suffix}", "agent", _AGENT, kind="url"),
+                s(f"OPENAI_COMPATIBLE_API_KEY_{suffix}", "agent", _AGENT, secret=True),
+            )
+        ),
+        s("CLASSIFIER_BASE_URL", "agent", _AGENT, kind="url"),
+        s("CLASSIFIER_API_KEY", "agent", _AGENT, secret=True),
+        s("CF_ACCESS_CLIENT_ID", "agent", _AGENT, secret=True),
+        s("CF_ACCESS_CLIENT_SECRET", "agent", _AGENT, secret=True),
+        s("AWS_REGION", "agent", _AGENT),
+        s("AWS_BASE_URL", "agent", _AGENT, kind="url"),
+        s("AWS_BEARER_TOKEN_BEDROCK", "agent", _AGENT, secret=True),
+        # Integrations
+        s("QDASH_SLACK_WEBHOOK_URL", "integration", ("plugin",), kind="url", secret=True),
+        s("QDASH_SLACK_BOT_TOKEN", "integration", ("plugin",), secret=True),
+        s("QDASH_SLACK_CHANNEL_ID", "integration", ("plugin",)),
+        s("QDASH_SLACK_AGENT_CHANNEL_ID", "integration", ("plugin",)),
+        s("QDASH_SLACK_EVENTS", "integration", ("plugin",)),
+        s("CONFIG_REPO_URL", "integration", ("api",), kind="url"),
+        s("KNOWLEDGE_REPO_URL", "integration", ("api", "compose"), kind="url"),
+        s("GITHUB_TOKEN", "integration", ("api",), secret=True),
+        s("GITHUB_USER", "integration", ("api",)),
+        s("QDASH_GIT_TOKEN", "integration", ("api",), secret=True),
+        # SDK and API clients; never read by a server process
+        s("QDASH_BASE_URL", "client", ("client", "agent-runtime"), kind="url",
+          client_only=True),
+        s("QDASH_API_TOKEN", "client", ("client",), secret=True, client_only=True),
+        s("QDASH_USERNAME", "client", ("client",), client_only=True),
+        s("QDASH_PASSWORD", "client", ("client",), secret=True, client_only=True),
+        s("QDASH_PASSWORD_ENV", "client", ("client",), default="QDASH_PASSWORD",
+          client_only=True),
+        s("QDASH_PROJECT_ID", "client", ("client",), client_only=True),
+        s("QDASH_CF_ACCESS_CLIENT_ID", "client", ("client",), secret=True, client_only=True),
+        s("QDASH_CF_ACCESS_CLIENT_SECRET", "client", ("client",), secret=True,
+          client_only=True),
+        s("QDASH_TIMEOUT_SECONDS", "client", ("client",), default="30", client_only=True),
+        s("QDASH_VERIFY_TLS", "client", ("client",), default="true", kind="bool",
+          client_only=True),
+        s("QDASH_PROXY", "client", ("client",), kind="url", client_only=True),
+        s("QDASH_USER_AGENT", "client", ("client",), client_only=True),
+        s("QDASH_RETRY_MAX_ATTEMPTS", "client", ("client",), default="3", kind="int",
+          client_only=True),
+        s("QDASH_LOCAL_TOKEN", "client", ("client",), secret=True, client_only=True),
+    )  # fmt: skip
+
+
+ENV_REGISTRY: tuple[EnvVarSpec, ...] = _specs()
+"""Every registered variable, in a stable order."""
+
+ENV_VARS: Mapping[str, EnvVarSpec] = MappingProxyType({spec.name: spec for spec in ENV_REGISTRY})
+"""The registered variables by name."""
+
+WORKER_RESOURCE_ENVS = (
+    "OMP_NUM_THREADS",
+    "OPENBLAS_NUM_THREADS",
+    "MKL_NUM_THREADS",
+    "NUMEXPR_NUM_THREADS",
+    "QDASH_MONGO_MAX_POOL_SIZE",
+)
+"""The variables ``qdash.workflow.start_worker.RESOURCE_DEFAULTS`` sets when they are unset."""
+
+
+def worker_resource_defaults() -> dict[str, str]:
+    """The registered defaults of :data:`WORKER_RESOURCE_ENVS`, as the worker applies them."""
+    return {name: ENV_VARS[name].default or "" for name in WORKER_RESOURCE_ENVS}
+
+
+def client_only_env_names() -> frozenset[str]:
+    """The variables only the SDK and the API clients read."""
+    return frozenset(spec.name for spec in ENV_REGISTRY if spec.client_only)
+
+
+_SECRET_NAME = re.compile(
+    r"(?:^|_)(?:PASSWORD|PASSWD|SECRET|TOKEN|API_KEY|PRIVATE_KEY|ACCESS_KEY|AUTH_STRING"
+    r"|CREDENTIALS?)(?:_|$)"
+)
+"""Name components that mark a secret even when the variable is not registered."""
+
+
+def is_secret_env(name: str) -> bool:
+    """Whether the value of ``name`` is a secret: registered as one, or named like one."""
+    spec = ENV_VARS.get(name)
+    return (spec is not None and spec.secret) or _SECRET_NAME.search(name.upper()) is not None
+
+
+def redact_url(text: str) -> str:
+    """``text`` with URL credentials hidden: the userinfo and every query value become ``***``.
+
+    A value that is not a URL is returned as it is, except that a bare ``user:pw@host`` loses
+    its userinfo. A URL that cannot be parsed is replaced as a whole.
+    """
+    if "://" not in text:
+        if "@" in text and " " not in text:
+            return f"{REDACTED}@{text.rsplit('@', 1)[1]}"
+        return text
+    try:
+        parts = urlsplit(text)
+    except ValueError:
+        return REDACTED
+    netloc = parts.netloc
+    if not netloc and "@" in parts.path:
+        return REDACTED
+    if "@" in netloc:
+        netloc = f"{REDACTED}@{netloc.rsplit('@', 1)[1]}"
+    query = parts.query
+    if query:
+        pairs = parse_qsl(query, keep_blank_values=True)
+        query = urlencode([(key, REDACTED) for key, _value in pairs], safe="*") or REDACTED
+    return urlunsplit((parts.scheme, netloc, parts.path, query, ""))
+
+
+def redact_value(name: str, value: str | None) -> str | None:
+    """``value`` safe to print as the value of ``name``.
+
+    A secret that is set becomes ``***`` (an empty one stays empty, so "set but blank" still
+    shows); a registered path is shown as it is; any other value has its URL credentials
+    hidden by :func:`redact_url`.
+    """
+    if value is None:
+        return None
+    if is_secret_env(name):
+        return REDACTED if value else ""
+    spec = ENV_VARS.get(name)
+    if spec is not None and spec.kind in {"path", "path-list"}:
+        return value  # a directory may contain "@", which is not a URL credential
+    return redact_url(value)

@@ -200,6 +200,32 @@ Set `CLIENT_URL` and `QDASH_PREFECT_PUBLIC_URL` when browsers reach the instance
 address, such as through a reverse proxy. A Docker Compose `.env` sets `UI_PORT` and
 `CLIENT_URL` to the Compose UI port, so remove both from a file you pass with `--env-file`.
 
+### Check the Configuration
+
+`qdash server config view` prints the configuration `qdash server start` would give its
+services: the directories, the public URLs, the MongoDB and Prefect addresses, the ports, the
+default backend, and the worker defaults. It starts nothing and shows passwords and tokens as
+`***`. `--show-sources` adds where each value comes from: `cli`, `env` (the shell),
+`env-file`, `instance-default` (set by the local instance), or `default`:
+
+```bash
+qdash server config view --env-file ~/qdash/qdash.env --show-sources
+```
+
+`qdash server config validate` checks the same configuration. It exits with status 1 on an
+error, such as an invalid port, a home or override directory inside `~/.config/qdash`, or an
+override YAML file that does not parse. It only warns about values left over from Docker
+Compose, such as `MONGO_HOST=mongo` or `/app/...` paths that do not exist:
+
+```bash
+qdash server config validate --env-file ~/qdash/qdash.env
+```
+
+Both commands accept `--home`, `--env-file`, and the directory options of
+`qdash server start`, so you can check another instance before you start it. `--json` prints
+the result for scripts, and `--external` evaluates the environment as `--external` or a
+container uses it.
+
 ### Find the Logs
 
 `logs/` in the home holds the output of each service, such as `server.log` for the API and

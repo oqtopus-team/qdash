@@ -1,0 +1,302 @@
+"""Check that the native runtime (``qdash server start``) stays in step with Docker Compose.
+
+The native runtime repeats a few things the Compose stack defines elsewhere, so that
+``qdash --help`` imports no server or workflow code and no Caddy is needed: the page
+redirects and ``runtime-config.js`` of ``config/caddy/``, and constants of the workflow and
+plugin modules. These tests fail when one side changes without the other. They also check
+that every variable the examples, ``Settings``, and the managed instance use is in
+``qdash.common.env_registry``, and that ``qdash server config view`` of a Compose service and
+of a managed instance differ only where the topology does.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Mapping
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import pytest
+import yaml
+from typing_extensions import override
+
+from qdash.common.config import paths as common_paths
+from qdash.common.env_registry import (
+    ENV_VARS,
+    client_only_env_names,
+    worker_resource_defaults,
+)
+from qdash.common.plugins import registry as plugin_registry
+from qdash.common.work_pools import DEFAULT_WORK_POOL
+from qdash.config import Settings
+from qdash.runtime import cli, local, local_env, web
+from qdash.runtime import paths as runtime_paths
+from qdash.runtime.config_cli import view_json
+from qdash.runtime.config_view import ConfigOptions, resolve_view
+from qdash.runtime.env_file import load_env_file
+from qdash.runtime.instance import InstanceLayout
+from qdash.runtime.local_mongo import MongoCredentials
+from qdash.workflow import start_worker
+from qdash.workflow.setup_work_pool import WORK_POOL_ENV
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+CADDYFILE_COMMON = REPO_ROOT / "config" / "caddy" / "Caddyfile.common"
+CADDY_ENTRYPOINT = REPO_ROOT / "config" / "caddy" / "entrypoint.sh"
+ENV_EXAMPLES = (REPO_ROOT / ".env.example", REPO_ROOT / "deploy" / ".env.example")
+COMPOSE = REPO_ROOT / "compose.yaml"
+
+SYSTEM_ENVS = frozenset({"PATH"})
+"""Set by ``service_env`` for the operating system, not QDash: not in the registry."""
+
+TOPOLOGY_KEYS = frozenset(
+    {
+        # The mode itself, and the home that only a managed instance has.
+        "mode",
+        "home",
+        # Container mount points against the instance home's directories.
+        "paths.config_dir",
+        "paths.config_override_dir",
+        "paths.log_dir",
+        "paths.calib_data_dir",
+        "paths.config_path",
+        "paths.calib_tasks_extra_paths",
+        # Compose publishes the UI on 5714 through Caddy; a managed instance serves it from
+        # the API port and has no /prefect proxy.
+        "public.public_url",
+        "public.prefect_public_url",
+        "ports.ui_port",
+        # Service names on the Compose network against the managed loopback services, whose
+        # login is generated at the first start.
+        "mongo.host",
+        "mongo.port",
+        "mongo.username",
+        "mongo.password",
+        "prefect.api_url",
+        # Compose sets the worker pool on the container; `qdash worker start` sets it when it
+        # starts (worker.resource_defaults, which must match, shows the value it applies).
+        "mongo.max_pool_size",
+    }
+)
+"""The ``config view`` keys allowed to differ between Docker Compose and a managed instance."""
+
+
+def _caddy_redirects() -> dict[str, tuple[str, int]]:
+    text = CADDYFILE_COMMON.read_text(encoding="utf-8")
+    return {
+        path: (target, int(status))
+        for path, target, status in re.findall(
+            r"^redir (/\S+) (/\S+)\{\?query\} (\d{3})$", text, flags=re.MULTILINE
+        )
+    }
+
+
+def test_page_redirects_match_caddy() -> None:
+    assert _caddy_redirects() == web.PAGE_REDIRECTS
+
+
+def test_task_knowledge_topic_redirect_matches_caddy() -> None:
+    text = CADDYFILE_COMMON.read_text(encoding="utf-8")
+    pattern = re.search(
+        r"^@taskKnowledgeTopic path_regexp taskKnowledge (\S+)$", text, re.MULTILINE
+    )
+    target = re.search(
+        r"^redir @taskKnowledgeTopic /knowledge/\{re\.taskKnowledge\.1\}\{\?query\} (\d{3})$",
+        text,
+        re.MULTILINE,
+    )
+    assert pattern is not None
+    assert target is not None
+    assert web._TASK_KNOWLEDGE_TOPIC.pattern == pattern.group(1)
+    assert web._redirect_target("/task-knowledge/qubit_freq") == (
+        "/knowledge/qubit_freq",
+        int(target.group(1)),
+    )
+
+
+class _RecordingEnviron(Mapping[str, str]):
+    """An empty mapping that records every name looked up in it."""
+
+    def __init__(self) -> None:
+        self.read: list[str] = []
+
+    @override
+    def __getitem__(self, key: str) -> str:
+        self.read.append(key)
+        raise KeyError(key)
+
+    @override
+    def __iter__(self) -> Iterator[str]:
+        return iter(())
+
+    @override
+    def __len__(self) -> int:
+        return 0
+
+
+def _entrypoint_runtime_config() -> tuple[list[str], set[str], str]:
+    text = CADDY_ENTRYPOINT.read_text(encoding="utf-8")
+    printf = re.search(r'printf "window\.__QDASH_CONFIG__ = \{(.*?)\};', text)
+    assert printf is not None
+    keys = [str(key) for key in re.findall(r'\\"(\w+)\\":%s', printf.group(1))]
+    assignments = re.findall(r'RUNTIME_\w+="([^"]*)"', text)
+    names = {str(name) for value in assignments for name in re.findall(r"\$\{(\w+)", value)}
+    return keys, names, text
+
+
+def test_runtime_config_keys_match_the_caddy_entrypoint() -> None:
+    keys, _names, _text = _entrypoint_runtime_config()
+    config = json.loads(
+        web.runtime_config_script({}).removeprefix("window.__QDASH_CONFIG__ = ").rstrip(";\n")
+    )
+    assert list(config) == keys == ["env", "defaultTheme", "apiUrl", "timezone"]
+
+
+def test_runtime_config_reads_the_entrypoint_variables() -> None:
+    _keys, names, text = _entrypoint_runtime_config()
+    environ = _RecordingEnviron()
+    config = web.runtime_config_script(environ)
+    # The native server is the API's origin, so API_URL is always /api there.
+    assert set(environ.read) == names - {"API_URL"}
+    assert set(environ.read) == {"ENV", "DEFAULT_THEME", "NEXT_PUBLIC_DEFAULT_THEME", "TIMEZONE"}
+    assert '"defaultTheme":"light"' in config
+    assert "NEXT_PUBLIC_DEFAULT_THEME:-light" in text
+    assert f'"apiUrl":"{web.API_PREFIX}"' in config
+    assert "API_URL:-/api" in text
+
+
+def test_copied_runtime_constants_match_their_source() -> None:
+    assert cli.PLUGIN_ENTRY_POINT_GROUP == plugin_registry.PLUGIN_ENTRY_POINT_GROUP
+    assert cli.WORKER_ROLES == start_worker._ROLES
+    assert runtime_paths.CONFIG_DIR_ENV == common_paths.CONFIG_DIR_ENV
+    assert runtime_paths.CONFIG_OVERRIDE_DIR_ENV == common_paths.CONFIG_OVERRIDE_DIR_ENV
+    assert runtime_paths.CALIB_DATA_PATH_ENV == common_paths.CALIB_DATA_PATH_ENV
+    assert runtime_paths.LOG_DIR_ENV == start_worker.LOG_DIR_ENV
+    assert local_env.PREFECT_PUBLIC_URL_ENV.lower() in Settings.model_fields
+    assert local.DEFAULT_WORK_POOL == DEFAULT_WORK_POOL
+    assert worker_resource_defaults() == start_worker.RESOURCE_DEFAULTS
+
+
+def _example_names(path: Path) -> set[str]:
+    """Every variable an example sets or shows commented out, such as ``# NAME=value``."""
+    text = path.read_text(encoding="utf-8")
+    return set(re.findall(r"^(?:#\s*)?([A-Z][A-Z0-9_]*)=", text, flags=re.MULTILINE))
+
+
+def _service_env_names(tmp_path: Path) -> set[str]:
+    layout = InstanceLayout(tmp_path / "home")
+    ports = local.Ports(api=5715, prefect=4200, mongo=27018)
+    credentials = MongoCredentials("qdash", "pw")
+    variants = (
+        local_env.service_env(layout, ports, credentials, {}),
+        local_env.service_env(layout, ports, credentials, {}, dev=True, ui_port=5713),
+        local_env.service_env(layout, ports, credentials, {}, isolated_demo=True),
+    )
+    return {name for env in variants for name in env} - SYSTEM_ENVS
+
+
+@pytest.mark.parametrize("example", ENV_EXAMPLES, ids=lambda path: str(path.relative_to(REPO_ROOT)))
+def test_env_examples_are_registered(example: Path) -> None:
+    assert sorted(_example_names(example) - set(ENV_VARS)) == []
+
+
+def test_settings_fields_are_registered_with_their_defaults() -> None:
+    for name, field in Settings.model_fields.items():
+        spec = ENV_VARS.get(name.upper())
+        assert spec is not None, f"{name.upper()} is not in qdash.common.env_registry"
+        if isinstance(field.default, (str, int)) and spec.default is not None:
+            assert spec.default == str(field.default), name.upper()
+
+
+def test_runtime_variables_are_registered(tmp_path: Path) -> None:
+    used = (
+        _service_env_names(tmp_path)
+        | set(local_env.DEMO_DROPPED_NAMES)
+        | set(local_env._INHERITED_PREFECT_NAMES)
+        | set(runtime_paths.PATH_ENVS)
+        | set(runtime_paths.PATH_LIST_ENVS)
+        | {runtime_paths.HOME_ENV, web.UI_DIR_ENV}
+        | {start_worker.WORKER_ROLE_ENV, start_worker.LOG_DIR_ENV, WORK_POOL_ENV}
+        | {start_worker._PREFECT_LOG_FILE_ENV, "PREFECT_LOGGING_SETTINGS_PATH"}
+        | set(start_worker.RESOURCE_DEFAULTS)
+    )
+    assert sorted(used - set(ENV_VARS)) == []
+
+
+def test_managed_instance_never_sets_client_variables(tmp_path: Path) -> None:
+    assert _service_env_names(tmp_path) & client_only_env_names() == set()
+
+
+def _interpolate(value: object, environ: Mapping[str, str]) -> str:
+    """Compose's ``${NAME}``, ``${NAME:-default}``, and ``${NAME-default}``, one level deep."""
+
+    def replace(match: re.Match[str]) -> str:
+        name, colon, default = match.group(1), match.group(2), str(match.group(3) or "")
+        if name in environ and (environ[name] or not colon):
+            return environ[name]
+        return default
+
+    return re.sub(r"\$\{(\w+)(?:(:?)-([^}]*))?\}", replace, str(value))
+
+
+def _example_env() -> dict[str, str]:
+    env: dict[str, str] = {}
+    load_env_file(str(ENV_EXAMPLES[0]), env)
+    return env
+
+
+def _compose_worker_env() -> dict[str, str]:
+    """The environment of the Compose ``user-flow-worker`` built from ``.env.example``."""
+    dotenv = _example_env()
+    compose = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+    service = compose["services"]["user-flow-worker"]["environment"]
+    return dotenv | {name: _interpolate(value, dotenv) for name, value in service.items()}
+
+
+def _native_env() -> dict[str, str]:
+    """The same ``.env.example`` for ``--env-file``, without what applies only to Compose."""
+    compose_only = {
+        "UI_PORT",
+        "CLIENT_URL",
+        "CONFIG_PATH",
+        "QDASH_CONFIG_OVERRIDE_PATH",
+        "MONGO_INITDB_ROOT_USERNAME",
+        "MONGO_INITDB_ROOT_PASSWORD",
+    }
+    return {name: value for name, value in _example_env().items() if name not in compose_only}
+
+
+def _leaves(data: Mapping[str, Any], prefix: str = "") -> Iterator[tuple[str, Any]]:
+    for key, value in data.items():
+        if isinstance(value, dict):
+            yield from _leaves(value, f"{prefix}{key}.")
+        else:
+            yield f"{prefix}{key}", value
+
+
+def _view(options: ConfigOptions, environ: Mapping[str, str], cwd: Path) -> dict[str, Any]:
+    _inputs, _effective, view = resolve_view(options, environ, cwd=cwd)
+    # The JSON document of `qdash server config view --json`, through a JSON round trip.
+    return json.loads(json.dumps(view_json(view, show_sources=False)))
+
+
+def test_compose_and_managed_views_differ_only_in_topology(tmp_path: Path) -> None:
+    docker = dict(_leaves(_view(ConfigOptions(external=True), _compose_worker_env(), tmp_path)))
+    native = dict(_leaves(_view(ConfigOptions(home="home"), _native_env(), tmp_path)))
+
+    assert docker.keys() == native.keys()
+    differing = {key for key in docker if docker[key] != native[key]}
+    assert sorted(differing - TOPOLOGY_KEYS) == []
+    assert native["worker.resource_defaults.QDASH_MONGO_MAX_POOL_SIZE"] == "10"
+    assert docker["backend.default_backend"] == native["backend.default_backend"]
+    assert docker["mongo.host"] == "mongo"
+    assert native["mongo.host"] == "127.0.0.1"
+
+
+def test_view_names_a_source_for_every_item(tmp_path: Path) -> None:
+    _inputs, _effective, view = resolve_view(ConfigOptions(home="home"), {}, cwd=tmp_path)
+    leaves = {key for key, _value in _leaves(view.data)} - {"mode"}
+    assert sorted(leaves - set(view.sources)) == []

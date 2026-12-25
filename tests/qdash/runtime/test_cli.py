@@ -607,3 +607,17 @@ def test_an_env_file_in_an_unsearchable_directory_is_a_usage_error(
     assert status == cli.EXIT_USAGE
     assert "cannot be read" in capsys.readouterr().err
     assert "QDASH_ENV_FILE_PROBE" not in os.environ
+
+
+def test_server_config_help_loads_no_server_code(tmp_path: Path) -> None:
+    code = (
+        "import contextlib, io, json, sys\n"
+        "from qdash.runtime import cli\n"
+        "with contextlib.redirect_stdout(io.StringIO()), contextlib.suppress(SystemExit):\n"
+        "    cli.main(['server', 'config', 'view', '--help'])\n"
+        "heavy = ('qdash.api', 'qdash.workflow', 'qdash.dbmodel', 'qdash.sdk', 'qdash.common',"
+        " 'qdash.config', 'uvicorn', 'prefect', 'fastapi', 'pymongo', 'rich', 'pydantic')\n"
+        "print(json.dumps(sorted(m for m in sys.modules"
+        " if any(m == h or m.startswith(h + '.') for h in heavy))))\n"
+    )
+    assert json.loads(_run_module(code, tmp_path).stdout) == []
