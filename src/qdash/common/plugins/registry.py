@@ -66,6 +66,7 @@ __all__ = [
     "discover_plugins",
     "discover_plugins_with_errors",
     "get_plugin",
+    "installed_plugin_ids",
     "iter_agent_tool_specs",
     "iter_backend_specs",
     "iter_before_hook_specs",
@@ -437,6 +438,11 @@ def plugin_source(plugin_id: str) -> str:
         if plugin_id in _registered:
             return "register_plugin()"
     return _claims_origin(plugin_id)
+
+
+def installed_plugin_ids() -> tuple[str, ...]:
+    """Every registered or installed plugin id, enabled or not, sorted; nothing is loaded."""
+    return tuple(sorted({*_registered_snapshot(), *_entry_point_claims()}))
 
 
 def get_plugin(plugin_id: str, *, include_disabled: bool = False) -> PluginSpec | None:

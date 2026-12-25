@@ -29,6 +29,7 @@ registry, and the deployment configuration.
 from __future__ import annotations
 
 import dataclasses
+import os
 from collections import defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, Literal
@@ -451,7 +452,15 @@ def _check_consistency(
     config: PluginsConfigSummary,
     definitions: Mapping[str, BackendDefinition],
     specs: tuple[PluginSpec, ...],
+    *,
+    configured_default: str = "",
 ) -> None:
+    """Report clashing names and a default backend nothing provides.
+
+    ``configured_default`` is the ``default_backend`` of ``plugins.yaml``. When it is not
+    installed, ``config.default_backend`` holds the backend QDash uses instead, and the
+    warning names both.
+    """
     backends: defaultdict[str, list[str]] = defaultdict(list)
     manifests: defaultdict[str, list[str]] = defaultdict(list)
     schedulers: defaultdict[str, list[str]] = defaultdict(list)
@@ -471,16 +480,19 @@ def _check_consistency(
             schedulers[scheduler.name].append(origin)
     for name in _BUILTIN_SCHEDULERS & schedulers.keys():
         schedulers[name].insert(0, "built-in scheduler")
+    requested = configured_default or config.default_backend
     if (
         config.load_error is None
-        and config.default_backend
-        and config.default_backend not in config.configured_backends
-        and config.default_backend not in backends
+        and requested
+        and requested not in config.configured_backends
+        and requested not in backends
     ):
         message = (
-            f"Default backend {config.default_backend!r} is not configured under backends in "
+            f"Default backend {requested!r} is not configured under backends in "
             "config/app/plugins.yaml, and no qdash.plugins plugin provides it"
         )
+        if requested != config.default_backend:
+            message += f"; QDash uses {config.default_backend!r} instead"
         issues.append(
             DiagnosticIssue("warning", "default_backend_unconfigured", message, "plugins.yaml")
         )
@@ -762,7 +774,13 @@ def collect_plugin_diagnostics(*, check_modules: bool = False) -> PluginDiagnost
             | {f.plugin_id for f in load_errors}
         )
         _check_plugin_entries(issues, plugins_config, known_ids)
-    _check_consistency(issues, config, definitions, specs)
+    # DEFAULT_BACKEND is used as it is; only the plugins.yaml default can give way.
+    configured_default = (
+        plugins_config.default_backend
+        if plugins_config is not None and not os.environ.get("DEFAULT_BACKEND", "")
+        else ""
+    )
+    _check_consistency(issues, config, definitions, specs, configured_default=configured_default)
     if plugins_config is not None:
         _check_disabled_providers(
             issues, plugins_config, config.default_backend, specs, disabled_specs, disabled_claims

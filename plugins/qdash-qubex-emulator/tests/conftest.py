@@ -50,6 +50,8 @@ if "prefect" not in sys.modules:
 os.environ["ENV"] = "test"
 os.environ.setdefault("PREFECT_API_URL", "http://localhost:4200/api")
 os.environ.setdefault("CALIB_DATA_PATH", "/tmp/calib")
+# A developer's QDash home would move the Qubex tree to <home>/data/plugins/qubex.
+os.environ.pop("QDASH_HOME", None)
 
 # Qubex fitting helpers call ``fig.show()``; with a discoverable browser Plotly's default
 # renderer blocks until the figure is fetched. Tests never display figures.

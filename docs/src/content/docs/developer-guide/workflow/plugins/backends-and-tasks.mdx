@@ -219,6 +219,44 @@ QDash's MUX row format reads it with `wiring_rows()` and converts it with `wirin
 from `qdash.plugin_sdk.wiring`, so its resource claims match the ones QDash's schedulers and
 execution locks derive from the same file.
 
+### Keep mutable data
+
+A plugin that writes files at run time, such as a configuration repository, a cache, or
+calibration notes, finds its directory with `resolve_plugin_data_dir()` (contract `1.4.0`). The
+first rule that applies wins:
+
+1. The first variable in `env_name` that names an existing path, such as `CONFIG_PATH` for an
+   external Git checkout. A missing path is skipped, because Docker Compose passes the host's
+   value into containers, where only the mount point exists.
+2. `$QDASH_HOME/data/plugins/<plugin id>` when `QDASH_HOME` is set, so each instance of
+   `qdash server start` keeps its own data without any setting.
+3. `container_path` when it exists, such as a Docker Compose mount.
+4. `repo_local_path`, resolved against the current directory, for a source checkout.
+5. `container_path`, else `$XDG_DATA_HOME/qdash/data/plugins/<plugin id>`.
+
+```python
+from pathlib import Path
+
+from qdash.plugin_sdk import resolve_plugin_data_dir
+
+data_dir = resolve_plugin_data_dir(
+    "my-lab",
+    env_name="MY_LAB_DATA_DIR",
+    container_path=Path("/app/config/my-lab"),
+    repo_local_path=Path("config/my-lab"),
+)
+data_dir.mkdir(parents=True, exist_ok=True)
+```
+
+The function creates nothing, and it raises `ValueError` for a plugin id with a path separator,
+`..`, or anything else a `PluginSpec` id may not hold. The Qubex plugins resolve their
+configuration tree this way, as `CONFIG_PATH`, then `$QDASH_HOME/data/plugins/qubex`, then
+`/app/config/qubex-config`, then `config/qubex-config`; `qdash server start` sets `CONFIG_PATH`
+to its home's `data/config-tree` when it is unset, so its services use that tree. Keep static settings in the plugin's
+`config` (see
+[Enable and configure the plugin](/developer-guide/workflow/plugins/manifest-and-resources/#enable-and-configure-the-plugin))
+and only data the plugin writes in this directory.
+
 ## Declare parameters
 
 A task declares its inputs, run parameters, and outputs with `InputParameterSpec`,

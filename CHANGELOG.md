@@ -185,6 +185,17 @@ Database migrations of 1.12.0, including the saved-flow import, are not reversed
   `task deploy-local`).
 - Build backend, task, and notification plugins on the published `qdash-plugin-sdk`, with a
   conformance kit, plugin-contributed topologies, metrics, units, and Prefect work pools.
+- Plugin SDK contract 1.4.0 adds `resolve_plugin_data_dir()`, which gives each plugin a
+  mutable data directory: the plugin's own variable, such as `CONFIG_PATH`, when it names an
+  existing path, then `$QDASH_HOME/data/plugins/<plugin id>`, then the container or repository
+  path. The Qubex plugins require 1.4.0 and resolve their configuration tree through it. Plugins
+  built for 1.0.0 to 1.3.0 keep loading unchanged.
+- Configure one plugin per file with `plugins/<plugin id>.yaml` in the configuration override
+  directory, merged over that plugin's entry in `app/plugins.yaml`. `qdash server config view`
+  shows each plugin's settings by name, and `validate` reports a plugin file that cannot load
+  and a `config` that the plugin's `config_schema` rejects, without quoting values.
+- A `default_backend` in `app/plugins.yaml` that is certainly not installed gives way, with a
+  warning, to the first installed backend. `DEFAULT_BACKEND` is always used as set.
 - Run QDash and its plugins on Python 3.13.
 - Try QDash without Docker, as a preview: `pip install qdash-app` and `qdash server start`, or
   `uvx qdash-app server start --ephemeral`, create a local admin with a generated password.

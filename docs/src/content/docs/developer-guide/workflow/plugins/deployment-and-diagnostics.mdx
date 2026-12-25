@@ -305,7 +305,7 @@ uv run python -m qdash.common.plugins doctor --check-modules
 | `invalid_reference` | error | With `--check-modules`, a target is not `<module.path>:<attribute>`, or a task module is not a dotted module path |
 | `module_not_found` | error | With `--check-modules`, a named module cannot be found |
 | `module_check_error` | error | With `--check-modules`, the import system failed while looking up a module |
-| `default_backend_unconfigured` | warning | The default backend is neither configured under `backends` nor provided by an enabled plugin |
+| `default_backend_unconfigured` | warning | The default backend is neither configured under `backends` nor provided by an enabled plugin; when QDash falls back to an installed backend, the message names it |
 | `backend_provider_missing` | warning | A configured backend has no `adapter`, and no plugin provides it |
 | `plugin_config_unknown` | warning | `plugins.yaml` has a `plugins` entry for an id no installed plugin has |
 | `task_backend_missing` | warning | A `TaskSpec` names a backend no plugin provides and `plugins.yaml` does not configure |

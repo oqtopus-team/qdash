@@ -144,6 +144,8 @@ _STABLE: Final = frozenset(
         "MuxMappingError",
         "resolve_qid",
         "run_logger",
+        # Plugin data directory.
+        "resolve_plugin_data_dir",
         # Core lifecycle events.
         "PluginEvent",
         "ExecutionStartedEvent",

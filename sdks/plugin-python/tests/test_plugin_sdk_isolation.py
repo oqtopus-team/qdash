@@ -197,7 +197,7 @@ def test_plugin_sdk_imports_without_the_server_or_its_dependencies() -> None:
         "manifest": True,
         "plugin": "isolated",
         "event": "task.failed",
-        "sdk_api_version": "1.3.0",
+        "sdk_api_version": "1.4.0",
         "specs": "any layout",
         "loaded": [],
     }

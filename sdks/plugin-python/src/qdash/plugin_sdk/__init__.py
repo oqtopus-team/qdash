@@ -169,6 +169,7 @@ from qdash.plugin_sdk.runtime import (
     QDashServices,
     ServicesUnavailableError,
     get_services,
+    resolve_plugin_data_dir,
 )
 from qdash.plugin_sdk.scheduler import (
     OneQubitScheduleInput,
@@ -347,6 +348,7 @@ __all__ = [
     "parse_unit",
     "r2_quality_metrics",
     "resolve_database_inputs",
+    "resolve_plugin_data_dir",
     "resolve_qid",
     "run_logger",
     "set_figure_role",

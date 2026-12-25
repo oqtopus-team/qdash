@@ -9,6 +9,10 @@ An instance lives in its home directory::
     <home>/data/mongo/db/   the mongod dbpath, with qdash-mongod.json next to it
     <home>/data/prefect/    PREFECT_HOME and the Prefect SQLite database
     <home>/data/calib/      calibration data, unless CALIB_DATA_PATH is set
+    <home>/data/config-tree/
+                            the backend configuration tree (CONFIG_PATH unless set)
+    <home>/data/plugins/<plugin id>/
+                            each plugin's mutable data, as resolve_plugin_data_dir finds it
     <home>/logs/            one log file per service
     <home>/run/server.lock  held by the running supervisor; a second start fails fast
     <home>/run/server.json  PIDs, process start times, addresses, and paths; no secrets
@@ -86,6 +90,29 @@ class InstanceLayout:
         return self.data_dir / "config-tree"
 
     @property
+    def plugins_data_dir(self) -> Path:
+        """The parent of each plugin's data directory (see :meth:`plugin_data_dir`)."""
+        return self.data_dir / "plugins"
+
+    def plugin_data_dir(self, plugin_id: str) -> Path:
+        """The mutable data directory of ``plugin_id``, where its plugin keeps runtime state.
+
+        It is the directory ``qdash.plugin_sdk.resolve_plugin_data_dir`` resolves for the
+        plugin in this instance's services, which run with ``QDASH_HOME`` set to the home,
+        unless the plugin names another one by an environment variable such as
+        ``CONFIG_PATH``.
+
+        Raises:
+            ValueError: ``plugin_id`` is not a plugin id, so it could leave the directory.
+        """
+        from qdash.common.config.loader import is_valid_plugin_id
+
+        if not is_valid_plugin_id(plugin_id):
+            msg = f"Invalid plugin id {plugin_id!r}: expected a lowercase name such as 'my-lab'"
+            raise ValueError(msg)
+        return self.plugins_data_dir / plugin_id
+
+    @property
     def prefect_dir(self) -> Path:
         return self.data_dir / "prefect"
 
@@ -116,6 +143,7 @@ class InstanceLayout:
             self.mongo_dbpath,
             self.prefect_dir,
             self.config_tree_dir,
+            self.plugins_data_dir,
             self.logs_dir,
             self.run_dir,
         ):

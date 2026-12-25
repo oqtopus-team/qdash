@@ -287,6 +287,9 @@ def test_doctor_warns_about_unprovided_and_unconfigured_backends(
         ("warning", "backend_provider_missing"),
     ]
     assert "'orphan'" in report["issues"][1]["message"]
+    # Every installed plugin loads and none provides missing_default, so QDash falls back.
+    assert report["config"]["default_backend"] == "lab_one"
+    assert "QDash uses 'lab_one' instead" in report["issues"][0]["message"]
 
 
 def test_doctor_accepts_a_default_backend_only_a_plugin_provides(

@@ -130,10 +130,10 @@ def test_workspace_plugins_declare_a_compatible_sdk_api_version_once(
 ) -> None:
     # The spec pins the contract it was built against as a literal, so a later compatible
     # SDK release keeps loading it unchanged; its backend and manifest inherit the version.
-    # The Qubex tasks, which the emulator also runs, postprocess each batch qid through
-    # ``BatchRunner.postprocess``, added in contract 1.3.0.
+    # Both resolve the Qubex configuration tree through ``resolve_plugin_data_dir``, added in
+    # contract 1.4.0.
     required = plugin_module.REQUIRED_SDK_API_VERSION
-    assert plugin_module.PLUGIN.sdk_api_version == required == "1.3.0"
+    assert plugin_module.PLUGIN.sdk_api_version == required == "1.4.0"
     assert is_sdk_api_compatible(required, current=PLUGIN_SDK_API_VERSION)
     assert backend_cls.sdk_api_version is None
     [backend] = plugin_module.PLUGIN.backends

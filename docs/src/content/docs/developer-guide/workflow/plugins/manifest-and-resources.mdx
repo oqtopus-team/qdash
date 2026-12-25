@@ -114,7 +114,7 @@ backends:
 
 | Key | Meaning |
 | --- | --- |
-| `default_backend` | Backend a run uses when it names none; `DEFAULT_BACKEND` overrides it. Unset, the first backend under `backends` is used, else the first an enabled plugin provides |
+| `default_backend` | Backend a run uses when it names none; `DEFAULT_BACKEND` overrides it. Unset, the first backend under `backends` is used, else the first an enabled plugin provides. A value that is certainly not installed (no `adapter`, no enabled plugin provides it, and every installed plugin is enabled and loads) gives way, with a warning, to the first installed backend; `DEFAULT_BACKEND` never does |
 | `adapter` | `<module.path>:<AttributeName>` of a backend class or factory, for a backend no plugin provides |
 | `task_modules` | Dotted module paths imported to register tasks where the package metadata is not installed |
 | `options` | Deployment defaults passed to the backend as `backend_options` |
@@ -133,6 +133,23 @@ plugins:
   my-lab:
     enabled: false
 ```
+
+A deployment can also keep each plugin's entry in its own file, `plugins/<plugin id>.yaml` in
+the configuration override directory (`/app/config.d` in Docker Compose, `config.d` in the home
+of `qdash server start`). The file holds the entry's `enabled` and `config`, and is deep-merged
+over `plugins.<plugin id>` after the override directory's `app/plugins.yaml`:
+
+```yaml title="config.d/plugins/slack.yaml"
+config:
+  channel_id: C0123456789
+  bot_token: ${QDASH_SLACK_BOT_TOKEN}
+```
+
+Only files named after a plugin id with the `.yaml` suffix are read. A file with another name, a
+setting other than `enabled` and `config`, invalid YAML, or a symbolic link out of the override
+directory stops the configuration from loading; the error names the file and the setting, never
+a value. `qdash server config validate` reports the same problems before a start, and also
+checks each enabled, installed plugin's `config` against its `config_schema`.
 
 QDash never loads the entry point of a disabled plugin; `list` and `doctor` still report it.
 The API and the workflow workers read `plugins.yaml` once per process, and

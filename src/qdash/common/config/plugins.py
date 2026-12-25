@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import copy
+import logging
 import os
+import threading
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
@@ -14,6 +16,11 @@ from qdash.common.work_pools import DEFAULT_WORK_POOL, is_valid_work_pool_name
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
+
+logger = logging.getLogger(__name__)
+
+_reported_default_fallbacks: set[tuple[str, str]] = set()
+_reported_lock = threading.Lock()
 
 
 class BackendDefinition(BaseModel):
@@ -261,16 +268,77 @@ def get_default_backend() -> str:
     Resolution order: the ``DEFAULT_BACKEND`` environment variable, then
     ``default_backend`` in ``plugins.yaml``, then the first available backend (see
     :func:`get_available_backends`). Returns an empty string when none of them is set.
+
+    A ``default_backend`` from ``plugins.yaml`` that is certainly not installed gives way to
+    the first installed backend, with a warning: the bundled ``default_backend: qubex`` would
+    otherwise break an installation that has only another backend plugin. See
+    :func:`_installed_default_backend` for when that applies; ``DEFAULT_BACKEND`` is always
+    taken as it is.
     """
     env_backend = os.environ.get("DEFAULT_BACKEND", "")
     if env_backend:
         return env_backend
     config = load_plugins_config()
     if config.default_backend:
-        return config.default_backend
+        return _installed_default_backend(config)
     if config.backends:
         return next(iter(config.backends))
     return next(iter(get_available_backends()), "")
+
+
+def _installed_default_backend(config: PluginsConfig) -> str:
+    """``config.default_backend``, or the first installed backend when it is not installed.
+
+    The configured name is kept whenever it might run: ``plugins.yaml`` gives it an
+    ``adapter``, an enabled plugin provides it, no plugin provides any backend, or some
+    installed plugin is disabled or fails to load and might be the one that provides it.
+    Only then does the first available backend an enabled plugin or an ``adapter`` provides
+    replace it, so a broken or disabled hardware plugin never silently hands its runs to
+    another backend.
+    """
+    name = config.default_backend
+    with_adapter = {
+        backend for backend, definition in config.backends.items() if definition.adapter is not None
+    }
+    if name in with_adapter:
+        return name
+    provided = set(_plugin_backend_names())
+    if not provided or name in provided or not _every_installed_plugin_loads():
+        return name
+    runnable = provided | with_adapter
+    fallback = next((backend for backend in get_available_backends() if backend in runnable), None)
+    if fallback is None:
+        return name
+    with _reported_lock:
+        first_report = (name, fallback) not in _reported_default_fallbacks
+        _reported_default_fallbacks.add((name, fallback))
+    if first_report:
+        logger.warning(
+            "Default backend %r from plugins.yaml is not installed; using %r. Set "
+            "DEFAULT_BACKEND or default_backend in the configuration override to choose one.",
+            name,
+            fallback,
+        )
+    return fallback
+
+
+def _every_installed_plugin_loads() -> bool:
+    """Whether every installed plugin is enabled and loads.
+
+    Only then is a backend that no loaded plugin provides certainly not installed. A
+    disabled plugin is never loaded, so its backends are unknown.
+    """
+    # Imported here: the plugin registry reads this module to skip disabled plugins.
+    from qdash.common.plugins.registry import (
+        discover_disabled_plugins,
+        discover_plugins_with_errors,
+    )
+
+    _specs, errors = discover_plugins_with_errors()
+    if errors:
+        return False
+    disabled_specs, disabled_claims = discover_disabled_plugins()
+    return not disabled_specs and not disabled_claims
 
 
 def is_task_available(task_name: str, backend: str) -> bool:
@@ -305,3 +373,5 @@ def clear_cache() -> None:
     """Clear the configuration cache."""
     load_plugins_config.cache_clear()
     ConfigLoader.clear_cache()
+    with _reported_lock:
+        _reported_default_fallbacks.clear()

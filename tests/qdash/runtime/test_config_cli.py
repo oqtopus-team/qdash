@@ -450,3 +450,255 @@ def test_managed_view_still_renders_with_an_invalid_api_port(
 ) -> None:
     view = _view(capsys, tmp_path, _env(tmp_path, API_PORT="oops"), ConfigOptions(home="h"))
     assert view["ports"]["api_port"] == 5715
+
+
+def _plugin_file(tmp_path: Path, name: str, content: str) -> Path:
+    path = tmp_path / "site" / "plugins" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+    return path
+
+
+SITE = ConfigOptions(home="h", config_override_dir="site")
+
+
+def test_view_shows_plugin_files_without_their_values(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    slack = _plugin_file(
+        tmp_path, "slack.yaml", f"config:\n  channel_id: C1\n  bot_token: {LEAKED}\n"
+    )
+    _plugin_file(tmp_path, "my-lab.yaml", "enabled: false\n")
+
+    view = _view(capsys, tmp_path, _env(tmp_path), SITE, show_sources=True)
+
+    layout = InstanceLayout((tmp_path / "h").resolve())
+    assert view["paths"]["plugins_data_dir"] == str(layout.plugins_data_dir)
+    assert view["sources"]["paths.plugins_data_dir"] == "instance-default"
+    plugins = view["plugins"]
+    assert plugins["error"] is None
+    assert plugins["override_files"] == [str(slack.parent / "my-lab.yaml"), str(slack)]
+    assert plugins["entries"]["slack"] == {
+        "enabled": True,
+        "config_keys": ["bot_token", "channel_id"],
+        "override_file": str(slack),
+    }
+    assert plugins["entries"]["my-lab"]["enabled"] is False
+    assert view["sources"]["plugins.entries.slack.config_keys"] == "config-file"
+    assert LEAKED not in json.dumps(view)
+
+
+def test_text_view_lists_plugin_settings_by_name(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    _plugin_file(tmp_path, "slack.yaml", f"config:\n  channel_id: C1\n  bot_token: {LEAKED}\n")
+
+    status = run_view(SITE, show_sources=True, environ=_env(tmp_path), cwd=tmp_path)
+    out = capsys.readouterr().out
+
+    assert status == 0
+    assert re.search(r"entries\.slack\.config_keys\s+bot_token, channel_id\s+\[config-file\]", out)
+    assert LEAKED not in out
+
+
+def test_external_view_has_no_plugins_data_dir_without_a_home(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    view = _view(capsys, tmp_path, _env(tmp_path), ConfigOptions(external=True))
+
+    assert view["paths"]["plugins_data_dir"] is None
+
+
+def test_view_reports_a_plugin_configuration_that_cannot_load(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    _plugin_file(tmp_path, "slack.yaml", f"enabled: {LEAKED}\n")
+
+    view = _view(capsys, tmp_path, _env(tmp_path), SITE)
+
+    assert view["plugins"]["entries"] == {}
+    assert "plugins.slack.enabled: bool_parsing" in view["plugins"]["error"]
+    assert LEAKED not in json.dumps(view)
+
+
+@pytest.mark.parametrize(
+    ("name", "content", "expected"),
+    [
+        ("slack.yaml", f"webhook_url: {LEAKED}\n", "sets 'webhook_url'"),
+        ("slack.yaml", f"- {LEAKED}\n", "must hold a mapping"),
+        ("slack.yaml", f"enabled: {LEAKED}\n", "plugins.slack.enabled: bool_parsing"),
+        ("Slack Bot.yaml", "enabled: true\n", "file name is not a plugin id"),
+    ],
+)
+def test_unusable_plugin_files_are_errors_without_their_values(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, name: str, content: str, expected: str
+) -> None:
+    _plugin_file(tmp_path, name, content)
+
+    status, report = _validate(capsys, tmp_path, _env(tmp_path), SITE)
+
+    assert status == 1
+    assert _codes(report, "errors") == ["plugin-config"]
+    assert expected in report["errors"][0]["message"]
+    assert LEAKED not in json.dumps(report)
+
+
+def test_a_plugin_file_that_does_not_parse_is_reported_once(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    _plugin_file(tmp_path, "slack.yaml", f"config:\n  token: [{LEAKED}\n")
+
+    status, report = _validate(capsys, tmp_path, _env(tmp_path), SITE)
+
+    assert status == 1
+    assert _codes(report, "errors") == ["override-yaml"]
+    assert LEAKED not in json.dumps(report)
+
+
+def test_a_plugin_file_linked_out_of_the_override_is_an_error(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    outside = tmp_path / "outside.yaml"
+    outside.write_text(f"config:\n  token: {LEAKED}\n", encoding="utf-8")
+    (tmp_path / "site" / "plugins").mkdir(parents=True)
+    (tmp_path / "site" / "plugins" / "slack.yaml").symlink_to(outside)
+
+    status, report = _validate(capsys, tmp_path, _env(tmp_path), SITE)
+
+    assert status == 1
+    assert _codes(report, "errors") == ["plugin-config"]
+    assert "symbolic link out of" in report["errors"][0]["message"]
+
+
+def test_valid_plugin_files_pass_and_a_yml_file_is_a_warning(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    _plugin_file(tmp_path, "slack.yaml", "enabled: true\nconfig:\n  channel_id: C1\n")
+    ignored = _plugin_file(tmp_path, "my-lab.yml", "enabled: false\n")
+
+    status, report = _validate(capsys, tmp_path, _env(tmp_path), SITE)
+
+    assert status == 0
+    assert _codes(report, "errors") == []
+    assert _codes(report, "warnings") == ["plugin-config"]
+    assert str(ignored) in report["warnings"][0]["message"]
+
+
+@pytest.mark.parametrize("timeout", ["-1", "-987654.25"])
+def test_a_config_its_plugin_schema_rejects_fails_validation_without_values(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, timeout: str
+) -> None:
+    pytest.importorskip("qdash_slack")
+    _plugin_file(
+        tmp_path,
+        "slack.yaml",
+        f"config:\n  timeout_seconds: {timeout}\n  bot_token: {LEAKED}\n  channel_id: C1\n",
+    )
+
+    outputs: dict[bool, str] = {}
+    for as_json in (False, True):
+        status = run_validate(
+            SITE, as_json=as_json, environ=_env(tmp_path), cwd=tmp_path, container=False
+        )
+        assert status == 1
+        captured = capsys.readouterr()
+        outputs[as_json] = captured.out + captured.err
+
+    report = json.loads(outputs[True])
+    assert report["ok"] is False
+    assert _codes(report, "errors") == ["plugin-config"]
+    message = report["errors"][0]["message"]
+    assert "Plugin 'slack' config is rejected by" in message
+    assert "(message withheld)" in message
+    assert "plugin-config" in outputs[False]
+    for output in outputs.values():
+        assert LEAKED not in output
+        assert re.search(rf"(?<![\w/.-]){re.escape(timeout)}(?![\d.])", output) is None
+
+
+def test_a_disabled_plugins_config_is_not_checked_against_its_schema(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    pytest.importorskip("qdash_slack")
+    _plugin_file(tmp_path, "slack.yaml", "enabled: false\nconfig:\n  timeout_seconds: -1\n")
+
+    status, report = _validate(capsys, tmp_path, _env(tmp_path), SITE)
+
+    assert status == 0
+    assert _codes(report, "errors") == []
+
+
+def test_a_config_its_plugin_schema_accepts_passes(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    pytest.importorskip("qdash_slack")
+    _plugin_file(tmp_path, "slack.yaml", "config:\n  timeout_seconds: 3\n  channel_id: C1\n")
+
+    status, report = _validate(capsys, tmp_path, _env(tmp_path), SITE)
+
+    assert status == 0
+    assert report["ok"] is True
+
+
+def test_a_plugin_schema_reads_the_env_file_and_leaves_os_environ_alone(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("qdash_slack")
+    monkeypatch.delenv("QDASH_SLACK_TIMEOUT_SECONDS", raising=False)
+    monkeypatch.delenv("QDASH_SLACK_BOT_TOKEN", raising=False)
+    env_file = tmp_path / "qdash.env"
+    env_file.write_text(
+        f"QDASH_SLACK_TIMEOUT_SECONDS=-1\nQDASH_SLACK_BOT_TOKEN={LEAKED}\n"
+        "QDASH_SLACK_CHANNEL_ID=C1\n",
+        encoding="utf-8",
+    )
+    options = ConfigOptions(home="h", env_file=str(env_file))
+    before = dict(os.environ)
+
+    outputs: dict[bool, str] = {}
+    for as_json in (False, True):
+        status = run_validate(
+            options, as_json=as_json, environ=_env(tmp_path), cwd=tmp_path, container=False
+        )
+        assert status == 1
+        captured = capsys.readouterr()
+        outputs[as_json] = captured.out + captured.err
+
+    assert dict(os.environ) == before
+    report = json.loads(outputs[True])
+    assert report["ok"] is False
+    assert _codes(report, "errors") == ["plugin-config"]
+    assert "Plugin 'slack' config is rejected by" in report["errors"][0]["message"]
+    for output in outputs.values():
+        assert LEAKED not in output
+        assert re.search(r"(?<![\w/.-])-1(?![\d.])", output) is None
+
+
+def test_the_environment_is_restored_when_a_schema_raises(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pytest.importorskip("qdash_slack")
+    from qdash.common.plugins import targets
+
+    seen: list[str | None] = []
+
+    def failing(spec: object, raw: object) -> object:
+        seen.append(os.environ.get("QDASH_TEST_ONLY_IN_FILE"))
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(targets, "validate_plugin_config", failing)
+    env_file = tmp_path / "qdash.env"
+    env_file.write_text("QDASH_TEST_ONLY_IN_FILE=from-file\n", encoding="utf-8")
+    before = dict(os.environ)
+
+    with pytest.raises(KeyboardInterrupt):
+        run_validate(
+            ConfigOptions(home="h", env_file=str(env_file)),
+            as_json=True,
+            environ=_env(tmp_path),
+            cwd=tmp_path,
+            container=False,
+        )
+
+    assert seen == ["from-file"]
+    assert dict(os.environ) == before
