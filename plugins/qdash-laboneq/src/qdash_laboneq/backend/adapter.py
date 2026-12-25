@@ -4,7 +4,7 @@ The backend is database-only on the API side: chips live in MongoDB, and the wor
 device setup descriptor and the serialized QPU from the paths in ``backend_options``. ``laboneq``
 and ``laboneq_applications`` are imported only when :meth:`LabOneQBackend.connect` builds the
 default runner, so QDash can import this module and the API can list the tasks without the
-``backend`` extra.
+``worker`` extra.
 
 The runner behind the backend is pluggable: :class:`LabOneQBackend` takes an optional
 ``runner_factory``. The default, ``qdash_laboneq.backend.runtime.open_laboneq_runner``,
@@ -94,7 +94,7 @@ def _default_runner_factory(
     options: LabOneQBackendOptions, setup: LabOneQSetup
 ) -> ExperimentRunner:
     # runtime.py imports laboneq only inside load_laboneq_api, which raises an ImportError
-    # naming the backend extra when it is missing.
+    # naming the worker extra when it is missing.
     from qdash_laboneq.backend.runtime import open_laboneq_runner
 
     return open_laboneq_runner(options, setup)
@@ -176,7 +176,7 @@ class LabOneQBackend(BaseBackend):
             PreflightError: If the configuration fails preflight.
             SetupBusyError: If the ``session`` lock scope cannot claim the setup in time.
             ExperimentTimeoutError: If connecting takes longer than ``connect_timeout_s``.
-            ImportError: If the default runner needs the ``backend`` extra.
+            ImportError: If the default runner needs the ``worker`` extra.
 
         """
         with self._lock:

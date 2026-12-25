@@ -57,7 +57,7 @@
     },
     {
       // These standalone plugins sit outside the root uv workspace and commit no uv.lock.
-      // Their optional backend extras pin narrower Python bounds than requires-python, so
+      // Their optional worker extras pin narrower Python bounds than requires-python, so
       // `uv lock --upgrade` fails during lock file maintenance and breaks renovate/artifacts.
       matchManagers: ["pep621"],
       matchFileNames: [

@@ -191,7 +191,7 @@ with QDash, and runs offline against an in-memory mock controller.
   runner, whose own `run(request)` dispatches on the experiment name. An injectable
   `runner_factory` builds the runner. The default factory runs the mock for a
   `mock://` controller and otherwise loads `backend/runtime.py`, the only module that imports
-  the vendor SDK; without the package's `backend` extra it raises an `ImportError` that names
+  the vendor SDK; without the package's `worker` extra it raises an `ImportError` that names
   the extra.
 - `tasks/` holds a base task whose `prepare_run` checks the run without connecting by calling
   each task's `build_request`, and whose
@@ -208,7 +208,7 @@ Qubex. Pass `--with-calibration-note` to give it a `CalibrationNoteCapability` t
 JSON note per execution, with a test.
 
 To wire in your control software, set the SDK's package and calls in `backend/runtime.py`, add
-the SDK to the `backend` extra in `pyproject.toml`, and set the `controller` backend option to
+the SDK to the `worker` extra in `pyproject.toml`, and set the `controller` backend option to
 the controller's address. Then check the package with `pytest`, `ruff check`, and
 `ty check src tests` from its directory. `tests/infra/test_scaffold_plugin.py` runs the same
 checks on freshly generated packages, with and without the calibration note, in QDash's own

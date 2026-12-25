@@ -130,7 +130,7 @@ def test_qubex_and_emulator_extras_install_one_plugin_each() -> None:
     data = tomllib.loads((REPO_ROOT / pyproject).read_text(encoding="utf-8"))
     extras = data["project"]["optional-dependencies"]
 
-    # Without the backend extra: the API installs both and never the qubex library.
+    # Without the worker extra: the API installs both and never the qubex library.
     assert extras["qubex"] == ["qdash-qubex"]
     assert extras["emulator"] == ["qdash-qubex-emulator"]
     assert {*extras["qubex"], *extras["emulator"]} == set(QUBEX_DISTRIBUTIONS)

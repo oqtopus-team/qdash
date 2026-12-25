@@ -9,6 +9,6 @@ entry point ``qubex``. The spec contributes the ``qubex`` backend:
 
 :mod:`qdash_qubex.manifest`, :mod:`qdash_qubex.config` and :mod:`qdash_qubex.units` import
 neither ``qubex`` nor ``qdash.api`` or ``qdash.workflow``, so the API installs the plugin
-without its ``backend`` extra. Constructing ``QubexBackend`` and running the tasks need
-``qubex``, which the ``backend`` extra installs.
+without its ``worker`` extra. Constructing ``QubexBackend`` and running the tasks need
+``qubex``, which the ``worker`` extra installs.
 """

@@ -3,10 +3,10 @@
 This module is the plugin's only import boundary to the vendor SDK. The session loads it only
 when it opens a controller that is not ``mock://`` and no runner factory was injected, and it
 imports the SDK only inside :func:`load_vendor_sdk`. QDash imports the backend, the API lists
-its tasks, and the tests run without the plugin's ``backend`` extra; only a worker that drives a
+its tasks, and the tests run without the plugin's ``worker`` extra; only a worker that drives a
 controller installs it.
 
-Replace :data:`VENDOR_SDK_MODULE` with your SDK's package, add that package to the ``backend``
+Replace :data:`VENDOR_SDK_MODULE` with your SDK's package, add that package to the ``worker``
 extra in ``pyproject.toml``, and fill in :class:`HardwareRunner` with your SDK's calls.
 """
 
@@ -28,8 +28,8 @@ VENDOR_SDK_MODULE: Final = "minimal_lab_vendor_sdk"
 
 MISSING_VENDOR_SDK_MESSAGE: Final = (
     "The minimal_lab backend needs the Minimal Lab SDK to drive a controller. Install the "
-    "plugin with its backend extra into the QDash worker environment: "
-    "`pip install 'qdash-minimal-lab[backend]'`."
+    "plugin with its worker extra into the QDash worker environment: "
+    "`pip install 'qdash-minimal-lab[worker]'`."
 )
 
 
@@ -37,7 +37,7 @@ def load_vendor_sdk() -> ModuleType:
     """Import the vendor SDK.
 
     Raises:
-        ImportError: If it is not installed, naming the plugin's ``backend`` extra.
+        ImportError: If it is not installed, naming the plugin's ``worker`` extra.
     """
     try:
         return importlib.import_module(VENDOR_SDK_MODULE)
@@ -82,6 +82,6 @@ def build_runtime_runner(config: MinimalLabConfig) -> HardwareRunner:
     """Load the vendor SDK and connect a runner to ``config.controller``.
 
     Raises:
-        ImportError: If the vendor SDK is not installed, naming the ``backend`` extra.
+        ImportError: If the vendor SDK is not installed, naming the ``worker`` extra.
     """
     return HardwareRunner(config, load_vendor_sdk())

@@ -459,7 +459,7 @@ def test_demo_needs_the_simulator_library(monkeypatch: pytest.MonkeyPatch) -> No
     problem = bootstrap.demo_backend_problem()
 
     assert problem is not None
-    assert "qdash-qubex-emulator[backend]" in problem
+    assert "qdash-qubex-emulator[worker]" in problem
 
 
 @needs_emulator

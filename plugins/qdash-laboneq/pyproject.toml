@@ -7,7 +7,7 @@ license = "Apache-2.0"
 classifiers = ["Development Status :: 3 - Alpha"]
 # The base package (spec, adapter, configuration preflight, session coordination, replay data,
 # export, tasks, fits) runs wherever QDash runs, so the API can discover the backend and list
-# its tasks. Connecting to a LabOne Q Data Server, or emulating one, needs the `backend` extra.
+# its tasks. Connecting to a LabOne Q Data Server, or emulating one, needs the `worker` extra.
 requires-python = ">=3.11,<3.14"
 # The plugin imports only qdash.plugin_sdk from QDash. The QDash worker that loads it ships the
 # same package, so the plugin's tasks register with the worker's task registry.
@@ -25,7 +25,7 @@ dependencies = [
 # lifetime_measurement, and ramsey with TunableTransmonQubit). They were exercised in emulation
 # with laboneq 26.10 and laboneq-applications 26.10, the only releases the range admits until
 # another one is tested.
-backend = [
+worker = [
     "laboneq>=26.10,<27",
     "laboneq-applications>=26.10,<27",
 ]
@@ -54,7 +54,7 @@ pythonpath = ["src"]
 testpaths = ["tests"]
 addopts = "--tb=short"
 markers = [
-    "real_backend: runs on laboneq and laboneq-applications from the backend extra; skipped without them",
+    "real_backend: runs on laboneq and laboneq-applications from the worker extra; skipped without them",
     "hardware: needs a reachable LabOne Q Data Server and instruments; skipped unless QDASH_LABONEQ_HARDWARE_CONFIG is set",
 ]
 

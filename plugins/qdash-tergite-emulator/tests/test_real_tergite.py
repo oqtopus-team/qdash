@@ -1,6 +1,6 @@
 """The five tasks on real tergite-tuner in dummy mode; skipped without tergite-tuner.
 
-Run on Python 3.13 with the plugin's ``backend`` extra installed, as the README describes.
+Run on Python 3.13 with the plugin's ``worker`` extra installed, as the README describes.
 The dummy models place the resonator and qubit at the generated device's priors, return a pi
 amplitude of 0.5, detune the qubit 200 kHz for Ramsey, and decay with a T1 of 60 μs.
 """

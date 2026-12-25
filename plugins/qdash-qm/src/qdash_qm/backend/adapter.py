@@ -3,7 +3,7 @@
 The backend is database-only: chips live in MongoDB, and the QuAM state and wiring are read
 from the paths in ``backend_options``. ``qm`` and ``quam`` are imported only when
 :meth:`QMBackend.connect` builds the default runner, so QDash can import this module and the
-API can list the tasks without the ``backend`` extra installed.
+API can list the tasks without the ``worker`` extra installed.
 
 The runner behind the backend is pluggable: :class:`QMBackend` takes an optional
 ``runner_factory``. The default, ``qdash_qm.backend.runtime.open_qm_runner``, connects to the
@@ -42,8 +42,8 @@ if TYPE_CHECKING:
 
 MISSING_QM_MESSAGE: Final = (
     "The qm backend needs the QM Python SDK (qm-qua) and QuAM. Install the plugin with its "
-    "backend extra into the QDash worker environment: "
-    "`uv pip install -e 'plugins/qdash-qm[backend]'`."
+    "worker extra into the QDash worker environment: "
+    "`uv pip install -e 'plugins/qdash-qm[worker]'`."
 )
 
 RunnerFactory = Callable[[QMBackendOptions, QuamState], ProgramRunner]
@@ -73,7 +73,7 @@ class SharedClusterCapability(SharedResourceCapability):
 
 def _default_runner_factory(options: QMBackendOptions, state: QuamState) -> ProgramRunner:
     # runtime.py imports qm and quam only inside open_qm_runner, which raises an ImportError
-    # naming the backend extra when they are missing.
+    # naming the worker extra when they are missing.
     from qdash_qm.backend.runtime import open_qm_runner
 
     return open_qm_runner(options, state)
@@ -154,7 +154,7 @@ class QMBackend(BaseBackend):
         Raises:
             QuamStateError: If the QuAM state or wiring cannot be loaded.
             ClusterBusyError: If the ``session`` lock scope cannot claim the cluster in time.
-            ImportError: If the default runner needs the ``backend`` extra.
+            ImportError: If the default runner needs the ``worker`` extra.
 
         """
         with self._lock:

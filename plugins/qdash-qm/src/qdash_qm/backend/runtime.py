@@ -2,7 +2,7 @@
 
 The adapter imports this module only when it connects, and the module imports ``qm`` and
 ``quam`` only inside :func:`open_qm_runner`, so the runner's queue, port, and timeout handling
-can be tested with stand-ins and without the ``backend`` extra. The runner knows no task: it
+can be tested with stand-ins and without the ``worker`` extra. The runner knows no task: it
 calls the builder a :class:`~qdash_qm.backend.session.QuaProgramRequest` carries with the QuAM
 qubit object, then runs and fetches whatever program comes back.
 

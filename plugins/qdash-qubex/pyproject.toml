@@ -10,7 +10,7 @@ requires-python = ">=3.11,<3.14"
 # generated task catalog qdash_qubex/task_catalog.json), the unit rules (qdash_qubex.units), and
 # the spectroscopy reanalysis (qdash_qubex.reanalysis and qdash_qubex.analysis.spectroscopy,
 # which need NumPy, SciPy, and Plotly). The plugin imports QDash only through
-# qdash-plugin-sdk. The worker installs the backend extra, which adds the qubex library that the
+# qdash-plugin-sdk. The worker installs the worker extra, which adds the qubex library that the
 # backend adapter and the calibration tasks drive.
 dependencies = [
     "filelock>=3.17.0",
@@ -25,7 +25,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-backend = ["qubex[backend]"]
+worker = ["qubex[backend]"]
 
 [project.entry-points."qdash.plugins"]
 qubex = "qdash_qubex.plugin:PLUGIN"

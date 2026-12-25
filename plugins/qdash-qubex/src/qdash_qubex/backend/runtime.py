@@ -1,6 +1,6 @@
 """The boundary between the Qubex backend and the ``qubex`` library.
 
-``qdash-qubex`` installs without ``qubex`` unless its ``backend`` extra is selected, so QDash
+``qdash-qubex`` installs without ``qubex`` unless its ``worker`` extra is selected, so QDash
 imports the backend, the API reads the manifest, and the configuration tree layer runs without
 it. The adapter reaches ``qubex`` only through this module, which imports the library inside
 :func:`load_qubex` and never at module level. A test replaces ``qubex.Experiment`` and the
@@ -25,7 +25,7 @@ QUBEX_MODULE: Final = "qubex"
 
 MISSING_QUBEX_MESSAGE: Final = (
     "QubexBackend is not available. Did you install qubex? "
-    "Install qdash-qubex with its backend extra (qdash-qubex[backend]), as the worker image does."
+    "Install qdash-qubex with its worker extra (qdash-qubex[worker]), as the worker image does."
 )
 
 

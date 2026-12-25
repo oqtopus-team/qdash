@@ -7,7 +7,7 @@ license = "Apache-2.0"
 classifiers = ["Development Status :: 3 - Alpha"]
 # The base package (spec, adapter, options, native configuration checks, replay data, export,
 # tasks, fits) runs wherever QDash runs, so the API can discover the backend and list its tasks.
-# Running a schedule, on hardware or on a dummy Cluster, needs the `backend` extra.
+# Running a schedule, on hardware or on a dummy Cluster, needs the `worker` extra.
 requires-python = ">=3.11,<3.14"
 # The plugin imports only qdash.plugin_sdk from QDash. The QDash worker that loads it ships the
 # same package, so the plugin's tasks register with the worker's task registry.
@@ -24,7 +24,7 @@ dependencies = [
 # qblox-instruments; the explicit bound keeps the Cluster driver within the release line the
 # README documents. The transmon device element (BasicTransmonElement) ships in Qblox's
 # qblox-applications package, which is not on PyPI; see the README.
-backend = [
+worker = [
     "qblox-scheduler>=1.0.1,<2",
     "qblox-instruments>=0.17.0,<2",
 ]
@@ -53,7 +53,7 @@ pythonpath = ["src"]
 testpaths = ["tests"]
 addopts = "--tb=short"
 markers = [
-    "real_backend: runs on the real backend library from the plugin's backend extra; skipped without it",
+    "real_backend: runs on the real backend library from the plugin's worker extra; skipped without it",
 ]
 
 # `uv run --project ../.. ty check` from this directory type checks the plugin against the

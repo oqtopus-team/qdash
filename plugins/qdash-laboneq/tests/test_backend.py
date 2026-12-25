@@ -143,7 +143,7 @@ def test_connecting_without_the_extra_names_it() -> None:
     from helpers import backend_options
 
     backend = LabOneQBackend({"backend_options": backend_options()})
-    with pytest.raises(ImportError, match="backend extra"):
+    with pytest.raises(ImportError, match="worker extra"):
         backend.connect()
 
 

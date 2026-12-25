@@ -288,21 +288,20 @@ def test_worker_adds_the_qubex_backend() -> None:
     assert 'ARG WORKFLOW_UV_EXTRAS="--extra qubex --extra emulator --extra slack"' in stage(
         "requirements"
     ).lines("ARG")
-    assert '*" --extra qubex "*) backend="--package qdash-qubex --extra backend"' in worker_export
+    assert '*" --extra qubex "*) backend="--package qdash-qubex --extra worker"' in worker_export
     assert (
-        '*" --extra emulator "*) backend="${backend} --package qdash-qubex-emulator '
-        '--extra backend"'
+        '*" --extra emulator "*) backend="${backend} --package qdash-qubex-emulator --extra worker"'
     ) in worker_export
     assert "--extra" not in export_line("worker-base").split("export-role worker-base", 1)[1]
     plugin = tomllib.loads((REPO_ROOT / "plugins/qdash-qubex/pyproject.toml").read_text())
     backend = [
-        Requirement(spec).name for spec in plugin["project"]["optional-dependencies"]["backend"]
+        Requirement(spec).name for spec in plugin["project"]["optional-dependencies"]["worker"]
     ]
     assert backend == ["qubex"]
     emulator = tomllib.loads(
         (REPO_ROOT / "plugins/qdash-qubex-emulator/pyproject.toml").read_text()
     )
-    assert emulator["project"]["optional-dependencies"]["backend"] == ["qdash-qubex[backend]"]
+    assert emulator["project"]["optional-dependencies"]["worker"] == ["qdash-qubex[worker]"]
 
 
 @pytest.mark.parametrize(
@@ -315,7 +314,7 @@ def test_worker_adds_the_qubex_backend() -> None:
         ("", []),
     ],
 )
-def test_the_worker_backend_extra_follows_its_extras(
+def test_the_worker_extra_follows_its_extras(
     tmp_path: Path, extras: str, packages: list[str]
 ) -> None:
     """Run the worker export's shell with a stub export-role and read the packages it passes."""
@@ -333,7 +332,8 @@ def test_the_worker_backend_extra_follows_its_extras(
 
     passed = [argv[i + 1] for i, arg in enumerate(argv) if arg == "--package"]
     assert passed == ["qdash-app", *packages]
-    assert ("backend" in argv) is bool(packages)
+    extras_passed = [argv[i + 1] for i, arg in enumerate(argv) if arg == "--extra"]
+    assert extras_passed.count("worker") == len(packages)
 
 
 def test_api_stage_runs_migrations_then_the_installed_app() -> None:

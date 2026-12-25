@@ -164,9 +164,9 @@ def test_abort_and_close_disconnect(lab: FakeLab) -> None:
 
 @pytest.mark.skipif(find_spec("laboneq") is not None, reason="laboneq is installed")
 def test_loading_the_api_without_the_extra_names_it() -> None:
-    with pytest.raises(ImportError, match=r"qdash-laboneq\[backend\]"):
+    with pytest.raises(ImportError, match=r"qdash-laboneq\[worker\]"):
         load_laboneq_api()
-    assert "backend extra" in MISSING_LABONEQ_MESSAGE
+    assert "worker extra" in MISSING_LABONEQ_MESSAGE
 
 
 def test_a_recording_replays_only_for_the_same_acquisition_settings(

@@ -1,7 +1,7 @@
 """QUA statements the task programs share, across the qm-qua releases the plugin supports.
 
 The QUA builders call these only while building a program, so ``qm.qua`` is imported inside
-each function and importing this module never needs the ``backend`` extra.
+each function and importing this module never needs the ``worker`` extra.
 """
 
 from __future__ import annotations

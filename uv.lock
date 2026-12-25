@@ -3829,7 +3829,7 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
-backend = [
+worker = [
     { name = "qubex", extra = ["backend"] },
 ]
 
@@ -3841,12 +3841,12 @@ requires-dist = [
     { name = "plotly", specifier = ">=5.18.0" },
     { name = "pyyaml", specifier = ">=6.0" },
     { name = "qdash-plugin-sdk", editable = "sdks/plugin-python" },
-    { name = "qubex", extras = ["backend"], marker = "extra == 'backend'", git = "https://github.com/amachino/qubex.git?branch=develop" },
+    { name = "qubex", extras = ["backend"], marker = "extra == 'worker'", git = "https://github.com/amachino/qubex.git?branch=develop" },
     { name = "ruamel-yaml", specifier = ">=0.18.0" },
     { name = "scipy" },
     { name = "typing-extensions", specifier = ">=4.12.0" },
 ]
-provides-extras = ["backend"]
+provides-extras = ["worker"]
 
 [[package]]
 name = "qdash-qubex-emulator"
@@ -3859,18 +3859,18 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
-backend = [
-    { name = "qdash-qubex", extra = ["backend"] },
+worker = [
+    { name = "qdash-qubex", extra = ["worker"] },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "qdash-plugin-sdk", editable = "sdks/plugin-python" },
     { name = "qdash-qubex", editable = "plugins/qdash-qubex" },
-    { name = "qdash-qubex", extras = ["backend"], marker = "extra == 'backend'", editable = "plugins/qdash-qubex" },
+    { name = "qdash-qubex", extras = ["worker"], marker = "extra == 'worker'", editable = "plugins/qdash-qubex" },
     { name = "typing-extensions", specifier = ">=4.12.0" },
 ]
-provides-extras = ["backend"]
+provides-extras = ["worker"]
 
 [[package]]
 name = "qdash-sdk"

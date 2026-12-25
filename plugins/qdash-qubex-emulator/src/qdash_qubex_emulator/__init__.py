@@ -12,5 +12,5 @@ backend:
 :mod:`qdash_qubex_emulator.manifest` and :mod:`qdash_qubex_emulator.device` import neither
 ``qubex`` nor ``qdash.api`` or ``qdash.workflow``, so the API installs the plugin without the
 simulator's scientific dependencies. Running the simulator needs the ``qubex`` library and the
-simulation packages that ``qdash-qubex[backend]`` installs.
+simulation packages that ``qdash-qubex[worker]`` installs.
 """

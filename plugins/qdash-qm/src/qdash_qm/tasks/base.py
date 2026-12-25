@@ -6,7 +6,7 @@ carrying that builder, the QuAM qubit of the qid, and the sweep axes; the task's
 ``run`` hands it to the backend. The backend runs every request the
 same way (cluster lock, quantum machine, queue, timeouts, stream fetching) and returns a
 :class:`~qdash_qm.backend.QuaProgramResult`. The builders import ``qm.qua`` only when called,
-so importing a task module never needs the ``backend`` extra.
+so importing a task module never needs the ``worker`` extra.
 
 The averaged IQ data are handed to QDash as ``PreFitRawData`` in
 :meth:`QMTask.extract_raw_data`, before :meth:`postprocess`, so they are saved even when the

@@ -1,6 +1,6 @@
 """The plugin on real LabOne Q: emulation end to end, and an opt-in hardware smoke test.
 
-These tests need the ``backend`` extra (``laboneq`` and ``laboneq-applications``) and are
+These tests need the ``worker`` extra (``laboneq`` and ``laboneq-applications``) and are
 skipped without it, so the default suite and CI never run them. The emulation tests use the
 default runtime with no doubles: ``DeviceSetup.from_descriptor`` reads the example descriptor,
 ``laboneq.serializers`` loads the example QPU, and every task's experiment is built by

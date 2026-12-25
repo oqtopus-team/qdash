@@ -226,10 +226,10 @@ def test_backend_options_are_validated() -> None:
         Backend({"chip_id": "chip", "backend_options": {"lock_timeout_s": -1}})
 
 
-def test_a_real_controller_needs_the_backend_extra() -> None:
+def test_a_real_controller_needs_the_worker_extra() -> None:
     backend = Backend(HARDWARE)
 
-    with pytest.raises(ImportError, match=r"\[backend\]"):
+    with pytest.raises(ImportError, match=r"\[worker\]"):
         backend.connect()
     assert not backend.is_connected
 

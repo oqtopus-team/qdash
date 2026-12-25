@@ -4,5 +4,5 @@
 ``qdash_qm.backend:QMBackend`` as the backend adapter and ``qdash_qm.tasks`` as the task
 module. Each task owns its QUA program and imports ``qm.qua`` only inside its program builder;
 ``qdash_qm.backend.runtime`` imports ``qm`` and ``quam`` only when the backend connects.
-Importing any module of the package therefore never needs the ``backend`` extra.
+Importing any module of the package therefore never needs the ``worker`` extra.
 """

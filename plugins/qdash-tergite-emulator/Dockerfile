@@ -3,7 +3,7 @@
 # The QDash worker for the tergite_emulator backend. It builds from this directory alone, so it
 # keeps working if the plugin moves to a repository of its own:
 #   docker build -t qdash-tergite-emulator plugins/qdash-tergite-emulator
-# The `backend` extra needs tergite-tuner, which requires Python 3.13, so the base is QDash's
+# The `worker` extra needs tergite-tuner, which requires Python 3.13, so the base is QDash's
 # worker-base image on Python 3.13; set QDASH_WORKER_BASE to a local build or a pinned tag
 # instead of latest.
 # The image is linux/amd64 only, also on an arm64 host: quantify-core requires PyQt5, which has
@@ -16,7 +16,7 @@ FROM --platform=linux/amd64 ${QDASH_WORKER_BASE}
 COPY pyproject.toml README.md /tmp/plugin/
 COPY src /tmp/plugin/src
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv pip install "/tmp/plugin[backend]" \
+    uv pip install "/tmp/plugin[worker]" \
     && rm -rf /tmp/plugin
 
 ENV QDASH_WORKER_ROLE=backend \
