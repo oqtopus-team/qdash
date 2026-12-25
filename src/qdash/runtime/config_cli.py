@@ -151,7 +151,7 @@ def _override_yaml_problems(effective: Mapping[str, str]) -> list[tuple[Path, st
     """Each override YAML file that does not parse, with why; never any of its text."""
     import yaml
 
-    from qdash.common.config.loader import describe_yaml_error
+    from qdash.common.config.loader import YAML_READ_ERRORS, describe_yaml_error
     from qdash.common.config.paths import resolve_config_dir, resolve_config_override_dir
 
     override_dir = resolve_config_override_dir(resolve_config_dir(effective), effective)
@@ -163,7 +163,7 @@ def _override_yaml_problems(effective: Mapping[str, str]) -> list[tuple[Path, st
             continue
         try:
             yaml.safe_load(path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
+        except YAML_READ_ERRORS as exc:
             problems.append((path, describe_yaml_error(exc)))
     return problems
 
@@ -177,31 +177,30 @@ def _plugin_findings(effective: Mapping[str, str], unparsable: set[Path]) -> Ite
     """Why the services could not load the plugin configuration; never a setting's value.
 
     A file in ``unparsable`` is already reported as ``override-yaml`` and is not repeated.
+    Unlike the services, which ignore them, unknown settings of ``app/plugins.yaml``, of a
+    plugin entry, and of a backend are errors here, as a misspelled ``enabled`` would
+    otherwise be ignored without a word. A plugin's own ``config`` is checked by its
+    ``config_schema`` instead.
     """
-    import yaml
     from pydantic import ValidationError
 
     from qdash.common.config.loader import (
-        PLUGIN_OVERRIDE_DIR,
-        PLUGINS_CONFIG_FILE,
         PluginsConfigError,
-        describe_yaml_error,
+        PluginsConfigYamlError,
         list_plugin_override_files,
         load_plugins_layers,
         read_plugin_override_file,
     )
     from qdash.common.config.paths import resolve_config_dir, resolve_config_override_dir
-    from qdash.common.config.plugins import PluginsConfig, describe_validation_error
+    from qdash.common.config.plugins import (
+        PluginsConfig,
+        describe_validation_error,
+        unknown_plugin_settings,
+    )
 
     config_dir = resolve_config_dir(effective)
     override_dir = resolve_config_override_dir(config_dir, effective)
-    if override_dir is not None and (override_dir / PLUGIN_OVERRIDE_DIR).is_dir():
-        for path in sorted((override_dir / PLUGIN_OVERRIDE_DIR).glob("*.yml")):
-            yield Finding(
-                "warning",
-                "plugin-config",
-                f"{path} is never read; name a plugin file <plugin id>.yaml",
-            )
+    yield from _ignored_plugin_files(override_dir)
     unreadable = False
     for file in list_plugin_override_files(override_dir):
         if file.path in unparsable:
@@ -215,19 +214,43 @@ def _plugin_findings(effective: Mapping[str, str], unparsable: set[Path]) -> Ite
     if unreadable:
         return
     try:
-        config = PluginsConfig(**load_plugins_layers(config_dir, override_dir, effective))
+        data = load_plugins_layers(config_dir, override_dir, effective)
+        config = PluginsConfig.model_validate(data)
+    except PluginsConfigYamlError as exc:
+        if exc.path not in unparsable:
+            yield Finding("error", "plugin-config", str(exc))
+        return
     except PluginsConfigError as exc:
         yield Finding("error", "plugin-config", str(exc))
+        return
     except ValidationError as exc:
         message = f"Invalid plugin configuration: {describe_validation_error(exc)}"
         yield Finding("error", "plugin-config", message)
-    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
-        if override_dir is None or override_dir / PLUGINS_CONFIG_FILE not in unparsable:
-            path = config_dir / PLUGINS_CONFIG_FILE
-            message = f"{path} cannot be read as YAML: {describe_yaml_error(exc)}"
-            yield Finding("error", "plugin-config", message)
-    else:
-        yield from _plugin_schema_findings(config, effective)
+        return
+    for setting in unknown_plugin_settings(data):
+        message = (
+            f"The plugin configuration sets the unknown setting {setting!r}, which QDash "
+            "ignores; check its spelling"
+        )
+        yield Finding("error", "plugin-config", message)
+    yield from _plugin_schema_findings(config, effective)
+
+
+def _ignored_plugin_files(override_dir: Path | None) -> Iterator[Finding]:
+    """A warning for each ``plugins/*.yml`` file, which is never read."""
+    from qdash.common.config.loader import PLUGIN_OVERRIDE_DIR
+
+    if override_dir is None:
+        return
+    try:
+        paths = sorted((override_dir / PLUGIN_OVERRIDE_DIR).glob("*.yml"))
+    except OSError:
+        # An unlistable directory is reported with the plugin files.
+        return
+    for path in paths:
+        if not path.name.startswith("."):
+            message = f"{path} is never read; name a plugin file <plugin id>.yaml"
+            yield Finding("warning", "plugin-config", message)
 
 
 @contextlib.contextmanager

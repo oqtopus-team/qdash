@@ -118,6 +118,18 @@ def test_config_overrides_are_read_only_and_announced(
     )
 
 
+@pytest.mark.parametrize("name", ["api", "user-flow-worker"])
+def test_a_host_qdash_home_never_reaches_the_plugin_services(
+    stacks: dict[str, dict[str, Any]], name: str
+) -> None:
+    # .env may hold the QDASH_HOME of `qdash server start`; in a container it would move the
+    # Qubex tree to $QDASH_HOME/data/plugins/qubex instead of the /app/config/qubex-config mount.
+    for stack, compose in stacks.items():
+        service = compose["services"][name]
+        assert service["environment"]["QDASH_HOME"] == "", stack
+        assert "/app/config/qubex-config" in mounts(service), stack
+
+
 def test_health_checks_match(stacks: dict[str, dict[str, Any]]) -> None:
     def healthchecks(compose: dict[str, Any]) -> dict[str, Any]:
         return {

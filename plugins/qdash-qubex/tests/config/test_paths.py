@@ -1,3 +1,6 @@
+import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -72,3 +75,28 @@ def test_a_host_config_path_missing_in_the_container_keeps_the_mount(
     monkeypatch.setattr(paths, "QUBEX_CONFIG_BASE", tmp_path)
 
     assert resolve_qubex_config_dir() == tmp_path
+
+
+def test_an_sdk_without_the_helper_reaches_the_version_handshake(tmp_path: Path) -> None:
+    """An SDK older than contract 1.4.0 must reject the plugin, not fail importing it."""
+    code = (
+        "import json\n"
+        "import qdash.plugin_sdk as sdk, qdash.plugin_sdk.runtime as runtime\n"
+        "del sdk.resolve_plugin_data_dir, runtime.resolve_plugin_data_dir\n"
+        "from qdash.plugin_sdk import PluginCompatibilityError\n"
+        "from qdash.plugin_sdk.compatibility import check_sdk_api_compatibility\n"
+        "from qdash_qubex.plugin import PLUGIN\n"
+        "try:\n"
+        "    check_sdk_api_compatibility(PLUGIN.sdk_api_version, plugin_name='qubex',"
+        " current='1.3.0')\n"
+        "    outcome = 'accepted'\n"
+        "except PluginCompatibilityError:\n"
+        "    outcome = 'rejected'\n"
+        "print(json.dumps([PLUGIN.sdk_api_version, outcome]))\n"
+    )
+    result = subprocess.run(  # noqa: S603 - this interpreter with fixed arguments
+        [sys.executable, "-c", code], capture_output=True, text=True, check=False, cwd=tmp_path
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == ["1.4.0", "rejected"]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING
 
@@ -154,11 +155,20 @@ def test_default_backend_prefers_the_environment(
     assert plugins_config.get_default_backend() == "env_backend"
 
 
+def _no_plugin_backends(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No installed plugin provides a backend, so the configured default is always kept."""
+    monkeypatch.setattr(
+        plugins_config,
+        "_installed_backends",
+        lambda: plugins_config._InstalledBackends(provided=(), complete=True),
+    )
+
+
 def test_default_backend_uses_the_configured_default(
     write_plugins_yaml: WritePluginsYaml, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("DEFAULT_BACKEND", "")
-    monkeypatch.setattr(plugins_config, "_plugin_backend_names", list)
+    _no_plugin_backends(monkeypatch)
     write_plugins_yaml("default_backend: configured\nbackends:\n  first: {}\n  second: {}\n")
 
     assert plugins_config.get_default_backend() == "configured"
@@ -210,7 +220,7 @@ def test_backend_work_pool_defaults_to_the_default_backend(
     write_plugins_yaml: WritePluginsYaml, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("DEFAULT_BACKEND", raising=False)
-    monkeypatch.setattr(plugins_config, "_plugin_backend_names", lambda: ["lab"])
+    _no_plugin_backends(monkeypatch)
     write_plugins_yaml("default_backend: lab\nbackends:\n  lab:\n    work_pool: lab-pool\n")
 
     assert plugins_config.get_backend_work_pool() == "lab-pool"
@@ -348,10 +358,9 @@ def installed(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
     monkeypatch.delenv("DEFAULT_BACKEND", raising=False)
 
     def install(*backends: str, every_plugin_loads: bool = True) -> None:
+        state = plugins_config._InstalledBackends(provided=backends, complete=every_plugin_loads)
         monkeypatch.setattr(plugins_config, "_plugin_backend_names", lambda: list(backends))
-        monkeypatch.setattr(
-            plugins_config, "_every_installed_plugin_loads", lambda: every_plugin_loads
-        )
+        monkeypatch.setattr(plugins_config, "_installed_backends", lambda: state)
 
     return install
 
@@ -426,18 +435,86 @@ def test_the_environment_default_never_gives_way(
     assert plugins_config.get_default_backend() == "qubex"
 
 
-def test_every_installed_plugin_loads_needs_no_error_and_no_disabled_plugin(
+def test_one_discovery_answers_both_the_backends_and_whether_every_plugin_loaded(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from types import SimpleNamespace
+
     from qdash.common.plugins import registry
 
-    monkeypatch.setattr(registry, "discover_plugins_with_errors", lambda: ((), ()))
-    monkeypatch.setattr(registry, "discover_disabled_plugins", lambda: ((), ()))
-    assert plugins_config._every_installed_plugin_loads()
+    spec = SimpleNamespace(backends=(SimpleNamespace(name="lab"), SimpleNamespace(name="sim")))
+    outcomes = iter([((), ("error",)), ((spec,), ())])
+    calls: list[str] = []
 
+    def discover() -> object:
+        calls.append("discover")
+        return next(outcomes)
+
+    monkeypatch.setattr(registry, "discover_plugins_with_errors", discover)
+    monkeypatch.setattr(registry, "discover_disabled_plugins", lambda: ((), ()))
+
+    # A failed first discovery is never combined with the backends of a later, retried one.
+    first = plugins_config._installed_backends()
+    assert first == plugins_config._InstalledBackends(provided=(), complete=False)
+    second = plugins_config._installed_backends()
+    assert second == plugins_config._InstalledBackends(provided=("lab", "sim"), complete=True)
+    assert calls == ["discover", "discover"]
+
+    monkeypatch.setattr(registry, "discover_plugins_with_errors", lambda: ((spec,), ()))
     monkeypatch.setattr(registry, "discover_disabled_plugins", lambda: ((), ("claim",)))
-    assert not plugins_config._every_installed_plugin_loads()
+    assert not plugins_config._installed_backends().complete
 
+
+def test_a_flaky_discovery_never_drives_a_fallback(
+    write_plugins_yaml: WritePluginsYaml, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from qdash.common.plugins import registry
+
+    monkeypatch.delenv("DEFAULT_BACKEND", raising=False)
+    spec = SimpleNamespace(backends=(SimpleNamespace(name="qubex_emulator"),))
+    # The plugin that provides qubex fails to load; the emulator's loads.
+    monkeypatch.setattr(registry, "discover_plugins_with_errors", lambda: ((spec,), ("error",)))
     monkeypatch.setattr(registry, "discover_disabled_plugins", lambda: ((), ()))
-    monkeypatch.setattr(registry, "discover_plugins_with_errors", lambda: ((), ("error",)))
-    assert not plugins_config._every_installed_plugin_loads()
+    write_plugins_yaml("default_backend: qubex\n")
+
+    assert plugins_config.get_default_backend() == "qubex"
+
+
+def test_a_backend_registered_in_process_is_kept_as_the_default(
+    write_plugins_yaml: WritePluginsYaml, installed: Callable[..., None]
+) -> None:
+    from qdash.workflow.backends import registry as backend_registry
+
+    installed("qubex_emulator")
+    write_plugins_yaml("default_backend: lab\n")
+    # A factory is enough: the default is resolved by name, without building the backend.
+    backend_registry.register_backend("lab", lambda config: None)  # ty: ignore[invalid-argument-type]
+    try:
+        assert plugins_config.get_default_backend() == "lab"
+    finally:
+        with backend_registry._registry_lock:
+            backend_registry._registered.pop("lab", None)
+
+
+def test_a_backend_registered_in_process_can_be_the_fallback(
+    write_plugins_yaml: WritePluginsYaml,
+    installed: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    installed("plugin_lab")
+    monkeypatch.setattr(plugins_config, "_registered_backend_names", lambda: frozenset({"zed"}))
+    write_plugins_yaml("default_backend: qubex\nbackends:\n  qubex: {}\n  zed: {}\n")
+
+    # Configured order wins: zed is configured, plugin_lab only installed.
+    assert plugins_config.get_default_backend() == "zed"
+
+
+def test_registered_backends_are_read_only_when_the_registry_is_imported(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delitem(sys.modules, "qdash.workflow.backends.registry", raising=False)
+
+    assert plugins_config._registered_backend_names() == frozenset()
+    assert "qdash.workflow.backends.registry" not in sys.modules

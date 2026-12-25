@@ -260,12 +260,10 @@ def plugins_section(
     enabled, the names of its ``config`` settings, and its ``plugins/<plugin id>.yaml``.
     ``error`` says, without quoting a value, why the configuration cannot be loaded.
     """
-    import yaml
     from pydantic import ValidationError
 
     from qdash.common.config.loader import (
         PluginsConfigError,
-        describe_yaml_error,
         list_plugin_override_files,
         load_plugins_layers,
     )
@@ -280,13 +278,15 @@ def plugins_section(
         "error": None,
     }
     try:
-        config = PluginsConfig(**load_plugins_layers(config_dir, override_dir, environ))
+        config = PluginsConfig.model_validate(
+            load_plugins_layers(config_dir, override_dir, environ)
+        )
     except PluginsConfigError as exc:
         section["error"] = str(exc)
     except ValidationError as exc:
         section["error"] = f"Invalid plugin configuration: {describe_validation_error(exc)}"
-    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
-        section["error"] = f"app/plugins.yaml cannot be read: {describe_yaml_error(exc)}"
+    except OSError as exc:
+        section["error"] = f"app/plugins.yaml cannot be read ({type(exc).__name__})"
     else:
         section["default_backend"] = config.default_backend or None
         section["entries"] = {

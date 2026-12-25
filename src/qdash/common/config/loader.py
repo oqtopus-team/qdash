@@ -63,6 +63,22 @@ class PluginsConfigError(ValueError):
     """``config/app/plugins.yaml`` is invalid; the message names each setting but no value."""
 
 
+class PluginsConfigYamlError(PluginsConfigError):
+    """A plugin configuration file ``path`` cannot be read as YAML; no text is quoted."""
+
+    def __init__(self, path: Path, exc: BaseException) -> None:
+        self.path = path
+        super().__init__(f"'{path}' cannot be read as YAML: {describe_yaml_error(exc)}")
+
+
+YAML_READ_ERRORS: Final = (OSError, ValueError, yaml.YAMLError)
+"""What reading a YAML file can raise: I/O, decoding, syntax, and constructor errors.
+
+PyYAML's constructors raise ``ValueError`` for an impossible value, such as the date
+``2026-13-01``; ``UnicodeDecodeError`` is a ``ValueError`` too.
+"""
+
+
 def is_valid_plugin_id(value: object) -> bool:
     """Whether ``value`` is a plugin id, a lowercase name such as ``my-lab``.
 
@@ -88,6 +104,11 @@ def describe_yaml_error(exc: BaseException) -> str:
         return "invalid YAML"
     if isinstance(exc, UnicodeDecodeError):
         return "not UTF-8 text"
+    if isinstance(exc, ValueError):
+        # Raised by a constructor, such as for the date 2026-13-01; its text quotes the value.
+        return "a value YAML cannot convert, such as an impossible date"
+    if isinstance(exc, RuntimeError):
+        return "a symbolic link that cannot be resolved"
     return f"cannot be read ({type(exc).__name__})"
 
 
@@ -152,23 +173,46 @@ def list_plugin_override_files(override_dir: Path | None) -> list[PluginOverride
     if override_dir is None:
         return []
     directory = override_dir / PLUGIN_OVERRIDE_DIR
-    if not directory.is_dir():
-        return []
-    root = override_dir.resolve()
+    try:
+        if not directory.is_dir():
+            return []
+        root = override_dir.resolve()
+        entries = sorted(directory.iterdir())
+    except (OSError, RuntimeError) as exc:
+        # The directory cannot be listed, as without read permission; report it as one entry.
+        problem = f"the directory cannot be listed ({type(exc).__name__})"
+        return [PluginOverrideFile(path=directory, plugin_id=None, problem=problem)]
     files: list[PluginOverrideFile] = []
-    for path in sorted(directory.iterdir()):
+    for path in entries:
         if path.name.startswith(".") or path.suffix != PLUGIN_OVERRIDE_SUFFIX:
             continue
         plugin_id = path.stem if is_valid_plugin_id(path.stem) else None
-        problem: str | None = None
-        if plugin_id is None:
-            problem = "the file name is not a plugin id followed by .yaml, such as 'my-lab.yaml'"
-        elif not path.resolve().is_relative_to(root):
-            problem = f"a symbolic link out of the override directory {override_dir}"
-        elif not path.is_file():
-            problem = "not a regular file"
-        files.append(PluginOverrideFile(path=path, plugin_id=plugin_id, problem=problem))
+        files.append(
+            PluginOverrideFile(
+                path=path,
+                plugin_id=plugin_id,
+                problem=_override_file_problem(path, plugin_id, root),
+            )
+        )
     return files
+
+
+def _override_file_problem(path: Path, plugin_id: str | None, root: Path) -> str | None:
+    """Why the plugin file ``path`` cannot be used, or None; the file is not read."""
+    if plugin_id is None:
+        return "the file name is not a plugin id followed by .yaml, such as 'my-lab.yaml'"
+    try:
+        # A symbolic link loop raises RuntimeError before Python 3.13 and OSError after.
+        resolved = path.resolve()
+    except (OSError, RuntimeError):
+        return "a symbolic link that cannot be resolved, such as a loop"
+    if not resolved.is_relative_to(root):
+        return f"a symbolic link out of the override directory {root}"
+    try:
+        is_file = path.is_file()
+    except OSError as exc:
+        return f"cannot be read ({type(exc).__name__})"
+    return None if is_file else "not a regular file"
 
 
 def read_plugin_override_file(
@@ -188,10 +232,18 @@ def read_plugin_override_file(
         raise PluginsConfigError(msg)
     try:
         data = yaml.safe_load(file.path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
-        msg = f"'{file.path}' cannot be read as YAML: {describe_yaml_error(exc)}"
-        # The cause would quote the file's text; drop it.
-        raise PluginsConfigError(msg) from None
+    except YAML_READ_ERRORS as exc:
+        error = PluginsConfigYamlError(file.path, exc)
+    else:
+        return _plugin_entry(file, data, environ)
+    # Raised outside the handler: the cause and the context would quote the file's text.
+    raise error
+
+
+def _plugin_entry(
+    file: PluginOverrideFile, data: object, environ: Mapping[str, str] | None
+) -> dict[str, Any]:
+    """Check the parsed ``data`` of ``file`` and expand its environment references."""
     if data is None:
         return {}
     if not isinstance(data, dict):
@@ -225,8 +277,21 @@ def _read_plugins_layer(
         raise PluginsConfigError(msg)
     if not path.exists():
         return {}
-    with path.open(encoding="utf-8") as f:
-        data = yaml.safe_load(f)
+    try:
+        with path.open(encoding="utf-8") as f:
+            data = yaml.safe_load(f)
+    except YAML_READ_ERRORS as exc:
+        error = PluginsConfigYamlError(path, exc)
+    else:
+        return _plugins_layer_mapping(data, label, environ)
+    # Raised outside the handler: the cause and the context would quote the file's text.
+    raise error
+
+
+def _plugins_layer_mapping(
+    data: object, label: str, environ: Mapping[str, str] | None
+) -> dict[str, Any]:
+    """The parsed ``app/plugins.yaml`` of one layer, with environment references expanded."""
     if data is None:
         return {}
     if isinstance(data, dict):

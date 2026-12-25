@@ -702,3 +702,113 @@ def test_the_environment_is_restored_when_a_schema_raises(
 
     assert seen == ["from-file"]
     assert dict(os.environ) == before
+
+
+@pytest.mark.parametrize(
+    ("relative", "content", "setting"),
+    [
+        ("plugins/slack.yaml", "enable: false\n", None),
+        ("app/plugins.yaml", "plugins:\n  slack:\n    enable: false\n", "plugins.slack.enable"),
+        ("app/plugins.yaml", "defualt_backend: qubex\n", "defualt_backend"),
+        ("app/plugins.yaml", "backends:\n  lab:\n    adaptor: lab:B\n", "backends.lab.adaptor"),
+    ],
+)
+def test_misspelled_plugin_settings_are_errors(
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    relative: str,
+    content: str,
+    setting: str | None,
+) -> None:
+    path = tmp_path / "site" / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+
+    status, report = _validate(capsys, tmp_path, _env(tmp_path), SITE)
+
+    assert status == 1
+    assert _codes(report, "errors") == ["plugin-config"]
+    message = report["errors"][0]["message"]
+    # A plugin file rejects unknown settings itself; app/plugins.yaml only in validate.
+    assert ("sets 'enable'" if setting is None else repr(setting)) in message
+
+
+def test_settings_inside_a_plugins_config_are_left_to_its_schema(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    _plugin_file(tmp_path, "my-lab.yaml", "config:\n  anything_goes: 1\n")
+    path = tmp_path / "site" / "app" / "plugins.yaml"
+    path.parent.mkdir(parents=True)
+    path.write_text("backends:\n  lab:\n    options:\n      free_form: 1\n", encoding="utf-8")
+
+    status, report = _validate(capsys, tmp_path, _env(tmp_path), SITE)
+
+    assert status == 0, report
+
+
+@pytest.mark.parametrize(
+    "relative", ["plugins/slack.yaml", "app/plugins.yaml", "app/settings.yaml"]
+)
+def test_a_value_yaml_cannot_convert_is_reported_once_without_it(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, relative: str
+) -> None:
+    path = tmp_path / "site" / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"date: 2026-13-01\nnote: {LEAKED}\n", encoding="utf-8")
+
+    status, report = _validate(capsys, tmp_path, _env(tmp_path), SITE)
+    view = _view(capsys, tmp_path, _env(tmp_path), SITE)
+
+    assert status == 1
+    assert _codes(report, "errors") == ["override-yaml"]
+    assert "a value YAML cannot convert" in report["errors"][0]["message"]
+    for document in (report, view):
+        assert LEAKED not in json.dumps(document)
+        assert "13-01" not in json.dumps(document)
+
+
+def test_a_non_string_key_neither_crashes_view_nor_validate(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    path = tmp_path / "site" / "app" / "plugins.yaml"
+    path.parent.mkdir(parents=True)
+    path.write_text("1: x\nplugins:\n  2:\n    enabled: true\n", encoding="utf-8")
+
+    view = _view(capsys, tmp_path, _env(tmp_path), SITE)
+    status, report = _validate(capsys, tmp_path, _env(tmp_path), SITE)
+
+    assert "Invalid plugin configuration" in view["plugins"]["error"]
+    assert status == 1
+    assert _codes(report, "errors") == ["plugin-config"]
+
+
+def test_a_symbolic_link_loop_neither_crashes_view_nor_validate(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    (tmp_path / "site" / "plugins").mkdir(parents=True)
+    loop = tmp_path / "site" / "plugins" / "slack.yaml"
+    loop.symlink_to(loop)
+
+    view = _view(capsys, tmp_path, _env(tmp_path), SITE)
+    status, report = _validate(capsys, tmp_path, _env(tmp_path), SITE)
+
+    assert "cannot be resolved" in view["plugins"]["error"]
+    assert status == 1
+    assert "plugin-config" in _codes(report, "errors")
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any directory")
+def test_an_unlistable_plugins_directory_neither_crashes_view_nor_validate(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    directory = _plugin_file(tmp_path, "slack.yaml", "enabled: true\n").parent
+    directory.chmod(0o000)
+    try:
+        view = _view(capsys, tmp_path, _env(tmp_path), SITE)
+        status, report = _validate(capsys, tmp_path, _env(tmp_path), SITE)
+    finally:
+        directory.chmod(0o755)
+
+    assert "cannot be listed" in view["plugins"]["error"]
+    assert status == 1
+    assert _codes(report, "errors") == ["plugin-config"]

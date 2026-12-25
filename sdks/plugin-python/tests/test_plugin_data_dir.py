@@ -148,3 +148,64 @@ def test_a_plugin_id_that_could_leave_the_plugins_directory_is_rejected(
 def test_a_non_string_plugin_id_is_rejected() -> None:
     with pytest.raises(ValueError, match="Invalid plugin id"):
         resolve_plugin_data_dir(None, environ={})  # ty: ignore[invalid-argument-type]
+
+
+def test_a_qdash_home_is_used_as_given_spaces_included(tmp_path: Path) -> None:
+    home = tmp_path / " spaced home "
+
+    resolved = resolve_plugin_data_dir("my-lab", environ={"QDASH_HOME": str(home)})
+
+    assert resolved == home.resolve() / "data" / "plugins" / "my-lab"
+    assert resolved.parent.parent.parent.name == " spaced home "
+
+
+def test_a_blank_qdash_home_is_unset(tmp_path: Path) -> None:
+    container = tmp_path / "container"
+    container.mkdir()
+
+    resolved = resolve_plugin_data_dir(
+        "my-lab", container_path=container, environ={"QDASH_HOME": "  "}
+    )
+
+    assert resolved == container
+
+
+def test_tilde_in_qdash_home_expands_against_the_given_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path / "process-home"))
+    environ = {"HOME": str(tmp_path / "given-home"), "QDASH_HOME": "~/qdash"}
+
+    resolved = resolve_plugin_data_dir("my-lab", environ=environ)
+
+    assert resolved == (tmp_path / "given-home").resolve() / "qdash/data/plugins/my-lab"
+
+
+def test_tilde_in_an_env_variable_expands_against_the_given_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path / "process-home"))
+    (tmp_path / "given-home" / "repo").mkdir(parents=True)
+    environ = {"HOME": str(tmp_path / "given-home"), "MY_LAB_DATA": "~/repo"}
+
+    resolved = resolve_plugin_data_dir("my-lab", env_name="MY_LAB_DATA", environ=environ)
+
+    assert resolved == (tmp_path / "given-home" / "repo").resolve()
+
+
+def test_the_xdg_fallback_uses_the_given_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path / "process-home"))
+
+    resolved = resolve_plugin_data_dir("my-lab", environ={"HOME": str(tmp_path / "given")})
+
+    assert resolved == (tmp_path / "given").resolve() / ".local/share/qdash/data/plugins/my-lab"
+
+
+def test_tilde_in_xdg_data_home_expands_against_the_given_home(tmp_path: Path) -> None:
+    environ = {"HOME": str(tmp_path), "XDG_DATA_HOME": "~/data"}
+
+    resolved = resolve_plugin_data_dir("my-lab", environ=environ)
+
+    assert resolved == tmp_path.resolve() / "data/qdash/data/plugins/my-lab"

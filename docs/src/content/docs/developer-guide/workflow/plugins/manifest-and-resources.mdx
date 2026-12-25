@@ -145,11 +145,23 @@ config:
   bot_token: ${QDASH_SLACK_BOT_TOKEN}
 ```
 
-Only files named after a plugin id with the `.yaml` suffix are read. A file with another name, a
-setting other than `enabled` and `config`, invalid YAML, or a symbolic link out of the override
-directory stops the configuration from loading; the error names the file and the setting, never
-a value. `qdash server config validate` reports the same problems before a start, and also
-checks each enabled, installed plugin's `config` against its `config_schema`.
+QDash treats the files in `plugins/` as follows:
+
+| File | Handling |
+| --- | --- |
+| `<plugin id>.yaml`, such as `slack.yaml` | Read and merged |
+| A hidden file, such as `.slack.yaml` | Ignored |
+| Any other suffix, such as `slack.yml` or `README.md` | Ignored; `qdash server config validate` warns about a `.yml` file |
+| Any other `.yaml` name, such as `My Lab.yaml` | Rejected |
+
+A rejected file stops the configuration from loading, as does a file that sets anything other
+than `enabled` and `config`, does not parse as YAML, holds a value YAML cannot convert (such as
+the date `2026-13-01`), or is a symbolic link that leaves the override directory or cannot be
+resolved. So does a `plugins/` directory that cannot be listed. The error names the file and
+the setting, never a value. `qdash server config validate` reports the same problems before a
+start. It also reports unknown settings in `app/plugins.yaml`, at the top level and in each
+`plugins` and `backends` entry, such as a misspelled `enable`; the services ignore them. Last,
+it checks each enabled, installed plugin's `config` against the plugin's `config_schema`.
 
 QDash never loads the entry point of a disabled plugin; `list` and `doctor` still report it.
 The API and the workflow workers read `plugins.yaml` once per process, and

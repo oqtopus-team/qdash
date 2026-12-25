@@ -10,7 +10,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Final
 
-from qdash.plugin_sdk import resolve_plugin_data_dir
 from qdash.plugin_sdk.runtime import CONTAINER_CONFIG_DIR
 
 QUBEX_PLUGIN_ID: Final = "qubex"
@@ -36,6 +35,11 @@ def resolve_qubex_config_dir() -> Path:
     ``$QDASH_HOME/data/plugins/qubex`` when ``QDASH_HOME`` is set, then the container path,
     then the repository-local tree (see ``qdash.plugin_sdk.resolve_plugin_data_dir``).
     """
+    # Imported on first use, not with the plugin: an SDK older than contract 1.4.0 lacks it,
+    # and QDash must reach the version handshake of the PluginSpec to reject the plugin with
+    # an incompatibility error instead of an ImportError while loading its entry point.
+    from qdash.plugin_sdk import resolve_plugin_data_dir
+
     return resolve_plugin_data_dir(
         QUBEX_PLUGIN_ID,
         env_name=CONFIG_PATH_ENV,

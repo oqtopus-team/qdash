@@ -229,7 +229,9 @@ first rule that applies wins:
    external Git checkout. A missing path is skipped, because Docker Compose passes the host's
    value into containers, where only the mount point exists.
 2. `$QDASH_HOME/data/plugins/<plugin id>` when `QDASH_HOME` is set, so each instance of
-   `qdash server start` keeps its own data without any setting.
+   `qdash server start` keeps its own data without any setting. The Docker Compose files set
+   `QDASH_HOME` empty in the API and worker containers, so a host value in `.env` never hides
+   their mounts.
 3. `container_path` when it exists, such as a Docker Compose mount.
 4. `repo_local_path`, resolved against the current directory, for a source checkout.
 5. `container_path`, else `$XDG_DATA_HOME/qdash/data/plugins/<plugin id>`.

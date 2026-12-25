@@ -42,6 +42,30 @@ _XDG_DATA_HOME_ENV: Final = "XDG_DATA_HOME"
 _PLUGIN_ID_PATTERN: Final = re.compile(r"^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$")
 
 
+def _user_home(environ: Mapping[str, str] | None) -> Path:
+    """``HOME`` of ``environ`` when it sets one, else the home of this process's user."""
+    if environ is not None:
+        home = environ.get("HOME", "")
+        if home.strip():
+            return Path(home)
+    return Path.home()
+
+
+def _expand_user(value: str, environ: Mapping[str, str] | None) -> Path:
+    """``value`` with a leading ``~`` expanded against ``environ``'s ``HOME``.
+
+    Without ``environ`` this is ``Path.expanduser``. ``~user`` always names that user's home.
+    """
+    path = Path(value)
+    if environ is None or not value.startswith("~"):
+        return path.expanduser()
+    head, _separator, tail = value[1:].replace(os.sep, "/").partition("/")
+    if head:
+        return path.expanduser()
+    home = _user_home(environ)
+    return home / tail if tail else home
+
+
 def _first_existing_env_path(
     names: tuple[str, ...], environ: Mapping[str, str] | None = None
 ) -> Path | None:
@@ -50,7 +74,7 @@ def _first_existing_env_path(
         value = env.get(name, "")
         if not value:
             continue
-        path = Path(value).expanduser().resolve()
+        path = _expand_user(value, environ).resolve()
         if path.exists():
             return path
     return None
@@ -105,7 +129,9 @@ def resolve_plugin_data_dir(
        QDash home.
 
     Nothing is created; a plugin creates the directory when it first writes to it.
-    ``environ`` replaces ``os.environ`` for every variable read, which a test can use.
+    ``environ`` replaces ``os.environ`` for every variable read, ``HOME`` included: a leading
+    ``~`` and the default ``~/.local/share`` use its ``HOME`` when it sets one. A blank
+    variable counts as unset; any other value is used as given, without trimming spaces.
 
     Raises:
         ValueError: ``plugin_id`` is not a plugin id, a lowercase name such as ``my-lab``;
@@ -117,20 +143,24 @@ def resolve_plugin_data_dir(
     env = os.environ if environ is None else environ
     if env_name is not None and len(env_name) > 0:
         names = (env_name,) if isinstance(env_name, str) else env_name
-        configured = _first_existing_env_path(names, env)
+        configured = _first_existing_env_path(names, environ)
         if configured is not None:
             return configured
-    home = env.get(_QDASH_HOME_ENV, "").strip()
-    if home:
-        return Path(home).expanduser().resolve() / "data" / "plugins" / plugin_id
+    # A blank value is unset; any other value is a path, kept as given, spaces included.
+    home = env.get(_QDASH_HOME_ENV, "")
+    if home.strip():
+        return _expand_user(home, environ).resolve() / "data" / "plugins" / plugin_id
     if container_path is not None and container_path.exists():
         return container_path
     if repo_local_path is not None:
         return repo_local_path.resolve()
     if container_path is not None:
         return container_path
-    data_home = env.get(_XDG_DATA_HOME_ENV, "").strip()
-    base = Path(data_home).expanduser() if data_home else Path.home() / ".local" / "share"
+    data_home = env.get(_XDG_DATA_HOME_ENV, "")
+    if data_home.strip():
+        base = _expand_user(data_home, environ)
+    else:
+        base = _user_home(environ) / ".local" / "share"
     return base.resolve() / "qdash" / "data" / "plugins" / plugin_id
 
 

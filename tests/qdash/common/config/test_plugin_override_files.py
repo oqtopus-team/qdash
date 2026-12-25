@@ -189,8 +189,9 @@ def test_invalid_yaml_raises_without_quoting_the_file(layers: tuple[Path, Path])
         ConfigLoader.load_plugins()
 
     assert LEAKED not in str(info.value)
+    # Neither the cause nor the context, which would quote the file's text, is kept.
     assert info.value.__cause__ is None
-    assert info.value.__suppress_context__
+    assert info.value.__context__ is None
 
 
 def test_a_file_that_is_not_a_mapping_raises(layers: tuple[Path, Path]) -> None:
@@ -244,3 +245,97 @@ def test_an_explicit_environment_expands_references(tmp_path: Path) -> None:
 
     assert "ONLY_HERE" not in os.environ
     assert data == {"plugins": {"slack": {"config": {"a": "x", "b": "$MISSING_VAR"}}}}
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        f"config:\n  date: 2026-13-01\n  token: {LEAKED}\n",
+        f"config:\n  at: 2026-02-30\n  # {LEAKED}\n",
+    ],
+)
+def test_a_value_yaml_cannot_convert_raises_without_quoting_it(
+    layers: tuple[Path, Path], content: str
+) -> None:
+    _, override = layers
+    _write(override / "plugins/slack.yaml", content)
+
+    with pytest.raises(PluginsConfigError, match="a value YAML cannot convert") as info:
+        ConfigLoader.load_plugins()
+
+    assert LEAKED not in str(info.value)
+    assert "-13-01" not in str(info.value)
+    assert "-02-30" not in str(info.value)
+    assert info.value.__cause__ is None
+    assert info.value.__context__ is None
+
+
+def test_an_invalid_app_plugins_yaml_raises_a_sanitized_error(layers: tuple[Path, Path]) -> None:
+    base, _ = layers
+    _write(base / "app/plugins.yaml", f"plugins:\n  slack:\n    config: [{LEAKED}\n")
+
+    with pytest.raises(PluginsConfigError, match=r"invalid YAML at line \d+") as info:
+        ConfigLoader.load_plugins()
+
+    assert LEAKED not in str(info.value)
+    assert info.value.__context__ is None
+
+
+def test_a_symbolic_link_loop_is_a_problem_not_a_crash(layers: tuple[Path, Path]) -> None:
+    _, override = layers
+    (override / "plugins").mkdir()
+    loop = override / "plugins/slack.yaml"
+    loop.symlink_to(loop)
+
+    [file] = list_plugin_override_files(override)
+    assert file.problem is not None
+    assert "cannot be resolved" in file.problem
+    with pytest.raises(PluginsConfigError, match="cannot be resolved"):
+        ConfigLoader.load_plugins()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any directory")
+def test_an_unlistable_plugins_directory_is_a_problem_not_a_crash(
+    layers: tuple[Path, Path],
+) -> None:
+    _, override = layers
+    directory = override / "plugins"
+    _write(directory / "slack.yaml", "enabled: false\n")
+    directory.chmod(0o000)
+    try:
+        [file] = list_plugin_override_files(override)
+        with pytest.raises(PluginsConfigError, match="cannot be listed") as info:
+            ConfigLoader.load_plugins()
+    finally:
+        directory.chmod(0o755)
+
+    assert file.path == directory
+    assert file.plugin_id is None
+    assert "PermissionError" in str(info.value)
+
+
+def test_a_non_string_key_is_a_validation_error_not_a_type_error(
+    layers: tuple[Path, Path],
+) -> None:
+    base, _ = layers
+    _write(base / "app/plugins.yaml", "1: x\nplugins:\n  2:\n    enabled: true\n")
+
+    with pytest.raises(PluginsConfigError, match="Invalid plugin configuration"):
+        plugins_config.load_plugins_config()
+
+
+def test_unknown_settings_are_named_by_their_dotted_path() -> None:
+    data = {
+        "default_backend": "lab",
+        "defualt_backend": "x",
+        1: "x",
+        "plugins": {"slack": {"enable": False, "config": {"anything": 1}}},
+        "backends": {"lab": {"adaptor": "x", "options": {"free": 1}}},
+    }
+
+    assert plugins_config.unknown_plugin_settings(data) == [
+        "defualt_backend",
+        "1",
+        "plugins.slack.enable",
+        "backends.lab.adaptor",
+    ]
