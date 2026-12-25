@@ -638,10 +638,11 @@ def test_an_ephemeral_demo_inherits_no_hardware_config_or_credentials(
     steps = local.build_steps(plan, ServerOptions(dev=dev), LocalOptions(ephemeral=True, demo=True))
     for step in steps:
         for name in HOST_HARDWARE_ENV:
-            if name not in {"DEFAULT_BACKEND", "CONFIG_PATH"}:
+            if name not in {"DEFAULT_BACKEND", "CONFIG_PATH", "QDASH_CONFIG_OVERRIDE_DIR"}:
                 assert name not in step.env, f"{name} leaks into {step.name}"
         assert step.env["DEFAULT_BACKEND"] == "qubex_emulator"
         assert step.env["CONFIG_PATH"] == str(plan.layout.config_tree_dir)
+        assert step.env["QDASH_CONFIG_OVERRIDE_DIR"] == str(plan.layout.config_override_dir)
         assert step.env["CALIB_DATA_PATH"] == str(plan.layout.calib_dir)
         assert step.env["QDASH_LOG_DIR"] == str(plan.layout.logs_dir)
 
@@ -715,15 +716,36 @@ def test_service_env_keeps_an_explicit_prefect_url_and_override_dir(tmp_path: Pa
         assert env[name] == value
 
 
-def test_an_isolated_demo_links_to_its_prefect_and_reads_no_override_dir(tmp_path: Path) -> None:
+@pytest.mark.parametrize("inherited_override", [{"QDASH_CONFIG_OVERRIDE_DIR": "/lab/config.d"}, {}])
+def test_an_isolated_demo_links_to_its_prefect_and_reads_no_override_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inherited_override: dict[str, str]
+) -> None:
+    """The demo's override directory is one that never exists, never /app/config.d.
+
+    Unset, QDASH_CONFIG_OVERRIDE_DIR would let resolve_config_override_dir fall back to a
+    container's /app/config.d; the temporary home's config.d is never created.
+    """
+    from qdash.common.config import paths as config_paths
+
+    container_config = tmp_path / "app" / "config"
+    container_override = tmp_path / "app" / "config.d"
+    for directory in (container_config, container_override):
+        directory.mkdir(parents=True)
+    monkeypatch.setattr(config_paths, "CONFIG_DIR", container_config)
+    monkeypatch.setattr(config_paths, "CONFIG_OVERRIDE_DIR", container_override)
     plan = _plan(tmp_path)
-    inherited = {
-        "QDASH_PREFECT_PUBLIC_URL": "https://prefect.lab.example",
-        "QDASH_CONFIG_OVERRIDE_DIR": "/lab/config.d",
-    }
+    plan.layout.create()
+    inherited = {"QDASH_PREFECT_PUBLIC_URL": "https://prefect.lab.example", **inherited_override}
+
     env = local.service_env(plan.layout, plan.ports, None, inherited, isolated_demo=True)
+
     assert env["QDASH_PREFECT_PUBLIC_URL"] == "http://127.0.0.1:14200"
-    assert "QDASH_CONFIG_OVERRIDE_DIR" not in env
+    assert env["QDASH_CONFIG_OVERRIDE_DIR"] == str(plan.layout.config_override_dir)
+    assert not plan.layout.config_override_dir.exists()
+    monkeypatch.setenv("QDASH_CONFIG_OVERRIDE_DIR", env["QDASH_CONFIG_OVERRIDE_DIR"])
+    resolved = config_paths.resolve_config_override_dir(container_config)
+    assert resolved == plan.layout.config_override_dir.resolve()
+    assert resolved != container_override
 
 
 def test_every_step_links_flow_runs_to_the_managed_prefect(tmp_path: Path) -> None:

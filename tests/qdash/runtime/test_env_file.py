@@ -89,3 +89,37 @@ def test_a_file_in_an_unsearchable_directory_is_an_error(tmp_path: Path) -> None
             load_env_file(str(locked / "qdash.env"), {})
     finally:
         locked.chmod(0o700)
+
+
+def test_a_reassignment_builds_on_the_earlier_value(tmp_path: Path) -> None:
+    env_file = tmp_path / "qdash.env"
+    env_file.write_text("CALIB_DATA_PATH=/srv/qdash\nCALIB_DATA_PATH=${CALIB_DATA_PATH}/runs\n")
+    env: dict[str, str] = {}
+
+    assert load_env_file(str(env_file), env) == ["CALIB_DATA_PATH"]
+
+    assert env == {"CALIB_DATA_PATH": "/srv/qdash/runs"}
+
+
+def test_a_reassignment_still_ranks_below_the_environment(tmp_path: Path) -> None:
+    env_file = tmp_path / "qdash.env"
+    env_file.write_text(
+        "CALIB_DATA_PATH=/srv/qdash\n"
+        "CALIB_DATA_PATH=${CALIB_DATA_PATH}/runs\n"
+        "LOG_DIR=${CALIB_DATA_PATH}/logs\n"
+    )
+    env = {"CALIB_DATA_PATH": "/from/shell"}
+
+    assert load_env_file(str(env_file), env) == ["LOG_DIR"]
+
+    assert env == {"CALIB_DATA_PATH": "/from/shell", "LOG_DIR": "/from/shell/logs"}
+
+
+def test_an_unparsable_statement_is_skipped(tmp_path: Path) -> None:
+    env_file = tmp_path / "qdash.env"
+    env_file.write_text("GOOD=1\nthis is not an assignment\nALSO_GOOD=2\n")
+    env: dict[str, str] = {}
+
+    load_env_file(str(env_file), env)
+
+    assert env == {"GOOD": "1", "ALSO_GOOD": "2"}

@@ -175,9 +175,11 @@ deep-merged over the bundled file, as files in `/app/config.d` are in Docker Com
 file, such as `app/logging/prefect.yaml`, replaces the bundled one instead.
 
 A local instance reads the override directory `config.d` in its home,
-`~/.local/share/qdash/config.d` by default. `--config-override-dir` or `QDASH_CONFIG_OVERRIDE_DIR`
-names another directory, and `qdash worker start` reads only the one they name.
-`--ephemeral --demo` reads no override directory.
+`~/.local/share/qdash/config.d` by default, unless `--config-override-dir` or
+`QDASH_CONFIG_OVERRIDE_DIR` names another directory. `qdash worker start` reads the directory
+those name; without either, it reads `/app/config.d` only when it uses the container's
+`/app/config`, as in Docker Compose. `--ephemeral --demo` reads no override directory, not even
+`/app/config.d`.
 
 Keep QDash's server files out of `~/.config/qdash` (`$XDG_CONFIG_HOME/qdash`). That directory
 holds only the `config.toml` that `qdash config init` writes for the SDK, and the server never

@@ -95,7 +95,10 @@ def service_env(
     settings, and service credentials, keeps logs, calibration data, and the configuration tree
     in the temporary home, and makes ``qubex_emulator`` the default backend, so the demo never
     reaches a real device, account, or lab data whatever the shell or ``.env`` exports. Its
-    Prefect links always point at its own server, and it reads no override directory.
+    Prefect links always point at its own server, and it reads no override directory: its
+    ``QDASH_CONFIG_OVERRIDE_DIR`` is the temporary home's ``config.d``, which nothing creates.
+    Leaving the variable unset would not do, because ``resolve_config_override_dir`` then falls
+    back to a container's ``/app/config.d``.
     """
     env = _with_own_bin(dict(os.environ if environ is None else environ))
     for name in ("MONGO_INITDB_ROOT_USERNAME", "MONGO_INITDB_ROOT_PASSWORD"):
@@ -140,7 +143,7 @@ def service_env(
         env["UI_PORT"] = str(served_on)
     if isolated_demo or not env.get(PREFECT_PUBLIC_URL_ENV, "").strip():
         env[PREFECT_PUBLIC_URL_ENV] = f"http://{LOOPBACK}:{ports.prefect}"
-    if not isolated_demo and not env.get(CONFIG_OVERRIDE_DIR_ENV, "").strip():
+    if isolated_demo or not env.get(CONFIG_OVERRIDE_DIR_ENV, "").strip():
         env[CONFIG_OVERRIDE_DIR_ENV] = str(layout.config_override_dir)
     if credentials is not None:
         env["MONGO_INITDB_ROOT_USERNAME"] = credentials.username

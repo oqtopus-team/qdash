@@ -33,7 +33,8 @@ dependencies = [
     "prefect[dask]==3.9.8",
     "pydantic>=2.8.0",
     "pydantic-settings>=2.0.0",
-    # Not imported directly; keeps the security floor on pydantic-settings' python-dotenv.
+    # qdash.runtime.env_file parses --env-file with it (dotenv.parser, dotenv.variables);
+    # the floor is also the security minimum for pydantic-settings' python-dotenv.
     "python-dotenv>=1.2.2",
     "python-json-logger>=3.3.0",
     "python-multipart>=0.0.27",
