@@ -1,0 +1,69 @@
+name: hadolint
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+    paths:
+      - "Dockerfile"
+      - "Dockerfile.*"
+      - "**/Dockerfile"
+      - "**/Dockerfile.*"
+      - ".hadolint.yaml"
+      - ".github/workflows/hadolint.yml"
+  pull_request:
+    branches:
+      - main
+      - develop
+    paths:
+      - "Dockerfile"
+      - "Dockerfile.*"
+      - "**/Dockerfile"
+      - "**/Dockerfile.*"
+      - ".hadolint.yaml"
+      - ".github/workflows/hadolint.yml"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hadolint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      # Keep the version in step with HADOLINT_VERSION in .devcontainer/Dockerfile and flake.nix.
+      - name: Install verified hadolint
+        shell: bash
+        env:
+          HADOLINT_SHA256: f6b18723466c74b16396a3d9a7018a7822592978a7246ddb6f4e2de1357706b3
+          HADOLINT_VERSION: 2.17.0
+        run: |
+          install_dir="${RUNNER_TEMP}/hadolint"
+          binary="${install_dir}/hadolint"
+          mkdir -p "${install_dir}"
+          curl --fail --location --silent --show-error \
+            --output "${binary}" \
+            "https://github.com/hadolint/hadolint/releases/download/v${HADOLINT_VERSION}/hadolint-linux-x86_64"
+          echo "${HADOLINT_SHA256}  ${binary}" | sha256sum --check -
+          chmod +x "${binary}"
+          echo "${install_dir}" >> "${GITHUB_PATH}"
+
+      # Same file set and policy (.hadolint.yaml) as `task lint-dockerfiles`.
+      - name: Lint Dockerfiles
+        shell: bash
+        run: |
+          hadolint --version
+          git ls-files -z -- Dockerfile 'Dockerfile.*' '*/Dockerfile' '*/Dockerfile.*' \
+            | xargs -0 hadolint

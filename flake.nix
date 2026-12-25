@@ -35,6 +35,53 @@
           zlib
         ];
 
+        # Upstream hadolint release binary, pinned to HADOLINT_VERSION in
+        # .devcontainer/Dockerfile and .github/workflows/hadolint.yml so local
+        # Dockerfile lint results match CI. nixpkgs lags several releases behind.
+        hadolintVersion = "2.17.0";
+        hadolintBinaries = {
+          aarch64-darwin = {
+            name = "macos-arm64";
+            sha256 = "bb33421eb8104943f62039656aeb8396a2fbc129a3f83f658217c54ca10c04f2";
+          };
+          x86_64-darwin = {
+            name = "macos-x86_64";
+            sha256 = "e72f0589bdc81a19cc83e4f5ca2f8c74be812fc6c158aacc04a3b56cfe944dc4";
+          };
+          x86_64-linux = {
+            name = "linux-x86_64";
+            sha256 = "f6b18723466c74b16396a3d9a7018a7822592978a7246ddb6f4e2de1357706b3";
+          };
+          aarch64-linux = {
+            name = "linux-arm64";
+            sha256 = "10253e832d05a2a0abeae267260d2b046517b7e6249340f55672b6eb300f6ecf";
+          };
+        };
+        hadolintBinary = hadolintBinaries.${system};
+        hadolint = pkgs.stdenvNoCC.mkDerivation {
+          pname = "hadolint";
+          version = hadolintVersion;
+          src = pkgs.fetchurl {
+            url = "https://github.com/hadolint/hadolint/releases/download/v${hadolintVersion}/hadolint-${hadolintBinary.name}";
+            inherit (hadolintBinary) sha256;
+          };
+          dontUnpack = true;
+          dontConfigure = true;
+          dontBuild = true;
+          # The Linux release is a static binary and the macOS release is signed.
+          dontFixup = true;
+          installPhase = ''
+            runHook preInstall
+            install -Dm0755 "$src" "$out/bin/hadolint"
+            runHook postInstall
+          '';
+          meta = {
+            description = "Dockerfile linter";
+            homepage = "https://github.com/hadolint/hadolint";
+            platforms = builtins.attrNames hadolintBinaries;
+          };
+        };
+
         # Official CodeQL bundle (CLI plus precompiled query packs) for
         # `task code-quality-local`. It stays out of the default shell because it
         # is large and distributed under the GitHub CodeQL Terms and Conditions.
@@ -116,7 +163,10 @@
             trufflehog
             uv
           ]
-          ++ [ betterleaks ];
+          ++ [
+            betterleaks
+            hadolint
+          ];
 
           env = {
             UV_LINK_MODE = "copy";

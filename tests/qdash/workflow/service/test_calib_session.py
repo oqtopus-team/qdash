@@ -35,6 +35,17 @@ from qdash.workflow.service._internal.settings import (
 from qdash.workflow.service.steps import Step
 from qdash.workflow.service.targets import QubitTargets
 
+ONE_QUBIT_CALLS = [
+    TaskCall(name="CheckRabi"),
+    TaskCall(name="CreateHPIPulse"),
+    TaskCall(name="CreatePIPulse"),
+]
+TWO_QUBIT_CALLS = [
+    TaskCall(name="CheckCrossResonance"),
+    TaskCall(name="CreateZX90"),
+    TaskCall(name="CheckZX90"),
+]
+
 LIFECYCLE = "qdash.workflow.service._internal.runtime.execution_lifecycle"
 
 
@@ -1299,7 +1310,6 @@ def test_single_step_without_api_reservation_creates_one_execution(
 
 def test_two_qubit_steps_reuse_their_pipeline_execution(pipeline_execution_env, monkeypatch):
     from qdash.workflow.service.steps import TwoQubit
-    from qdash.workflow.service.tasks import FULL_2Q_TASKS
 
     env = pipeline_execution_env
     scheduler = MagicMock()
@@ -1325,7 +1335,7 @@ def test_two_qubit_steps_reuse_their_pipeline_execution(pipeline_execution_env, 
         QubitTargets(["0", "1"]),
         steps=[
             TwoQubit(tasks=[TaskCall(name="CheckCrossResonance")]),
-            TwoQubit(step_id="two_qubit_calibration", tasks=FULL_2Q_TASKS),
+            TwoQubit(step_id="two_qubit_calibration", tasks=TWO_QUBIT_CALLS),
         ],
     )
     assert len(env.records) == 2
@@ -1363,15 +1373,14 @@ def test_pipeline_plan_includes_later_configuration_and_target_pairs(pipeline_wi
     from qdash.workflow.service._internal.pipeline_resources import plan_pipeline_resources
     from qdash.workflow.service.steps import ConfigureAll, OneQubit, TwoQubit
     from qdash.workflow.service.targets import CouplingTargets
-    from qdash.workflow.service.tasks import CHECK_1Q_TASKS, FULL_2Q_TASKS
 
     scope = plan_pipeline_resources(
         "chip-1",
         CouplingTargets([("0", "1"), ("8", "12")]),
         [
-            OneQubit(tasks=CHECK_1Q_TASKS),
+            OneQubit(tasks=ONE_QUBIT_CALLS),
             ConfigureAll(mux_ids=[1]),
-            TwoQubit(tasks=FULL_2Q_TASKS),
+            TwoQubit(tasks=TWO_QUBIT_CALLS),
         ],
     )
     assert not scope.exclusive
@@ -1390,11 +1399,10 @@ def test_coupling_override_plans_only_the_selected_pairs(pipeline_wiring):
     from qdash.workflow.service._internal.pipeline_resources import plan_pipeline_resources
     from qdash.workflow.service.steps import TwoQubit
     from qdash.workflow.service.targets import CouplingTargets
-    from qdash.workflow.service.tasks import FULL_2Q_TASKS
 
     targets, steps = override_pipeline(
         CouplingTargets([("8", "12")]),
-        [TwoQubit(tasks=FULL_2Q_TASKS)],
+        [TwoQubit(tasks=TWO_QUBIT_CALLS)],
         FlowTargetOverride(coupling_pairs=[["1", "0"]]),
     )
     scope = plan_pipeline_resources("chip-1", targets, steps)

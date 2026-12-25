@@ -560,6 +560,17 @@ tasks:
       - bun run fmt
       - bun run lint:fix
 
+  lint-dockerfiles:
+    desc: Lint every git-tracked Dockerfile with hadolint (check only; policy in .hadolint.yaml)
+    cmds:
+      - |
+        if ! command -v hadolint >/dev/null 2>&1; then
+          echo "hadolint is not installed. Run in the Nix shell (nix develop -c task lint-dockerfiles) or the DevContainer." >&2
+          exit 1
+        fi
+        git ls-files -z -- Dockerfile 'Dockerfile.*' '*/Dockerfile' '*/Dockerfile.*' \
+          | xargs -0 hadolint
+
   lint-ts:
     desc: Run linting and formatting of the TypeScript packages outside ui/ (auto-fix)
     cmds:
@@ -680,7 +691,7 @@ tasks:
 
   # Not internal: check-lanes starts it in a new Task process to apply --concurrency.
   check-lanes-run:
-    deps: [check-lane-python, check-lane-typescript, ci-ui]
+    deps: [check-lane-python, check-lane-typescript, ci-ui, lint-dockerfiles]
 
   check-lane-python:
     internal: true

@@ -10,9 +10,6 @@ from pydantic import ValidationError
 
 from qdash.datamodel import sweep
 from qdash.datamodel.calibration_pipeline import (
-    CHECK_1Q_TASKS,
-    FULL_1Q_TASKS,
-    FULL_2Q_TASKS,
     REMOVED_STEP_TYPES,
     SPEC_V3_CHANGES,
     STEP_CATALOG,
@@ -30,6 +27,17 @@ from qdash.datamodel.calibration_pipeline import (
     step_tasks,
 )
 from qdash.datamodel.task_call import TaskCall, normalize_calls
+
+ONE_QUBIT_CALLS = [
+    TaskCall(name="CheckRabi"),
+    TaskCall(name="CreateHPIPulse"),
+    TaskCall(name="CreatePIPulse"),
+]
+TWO_QUBIT_CALLS = [
+    TaskCall(name="CheckCrossResonance"),
+    TaskCall(name="CreateZX90"),
+    TaskCall(name="CheckZX90"),
+]
 
 
 def one_qubit(*task_names: str, **fields: object) -> dict[str, object]:
@@ -66,18 +74,18 @@ def as_json(calls: list[TaskCall]) -> list[dict[str, Any]]:
 def test_one_and_two_qubit_steps_run_exactly_the_tasks_they_list() -> None:
     parsed = parse(
         steps=[
-            {"type": "OneQubit", "tasks": as_json(CHECK_1Q_TASKS)},
-            {"type": "TwoQubit", "tasks": as_json(FULL_2Q_TASKS)},
+            {"type": "OneQubit", "tasks": as_json(ONE_QUBIT_CALLS)},
+            {"type": "TwoQubit", "tasks": as_json(TWO_QUBIT_CALLS)},
         ]
     )
     assert isinstance(parsed.steps[0], OneQubitStep)
     assert isinstance(parsed.steps[1], TwoQubitStep)
-    assert step_tasks(parsed.steps[0]) == names(CHECK_1Q_TASKS)
-    assert step_tasks(parsed.steps[1]) == names(FULL_2Q_TASKS)
-    assert [call.call_id for call in step_calls(parsed.steps[0])] == names(CHECK_1Q_TASKS)
+    assert step_tasks(parsed.steps[0]) == names(ONE_QUBIT_CALLS)
+    assert step_tasks(parsed.steps[1]) == names(TWO_QUBIT_CALLS)
+    assert [call.call_id for call in step_calls(parsed.steps[0])] == names(ONE_QUBIT_CALLS)
     assert [step_id(step) for step in parsed.steps] == ["one_qubit", "two_qubit"]
     assert parsed.name is None
-    assert parsed.all_tasks() == names(CHECK_1Q_TASKS) + names(FULL_2Q_TASKS)
+    assert parsed.all_tasks() == names(ONE_QUBIT_CALLS) + names(TWO_QUBIT_CALLS)
 
 
 @pytest.mark.parametrize("step_type", ["OneQubit", "TwoQubit"])
@@ -105,7 +113,6 @@ def test_name_is_optional_and_left_out_of_dumps_when_omitted() -> None:
 def test_default_lists_are_valid_call_lists() -> None:
     for entry in STEP_CATALOG.values():
         normalize_calls(entry.default_tasks)
-    normalize_calls(FULL_1Q_TASKS)
 
 
 def test_spec_version_is_required() -> None:
@@ -695,7 +702,7 @@ def test_removed_step_problems_name_each_change_the_step_needs() -> None:
     assert "spec_version 2 is no longer accepted" in problems["spec_version"]
     check = problems["steps[0]"]
     assert "set step_id 'one_qubit_check'" in check
-    assert "list its former default tasks (" + ", ".join(names(CHECK_1Q_TASKS)) + ")" in check
+    assert "list explicit tasks, since 'OneQubit' has no default tasks" in check
     assert 'replace configure=true with a {"name": "Configure"} call first in tasks' in check
     assert "call_id 'X90InterleavedRandomizedBenchmarking'" in problems["steps[1]"]
     assert "'x90_gate_fidelity'" in problems["steps[1]"]

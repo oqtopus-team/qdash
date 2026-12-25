@@ -12,17 +12,20 @@ cannot be sent from the SDK, and the execution preview cannot read it, but it
 runs. Saved flows that build these runtime classes directly keep running.
 
 Example:
-    from qdash.calibration import FilterByStatus, MuxTargets, OneQubit
+    from qdash.calibration import FilterByStatus, MuxTargets, OneQubit, TaskCall
     from qdash.workflow import CalibrationSession
     from qdash.workflow.service.steps import CalibrationStep
-    from qdash.workflow.service.tasks import CHECK_1Q_TASKS
 
     class MyStep(CalibrationStep):
         ...
 
     session.run(
         targets=MuxTargets([0, 1]),
-        steps=[OneQubit(tasks=CHECK_1Q_TASKS), MyStep(), FilterByStatus(step="one_qubit")],
+        steps=[
+            OneQubit(tasks=[TaskCall(name="CheckRabi")]),
+            MyStep(),
+            FilterByStatus(step="one_qubit"),
+        ],
     )
 """
 

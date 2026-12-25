@@ -5,7 +5,8 @@ The changed files are the branch's commits since its merge base with ``--base``,
 unstaged, and untracked (non-ignored) files. A deleted file still picks the checks of its area,
 but only existing files are passed to tools. Each kind of file gets only the checks it can
 affect: Ruff, ty, and the matching pytest files for Python; typecheck, lint,
-format, and related Vitest tests for ui/; and the package task for a TypeScript package.
+format, and related Vitest tests for ui/; the package task for a TypeScript package; and
+hadolint for Dockerfiles.
 ``task check`` stays required before every push. Stdlib only.
 """
 
@@ -71,6 +72,10 @@ PACKAGE_TASKS = (
 # The TypeScript packages that the root vite.config.ts lints and formats, and the config itself.
 TS_LINT_PREFIXES = ("agent-runtime/", "clients/typescript/", "sdks/typescript/", "packages/")
 TS_LINT_CONFIG = "vite.config.ts"
+# hadolint reads this repository-wide policy; changing it lints every Dockerfile.
+HADOLINT_CONFIG = ".hadolint.yaml"
+# The git pathspecs task lint-dockerfiles lints; `*` also matches `/` in a git pathspec.
+DOCKERFILE_PATHSPECS = ("Dockerfile", "Dockerfile.*", "*/Dockerfile", "*/Dockerfile.*")
 # Files Vitest can trace imports of; others, such as package.json, make it run every test.
 VITEST_SOURCES = (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs")
 
@@ -132,6 +137,19 @@ def changed_files(base: str, git: Git) -> tuple[list[str], list[str]]:
     return sorted(files), notes
 
 
+def tracked_dockerfiles(git: Git) -> list[str]:
+    """Return the tracked Dockerfiles that task lint-dockerfiles lints.
+
+    Raises:
+        GitError: when git ls-files fails.
+    """
+    command = ["ls-files", "-z", "--", *DOCKERFILE_PATHSPECS]
+    status, out, err = git(command)
+    if status != 0:
+        raise GitError(f"git {' '.join(command)} failed ({status}): {err.strip()}")
+    return [path for path in out.split("\0") if path]
+
+
 def _is_test_file(path: str) -> bool:
     # The python_files pattern of [tool.pytest.ini_options] in pyproject.toml.
     name = PurePosixPath(path).name
@@ -179,11 +197,23 @@ def _typecheck_files(python_files: list[str]) -> list[str]:
     ]
 
 
+def _is_dockerfile(path: str) -> bool:
+    """Match the names of DOCKERFILE_PATHSPECS: Dockerfile and Dockerfile.* in any directory."""
+    name = PurePosixPath(path).name
+    return name == "Dockerfile" or name.startswith("Dockerfile.")
+
+
 def build_plan(
     files: list[str],
     exists: Exists,
     xdist_args: Callable[[], list[str]],
+    tracked_dockerfiles: Iterable[str] = (),
 ) -> Plan:
+    """Plan the checks for ``files``.
+
+    ``tracked_dockerfiles`` matters only when ``files`` holds the hadolint policy: every one of
+    them is linted then, together with the changed Dockerfiles that git does not track yet.
+    """
     steps: list[Step] = []
     notes: list[str] = []
 
@@ -234,6 +264,13 @@ def build_plan(
     if any(path.startswith(TS_LINT_PREFIXES) or path == TS_LINT_CONFIG for path in files):
         steps.append(Step("TypeScript packages format", ("bun", "run", "fmt:ts:check")))
         steps.append(Step("TypeScript packages lint", ("bun", "run", "lint:ts")))
+
+    dockerfiles = {path for path in files if _is_dockerfile(path)}
+    if HADOLINT_CONFIG in files:
+        dockerfiles.update(tracked_dockerfiles)
+    linted = sorted(path for path in dockerfiles if exists(path))
+    if linted:
+        steps.append(Step("hadolint", ("hadolint", *linted)))
 
     tasks: list[str] = []
     for prefix, names in PACKAGE_TASKS:
@@ -293,13 +330,15 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         files, notes = changed_files(args.base, _git)
+        # A policy change lints every Dockerfile, not only the changed ones.
+        tracked = tracked_dockerfiles(_git) if HADOLINT_CONFIG in files else []
     except GitError as exc:
         print(f"check-fast: {exc}", file=sys.stderr)
         return 2
     print(f"Changed files ({len(files)}) against {args.base}:")
     for path in files:
         print(f"  {path}{'' if exists(path) else ' (deleted)'}")
-    plan = build_plan(files, exists, _xdist_args)
+    plan = build_plan(files, exists, _xdist_args, tracked)
     for note in (*notes, *plan.notes):
         print(f"Note: {note}")
     if not plan.steps:

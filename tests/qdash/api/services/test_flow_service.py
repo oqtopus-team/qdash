@@ -1683,7 +1683,7 @@ async def test_target_override_uses_context_without_adding_unknown_parameters(tm
 PAIR_FLOW = """
 def my_flow(username, chip_id, schedule, project_id=None):
     targets = CouplingTargets(pairs=[pair for group in schedule for pair in group])
-    steps = [GenerateCRSchedule(), TwoQubit(tasks=FULL_2Q_TASKS)]
+    steps = [GenerateCRSchedule(), TwoQubit(tasks=PAIR_TASKS)]
     return CalibService(username, chip_id, project_id=project_id).run(targets, steps=steps)
 """
 
