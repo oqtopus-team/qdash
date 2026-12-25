@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import re
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -15,7 +17,12 @@ _PREFECT_LOG_FILE = "PREFECT_LOGGING_HANDLERS_FILE_FILENAME"
 @pytest.fixture(autouse=True)
 def _restore_exported_dirs(monkeypatch: pytest.MonkeyPatch) -> None:
     """main() rewrites these variables in place; record them so each test restores them."""
-    for name in ("QDASH_CONFIG_DIR", "CALIB_DATA_PATH"):
+    for name in (
+        "QDASH_CONFIG_DIR",
+        "QDASH_CONFIG_OVERRIDE_DIR",
+        "CALIB_DATA_PATH",
+        *start_worker.RESOURCE_DEFAULTS,
+    ):
         if name in os.environ:
             monkeypatch.setenv(name, os.environ[name])
         else:
@@ -347,3 +354,76 @@ def test_unset_or_blank_config_and_calib_data_dirs_stay_as_they_are(
 
     assert "QDASH_CONFIG_DIR" not in os.environ
     assert os.environ["CALIB_DATA_PATH"] == "  "
+
+
+def test_prefect_logging_prefers_the_override_dir(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    """A site prefect.yaml in the override layer replaces the base one."""
+    override = tmp_path / "site" / "app" / "logging" / "prefect.yaml"
+    configured = tmp_path / "lab" / "app" / "logging" / "prefect.yaml"
+    for path in (override, configured):
+        path.parent.mkdir(parents=True)
+        path.write_text("version: 1\n")
+    monkeypatch.setenv("QDASH_CONFIG_OVERRIDE_DIR", str(tmp_path / "site"))
+    monkeypatch.setenv("QDASH_CONFIG_DIR", str(tmp_path / "lab"))
+    _unset_prefect_logging(monkeypatch)
+
+    start_worker._configure_prefect_logging(tmp_path / "logs")
+
+    assert start_worker.os.environ["PREFECT_LOGGING_SETTINGS_PATH"] == str(override.resolve())
+
+
+def test_prefect_logging_skips_an_override_dir_without_prefect_yaml(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Any
+) -> None:
+    configured = tmp_path / "lab" / "app" / "logging" / "prefect.yaml"
+    configured.parent.mkdir(parents=True)
+    configured.write_text("version: 1\n")
+    monkeypatch.setenv("QDASH_CONFIG_OVERRIDE_DIR", str(tmp_path / "site"))
+    monkeypatch.setenv("QDASH_CONFIG_DIR", str(tmp_path / "lab"))
+    _unset_prefect_logging(monkeypatch)
+
+    start_worker._configure_prefect_logging(tmp_path / "logs")
+
+    assert start_worker.os.environ["PREFECT_LOGGING_SETTINGS_PATH"] == str(configured.resolve())
+
+
+@pytest.mark.usefixtures("worker_env")
+def test_the_worker_applies_the_compose_resource_defaults(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OMP_NUM_THREADS", "4")
+    monkeypatch.setenv("MKL_NUM_THREADS", " ")
+    for name in ("OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS", "QDASH_MONGO_MAX_POOL_SIZE"):
+        monkeypatch.delenv(name, raising=False)
+    seen: list[dict[str, str]] = []
+    recorder = _Recorder(monkeypatch)
+    record_run = recorder._run
+
+    def run(argv: list[str], **kwargs: Any) -> None:
+        seen.append({name: kwargs["env"][name] for name in start_worker.RESOURCE_DEFAULTS})
+        record_run(argv, **kwargs)
+
+    monkeypatch.setattr(start_worker.subprocess, "run", run)
+
+    start_worker.main(["--backend-only", "--pool", "lab-pool"])
+
+    expected = {
+        "OMP_NUM_THREADS": "4",
+        "OPENBLAS_NUM_THREADS": "1",
+        "MKL_NUM_THREADS": "1",
+        "NUMEXPR_NUM_THREADS": "1",
+        "QDASH_MONGO_MAX_POOL_SIZE": "10",
+    }
+    assert seen == [expected]
+    assert {name: os.environ[name] for name in expected} == expected
+
+
+@pytest.mark.parametrize("compose_file", ["compose.yaml", "deploy/compose.yaml"])
+def test_resource_defaults_match_the_compose_worker(compose_file: str) -> None:
+    text = (Path(__file__).resolve().parents[3] / compose_file).read_text()
+    for name, value in start_worker.RESOURCE_DEFAULTS.items():
+        match = re.search(rf"^\s+{name}: \$\{{{name}:-([^}}]*)\}}$", text, re.MULTILINE)
+        assert match is not None, f"{compose_file} sets no default for {name}"
+        assert match.group(1) == value, name

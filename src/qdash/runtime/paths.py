@@ -1,15 +1,18 @@
 """Directories of a QDash process started by the ``qdash`` command.
 
 The server and the worker read their directories from the environment:
-``QDASH_CONFIG_DIR`` (configuration tree), ``QDASH_LOG_DIR`` (log files), and
-``CALIB_DATA_PATH`` (calibration data). The command-line options of ``qdash server start``
-and ``qdash worker start`` set those variables, and every value, set by an option or
-inherited, is exported as an absolute path. A relative value is therefore read against the
+``QDASH_CONFIG_DIR`` (configuration tree), ``QDASH_CONFIG_OVERRIDE_DIR`` (site overrides
+merged over it), ``QDASH_LOG_DIR`` (log files), ``CALIB_DATA_PATH`` (calibration data),
+``CONFIG_PATH`` (a backend's configuration repository), and ``CALIB_TASKS_EXTRA_PATHS``
+(custom task directories, separated by ``os.pathsep``). The command-line options of
+``qdash server start`` and ``qdash worker start`` set some of those variables, and every
+value, set by an option or inherited, is exported as an absolute path. A relative value is therefore read against the
 directory the command was started from, not against the working directory of a setup script
 or a reloaded server process, and nothing assumes the repository or ``/app`` layout.
 
 ``QDASH_HOME`` names the application home directory. It is separate from the SDK's
-``config.toml``, which ``qdash config init`` writes under ``$XDG_CONFIG_HOME/qdash``.
+``config.toml``, which ``qdash config init`` writes under ``$XDG_CONFIG_HOME/qdash``:
+:func:`sdk_config_conflicts` reports a home or override directory placed there.
 """
 
 from __future__ import annotations
@@ -20,7 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import MutableMapping
+    from collections.abc import Mapping, MutableMapping
 
 # The names match qdash.common.config.paths and qdash.workflow.start_worker; they are
 # repeated here so that resolving paths imports neither the server nor the workflow code.
@@ -28,9 +31,23 @@ CONFIG_DIR_ENV = "QDASH_CONFIG_DIR"
 LOG_DIR_ENV = "QDASH_LOG_DIR"
 CALIB_DATA_PATH_ENV = "CALIB_DATA_PATH"
 HOME_ENV = "QDASH_HOME"
+# As in qdash.common.config.paths and qdash.common.config.path_resolver.
+CONFIG_OVERRIDE_DIR_ENV = "QDASH_CONFIG_OVERRIDE_DIR"
+CALIB_TASKS_EXTRA_PATHS_ENV = "CALIB_TASKS_EXTRA_PATHS"
+# Read by the backend plugins, such as qdash_qubex.config.paths.
+CONFIG_PATH_ENV = "CONFIG_PATH"
 
-PATH_ENVS = (CONFIG_DIR_ENV, LOG_DIR_ENV, CALIB_DATA_PATH_ENV)
+PATH_ENVS = (
+    CONFIG_DIR_ENV,
+    CONFIG_OVERRIDE_DIR_ENV,
+    LOG_DIR_ENV,
+    CALIB_DATA_PATH_ENV,
+    CONFIG_PATH_ENV,
+)
 """The directory variables :func:`apply_path_overrides` exports as absolute paths."""
+
+PATH_LIST_ENVS = (CALIB_TASKS_EXTRA_PATHS_ENV,)
+"""The ``os.pathsep``-separated lists whose every entry is exported as an absolute path."""
 
 
 @dataclass(frozen=True)
@@ -40,13 +57,16 @@ class PathOverrides:
     config_dir: str | None = None
     log_dir: str | None = None
     calib_data_dir: str | None = None
+    config_override_dir: str | None = None
 
     def by_env(self) -> dict[str, str | None]:
         """The overrides keyed by the environment variable each one sets."""
         return {
             CONFIG_DIR_ENV: self.config_dir,
+            CONFIG_OVERRIDE_DIR_ENV: self.config_override_dir,
             LOG_DIR_ENV: self.log_dir,
             CALIB_DATA_PATH_ENV: self.calib_data_dir,
+            CONFIG_PATH_ENV: None,
         }
 
 
@@ -66,6 +86,8 @@ def apply_path_overrides(
     An override replaces the inherited value. A relative path, given or inherited, is
     resolved against ``cwd`` (the current directory by default). A variable that is unset
     or blank and has no override stays as it is, so each process keeps its own default.
+    Each entry of a list variable (:data:`PATH_LIST_ENVS`) is resolved the same way and
+    empty entries are dropped; the lists are not part of the returned mapping.
     """
     env = os.environ if environ is None else environ
     base = Path.cwd() if cwd is None else cwd
@@ -77,6 +99,10 @@ def apply_path_overrides(
         path = _absolute(value, base)
         env[name] = str(path)
         resolved[name] = path
+    for name in PATH_LIST_ENVS:
+        entries = [entry.strip() for entry in env.get(name, "").split(os.pathsep)]
+        if any(entries):
+            env[name] = os.pathsep.join(str(_absolute(entry, base)) for entry in entries if entry)
     return resolved
 
 
@@ -92,3 +118,37 @@ def qdash_home(environ: MutableMapping[str, str] | None = None) -> Path:
     data_home = env.get("XDG_DATA_HOME", "").strip()
     base = Path(data_home).expanduser() if data_home else Path.home() / ".local" / "share"
     return (base / "qdash").resolve()
+
+
+def sdk_config_dir(environ: Mapping[str, str] | None = None) -> Path:
+    """The directory of the SDK's ``config.toml``: ``$XDG_CONFIG_HOME/qdash``.
+
+    ``XDG_CONFIG_HOME`` defaults to ``~/.config``. The server never reads this directory.
+    """
+    env = os.environ if environ is None else environ
+    config_home = env.get("XDG_CONFIG_HOME", "").strip()
+    base = Path(config_home).expanduser() if config_home else Path.home() / ".config"
+    return (base / "qdash").resolve()
+
+
+def sdk_config_conflicts(home: Path | None, environ: Mapping[str, str] | None = None) -> list[str]:
+    """Warnings for an instance home or override directory inside :func:`sdk_config_dir`.
+
+    ``home`` is the instance home, or None when the command manages none. The override
+    directory is ``QDASH_CONFIG_OVERRIDE_DIR`` when it is set. Server files there would sit
+    next to the SDK's ``config.toml``, which is for clients only.
+    """
+    env = os.environ if environ is None else environ
+    sdk_dir = sdk_config_dir(env)
+    candidates: list[tuple[str, Path]] = []
+    if home is not None:
+        candidates.append((HOME_ENV, home.expanduser().resolve()))
+    override = env.get(CONFIG_OVERRIDE_DIR_ENV, "").strip()
+    if override:
+        candidates.append((CONFIG_OVERRIDE_DIR_ENV, Path(override).expanduser().resolve()))
+    return [
+        f"{name} {path} is inside {sdk_dir}, the directory of the QDash SDK's config.toml; "
+        "keep server files elsewhere, such as the default ~/.local/share/qdash"
+        for name, path in candidates
+        if path.is_relative_to(sdk_dir)
+    ]

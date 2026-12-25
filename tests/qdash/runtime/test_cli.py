@@ -18,6 +18,20 @@ from qdash.runtime.server import ServerOptions
 from qdash.runtime.worker import WorkerOptions
 from qdash.workflow import start_worker
 
+ISOLATED_ENV = (
+    "QDASH_CONFIG_DIR",
+    "QDASH_CONFIG_OVERRIDE_DIR",
+    "QDASH_LOG_DIR",
+    "CALIB_DATA_PATH",
+    "CONFIG_PATH",
+    "CALIB_TASKS_EXTRA_PATHS",
+    "QDASH_HOME",
+    "NO_COLOR",
+    "XDG_CONFIG_HOME",
+    "QDASH_ENV_FILE_PROBE",
+    "QDASH_ENV_FILE_KEPT",
+)
+
 
 @pytest.fixture(autouse=True)
 def _isolated_path_env(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -26,7 +40,7 @@ def _isolated_path_env(monkeypatch: pytest.MonkeyPatch) -> None:
     ``delenv(raising=False)`` alone records nothing for an unset variable, so a value the
     command sets would outlive the test; ``setenv`` first records the original state.
     """
-    for name in ("QDASH_CONFIG_DIR", "QDASH_LOG_DIR", "CALIB_DATA_PATH", "QDASH_HOME", "NO_COLOR"):
+    for name in ISOLATED_ENV:
         monkeypatch.setenv(name, "")
         monkeypatch.delenv(name)
 
@@ -480,3 +494,116 @@ def test_python_m_runs_the_command_from_any_directory(tmp_path: Path) -> None:
         cwd=tmp_path,
     )
     assert result.stdout.startswith("usage: qdash")
+
+
+@pytest.mark.parametrize("command", [["server", "start"], ["worker", "start"]])
+def test_start_help_lists_the_override_dir_and_env_file(
+    capsys: pytest.CaptureFixture[str], command: list[str]
+) -> None:
+    with pytest.raises(SystemExit):
+        cli.main([*command, "--help"])
+    out = capsys.readouterr().out
+    assert "--config-override-dir" in out
+    assert "--env-file" in out
+
+
+def test_server_start_exports_a_relative_override_dir(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    _record_local(monkeypatch)
+    assert cli.main(["server", "start", "--home", "home", "--config-override-dir", "site"]) == 0
+    assert Path(os.environ["QDASH_CONFIG_OVERRIDE_DIR"]) == tmp_path.resolve() / "site"
+
+
+def test_env_file_variables_rank_below_the_environment(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "lab.env").write_text(
+        "QDASH_ENV_FILE_PROBE=from-file\nQDASH_ENV_FILE_KEPT=from-file\nCALIB_DATA_PATH=calib\n"
+    )
+    monkeypatch.setenv("QDASH_ENV_FILE_KEPT", "from-shell")
+    started: list[WorkerOptions] = []
+    monkeypatch.setattr("qdash.runtime.worker.start_worker", started.append)
+
+    assert cli.main(["worker", "start", "--env-file", "lab.env"]) == 0
+
+    assert started == [WorkerOptions()]
+    assert os.environ["QDASH_ENV_FILE_PROBE"] == "from-file"
+    assert os.environ["QDASH_ENV_FILE_KEPT"] == "from-shell"
+    # Relative paths from the file are resolved like inherited ones, against the cwd.
+    assert Path(os.environ["CALIB_DATA_PATH"]) == tmp_path.resolve() / "calib"
+
+
+@pytest.mark.parametrize(
+    "command", [["server", "start"], ["server", "start", "--external"], ["worker", "start"]]
+)
+def test_a_missing_env_file_is_a_usage_error(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    command: list[str],
+) -> None:
+    def never(*_args: Any, **_kwargs: Any) -> int:
+        pytest.fail("nothing starts without the env file")
+
+    monkeypatch.setattr("qdash.runtime.local.run_local_server", never)
+    monkeypatch.setattr("qdash.runtime.server.start_server", never)
+    monkeypatch.setattr("qdash.runtime.worker.start_worker", never)
+
+    status = cli.main([*command, "--env-file", str(tmp_path / "missing.env")])
+
+    assert status == cli.EXIT_USAGE
+    assert "no such file" in capsys.readouterr().err
+
+
+def test_no_env_file_is_read_from_the_current_directory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env").write_text("QDASH_ENV_FILE_PROBE=from-dotenv\n")
+    _record_local(monkeypatch)
+    assert cli.main(["server", "start", "--home", "home"]) == 0
+    assert "QDASH_ENV_FILE_PROBE" not in os.environ
+
+
+def test_a_home_inside_the_sdk_config_dir_is_warned_about(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    calls = _record_local(monkeypatch)
+    assert cli.main(["server", "start", "--home", str(tmp_path / "xdg" / "qdash")]) == 0
+    assert len(calls) == 1
+    err = capsys.readouterr().err
+    assert "warning: QDASH_HOME" in err
+    assert "config.toml" in err
+
+
+@pytest.mark.skipif(
+    not hasattr(os, "geteuid") or os.geteuid() == 0, reason="root can search any directory"
+)
+@pytest.mark.parametrize("command", [["server", "start"], ["worker", "start"]])
+def test_an_env_file_in_an_unsearchable_directory_is_a_usage_error(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    command: list[str],
+) -> None:
+    def never(*_args: Any, **_kwargs: Any) -> int:
+        pytest.fail("nothing starts without the env file")
+
+    monkeypatch.setattr("qdash.runtime.local.run_local_server", never)
+    monkeypatch.setattr("qdash.runtime.worker.start_worker", never)
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    (locked / "qdash.env").write_text("QDASH_ENV_FILE_PROBE=from-file\n")
+    locked.chmod(0)
+    try:
+        status = cli.main([*command, "--env-file", str(locked / "qdash.env")])
+    finally:
+        locked.chmod(0o700)
+
+    assert status == cli.EXIT_USAGE
+    assert "cannot be read" in capsys.readouterr().err
+    assert "QDASH_ENV_FILE_PROBE" not in os.environ

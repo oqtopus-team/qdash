@@ -1,7 +1,7 @@
 """The managed children's UI_PORT and CONFIG_PATH, which the API's links and the demo chip use.
 
-``settings.public_url`` builds ``qdash_ui_url`` and ``flow_run_url`` from ``UI_PORT``, whose
-default is the Compose UI port 5714. A managed instance serves the UI from the API's own port,
+``settings.public_url`` builds ``qdash_ui_url`` from ``UI_PORT``, whose default is the Compose
+UI port 5714; ``flow_run_url`` goes to ``QDASH_PREFECT_PUBLIC_URL`` (see ``test_local.py``). A managed instance serves the UI from the API's own port,
 or the managed Vite of ``--dev`` from a checkout, so the children get that port, unless the
 operator chose ``UI_PORT`` or ``CLIENT_URL``, or ``--dev`` without a managed Vite leaves it.
 """

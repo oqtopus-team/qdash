@@ -39,8 +39,13 @@ def _coordinator(*, lock=None, executions=None, prefect=None, id_factory=None, r
     )
 
 
-def _settings(client_url: str) -> Settings:
-    return Settings.model_construct(client_url=client_url, ui_port=5714, prefect_port=4200)
+def _settings(client_url: str, prefect_public_url: str = "") -> Settings:
+    return Settings.model_construct(
+        client_url=client_url,
+        ui_port=5714,
+        prefect_port=4200,
+        qdash_prefect_public_url=prefect_public_url,
+    )
 
 
 def _saved_row(executions: MagicMock):
@@ -819,6 +824,30 @@ class TestExecutionCoordinatorDispatchRun:
         # Prefect is served under /prefect of the QDash URL, never on its own port.
         assert result.flow_run_url == f"{origin}/prefect/runs/flow-run/run-1"
         assert result.qdash_ui_url == f"{origin}/execution/chip-1/20240101-001"
+
+    @pytest.mark.asyncio
+    async def test_links_flow_runs_to_an_explicit_prefect_public_url(self):
+        """qdash server start serves no /prefect; it names its Prefect server instead."""
+        prefect = AsyncMock()
+        prefect.create_flow_run = AsyncMock(return_value="run-1")
+
+        with patch(
+            "qdash.api.services.flow.execution.get_settings",
+            return_value=_settings("http://127.0.0.1:5715", "http://127.0.0.1:4200/"),
+        ):
+            result = await _coordinator(
+                lock=_lock(), executions=MagicMock(), prefect=prefect
+            ).dispatch_run(
+                project_id="proj-1",
+                username="user-1",
+                chip_id="chip-1",
+                name="my_flow",
+                deployment_id="dep-1",
+                parameters={},
+            )
+
+        assert result.flow_run_url == "http://127.0.0.1:4200/runs/flow-run/run-1"
+        assert result.qdash_ui_url == "http://127.0.0.1:5715/execution/chip-1/20240101-001"
 
 
 class TestExecutionCoordinatorProjectCheck:

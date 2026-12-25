@@ -8,6 +8,7 @@ import signal
 import socket
 import sys
 import threading
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +35,10 @@ _ENV_NAMES = (
     "MONGO_INITDB_ROOT_USERNAME",
     "MONGO_INITDB_ROOT_PASSWORD",
     "NO_COLOR",
+    "CLIENT_URL",
+    "QDASH_PREFECT_PUBLIC_URL",
+    "QDASH_CONFIG_OVERRIDE_DIR",
+    "DEFAULT_BACKEND",
 )
 
 
@@ -633,10 +638,11 @@ def test_an_ephemeral_demo_inherits_no_hardware_config_or_credentials(
     steps = local.build_steps(plan, ServerOptions(dev=dev), LocalOptions(ephemeral=True, demo=True))
     for step in steps:
         for name in HOST_HARDWARE_ENV:
-            if name not in {"DEFAULT_BACKEND", "CONFIG_PATH"}:
+            if name not in {"DEFAULT_BACKEND", "CONFIG_PATH", "QDASH_CONFIG_OVERRIDE_DIR"}:
                 assert name not in step.env, f"{name} leaks into {step.name}"
         assert step.env["DEFAULT_BACKEND"] == "qubex_emulator"
         assert step.env["CONFIG_PATH"] == str(plan.layout.config_tree_dir)
+        assert step.env["QDASH_CONFIG_OVERRIDE_DIR"] == str(plan.layout.config_override_dir)
         assert step.env["CALIB_DATA_PATH"] == str(plan.layout.calib_dir)
         assert step.env["QDASH_LOG_DIR"] == str(plan.layout.logs_dir)
 
@@ -644,10 +650,11 @@ def test_an_ephemeral_demo_inherits_no_hardware_config_or_credentials(
 def test_a_persistent_demo_keeps_an_explicit_default_backend(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """As documented: --demo makes qubex_emulator the default unless DEFAULT_BACKEND is set."""
+    """As documented: --demo keeps a DEFAULT_BACKEND that is an available backend."""
     for name, value in HOST_HARDWARE_ENV.items():
         monkeypatch.setenv(name, value)
-    steps = local.build_steps(_plan(tmp_path), ServerOptions(), LocalOptions(demo=True))
+    plan = replace(_plan(tmp_path), default_backend="qubex")
+    steps = local.build_steps(plan, ServerOptions(), LocalOptions(demo=True))
     api = next(step for step in steps if step.name == "QDash API/UI")
     assert api.env["DEFAULT_BACKEND"] == "qubex"
     assert api.env["QUBEX_CONFIGURATION_MODE"] == "ge-ef-cr"
@@ -687,3 +694,234 @@ def test_an_ephemeral_dev_demo_records_four_distinct_ports(
     assert set(ports) == {"api", "prefect", "mongo", "ui_dev"}
     assert len(set(ports.values())) == 4
     assert ports["ui_dev"] == fake_stack[0].ports.ui_dev
+
+
+def test_service_env_points_prefect_links_and_overrides_at_this_instance(
+    tmp_path: Path,
+) -> None:
+    plan = _plan(tmp_path)
+    env = local.service_env(plan.layout, plan.ports, None, {"PATH": "/usr/bin"})
+    assert env["QDASH_PREFECT_PUBLIC_URL"] == "http://127.0.0.1:14200"
+    assert env["QDASH_CONFIG_OVERRIDE_DIR"] == str(plan.layout.home / "config.d")
+
+
+def test_service_env_keeps_an_explicit_prefect_url_and_override_dir(tmp_path: Path) -> None:
+    plan = _plan(tmp_path)
+    inherited = {
+        "QDASH_PREFECT_PUBLIC_URL": "https://prefect.lab.example",
+        "QDASH_CONFIG_OVERRIDE_DIR": "/lab/config.d",
+    }
+    env = local.service_env(plan.layout, plan.ports, None, inherited)
+    for name, value in inherited.items():
+        assert env[name] == value
+
+
+@pytest.mark.parametrize("inherited_override", [{"QDASH_CONFIG_OVERRIDE_DIR": "/lab/config.d"}, {}])
+def test_an_isolated_demo_links_to_its_prefect_and_reads_no_override_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inherited_override: dict[str, str]
+) -> None:
+    """The demo's override directory is one that never exists, never /app/config.d.
+
+    Unset, QDASH_CONFIG_OVERRIDE_DIR would let resolve_config_override_dir fall back to a
+    container's /app/config.d; the temporary home's config.d is never created.
+    """
+    from qdash.common.config import paths as config_paths
+
+    container_config = tmp_path / "app" / "config"
+    container_override = tmp_path / "app" / "config.d"
+    for directory in (container_config, container_override):
+        directory.mkdir(parents=True)
+    monkeypatch.setattr(config_paths, "CONFIG_DIR", container_config)
+    monkeypatch.setattr(config_paths, "CONFIG_OVERRIDE_DIR", container_override)
+    plan = _plan(tmp_path)
+    plan.layout.create()
+    inherited = {"QDASH_PREFECT_PUBLIC_URL": "https://prefect.lab.example", **inherited_override}
+
+    env = local.service_env(plan.layout, plan.ports, None, inherited, isolated_demo=True)
+
+    assert env["QDASH_PREFECT_PUBLIC_URL"] == "http://127.0.0.1:14200"
+    assert env["QDASH_CONFIG_OVERRIDE_DIR"] == str(plan.layout.config_override_dir)
+    assert not plan.layout.config_override_dir.exists()
+    monkeypatch.setenv("QDASH_CONFIG_OVERRIDE_DIR", env["QDASH_CONFIG_OVERRIDE_DIR"])
+    resolved = config_paths.resolve_config_override_dir(container_config)
+    assert resolved == plan.layout.config_override_dir.resolve()
+    assert resolved != container_override
+
+
+def test_every_step_links_flow_runs_to_the_managed_prefect(tmp_path: Path) -> None:
+    steps = local.build_steps(_plan(tmp_path), ServerOptions(), LocalOptions())
+    for step in steps:
+        assert step.env["QDASH_PREFECT_PUBLIC_URL"] == "http://127.0.0.1:14200", step.name
+
+
+def test_the_worker_output_log_leaves_worker_log_to_the_worker(tmp_path: Path) -> None:
+    steps = local.build_steps(_plan(tmp_path), ServerOptions(), LocalOptions())
+    worker = next(step for step in steps if step.name == "QDash worker")
+    assert isinstance(worker, ServiceSpec)
+    assert worker.log_name == "worker-stdout.log"
+    assert "worker.log" not in [step.log_name for step in steps]
+
+
+AVAILABLE = frozenset({"qubex_emulator", "minimal_lab"})
+
+
+@pytest.mark.parametrize(
+    ("inherited", "expected", "warned"),
+    [
+        ("", "qubex_emulator", False),
+        ("qubex_emulator", "qubex_emulator", False),
+        # The backend name of the plugin "minimal-lab": available, so it is kept.
+        ("minimal_lab", "minimal_lab", False),
+        ("qubex", "qubex_emulator", True),
+        # A plugin id is not a backend name.
+        ("minimal-lab", "qubex_emulator", True),
+    ],
+)
+def test_a_persistent_demo_keeps_only_an_available_default_backend(
+    inherited: str, expected: str, warned: bool
+) -> None:
+    backend, notice = local.demo_default_backend(
+        LocalOptions(demo=True), {"DEFAULT_BACKEND": inherited}, lambda _env: AVAILABLE
+    )
+    assert backend == expected
+    assert (notice is not None) == warned
+
+
+def test_a_demo_keeps_the_default_backend_when_backends_cannot_be_listed() -> None:
+    backend, notice = local.demo_default_backend(
+        LocalOptions(demo=True), {"DEFAULT_BACKEND": "qubex"}, lambda _env: None
+    )
+    assert backend == "qubex"
+    assert notice is not None
+    assert "keeps DEFAULT_BACKEND=qubex" in notice
+
+
+@pytest.mark.parametrize(
+    ("options", "expected"),
+    [(LocalOptions(), None), (LocalOptions(demo=True, ephemeral=True), "qubex_emulator")],
+)
+def test_backends_are_listed_only_for_a_persistent_demo(
+    options: LocalOptions, expected: str | None
+) -> None:
+    def never(_env: Any) -> frozenset[str]:
+        pytest.fail("the backends are listed only to check an explicit --demo backend")
+
+    assert local.demo_default_backend(options, {"DEFAULT_BACKEND": "qubex"}, never) == (
+        expected,
+        None,
+    )
+
+
+def test_the_chosen_default_backend_reaches_the_database_children(tmp_path: Path) -> None:
+    plan = replace(_plan(tmp_path), default_backend="minimal_lab")
+    steps = local.build_steps(plan, ServerOptions(), LocalOptions(demo=True))
+    for step in steps:
+        if step.name in {"First-run setup", "QDash API/UI", "QDash worker"}:
+            assert step.env["DEFAULT_BACKEND"] == "minimal_lab", step.name
+
+
+def test_without_demo_the_default_backend_is_left_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DEFAULT_BACKEND", "qubex")
+    steps = local.build_steps(_plan(tmp_path), ServerOptions(), LocalOptions())
+    api = next(step for step in steps if step.name == "QDash API/UI")
+    assert api.env["DEFAULT_BACKEND"] == "qubex"
+
+
+def test_a_persistent_demo_run_replaces_an_unavailable_default_backend(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_stack: list[Plan]
+) -> None:
+    monkeypatch.setenv("DEFAULT_BACKEND", "qubex")
+    probed: list[str] = []
+
+    def available(env: Any) -> frozenset[str]:
+        probed.append(env["QDASH_CONFIG_OVERRIDE_DIR"])
+        return frozenset({"qubex_emulator"})
+
+    monkeypatch.setattr(local, "available_backends", available)
+    built: list[Plan] = []
+    fake_build_steps = local.build_steps
+
+    def build_steps(plan: Plan, server: ServerOptions, options: LocalOptions) -> list[Step]:
+        built.append(plan)
+        return fake_build_steps(plan, server, options)
+
+    monkeypatch.setattr(local, "build_steps", build_steps)
+    home = tmp_path / "home"
+    status, out, _seen = _run_until_ready(
+        monkeypatch, home, ServerOptions(), LocalOptions(home=home, demo=True), _set
+    )
+    assert status == 0
+    assert [plan.default_backend for plan in built] == ["qubex_emulator"]
+    # The backends are listed with the children's environment, override layer included.
+    assert probed == [str(home.resolve() / "config.d")]
+    assert "DEFAULT_BACKEND=qubex is not an available backend" in out
+
+
+def _minimal_lab_on_path(tmp_path: Path) -> str:
+    """A ``PYTHONPATH`` with the example plugin ``minimal-lab`` (backend ``minimal_lab``)."""
+    example = Path(__file__).resolve().parents[3] / "examples" / "minimal-backend-plugin"
+    dist_info = tmp_path / "site" / "qdash_minimal_lab-0.1.0.dist-info"
+    dist_info.mkdir(parents=True)
+    (dist_info / "METADATA").write_text(
+        "Metadata-Version: 2.1\nName: qdash-minimal-lab\nVersion: 0.1.0\n"
+    )
+    (dist_info / "entry_points.txt").write_text(
+        "[qdash.plugins]\nminimal-lab = qdash_minimal_lab.plugin:PLUGIN\n"
+    )
+    return os.pathsep.join([str(tmp_path / "site"), str(example / "src")])
+
+
+def test_available_backends_lists_backend_names_not_plugin_ids(tmp_path: Path) -> None:
+    """A real child interpreter: the plugin id minimal-lab declares the backend minimal_lab."""
+    env = {**os.environ, "PYTHONPATH": _minimal_lab_on_path(tmp_path)}
+    env.pop("QDASH_CONFIG_OVERRIDE_DIR", None)
+    env.pop("QDASH_CONFIG_DIR", None)
+    names = local.available_backends(env)
+    assert names is not None
+    assert "minimal_lab" in names
+    assert "minimal-lab" not in names
+    assert local.demo_default_backend(
+        LocalOptions(demo=True), {**env, "DEFAULT_BACKEND": "minimal_lab"}
+    ) == ("minimal_lab", None)
+
+
+def test_configuration_only_backends_are_not_available(tmp_path: Path) -> None:
+    """A real child interpreter: the bundled plugins.yaml configures qubex without an adapter.
+
+    With the Qubex plugins disabled, that entry has no implementation, so --demo replaces a
+    DEFAULT_BACKEND=qubex; a plugins.yaml backend with its own adapter still counts.
+    """
+    override = tmp_path / "config.d"
+    (override / "app").mkdir(parents=True)
+    (override / "app" / "plugins.yaml").write_text(
+        "plugins:\n"
+        "  qubex: {enabled: false}\n"
+        "  qubex_emulator: {enabled: false}\n"
+        "backends:\n"
+        "  lab_adapter:\n"
+        "    adapter: lab_adapter.backend:LabBackend\n"
+    )
+    env = {**os.environ, "QDASH_CONFIG_OVERRIDE_DIR": str(override)}
+    env.pop("QDASH_CONFIG_DIR", None)
+
+    names = local.available_backends(env)
+
+    assert names is not None
+    assert "qubex" not in names
+    assert "qubex_emulator" not in names
+    assert "lab_adapter" in names
+    backend, notice = local.demo_default_backend(
+        LocalOptions(demo=True), {**env, "DEFAULT_BACKEND": "qubex"}
+    )
+    assert backend == "qubex_emulator"
+    assert notice is not None
+    assert "DEFAULT_BACKEND=qubex is not an available backend" in notice
+
+
+def test_available_backends_is_none_when_the_probe_fails(tmp_path: Path) -> None:
+    env = {**os.environ, "PYTHONPATH": str(tmp_path), "PYTHONSAFEPATH": "1"}
+    (tmp_path / "qdash").mkdir()
+    (tmp_path / "qdash" / "__init__.py").write_text("raise ImportError('broken')\n")
+    assert local.available_backends(env) is None

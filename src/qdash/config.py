@@ -8,6 +8,9 @@ class Settings(BaseSettings):
 
     env: str = "dev"
     client_url: str = ""
+    # The browser-facing Prefect UI; empty means /prefect of the QDash URL, as the Compose
+    # proxy serves it. ``qdash server start`` sets it to its own Prefect server.
+    qdash_prefect_public_url: str = ""
     api_cors_origins: tuple[str, ...] = ()
     prefect_api_url: str = "http://prefect-server:4200/api"
     # Host paths of the data directories; compose.yaml uses the same defaults.
@@ -32,6 +35,11 @@ class Settings(BaseSettings):
     def public_url(self) -> str:
         """Return the browser-facing QDash URL: CLIENT_URL, else the local UI port."""
         return self.client_url.rstrip("/") or f"http://localhost:{self.ui_port}"
+
+    @property
+    def prefect_public_url(self) -> str:
+        """Return the browser-facing Prefect UI URL: QDASH_PREFECT_PUBLIC_URL, else /prefect."""
+        return self.qdash_prefect_public_url.rstrip("/") or f"{self.public_url}/prefect"
 
 
 def resolve_api_cors_origins(settings: Settings) -> list[str]:

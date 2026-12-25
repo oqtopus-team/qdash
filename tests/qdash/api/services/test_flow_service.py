@@ -1073,6 +1073,30 @@ async def test_execute_agent_candidate_apply_dispatches_in_the_background(
 
 
 @pytest.mark.asyncio
+async def test_agent_candidate_apply_links_to_the_prefect_public_url(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from qdash.api.services.flow import system_flows
+    from qdash.config import Settings
+
+    settings = Settings.model_construct(
+        client_url="http://127.0.0.1:5715", qdash_prefect_public_url="http://127.0.0.1:4200"
+    )
+    monkeypatch.setattr(system_flows, "get_settings", lambda: settings)
+    service = _service(tmp_path, coordinator=_StubCoordinator(flow_run_id="flow-run-7"))
+
+    response = await service.execute_agent_candidate_apply(
+        project_id="project-1",
+        session_id="session-1",
+        commit_id="commit-1",
+        push_to_github=True,
+    )
+
+    assert response.flow_run_url == "http://127.0.0.1:4200/runs/flow-run/flow-run-7"
+    assert response.qdash_ui_url == "http://127.0.0.1:5715/"
+
+
+@pytest.mark.asyncio
 async def test_execute_agent_candidate_apply_fences_the_run_with_its_dispatch_token(
     tmp_path: Path,
 ) -> None:

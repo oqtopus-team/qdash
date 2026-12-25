@@ -14,6 +14,8 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from qdash.runtime.paths import CONFIG_OVERRIDE_DIR_ENV
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
@@ -24,6 +26,8 @@ if TYPE_CHECKING:
 
 LOOPBACK = "127.0.0.1"
 DEMO_BACKEND = "qubex_emulator"
+PREFECT_PUBLIC_URL_ENV = "QDASH_PREFECT_PUBLIC_URL"
+"""The browser-facing Prefect UI, as ``Settings.qdash_prefect_public_url`` in ``qdash.config``."""
 
 DEMO_DROPPED_PREFIXES = (
     "QUBEX_", "QIBOLAB_", "QDASH_SLACK_", "SLACK_", "OPENAI_", "ANTHROPIC_", "GEMINI_",
@@ -83,11 +87,18 @@ def service_env(
     """The environment of the children; ``credentials`` only for those that use MongoDB.
 
     ``UI_PORT`` becomes ``ui_port`` (the managed Vite), else the API port, except that ``--dev``
-    (``dev``) without a managed Vite leaves it as inherited. ``isolated_demo``
+    (``dev``) without a managed Vite leaves it as inherited. Flow run links go to the managed
+    Prefect server (``QDASH_PREFECT_PUBLIC_URL``), since nothing serves ``/prefect`` here,
+    unless that is set. Site overrides are read from ``<home>/config.d`` unless
+    ``QDASH_CONFIG_OVERRIDE_DIR`` names another directory. ``isolated_demo``
     (``--ephemeral --demo``) also drops the host's configuration directories, hardware
     settings, and service credentials, keeps logs, calibration data, and the configuration tree
     in the temporary home, and makes ``qubex_emulator`` the default backend, so the demo never
-    reaches a real device, account, or lab data whatever the shell or ``.env`` exports.
+    reaches a real device, account, or lab data whatever the shell or ``.env`` exports. Its
+    Prefect links always point at its own server, and it reads no override directory: its
+    ``QDASH_CONFIG_OVERRIDE_DIR`` is the temporary home's ``config.d``, which nothing creates.
+    Leaving the variable unset would not do, because ``resolve_config_override_dir`` then falls
+    back to a container's ``/app/config.d``.
     """
     env = _with_own_bin(dict(os.environ if environ is None else environ))
     for name in ("MONGO_INITDB_ROOT_USERNAME", "MONGO_INITDB_ROOT_PASSWORD"):
@@ -130,6 +141,10 @@ def service_env(
     explicit = env.get("UI_PORT", "").strip() or env.get("CLIENT_URL", "").strip()
     if served_on is not None and not explicit:
         env["UI_PORT"] = str(served_on)
+    if isolated_demo or not env.get(PREFECT_PUBLIC_URL_ENV, "").strip():
+        env[PREFECT_PUBLIC_URL_ENV] = f"http://{LOOPBACK}:{ports.prefect}"
+    if isolated_demo or not env.get(CONFIG_OVERRIDE_DIR_ENV, "").strip():
+        env[CONFIG_OVERRIDE_DIR_ENV] = str(layout.config_override_dir)
     if credentials is not None:
         env["MONGO_INITDB_ROOT_USERNAME"] = credentials.username
         env["MONGO_INITDB_ROOT_PASSWORD"] = credentials.password
