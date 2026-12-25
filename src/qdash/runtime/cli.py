@@ -9,6 +9,9 @@
   ``--demo`` adds a chip on the ``qubex_emulator`` simulator, and ``--dev`` reloads on source
   changes and, in a source checkout, runs the Vite dev server of the web UI.
 - ``qdash server status`` and ``qdash server stop`` show and stop the managed instance.
+- ``qdash server config view`` and ``qdash server config validate`` show and check the
+  configuration a server would run with, without starting anything
+  (``qdash.runtime.config_cli``).
 - ``qdash worker start`` sets up and starts the Prefect worker.
 - ``qdash version`` prints the QDash and Python versions and the installed plugins.
 - ``qdash config ...`` is the qdash-sdk command (``qdash config init``), run unchanged.
@@ -30,11 +33,12 @@ import platform
 import sys
 from importlib.metadata import PackageNotFoundError, entry_points, version
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
+    from qdash.runtime.config_view import ConfigOptions
     from qdash.runtime.server import ServerOptions
 
 PROG = "qdash"
@@ -276,6 +280,32 @@ def _server_stop(args: argparse.Namespace) -> int:
     return server_stop(_home(args), make_console(), timeout=args.timeout)
 
 
+def _config_options(args: argparse.Namespace) -> ConfigOptions:
+    from qdash.runtime.config_view import ConfigOptions
+
+    return ConfigOptions(
+        home=args.home,
+        env_file=args.env_file,
+        config_dir=args.config_dir,
+        config_override_dir=args.config_override_dir,
+        log_dir=args.log_dir,
+        calib_data_dir=args.calib_data_dir,
+        external=args.external,
+    )
+
+
+def _server_config_view(args: argparse.Namespace) -> int:
+    from qdash.runtime.config_cli import run_view
+
+    return run_view(_config_options(args), show_sources=args.show_sources, as_json=args.json)
+
+
+def _server_config_validate(args: argparse.Namespace) -> int:
+    from qdash.runtime.config_cli import run_validate
+
+    return run_validate(_config_options(args), as_json=args.json)
+
+
 def _worker_start(args: argparse.Namespace) -> int:
     from qdash.runtime.worker import WorkerOptions, start_worker
 
@@ -317,6 +347,55 @@ def _add_path_options(parser: argparse.ArgumentParser) -> None:
             "and no .env file is ever read without this option"
         ),
     )
+
+
+def _add_config_parser(server_actions: argparse._SubParsersAction[Any]) -> None:
+    summary = "show or check the configuration a QDash server would run with"
+    config = server_actions.add_parser(
+        "config",
+        help=summary,
+        description=(
+            f"{summary[0].upper()}{summary[1:]}. Nothing is started, contacted, or written, "
+            "and secrets are shown as ***. `qdash config` is the SDK's client configuration."
+        ),
+    )
+    config_actions = config.add_subparsers(dest="config_action", required=True, metavar="<action>")
+    for action, handler, help_text in (
+        (
+            "view",
+            _server_config_view,
+            "show the effective paths, URLs, services, ports, and worker defaults",
+        ),
+        (
+            "validate",
+            _server_config_validate,
+            "check the configuration; exit 1 on an error, 0 with warnings only",
+        ),
+    ):
+        parser_ = config_actions.add_parser(action, help=help_text, description=help_text)
+        parser_.add_argument(
+            "--home",
+            metavar="DIR",
+            help="instance home to evaluate (default: $QDASH_HOME or $XDG_DATA_HOME/qdash)",
+        )
+        parser_.add_argument(
+            "--external",
+            action="store_true",
+            help=(
+                "evaluate as `qdash server start --external` or a container: the environment "
+                "as it is, without a managed instance's MongoDB, Prefect, and directories"
+            ),
+        )
+        _add_path_options(parser_)
+        if action == "view":
+            parser_.add_argument(
+                "--show-sources",
+                action="store_true",
+                help="show where each value comes from: cli, env, env-file, instance-default, "
+                "or default",
+            )
+        parser_.add_argument("--json", action="store_true", help="print machine-readable JSON")
+        parser_.set_defaults(handler=handler)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -456,6 +535,8 @@ def _parser() -> argparse.ArgumentParser:
                 help="seconds to wait for a graceful stop (default: 60)",
             )
         parser_.set_defaults(handler=handler)
+
+    _add_config_parser(server_actions)
 
     worker = commands.add_parser("worker", help="run the QDash Prefect worker")
     worker_actions = worker.add_subparsers(dest="action", required=True, metavar="<action>")

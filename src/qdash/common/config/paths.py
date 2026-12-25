@@ -19,8 +19,12 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from qdash.plugin_sdk.runtime import CONTAINER_CONFIG_DIR
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 CONFIG_DIR: Path = CONTAINER_CONFIG_DIR
 """Base directory for configuration files grouped under app/, domain/, and agent/."""
@@ -62,24 +66,25 @@ SERVICE_DIR: Path = WORKFLOW_DIR / "service"
 """Directory for calibration service modules."""
 
 
-def env_dir(name: str) -> Path | None:
+def env_dir(name: str, environ: Mapping[str, str] | None = None) -> Path | None:
     """The absolute directory the environment variable ``name`` names, or None when unset.
 
-    A value that is empty or only whitespace counts as unset.
+    A value that is empty or only whitespace counts as unset. ``environ`` defaults to the
+    process environment; ``qdash server config`` passes a copy instead.
     """
-    value = os.environ.get(name, "").strip()
+    value = (os.environ if environ is None else environ).get(name, "").strip()
     return Path(value).expanduser().resolve() if value else None
 
 
-def resolve_config_dir() -> Path:
+def resolve_config_dir(environ: Mapping[str, str] | None = None) -> Path:
     """The configuration directory of this process.
 
     ``QDASH_CONFIG_DIR`` wins when set, then the container's ``/app/config`` when it
     exists, then the repository's ``config/``, then the defaults bundled in the installed
-    package. Without any of them, ``/app/config`` is returned. The environment is read on
-    every call.
+    package. Without any of them, ``/app/config`` is returned. The environment, or
+    ``environ`` when given, is read on every call.
     """
-    configured = env_dir(CONFIG_DIR_ENV)
+    configured = env_dir(CONFIG_DIR_ENV, environ)
     if configured is not None:
         return configured
     for candidate in (CONFIG_DIR, LOCAL_CONFIG_DIR, BUNDLED_CONFIG_DIR):
@@ -88,7 +93,9 @@ def resolve_config_dir() -> Path:
     return CONFIG_DIR
 
 
-def resolve_config_override_dir(config_dir: Path | None = None) -> Path | None:
+def resolve_config_override_dir(
+    config_dir: Path | None = None, environ: Mapping[str, str] | None = None
+) -> Path | None:
     """The configuration override directory of this process, or None when there is none.
 
     ``QDASH_CONFIG_OVERRIDE_DIR`` wins when set, even when the directory does not exist
@@ -98,7 +105,7 @@ def resolve_config_override_dir(config_dir: Path | None = None) -> Path | None:
     configuration tree, such as a test or a host worker with ``QDASH_CONFIG_DIR``, never
     picks up a stray container override. The environment is read on every call.
     """
-    configured = env_dir(CONFIG_OVERRIDE_DIR_ENV)
+    configured = env_dir(CONFIG_OVERRIDE_DIR_ENV, environ)
     if configured is not None:
         return configured
     if config_dir is not None and config_dir != CONFIG_DIR:
@@ -106,7 +113,7 @@ def resolve_config_override_dir(config_dir: Path | None = None) -> Path | None:
     return CONFIG_OVERRIDE_DIR if CONFIG_OVERRIDE_DIR.is_dir() else None
 
 
-def resolve_calib_data_base() -> Path:
+def resolve_calib_data_base(environ: Mapping[str, str] | None = None) -> Path:
     """The calibration data directory of this process.
 
     ``CALIB_DATA_PATH`` wins when set, otherwise the container's ``/app/calib_data``. The
@@ -114,4 +121,4 @@ def resolve_calib_data_base() -> Path:
     ``/app/calib_data`` inside the API and worker containers, because ``.env`` uses the
     same name for the host directory the containers mount there.
     """
-    return env_dir(CALIB_DATA_PATH_ENV) or CALIB_DATA_BASE
+    return env_dir(CALIB_DATA_PATH_ENV, environ) or CALIB_DATA_BASE
