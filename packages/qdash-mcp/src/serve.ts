@@ -6,9 +6,8 @@
  * other path is 404. Each MCP request carries its caller's own QDash bearer token; the server
  * holds no credential of its own and never logs a token.
  */
-import { once } from "node:events";
 import { createServer, type Server } from "node:http";
-import { type AddressInfo, isIP } from "node:net";
+import { type AddressInfo, isIP, type Socket } from "node:net";
 
 import type { ServerAssets } from "./assets.ts";
 import { codeModeByEnv } from "./code-mode.ts";
@@ -23,6 +22,8 @@ export const DEFAULT_SERVE_PORT = 8003;
 /** How long a shutdown waits for running requests before it ends them. */
 export const DEFAULT_SERVE_GRACE_MS = 5_000;
 const DRAIN_POLL_MS = 50;
+/** How long a shutdown waits for the closed server to say so. */
+const CLOSE_TIMEOUT_MS = 1_000;
 
 export const SERVE_USAGE = `Usage: qdash-mcp serve [--host <host>] [--port <port>]
 
@@ -193,6 +194,11 @@ export async function startServer(
     }
     res.writeHead(404).end();
   });
+  const sockets = new Set<Socket>();
+  server.on("connection", (socket) => {
+    sockets.add(socket);
+    socket.once("close", () => sockets.delete(socket));
+  });
   let address: AddressInfo;
   try {
     address = await listen(server, config.host, config.port);
@@ -212,12 +218,20 @@ export async function startServer(
     if (mcp.active > 0) log(`[qdash-mcp] ending ${mcp.active} request(s) still running`);
     // Sessions hold open streams; end them before the connections close.
     await mcp.close();
-    const closed = once(server, "close");
-    // In this order: after close(), Bun's closeAllConnections() does nothing, and a connection
-    // still open would hold the close event back forever.
+    // Before close(): after it, Bun's closeAllConnections() does nothing, and a connection
+    // still open holds the callback of close() back.
     server.closeAllConnections();
-    server.close();
-    await closed;
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(() => {
+        log("[qdash-mcp] the server did not confirm that it closed");
+        resolve();
+      }, CLOSE_TIMEOUT_MS);
+      server.close(() => {
+        clearTimeout(timer);
+        resolve();
+      });
+      for (const socket of sockets) socket.destroy();
+    });
   }
 
   const host = address.family === "IPv6" ? `[${address.address}]` : address.address;

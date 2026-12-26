@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { connect as connectSocket } from "node:net";
-import { after, before, test } from "node:test";
+import { after, before, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { parseServeArgs, startServer } from "../src/index.ts";
@@ -17,6 +17,21 @@ before(async () => {
   qdash = await fakeQDash();
 });
 after(() => qdash.close());
+
+let release = () => undefined;
+/** Hold every `/chips` answer of the fake QDash until the returned function is called. */
+function holdChips() {
+  qdash.state.gate = new Promise((resolve) => {
+    release = () => {
+      qdash.state.gate = undefined;
+      resolve();
+    };
+  });
+  return release;
+}
+// Bun runs neither a `finally` nor afterEach once a test has timed out, so the next test releases
+// what such a test still holds.
+beforeEach(() => release());
 
 const config = (overrides = {}) => ({
   host: "127.0.0.1",
@@ -135,10 +150,7 @@ test("the server answers /health and /mcp, and 404 for every other path", async 
 test("a shutdown drains: /health says so, new work is refused, the running call answers", async () => {
   const server = await startServer(config());
   const client = await connect(server.url);
-  let open;
-  qdash.state.gate = new Promise((resolve) => {
-    open = resolve;
-  });
+  const open = holdChips();
   const before = qdash.state.chipRequests;
   const call = client.callTool({ name: "qdash_list_chips", arguments: {} });
   while (qdash.state.chipRequests === before) await new Promise((r) => setTimeout(r, 5));
@@ -150,7 +162,6 @@ test("a shutdown drains: /health says so, new work is refused, the running call 
   await assert.rejects(connect(server.url), /shutting down/);
 
   open();
-  qdash.state.gate = undefined;
   assert.match(textOf(await call), /chip-7/);
   await stopped;
   await assert.rejects(fetch(`${server.url}/health`));
@@ -160,22 +171,21 @@ test("a call that outlives the grace period does not hold the shutdown", async (
   const logs = [];
   const server = await startServer(config(), { graceMs: 50, log: (line) => logs.push(line) });
   const client = await connect(server.url);
-  let open;
-  qdash.state.gate = new Promise((resolve) => {
-    open = resolve;
-  });
+  const open = holdChips();
   const before = qdash.state.chipRequests;
   const call = client.callTool({ name: "qdash_list_chips", arguments: {} }).catch(() => "ended");
   while (qdash.state.chipRequests === before) await new Promise((r) => setTimeout(r, 5));
   const idle = connectSocket(Number(new URL(server.url).port), "127.0.0.1");
-  await once(idle, "connect");
-  const idleClosed = once(idle.resume(), "close");
+  // A kept-alive connection. Linux does not show Bun one that has sent nothing yet.
+  idle.write("GET /health HTTP/1.1\r\nHost: localhost\r\n\r\n");
+  await once(idle, "data");
+  const idleClosed = once(idle, "close");
   await server.shutdown();
   await assert.rejects(fetch(`${server.url}/health`));
   await idleClosed;
+  assert.doesNotMatch(logs.join("\n"), /did not confirm/);
   assert.match(logs.join("\n"), /1 request\(s\) still running/);
   open();
-  qdash.state.gate = undefined;
   await client.close();
   await call;
 });
