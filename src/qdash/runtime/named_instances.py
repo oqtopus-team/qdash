@@ -10,7 +10,12 @@ from typing import TYPE_CHECKING
 
 from qdash.runtime import init_cli
 from qdash.runtime.env_file import load_env_file
-from qdash.runtime.instance import InstanceLayout, lock_is_held
+from qdash.runtime.instance import (
+    VENV_READY,
+    InstanceLayout,
+    lock_is_held,
+    read_venv_metadata,
+)
 from qdash.runtime.paths import qdash_home
 from qdash.runtime.port_lock import port_reserved
 from qdash.runtime.processes import port_in_use
@@ -50,6 +55,20 @@ class NamedInstance:
         return f"{self.home.name:<18} {self.backend:<20} port {self.port or '-':<6} {self.state}"
 
 
+def _instance_state(layout: InstanceLayout) -> str:
+    """Whether the instance runs, is stopped, or needs its lab installation finished."""
+    try:
+        if lock_is_held(layout):
+            return "active"
+        if layout.venv_metadata_file.is_file() and not (
+            layout.venv_python.is_file() and read_venv_metadata(layout).get("state") == VENV_READY
+        ):
+            return "incomplete"
+    except OSError:
+        return "unknown"
+    return "stopped"
+
+
 def saved_instances() -> dict[str, NamedInstance]:
     """Find named homes without importing any plugins."""
     saved = {}
@@ -62,21 +81,25 @@ def saved_instances() -> dict[str, NamedInstance]:
             continue
         layout = InstanceLayout(home)
         settings = home / ".env"
-        if not settings.is_file() and not layout.data_dir.is_dir():
+        if not (
+            settings.is_file() or layout.data_dir.is_dir() or layout.venv_metadata_file.is_file()
+        ):
             continue
         env: dict[str, str] = {}
+        port: int | None
         try:
             if settings.is_file():
                 load_env_file(str(settings), env, strict=True)
-            backend = init_cli.parse_name("backend", env.get("DEFAULT_BACKEND", "default"))
-            port = init_cli.parse_port(env.get("QDASH_PORT", str(init_cli.DEFAULT_PORT)))
+            if not settings.is_file() and layout.venv_metadata_file.is_file():
+                raw_backend = read_venv_metadata(layout).get("backend", "default")
+                port = None
+            else:
+                raw_backend = env.get("DEFAULT_BACKEND", "default")
+                port = init_cli.parse_port(env.get("QDASH_PORT", str(init_cli.DEFAULT_PORT)))
+            backend = init_cli.parse_name("backend", raw_backend)
         except ValueError:
             backend, port = "check settings", None
-        try:
-            state = "active" if lock_is_held(layout) else "stopped"
-        except OSError:
-            state = "unknown"
-        saved[home.name] = NamedInstance(home, backend, port, state)
+        saved[home.name] = NamedInstance(home, backend, port, _instance_state(layout))
     return saved
 
 

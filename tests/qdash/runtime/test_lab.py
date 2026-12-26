@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import io
+import json
+import subprocess
 import sys
 from typing import TYPE_CHECKING
 from unittest.mock import Mock
@@ -11,6 +13,8 @@ import pytest
 
 from qdash.runtime import cli, lab, named_instances
 from qdash.runtime.env_file import load_env_file
+from qdash.runtime.instance import InstanceLayout, instance_lock
+from qdash.runtime.lab_setup import install_locked as real_install_locked
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -25,7 +29,9 @@ def clean_lab(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     for name in ("DEFAULT_BACKEND", "QUBEX_CONFIG_PATH", "CONFIG_PATH", "QDASH_LAB_MODE"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(sys, "stdin", io.StringIO())
-    monkeypatch.setattr(lab.lab_setup, "install", lambda home, record: home / "venv/bin/python")
+    monkeypatch.setattr(
+        lab.lab_setup, "install_locked", lambda home, record: home / "venv/bin/python"
+    )
     monkeypatch.setattr(lab.lab_setup, "choose_backend", lambda choices: next(iter(choices)))
 
 
@@ -109,7 +115,7 @@ def test_selected_backend_installed_and_reused(
 ) -> None:
     install = Mock(return_value=tmp_path / "python")
     select = Mock(return_value="tergite_emulator")
-    monkeypatch.setattr(lab.lab_setup, "install", install)
+    monkeypatch.setattr(lab.lab_setup, "install_locked", install)
     monkeypatch.setattr(lab.lab_setup, "choose_backend", select)
     _terminal(monkeypatch, "\ny\n")
     args = ["--home", str(tmp_path), "--init-only"]
@@ -312,3 +318,187 @@ def test_unreadable_lock_keeps_instance_visible(monkeypatch: pytest.MonkeyPatch)
     assert cli.main(["server", "init", "--name", "review", "-y"]) == 0
     monkeypatch.setattr(named_instances, "lock_is_held", Mock(side_effect=PermissionError))
     assert named_instances.saved_instances()["review"].state == "unknown"
+
+
+@pytest.mark.parametrize(
+    "error", [subprocess.CalledProcessError(1, "uv"), KeyboardInterrupt()], ids=["failed", "ctrl-c"]
+)
+def test_interrupted_first_install_resumes_without_asking_again(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    error: BaseException,
+) -> None:
+    config = tmp_path / "chips"
+    config.mkdir()
+    select_backend = Mock(return_value="qubex")
+    monkeypatch.setattr(lab.lab_setup, "choose_backend", select_backend)
+    monkeypatch.setattr(lab.lab_setup, "install_locked", real_install_locked)
+    monkeypatch.setattr(lab.lab_setup.shutil, "which", lambda _: "/tools/uv")
+    monkeypatch.setattr(lab.lab_setup.subprocess, "run", Mock(side_effect=error))
+    _terminal(monkeypatch, f"\n{config}\n5814\ny\n")
+    assert lab.main(["--init-only"]) == 1
+
+    home = tmp_path / "xdg/qdash/instances/lab"
+    layout = InstanceLayout(home)
+    settings = (home / ".env").read_bytes()
+    saved = named_instances.saved_instances()
+    assert saved == {"lab": named_instances.NamedInstance(home, "qubex", 5814, "incomplete")}
+    capsys.readouterr()
+    assert cli.main(["server", "list"]) == 0
+    assert "incomplete" in capsys.readouterr().out
+
+    def create_python(*_: object, **__: object) -> None:
+        layout.venv_python.parent.mkdir(parents=True, exist_ok=True)
+        layout.venv_python.touch()
+
+    monkeypatch.setattr(lab.lab_setup.subprocess, "run", Mock(side_effect=create_python))
+    choose = Mock(return_value="lab")
+    monkeypatch.setattr(lab.lab_setup, "choose", choose)
+    # Any further prompt reads the end of the input and cancels.
+    _terminal(monkeypatch, "")
+    assert lab.main(["--init-only"]) == 0
+    assert "incomplete" in choose.call_args.args[1]["lab"]
+    select_backend.assert_called_once()
+    assert (home / ".env").read_bytes() == settings
+    assert f"Qubex hardware   {config}\n" in capsys.readouterr().out
+    assert named_instances.saved_instances()["lab"].state == "stopped"
+
+
+@pytest.mark.parametrize(
+    ("metadata", "backend"),
+    [
+        (json.dumps({"state": "installing", "backend": "tergite_emulator"}), "tergite_emulator"),
+        ("[", "default"),
+    ],
+    ids=["installing", "corrupt"],
+)
+def test_environment_without_settings_is_listed_as_incomplete(metadata: str, backend: str) -> None:
+    home = named_instances.named_home("lab")
+    layout = InstanceLayout(home)
+    layout.venv_dir.mkdir(parents=True)
+    layout.venv_metadata_file.write_text(metadata)
+    expected = named_instances.NamedInstance(home, backend, None, "incomplete")
+    assert named_instances.saved_instances() == {"lab": expected}
+    with instance_lock(layout):
+        assert named_instances.saved_instances()["lab"].state == "active"
+
+
+@pytest.mark.parametrize("leftover", ["", "run", "run/server.lock"])
+@pytest.mark.parametrize("answer", ["", "lab"], ids=["default", "typed"])
+def test_leftover_without_settings_keeps_its_name(
+    monkeypatch: pytest.MonkeyPatch, leftover: str, answer: str
+) -> None:
+    home = named_instances.named_home("lab")
+    (home / leftover).parent.mkdir(parents=True, exist_ok=True)
+    if leftover.endswith(".lock"):
+        (home / leftover).touch()
+    else:
+        (home / leftover).mkdir(exist_ok=True)
+    monkeypatch.setattr(lab.lab_setup, "choose_backend", lambda _: "qubex_emulator")
+    _terminal(monkeypatch, f"{answer}\n\n\n")
+    assert lab.main(["--init-only"]) == 0
+    assert list(named_instances.saved_instances()) == ["lab"]
+
+
+@pytest.mark.parametrize("content", ["notes.txt", "run/server.json"])
+def test_home_with_other_files_keeps_its_name_taken(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], content: str
+) -> None:
+    path = named_instances.named_home("lab") / content
+    path.parent.mkdir(parents=True)
+    path.touch()
+    _terminal(monkeypatch, "lab\n")
+    assert lab.main(["--init-only"]) == 1
+    output = capsys.readouterr()
+    assert "[lab-2]" in output.out
+    assert "already exists" in output.err
+
+
+def test_leftover_locked_by_another_process_is_not_reused(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _terminal(monkeypatch, "lab\n")
+    with instance_lock(InstanceLayout(named_instances.named_home("lab"))):
+        assert lab.main(["--init-only"]) == 1
+    assert "[lab-2]" in capsys.readouterr().out
+
+
+def test_environment_of_the_user_is_refused_before_saving_settings(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "venv").mkdir()
+    args = ["--home", str(tmp_path), "--backend", "qubex_emulator", "--init-only"]
+    assert lab.main(args) == 1
+    assert "not created by mise run lab" in capsys.readouterr().err
+    assert [path.name for path in tmp_path.iterdir()] == ["venv"]
+
+
+def test_locked_instance_receives_no_settings(capsys: pytest.CaptureFixture[str]) -> None:
+    home = named_instances.named_home("lab")
+    args = ["--name", "lab", "--backend", "qubex_emulator", "--port", "5814", "--init-only", "-y"]
+    with instance_lock(InstanceLayout(home)):
+        assert lab.main(args) == 1
+    assert "is running, or its Python environment" in capsys.readouterr().err
+    assert not (home / ".env").exists()
+    assert not (home / "config.d").exists()
+    assert lab.main(args) == 0
+    assert named_instances.saved_instances()["lab"].port == 5814
+
+
+@pytest.mark.parametrize("interactive", [True, False], ids=["picker", "non-interactive"])
+@pytest.mark.parametrize("override", [None, "qubex_emulator"], ids=["recorded", "override"])
+def test_environment_without_settings_resumes_its_backend(
+    monkeypatch: pytest.MonkeyPatch, interactive: bool, override: str | None
+) -> None:
+    layout = InstanceLayout(named_instances.named_home("lab"))
+    layout.venv_dir.mkdir(parents=True)
+    layout.venv_metadata_file.write_text(
+        json.dumps({"state": "installing", "backend": "tergite_emulator"})
+    )
+    install = Mock(return_value=layout.venv_python)
+    select_backend = Mock()
+    monkeypatch.setattr(lab.lab_setup, "install_locked", install)
+    monkeypatch.setattr(lab.lab_setup, "choose_backend", select_backend)
+    monkeypatch.setattr(lab.lab_setup, "choose", Mock(return_value="lab"))
+    args = ["--init-only", *(["--backend", override] if override is not None else [])]
+    if interactive:
+        _terminal(monkeypatch, "5814\ny\n")
+    else:
+        args += ["--name", "lab", "--port", "5814", "-y"]
+    assert lab.main(args) == 0
+    select_backend.assert_not_called()
+    backend = override or "tergite_emulator"
+    assert install.call_args.args[1].id == backend
+    saved = named_instances.saved_instances()["lab"]
+    assert (saved.backend, saved.port) == (backend, 5814)
+
+
+def test_unknown_recorded_backend_is_asked_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    layout = InstanceLayout(named_instances.named_home("lab"))
+    layout.venv_dir.mkdir(parents=True)
+    layout.venv_metadata_file.write_text(json.dumps({"backend": "removed"}))
+    monkeypatch.setattr(lab.lab_setup, "choose_backend", lambda _: "qubex_emulator")
+    _terminal(monkeypatch, "\ny\n")
+    assert lab.main(["--name", "lab", "--init-only"]) == 0
+    assert named_instances.saved_instances()["lab"].backend == "qubex_emulator"
+
+
+@pytest.mark.parametrize("kind", ["directory", "dangling-lock", "dangling-run"])
+def test_malformed_lock_path_keeps_its_name_taken(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    layout = InstanceLayout(named_instances.named_home("lab"))
+    layout.home.mkdir(parents=True)
+    if kind == "dangling-run":
+        layout.run_dir.symlink_to(tmp_path / "missing")
+    else:
+        layout.run_dir.mkdir()
+        if kind == "directory":
+            layout.lock_file.mkdir()
+        else:
+            layout.lock_file.symlink_to(tmp_path / "missing")
+    monkeypatch.setattr(lab.lab_setup, "choose_backend", lambda _: "qubex_emulator")
+    _terminal(monkeypatch, "\n\n\n")
+    assert lab.main(["--init-only"]) == 0
+    assert list(named_instances.saved_instances()) == ["lab-2"]
