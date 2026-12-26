@@ -1,4 +1,6 @@
-import { type FormEvent, useId, useState } from "react";
+import { useId, useRef, useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useForm, useWatch } from "react-hook-form";
 
 import { useNavigate } from "@tanstack/react-router";
 
@@ -9,28 +11,27 @@ import {
   useCreateMetricScript,
   useListMetricScriptTemplates,
 } from "@/client/metric-script/metric-script";
-import type { MetricScriptCreateRequestVisibility } from "@/schemas";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
 import { useToast } from "@/components/ui/Toast";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
 
-/** Source of a blank script: one qubit metric that reads a catalog value. */
-const BLANK_SCRIPT = `from qdash_metrics import metric
-
-
-@metric(title="T1", unit="us")
-def t1(qid, ctx):
-    # Latest T1 within the period, in microseconds.
-    return ctx.data["t1"][qid].latest().to("us")
-`;
+import {
+  BLANK_TEMPLATE_ID,
+  newMetricScriptFormSchema,
+  toMetricScriptCreateRequest,
+  type NewMetricScriptFormData,
+  type NewMetricScriptFormInput,
+} from "./newMetricScriptForm";
 
 interface NewScriptFormProps {
   onCancel: () => void;
   onCreated: () => void;
 }
 
+/** Validates the fields, creates the script, and opens it; unmounting with the dialog resets it. */
 function NewScriptForm({ onCancel, onCreated }: NewScriptFormProps) {
   const id = useId();
+  const blankRadioRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -40,27 +41,50 @@ function NewScriptForm({ onCancel, onCreated }: NewScriptFormProps) {
   const templates = templatesResponse?.data?.templates ?? [];
   const createMutation = useCreateMetricScript();
 
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [visibility, setVisibility] = useState<MetricScriptCreateRequestVisibility>("private");
-  const [templateId, setTemplateId] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const {
+    register,
+    handleSubmit,
+    control,
+    setValue,
+    formState: { errors },
+  } = useForm<NewMetricScriptFormInput, unknown, NewMetricScriptFormData>({
+    resolver: zodResolver(newMetricScriptFormSchema),
+    defaultValues: {
+      name: "",
+      description: "",
+      visibility: "private",
+      templateId: BLANK_TEMPLATE_ID,
+    },
+  });
 
-  const trimmedName = name.trim();
+  // Controlled radios avoid reading a checked, unmounted radio from React Hook Form's refs.
+  const [templateId, visibility] = useWatch({ control, name: ["templateId", "visibility"] });
+  const missingTemplate =
+    templateId !== BLANK_TEMPLATE_ID &&
+    !templates.some((template) => template.template_id === templateId);
+  // A reset can empty the list before the refetch answers; only received data confirms removal.
+  const templatesLoaded = templatesResponse !== undefined;
+  const waitingForTemplate = missingTemplate && templatesLoading;
+  const templateError =
+    !missingTemplate || templatesLoading
+      ? null
+      : templatesLoaded
+        ? "The selected template is no longer available. Choose another starting point."
+        : "The templates could not be loaded. Choose Blank script to continue.";
 
-  const handleSubmit = (event: FormEvent) => {
-    event.preventDefault();
-    if (!trimmedName) return;
+  /**
+   * Create the validated script and open it after success. A selected template that is not
+   * listed blocks the request and moves focus to the template choices.
+   */
+  const submit = (data: NewMetricScriptFormData) => {
     setError(null);
+    if (missingTemplate) {
+      blankRadioRef.current?.focus();
+      return;
+    }
     createMutation.mutate(
-      {
-        data: {
-          name: trimmedName,
-          description: description.trim(),
-          visibility,
-          ...(templateId ? { template_id: templateId } : { source: BLANK_SCRIPT }),
-        },
-      },
+      { data: toMetricScriptCreateRequest(data) },
       {
         onSuccess: (response) => {
           void queryClient.invalidateQueries({ queryKey: getListMetricScriptsQueryKey() });
@@ -77,20 +101,30 @@ function NewScriptForm({ onCancel, onCreated }: NewScriptFormProps) {
   const pending = createMutation.isPending;
 
   return (
-    <form className="mt-3 flex flex-col gap-3" onSubmit={handleSubmit} noValidate>
+    <form
+      className="mt-3 flex flex-col gap-3"
+      onSubmit={handleSubmit(submit, () => setError(null))}
+      noValidate
+    >
       <fieldset className="fieldset">
         <legend className="fieldset-legend">
           <label htmlFor={`${id}-name`}>Name</label>
         </legend>
         <input
           id={`${id}-name`}
-          className="input w-full"
-          value={name}
+          className={`input w-full ${errors.name ? "input-error" : ""}`}
+          aria-invalid={Boolean(errors.name)}
+          aria-describedby={errors.name ? `${id}-name-error` : undefined}
           maxLength={120}
           placeholder="Script name"
           autoFocus
-          onChange={(event) => setName(event.target.value)}
+          {...register("name")}
         />
+        {errors.name && (
+          <p id={`${id}-name-error`} className="text-xs text-error">
+            {errors.name.message}
+          </p>
+        )}
       </fieldset>
 
       <fieldset className="fieldset">
@@ -99,25 +133,35 @@ function NewScriptForm({ onCancel, onCreated }: NewScriptFormProps) {
         </legend>
         <textarea
           id={`${id}-description`}
-          className="textarea w-full"
+          className={`textarea w-full ${errors.description ? "textarea-error" : ""}`}
+          aria-invalid={Boolean(errors.description)}
+          aria-describedby={errors.description ? `${id}-description-error` : undefined}
           rows={2}
-          value={description}
           maxLength={2000}
           placeholder="What the script computes"
-          onChange={(event) => setDescription(event.target.value)}
+          {...register("description")}
         />
+        {errors.description && (
+          <p id={`${id}-description-error`} className="text-xs text-error">
+            {errors.description.message}
+          </p>
+        )}
       </fieldset>
 
-      <fieldset className="fieldset">
+      <fieldset
+        className="fieldset"
+        aria-describedby={templateError ? `${id}-template-error` : undefined}
+      >
         <legend className="fieldset-legend">Start from</legend>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <label className="choice-field gap-3 rounded-[var(--radius-field)] border border-base-300 p-3">
             <input
               type="radio"
               name={`${id}-template`}
+              ref={blankRadioRef}
               className="radio radio-sm"
-              checked={templateId === ""}
-              onChange={() => setTemplateId("")}
+              checked={templateId === BLANK_TEMPLATE_ID}
+              onChange={() => setValue("templateId", BLANK_TEMPLATE_ID)}
             />
             <span>
               <span className="block font-medium">Blank script</span>
@@ -136,7 +180,7 @@ function NewScriptForm({ onCancel, onCreated }: NewScriptFormProps) {
                 name={`${id}-template`}
                 className="radio radio-sm"
                 checked={templateId === template.template_id}
-                onChange={() => setTemplateId(template.template_id)}
+                onChange={() => setValue("templateId", template.template_id)}
               />
               <span>
                 <span className="block font-medium">{template.name}</span>
@@ -146,6 +190,11 @@ function NewScriptForm({ onCancel, onCreated }: NewScriptFormProps) {
           ))}
         </div>
         {templatesLoading && <p className="label">Loading templates</p>}
+        {templateError && (
+          <p id={`${id}-template-error`} role="alert" className="text-xs text-error">
+            {templateError}
+          </p>
+        )}
       </fieldset>
 
       <fieldset className="fieldset">
@@ -157,7 +206,7 @@ function NewScriptForm({ onCancel, onCreated }: NewScriptFormProps) {
               name={`${id}-visibility`}
               className="radio radio-sm"
               checked={visibility === "private"}
-              onChange={() => setVisibility("private")}
+              onChange={() => setValue("visibility", "private")}
             />
             <span>
               <span className="block font-medium">Private</span>
@@ -170,7 +219,7 @@ function NewScriptForm({ onCancel, onCreated }: NewScriptFormProps) {
               name={`${id}-visibility`}
               className="radio radio-sm"
               checked={visibility === "project"}
-              onChange={() => setVisibility("project")}
+              onChange={() => setValue("visibility", "project")}
             />
             <span>
               <span className="block font-medium">Shared with project</span>
@@ -192,7 +241,7 @@ function NewScriptForm({ onCancel, onCreated }: NewScriptFormProps) {
         <button type="button" className="btn btn-ghost" onClick={onCancel} disabled={pending}>
           Cancel
         </button>
-        <button type="submit" className="btn btn-primary" disabled={pending || !trimmedName}>
+        <button type="submit" className="btn btn-primary" disabled={pending || waitingForTemplate}>
           {pending && (
             <span data-icon="inline-start" className="loading loading-spinner loading-xs" />
           )}
