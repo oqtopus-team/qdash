@@ -13,6 +13,7 @@ With --push, check entire affected suites and scan for leaks, or run the full ga
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shlex
@@ -23,6 +24,7 @@ import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+from typing import cast
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_BASE = "origin/develop"
@@ -415,6 +417,10 @@ def push_area(path: str) -> str | None:
             return None
         if path.startswith(("src/qdash/runtime/", "tests/qdash/runtime/")):
             return "runtime"
+        if path.startswith(API_SERVICES) and not path.endswith("/__init__.py"):
+            return path
+        if path.startswith(API_TESTS + "/") and path.rsplit("/", 1)[-1].startswith("test_"):
+            return path
         if path.startswith(("src/qdash/api/services/", "tests/qdash/api/")):
             return "api"
         if path.startswith(("src/qdash/workflow/engine/", "tests/qdash/workflow/")):
@@ -455,8 +461,81 @@ def offline_steps(plugins: set[str]) -> tuple[Step, ...]:
     )
 
 
+API_TESTS = "tests/qdash/api"
+API_SERVICES = "src/qdash/api/services/"
+
+
+def api_changes(areas: set[str]) -> list[str]:
+    """Return only literal paths safe to pass through GitHub step outputs."""
+    if areas & {"api", "core"}:
+        return []
+    paths = sorted(path for path in areas if path.startswith((API_SERVICES, API_TESTS + "/")))
+    if sum(map(len, paths)) > 24000 or any(not re.fullmatch(r"[a-zA-Z0-9_./-]+", p) for p in paths):
+        return []
+    return paths
+
+
+def _tach_dependents() -> dict[str, list[str]]:
+    # Run the locked executable directly so planning never syncs or mutates a worktree.
+    result = subprocess.run(  # noqa: S603 - the workspace's locked dev tool
+        [str(ROOT / ".venv/bin/tach"), "map", "--direction", "dependents"],
+        cwd=ROOT,
+        env={"RAYON_NUM_THREADS": "2", **os.environ},
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=15,
+    )
+    graph = json.loads(result.stdout)
+    if not isinstance(graph, dict) or not all(
+        isinstance(values, list) and all(isinstance(value, str) for value in values)
+        for values in graph.values()
+    ):
+        raise ValueError("invalid Tach dependency map")
+    return cast(dict[str, list[str]], graph)
+
+
+def related_api_tests(paths: list[str]) -> set[str] | None:
+    """Preserve the entire API suite on any uncertainty, including deletions."""
+    if not paths or any(not (ROOT / path).is_file() for path in paths):
+        return None
+    services = {path for path in paths if path.startswith(API_SERVICES)}
+    if not services:
+        return None
+    try:
+        graph = _tach_dependents()
+    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+        print(f"Tach unavailable ({exc}). Keeping the API suite.", file=sys.stderr)
+        return None
+
+    def is_test(path: str) -> bool:
+        return (
+            path.startswith(API_TESTS + "/")
+            and path.rsplit("/", 1)[-1].startswith("test_")
+            and path.endswith(".py")
+        )
+
+    # Indirect imports through the app factory can reach unrelated tests even when the
+    # changed service itself has no direct coverage.
+    if any(not any(map(is_test, graph.get(service, []))) for service in services):
+        return None
+    seen = set(paths)
+    pending = list(services)
+    while pending:
+        for dependent in graph.get(pending.pop(), []):
+            if dependent not in seen:
+                seen.add(dependent)
+                pending.append(dependent)
+    tests = {path for path in seen if is_test(path)}
+    if not tests or any(not (ROOT / path).is_file() for path in tests):
+        return None
+    return tests
+
+
 def python_suites(areas: set[str]) -> list[str]:
     """Return workspace pytest paths shared by local checks and develop PRs."""
+    if any(path.startswith((API_SERVICES, API_TESTS + "/")) for path in areas):
+        areas = areas | {"api"}
     if "core" in areas:
         # Shared code can affect every Core suite, including compatibility and infra.
         suites = ["tests"]
@@ -484,6 +563,11 @@ def python_suites(areas: set[str]) -> list[str]:
 def affected_plan(areas: set[str]) -> Plan:
     steps = [Step("Secret scan", ("task", "scan-leaks-local"))]
     suites = python_suites(areas)
+    if API_TESTS in suites:
+        selected = related_api_tests(api_changes(areas))
+        if selected is not None:
+            suites.remove(API_TESTS)
+            suites.extend(sorted(selected))
     if areas & QUBEX:
         steps.append(
             Step(

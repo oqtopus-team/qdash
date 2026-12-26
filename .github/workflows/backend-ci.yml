@@ -10,6 +10,7 @@ on:
       - "scripts/generate_python_sdk.py"
       - "scripts/codegen/**"
       - "scripts/check_resources.py"
+      - "tach.toml"
       - "scripts/check_fast.py"
       - "scripts/ci_test_plan.py"
       - "scripts/pytest_shard.py"
@@ -49,6 +50,7 @@ on:
       - "scripts/generate_python_sdk.py"
       - "scripts/codegen/**"
       - "scripts/check_resources.py"
+      - "tach.toml"
       - "scripts/check_fast.py"
       - "scripts/ci_test_plan.py"
       - "scripts/pytest_shard.py"
@@ -228,11 +230,12 @@ jobs:
         shell: bash
         env:
           SHARD: ${{ matrix.shard }}
+          API_CHANGES: ${{ steps.scope.outputs.api_changes }}
           TEST_ROOTS: ${{ steps.scope.outputs.roots }}
           FULL: ${{ steps.scope.outputs.full }}
         run: |
           read -ra roots <<< "$TEST_ROOTS"
-          paths="$(python3 scripts/pytest_shard.py --shard "$SHARD" --total 2 "${roots[@]}")"
+          paths="$(python3 scripts/pytest_shard.py --shard "$SHARD" --total 2 --api-changes "$API_CHANGES" "${roots[@]}")"
           mapfile -t files <<< "$paths"
           xdist="$(python3 scripts/check_resources.py --pytest-xdist-args)"
           read -ra xdist_args <<< "$xdist"

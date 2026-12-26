@@ -30,6 +30,20 @@ for pull requests to `develop`. It compares the tested merge with the base commi
 the selected suites across both shards on each supported Python version. Offline plugins
 run separately. Lint, type checks and the Core startup check without Qubex still run.
 
+### API service test selection
+
+For changes to Python services in `src/qdash/api/services/`, `mise run check` and Backend CI
+use `tach map` to find API tests that import the changed services directly or through other
+modules. The bootstrap script installs Tach as a dev dependency. Each worktree builds its own
+map from the current files. Changed API tests and the infrastructure checks stay in the plan.
+CI filters each shard after assigning files so a fallback on one runner cannot move tests
+between runners.
+
+Every changed service needs a direct import from an API test. Missing files, test helpers,
+package initializers or a failed analysis keep the entire API suite. For behavior reached
+through dynamic imports or indirect configuration, run `mise run check-full`.
+Regular pytest invocations and the full check keep their original test selection.
+
 ### Frontend test selection
 
 For TypeScript changes under `ui/src/features/<feature>/`, `mise run check` and pull requests

@@ -182,3 +182,31 @@ def test_package_consumers_run_on_develop(merge: Path, path: str, ui: str, tasks
     assert result["ui"] == ui
     assert result["tasks"] == tasks
     assert result["agent"] == "true"
+
+
+def test_api_shards_keep_tach_tests_in_their_original_shard(merge: Path) -> None:
+    service = "src/qdash/api/services/admin_bootstrap.py"
+    result = _plan(merge, service)
+    assert result["api_changes"] == service
+    selected = set()
+    for shard in ("1", "2"):
+        command = [
+            sys.executable,
+            "scripts/pytest_shard.py",
+            "--shard",
+            shard,
+            "--total",
+            "2",
+            *result["roots"].split(),
+        ]
+        original = subprocess.check_output(command, cwd=ROOT, text=True).splitlines()  # noqa: S603
+        filtered = subprocess.check_output(  # noqa: S603 - fixed repository sharder
+            [*command, "--api-changes", service], cwd=ROOT, text=True
+        ).splitlines()
+        assert filtered
+        assert set(filtered) <= set(original)
+        selected.update(filtered)
+    assert "tests/qdash/api/services/test_admin_bootstrap.py" in selected
+    assert "tests/infra/test_api_import_boundaries.py" in selected
+    assert "tests/infra/test_xdist_groups.py" in selected
+    assert len(selected) < len(list((ROOT / "tests/qdash/api").rglob("test_*.py")))

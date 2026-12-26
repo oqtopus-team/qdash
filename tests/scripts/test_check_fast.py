@@ -635,3 +635,48 @@ def test_mixed_typescript_and_ui_plan_keeps_both_areas() -> None:
         ("task", "ci-ts-lint", "check-sdk-ts-package", "ci-pi-packages", "ci-agent-runtime"),
         ("task", "ci-ui"),
     ]
+
+
+def test_tach_keeps_transitive_and_changed_api_tests(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    service = "src/qdash/api/services/a.py"
+    direct = "tests/qdash/api/test_a.py"
+    indirect = "tests/qdash/api/test_router.py"
+    changed = "tests/qdash/api/test_other.py"
+    router = "src/qdash/api/routers/a.py"
+    graph = {service: [direct, router], router: [service, indirect]}
+    monkeypatch.setattr(cf, "ROOT", tmp_path)
+    monkeypatch.setattr(cf, "_tach_dependents", lambda: graph)
+    monkeypatch.setattr(cf, "_xdist_args", lambda: XDIST)
+    for path in (service, direct, indirect, changed):
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).touch()
+    plan = cf.affected_plan({cf.push_area(service), cf.push_area(changed), "runtime"})
+    command = next(step.command for step in plan.steps if step.title == "Python tests")
+    assert {
+        direct,
+        indirect,
+        changed,
+        "tests/qdash/runtime",
+        "tests/infra/test_api_import_boundaries.py",
+    }.issubset(command)
+    assert "tests/qdash/api" not in command
+    graph[service] = [router]
+    assert cf.related_api_tests([service]) is None
+
+
+@pytest.mark.parametrize("extra", ["core", "api", "tests/qdash/api/test_unsafe\nname.py"])
+def test_broad_or_unsafe_changes_disable_tach(extra: str) -> None:
+    assert cf.api_changes({"src/qdash/api/services/service.py", extra}) == []
+
+
+def test_missing_tach_or_deleted_service_keeps_api_suite(monkeypatch: pytest.MonkeyPatch) -> None:
+    def unavailable() -> None:
+        raise FileNotFoundError
+
+    monkeypatch.setattr(cf, "_tach_dependents", unavailable)
+    assert cf.related_api_tests(["src/qdash/api/services/admin_bootstrap.py"]) is None
+    assert cf.related_api_tests(["src/qdash/api/services/deleted.py"]) is None
+    assert cf.push_area("src/qdash/api/services/__init__.py") == "api"
+    assert cf.push_area("tests/qdash/api/_helper.py") == "api"
