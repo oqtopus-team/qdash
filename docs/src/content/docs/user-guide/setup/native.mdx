@@ -254,6 +254,7 @@ or input that is not a terminal, takes the defaults for the rest:
 | Option | Default |
 | --- | --- |
 | `--home` | `QDASH_HOME`, else `~/.local/share/qdash` |
+| `--name` | Unset; uses `$XDG_DATA_HOME/qdash/instances/<name>` and suggests an unused port |
 | `--env-file` | `.env` in the home, which `qdash server start` reads without options |
 | `--backend` | `qubex_emulator`; `qubex` also writes a commented `config.d/plugins/qubex.yaml` |
 | `--port` | `5714` |
@@ -277,9 +278,9 @@ files serve Docker Compose; the
 
 Running the command again keeps every existing file and lists it as `kept`; `--force` replaces
 the files it writes. It refuses a home or settings file inside `~/.config/qdash` and a port
-outside `1` to `65535`. It ends with the commands to run next, which name `--home` only for a
-home other than `QDASH_HOME` or the default, and `--env-file` only for a settings file other than
-`.env` in the home:
+outside `1` to `65535`. It ends with the commands to run next, which name `--name` for a named
+instance, `--home` only for a custom home other than `QDASH_HOME` or the default, and
+`--env-file` only for a settings file other than `.env` in the home:
 
 ```bash
 qdash server config validate
@@ -476,16 +477,19 @@ qdash server stop --name staging
 ```
 
 New named homes live in `$XDG_DATA_HOME/qdash/instances/<name>`, normally
-`~/.local/share/qdash/instances/<name>`. Initial setup suggests a port starting at `5714`
-and skips busy ports and ports saved by other named instances. The list shows saved ports.
-Use `status` to see the live addresses when you override a port at startup.
+`~/.local/share/qdash/instances/<name>`. `qdash server init --name <name>` suggests a port
+starting at `5714`, skips busy ports and ports saved by other named instances, and prints
+follow-up commands using `--name <name>`. `qdash server list` shows saved ports; use
+`qdash server status --name <name>` to see live addresses when you override a port at startup.
 
-[Lab mode](/developer-guide/setup/#persistent-lab) opens the same data with
+[Lab mode](/developer-guide/setup/#persistent-lab) opens the same instance with
 `mise run lab -- --name staging` from a checkout. Stop the current instance before switching
-modes. The native command uses its own Python environment, so install the required plugins
-there before running tasks. Running without `--name` still uses the usual instance home.
-Custom `--home` directories outside the named homes and temporary instances do not appear in
-`qdash server list`.
+modes. If a persistent instance has a `<home>/venv/` directory—for example, one created by
+`mise run lab`—`qdash server start` runs inside that Python environment automatically.
+Otherwise, `qdash server start` uses the invoking Python environment, so install the required
+plugins there before running tasks. Running without `--name` still uses the usual instance
+home. Custom `--home` directories outside the named homes and temporary instances do not
+appear in `qdash server list`.
 
 ### Separate the Homes and Settings
 

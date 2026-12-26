@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shlex
@@ -10,15 +11,19 @@ import sys
 import tomllib
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, get_args
+from typing import TYPE_CHECKING, Any, get_args
 
 import pytest
 
-from qdash.runtime import cli
+from qdash.runtime import cli, instance
+from qdash.runtime.instance import InstanceLayout, instance_lock
 from qdash.runtime.local import LocalOptions
 from qdash.runtime.server import ServerName, ServerOptions
 from qdash.runtime.worker import WorkerOptions
 from qdash.workflow import start_worker
+
+if TYPE_CHECKING:
+    from collections.abc import Generator
 
 ISOLATED_ENV = (
     "QDASH_CONFIG_DIR",
@@ -770,3 +775,202 @@ def test_server_config_help_loads_no_server_code(tmp_path: Path) -> None:
         " if any(m == h or m.startswith(h + '.') for h in heavy))))\n"
     )
     assert json.loads(_run_module(code, tmp_path).stdout) == []
+
+
+@pytest.fixture
+def named_venv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The environment of the instance ``bench``, whose Python links to this interpreter's base,
+    as the environment running the tests does."""
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
+    monkeypatch.setenv("_QDASH_REEXECED_VENV", "")
+    monkeypatch.delenv("_QDASH_REEXECED_VENV")
+    venv = tmp_path / "xdg/qdash/instances/bench/venv"
+    (venv / "bin").mkdir(parents=True)
+    (venv / "bin/python").symlink_to(Path(sys.executable).resolve())
+    return venv
+
+
+def _record_exec(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, list[str], dict[str, str]]]:
+    """Record the replacement and end the command, as ``execve`` never returns."""
+    calls: list[tuple[str, list[str], dict[str, str]]] = []
+
+    def execve(path: str, argv: list[str], env: dict[str, str]) -> None:
+        calls.append((path, argv, env))
+        raise SystemExit(0)
+
+    monkeypatch.setattr(cli.os, "execve", execve)
+    return calls
+
+
+def test_server_start_moves_to_the_instance_environment_once(
+    named_venv: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _record_local(monkeypatch)
+    replaced = _record_exec(monkeypatch)
+    monkeypatch.setenv("QDASH_ENV_FILE_PROBE", "")
+    monkeypatch.delenv("QDASH_ENV_FILE_PROBE")
+    (named_venv.parent / ".env").write_text("QDASH_ENV_FILE_PROBE=file\n", encoding="utf-8")
+    argv = ["server", "start", "--name", "bench", "--no-worker"]
+    with pytest.raises(SystemExit):
+        cli.main(argv)
+    python = str(named_venv / "bin/python")
+    [(path, command, env)] = replaced
+    assert path == python
+    assert command == [python, "-m", "qdash.runtime", *argv]
+    assert env["VIRTUAL_ENV"] == str(named_venv)
+    # The new process reads the settings file itself.
+    assert "QDASH_ENV_FILE_PROBE" not in env
+    assert calls == []
+
+    monkeypatch.setenv("_QDASH_REEXECED_VENV", env["_QDASH_REEXECED_VENV"])
+    assert cli.main(argv) == 0
+    assert len(replaced) == len(calls) == 1
+    assert "_QDASH_REEXECED_VENV" not in os.environ
+
+
+def test_server_start_stays_in_the_instance_environment(
+    named_venv: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _record_local(monkeypatch)
+    replaced = _record_exec(monkeypatch)
+    monkeypatch.setattr(sys, "prefix", str(named_venv))
+    assert cli.main(["server", "start", "--name", "bench"]) == 0
+    assert (len(replaced), len(calls)) == (0, 1)
+
+
+def test_server_start_without_an_instance_environment(
+    named_venv: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = _record_local(monkeypatch)
+    replaced = _record_exec(monkeypatch)
+    assert cli.main(["server", "start", "--name", "other"]) == 0
+    monkeypatch.setenv("QDASH_HOME", str(named_venv.parent))
+    assert cli.main(["server", "start", "--ephemeral"]) == 0
+    assert (len(replaced), len(calls)) == (0, 2)
+
+
+def test_unusable_instance_environment_is_reported(
+    named_venv: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls = _record_local(monkeypatch)
+    monkeypatch.setattr(cli.os, "execve", _raise_permission_error)
+    assert cli.main(["server", "start", "--name", "bench"]) == cli.EXIT_FAILURE
+    assert "cannot run the Python environment of the instance" in capsys.readouterr().err
+    assert calls == []
+
+
+@pytest.mark.parametrize("record", ['{"state": "installing", "fingerprint": ""}', "{}", "[", ""])
+@pytest.mark.parametrize("inside", [False, True])
+def test_incomplete_lab_environment_is_never_entered(
+    named_venv: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    record: str,
+    inside: bool,
+) -> None:
+    calls = _record_local(monkeypatch)
+    replaced = _record_exec(monkeypatch)
+    if inside:
+        monkeypatch.setattr(sys, "prefix", str(named_venv))
+    (named_venv / ".qdash-venv.json").write_text(record, encoding="utf-8")
+    assert cli.main(["server", "start", "--name", "bench"]) == cli.EXIT_FAILURE
+    assert "mise run lab -- --name bench" in capsys.readouterr().err
+    assert calls == replaced == []
+
+
+def test_interrupted_first_install_is_repaired_with_its_backend(
+    named_venv: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _record_local(monkeypatch)
+    record = '{"state": "installing", "backend": "laboneq"}'
+    (named_venv / ".qdash-venv.json").write_text(record, encoding="utf-8")
+    argv = ["server", "start", "--name", "bench"]
+    assert cli.main(argv) == cli.EXIT_FAILURE
+    assert "`mise run lab -- --name bench --backend laboneq`" in capsys.readouterr().err
+    (named_venv.parent / ".env").write_text("DEFAULT_BACKEND=laboneq\n", encoding="utf-8")
+    assert cli.main(argv) == cli.EXIT_FAILURE
+    assert "`mise run lab -- --name bench`" in capsys.readouterr().err
+
+
+def test_lab_environment_without_its_python_is_not_skipped(
+    named_venv: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls = _record_local(monkeypatch)
+    (named_venv / ".qdash-venv.json").write_text('{"state": "ready"}', encoding="utf-8")
+    (named_venv / "bin/python").unlink()
+    assert cli.main(["server", "start", "--home", str(named_venv.parent)]) == cli.EXIT_FAILURE
+    assert f"mise run lab -- --home {named_venv.parent}" in capsys.readouterr().err
+    assert calls == []
+
+
+@pytest.mark.parametrize("state", ["ready", "installing"])
+def test_locked_instance_environment_is_not_entered(
+    named_venv: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    state: str,
+) -> None:
+    calls = _record_local(monkeypatch)
+    replaced = _record_exec(monkeypatch)
+    (named_venv / ".qdash-venv.json").write_text(json.dumps({"state": state}), encoding="utf-8")
+    argv = ["server", "start", "--name", "bench"]
+    with instance_lock(InstanceLayout(named_venv.parent)):
+        assert cli.main(argv) == cli.EXIT_FAILURE
+    assert "already running, or its Python environment" in capsys.readouterr().err
+    assert calls == replaced == []
+    if state == "ready":
+        with pytest.raises(SystemExit):
+            cli.main(argv)
+        assert len(replaced) == 1
+
+
+def test_instance_environment_is_checked_and_entered_under_the_lock(
+    named_venv: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    calls = _record_local(monkeypatch)
+    layout = InstanceLayout(named_venv.parent)
+    record = named_venv / ".qdash-venv.json"
+    record.write_text('{"state": "ready"}', encoding="utf-8")
+    held: list[bool] = []
+
+    def execve(*_args: object) -> None:
+        held.append(instance.lock_is_held(layout))
+        raise SystemExit(0)
+
+    monkeypatch.setattr(cli.os, "execve", execve)
+    argv = ["server", "start", "--name", "bench"]
+    with pytest.raises(SystemExit):
+        cli.main(argv)
+    assert held == [True]
+    assert not instance.lock_is_held(layout)
+
+    @contextlib.contextmanager
+    def lock_after_an_interrupted_install(locked: InstanceLayout) -> Generator[None]:
+        record.write_text('{"state": "installing"}', encoding="utf-8")
+        with instance_lock(locked):
+            yield
+
+    monkeypatch.setattr(instance, "instance_lock", lock_after_an_interrupted_install)
+    assert cli.main(argv) == cli.EXIT_FAILURE
+    assert "is incomplete" in capsys.readouterr().err
+    assert held == [True]
+    assert calls == []
+
+
+@pytest.mark.skipif(os.name == "nt", reason="execve replaces the process only on POSIX")
+def test_replacing_the_process_releases_the_instance_lock(tmp_path: Path) -> None:
+    after = (
+        "import pathlib, sys; from qdash.runtime.instance import InstanceLayout, instance_lock\n"
+        "with instance_lock(InstanceLayout(pathlib.Path(sys.argv[1]))): print('acquired')"
+    )
+    before = (
+        "import os, pathlib, sys; from qdash.runtime.instance import InstanceLayout, instance_lock\n"
+        f"home = {str(tmp_path)!r}\n"
+        "with instance_lock(InstanceLayout(pathlib.Path(home))):\n"
+        f"    os.execv(sys.executable, [sys.executable, '-c', {after!r}, home])"
+    )
+    assert _run_module(before, tmp_path).stdout == "acquired\n"
+
+
+def _raise_permission_error(*_args: object) -> None:
+    raise PermissionError("not executable")

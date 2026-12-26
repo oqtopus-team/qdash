@@ -44,6 +44,8 @@ def build_task_catalog(
     packages: Mapping[str, Path] | None = None,
     inheritance: Mapping[str, str] | None = None,
     helpers: ParameterHelpers | None = None,
+    *,
+    allow_undefined_tasks: bool = False,
 ) -> TaskCatalog:
     """Return deterministic task metadata for every backend under ``base_path``.
 
@@ -53,15 +55,17 @@ def build_task_catalog(
     ``inheritance`` maps a backend to the backend it inherits its unimplemented tasks from;
     it defaults to the registered manifests' ``inherits_tasks_from``. ``helpers`` reads the
     backend helper calls of parameter declarations and defaults to the parameter helpers of
-    the installed backend plugins. Nothing is imported from the task sources.
+    the installed backend plugins. With ``allow_undefined_tasks``, a task that ``plugins.yaml``
+    lists for an inheriting backend but no source defines is left out instead of rejected.
+    Nothing is imported from the task sources.
 
     Raises
     ------
     TaskCatalogError
         If a backend has both a directory under ``base_path`` and a package, a task
         documentation declaration is not literal, an inheriting backend lists a task
-        that neither it nor the backend it inherits from defines, or a run parameter
-        default could not be resolved statically.
+        that neither it nor the backend it inherits from defines (unless
+        ``allow_undefined_tasks``), or a run parameter default could not be resolved statically.
 
     """
     collector = task_constant_collector(base_path)
@@ -92,7 +96,11 @@ def build_task_catalog(
             "Task documentation must be a literal TaskDocumentation(...) call: "
             + "; ".join(documentation_errors)
         )
-    inherit_configured_tasks(discovered, task_inheritance() if inheritance is None else inheritance)
+    inherit_configured_tasks(
+        discovered,
+        task_inheritance() if inheritance is None else inheritance,
+        allow_undefined_tasks=allow_undefined_tasks,
+    )
     _check_run_parameter_defaults(discovered)
     return {
         "version": TASK_CATALOG_VERSION,
@@ -130,7 +138,10 @@ def _completeness(task: TaskInfo) -> tuple[bool, int]:
 
 
 def inherit_configured_tasks(
-    discovered: dict[str, dict[str, TaskInfo]], inheritance: Mapping[str, str]
+    discovered: dict[str, dict[str, TaskInfo]],
+    inheritance: Mapping[str, str],
+    *,
+    allow_undefined_tasks: bool = False,
 ) -> None:
     """Publish the lender's declaration of each borrowed task an inheriting backend lacks.
 
@@ -144,7 +155,7 @@ def inherit_configured_tasks(
     ------
     TaskCatalogError
         If ``plugins.yaml`` lists a task for an inheriting backend that the backend it
-        inherits from does not define either.
+        inherits from does not define either, unless ``allow_undefined_tasks``.
 
     """
     own_tasks = {backend: set(tasks) for backend, tasks in discovered.items()}
@@ -159,6 +170,8 @@ def inherit_configured_tasks(
                 continue
             inherited = lender_tasks.get(task_name)
             if inherited is None or task_name not in own_tasks.get(lender, set()):
+                if allow_undefined_tasks:
+                    continue
                 raise TaskCatalogError(
                     f"plugins.yaml lists '{task_name}' for the {backend} backend, "
                     f"but no {lender} task defines it"
@@ -191,6 +204,10 @@ def active_task_catalog() -> TaskCatalog:
 
 @cache
 def _lab_task_catalog() -> TaskCatalog:
-    """One static scan per reloaded API process, without modifying the checkout."""
+    """One static scan per reloaded API process, without modifying the checkout.
+
+    ``plugins.yaml`` may list tasks that only a ``CALIB_TASKS_EXTRA_PATHS`` directory defines,
+    which ``TaskFileService`` overlays later, so the scan accepts them like a shipped catalog.
+    """
     base = Path(__file__).resolve().parents[3] / "workflow" / "calibtasks"
-    return build_task_catalog(base, bundled_task_directories())
+    return build_task_catalog(base, bundled_task_directories(), allow_undefined_tasks=True)

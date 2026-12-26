@@ -169,6 +169,72 @@ def test_config_suggestion_priority(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert lab._suggest_config(home) == tree.resolve()
 
 
+@pytest.mark.parametrize("name", ["QUBEX_CONFIG_PATH", "CONFIG_PATH"])
+@pytest.mark.parametrize("saved", [False, True])
+def test_shell_config_tree_must_match_the_displayed_one(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    name: str,
+    saved: bool,
+) -> None:
+    home = tmp_path / "lab"
+    tree = tmp_path / "chips" if saved else home / "data/plugins/qubex"
+    other = tmp_path / "other"
+    tree.mkdir(parents=True)
+    other.mkdir()
+    home.mkdir(exist_ok=True)
+    settings = "DEFAULT_BACKEND=qubex\n" + (f"QUBEX_CONFIG_PATH={tree}\n" if saved else "")
+    (home / ".env").write_text(settings)
+    args = ["--home", str(home), "--init-only"]
+    monkeypatch.setenv(name, str(other))
+    assert lab.main(args) == 1
+    assert f"Unset {name} in the shell" in capsys.readouterr().err
+    monkeypatch.setenv(name, str(tree))
+    assert lab.main(args) == 0
+    assert f"Qubex hardware   {tree}\n" in capsys.readouterr().out
+
+
+def test_saved_legacy_config_path_is_displayed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tree = tmp_path / "chips"
+    tree.mkdir()
+    (tmp_path / ".env").write_text(f"DEFAULT_BACKEND=qubex\nCONFIG_PATH={tree}\n")
+    assert lab.main(["--home", str(tmp_path), "--init-only"]) == 0
+    assert f"Qubex hardware   {tree}\n" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("setting", "shell"),
+    [
+        ("CONFIG_PATH={chips}", ("CONFIG_PATH", "")),
+        ("CHIPS={chips}\nQUBEX_CONFIG_PATH=${{CHIPS}}", ("CHIPS", "{other}")),
+    ],
+    ids=["blank-hides-saved", "interpolated"],
+)
+def test_shell_must_not_change_the_saved_config_tree(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    setting: str,
+    shell: tuple[str, str],
+) -> None:
+    chips, other = tmp_path / "chips", tmp_path / "other"
+    chips.mkdir()
+    other.mkdir()
+    monkeypatch.delenv("CHIPS", raising=False)
+    (tmp_path / ".env").write_text(f"DEFAULT_BACKEND=qubex\n{setting.format(chips=chips)}\n")
+    args = ["--home", str(tmp_path), "--init-only"]
+    assert lab.main(args) == 0
+    assert f"Qubex hardware   {chips}\n" in capsys.readouterr().out
+    monkeypatch.setenv(shell[0], shell[1].format(other=other))
+    assert lab.main(args) == 1
+    output = capsys.readouterr()
+    assert "The shell changes the Qubex configuration" in output.err
+    assert "Qubex hardware" not in output.out
+
+
 def test_named_instances_shared_with_server(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -186,8 +252,8 @@ def test_named_instances_shared_with_server(
     assert cli.main(["server", "list"]) == 0
     listing = capsys.readouterr().out
     assert "first" in listing and "second" in listing and "5716" in listing
-    assert lab.main(["--list"]) == 0
-    assert capsys.readouterr().out == listing
+    with pytest.raises(SystemExit, match="2"):
+        lab.main(["--list"])
     for action in ("status", "stop"):
         handler = Mock(return_value=0)
         monkeypatch.setattr(f"qdash.runtime.local.server_{action}", handler)
@@ -210,14 +276,28 @@ def test_new_and_existing_picker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     assert "lab-2" in choose.call_args.args[1]
 
 
-def test_legacy_lab_is_reused(tmp_path: Path) -> None:
-    home = tmp_path / ".qdash/lab"
-    home.mkdir(parents=True)
-    (home / ".env").write_text("DEFAULT_BACKEND=qubex_emulator\n")
-    assert named_instances.named_home("lab") == home
-    assert named_instances.saved_instances()["lab"].home == home
-    assert lab.main(["--name", "lab", "--init-only"]) == 0
-    assert not named_instances.instances_dir().exists()
+def test_only_the_instances_directory_holds_named_instances(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    old = tmp_path / ".qdash/lab"
+    old.mkdir(parents=True)
+    (old / ".env").write_text("DEFAULT_BACKEND=qubex_emulator\n")
+    assert named_instances.named_home("lab") == tmp_path / "xdg/qdash/instances/lab"
+    assert cli.main(["server", "list"]) == 0
+    assert "No named instances" in capsys.readouterr().out
+
+
+def test_named_launch_selects_the_instance_by_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    start = Mock(return_value=0)
+    monkeypatch.setattr(lab.os, "execve", start)
+    assert lab.main(["--name", "sim", "--backend", "qubex_emulator", "-y"]) == 0
+    _, command, env = start.call_args.args
+    assert command[-3:] == ["--dev", "--name", "sim"]
+    home = tmp_path / "xdg/qdash/instances/sim"
+    assert env["VIRTUAL_ENV"] == str(home / "venv")
+    assert "#   qdash server start --name sim\n" in (home / ".env").read_text()
 
 
 def test_invalid_name_and_conflicts(tmp_path: Path) -> None:

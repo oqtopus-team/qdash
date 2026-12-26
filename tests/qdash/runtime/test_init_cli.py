@@ -489,3 +489,26 @@ def test_an_explicit_home_ignores_an_unusable_inherited_one(tmp_path: Path) -> N
     )
     assert status == EXIT_OK, err
     assert (tmp_path / "home" / ".env").is_file()
+
+
+def test_named_instance_commands_use_the_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for name, value in _env(tmp_path).items():
+        monkeypatch.setenv(name, value)
+    assert cli.main(["server", "init", "--name", "bench", "--port", "5800", "-y"]) == EXIT_OK
+    out = capsys.readouterr().out
+    assert "  qdash server config validate --name bench\n" in out
+    assert "  qdash server start --name bench\n" in out
+    assert "--home" not in out
+    home = tmp_path / "xdg-data/qdash/instances/bench"
+    assert "#   qdash server start --name bench\n" in (home / ".env").read_text(encoding="utf-8")
+
+
+def test_a_name_for_another_home_is_not_printed(tmp_path: Path) -> None:
+    settings = resolve_settings(
+        InitOptions(home=str(tmp_path / "other"), instance_name="bench"), _env(tmp_path), tmp_path
+    )
+    assert next_commands(settings, _env(tmp_path))[1] == (
+        f"qdash server start --home {tmp_path / 'other'}"
+    )

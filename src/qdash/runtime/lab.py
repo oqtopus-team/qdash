@@ -1,4 +1,8 @@
-"""Run a persistent plugin development instance from a source checkout."""
+"""Install a checkout's backend in a persistent instance and start it in Lab mode.
+
+``qdash server`` owns named instances: ``list``, ``status`` and ``stop`` manage the ones this
+launcher creates.
+"""
 
 from __future__ import annotations
 
@@ -13,8 +17,8 @@ from typing import TYPE_CHECKING
 from qdash.runtime import init_cli, lab_setup
 from qdash.runtime.env_file import load_env_file
 from qdash.runtime.instance import InstanceLayout
-from qdash.runtime.named_instances import list_instances, named_home, saved_instances, suggest_port
-from qdash.runtime.paths import select_config_tree
+from qdash.runtime.named_instances import named_home, saved_instances, suggest_port
+from qdash.runtime.paths import CONFIG_TREE_ENVS, QUBEX_CONFIG_PATH_ENV, select_config_tree
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -54,18 +58,17 @@ def _prompt(label: str, default: str = "") -> str:
     return answer.strip() or default
 
 
-def _select_home(args: argparse.Namespace, interactive: bool) -> str:
-    if args.home is not None:
-        return str(args.home)
+def _select_name(args: argparse.Namespace, interactive: bool) -> str:
+    """The instance to open or create, from ``--name`` or the picker."""
     if args.name is not None or not interactive:
-        return str(named_home(args.name or "lab"))
+        return str(args.name or "lab")
     saved = saved_instances()
     if saved:
         labels = {name: item.label() for name, item in saved.items()}
         labels[""] = "+ Create a new instance"
         selected = lab_setup.choose("Open an instance in Lab mode", labels)
         if selected:
-            return str(named_home(selected))
+            return selected
     default = "lab"
     number = 2
     while named_home(default).exists():
@@ -75,13 +78,38 @@ def _select_home(args: argparse.Namespace, interactive: bool) -> str:
     home = named_home(name)
     if home.exists():
         raise ValueError(f"{home} already exists. Use --name {name} to open it.")
-    return str(home)
+    return name
+
+
+def _check_effective_config(settings: init_cli.InitSettings, directory: Path) -> None:
+    """Refuse a shell that makes the server read another tree than the displayed one.
+
+    The server loads the settings file over the shell, where even a blank variable hides the
+    saved one and ``${NAME}`` references take the shell's value.
+    """
+    environ = dict(os.environ)
+    load_env_file(str(settings.env_file), environ, strict=True)
+    selected = select_config_tree(environ)
+    effective = (
+        InstanceLayout(settings.home).config_tree_dir if selected is None else Path(selected[1])
+    )
+    if effective.expanduser().resolve() != directory.resolve():
+        raise ValueError(
+            f"The shell changes the Qubex configuration from {directory} to {effective}. Unset "
+            f"{' and '.join(CONFIG_TREE_ENVS)}, and any variable {settings.env_file} refers to."
+        )
 
 
 def _setup(args: argparse.Namespace, choices: dict[str, PluginRecord]) -> init_cli.InitSettings:
     interactive = sys.stdin.isatty() and not args.non_interactive
-    home = _select_home(args, interactive)
-    options = init_cli.InitOptions(home=home, backend="qubex", env="lab", port=args.port)
+    name = None if args.home is not None else _select_name(args, interactive)
+    options = init_cli.InitOptions(
+        home=args.home if name is None else str(named_home(name)),
+        backend="qubex",
+        env="lab",
+        port=args.port,
+        instance_name=name,
+    )
     settings = init_cli.resolve_settings(options, os.environ, Path.cwd())
     existing = settings.env_file.exists()
     saved: dict[str, str] = {}
@@ -103,7 +131,9 @@ def _setup(args: argparse.Namespace, choices: dict[str, PluginRecord]) -> init_c
         raise ValueError("Unset DEFAULT_BACKEND in the shell. It conflicts with the lab backend.")
     directory = None
     if backend == "qubex":
-        raw = saved.get("QUBEX_CONFIG_PATH") if existing else args.qubex_config
+        # The server reads the legacy CONFIG_PATH too, from the settings file and the shell.
+        selected = select_config_tree(saved)
+        raw = (selected[1] if selected else None) if existing else args.qubex_config
         if existing and raw is None:
             directory = InstanceLayout(settings.home).config_tree_dir
         elif existing and not Path(raw or "").is_absolute():
@@ -122,13 +152,15 @@ def _setup(args: argparse.Namespace, choices: dict[str, PluginRecord]) -> init_c
                 )
         if directory is None:
             directory = _config_dir(raw or "")
-        if (
-            "QUBEX_CONFIG_PATH" in os.environ
-            and _config_dir(os.environ["QUBEX_CONFIG_PATH"]) != directory
-        ):
-            raise ValueError(
-                "Unset QUBEX_CONFIG_PATH in the shell. It conflicts with the lab path."
-            )
+        for name in CONFIG_TREE_ENVS:
+            value = os.environ.get(name)
+            # Even a blank QUBEX_CONFIG_PATH hides the saved one from the server.
+            if value is None or (name != QUBEX_CONFIG_PATH_ENV and not value.strip()):
+                continue
+            if not value.strip() or Path(value).expanduser().resolve() != directory.resolve():
+                raise ValueError(f"Unset {name} in the shell. It conflicts with the lab path.")
+        if existing:
+            _check_effective_config(settings, directory)
         sys.stdout.write(f"Qubex hardware   {directory}\nRuns can change calibration data.\n")
     elif args.qubex_config is not None:
         raise ValueError("--qubex-config only applies to the qubex backend.")
@@ -154,11 +186,11 @@ def _setup(args: argparse.Namespace, choices: dict[str, PluginRecord]) -> init_c
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Configure the lab once, then use the native server's normal lifecycle."""
-    parser = argparse.ArgumentParser(prog="mise run lab --", description=__doc__)
-    homes = parser.add_mutually_exclusive_group()
-    homes.add_argument(
-        "--list", action="store_true", help="list named instances without starting services"
+    parser = argparse.ArgumentParser(
+        prog="mise run lab --",
+        description="Install a checkout's backend in a persistent instance and start it.",
     )
+    homes = parser.add_mutually_exclusive_group()
     homes.add_argument("--home", help="custom persistent home outside the named lab picker")
     homes.add_argument("--name", help="open or create a named lab (default: lab)")
     parser.add_argument(
@@ -183,8 +215,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--mcp-path", help="local qdash-mcp executable")
     args = parser.parse_args(argv)
     try:
-        if args.list:
-            return list_instances()
         choices = lab_setup.backends()
         settings = _setup(args, choices)
         python = lab_setup.install(settings.home, choices[settings.backend])
@@ -205,6 +235,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     sys.stdout.flush()
     if args.init_only:
         return 0
+    selector = (
+        ["--home", str(settings.home)]
+        if settings.instance_name is None
+        else ["--name", settings.instance_name]
+    )
     command = [
         str(python),
         "-m",
@@ -212,15 +247,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         "server",
         "start",
         "--dev",
-        "--home",
-        str(settings.home),
+        *selector,
         *(args.flags or []),
     ]
     if args.port is not None:
         command.extend(["--port", args.port])
     if args.mcp_path:
         command.extend(["--mcp-path", args.mcp_path])
-    env = {**os.environ, "QDASH_LAB_MODE": "1", "VIRTUAL_ENV": str(python.parent.parent)}
+    env = {
+        **os.environ,
+        "QDASH_LAB_MODE": "1",
+        "VIRTUAL_ENV": str(InstanceLayout(settings.home).venv_dir),
+    }
     return os.execve(python, command, env)  # noqa: S606 - replace the launcher with the lab interpreter
 
 

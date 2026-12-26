@@ -56,6 +56,8 @@ class InitOptions:
     client_url: str | None = None
     force: bool = False
     interactive: bool = False
+    instance_name: str | None = None
+    """The name that selected ``home``, for the commands to run next."""
 
 
 @dataclass(frozen=True)
@@ -69,6 +71,7 @@ class InitSettings:
     env: str
     client_url: str | None
     qubex_config_path: Path | None = None
+    instance_name: str | None = None
 
 
 @dataclass
@@ -275,7 +278,9 @@ def resolve_settings(
         msg = f"{home} cannot be resolved: {exc}"
         raise InitError(msg) from exc
     _check_env_file_place(home, env_file)
-    return InitSettings(home, env_file, port, backend, env, client_url)
+    return InitSettings(
+        home, env_file, port, backend, env, client_url, instance_name=options.instance_name
+    )
 
 
 def render_env_file(settings: InitSettings, environ: Mapping[str, str]) -> str:
@@ -413,10 +418,11 @@ def _quote(path: Path) -> str:
 def command_options(settings: InitSettings, environ: Mapping[str, str]) -> str:
     """The options that make ``qdash server start`` use ``settings``; empty when none are needed.
 
-    ``--home`` only when the home is not the one resolved without it (``QDASH_HOME``, else the
+    ``--name`` for a named instance; otherwise ``--home`` only when the home is not the one resolved without it (``QDASH_HOME``, else the
     default), and ``--env-file`` only when the file is not ``<home>/.env``, which is read
     by default.
     """
+    from qdash.runtime.named_instances import named_home
     from qdash.runtime.paths import qdash_home
 
     options: list[str] = []
@@ -424,7 +430,9 @@ def command_options(settings: InitSettings, environ: Mapping[str, str]) -> str:
         default_home: Path | None = qdash_home(dict(environ))
     except RuntimeError:
         default_home = None
-    if settings.home != default_home:
+    if settings.instance_name is not None and settings.home == named_home(settings.instance_name):
+        options.append(f"--name {settings.instance_name}")
+    elif settings.home != default_home:
         options.append(f"--home {_quote(settings.home)}")
     if settings.env_file != settings.home / ENV_FILE_NAME:
         options.append(f"--env-file {_quote(settings.env_file)}")

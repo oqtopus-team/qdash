@@ -20,6 +20,7 @@ from qdash.api.lib.backend_manifest import (
 from qdash.api.lib.task_catalog import (
     TASK_CATALOG_FILENAME,
     TaskCatalog,
+    TaskCatalogError,
     TaskCatalogFormatError,
     active_task_catalog,
     build_task_catalog,
@@ -30,8 +31,10 @@ from qdash.api.lib.task_catalog import (
     parse_task_catalog,
     render_task_catalog,
 )
+from qdash.api.lib.task_catalog import catalog as catalog_module
 from qdash.api.services.chip.service import _get_task_names_cached, get_task_names
 from qdash.api.services.task_file_service import TaskFileService
+from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.plugins import clear_cache as clear_plugins_config_cache
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
@@ -383,3 +386,37 @@ def test_lab_rebuilds_catalog_once_per_api_process(
     assert active_task_catalog() is first
     monkeypatch.delenv("QDASH_LAB_MODE")
     assert active_task_catalog() is not first
+
+
+def test_lab_catalog_accepts_an_allowlisted_custom_task(
+    no_task_directory: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A lab lists a task only ``CALIB_TASKS_EXTRA_PATHS`` defines, as the shipped catalogs do."""
+    config = tmp_path / "config"
+    (config / "app").mkdir(parents=True)
+    (config / "app/plugins.yaml").write_text(
+        "backends:\n  qubex_emulator:\n    tasks:\n      lab: [CheckT1, LabOnly]\n"
+    )
+    source = tmp_path / "extra/qubex_emulator/lab_only.py"
+    source.parent.mkdir(parents=True)
+    source.write_text(
+        "from qdash.workflow.calibtasks.base import BaseTask\n\n\n"
+        "class LabOnly(BaseTask):\n"
+        "    name = 'LabOnly'\n    backend = 'qubex_emulator'\n    task_type = 'qubit'\n"
+    )
+    monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", config)
+    monkeypatch.setenv("CALIB_TASKS_EXTRA_PATHS", str(tmp_path / "extra"))
+    clear_plugins_config_cache()
+    lab_catalog = catalog_module._lab_task_catalog
+    lab_catalog.cache_clear()
+    try:
+        with pytest.raises(TaskCatalogError, match="'LabOnly' for the qubex_emulator backend"):
+            build_task_catalog(CALIBTASKS, bundled_task_directories())
+        shipped = TaskFileService().list_task_info("qubex_emulator", enabled_only=True).tasks
+        monkeypatch.setenv("QDASH_LAB_MODE", "1")
+        lab = TaskFileService().list_task_info("qubex_emulator", enabled_only=True).tasks
+        assert {task.name for task in lab} == {"CheckT1", "LabOnly"}
+        assert {task.name for task in shipped} == {task.name for task in lab}
+    finally:
+        lab_catalog.cache_clear()
+        clear_plugins_config_cache()

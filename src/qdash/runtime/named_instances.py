@@ -6,7 +6,7 @@ import os
 import re
 import sys
 from dataclasses import dataclass
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 from qdash.runtime import init_cli
 from qdash.runtime.env_file import load_env_file
@@ -15,6 +15,9 @@ from qdash.runtime.paths import qdash_home
 from qdash.runtime.port_lock import port_reserved
 from qdash.runtime.processes import port_in_use
 
+if TYPE_CHECKING:
+    from pathlib import Path
+
 
 def instances_dir() -> Path:
     """Use the user's data directory even if QDASH_HOME selects a specific instance."""
@@ -22,15 +25,12 @@ def instances_dir() -> Path:
 
 
 def named_home(name: str) -> Path:
-    """Resolve one name without creating files or moving an existing lab."""
+    """Resolve one name without creating files."""
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}", name):
         raise ValueError(
             "Use 1-63 letters, digits, hyphens or underscores, starting with a letter or digit."
         )
     path = instances_dir() / name
-    legacy = Path.home() / ".qdash/lab"
-    if name == "lab" and not path.exists() and (legacy / ".env").is_file():
-        path = legacy
     if path.is_symlink():
         raise ValueError(f"Use --home to select a linked directory: {path}")
     return path
@@ -51,16 +51,13 @@ class NamedInstance:
 
 
 def saved_instances() -> dict[str, NamedInstance]:
-    """Find named homes, including the original lab, without importing any plugins."""
-    root = instances_dir()
-    homes = [root / "lab", Path.home() / ".qdash/lab", *sorted(root.glob("*"))]
+    """Find named homes without importing any plugins."""
     saved = {}
-    for home in homes:
-        if home.name in saved or not home.is_dir() or home.is_symlink():
+    for home in sorted(instances_dir().glob("*")):
+        if not home.is_dir():
             continue
         try:
-            if home != named_home(home.name):
-                continue
+            named_home(home.name)
         except ValueError:
             continue
         layout = InstanceLayout(home)

@@ -1,8 +1,9 @@
-"""Select a checkout backend and install its worker in a dedicated lab environment."""
+"""Select a checkout backend and install its worker in the instance's environment."""
 
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -13,6 +14,14 @@ from typing import TYPE_CHECKING
 
 from qdash.common.plugins.catalog import PluginRecord, load_catalog
 from qdash.runtime import console as ui
+from qdash.runtime.instance import (
+    VENV_INSTALLING,
+    VENV_READY,
+    InstanceLayout,
+    InstanceLockedError,
+    instance_lock,
+    read_venv_metadata,
+)
 
 if TYPE_CHECKING:
     from prompt_toolkit.formatted_text import StyleAndTextTuples
@@ -99,42 +108,111 @@ def choose(title: str, choices: dict[str, str]) -> str:
     return Application[str](layout=layout, key_bindings=bindings, erase_when_done=True).run()
 
 
+def _fingerprint(record: PluginRecord) -> str:
+    """Identify the checkout, lock and plugin metadata an environment is installed from."""
+    digest = hashlib.sha256()
+    for value in (str(ROOT), record.id, str(record.worker_python)):
+        digest.update(value.encode() + b"\0")
+    for path in (
+        ROOT / "pyproject.toml",
+        ROOT / "uv.lock",
+        ROOT / record.source / "pyproject.toml",
+    ):
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def _write_metadata(path: Path, metadata: dict[str, str]) -> None:
+    path.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+
+
 def install(home: Path, record: PluginRecord) -> Path:
-    """Sync locked core packages and install only the selected editable worker."""
+    """Sync locked core packages and the selected editable worker into ``<home>/venv``."""
     uv = shutil.which("uv")
     if uv is None or record.worker_python is None:
         raise ValueError("Lab needs uv and a backend with worker dependencies.")
-    source = ROOT / record.source
-    project = ROOT / "pyproject.toml"
-    workspace = tomllib.loads(project.read_text(encoding="utf-8"))["tool"]["uv"]["workspace"]
-    fingerprint = hashlib.sha256(str(ROOT).encode())
-    for path in (project, ROOT / "uv.lock", source / "pyproject.toml"):
-        fingerprint.update(path.read_bytes())
-    env_dir = home / "venvs" / f"{record.id}-{fingerprint.hexdigest()[:12]}"
-    python = env_dir / "bin/python"
-    ready = env_dir / ".lab-ready"
-    if python.is_file() and ready.is_file():
-        return python
+    layout = InstanceLayout(home)
+    if layout.venv_dir.exists() and not layout.venv_metadata_file.exists():
+        raise ValueError(
+            f"{layout.venv_dir} was not created by mise run lab, so it is left as it is. "
+            "Move or remove it, or use another home."
+        )
+    try:
+        with instance_lock(layout):
+            return _install_locked(uv, layout, record)
+    except InstanceLockedError as exc:
+        raise ValueError(
+            f"The instance in {home} is running, or its Python environment is being updated. "
+            "Stop it with qdash server stop, or wait for the update to finish."
+        ) from exc
+
+
+def _install_locked(uv: str, layout: InstanceLayout, record: PluginRecord) -> Path:
+    """Bring ``<home>/venv`` up to date while no server can start from it."""
+    metadata = {
+        "state": VENV_READY,
+        "backend": record.id,
+        "package": record.package,
+        "worker_python": str(record.worker_python),
+        "fingerprint": _fingerprint(record),
+        "checkout": str(ROOT),
+    }
+    current = read_venv_metadata(layout)
+    ready = layout.venv_python.is_file() and current.get("state") == VENV_READY
+    if ready and current.get("fingerprint") == metadata["fingerprint"]:
+        return layout.venv_python
+    reusable = ready and all(
+        current.get(key) == metadata[key] for key in ("backend", "worker_python")
+    )
+    if not layout.venv_metadata_file.exists():
+        layout.venv_dir.mkdir()
+    # Until the install completes, the record marks the environment as ours and unusable, also
+    # when this process is killed.
+    _write_metadata(
+        layout.venv_metadata_file, {**metadata, "state": VENV_INSTALLING, "fingerprint": ""}
+    )
+    if not reusable:
+        _clear_environment(layout)
     console = ui.make_console()
     message = f"Installing {record.package}[worker] with Python {record.worker_python}"
     progress = ui.startup_progress(console, message)
     if progress is None:
         ui.step(console, message)
     try:
-        _sync(uv, env_dir, python, record, source, record.source in workspace["members"])
+        _sync(uv, layout, record, create=not reusable)
     finally:
         if progress is not None:
             progress.stop()
-    ready.touch()
+    _write_metadata(layout.venv_metadata_file, metadata)
     ui.ok(console, "Lab environment ready")
-    return python
+    return layout.venv_python
 
 
-def _sync(
-    uv: str, env_dir: Path, python: Path, record: PluginRecord, source: Path, member: bool
-) -> None:
-    env = {**os.environ, "UV_PROJECT_ENVIRONMENT": str(env_dir)}
+def _clear_environment(layout: InstanceLayout) -> None:
+    """Delete everything in the environment but the record that marks it as ours."""
+    for path in layout.venv_dir.iterdir():
+        if path == layout.venv_metadata_file:
+            continue
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)
+        else:
+            path.unlink()
+
+
+def _sync(uv: str, layout: InstanceLayout, record: PluginRecord, *, create: bool) -> None:
+    source = ROOT / record.source
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    member = record.source in project["tool"]["uv"]["workspace"]["members"]
+    env = {**os.environ, "UV_PROJECT_ENVIRONMENT": str(layout.venv_dir)}
     env.pop("VIRTUAL_ENV", None)
+    # mise.toml pins uv to the checkout's Python and forbids downloads, but a worker may need
+    # another Python version.
+    env.pop("UV_PYTHON", None)
+    env["UV_PYTHON_DOWNLOADS"] = "automatic"
+    if create:
+        # uv sync refuses a directory that holds our record but no Python yet.
+        venv = [uv, "venv", "--quiet", "--allow-existing", "--python", str(record.worker_python)]
+        subprocess.run([*venv, str(layout.venv_dir)], check=True, cwd=ROOT, env=env)  # noqa: S603 - fixed uv venv arguments
     sync = [
         uv,
         "sync",
@@ -156,12 +234,12 @@ def _sync(
             "install",
             "--quiet",
             "--python",
-            str(python),
+            str(layout.venv_python),
             "-e",
             f"{source}[worker]",
         ]
         if record.id == "laboneq":
-            constraints = env_dir / "build-constraints.txt"
+            constraints = layout.venv_dir / "build-constraints.txt"
             constraints.write_text("setuptools<75\n", encoding="utf-8")
             command.extend(["--build-constraints", str(constraints)])
         subprocess.run(command, check=True, cwd=ROOT, env=env)  # noqa: S603 - trusted checkout paths
