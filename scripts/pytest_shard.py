@@ -85,6 +85,7 @@ def shards(files: list[str], total: int, base: Path) -> list[list[str]]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--api-changes", default="", help="space-separated API changes for Tach")
     parser.add_argument("--shard", type=int, required=True, help="1-based shard to print")
     parser.add_argument("--total", type=int, required=True, help="number of shards")
     parser.add_argument(
@@ -105,6 +106,16 @@ def main(argv: list[str] | None = None) -> int:
     except ShardError as exc:
         print(f"pytest_shard: {exc}", file=sys.stderr)
         return 2
+    if args.api_changes:
+        from check_fast import API_TESTS, related_api_tests
+
+        # Filter after assignment. If Tach fails on one runner, that shard only expands
+        # its own scope and never moves tests to the other shard.
+        related = related_api_tests(args.api_changes.split())
+        if related is not None:
+            selected = [
+                path for path in selected if not path.startswith(API_TESTS + "/") or path in related
+            ] or selected
     print("\n".join(selected))
     return 0
 

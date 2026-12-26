@@ -11,6 +11,7 @@ from check_fast import (
     WORKSPACE_PLUGINS,
     Git,
     _git,
+    api_changes,
     push_area,
     python_suites,
     frontend_tasks,
@@ -63,6 +64,7 @@ def outputs(areas: set[str] | None) -> dict[str, str]:
     return {
         "full": json.dumps(full),
         "roots": " ".join(roots),
+        "api_changes": " ".join(api_changes(areas or set())),
         "offline": json.dumps(sorted(offline)),
         "caddy": json.dumps("tests" in roots),
         "agent": json.dumps(bool(tasks)),

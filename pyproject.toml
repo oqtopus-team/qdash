@@ -379,7 +379,8 @@ invalid-explicit-override = "ignore"
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
-addopts = "-v --tb=short"
+# The pre-push planner uses tach map. Keep ordinary pytest runs independent of Git history.
+addopts = "-v --tb=short -p no:tach"
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
@@ -454,6 +455,7 @@ dev = [
     "types-requests>=2.32.0.20250809",
     "setuptools>=80.9.0",
     "datamodel-code-generator[black,isort]==0.98.0",
+    "tach==0.35.3",
 ]
 
 [tool.uv.workspace]
