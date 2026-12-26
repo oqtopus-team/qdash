@@ -161,7 +161,8 @@ def service_env(
         env["QDASH_LOG_DIR"] = str(layout.logs_dir)
     if isolated_demo or not env.get("CALIB_DATA_PATH", "").strip():
         env["CALIB_DATA_PATH"] = str(layout.calib_dir)
-    # The configuration tree root that tree-based backends such as qubex_emulator resolve.
+    # The configuration tree root that tree-based backends such as qubex_emulator resolve:
+    # <home>/data/plugins/qubex by default, or a legacy data/config-tree that still holds files.
     # The legacy CONFIG_PATH mirrors it, so a plugin that still reads only that name agrees.
     selected = select_config_tree(env)
     config_tree = selected[1] if selected is not None else str(layout.config_tree_dir)

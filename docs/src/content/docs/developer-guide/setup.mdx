@@ -212,7 +212,7 @@ process, so workflow and task changes apply to the next run. In the checkout, `-
 the web UI's Vite dev server with hot reload, which needs Bun and `bun install` at the
 repository root; `--no-ui` skips it, and `--ui-dir` serves that built UI instead. Open the
 **Web UI (Vite, hot reload)** address the summary prints. Without `--ephemeral`, as in
-`uv run qdash server start --dev --demo`, it is `http://127.0.0.1:5715` by default; `mise run dev`
+`uv run qdash server start --dev --demo`, it is `http://127.0.0.1:5714` by default; `mise run dev`
 passes `--ephemeral`, which picks a free port. Caddy serves that address with
 `config/caddy/Caddyfile.dev`, as in `task dev-local`: Vite with its HMR websocket at `/`, the API
 at `/api`, and Prefect at `/prefect`. Restart the instance after you change a Caddyfile.

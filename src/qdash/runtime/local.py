@@ -101,7 +101,10 @@ if TYPE_CHECKING:
     from qdash.runtime.local_mongo import MongoCredentials
     from qdash.runtime.server import ServerOptions
 
-DEFAULT_API_PORT = 5715
+DEFAULT_API_PORT = 5714
+"""The public port of a managed instance, as Docker Compose publishes Caddy (``QDASH_PORT``).
+
+``--external`` and the API container bind ``API_PORT``, 5715 by default, instead."""
 DEFAULT_PREFECT_PORT = 4200
 DEFAULT_MONGO_PORT = 27018
 """Not 27017, so the local runtime never collides with a system or Compose MongoDB."""

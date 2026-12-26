@@ -264,7 +264,7 @@ tasks:
     desc: Install every workspace package, dependency group, and extra (Qubex and Slack plugins)
     cmds:
       - uv sync --locked --all-groups --all-packages --all-extras
-      - mkdir -p "${QUBEX_CONFIG_PATH:-${CONFIG_PATH:-./config/qubex-config}}"
+      - mkdir -p "${QUBEX_CONFIG_PATH:-${CONFIG_PATH:-./data/plugins/qubex}}"
       - bun install --frozen-lockfile
       - task: install-git-hooks
 
@@ -977,6 +977,13 @@ tasks:
       - task: check-locks
       - docker compose build --no-cache user-flow-worker
 
+  migrate-layout:
+    desc: >-
+      Move legacy host data directories (./calib_data, ./mongo_data, ./postgres_data,
+      ./config.local, ./config/qubex-config) to the ./data layout; dry run unless -- --execute
+    cmds:
+      - bash "{{.ROOT_DIR}}/scripts/migrate-layout.sh" {{.CLI_ARGS}}
+
   check-deploy-config:
     internal: true
     cmds:
@@ -995,9 +1002,10 @@ tasks:
           exit 1
         fi
 
-  # Refuses DEFAULT_BACKEND=fake and a CALIB_TASKS_PATH that names the old built-in task
-  # directory, resolving each as Compose does: the shell first, then .env with its quoting
-  # and ${VAR} interpolation.
+  # Refuses DEFAULT_BACKEND=fake, a CALIB_TASKS_PATH that names the old built-in task
+  # directory, and a legacy data directory (./calib_data and so on) that the new ./data
+  # defaults would hide, resolving each setting as Compose does: the shell first, then .env
+  # with its quoting and ${VAR} interpolation.
   check-env-config:
     internal: true
     silent: true

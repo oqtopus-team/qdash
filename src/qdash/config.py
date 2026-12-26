@@ -18,9 +18,9 @@ class Settings(BaseSettings):
     api_cors_origins: tuple[str, ...] = ()
     prefect_api_url: str = "http://prefect-server:4200/api"
     # Host paths of the data directories; compose.yaml uses the same defaults.
-    postgres_data_path: str = "./postgres_data"
-    mongo_data_path: str = "./mongo_data/data/db"
-    calib_data_path: str = "./calib_data"
+    postgres_data_path: str = "./data/postgres"
+    mongo_data_path: str = "./data/mongo"
+    calib_data_path: str = "./data/calib"
     # MongoDB
     mongo_db_name: str = "qdash"  # MongoDB database name
     # Ports

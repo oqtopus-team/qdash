@@ -56,7 +56,7 @@ QDASH_REF=develop
 mkdir -p ~/qdash && cd ~/qdash
 curl -fsSLO "https://raw.githubusercontent.com/oqtopus-team/qdash/${QDASH_REF}/deploy/compose.yaml"
 curl -fsSL -o .env "https://raw.githubusercontent.com/oqtopus-team/qdash/${QDASH_REF}/deploy/.env.example"
-mkdir -p mongo_data/data/db postgres_data calib_data qubex-config config.d
+mkdir -p data/mongo data/postgres data/calib data/plugins/qubex config.d
 ```
 
 Creating the data directories first keeps Docker from creating them owned by root.
@@ -87,9 +87,9 @@ Change these settings in `.env` when needed:
 | `QDASH_VERSION` | Image tag of the `qdash-*` images; pin a release such as `1.12.0` |
 | `DEFAULT_BACKEND` | Calibration backend: `qubex` or `qubex_emulator` |
 | `MONGO_VERSION` | MongoDB image release; example `9.0.8` is for empty data only |
-| `MONGO_DATA_PATH`, `POSTGRES_DATA_PATH` | Optional: database directories; default `./mongo_data/data/db` and `./postgres_data` |
-| `CALIB_DATA_PATH` | Optional: figures, raw data, and artifacts; default `./calib_data` |
-| `QUBEX_CONFIG_PATH` | Optional: Qubex configuration tree; default `./qubex-config` (`./config/qubex-config` in a checkout). The legacy `CONFIG_PATH` still works |
+| `MONGO_DATA_PATH`, `POSTGRES_DATA_PATH` | Optional: database directories; default `./data/mongo` and `./data/postgres` |
+| `CALIB_DATA_PATH` | Optional: figures, raw data, and artifacts; default `./data/calib` |
+| `QUBEX_CONFIG_PATH` | Optional: Qubex configuration tree; default `./data/plugins/qubex`. The legacy `CONFIG_PATH` still works |
 | `QDASH_CONFIG_OVERRIDE_DIR` | Optional: directory of files merged over QDash's `config/` at the same paths, such as `app/settings.yaml`, and of `plugins/<plugin id>.yaml` files; default `./config.d` (the legacy `QDASH_CONFIG_OVERRIDE_PATH` still works) |
 | `CLIENT_URL` | Optional: public UI URL for links and redirects; default `http://localhost:<QDASH_PORT>` |
 
@@ -108,12 +108,12 @@ override files; only their locations and the services differ:
 
 | What | Docker Compose | `qdash server start` |
 | --- | --- | --- |
-| Settings file | `.env` next to `compose.yaml`, read by Compose | `qdash.env` in the home, read only with `--env-file`; `qdash server init` writes it |
-| Port browsers open | `QDASH_PORT`, default `5714` | `QDASH_PORT`, default `5715` |
+| Settings file | `.env` next to `compose.yaml`, read by Compose | `.env` in the home, read when it exists unless `--env-file` names another; `qdash server init` writes it |
+| Port browsers open | `QDASH_PORT`, default `5714` | `QDASH_PORT`, default `5714` |
 | Override directory | `./config.d`, mounted at `/app/config.d` | `config.d/` in the home |
 | Plugin settings | `config.d/plugins/<plugin id>.yaml` | `config.d/plugins/<plugin id>.yaml` |
-| Qubex configuration tree | `QUBEX_CONFIG_PATH`, default `./qubex-config` for prebuilt images, `./config/qubex-config` in a source checkout | `QUBEX_CONFIG_PATH`, default `data/config-tree/` in the home |
-| Calibration data | `CALIB_DATA_PATH`, default `./calib_data` | `CALIB_DATA_PATH`, default `data/calib/` in the home |
+| Qubex configuration tree | `QUBEX_CONFIG_PATH`, default `./data/plugins/qubex` | `QUBEX_CONFIG_PATH`, default `data/plugins/qubex/` in the home |
+| Calibration data | `CALIB_DATA_PATH`, default `./data/calib` | `CALIB_DATA_PATH`, default `data/calib/` in the home |
 | Agent Runtime and `/mcp` | The `agent` profile | An [external container](/user-guide/setup/native/#connect-an-external-agent-runtime-container) named by `PI_AGENT_RUNTIME_URL` |
 
 <Aside type="caution" title="Existing MongoDB data">

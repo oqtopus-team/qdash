@@ -88,7 +88,7 @@ def _specs() -> tuple[EnvVarSpec, ...]:
           description="Legacy Compose alias of QDASH_CONFIG_OVERRIDE_DIR",
           replaced_by="QDASH_CONFIG_OVERRIDE_DIR"),
         s("QDASH_LOG_DIR", "paths", _SERVER, kind="path", description="Log file directory"),
-        s("CALIB_DATA_PATH", "paths", (*_SERVER, "compose"), default="./calib_data",
+        s("CALIB_DATA_PATH", "paths", (*_SERVER, "compose"), default="./data/calib",
           kind="path",
           description="Calibration data; a host path in .env, /app/calib_data in Compose"),
         s("QUBEX_CONFIG_PATH", "paths", ("worker", "runtime", "compose", "plugin"), kind="path",
@@ -102,9 +102,9 @@ def _specs() -> tuple[EnvVarSpec, ...]:
           description="Mounted custom task source; set only by Compose"),
         s("CALIBTASKS_PATH", "paths", ("compose",), kind="path",
           description="Legacy name of CALIB_TASKS_PATH"),
-        s("MONGO_DATA_PATH", "compose", ("compose",), default="./mongo_data/data/db",
+        s("MONGO_DATA_PATH", "compose", ("compose",), default="./data/mongo",
           kind="path", host_only=True),
-        s("POSTGRES_DATA_PATH", "compose", ("compose",), default="./postgres_data",
+        s("POSTGRES_DATA_PATH", "compose", ("compose",), default="./data/postgres",
           kind="path", host_only=True),
         s("QDASH_UI_DIR", "paths", ("runtime",), kind="path", host_only=True,
           description="Built web UI the native server serves"),
@@ -118,9 +118,9 @@ def _specs() -> tuple[EnvVarSpec, ...]:
         # Public addresses and the web UI
         s("CLIENT_URL", "public", ("api", "caddy", "compose"), default="", kind="url",
           description="Browser-facing QDash URL"),
-        s("QDASH_PORT", "public", ("api", "compose", "runtime"), default="5715", kind="port",
-          description="Port browsers open: Compose publishes Caddy on it (5714 when unset), "
-          "qdash server start serves on it; the base of public_url"),
+        s("QDASH_PORT", "public", ("api", "compose", "runtime"), default="5714", kind="port",
+          description="Port browsers open: Compose publishes Caddy on it, and qdash server "
+          "start serves on it; the base of public_url"),
         s("UI_PORT", "public", ("api", "compose", "runtime"), default="5714", kind="port",
           description="Legacy Compose alias of QDASH_PORT; the public_url port without it",
           replaced_by="QDASH_PORT"),

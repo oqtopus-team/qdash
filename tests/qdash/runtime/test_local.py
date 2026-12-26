@@ -63,9 +63,9 @@ def _plan(tmp_path: Path, ui_dir: Path | None = None) -> Plan:
 
 def test_persistent_ports_use_defaults_and_api_port() -> None:
     direct = LocalOptions(proxy=False)
-    assert local.resolve_ports(ServerOptions(), direct, {}) == Ports(5715, 4200, 27018)
+    assert local.resolve_ports(ServerOptions(), direct, {}) == Ports(5714, 4200, 27018)
     proxied = local.resolve_ports(ServerOptions(), LocalOptions(), {}, pick=lambda: 6715)
-    assert proxied == Ports(5715, 4200, 27018, api_internal=6715), "only the API moves"
+    assert proxied == Ports(5714, 4200, 27018, api_internal=6715), "only the API moves"
     assert local.resolve_ports(ServerOptions(), LocalOptions(), {"API_PORT": "6000"}).api == 6000
     assert local.resolve_ports(
         ServerOptions(port=1),

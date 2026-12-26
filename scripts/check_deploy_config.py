@@ -9,6 +9,12 @@
   ``task_catalog.json`` nor a backend directory, such as the pre-rename
   ``src/qdash/workflow/caltasks``. Compose creates a missing bind-mount source as an empty
   directory, which also hides the built-in tasks.
+- A host directory of the layout before ``data/`` (``./config.local``, ``./calib_data``,
+  ``./mongo_data``, ``./postgres_data``, ``./qubex-config``, or ``./config/qubex-config``) that
+  still holds files while its variable is unset and its new default (``./config.d`` or a
+  directory under ``./data``) is absent or empty. Compose would mount the empty new default and
+  the stack would start without that data. ``scripts/migrate-layout.sh`` moves the directories;
+  setting the variable in ``.env``, even to the legacy path, keeps them where they are.
 
 Each value is resolved the way Docker Compose resolves it: a variable set in the shell wins
 over ``.env``, even when it is empty, and ``.env`` values are read with Compose's quoting,
@@ -23,7 +29,9 @@ import argparse
 import keyword
 import os
 import re
+import stat
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -183,6 +191,66 @@ def parse_value(raw: str, lookup: Callable[[str], str | None]) -> str:
     return interpolate(value, lookup)
 
 
+_ANY_ASSIGNMENT = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\s*([=:])\s*(.*)$")
+
+
+@dataclass(frozen=True)
+class EnvEntry:
+    """One assignment of a ``.env`` file, ``NAME=value`` or the YAML-like ``NAME: value``.
+
+    ``raw`` is the right-hand side on the assignment's own line; ``multiline`` marks a quoted
+    value that continues on the following lines.
+    """
+
+    number: int
+    name: str
+    separator: str
+    raw: str
+    multiline: bool
+
+
+def _closing_quote(text: str, quote: str, start: int) -> int | None:
+    """Return the index of the quote closing a value, as Compose finds it, or None.
+
+    Compose skips a quote right after a backslash, in single and double quotes alike.
+    """
+    for index in range(start, len(text)):
+        if text[index] == quote and (index == 0 or text[index - 1] != "\\"):
+            return index
+    return None
+
+
+def scan_env_entries(text: str) -> list[EnvEntry]:
+    """Return the assignments of ``.env`` text, never reading a line inside a quoted value.
+
+    A quoted value that does not close on its line continues until the line holding its
+    closing quote, so a ``NAME=value`` line inside it is part of the value, not an assignment.
+    """
+    entries: list[EnvEntry] = []
+    lines = text.splitlines()
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        index += 1
+        number = index
+        if line.lstrip().startswith("#"):
+            continue
+        match = _ANY_ASSIGNMENT.match(line)
+        if match is None:
+            continue
+        name, separator, raw = match.group(1), match.group(2), match.group(3)
+        multiline = False
+        if raw[:1] in ("'", '"') and _closing_quote(raw, raw[0], 1) is None:
+            multiline = True
+            while index < len(lines):
+                closed = _closing_quote(lines[index], raw[0], 0) is not None
+                index += 1
+                if closed:
+                    break
+        entries.append(EnvEntry(number, name, separator, raw, multiline))
+    return entries
+
+
 def read_env_file(text: str, environ: Mapping[str, str]) -> dict[str, str]:
     """Return the assignments of a ``.env`` file, interpolated as Compose interpolates them.
 
@@ -195,12 +263,9 @@ def read_env_file(text: str, environ: Mapping[str, str]) -> dict[str, str]:
             return environ[name]
         return values.get(name)
 
-    for line in text.splitlines():
-        if line.lstrip().startswith("#"):
-            continue
-        match = _ASSIGNMENT.match(line)
-        if match is not None:
-            values[match.group(1)] = parse_value(match.group(2), lookup)
+    for entry in scan_env_entries(text):
+        if entry.separator == "=":
+            values[entry.name] = parse_value(entry.raw, lookup)
     return values
 
 
@@ -321,6 +386,161 @@ def legacy_tasks_path_errors(env_file: Path, environ: Mapping[str, str]) -> list
     return []
 
 
+@dataclass(frozen=True)
+class LegacyDirectory:
+    """A host directory whose Compose default moved under the ``data/`` layout.
+
+    ``variables`` is the fallback chain Compose reads, such as
+    ``${QUBEX_CONFIG_PATH:-${CONFIG_PATH:-./data/plugins/qubex}}``; any non-empty one names
+    the directory explicitly. ``legacy`` lists the earlier defaults, relative to the project
+    directory, in the order they are checked.
+    """
+
+    variables: tuple[str, ...]
+    legacy: tuple[str, ...]
+    target: str
+
+
+LEGACY_DIRECTORIES = (
+    LegacyDirectory(
+        ("QDASH_CONFIG_OVERRIDE_DIR", "QDASH_CONFIG_OVERRIDE_PATH"), ("config.local",), "config.d"
+    ),
+    LegacyDirectory(("CALIB_DATA_PATH",), ("calib_data",), "data/calib"),
+    # A ./mongo_data without data/db still holds MongoDB files of some other layout.
+    LegacyDirectory(("MONGO_DATA_PATH",), ("mongo_data/data/db", "mongo_data"), "data/mongo"),
+    LegacyDirectory(("POSTGRES_DATA_PATH",), ("postgres_data",), "data/postgres"),
+    LegacyDirectory(
+        ("QUBEX_CONFIG_PATH", "CONFIG_PATH"),
+        ("qubex-config", "config/qubex-config"),
+        "data/plugins/qubex",
+    ),
+)
+PLACEHOLDER_FILES = frozenset({".gitkeep"})
+LEGACY_LAYOUT_MESSAGE = (
+    "These directories of the layout before data/ still hold files, but Compose now mounts "
+    "the new default, which is absent or empty, so QDash would start without them:\n"
+    "{findings}\n"
+    "Move them to the new layout with the stack stopped (docker compose down):\n"
+    "  bash scripts/migrate-layout.sh --dry-run\n"
+    "  bash scripts/migrate-layout.sh --execute   # or: task migrate-layout -- --execute\n"
+    "Or keep a directory where it is by setting its variable in .env, for example {example}."
+)
+
+
+def has_content(path: Path) -> bool:
+    """Return whether ``path`` holds anything but placeholders and empty directories.
+
+    A ``.gitkeep`` that earlier checkouts tracked does not count, and neither does a directory
+    tree that holds nothing else. A symlink counts as content and is not followed.
+
+    Raises
+    ------
+    OSError
+        When a directory cannot be listed, such as a database directory owned by the
+        container's user.
+
+    """
+    for child in path.iterdir():
+        if child.is_symlink():
+            return True
+        if child.is_dir():
+            if has_content(child):
+                return True
+            continue
+        if child.name not in PLACEHOLDER_FILES:
+            return True
+    return False
+
+
+def _occupied(path: Path) -> tuple[bool, str | None]:
+    """Return whether ``path`` is a non-empty directory, and why it could not be read.
+
+    A directory that cannot be listed, or whose parent cannot be searched, counts as occupied:
+    it may hold data. ``stat`` is called directly because ``Path.is_dir`` raises on some
+    Python releases and returns False on others when a parent is unreadable.
+    """
+    try:
+        mode = path.stat().st_mode
+    except (FileNotFoundError, NotADirectoryError):
+        return False, None
+    except OSError as err:
+        return True, str(err.strerror or err)
+    if not stat.S_ISDIR(mode):
+        return False, None
+    try:
+        return has_content(path), None
+    except OSError as err:
+        return True, str(err.strerror or err)
+
+
+LAYOUT_VARIABLES = frozenset(name for entry in LEGACY_DIRECTORIES for name in entry.variables)
+UNSUPPORTED_SYNTAX_MESSAGE = (
+    "{env_file} line {number}: {problem}, which this check cannot read the way Docker Compose "
+    "does, so it cannot tell whether {name} keeps a directory of the layout before data/. "
+    "Write it as {name}=VALUE on one line, without a byte order mark."
+)
+
+
+def unsupported_layout_syntax_errors(env_file: Path) -> list[str]:
+    """Return a message for each layout variable that ``.env`` sets in a form not parsed here.
+
+    That is a byte order mark before it, the YAML-like ``NAME: value`` form, or a quoted value
+    that spans lines. Other variables may use any of them: :func:`scan_env_entries` skips the
+    lines inside a multi-line value.
+    """
+    if not env_file.is_file():
+        return []
+    text = env_file.read_text(encoding="utf-8")
+    bom = text.startswith("\ufeff")
+    errors: list[str] = []
+    for entry in scan_env_entries(text.removeprefix("\ufeff")):
+        if entry.name not in LAYOUT_VARIABLES:
+            continue
+        if bom and entry.number == 1:
+            problem = "a UTF-8 byte order mark precedes it"
+        elif entry.separator == ":":
+            problem = "it uses the NAME: value form"
+        elif entry.multiline:
+            problem = "its quoted value continues on the next line"
+        else:
+            continue
+        errors.append(
+            UNSUPPORTED_SYNTAX_MESSAGE.format(
+                env_file=env_file, number=entry.number, problem=problem, name=entry.name
+            )
+        )
+    return errors
+
+
+def legacy_layout_errors(env_file: Path, environ: Mapping[str, str]) -> list[str]:
+    """Return a message when a legacy data directory would be shadowed by its new default."""
+    syntax_errors = unsupported_layout_syntax_errors(env_file)
+    if syntax_errors:
+        return syntax_errors
+    project_dir = env_file.parent.resolve()
+    findings: list[str] = []
+    example: str | None = None
+    for entry in LEGACY_DIRECTORIES:
+        if any(effective_value(name, env_file, environ) for name in entry.variables):
+            continue
+        target_occupied, _ = _occupied(project_dir / entry.target)
+        if target_occupied:
+            continue
+        for legacy in entry.legacy:
+            occupied, unreadable = _occupied(project_dir / legacy)
+            if not occupied:
+                continue
+            state = f" (cannot be read: {unreadable})" if unreadable else ""
+            unset = " and ".join(entry.variables)
+            findings.append(f"  ./{legacy}{state} -> ./{entry.target} ({unset} not set)")
+            if example is None:
+                example = f"{entry.variables[0]}=./{legacy}"
+            break
+    if not findings:
+        return []
+    return [LEGACY_LAYOUT_MESSAGE.format(findings="\n".join(findings), example=example)]
+
+
 def main(argv: list[str] | None = None) -> int:
     """Exit 1 with a migration hint for each retired setting in effect."""
     parser = argparse.ArgumentParser(
@@ -334,6 +554,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     errors = legacy_tasks_path_errors(args.env_file, os.environ)
+    errors += legacy_layout_errors(args.env_file, os.environ)
     if not args.skip_default_backend and effective_backend(args.env_file, os.environ) == (
         RETIRED_BACKEND
     ):

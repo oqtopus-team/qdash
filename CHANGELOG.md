@@ -128,9 +128,10 @@ instead of `qdash.workflow.calibtasks`.
 
 #### One public port and one override directory
 
-`QDASH_PORT` is the port browsers open in both Docker Compose (Caddy's published port, `5714` when
-unset) and `qdash server start` (`5715` when unset), so one `.env` serves both. `UI_PORT` and,
-for `qdash server start`, `API_PORT` still work when `QDASH_PORT` is unset. Compose mounts
+`QDASH_PORT` is the port browsers open in both Docker Compose (Caddy's published port) and
+`qdash server start`, `5714` when unset in both, so one `.env` serves both. `UI_PORT` and, for
+`qdash server start`, `API_PORT` still work when `QDASH_PORT` is unset. The API container and
+`qdash server start --external` still bind `API_PORT`, `5715` when unset. Compose mounts
 `QDASH_CONFIG_OVERRIDE_DIR`, by default `./config.d`, at `/app/config.d`; the legacy
 `QDASH_CONFIG_OVERRIDE_PATH` still works. A deployment that relied on the previous defaults,
 `./config.local` (`compose.yaml`) or `./config` (`deploy/compose.yaml`), must move its override
@@ -138,10 +139,34 @@ files to `./config.d` or set `QDASH_CONFIG_OVERRIDE_DIR` to the old directory.
 `qdash server config validate` warns (`deprecated-env-var`) about `UI_PORT` and
 `QDASH_CONFIG_OVERRIDE_PATH`.
 
+#### Docker host data moves under `./data`
+
+`compose.yaml` and `deploy/compose.yaml` now default to the same host layout as a
+`qdash server start` home: `CALIB_DATA_PATH` to `./data/calib` (was `./calib_data`),
+`MONGO_DATA_PATH` to `./data/mongo` (was `./mongo_data/data/db`), `POSTGRES_DATA_PATH` to
+`./data/postgres` (was `./postgres_data`), and `QUBEX_CONFIG_PATH` to `./data/plugins/qubex` (was
+`./config/qubex-config` in a checkout and `./qubex-config` in `deploy/`). A variable set in `.env`
+or the shell keeps its directory, even the earlier default. `task deploy`, `task deploy-local`,
+and `task deploy-image` stop before starting anything while an earlier directory, or
+`./config.local`, holds files, its variable is unset, and the new directory is absent or empty.
+With the stack stopped, `bash scripts/migrate-layout.sh --dry-run` shows the moves and
+`--execute` (or `task migrate-layout -- --execute`) moves the directories and rewrites the old
+default paths in `.env`, saving it as `.env.bak`; it never overwrites a non-empty directory, and
+it changes nothing while the stack runs (or Docker cannot tell), a legacy path is a symlink or
+exported by the shell, or `.env` uses syntax it cannot rewrite safely. The deploy tasks also stop
+when `.env` sets one of these variables with a byte order mark, the `NAME: value` form, or a
+quoted value spanning lines. A prebuilt installation that kept overrides in `./config` moves them
+to `./config.d` by hand. The script needs only bash, so a prebuilt installation downloads it next to `compose.yaml`;
+`--native-home <home>` also moves a `qdash server start` home's `data/config-tree`. The checkout
+no longer tracks `calib_data/.gitkeep` and `mongo_data/**/.gitkeep`.
+
 #### `QUBEX_CONFIG_PATH` and `config.d/plugins/qubex.yaml`
 
 `QUBEX_CONFIG_PATH` names the Qubex configuration tree in `.env`, for Docker Compose, and for
-`qdash server start`. The legacy `CONFIG_PATH` still works, and `qdash server config validate`
+`qdash server start`, whose default is `data/plugins/qubex` in the instance home, the directory
+the Qubex plugins resolve. A home whose earlier `data/config-tree` still holds files keeps using
+it, and `qdash server config validate` warns (`deprecated-config-dir`) until you move the files
+or set `QUBEX_CONFIG_PATH`. The legacy `CONFIG_PATH` still works, and `qdash server config validate`
 warns about it (`deprecated-env-var`). The two fall back differently. `qdash server start` and
 the services use `CONFIG_PATH` when `QUBEX_CONFIG_PATH` names no existing directory. Docker
 Compose mounts `CONFIG_PATH` only when `QUBEX_CONFIG_PATH` is unset or empty: a non-empty
@@ -256,11 +281,16 @@ Database migrations of 1.12.0, including the saved-flow import, are not reversed
   Python package and the `qdash` command, plus a `qdash-app` alias. Docker Compose remains the
   production path.
 - `qdash server init` creates the home of a local instance without starting it: `config.d/`,
-  `config.d/plugins/`, and a `qdash.env` (mode `0600`) with `ENV`, `DEFAULT_BACKEND`, `QDASH_PORT`,
+  `config.d/plugins/`, and a `.env` (mode `0600`) with `ENV`, `DEFAULT_BACKEND`, `QDASH_PORT`,
   and an optional `CLIENT_URL`; `--backend qubex` adds a commented `config.d/plugins/qubex.yaml`.
   It keeps existing files unless `--force`, asks for the values on a terminal unless
   `--non-interactive`, and prints the `qdash server config validate` and `qdash server start`
-  commands to run next.
+  commands to run next. A persistent instance reads `<home>/.env`, named and placed as in a Docker Compose
+  project, without `--env-file`, in
+  `qdash server start`, `qdash server config view`, and `qdash server config validate`, when the
+  file exists; `--no-env-file` skips it, `--ephemeral`, `--demo`, and `--external` never read it,
+  a broken file stops the command, and the `.env` of the current directory is never read unless
+  that directory is the home.
 - A local instance can use an Agent Runtime container: with `PI_AGENT_RUNTIME_URL` and
   `AGENT_RUNTIME_TOKEN_FILE` (or `AGENT_RUNTIME_TOKEN`) set, the AI features turn on and the
   managed Caddy routes `/mcp` to that runtime; without them `/mcp` still ends at the instance's

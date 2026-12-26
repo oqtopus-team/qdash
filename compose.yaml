@@ -84,7 +84,7 @@ services:
     environment:
       <<: *mongo-credentials
     volumes:
-      - ${MONGO_DATA_PATH:-./mongo_data/data/db}:/data/db
+      - ${MONGO_DATA_PATH:-./data/mongo}:/data/db
     healthcheck:
       test:
         [
@@ -103,7 +103,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-prefect}
       POSTGRES_DB: ${POSTGRES_DB:-prefect}
     volumes:
-      - ${POSTGRES_DATA_PATH:-./postgres_data}:/var/lib/postgresql/data
+      - ${POSTGRES_DATA_PATH:-./data/postgres}:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
       interval: 5s
@@ -146,8 +146,8 @@ services:
       # The built-in calibration tasks are installed with qdash. Custom calibration tasks are
       # added to them (also in api); set CALIB_TASKS_EXTRA_PATHS=/app/plugins/calibtasks in .env:
       # - ./plugins/calibtasks:/app/plugins/calibtasks:ro
-      - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
-      - ${QUBEX_CONFIG_PATH:-${CONFIG_PATH:-./config/qubex-config}}:/app/config/qubex-config # Qubex backend configuration repository/data
+      - ${CALIB_DATA_PATH:-./data/calib}:/app/calib_data
+      - ${QUBEX_CONFIG_PATH:-${CONFIG_PATH:-./data/plugins/qubex}}:/app/config/qubex-config # Qubex backend configuration repository/data
       - ./config:/app/config # QDash app/domain/agent config files
       - ${QDASH_CONFIG_OVERRIDE_DIR:-${QDASH_CONFIG_OVERRIDE_PATH:-./config.d}}:/app/config.d:ro # Site config overrides
       - ${QUELWARE_CLIENT_PATH:-${HOME}/.config/quelware-client}:/root/.config/quelware-client # quelware-client PAT path
@@ -185,8 +185,8 @@ services:
     volumes:
       - ./config:/app/config # QDash app/domain/agent config files
       - ${QDASH_CONFIG_OVERRIDE_DIR:-${QDASH_CONFIG_OVERRIDE_PATH:-./config.d}}:/app/config.d:ro # Site config overrides
-      - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
-      - ${QUBEX_CONFIG_PATH:-${CONFIG_PATH:-./config/qubex-config}}:/app/config/qubex-config # Qubex backend configuration repository/data
+      - ${CALIB_DATA_PATH:-./data/calib}:/app/calib_data
+      - ${QUBEX_CONFIG_PATH:-${CONFIG_PATH:-./data/plugins/qubex}}:/app/config/qubex-config # Qubex backend configuration repository/data
       - api-logs:/app/logs
       - agent-runtime-auth:/run/agent-runtime-auth:ro # Written by agent-runtime
       - metric-runner-socket:/run/metric-runner:ro

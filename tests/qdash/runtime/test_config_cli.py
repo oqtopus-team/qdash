@@ -86,10 +86,10 @@ def test_managed_view_shows_the_instance_layout(
     assert view["mongo"]["port"] == 27018
     assert view["prefect"]["api_url"] == "http://127.0.0.1:4200/api"
     assert view["public"] == {
-        "public_url": "http://127.0.0.1:5715",
-        "prefect_public_url": "http://127.0.0.1:5715/prefect",
+        "public_url": "http://127.0.0.1:5714",
+        "prefect_public_url": "http://127.0.0.1:5714/prefect",
     }
-    assert view["ports"] == {"api_port": 5715, "public_port": 5715, "ui_port": 5715}
+    assert view["ports"] == {"api_port": 5714, "public_port": 5714, "ui_port": 5714}
     assert view["worker"]["resource_defaults"]["QDASH_MONGO_MAX_POOL_SIZE"] == "10"
     assert not layout.home.exists(), "view must not create the home"
 
@@ -99,10 +99,10 @@ def test_no_proxy_shows_the_prefect_server_itself(
 ) -> None:
     view = _view(capsys, tmp_path, _env(tmp_path), ConfigOptions(home="home", proxy=False))
     assert view["public"] == {
-        "public_url": "http://127.0.0.1:5715",
+        "public_url": "http://127.0.0.1:5714",
         "prefect_public_url": "http://127.0.0.1:4200",
     }
-    assert view["ports"] == {"api_port": 5715, "public_port": 5715, "ui_port": 5715}
+    assert view["ports"] == {"api_port": 5714, "public_port": 5714, "ui_port": 5714}
 
 
 def test_view_shows_the_features_the_api_would_report(
@@ -294,7 +294,7 @@ def test_the_command_takes_no_proxy_but_not_with_external(
 
 
 def test_sources_name_each_origin(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
-    env_file = tmp_path / "qdash.env"
+    env_file = tmp_path / "site.env"
     env_file.write_text("QDASH_LOG_DIR=file-logs\nDEFAULT_BACKEND=from-file\n", encoding="utf-8")
     environ = _env(tmp_path, DEFAULT_BACKEND="qubex_emulator")
     options = ConfigOptions(home="home", env_file=str(env_file), config_dir="cfg")
@@ -320,7 +320,7 @@ def test_sources_name_each_origin(capsys: pytest.CaptureFixture[str], tmp_path: 
 def test_public_urls_name_the_public_host_as_their_source(
     capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
-    env_file = tmp_path / "qdash.env"
+    env_file = tmp_path / "site.env"
     env_file.write_text("CLIENT_URL=https://client.example\n", encoding="utf-8")
     host = _env(tmp_path, QDASH_PUBLIC_HOST="qdash.example")
 
@@ -367,7 +367,7 @@ def test_text_view_lists_sources(capsys: pytest.CaptureFixture[str], tmp_path: P
 def test_env_file_is_read_into_a_copy(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
-    env_file = tmp_path / "qdash.env"
+    env_file = tmp_path / "site.env"
     env_file.write_text("QDASH_CONFIG_PARITY_PROBE=from-file\nDEFAULT_BACKEND=x\n")
     monkeypatch.delenv("QDASH_CONFIG_PARITY_PROBE", raising=False)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg-config"))
@@ -546,8 +546,11 @@ def test_compose_values_are_expected_in_a_container(
 @pytest.mark.parametrize(
     ("extra", "codes"),
     [
-        ({"UI_PORT": "5714"}, ["public-url", "deprecated-env-var"]),
-        ({"CLIENT_URL": "http://localhost:5714"}, ["public-url"]),
+        ({"UI_PORT": "3000"}, ["public-url", "deprecated-env-var"]),
+        ({"CLIENT_URL": "http://localhost:3000"}, ["public-url"]),
+        # The Compose UI port is the managed default, so a Compose .env now matches it.
+        ({"UI_PORT": "5714"}, ["deprecated-env-var"]),
+        ({"CLIENT_URL": "http://localhost:5714"}, []),
     ],
 )
 def test_compose_ui_port_misses_a_managed_instance(
@@ -750,7 +753,7 @@ def test_managed_view_still_renders_with_an_invalid_api_port(
     capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     view = _view(capsys, tmp_path, _env(tmp_path, API_PORT="oops"), ConfigOptions(home="h"))
-    assert view["ports"]["api_port"] == 5715
+    assert view["ports"]["api_port"] == 5714
 
 
 def _plugin_file(tmp_path: Path, name: str, content: str) -> Path:
@@ -959,7 +962,7 @@ def test_a_plugin_schema_reads_the_env_file_and_leaves_os_environ_alone(
     pytest.importorskip("qdash_slack")
     monkeypatch.delenv("QDASH_SLACK_TIMEOUT_SECONDS", raising=False)
     monkeypatch.delenv("QDASH_SLACK_BOT_TOKEN", raising=False)
-    env_file = tmp_path / "qdash.env"
+    env_file = tmp_path / "site.env"
     env_file.write_text(
         f"QDASH_SLACK_TIMEOUT_SECONDS=-1\nQDASH_SLACK_BOT_TOKEN={LEAKED}\n"
         "QDASH_SLACK_CHANNEL_ID=C1\n",
@@ -1000,7 +1003,7 @@ def test_the_environment_is_restored_when_a_schema_raises(
         raise KeyboardInterrupt
 
     monkeypatch.setattr(targets, "validate_plugin_config", failing)
-    env_file = tmp_path / "qdash.env"
+    env_file = tmp_path / "site.env"
     env_file.write_text("QDASH_TEST_ONLY_IN_FILE=from-file\n", encoding="utf-8")
     before = dict(os.environ)
 
@@ -1270,7 +1273,7 @@ def test_a_mirrored_legacy_tree_keeps_its_source(
     environ = _env(tmp_path)
     options = ConfigOptions(home="h")
     if from_file:
-        env_file = tmp_path / "qdash.env"
+        env_file = tmp_path / "site.env"
         env_file.write_text(f"CONFIG_PATH={tree}\n", encoding="utf-8")
         options = ConfigOptions(home="h", env_file=str(env_file))
     else:

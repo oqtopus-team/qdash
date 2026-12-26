@@ -1,8 +1,8 @@
 """``qdash server init``: scaffold the home and settings file of a managed instance.
 
-The command writes what ``qdash server start --env-file`` reads and nothing it generates
-itself: the override directory ``<home>/config.d`` with its ``plugins/`` directory, a short
-``qdash.env`` (``0600``) with the core settings and commented examples, and, for the ``qubex``
+The command writes what ``qdash server start`` reads and nothing it generates itself: the override directory ``<home>/config.d`` with its ``plugins/`` directory, a short
+``<home>/.env`` (``0600``), which ``qdash server start`` and ``qdash server config``
+read without ``--env-file``, with the core settings and commented examples, and, for the ``qubex``
 backend, a commented ``config.d/plugins/qubex.yaml``. It starts no service, downloads nothing,
 and never writes a password; the first ``qdash server start`` generates the credentials.
 
@@ -20,6 +20,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TextIO
 from urllib.parse import urlsplit
 
+from qdash.runtime.env_file import INSTANCE_ENV_FILE_NAME as ENV_FILE_NAME
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
@@ -27,8 +29,7 @@ EXIT_OK = 0
 EXIT_FAILURE = 1
 EXIT_USAGE = 2
 
-ENV_FILE_NAME = "qdash.env"
-DEFAULT_PORT = 5715
+DEFAULT_PORT = 5714
 DEFAULT_BACKEND = "qubex_emulator"
 DEFAULT_ENV = "local"
 QUBEX_BACKEND = "qubex"
@@ -276,16 +277,18 @@ def resolve_settings(
     return InitSettings(home, env_file, port, backend, env, client_url)
 
 
-def render_env_file(settings: InitSettings) -> str:
+def render_env_file(settings: InitSettings, environ: Mapping[str, str]) -> str:
     """The text of the settings file: the core settings, then commented examples."""
     client_url = (
         f'CLIENT_URL="{settings.client_url}"'
         if settings.client_url is not None
         else "# CLIENT_URL=https://qdash.example.com"
     )
+    options = command_options(settings, environ)
+    start = f"qdash server start {options}" if options else "qdash server start"
     return f"""\
 # QDash instance settings, written by `qdash server init`. Read them with
-#   qdash server start --env-file {settings.env_file}
+#   {start}
 # Variables set in the shell win over this file. Check it with `qdash server config validate`.
 
 # Instance home: data, logs, run state, and the overrides in config.d/.
@@ -367,7 +370,9 @@ def _write_all(descriptor: int, data: bytes, mode: int) -> None:
         os.close(descriptor)
 
 
-def scaffold(settings: InitSettings, *, force: bool) -> InitResult:
+def scaffold(
+    settings: InitSettings, *, force: bool, environ: Mapping[str, str] | None = None
+) -> InitResult:
     """Create the directories and write the files of ``settings``."""
     from qdash.common.config.loader import PLUGIN_OVERRIDE_DIR
     from qdash.runtime.instance import InstanceLayout
@@ -380,7 +385,8 @@ def scaffold(settings: InitSettings, *, force: bool) -> InitResult:
         else:
             directory.mkdir(parents=True)
             result.created.append(directory)
-    _write(settings.env_file, render_env_file(settings), force=force, result=result, mode=0o600)
+    text = render_env_file(settings, os.environ if environ is None else environ)
+    _write(settings.env_file, text, force=force, result=result, mode=0o600)
     if settings.backend == QUBEX_BACKEND:
         qubex = override_dir / PLUGIN_OVERRIDE_DIR / f"{QUBEX_BACKEND}.yaml"
         _write(qubex, QUBEX_OVERRIDE, force=force, result=result)
@@ -393,10 +399,33 @@ def _quote(path: Path) -> str:
     return shlex.quote(str(path))
 
 
-def next_commands(settings: InitSettings) -> list[str]:
+def command_options(settings: InitSettings, environ: Mapping[str, str]) -> str:
+    """The options that make ``qdash server start`` use ``settings``; empty when none are needed.
+
+    ``--home`` only when the home is not the one resolved without it (``QDASH_HOME``, else the
+    default), and ``--env-file`` only when the file is not ``<home>/.env``, which is read
+    by default.
+    """
+    from qdash.runtime.paths import qdash_home
+
+    options: list[str] = []
+    try:
+        default_home: Path | None = qdash_home(dict(environ))
+    except RuntimeError:
+        default_home = None
+    if settings.home != default_home:
+        options.append(f"--home {_quote(settings.home)}")
+    if settings.env_file != settings.home / ENV_FILE_NAME:
+        options.append(f"--env-file {_quote(settings.env_file)}")
+    return " ".join(options)
+
+
+def next_commands(settings: InitSettings, environ: Mapping[str, str] | None = None) -> list[str]:
     """The commands to run after ``init``."""
-    paths = f"--home {_quote(settings.home)} --env-file {_quote(settings.env_file)}"
-    return [f"qdash server config validate {paths}", f"qdash server start {paths}"]
+    env = os.environ if environ is None else environ
+    options = command_options(settings, env)
+    suffix = f" {options}" if options else ""
+    return [f"qdash server config validate{suffix}", f"qdash server start{suffix}"]
 
 
 def _prompt(stdin: TextIO, stdout: TextIO) -> Callable[[str, str], str]:
@@ -436,7 +465,7 @@ def run_init(
         err.write("\nqdash: error: no answer; nothing was written\n")
         return EXIT_USAGE
     try:
-        result = scaffold(settings, force=options.force)
+        result = scaffold(settings, force=options.force, environ=env)
     except OSError as exc:
         err.write(f"qdash: error: cannot write the instance files: {exc}\n")
         return EXIT_FAILURE
@@ -451,6 +480,6 @@ def run_init(
     if result.skipped:
         out.write("Existing files were kept; pass --force to replace them.\n")
     out.write("\nNext:\n")
-    for command in next_commands(settings):
+    for command in next_commands(settings, env):
         out.write(f"  {command}\n")
     return EXIT_OK
