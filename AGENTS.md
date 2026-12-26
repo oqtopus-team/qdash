@@ -37,6 +37,7 @@ add rules to this file; they do not replace it.
 | Any file under `src/qdash/workflow/` | `src/qdash/workflow/AGENTS.md` |
 | Task parameters, specs, or parameter overrides | `docs/src/content/docs/developer-guide/workflow/parameter-resolution.mdx` |
 | `sdks/plugin-python/`, `src/qdash/common/plugins/`, or a core-to-plugin boundary | `docs/src/content/docs/developer-guide/workflow/plugins/compatibility.mdx` |
+| Tasks or flow templates in `plugins/qdash-qubex/` | `.agents/skills/qubex-tasks/SKILL.md`, `docs/src/content/docs/developer-guide/workflow/plugins/backends-and-tasks.mdx` |
 | Physical quantities, unit fields, unit conversion | `docs/src/content/docs/developer-guide/conventions/units.mdx` |
 | Any file under `agent-runtime/` | `agent-runtime/AGENTS.md` |
 | Any file under `packages/pi-qdash/` | `packages/pi-qdash/AGENTS.md` |

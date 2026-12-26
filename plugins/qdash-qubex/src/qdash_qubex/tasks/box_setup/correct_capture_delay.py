@@ -20,7 +20,6 @@ All captures use one representative qubit with readout amplitude 1.0.
 
 from __future__ import annotations
 
-import copy
 import logging
 import math
 from dataclasses import dataclass, field, replace
@@ -611,17 +610,12 @@ class CorrectCaptureDelay(QubexTask):
         final_total = result.final.final_total_ns if result.final is not None else None
         if result.error is not None or final_total is None:
             return self.reject(f"{self.name} MUX{result.mux}: {result.error}", figures=figures)
-        output_parameters = copy.deepcopy(self.output_parameters)
         if result.backend == "quel1":
             delay, word = split_total_delay(final_total)
-            output_parameters["capture_delay"].value = delay
-            output_parameters["capture_delay_word"].value = word
-            del output_parameters["capture_delay_ns"]
-        else:
-            output_parameters["capture_delay_ns"].value = final_total
-            del output_parameters["capture_delay"]
-            del output_parameters["capture_delay_word"]
-        return PostProcessResult(output_parameters=output_parameters, figures=figures)
+            return self.accept(
+                outputs={"capture_delay": delay, "capture_delay_word": word}, figures=figures
+            )
+        return self.accept(outputs={"capture_delay_ns": final_total}, figures=figures)
 
 
 _RISE_COLOR = "#d62728"
