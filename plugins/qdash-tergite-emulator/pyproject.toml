@@ -24,6 +24,9 @@ worker = ["tergite-tuner>=2026.10.0,<2027"]
 [project.entry-points."qdash.plugins"]
 tergite_emulator = "qdash_tergite_emulator.plugin:PLUGIN"
 
+[tool.qdash.registry]
+worker-python = "3.13"
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

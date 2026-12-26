@@ -26,8 +26,12 @@ instead of `vX.Y.Z` and set `QDASH_VERSION=beta`, the images built from `develop
 
 Edit `.env`: set `QDASH_VERSION` to the release and replace every `change-me` value.
 `QDASH_PORT` (default `5714`) is the one port browsers open; set `CLIENT_URL` only when they
-reach QDash at another address, such as through a tunnel or a reverse proxy. The example's `DEFAULT_BACKEND="qubex_emulator"` runs
-without hardware; set `qubex` for real hardware. Then start the stack:
+reach QDash at another address, such as through a tunnel or a reverse proxy.
+The example selects `qubex` for real hardware. The standard images omit the Qubex emulator.
+If your installation uses `qubex_emulator`, keep that setting and build from a
+[source checkout](../README.md#deploy-with-docker-compose) before upgrading.
+
+Start the stack after preparing the hardware configuration:
 
 ```bash
 docker compose up -d

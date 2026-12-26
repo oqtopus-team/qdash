@@ -4,8 +4,10 @@ description: "What the Qubex emulator backend simulates and how to create a chip
 ---
 
 The Qubex emulator backend (`qubex_emulator`) simulates calibration without hardware. It still
-saves results and calibration values. Create an installation for it with
-`DEFAULT_BACKEND=qubex_emulator` in `.env` as described in [Setup](/user-guide/setup/).
+saves results and calibration values. In a [source checkout](/user-guide/setup/#run-from-a-source-checkout),
+set `DEFAULT_BACKEND=qubex_emulator` in `.env` and run `task deploy-local` to build the API
+and worker with the plugin. The standard prebuilt images omit it. For a temporary demo,
+use [native mode](/user-guide/setup/native/) with the emulator extra.
 
 The emulator runs the tasks of the `qubex` backend, so keep the `qubex` plugin enabled: do not
 set `plugins: {qubex: {enabled: false}}` in `config/app/plugins.yaml`. Without it, the emulator

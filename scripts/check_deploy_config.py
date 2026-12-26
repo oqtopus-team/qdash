@@ -552,13 +552,20 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="do not check DEFAULT_BACKEND, for a task that sets it itself",
     )
+    parser.add_argument("--prebuilt", action="store_true", help="check the standard release images")
     args = parser.parse_args(argv)
     errors = legacy_tasks_path_errors(args.env_file, os.environ)
     errors += legacy_layout_errors(args.env_file, os.environ)
-    if not args.skip_default_backend and effective_backend(args.env_file, os.environ) == (
-        RETIRED_BACKEND
-    ):
-        errors.insert(0, MESSAGE)
+    if not args.skip_default_backend:
+        backend = effective_backend(args.env_file, os.environ)
+        if backend == RETIRED_BACKEND:
+            errors.insert(0, MESSAGE)
+        elif args.prebuilt and backend == "qubex_emulator":
+            errors.insert(
+                0,
+                "Standard prebuilt images omit qubex_emulator. Keep DEFAULT_BACKEND "
+                "and run task deploy-local to build the emulator from source.",
+            )
     for error in errors:
         sys.stderr.write(error + "\n")
     return 1 if errors else 0

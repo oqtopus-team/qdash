@@ -127,6 +127,10 @@ such as `MONGO_DATA_PATH=./mongo_data/data/db`.
 
 ## Check a Source Checkout
 
+If your deployment uses `DEFAULT_BACKEND=qubex_emulator`, keep that setting and rebuild both
+images with `task deploy-local` from a [source checkout](/user-guide/setup/#run-from-a-source-checkout).
+The standard prebuilt API and worker images omit the emulator. Switching to `qubex` selects real hardware.
+
 Before deploying a newer release with `task deploy` or `task deploy-local`, check these settings.
 The deploy tasks stop before building when `DEFAULT_BACKEND` is `fake`, when `CALIB_TASKS_PATH`
 names `./src/qdash/workflow/calibtasks`, or when only `config/app/backend.yaml` exists. They also

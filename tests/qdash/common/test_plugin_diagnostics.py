@@ -271,6 +271,8 @@ def test_doctor_warns_about_unprovided_and_unconfigured_backends(
         backends:
           lab_one:
             description: Lab
+          optional_simulator:
+            plugin_only: true
           orphan:
             description: Nobody provides this backend
           adapted:

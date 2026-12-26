@@ -5,7 +5,7 @@
 # third-party package pinned to uv.lock, so imports resolve from site-packages and the image
 # needs neither PYTHONPATH entries nor a source copy. Targets, with the GHCR image each one
 # publishes (.github/scripts/image-catalog.json):
-#   api          qdash-api: the API server; the qubex and qubex_emulator manifests without the
+#   api          qdash-api: the API server; the qubex manifest without the
 #                qubex library
 #   worker-base  qdash-worker-base: the worker without workspace plugins; the base of a
 #                custom backend's image
@@ -74,18 +74,22 @@ RUN chmod +x /usr/local/bin/export-role
 # emulator the qdash-qubex-emulator manifest, both without their worker extra, so the API
 # never installs the qubex library. Build with --build-arg API_UV_EXTRAS="" for an API that
 # serves only database-only custom backends.
-ARG API_UV_EXTRAS="--extra qubex --extra emulator --extra slack"
+# Source Compose builds opt in with the same backend name the services receive.
+ARG QDASH_DEFAULT_BACKEND=""
+ARG API_UV_EXTRAS="--extra qubex --extra slack"
 # API_UV_EXTRAS is a list of uv options, so it is word-split on purpose.
 # hadolint ignore=SC2086
-RUN export-role api --package qdash-app ${API_UV_EXTRAS} \
+RUN if [ "${QDASH_DEFAULT_BACKEND}" = qubex_emulator ]; then API_UV_EXTRAS="${API_UV_EXTRAS} --extra emulator"; fi; \
+    export-role api --package qdash-app ${API_UV_EXTRAS} \
     && export-role worker-base --package qdash-app
 # Extras of the qdash-app distribution for the worker image; qubex and emulator also add the
 # worker extra of their plugin, the qubex library its backend and tasks drive. Build with
 # --build-arg WORKFLOW_UV_EXTRAS="" for a worker that runs only custom backends.
-ARG WORKFLOW_UV_EXTRAS="--extra qubex --extra emulator --extra slack"
+ARG WORKFLOW_UV_EXTRAS="--extra qubex --extra slack"
 # WORKFLOW_UV_EXTRAS and backend are lists of uv options, so they are word-split on purpose.
 # hadolint ignore=SC2086
-RUN backend=""; \
+RUN if [ "${QDASH_DEFAULT_BACKEND}" = qubex_emulator ]; then WORKFLOW_UV_EXTRAS="${WORKFLOW_UV_EXTRAS} --extra emulator"; fi; \
+    backend=""; \
     case " ${WORKFLOW_UV_EXTRAS} " in \
     *" --extra qubex "*) backend="--package qdash-qubex --extra worker" ;; \
     esac; \

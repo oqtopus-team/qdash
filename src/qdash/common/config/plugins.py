@@ -35,6 +35,8 @@ class BackendDefinition(BaseModel):
     """
 
     description: str = ""
+    # An optional plugin can ship a task allowlist without advertising an absent backend.
+    plugin_only: bool = False
     tasks: dict[str, list[str]] = Field(default_factory=dict)
     disabled_tasks: list[str] = Field(default_factory=list)
     # "<module>:<attribute>" of a BaseBackend subclass or factory; the workflow
@@ -273,8 +275,14 @@ def get_available_backends() -> list[str]:
     configure, in plugin id order. An installed plugin's backend is therefore available
     without a ``plugins.yaml`` entry.
     """
-    names = list(load_plugins_config().backends)
-    names.extend(name for name in dict.fromkeys(_plugin_backend_names()) if name not in names)
+    configured = load_plugins_config().backends
+    provided = dict.fromkeys(_plugin_backend_names())
+    names = [
+        name
+        for name, definition in configured.items()
+        if not definition.plugin_only or name in provided or definition.adapter is not None
+    ]
+    names.extend(name for name in provided if name not in names)
     return names
 
 
@@ -322,6 +330,10 @@ def _installed_default_backend(config: PluginsConfig) -> str:
     discovery answers both what the plugins provide and whether every one of them loaded.
     """
     name = config.default_backend
+    # A missing optional simulator must never redirect its runs to hardware.
+    selected = config.backends.get(name)
+    if selected is not None and selected.plugin_only:
+        return name
     with_adapter = {
         backend for backend, definition in config.backends.items() if definition.adapter is not None
     }

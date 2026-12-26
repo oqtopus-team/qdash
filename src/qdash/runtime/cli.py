@@ -19,6 +19,7 @@
   configuration a server would run with, without starting anything
   (``qdash.runtime.config_cli``).
 - ``qdash worker start`` sets up and starts the Prefect worker.
+- ``qdash plugin`` inspects and manages plugins in this Python environment.
 - ``qdash version`` prints the QDash and Python versions and the installed plugins.
 - ``qdash config ...`` is the qdash-sdk command (``qdash config init``), run unchanged.
 
@@ -901,6 +902,7 @@ def _parser() -> argparse.ArgumentParser:
     _add_path_options(worker_start)
     worker_start.set_defaults(handler=_worker_start)
 
+    commands.add_parser("plugin", help="inspect and manage QDash plugins", add_help=False)
     version_parser = commands.add_parser(
         "version", help="show the QDash and Python versions and the installed plugins"
     )
@@ -922,6 +924,10 @@ def _sdk_main(argv: list[str]) -> int:
 def main(argv: Sequence[str] | None = None) -> int:
     """Run ``qdash``; return the exit status (0 success, 1 failure, 2 usage error)."""
     arguments = list(sys.argv[1:] if argv is None else argv)
+    if arguments[:1] == ["plugin"]:
+        from qdash.runtime.plugin_cli import main as plugin_main
+
+        return plugin_main(arguments[1:])
     if arguments[:1] == ["config"]:
         return _sdk_main(arguments)
     args = _parser().parse_args(arguments)

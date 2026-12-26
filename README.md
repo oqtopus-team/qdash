@@ -48,11 +48,13 @@ cd qdash
 cp .env.example .env
 ```
 
-The example selects the Qubex emulator (`DEFAULT_BACKEND="qubex_emulator"`), so you can try QDash
-without quantum hardware. Replace the example passwords in `.env`, such as
-`QDASH_ADMIN_PASSWORD`. For laboratory hardware, set `DEFAULT_BACKEND="qubex"` and
-[prepare the Qubex configuration](https://oqtopus-team.github.io/qdash/user-guide/setup/qubex-backend/)
-first. Then build and start the stack:
+Replace the example passwords in `.env`, including `QDASH_ADMIN_PASSWORD`.
+The example selects `qubex` for real hardware. Before using it,
+[prepare the Qubex configuration](https://oqtopus-team.github.io/qdash/user-guide/setup/qubex-backend/).
+For simulation, set `DEFAULT_BACKEND="qubex_emulator"` in `.env` before building.
+This includes the emulator plugin in both the API and worker images.
+
+Then build and start the stack:
 
 ```sh
 task deploy-local

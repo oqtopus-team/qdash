@@ -226,7 +226,7 @@ def test_unset_version_satisfies_the_plugin_sdk_requirement() -> None:
     assert sdk.specifier.contains(version)
     compose = load(ROOT_COMPOSE)["services"]
     for service in COMPOSE_TARGETS:
-        assert compose[service]["build"]["args"] == {"QDASH_VERSION": "${QDASH_VERSION:-}"}
+        assert compose[service]["build"]["args"]["QDASH_VERSION"] == "${QDASH_VERSION:-}"
 
 
 @pytest.mark.parametrize("released", ["1.12.3b1", "1.12.3b1859", "1.12.3", "1.13.0", "1.13.1b42"])
@@ -267,9 +267,7 @@ def test_api_installs_the_qubex_manifests_without_the_qubex_library() -> None:
     assert [requirement.name for requirement in qubex_extra] == ["qdash-qubex"]
     assert [requirement.name for requirement in emulator_extra] == ["qdash-qubex-emulator"]
     assert all(not requirement.extras for requirement in [*qubex_extra, *emulator_extra])
-    assert 'ARG API_UV_EXTRAS="--extra qubex --extra emulator --extra slack"' in stage(
-        "requirements"
-    ).lines("ARG")
+    assert 'ARG API_UV_EXTRAS="--extra qubex --extra slack"' in stage("requirements").lines("ARG")
     assert "install-role api" in " ".join(stage("api-builder").lines("RUN"))
 
 
@@ -285,9 +283,9 @@ def test_worker_adds_the_qubex_backend() -> None:
     worker_export = export_line("worker")
 
     assert "${WORKFLOW_UV_EXTRAS}" in worker_export
-    assert 'ARG WORKFLOW_UV_EXTRAS="--extra qubex --extra emulator --extra slack"' in stage(
-        "requirements"
-    ).lines("ARG")
+    assert 'ARG WORKFLOW_UV_EXTRAS="--extra qubex --extra slack"' in stage("requirements").lines(
+        "ARG"
+    )
     assert '*" --extra qubex "*) backend="--package qdash-qubex --extra worker"' in worker_export
     assert (
         '*" --extra emulator "*) backend="${backend} --package qdash-qubex-emulator --extra worker"'
@@ -456,7 +454,10 @@ def test_compose_builds_the_root_dockerfile_without_source_mounts(
         "context": ".",
         "dockerfile": "./Dockerfile",
         "target": target,
-        "args": {"QDASH_VERSION": "${QDASH_VERSION:-}"},
+        "args": {
+            "QDASH_VERSION": "${QDASH_VERSION:-}",
+            "QDASH_DEFAULT_BACKEND": "${DEFAULT_BACKEND:-}",
+        },
     }
     assert not [t for t in targets if t.startswith(LEGACY_SOURCE_DIRS)], service
 
@@ -468,3 +469,27 @@ def test_compose_commands_run_the_installed_entry_points() -> None:
     assert services["user-flow-worker"]["command"] == ["qdash", "worker", "start"]
     assert api_command[:4] == ["qdash", "server", "start", "--external"]
     assert "--skip-migrations" not in api_command
+
+
+@pytest.mark.parametrize("role", ["api", "worker"])
+@pytest.mark.parametrize("backend", ["", "qubex", "qubex_emulator"])
+def test_emulator_is_opt_in_for_both_roles(tmp_path: Path, role: str, backend: str) -> None:
+    stub = tmp_path / "export-role"
+    stub.write_text('#!/bin/sh\necho "$@"\n', encoding="utf-8")
+    stub.chmod(0o755)
+    result = subprocess.run(  # noqa: S603 - Dockerfile shell with a stub exporter
+        ["/bin/sh", "-c", export_line(role).removeprefix("RUN ")],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={
+            "PATH": f"{tmp_path}:/usr/bin:/bin",
+            "QDASH_DEFAULT_BACKEND": backend,
+            "API_UV_EXTRAS": "--extra qubex --extra slack",
+            "WORKFLOW_UV_EXTRAS": "--extra qubex --extra slack",
+        },
+    )
+    assert ("--extra emulator" in result.stdout) == (backend == "qubex_emulator")
+    assert ("--package qdash-qubex-emulator" in result.stdout) == (
+        backend == "qubex_emulator" and role == "worker"
+    )
