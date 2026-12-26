@@ -49,7 +49,11 @@ def _suggest_config(home: Path) -> Path:
     local = InstanceLayout(home).config_tree_dir
     if local.is_dir():
         return local
-    for path in (lab_setup.ROOT.parent / "qubex-config", lab_setup.ROOT / "data/plugins/qubex"):
+    for path in (
+        lab_setup.ROOT / "config/qubex-config",
+        lab_setup.ROOT.parent / "qubex-config",
+        lab_setup.ROOT / "data/plugins/qubex",
+    ):
         if path.is_dir() and any(p.is_dir() and not p.name.startswith(".") for p in path.iterdir()):
             return path.resolve()
     return local
@@ -241,8 +245,9 @@ def _setup(args: argparse.Namespace, choices: dict[str, PluginRecord]) -> init_c
             if interactive:
                 port = init_cli.parse_port(_prompt("Browser port", str(port)))
             settings = replace(settings, port=port)
+        init_cli.check_scaffold(settings)
         sys.stdout.write(
-            f"Backend: {backend}\nPort: {settings.port}\nSettings: {settings.env_file}\n"
+            f"Backend: {backend}\nPort: {settings.port}\n{init_cli.config_summary(settings)}"
         )
         question = (
             "Install and save settings"
@@ -298,8 +303,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         with lab_setup.environment_lock(settings.home):
             # Save the answers first, so an interrupted installation resumes without asking again.
             if not settings.env_file.exists():
-                if settings.qubex_config_path == InstanceLayout(settings.home).qubex_config_dir:
-                    settings.qubex_config_path.mkdir(parents=True, exist_ok=True)
                 init_cli.scaffold(settings, force=False)
             python = lab_setup.install_locked(settings.home, choices[settings.backend])
     except (EOFError, KeyboardInterrupt):

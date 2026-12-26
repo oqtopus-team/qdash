@@ -6,6 +6,7 @@ import io
 import json
 import os
 import stat
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -18,9 +19,11 @@ from qdash.runtime.init_cli import (
     EXIT_OK,
     EXIT_USAGE,
     InitOptions,
+    config_summary,
     next_commands,
     resolve_settings,
     run_init,
+    scaffold,
 )
 
 if TYPE_CHECKING:
@@ -148,6 +151,123 @@ def test_options_set_the_written_values(capsys: pytest.CaptureFixture[str], tmp_
     status, report = _validate(capsys, tmp_path, home, env_file)
     assert status == 0
     assert report["errors"] == report["warnings"] == []
+
+
+@pytest.mark.parametrize("backend", ["qubex", "qubex_emulator"])
+def test_scaffold_creates_and_reports_every_config_location(tmp_path: Path, backend: str) -> None:
+    status, out, err = _init(tmp_path, InitOptions(home="home", backend=backend))
+    home = tmp_path / "home"
+    override, tree = home / "config.d", home / "data" / "plugins" / "qubex"
+
+    assert status == EXIT_OK, err
+    for directory in ("domain/topologies", "agent", "plugins"):
+        assert (override / directory).is_dir()
+        assert f"created     {override / directory}\n" in out
+    assert f"Settings: {home / '.env'}\n" in out
+    assert f"Topologies: {override / 'domain/topologies'}\n" in out
+    assert f"Agent config: {override / 'agent'} (API keys in .env)\n" in out
+    qubex = backend == "qubex"
+    assert (override / "plugins" / "qubex.yaml").is_file() is qubex
+    assert tree.is_dir() is qubex
+    assert (f"created     {tree}\n" in out) is qubex
+    assert (f"Qubex config: {tree}\n" in out) is qubex
+
+    _, out, _ = _init(tmp_path, InitOptions(home="home", backend=backend))
+    assert f"exists      {override / 'agent'}\n" in out
+    assert (f"exists      {tree}\n" in out) is qubex
+
+
+def test_scaffold_never_creates_an_external_qubex_config_path(tmp_path: Path) -> None:
+    settings = resolve_settings(InitOptions(home="home", backend="qubex"), _env(tmp_path), tmp_path)
+    external = tmp_path / "chips"
+    scaffold(replace(settings, qubex_config_path=external), force=False, environ=_env(tmp_path))
+    assert not external.exists()
+    assert not (tmp_path / "home" / "data").exists()
+
+
+def test_the_report_names_the_qubex_config_of_a_kept_settings_file(tmp_path: Path) -> None:
+    options = InitOptions(home="home", backend="qubex")
+    _init(tmp_path, options)
+    chips = tmp_path / "chips"
+    (tmp_path / "home" / ".env").write_text(f"QUBEX_CONFIG_PATH={chips}\n", encoding="utf-8")
+    _, out, _ = _init(tmp_path, options)
+    assert f"Qubex config: {chips}\n" in out
+
+
+@pytest.mark.parametrize(
+    ("saved", "backend", "shell", "shown"),
+    [
+        ("qubex", None, None, True),
+        ("qubex", "qubex_emulator", None, True),
+        ("qubex_emulator", "qubex", None, False),
+        ("qubex", None, "qubex_emulator", False),
+        ("qubex_emulator", None, "qubex", True),
+    ],
+)
+def test_the_report_follows_the_backend_of_a_kept_settings_file(
+    tmp_path: Path, saved: str, backend: str | None, shell: str | None, shown: bool
+) -> None:
+    _init(tmp_path, InitOptions(home="home", backend=saved))
+    env_file = tmp_path / "home" / ".env"
+    chips = tmp_path / "chips"
+    with env_file.open("a", encoding="utf-8") as file:
+        file.write(f"QUBEX_CONFIG_PATH={chips}\n")
+    extra = {} if shell is None else {"DEFAULT_BACKEND": shell}
+
+    status, out, err = _init(tmp_path, InitOptions(home="home", backend=backend), **extra)
+
+    assert status == EXIT_OK, err
+    assert f"kept        {env_file}" in out
+    assert (f"Qubex config: {chips}\n" in out) is shown
+    assert ("Qubex config:" in out) is shown
+
+
+@pytest.mark.parametrize(
+    ("given", "expected"),
+    [
+        (("shell", "saved", "settings"), "shell"),
+        (("shell", "settings"), "shell"),
+        (("saved", "settings"), "saved"),
+        (("settings",), "settings"),
+        ((), "home/data/plugins/qubex"),
+    ],
+)
+def test_the_qubex_config_of_the_report_follows_the_precedence_of_the_server(
+    tmp_path: Path, given: tuple[str, ...], expected: str
+) -> None:
+    settings = resolve_settings(InitOptions(home="home", backend="qubex"), _env(tmp_path), tmp_path)
+    if "settings" in given:
+        settings = replace(settings, qubex_config_path=tmp_path / "settings")
+    settings.home.mkdir()
+    saved = f"QUBEX_CONFIG_PATH={tmp_path / 'saved'}\n" if "saved" in given else ""
+    settings.env_file.write_text(f"DEFAULT_BACKEND=qubex\n{saved}", encoding="utf-8")
+    shell = {"QUBEX_CONFIG_PATH": str(tmp_path / "shell")} if "shell" in given else {}
+
+    summary = config_summary(settings, _env(tmp_path, **shell))
+
+    assert f"Qubex config: {tmp_path / expected}\n" in summary
+
+
+def test_the_report_shows_an_unexpandable_qubex_config_as_saved(tmp_path: Path) -> None:
+    options = InitOptions(home="home", backend="qubex")
+    _init(tmp_path, options)
+    raw = "~qdash-no-such-person/chips"
+    (tmp_path / "home" / ".env").write_text(
+        f"DEFAULT_BACKEND=qubex\nQUBEX_CONFIG_PATH={raw}\n", encoding="utf-8"
+    )
+    status, out, err = _init(tmp_path, options)
+    assert status == EXIT_OK, err
+    assert f"Qubex config: {raw}\n" in out
+
+
+def test_a_legacy_agent_override_directory_is_not_hidden(tmp_path: Path) -> None:
+    """An empty ``agent/`` would win over ``copilot/`` and drop its overrides."""
+    override = tmp_path / "home" / "config.d"
+    (override / "copilot").mkdir(parents=True)
+    status, out, err = _init(tmp_path, InitOptions(home="home"))
+    assert status == EXIT_OK, err
+    assert not (override / "agent").exists()
+    assert f"Agent config: {override / 'copilot'} " in out
 
 
 def test_running_again_keeps_every_file(tmp_path: Path) -> None:
@@ -328,6 +448,39 @@ def test_a_config_d_link_into_the_sdk_config_dir_is_refused(tmp_path: Path) -> N
     assert "config.d" in err
     assert str(sdk) in err
     assert out == ""
+    assert list(sdk.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "link", ["config.d/copilot", "config.d/domain", "data", "data/plugins", "data/plugins/qubex"]
+)
+@pytest.mark.parametrize("force", [False, True])
+def test_a_scaffolded_directory_linked_into_the_sdk_config_dir_is_refused(
+    tmp_path: Path, link: str, force: bool
+) -> None:
+    sdk = tmp_path / "xdg-config" / "qdash"
+    sdk.mkdir(parents=True)
+    path = tmp_path / "home" / link
+    path.parent.mkdir(parents=True)
+    path.symlink_to(sdk)
+    before = sorted((tmp_path / "home").rglob("*"))
+
+    status, out, err = _init(tmp_path, InitOptions(home="home", backend="qubex", force=force))
+
+    assert status == EXIT_USAGE
+    assert f"{path} resolves to {sdk}" in err
+    assert out == ""
+    assert list(sdk.iterdir()) == []
+    assert sorted((tmp_path / "home").rglob("*")) == before, "nothing may be created"
+
+
+def test_the_data_directory_is_only_checked_when_it_is_scaffolded(tmp_path: Path) -> None:
+    sdk = tmp_path / "xdg-config" / "qdash"
+    sdk.mkdir(parents=True)
+    (tmp_path / "home").mkdir()
+    (tmp_path / "home" / "data").symlink_to(sdk)
+    status, _out, err = _init(tmp_path, InitOptions(home="home", backend="qubex_emulator"))
+    assert status == EXIT_OK, err
     assert list(sdk.iterdir()) == []
 
 
