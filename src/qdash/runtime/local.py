@@ -833,7 +833,7 @@ def _prepare_managed_mcp(
         return prepare_mcp(local.mcp_path, reporter, cancelled=cancelled)
     if local.mcp_port is not None:
         raise problem
-    if local.ephemeral:
+    if local.ephemeral or os.environ.get("QDASH_LAB_MODE") == "1":
         ui.step(
             reporter.console,
             "Optional remote MCP is off for this build (use --mcp-path to enable it)",
@@ -872,7 +872,7 @@ def _prepare_managed_agent(
         return None
     if local.agent_port is not None:
         raise problem
-    if local.ephemeral:
+    if local.ephemeral or os.environ.get("QDASH_LAB_MODE") == "1":
         ui.step(
             reporter.console,
             "Optional Agent Runtime is off for this build (use --agent-path to enable it)",
@@ -1169,13 +1169,15 @@ def run_local_server(
                 console.print()
                 state = _state(plan, mode, local, supervisor.records(), instance_id)
                 summary = summary_from_state(state)
-                if local.ephemeral and plan.ui_checkout is not None:
+                lab = server.dev and os.environ.get("QDASH_LAB_MODE") == "1"
+                if (local.ephemeral or lab) and plan.ui_checkout is not None:
                     ui.print_dev_summary(
                         console,
                         summary,
                         home=str(layout.home),
                         login=str(layout.admin_credentials_file.relative_to(layout.home)),
                         demo=state.paths.get("Demo"),
+                        persistent=not local.ephemeral,
                     )
                 else:
                     ui.print_summary(

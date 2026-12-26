@@ -28,6 +28,9 @@ An instance lives in its home directory::
     <home>/run/agent-workspace/
                             the Agent Runtime's working directory
     <home>/run/empty-ui/    what Caddy serves at / when the instance has no web UI
+    <home>/venv/            optional: the instance's own Python environment. When present,
+                            ``qdash server start`` runs in it. ``mise run lab`` creates it and
+                            records what it holds in .qdash-venv.json
 """
 
 from __future__ import annotations
@@ -225,6 +228,24 @@ class InstanceLayout:
     def lock_file(self) -> Path:
         return self.run_dir / "server.lock"
 
+    @property
+    def venv_dir(self) -> Path:
+        """The instance's own Python environment, which :meth:`create` never makes."""
+        return self.home / "venv"
+
+    @property
+    def venv_python(self) -> Path:
+        return self.venv_dir / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+
+    @property
+    def venv_metadata_file(self) -> Path:
+        """What ``mise run lab`` installed in :attr:`venv_dir`, and from which checkout.
+
+        Its presence marks an environment QDash owns and may replace; one without it is the
+        user's.
+        """
+        return self.venv_dir / ".qdash-venv.json"
+
     def create(self) -> None:
         """Create the directories; the config directory is private to the user."""
         for directory in (
@@ -240,6 +261,20 @@ class InstanceLayout:
             directory.mkdir(parents=True, exist_ok=True)
         self.config_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.config_dir.chmod(0o700)
+
+
+VENV_READY = "ready"
+VENV_INSTALLING = "installing"
+"""The ``state`` in :attr:`InstanceLayout.venv_metadata_file`; only a ready one may be run."""
+
+
+def read_venv_metadata(layout: InstanceLayout) -> dict[str, str]:
+    """What ``mise run lab`` recorded about ``<home>/venv``; empty when it cannot be read."""
+    try:
+        data = json.loads(layout.venv_metadata_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {str(k): str(v) for k, v in data.items()} if isinstance(data, dict) else {}
 
 
 @dataclass

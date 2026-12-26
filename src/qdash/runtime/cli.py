@@ -30,6 +30,9 @@ names one (``qdash.runtime.env_file``), whose variables rank below the environme
 ``--no-env-file``; the ``.env`` of the current directory is never read unless that directory is
 the home.
 
+``qdash server start`` of a managed persistent instance runs in ``<home>/venv`` when that
+environment exists, whichever Python started the command.
+
 ``python -m qdash.runtime`` runs the same command. Each command imports the server, the
 worker, or the SDK only when it runs, so ``qdash --help`` and ``qdash version`` start fast and
 never touch the database, the API, or the workflow engine.
@@ -41,6 +44,7 @@ import argparse
 import logging
 import os
 import platform
+import shlex
 import sys
 from importlib.metadata import PackageNotFoundError, entry_points, version
 from pathlib import Path
@@ -50,6 +54,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from qdash.runtime.config_view import ConfigOptions
+    from qdash.runtime.instance import InstanceLayout
     from qdash.runtime.server import ServerOptions
 
 PROG = "qdash"
@@ -213,6 +218,69 @@ def _home(args: argparse.Namespace) -> Path:
     return Path(args.home).expanduser().resolve() if args.home else qdash_home()
 
 
+_REEXECED_VENV_ENV = "_QDASH_REEXECED_VENV"
+"""The environment this command already moved to, so it never replaces itself twice."""
+
+
+def _enter_instance_venv(args: argparse.Namespace, environ: dict[str, str]) -> None:
+    """Replace this process with ``<home>/venv``'s Python, unless it already runs there.
+
+    ``environ`` is the environment the command was given, before it read a settings file, so
+    the new process resolves the same home and settings from the same arguments.
+
+    The environment is checked and entered under the instance lock, so no installation can start
+    in between. The operating system releases the lock when it replaces the process.
+
+    Raises ``SupervisorError`` when the instance is locked, or when the environment is one that
+    ``mise run lab`` did not finish installing. An environment without its record is the user's
+    own and is run as it is.
+    """
+    from qdash.runtime.instance import InstanceLayout, InstanceLockedError, instance_lock
+
+    reexeced = os.environ.pop(_REEXECED_VENV_ENV, None)
+    layout = InstanceLayout(_home(args))
+    if not (layout.venv_metadata_file.exists() or layout.venv_python.is_file()):
+        return
+    venv = layout.venv_dir.resolve()
+    # sys.prefix, not sys.executable: every environment's python links to the same base Python.
+    inside = Path(sys.prefix).resolve() == venv or reexeced == str(venv)
+    try:
+        with instance_lock(layout):
+            _check_instance_venv(args, layout)
+            if inside:
+                return
+            python = str(layout.venv_python)
+            env = {**environ, "VIRTUAL_ENV": str(layout.venv_dir), _REEXECED_VENV_ENV: str(venv)}
+            os.execve(python, [python, "-m", "qdash.runtime", *args.argv], env)  # noqa: S606 - the instance's own interpreter
+    except InstanceLockedError as exc:
+        msg = (
+            f"the instance in {layout.home} is already running, or its Python environment is "
+            "being updated; see `qdash server status`"
+        )
+        raise InstanceLockedError(msg) from exc
+
+
+def _check_instance_venv(args: argparse.Namespace, layout: InstanceLayout) -> None:
+    """Raise ``SupervisorError`` for a lab environment whose installation is incomplete."""
+    from qdash.runtime.env_file import instance_env_file
+    from qdash.runtime.instance import VENV_READY, SupervisorError, read_venv_metadata
+
+    if not layout.venv_metadata_file.exists():
+        return
+    metadata = read_venv_metadata(layout)
+    if layout.venv_python.is_file() and metadata.get("state") == VENV_READY:
+        return
+    selector = ["--name", args.name] if args.name else ["--home", str(layout.home)]
+    if "backend" in metadata and not instance_env_file(layout.home).exists():
+        # The lab saves its settings only after the first install completes.
+        selector += ["--backend", metadata["backend"]]
+    msg = (
+        f"the Python environment {layout.venv_dir} is incomplete; repair it from a QDash "
+        f"checkout with `mise run lab -- {shlex.join(selector)}`"
+    )
+    raise SupervisorError(msg)
+
+
 def _server_options(args: argparse.Namespace) -> ServerOptions:
     """The options of ``qdash server start``; raise ``ServerOptionsError`` for a bad number."""
     from qdash.runtime.server import ServerOptions, parse_port, parse_workers
@@ -233,6 +301,7 @@ def _server_options(args: argparse.Namespace) -> ServerOptions:
 
 
 def _server_start(args: argparse.Namespace) -> int:
+    from qdash.runtime.instance import SupervisorError
     from qdash.runtime.server import ServerOptionsError, start_server
 
     if _blank_option(args):
@@ -274,11 +343,21 @@ def _server_start(args: argparse.Namespace) -> int:
             _error(f"{flag} must be between 1 and 65535")
             return EXIT_USAGE
 
+    environ = dict(os.environ)
     if not (_load_env_file(args) and _load_instance_env_file(args)):
         return EXIT_USAGE
     # Checked after --env-file, which may set QDASH_HOME, and before anything starts.
-    if not (args.external or args.ephemeral) and _resolved_home(args) is None:
-        return EXIT_USAGE
+    if not (args.external or args.ephemeral):
+        if _resolved_home(args) is None:
+            return EXIT_USAGE
+        try:
+            _enter_instance_venv(args, environ)
+        except SupervisorError as exc:
+            _error(str(exc))
+            return EXIT_FAILURE
+        except OSError as exc:
+            _error(f"cannot run the Python environment of the instance: {exc}")
+            return EXIT_FAILURE
     try:
         options = _server_options(args)
     except ServerOptionsError as exc:
@@ -462,8 +541,23 @@ def _server_init(args: argparse.Namespace) -> int:
             client_url=args.client_url,
             force=args.force,
             interactive=interactive,
+            instance_name=args.name,
         )
     )
+
+
+def _add_home(parser: argparse.ArgumentParser) -> None:
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument(
+        "--home", metavar="DIR", help="instance home (default: $QDASH_HOME or $XDG_DATA_HOME/qdash)"
+    )
+    group.add_argument("--name", help="select a persistent instance by name")
+
+
+def _server_list(_args: argparse.Namespace) -> int:
+    from qdash.runtime.named_instances import list_instances
+
+    return list_instances()
 
 
 def _add_init_parser(server_actions: argparse._SubParsersAction[Any]) -> None:
@@ -477,11 +571,7 @@ def _add_init_parser(server_actions: argparse._SubParsersAction[Any]) -> None:
             "unless --force. On a terminal it asks for the values not given as options."
         ),
     )
-    init.add_argument(
-        "--home",
-        metavar="DIR",
-        help="instance home to create (default: $QDASH_HOME or $XDG_DATA_HOME/qdash)",
-    )
+    _add_home(init)
     init.add_argument(
         "--env-file", metavar="PATH", help="settings file to write (default: <home>/.env)"
     )
@@ -592,11 +682,7 @@ def _add_config_parser(server_actions: argparse._SubParsersAction[Any]) -> None:
         ),
     ):
         parser_ = config_actions.add_parser(action, help=help_text, description=help_text)
-        parser_.add_argument(
-            "--home",
-            metavar="DIR",
-            help="instance home to evaluate (default: $QDASH_HOME or $XDG_DATA_HOME/qdash)",
-        )
+        _add_home(parser_)
         parser_.add_argument(
             "--external",
             action="store_true",
@@ -698,12 +784,7 @@ def _parser() -> argparse.ArgumentParser:
             "results are kept"
         ),
     )
-    server_start.add_argument(
-        "--home",
-        metavar="DIR",
-        help="instance home for data, logs, and run state (default: $QDASH_HOME or "
-        "$XDG_DATA_HOME/qdash)",
-    )
+    _add_home(server_start)
     server_start.add_argument(
         "--mongod-path",
         metavar="PATH",
@@ -854,17 +935,16 @@ def _parser() -> argparse.ArgumentParser:
     server_start.set_defaults(handler=_server_start)
 
     _add_init_parser(server_actions)
+    server_actions.add_parser(
+        "list", help="list named instances and their saved ports"
+    ).set_defaults(handler=_server_list)
 
     for action, handler, summary in (
         ("status", _server_status, "show the services, ports, and paths of the local instance"),
         ("stop", _server_stop, "stop the local instance in reverse order"),
     ):
         parser_ = server_actions.add_parser(action, help=summary, description=summary)
-        parser_.add_argument(
-            "--home",
-            metavar="DIR",
-            help="instance home (default: $QDASH_HOME or $XDG_DATA_HOME/qdash)",
-        )
+        _add_home(parser_)
         if action == "stop":
             parser_.add_argument(
                 "--timeout",
@@ -931,6 +1011,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     if arguments[:1] == ["config"]:
         return _sdk_main(arguments)
     args = _parser().parse_args(arguments)
+    args.argv = arguments
+    if "name" in args and args.name is not None:
+        from qdash.runtime.named_instances import named_home, suggest_port
+
+        try:
+            home = named_home(args.name)
+            args.home = str(home)
+            if args.action == "init" and args.port is None and not (home / ".env").exists():
+                args.port = str(suggest_port())
+        except (OSError, ValueError, RuntimeError) as exc:
+            _error(str(exc))
+            return EXIT_USAGE
     handler = cast("Callable[[argparse.Namespace], int]", args.handler)
     return handler(args)
 

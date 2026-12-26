@@ -12,6 +12,9 @@ the same bytes.
 from __future__ import annotations
 
 import json
+import os
+from functools import cache
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from qdash.api.lib.task_catalog.discovery import discover_tasks, task_constant_collector
@@ -19,14 +22,14 @@ from qdash.api.lib.task_catalog.manifest import (
     RUNTIME_TASK_FIELDS,
     TASK_CATALOG_VERSION,
     TaskCatalog,
+    load_bundled_task_catalog,
 )
 from qdash.api.lib.task_catalog.parameter_helpers import installed_parameter_helpers
-from qdash.api.lib.task_catalog.plugins import task_inheritance
+from qdash.api.lib.task_catalog.plugins import bundled_task_directories, task_inheritance
 from qdash.common.config.plugins import resolve_inherited_tasks
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
-    from pathlib import Path
 
     from qdash.api.lib.task_catalog.parameter_helpers import ParameterHelpers
     from qdash.api.schemas.task_file import TaskInfo
@@ -41,6 +44,8 @@ def build_task_catalog(
     packages: Mapping[str, Path] | None = None,
     inheritance: Mapping[str, str] | None = None,
     helpers: ParameterHelpers | None = None,
+    *,
+    allow_undefined_tasks: bool = False,
 ) -> TaskCatalog:
     """Return deterministic task metadata for every backend under ``base_path``.
 
@@ -50,15 +55,17 @@ def build_task_catalog(
     ``inheritance`` maps a backend to the backend it inherits its unimplemented tasks from;
     it defaults to the registered manifests' ``inherits_tasks_from``. ``helpers`` reads the
     backend helper calls of parameter declarations and defaults to the parameter helpers of
-    the installed backend plugins. Nothing is imported from the task sources.
+    the installed backend plugins. With ``allow_undefined_tasks``, a task that ``plugins.yaml``
+    lists for an inheriting backend but no source defines is left out instead of rejected.
+    Nothing is imported from the task sources.
 
     Raises
     ------
     TaskCatalogError
         If a backend has both a directory under ``base_path`` and a package, a task
         documentation declaration is not literal, an inheriting backend lists a task
-        that neither it nor the backend it inherits from defines, or a run parameter
-        default could not be resolved statically.
+        that neither it nor the backend it inherits from defines (unless
+        ``allow_undefined_tasks``), or a run parameter default could not be resolved statically.
 
     """
     collector = task_constant_collector(base_path)
@@ -89,7 +96,11 @@ def build_task_catalog(
             "Task documentation must be a literal TaskDocumentation(...) call: "
             + "; ".join(documentation_errors)
         )
-    inherit_configured_tasks(discovered, task_inheritance() if inheritance is None else inheritance)
+    inherit_configured_tasks(
+        discovered,
+        task_inheritance() if inheritance is None else inheritance,
+        allow_undefined_tasks=allow_undefined_tasks,
+    )
     _check_run_parameter_defaults(discovered)
     return {
         "version": TASK_CATALOG_VERSION,
@@ -127,7 +138,10 @@ def _completeness(task: TaskInfo) -> tuple[bool, int]:
 
 
 def inherit_configured_tasks(
-    discovered: dict[str, dict[str, TaskInfo]], inheritance: Mapping[str, str]
+    discovered: dict[str, dict[str, TaskInfo]],
+    inheritance: Mapping[str, str],
+    *,
+    allow_undefined_tasks: bool = False,
 ) -> None:
     """Publish the lender's declaration of each borrowed task an inheriting backend lacks.
 
@@ -141,7 +155,7 @@ def inherit_configured_tasks(
     ------
     TaskCatalogError
         If ``plugins.yaml`` lists a task for an inheriting backend that the backend it
-        inherits from does not define either.
+        inherits from does not define either, unless ``allow_undefined_tasks``.
 
     """
     own_tasks = {backend: set(tasks) for backend, tasks in discovered.items()}
@@ -156,6 +170,8 @@ def inherit_configured_tasks(
                 continue
             inherited = lender_tasks.get(task_name)
             if inherited is None or task_name not in own_tasks.get(lender, set()):
+                if allow_undefined_tasks:
+                    continue
                 raise TaskCatalogError(
                     f"plugins.yaml lists '{task_name}' for the {backend} backend, "
                     f"but no {lender} task defines it"
@@ -177,3 +193,21 @@ def _check_run_parameter_defaults(discovered: dict[str, dict[str, TaskInfo]]) ->
             "are available by running this script with `uv run --all-packages`: "
             + ", ".join(unresolved)
         )
+
+
+def active_task_catalog() -> TaskCatalog:
+    """Serve shipped metadata except in a lab API that reloads on editable source changes."""
+    if os.environ.get("QDASH_LAB_MODE") == "1":
+        return _lab_task_catalog()
+    return load_bundled_task_catalog()
+
+
+@cache
+def _lab_task_catalog() -> TaskCatalog:
+    """One static scan per reloaded API process, without modifying the checkout.
+
+    ``plugins.yaml`` may list tasks that only a ``CALIB_TASKS_EXTRA_PATHS`` directory defines,
+    which ``TaskFileService`` overlays later, so the scan accepts them like a shipped catalog.
+    """
+    base = Path(__file__).resolve().parents[3] / "workflow" / "calibtasks"
+    return build_task_catalog(base, bundled_task_directories(), allow_undefined_tasks=True)

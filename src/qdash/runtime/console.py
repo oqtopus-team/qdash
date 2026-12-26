@@ -293,9 +293,15 @@ def fail(console: Console, message: str) -> None:
 
 
 def print_dev_summary(
-    console: Console, summary: InstanceSummary, *, home: str, login: str, demo: str | None
+    console: Console,
+    summary: InstanceSummary,
+    *,
+    home: str,
+    login: str,
+    demo: str | None,
+    persistent: bool = False,
 ) -> None:
-    """Show the public links for a temporary dev server. Full details stay in server status."""
+    """Show public links for a dev server. Full details stay in server status."""
     from rich.style import Style
     from rich.text import Text
 
@@ -323,7 +329,10 @@ def print_dev_summary(
     console.print(f"  Admin login  {_escape(login)} under Home")
     console.print("  Logs         logs/ under Home")
     console.print()
-    console.print("  Press Ctrl-C to stop and delete this temporary instance.")
+    if persistent:
+        console.print("  Press Ctrl-C to stop. Your data stays in this lab.")
+    else:
+        console.print("  Press Ctrl-C to stop and delete this temporary instance.")
     console.print()
 
 
