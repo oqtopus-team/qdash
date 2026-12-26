@@ -68,6 +68,7 @@ SDIST_EXCLUDED_DIRS = (
     "clients",
     "agent-runtime",
     "packages",
+    "data",
     "calib_data",
     "mongo_data",
     "postgres_data",

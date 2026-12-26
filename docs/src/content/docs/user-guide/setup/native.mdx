@@ -153,8 +153,9 @@ When it is unset, `qdash server start` sets it to `data/plugins/qubex` under the
 of your configuration repository. A home that an earlier QDash version created may hold the tree
 in `data/config-tree` instead: while that directory holds files and neither `QUBEX_CONFIG_PATH`
 nor `CONFIG_PATH` is set, the instance keeps using it, and `qdash server config validate` warns
-(`deprecated-config-dir`). Move its contents to `data/plugins/qubex`, or set `QUBEX_CONFIG_PATH`
-to keep the old directory. The legacy `CONFIG_PATH` still
+(`deprecated-config-dir`). Stop the instance and move the directory with
+`bash scripts/migrate-layout.sh --native-home <home> --execute`, run from a source checkout, or set
+`QUBEX_CONFIG_PATH` to keep the old directory. The legacy `CONFIG_PATH` still
 works when `QUBEX_CONFIG_PATH` is unset or names no directory; `qdash server config validate` warns about it
 (`deprecated-env-var`). The services receive the chosen tree under both names.
 
@@ -165,7 +166,7 @@ home into the other.
 ### Move Calibration Data Between Docker and a Local Instance
 
 Figures and raw data move with the database in both directions, because QDash records their
-paths relative to the calibration data directory. That directory is `calib_data/` or the
+paths relative to the calibration data directory. That directory is `data/calib/` or the
 `CALIB_DATA_PATH` of `.env` with Docker Compose, and `data/calib` in the home, unless
 `CALIB_DATA_PATH` names another, with `qdash server start`.
 
@@ -173,7 +174,7 @@ Stop QDash on both sides, copy the database, and copy the contents of the calibr
 directory, keeping its layout:
 
 ```bash
-rsync -a ~/qdash/calib_data/ ~/.local/share/qdash/data/calib/
+rsync -a ~/qdash/data/calib/ ~/.local/share/qdash/data/calib/
 ```
 
 Swap the two directories to go from a local instance to Docker. Results that QDash 1.11.0 or

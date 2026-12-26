@@ -18,7 +18,7 @@ directories so Docker does not create them owned by root:
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/oqtopus-team/qdash/vX.Y.Z/deploy/compose.yaml
 curl -fsSL -o .env https://raw.githubusercontent.com/oqtopus-team/qdash/vX.Y.Z/deploy/.env.example
-mkdir -p mongo_data/data/db postgres_data calib_data qubex-config config.d
+mkdir -p data/mongo data/postgres data/calib data/plugins/qubex config.d
 ```
 
 Releases include these files from v1.12.0. For the develop build, download them from `develop`
@@ -36,9 +36,26 @@ docker compose up -d
 Open `CLIENT_URL`, or `http://localhost:<QDASH_PORT>` (by default <http://localhost:5714>), and sign in with
 `QDASH_ADMIN_USERNAME` and `QDASH_ADMIN_PASSWORD`.
 
-Data lives under this directory by default: `mongo_data/`, `postgres_data/`, and
-`calib_data/`. Set `MONGO_DATA_PATH`, `POSTGRES_DATA_PATH`, and `CALIB_DATA_PATH` in `.env`
+Data lives under `data/` in this directory by default: `data/mongo/`, `data/postgres/`, and
+`data/calib/`. Set `MONGO_DATA_PATH`, `POSTGRES_DATA_PATH`, and `CALIB_DATA_PATH` in `.env`
 to keep it elsewhere.
+
+An installation created before the `data/` layout keeps its data in `mongo_data/data/db/`,
+`postgres_data/`, `calib_data/`, and `qubex-config/`. Unless `.env` sets the variables to those
+directories, Compose now mounts the new, empty ones. Move them with the release's
+`scripts/migrate-layout.sh`, which needs only bash, with the stack stopped:
+
+```bash
+docker compose down
+curl -fsSLO https://raw.githubusercontent.com/oqtopus-team/qdash/vX.Y.Z/scripts/migrate-layout.sh
+bash migrate-layout.sh --dry-run
+bash migrate-layout.sh --execute
+```
+
+The script never overwrites a non-empty destination, rewrites the old default paths in `.env`
+after saving it as `.env.bak`, and prints the `sudo mv` commands for a directory it cannot move.
+[System Updates](https://oqtopus-team.github.io/qdash/user-guide/system-updates/#move-data-to-the-data-layout)
+has the details.
 
 ## Enable Optional Services
 
@@ -147,7 +164,7 @@ in the overlay.
 
 The images include the default QDash configuration. Operators supply the rest:
 
-- **qubex configuration.** Place the qubex-config checkout at `./qubex-config`, or set
+- **qubex configuration.** Place the qubex-config checkout at `./data/plugins/qubex`, or set
   `QUBEX_CONFIG_PATH` (the legacy `CONFIG_PATH` still works). The `api` and `user-flow-worker`
   services mount it at `/app/config/qubex-config` and read it only there.
 - **Qubex workflow settings.** Set `seed_import`, `params_updater`, and `github` under `config:`
@@ -229,18 +246,26 @@ First stop the stack, back up the database directory, and keep a copy of the cur
 
 ```bash
 docker compose down
-cp -a mongo_data "mongo_data.backup-$(date +%Y%m%d)"
+cp -a data/mongo "data/mongo.backup-$(date +%Y%m%d)"
 cp compose.yaml compose.yaml.previous
 ```
 
-When `MONGO_DATA_PATH` names another directory, back up that one instead. The database files
+When `MONGO_DATA_PATH` names another directory, or the installation still has
+`mongo_data/data/db/`, back up that one instead. The database files
 belong to the container's user, so the copy may need `sudo`.
 
 Then replace `compose.yaml` with the one of the new release, keeping local changes in
 `compose.override.yaml`, and check the release's `.env.example` for new settings as the
 [System Updates](https://oqtopus-team.github.io/qdash/user-guide/system-updates/#update-a-prebuilt-installation)
-guide shows, without printing `.env` values. Set `QDASH_VERSION` in `.env` to the new release,
-then pull and restart:
+guide shows, without printing `.env` values. Set `QDASH_VERSION` in `.env` to the new release.
+
+Before you restart, move the data of an installation created before the `data/` layout
+(`mongo_data/`, `postgres_data/`, `calib_data/`, `qubex-config/`) with `migrate-layout.sh` as
+[Start QDash](#start-qdash) describes, and move override files from `./config` to `./config.d`
+as described below. Otherwise Compose mounts new, empty directories, and QDash starts without
+your data or settings.
+
+Then pull and restart:
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/oqtopus-team/qdash/vX.Y.Z/deploy/compose.yaml
@@ -253,7 +278,7 @@ requests, and `user-flow-worker` waits until `api` is healthy. A failed migratio
 `docker compose logs api` shows the cause. To go back, restore `compose.yaml.previous`, the
 previous `QDASH_VERSION`, and the database backup.
 
-Saved flows, including their source, are stored in MongoDB, so backing up `mongo_data/` backs
+Saved flows, including their source, are stored in MongoDB, so backing up the database directory backs
 them up too. No volume holds flow files; the worker reads each flow's source from MongoDB before
 it runs. Keep `MONGO_VERSION` at the release
 that wrote the data; upgrade MongoDB separately.
