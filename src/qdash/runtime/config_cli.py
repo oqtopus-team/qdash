@@ -14,6 +14,12 @@ configuration and exits 1 on an error, 0 otherwise:
   rejects, or a plugin file with an invalid name or a link out of the override directory. A
   ``plugins/*.yml`` file, which is never read, and a plugin or schema that cannot be loaded
   to check its ``config`` are warnings.
+- Errors: a ``PI_AGENT_RUNTIME_URL`` that is not an ``http``/``https`` URL Caddy can proxy to
+  (no host, a path, or credentials), and, without ``AGENT_RUNTIME_TOKEN``, an
+  ``AGENT_RUNTIME_TOKEN_FILE`` that is not a readable, non-empty regular file. In a container a
+  missing file is accepted: the Agent Runtime creates it on its first start.
+- Warnings: an Agent Runtime address without a credential, or a credential without an address
+  (:func:`_agent_runtime_findings`).
 - Warnings: a legacy variable the user sets (``UI_PORT``, ``QDASH_CONFIG_OVERRIDE_PATH``,
   ``CONFIG_PATH``), which still works, with the name that replaces it (:data:`DEPRECATED_ENVS`),
   and a legacy ``app/workflow.yaml`` in the override directory, whose settings belong in
@@ -137,6 +143,49 @@ def _legacy_workflow_findings(effective: Mapping[str, str]) -> Iterator[Finding]
         f"move its {keys} settings under config: in "
         f"{override_dir / 'plugins' / f'{WORKFLOW_PLUGIN_ID}.yaml'}, which takes precedence",
     )
+
+
+def _agent_runtime_findings(effective: Mapping[str, str], *, container: bool) -> Iterator[Finding]:
+    """An Agent Runtime the API could not use; never the URL or the token itself."""
+    from qdash.common.capabilities import (
+        AGENT_RUNTIME_TOKEN_ENV,
+        AGENT_RUNTIME_TOKEN_FILE_ENV,
+        AGENT_RUNTIME_URL_ENV,
+        CREDENTIAL_FILE_MISSING,
+        agent_runtime_url_problem,
+        agent_token_file_problem,
+    )
+
+    url = effective.get(AGENT_RUNTIME_URL_ENV, "").strip()
+    token = effective.get(AGENT_RUNTIME_TOKEN_ENV, "").strip()
+    token_file = effective.get(AGENT_RUNTIME_TOKEN_FILE_ENV, "").strip()
+    if url and (problem := agent_runtime_url_problem(url)) is not None:
+        yield Finding("error", "agent-runtime-url", f"{AGENT_RUNTIME_URL_ENV} {problem}")
+    problem = agent_token_file_problem(token_file) if token_file and not token else None
+    # In a container, the Agent Runtime creates a missing file on its first start.
+    if problem is not None and not (container and problem[0] == CREDENTIAL_FILE_MISSING):
+        yield Finding(
+            "error",
+            "agent-runtime-token-file",
+            f"{AGENT_RUNTIME_TOKEN_FILE_ENV} {token_file} {problem[1]}; write the Agent "
+            "Runtime's credential to it, or unset the variable",
+        )
+    if url and not (token or token_file):
+        yield Finding(
+            "warning",
+            "agent-runtime-credential",
+            f"{AGENT_RUNTIME_URL_ENV} is set without {AGENT_RUNTIME_TOKEN_ENV} or "
+            f"{AGENT_RUNTIME_TOKEN_FILE_ENV}, so the AI features stay off; set one to the "
+            "Agent Runtime's credential",
+        )
+    elif not url and (token or token_file):
+        name = AGENT_RUNTIME_TOKEN_ENV if token else AGENT_RUNTIME_TOKEN_FILE_ENV
+        yield Finding(
+            "warning",
+            "agent-runtime-credential",
+            f"{name} is set without {AGENT_RUNTIME_URL_ENV}, so no Agent Runtime is used; set "
+            f"{AGENT_RUNTIME_URL_ENV} to its address",
+        )
 
 
 def _number_problem(kind: str, raw: str) -> str | None:
@@ -486,6 +535,7 @@ def validate_config(
         *_sdk_findings(inputs, effective),
         *_number_findings(inputs, effective, view),
         *_caddy_findings(inputs),
+        *_agent_runtime_findings(effective, container=container),
         *_yaml_findings(yaml_problems),
         *_plugin_findings(effective, {path for path, _problem in yaml_problems}),
         *_deprecated_findings(inputs),

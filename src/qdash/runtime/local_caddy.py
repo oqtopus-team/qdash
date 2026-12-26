@@ -9,6 +9,10 @@ Caddyfiles where this instance's upstreams and files are, so instances share not
 
 With ``--dev`` and a managed Vite dev server, ``Caddyfile.dev`` takes the place of
 ``Caddyfile``: the UI is that Vite instead of a build.
+
+``/mcp`` goes to the external Agent Runtime that ``PI_AGENT_RUNTIME_URL`` names, such as the
+Agent Runtime container (:func:`mcp_upstream`). Without one, it goes to this instance's own
+API, which answers 404, so the bearer tokens it carries never leave the instance.
 """
 
 from __future__ import annotations
@@ -101,6 +105,30 @@ def _caddyfile_path(path: Path) -> str:
     return text
 
 
+def mcp_upstream(base: Mapping[str, str], api: str) -> str:
+    """Where Caddy sends ``/mcp``: the Agent Runtime of ``PI_AGENT_RUNTIME_URL``, else ``api``.
+
+    Raises :class:`CaddyError` for a URL Caddy cannot proxy to; the message never repeats it.
+    """
+    from qdash.common.capabilities import (
+        AGENT_RUNTIME_URL_ENV,
+        agent_runtime_upstream,
+        agent_runtime_url_problem,
+    )
+
+    url = base.get(AGENT_RUNTIME_URL_ENV, "").strip()
+    if not url:
+        return api
+    upstream = agent_runtime_upstream(url)
+    if upstream is None:
+        msg = (
+            f"{AGENT_RUNTIME_URL_ENV} {agent_runtime_url_problem(url)}; fix it, unset it, or "
+            "check it with `qdash server config validate`"
+        )
+        raise CaddyError(msg)
+    return upstream
+
+
 def caddy_env(
     base: Mapping[str, str],
     layout: InstanceLayout,
@@ -126,9 +154,9 @@ def caddy_env(
         "QDASH_API_UPSTREAM": api,
         "QDASH_PREFECT_UPSTREAM": f"{LOOPBACK}:{prefect_port}",
         **vite,
-        # No Agent Runtime runs here. Its default name could resolve to a foreign host on the
-        # local network and receive bearer tokens, so this instance's API answers /mcp: 404.
-        "QDASH_AGENT_RUNTIME_UPSTREAM": api,
+        # Never the Compose default name: it could resolve to a foreign host on the local
+        # network and receive bearer tokens.
+        "QDASH_AGENT_RUNTIME_UPSTREAM": mcp_upstream(base, api),
         "XDG_CONFIG_HOME": str(layout.caddy_dir / "config"),
         "XDG_DATA_HOME": str(layout.caddy_dir / "data"),
     }

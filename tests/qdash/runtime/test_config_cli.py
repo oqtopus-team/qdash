@@ -1310,3 +1310,230 @@ def test_qubex_settings_its_readers_reject_fail_validation(
     assert status == 1
     assert _codes(report, "errors") == ["plugin-config"]
     assert problem in report["errors"][0]["message"]
+
+
+def _agent_env(tmp_path: Path, **extra: str) -> dict[str, str]:
+    return _env(tmp_path, METRIC_RUNNER_SOCKET=str(tmp_path / "none.sock"), **extra)
+
+
+def test_a_managed_instance_serves_mcp_of_an_external_agent_runtime(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    token = tmp_path / "agent-token"
+    token.write_text("hunter2-secret\n", encoding="utf-8")
+    environ = _agent_env(
+        tmp_path, PI_AGENT_RUNTIME_URL="http://127.0.0.1:8002", AGENT_RUNTIME_TOKEN_FILE=str(token)
+    )
+    proxied = _view(capsys, tmp_path, environ, ConfigOptions(home="home"))["capabilities"]
+    assert proxied["agent_runtime"]["available"] is True
+    assert proxied["mcp"] == {"available": True, "reason": None}
+
+    direct = _view(capsys, tmp_path, environ, ConfigOptions(home="home", proxy=False))
+    assert direct["capabilities"]["agent_runtime"]["available"] is True
+    assert direct["capabilities"]["mcp"]["available"] is False
+    assert "proxy" in direct["capabilities"]["mcp"]["reason"]
+
+    status, report = _validate(capsys, tmp_path, environ, ConfigOptions(home="home"))
+    assert status == 0
+    assert report["errors"] == report["warnings"] == []
+
+
+@pytest.mark.parametrize(
+    "url", ["agent-runtime:8002", "ftp://h:1", "http://", "http://h:99999", "http://h:1/runtime"]
+)
+def test_an_unusable_agent_runtime_url_is_an_error(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, url: str
+) -> None:
+    environ = _agent_env(tmp_path, PI_AGENT_RUNTIME_URL=url, AGENT_RUNTIME_TOKEN="hunter2-secret")
+    status, report = _validate(capsys, tmp_path, environ, ConfigOptions(home="home"))
+    assert status == 1
+    assert _codes(report, "errors") == ["agent-runtime-url"]
+    assert "PI_AGENT_RUNTIME_URL" in report["errors"][0]["message"]
+
+
+def test_agent_runtime_credentials_in_a_url_are_never_echoed(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    environ = _agent_env(
+        tmp_path,
+        PI_AGENT_RUNTIME_URL="http://user:hunter2-secret@h:8002",
+        AGENT_RUNTIME_TOKEN="x",
+    )
+    _validate_both_ways(tmp_path, environ, ConfigOptions(home="home"))
+    captured = capsys.readouterr()
+    assert "agent-runtime-url" in captured.out
+    assert "hunter2-secret" not in captured.out + captured.err
+
+
+def test_a_missing_agent_token_file_is_an_error_outside_a_container(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    environ = _agent_env(
+        tmp_path,
+        PI_AGENT_RUNTIME_URL="http://127.0.0.1:8002",
+        AGENT_RUNTIME_TOKEN_FILE=str(tmp_path / "missing-token"),
+    )
+    status, report = _validate(capsys, tmp_path, environ, ConfigOptions(home="home"))
+    assert status == 1
+    assert _codes(report, "errors") == ["agent-runtime-token-file"]
+
+    # In a container the Agent Runtime creates the file on its first start.
+    status, report = _validate(
+        capsys, tmp_path, environ, ConfigOptions(external=True, ui=False), container=True
+    )
+    assert "agent-runtime-token-file" not in _codes(report, "errors")
+
+    # An explicit token wins over the file, which is then never read.
+    environ["AGENT_RUNTIME_TOKEN"] = SECRETS[0]
+    status, report = _validate(capsys, tmp_path, environ, ConfigOptions(home="home"))
+    assert status == 0
+
+
+@pytest.mark.parametrize(
+    ("extra", "named"),
+    [
+        ({"PI_AGENT_RUNTIME_URL": "http://127.0.0.1:8002"}, "PI_AGENT_RUNTIME_URL is set without"),
+        ({"AGENT_RUNTIME_TOKEN": "hunter2-secret"}, "AGENT_RUNTIME_TOKEN is set without"),
+        ({"AGENT_RUNTIME_TOKEN_FILE": "token"}, "AGENT_RUNTIME_TOKEN_FILE is set without"),
+    ],
+)
+def test_half_an_agent_runtime_setup_is_a_warning(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, extra: dict[str, str], named: str
+) -> None:
+    (tmp_path / "token").write_text("hunter2-secret", encoding="utf-8")
+    if "AGENT_RUNTIME_TOKEN_FILE" in extra:
+        extra = {"AGENT_RUNTIME_TOKEN_FILE": str(tmp_path / "token")}
+    status, report = _validate(
+        capsys, tmp_path, _agent_env(tmp_path, **extra), ConfigOptions(home="home")
+    )
+    assert status == 0
+    assert _codes(report, "warnings") == ["agent-runtime-credential"]
+    assert named in report["warnings"][0]["message"]
+    assert "hunter2-secret" not in json.dumps(report)
+
+
+def _token_findings(
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    token_file: str,
+    *,
+    container: bool = False,
+    cwd: Path | None = None,
+) -> tuple[int, dict[str, Any]]:
+    environ = _agent_env(
+        tmp_path, PI_AGENT_RUNTIME_URL="http://127.0.0.1:8002", AGENT_RUNTIME_TOKEN_FILE=token_file
+    )
+    options = ConfigOptions(external=True, ui=False) if container else ConfigOptions(home="home")
+    status = run_validate(
+        options, as_json=True, environ=environ, cwd=cwd or tmp_path, container=container
+    )
+    return status, json.loads(capsys.readouterr().out)
+
+
+@pytest.mark.parametrize(
+    ("make", "reason"),
+    [
+        (lambda path: path.mkdir(), "not a regular file"),
+        (lambda path: path.write_text("", encoding="utf-8"), "is empty"),
+        (lambda path: path.write_text(" \n\t\n", encoding="utf-8"), "is empty"),
+    ],
+)
+@pytest.mark.parametrize("container", [False, True])
+def test_an_unusable_token_file_is_an_error_even_in_a_container(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, make: Any, reason: str, container: bool
+) -> None:
+    """Only a missing file is left to the Agent Runtime, which creates it on its first start."""
+    make(tmp_path / "token")
+    status, report = _token_findings(capsys, tmp_path, str(tmp_path / "token"), container=container)
+    assert status == 1
+    assert _codes(report, "errors") == ["agent-runtime-token-file"]
+    assert reason in report["errors"][0]["message"]
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="root reads anything")
+def test_an_unreadable_token_file_is_an_error(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    token = tmp_path / "token"
+    token.write_text(SECRETS[0], encoding="utf-8")
+    token.chmod(0)
+    try:
+        status, report = _token_findings(capsys, tmp_path, str(token))
+    finally:
+        token.chmod(0o600)
+    assert status == 1
+    assert "cannot be read" in report["errors"][0]["message"]
+    assert SECRETS[0] not in json.dumps(report)
+
+
+def test_a_relative_token_file_is_read_against_the_callers_directory(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / "token").write_text(SECRETS[0], encoding="utf-8")
+    # The process runs elsewhere: only the caller's directory may decide.
+    monkeypatch.chdir(tmp_path)
+
+    status, report = _token_findings(capsys, tmp_path, "token", cwd=work)
+    assert status == 0
+    assert report["errors"] == report["warnings"] == []
+
+    environ = _agent_env(
+        tmp_path, PI_AGENT_RUNTIME_URL="http://127.0.0.1:8002", AGENT_RUNTIME_TOKEN_FILE="token"
+    )
+    assert run_view(ConfigOptions(home="home"), as_json=True, environ=environ, cwd=work) == 0
+    view = json.loads(capsys.readouterr().out)
+    assert view["capabilities"]["agent_runtime"]["available"] is True
+    assert view["capabilities"]["mcp"]["available"] is True
+
+    status, report = _token_findings(capsys, tmp_path, "token", cwd=tmp_path)
+    assert status == 1
+    assert "names no file" in report["errors"][0]["message"]
+
+
+def test_a_token_file_under_the_users_home_is_expanded(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / "token").write_text(SECRETS[0], encoding="utf-8")
+    status, report = _token_findings(capsys, tmp_path, "~/token")
+    assert status == 0
+    assert report["errors"] == report["warnings"] == []
+
+
+@pytest.mark.parametrize("as_json", [True, False])
+def test_a_token_file_of_an_unknown_user_is_an_error_without_a_traceback(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, as_json: bool
+) -> None:
+    environ = _agent_env(
+        tmp_path,
+        PI_AGENT_RUNTIME_URL="http://127.0.0.1:8002",
+        AGENT_RUNTIME_TOKEN_FILE="~qdash-no-such-user-xyz/token",
+    )
+    for options in (ConfigOptions(home="home"), ConfigOptions(external=True, ui=False)):
+        status = run_validate(
+            options, as_json=as_json, environ=environ, cwd=tmp_path, container=False
+        )
+        captured = capsys.readouterr()
+        assert status == 1
+        assert "agent-runtime-token-file" in captured.out
+        assert "unknown user" in captured.out
+        assert "Traceback" not in captured.err
+    assert run_view(ConfigOptions(home="home"), as_json=True, environ=environ, cwd=tmp_path) == 0
+    view = json.loads(capsys.readouterr().out)
+    assert view["capabilities"]["agent_runtime"]["available"] is False
+
+
+@pytest.mark.parametrize("container", [False, True])
+def test_a_token_path_that_can_never_be_created_fails_even_in_a_container(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, container: bool
+) -> None:
+    loop = tmp_path / "loop"
+    loop.symlink_to(loop)
+    (tmp_path / "file").write_text(SECRETS[0], encoding="utf-8")
+    for token_file in (loop, tmp_path / "file" / "token"):
+        status, report = _token_findings(capsys, tmp_path, str(token_file), container=container)
+        assert status == 1, token_file
+        assert _codes(report, "errors") == ["agent-runtime-token-file"]
+        assert SECRETS[0] not in json.dumps(report)

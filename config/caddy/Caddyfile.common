@@ -4,7 +4,8 @@
 # adds the UI as its last handle.
 # QDASH_API_UPSTREAM names the API server: the api service of compose.yaml, or the
 # `task dev-local` process in compose.dev-local.yaml. QDASH_AGENT_RUNTIME_UPSTREAM names
-# the Agent Runtime, which serves /mcp (default agent-runtime:8002). QDASH_PREFECT_UPSTREAM
+# the Agent Runtime, which serves /mcp (default agent-runtime:8002); `qdash server start`
+# sets it from PI_AGENT_RUNTIME_URL, or to its own API without one. QDASH_PREFECT_UPSTREAM
 # names the Prefect server (default prefect-server:4200, the Compose service).
 # Caddy trusts no client: the X-Forwarded-* headers it sends upstream are its own.
 
