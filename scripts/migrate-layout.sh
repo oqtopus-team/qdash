@@ -14,8 +14,7 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: migrate-layout.sh [--dry-run | --execute] [--dir PATH] [--native-home PATH]
-                         [--skip-running-check]
+Usage: migrate-layout.sh [--dry-run | --execute] [--dir PATH] [--skip-running-check]
 
 Move the host directories of a QDash Docker deployment to the data/ layout:
 
@@ -32,8 +31,6 @@ Options:
   --dry-run             Print the plan and any refusal without changing anything (the default).
   --execute             Move the directories and rewrite .env.
   --dir PATH            Docker Compose project directory, where .env lives (default: .).
-  --native-home PATH    Also move <PATH>/data/config-tree to <PATH>/data/plugins/qubex for a
-                        `qdash server start` instance; stop the instance first.
   --skip-running-check  Do not ask Docker whether the stack's containers are running. Use it
                         only after stopping them, on a host without the docker CLI.
   -h, --help            Show this help.
@@ -53,7 +50,6 @@ die_usage() {
 
 mode=""
 project_dir="."
-native_home=""
 skip_running_check=0
 
 while [ $# -gt 0 ]; do
@@ -71,12 +67,6 @@ while [ $# -gt 0 ]; do
     shift
     ;;
   --dir=*) project_dir="${1#--dir=}" ;;
-  --native-home)
-    [ $# -ge 2 ] || die_usage "--native-home needs a path"
-    native_home="$2"
-    shift
-    ;;
-  --native-home=*) native_home="${1#--native-home=}" ;;
   --skip-running-check) skip_running_check=1 ;;
   -h | --help)
     usage
@@ -89,14 +79,9 @@ done
 [ -n "$mode" ] || mode="dry-run"
 
 start_dir="$(pwd -P)"
-for given in "$project_dir" ${native_home:+"$native_home"}; do
-  if [ ! -d "$given" ]; then
-    printf 'migrate-layout.sh: %s is not a directory\n' "$given" >&2
-    exit 2
-  fi
-done
-if [ -n "$native_home" ]; then
-  native_home="$(cd "$native_home" && pwd -P)"
+if [ ! -d "$project_dir" ]; then
+  printf 'migrate-layout.sh: %s is not a directory\n' "$project_dir" >&2
+  exit 2
 fi
 cd "$project_dir"
 abs_dir="$(pwd -P)"
@@ -115,30 +100,17 @@ trap cleanup EXIT
 say() { printf '%s\n' "$*"; }
 warn() { printf 'warning: %s\n' "$*" >&2; }
 
-# Paths inside the project are kept relative to it without ./, native paths absolute.
+# Paths inside the project are kept relative to it without ./.
 # disp PATH names PATH for the operator: ./PATH from the project directory, or absolute when
 # the script runs from elsewhere (--dir). q PATH quotes that for a command to copy.
 disp() {
-  case "$1" in
-  /*) printf '%s' "$1" ;;
-  *)
-    if [ "$abs_dir" = "$start_dir" ]; then
-      printf './%s' "$1"
-    else
-      printf '%s/%s' "$abs_dir" "$1"
-    fi
-    ;;
-  esac
+  if [ "$abs_dir" = "$start_dir" ]; then
+    printf './%s' "$1"
+  else
+    printf '%s/%s' "$abs_dir" "$1"
+  fi
 }
 q() { printf '%q' "$(disp "$1")"; }
-# canon PATH: the absolute path. No component below the project or home is a symlink (checked
-# before use), so this is the physical path.
-canon() {
-  case "$1" in
-  /*) printf '%s' "$1" ;;
-  *) printf '%s/%s' "$abs_dir" "$1" ;;
-  esac
-}
 
 errors=""
 notes=""
@@ -177,25 +149,24 @@ prefixes() {
   done
 }
 
-# real_chain BASE REL: refuse a symlink or non-directory at REL or any part of it under BASE,
-# and an existing directory above REL that this user cannot search, under which REL would look
-# absent. Prints KIND:PATH (symlink, file, or locked) and returns 1, or returns 0.
+# real_chain REL: refuse a symlink or non-directory at REL or any part of it, and an existing
+# directory above REL that this user cannot search, under which REL would look absent. Prints
+# KIND:PATH (symlink, file, or locked) and returns 1, or returns 0.
 real_chain() {
-  local base="$1" rel="$2" part path
+  local rel="$1" part
   while IFS= read -r part; do
     [ -n "$part" ] || continue
-    path="${base:+$base/}$part"
-    if [ -L "$path" ]; then
-      printf 'symlink:%s' "$path"
+    if [ -L "$part" ]; then
+      printf 'symlink:%s' "$part"
       return 1
     fi
-    if [ -e "$path" ] && [ ! -d "$path" ]; then
-      printf 'file:%s' "$path"
+    if [ -e "$part" ] && [ ! -d "$part" ]; then
+      printf 'file:%s' "$part"
       return 1
     fi
-    [ -e "$path" ] || return 0
-    if [ "$part" != "$rel" ] && [ ! -x "$path" ]; then
-      printf 'locked:%s' "$path"
+    [ -e "$part" ] || return 0
+    if [ "$part" != "$rel" ] && [ ! -x "$part" ]; then
+      printf 'locked:%s' "$part"
       return 1
     fi
   done <<<"$(prefixes "$rel")"
@@ -414,7 +385,7 @@ plan_category() {
   # A legacy directory with something in it, which a move or a refusal would concern.
   local touched=0
   for legacy in $(cat_legacy "$category"); do
-    if ! real_chain "" "$legacy" >/dev/null || [ -L "$legacy" ] ||
+    if ! real_chain "$legacy" >/dev/null || [ -L "$legacy" ] ||
       { [ -e "$legacy" ] && [ ! -d "$legacy" ]; } || [ "$(state_of "$legacy")" != 1 ]; then
       touched=1
     fi
@@ -441,7 +412,7 @@ plan_category() {
   fi
 
   for legacy in $(cat_legacy "$category"); do
-    if ! bad="$(real_chain "" "$legacy")"; then
+    if ! bad="$(real_chain "$legacy")"; then
       case "$bad" in
       symlink:*) add_error "$(disp "${bad#symlink:}") is a symlink. This script moves only real directories; move its target by hand, or set $(cat_new_var "$category") in .env to it." ;;
       file:*) add_error "$(disp "${bad#file:}") is not a directory. Move or remove it by hand." ;;
@@ -475,57 +446,12 @@ plan_category() {
     add_error "$(disp "$1") holds files, but $(disp "$target") already exists and is not empty; nothing is overwritten. Compare the two and merge them by hand."
     return 0
   fi
-  if ! bad="$(real_chain "" "$target")"; then
+  if ! bad="$(real_chain "$target")"; then
     add_error "$(disp "${bad#*:}"), on the way to the new location $(disp "$target"), $(chain_problem "$bad"). Make it a directory this user can write and search, then run again."
     return 0
   fi
   add_move "$1" "$target"
   rewrite_categories="$rewrite_categories $category"
-}
-
-plan_native() {
-  local legacy="data/config-tree" target="data/plugins/qubex" bad
-  if ! bad="$(real_chain "$native_home" "$legacy")"; then
-    add_error "${bad#*:} $(chain_problem "$bad"). Move it by hand."
-    return 0
-  fi
-  [ "$(state_of "$native_home/$legacy")" != 1 ] || return 0
-  if ! bad="$(real_chain "$native_home" "$target")"; then
-    add_error "${bad#*:}, on the way to $native_home/$target, $(chain_problem "$bad")."
-    return 0
-  fi
-  if [ "$(state_of "$native_home/$target")" != 1 ]; then
-    add_error "$native_home/$legacy holds files, but $native_home/$target is not empty; nothing is overwritten."
-    return 0
-  fi
-  add_move "$native_home/$legacy" "$native_home/$target"
-}
-
-# Two moves that share a path, such as --native-home naming the project directory, would move
-# one directory into another; refuse them.
-check_overlaps() {
-  local paths="" source destination a b
-  while IFS="$tab" read -r source destination; do
-    [ -n "$source" ] || continue
-    paths="${paths}$(canon "$source")${nl}$(canon "$destination")${nl}"
-  done <<<"$moves"
-  while IFS= read -r a; do
-    [ -n "$a" ] || continue
-    local seen=0
-    while IFS= read -r b; do
-      [ -n "$b" ] || continue
-      if [ "$a" = "$b" ]; then
-        seen=$((seen + 1))
-        continue
-      fi
-      case "$b" in
-      "$a"/*) add_error "the planned moves overlap: $a contains $b. Run the project and the --native-home migrations separately." ;;
-      esac
-    done <<<"$paths"
-    if [ "$seen" -gt 1 ]; then
-      add_error "two planned moves use $a. Run the project and the --native-home migrations separately, or merge the directories by hand."
-    fi
-  done <<<"$(printf '%s' "$paths" | sort -u)"
 }
 
 # nearest_existing PATH: PATH or its closest ancestor that exists.
@@ -718,8 +644,6 @@ check_env_syntax
 for category in $categories; do
   plan_category "$category"
 done
-[ -z "$native_home" ] || plan_native
-check_overlaps
 plan_env
 check_renamed_references
 check_env_writable

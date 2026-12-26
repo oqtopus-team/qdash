@@ -48,4 +48,3 @@ def test_create_makes_only_the_qubex_configuration_tree_under_plugins(tmp_path: 
     assert layout.config_tree_dir == layout.qubex_config_dir == layout.plugin_data_dir("qubex")
     assert list(layout.plugins_data_dir.iterdir()) == [layout.qubex_config_dir]
     assert list(layout.qubex_config_dir.iterdir()) == []
-    assert not layout.legacy_config_tree_dir.exists()

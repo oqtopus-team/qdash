@@ -156,17 +156,15 @@ it changes nothing while the stack runs (or Docker cannot tell), a legacy path i
 exported by the shell, or `.env` uses syntax it cannot rewrite safely. The deploy tasks also stop
 when `.env` sets one of these variables with a byte order mark, the `NAME: value` form, or a
 quoted value spanning lines. A prebuilt installation that kept overrides in `./config` moves them
-to `./config.d` by hand. The script needs only bash, so a prebuilt installation downloads it next to `compose.yaml`;
-`--native-home <home>` also moves a `qdash server start` home's `data/config-tree`. The checkout
-no longer tracks `calib_data/.gitkeep` and `mongo_data/**/.gitkeep`.
+to `./config.d` by hand. The script needs only bash, so a prebuilt installation downloads it next
+to `compose.yaml`. The checkout no longer tracks `calib_data/.gitkeep` and
+`mongo_data/**/.gitkeep`.
 
 #### `QUBEX_CONFIG_PATH` and `config.d/plugins/qubex.yaml`
 
 `QUBEX_CONFIG_PATH` names the Qubex configuration tree in `.env`, for Docker Compose, and for
 `qdash server start`, whose default is `data/plugins/qubex` in the instance home, the directory
-the Qubex plugins resolve. A home whose earlier `data/config-tree` still holds files keeps using
-it, and `qdash server config validate` warns (`deprecated-config-dir`) until you move the files
-or set `QUBEX_CONFIG_PATH`. The legacy `CONFIG_PATH` still works, and `qdash server config validate`
+the Qubex plugins resolve. The legacy `CONFIG_PATH` still works, and `qdash server config validate`
 warns about it (`deprecated-env-var`). The two fall back differently. `qdash server start` and
 the services use `CONFIG_PATH` when `QUBEX_CONFIG_PATH` names no existing directory. Docker
 Compose mounts `CONFIG_PATH` only when `QUBEX_CONFIG_PATH` is unset or empty: a non-empty
