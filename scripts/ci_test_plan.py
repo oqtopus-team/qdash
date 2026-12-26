@@ -6,7 +6,16 @@ import json
 import os
 from pathlib import Path
 
-from check_fast import OFFLINE_PLUGINS, WORKSPACE_PLUGINS, Git, _git, push_area, python_suites
+from check_fast import (
+    OFFLINE_PLUGINS,
+    WORKSPACE_PLUGINS,
+    Git,
+    _git,
+    push_area,
+    python_suites,
+    frontend_tasks,
+    ui_scope,
+)
 
 FULL_ROOTS = [
     "tests",
@@ -45,12 +54,21 @@ def outputs(areas: set[str] | None) -> dict[str, str]:
     if len(roots) == 1 and roots[0].endswith(".py"):
         roots.append("tests/infra/test_xdist_groups.py")
     offline = OFFLINE_PLUGINS if full else OFFLINE_PLUGINS & (areas or set())
+    ui, sources = ui_scope(areas) if areas is not None else ("all", [])
+    tasks = (
+        frontend_tasks(areas)
+        if areas is not None
+        else ["test-client-ts", "check-sdk-ts-package", "ci-pi-packages", "ci-agent-runtime"]
+    )
     return {
         "full": json.dumps(full),
         "roots": " ".join(roots),
         "offline": json.dumps(sorted(offline)),
         "caddy": json.dumps("tests" in roots),
-        "agent": json.dumps(areas is None or "ui" not in areas),
+        "agent": json.dumps(bool(tasks)),
+        "tasks": " ".join(tasks),
+        "ui": ui,
+        "sources": " ".join(sources),
     }
 
 

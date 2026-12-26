@@ -126,3 +126,59 @@ def test_ui_skips_agent_checks(merge: Path) -> None:
 def test_mixed_unknown_path_restores_all_checks(merge: Path) -> None:
     result = _plan(merge, "ui/src/main.tsx", "src/qdash/runtime/cli.py", "uv.lock")
     assert result["full"] == result["agent"] == "true"
+
+
+def test_feature_sources_include_their_own_tests_and_related_imports(merge: Path) -> None:
+    result = _plan(
+        merge,
+        "ui/src/features/auth/Login.tsx",
+        "ui/src/features/auth/__tests__/Login.test.tsx",
+        "ui/src/features/chat/model.ts",
+        "ui/src/features/chat/model.test.ts",
+    )
+    assert result["ui"] == "related"
+    assert result["agent"] == "false"
+    assert result["sources"].split() == [
+        "src/features/auth/Login.tsx",
+        "src/features/auth/__tests__/Login.test.tsx",
+        "src/features/chat/model.test.ts",
+        "src/features/chat/model.ts",
+    ]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "ui/src/features/uncovered/model.ts",
+        "ui/src/routes/index.tsx",
+        "ui/src/features/auth/style.css",
+        "ui/src/features/auth/unsafe\nagent=true.ts",
+        "ui/src/components/ui/Dialog.tsx",
+    ],
+)
+def test_shared_or_uncovered_ui_changes_restore_both_shards(merge: Path, path: str) -> None:
+    result = _plan(merge, "ui/src/features/auth/Login.test.tsx", path)
+    assert result["ui"] == "all"
+    assert not result["sources"]
+
+
+@pytest.mark.parametrize(
+    ("path", "ui", "tasks"),
+    [
+        ("agent-runtime/src/index.ts", "skip", "ci-agent-runtime"),
+        ("packages/agent-ui-spec/src/index.ts", "all", "ci-agent-runtime"),
+        ("clients/typescript/src/index.ts", "skip", "build-client-ts test-client-ts"),
+        ("packages/pi-qdash/extensions/index.ts", "skip", "ci-pi-packages ci-agent-runtime"),
+        ("packages/qdash-mcp/test/api.ts", "skip", "ci-pi-packages ci-agent-runtime"),
+        (
+            "sdks/typescript/src/index.ts",
+            "skip",
+            "check-sdk-ts-package ci-pi-packages ci-agent-runtime",
+        ),
+    ],
+)
+def test_package_consumers_run_on_develop(merge: Path, path: str, ui: str, tasks: str) -> None:
+    result = _plan(merge, path)
+    assert result["ui"] == ui
+    assert result["tasks"] == tasks
+    assert result["agent"] == "true"

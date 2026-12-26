@@ -605,3 +605,33 @@ def test_full_gate_keeps_offline_plugins_outside_workspace(
     assert "mise run check-full" in out
     assert "plugins/qdash-qm/tests" in out
     assert "plugins/qdash-laboneq/tests" in out
+
+
+def test_feature_plan_includes_unchanged_siblings_and_restores_ui_after_deletion(
+    tmp_path: Path,
+) -> None:
+    source = "ui/src/features/auth/Login.tsx"
+    directory = (tmp_path / source).parent
+    directory.mkdir(parents=True)
+    (directory / "Login.test.tsx").touch()
+    (directory / "other.test.ts").touch()
+    area = cf.push_area(source)
+    assert cf.ui_scope({area}, tmp_path) == ("all", [])
+    (tmp_path / source).touch()
+    assert cf.ui_scope({area}, tmp_path) == (
+        "related",
+        [
+            "src/features/auth/Login.test.tsx",
+            "src/features/auth/Login.tsx",
+            "src/features/auth/other.test.ts",
+        ],
+    )
+
+
+def test_mixed_typescript_and_ui_plan_keeps_both_areas() -> None:
+    plan = cf.affected_plan({"ui", "runtime-ts", "sdk-ts"})
+    assert [step.command for step in plan.steps] == [
+        ("task", "scan-leaks-local"),
+        ("task", "ci-ts-lint", "check-sdk-ts-package", "ci-pi-packages", "ci-agent-runtime"),
+        ("task", "ci-ui"),
+    ]

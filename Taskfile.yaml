@@ -793,7 +793,7 @@ tasks:
       - bun run test:run --maxWorkers={{.VITEST_WORKERS}}
 
   ci-ui-static:
-    internal: true
+    desc: Run UI static checks and audit without Vitest
     dir: ui
     cmds:
       # routes:generate writes src/routeTree.gen.ts, which the typecheck reads; Vitest does

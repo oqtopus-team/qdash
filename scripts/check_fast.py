@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -327,6 +328,66 @@ def run(plan: Plan, runner: Callable[[Step], int], *, dry_run: bool) -> int:
     return 0
 
 
+# Workspace manifests, generated code and tool configuration retain the full gate.
+FRONTEND_SOURCES = {
+    "runtime-ts": ("agent-runtime/src/", "agent-runtime/test/"),
+    "pi": (
+        "packages/pi-qdash/extensions/",
+        "packages/pi-qdash/tests/",
+        "packages/pi-qcaleval/extensions/",
+        "packages/pi-qcaleval/tests/",
+        "packages/qdash-mcp/src/",
+        "packages/qdash-mcp/test/",
+    ),
+    "agent-ui-spec": ("packages/agent-ui-spec/src/",),
+    "client-ts": ("clients/typescript/src/", "clients/typescript/tests/"),
+    "sdk-ts": ("sdks/typescript/src/", "sdks/typescript/tests/"),
+}
+FEATURE_PREFIX = "ui/src/features/"
+
+
+def frontend_tasks(areas: set[str]) -> list[str]:
+    """Include downstream consumers in build order."""
+    tasks = []
+    if "client-ts" in areas:
+        tasks.extend(("build-client-ts", "test-client-ts"))
+    if "sdk-ts" in areas:
+        tasks.append("check-sdk-ts-package")
+    if areas & {"pi", "sdk-ts"}:
+        tasks.append("ci-pi-packages")
+    if areas & {"pi", "sdk-ts", "runtime-ts", "agent-ui-spec"}:
+        tasks.append("ci-agent-runtime")
+    return tasks
+
+
+def ui_scope(areas: set[str], root: Path = ROOT) -> tuple[str, list[str]]:
+    """Include every test of the feature alongside Vitest's static import matches."""
+    if areas & {"ui", "agent-ui-spec"}:
+        return "all", []
+    sources = {path for path in areas if path.startswith(FEATURE_PREFIX)}
+    if not sources:
+        return "skip", []
+    if any(not (root / path).is_file() for path in sources):
+        return "all", []
+    features = {path.split("/")[3] for path in sources}
+    for feature in features:
+        directory = root / FEATURE_PREFIX / feature
+        tests = {
+            path.relative_to(root).as_posix()
+            for path in directory.rglob("*.test.*")
+            if path.suffix in {".ts", ".tsx"}
+        }
+        if not tests:
+            return "all", []
+        sources.update(tests)
+    # CI passes the list as one space-separated step output. Keep it bounded and literal.
+    if sum(map(len, sources)) > 24000 or any(
+        not re.fullmatch(r"[a-zA-Z0-9_./-]+", path) for path in sources
+    ):
+        return "all", []
+    return "related", sorted(path.removeprefix("ui/") for path in sources)
+
+
 def push_area(path: str) -> str | None:
     """Unknown paths require the full suite, even when other paths are well understood."""
     if path.startswith("plugins/"):
@@ -340,6 +401,13 @@ def push_area(path: str) -> str | None:
         return "markdown"
     if path.startswith("docs/src/content/docs/") and path.endswith((".md", ".mdx")):
         return "docs"
+    if path.startswith(("clients/typescript/src/generated/", "sdks/typescript/src/_generated/")):
+        return None
+    for area, prefixes in FRONTEND_SOURCES.items():
+        if path.startswith(prefixes):
+            return area
+    if path.startswith(FEATURE_PREFIX) and path.count("/") >= 4 and path.endswith((".ts", ".tsx")):
+        return path
     if path.startswith("ui/src/") and not path.startswith(("ui/src/client/", "ui/src/schemas/")):
         return "ui"
     if path.endswith(".py") and not path.endswith("/conftest.py"):
@@ -437,8 +505,29 @@ def affected_plan(areas: set[str]) -> Plan:
             )
         )
     steps.extend(offline_steps(areas))
-    if "ui" in areas:
+    tasks = frontend_tasks(areas)
+    if tasks:
+        steps.append(Step("TypeScript packages", ("task", "ci-ts-lint", *tasks)))
+    mode, sources = ui_scope(areas)
+    if mode == "all":
         steps.append(Step("UI", ("task", "ci-ui")))
+    elif mode == "related":
+        steps.append(Step("UI static checks", ("task", "ci-ui-static")))
+        steps.append(
+            Step(
+                "UI related tests",
+                (
+                    "bunx",
+                    "vp",
+                    "test",
+                    "related",
+                    "--run",
+                    "--maxWorkers=" + os.environ.get("QDASH_VITEST_WORKERS", "2"),
+                    *sources,
+                ),
+                "ui",
+            )
+        )
     if "docs" in areas:
         steps.extend(docs_steps())
     return Plan(tuple(steps), ())
