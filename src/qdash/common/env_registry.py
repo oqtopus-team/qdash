@@ -118,9 +118,9 @@ def _specs() -> tuple[EnvVarSpec, ...]:
         # Public addresses and the web UI
         s("CLIENT_URL", "public", ("api", "caddy", "compose"), default="", kind="url",
           description="Browser-facing QDash URL"),
-        s("QDASH_PORT", "public", ("api", "compose", "runtime"), default="5715", kind="port",
-          description="Port browsers open: Compose publishes Caddy on it (5714 when unset), "
-          "qdash server start serves on it; the base of public_url"),
+        s("QDASH_PORT", "public", ("api", "compose", "runtime"), default="5714", kind="port",
+          description="Port browsers open: Compose publishes Caddy on it, and qdash server "
+          "start serves on it; the base of public_url"),
         s("UI_PORT", "public", ("api", "compose", "runtime"), default="5714", kind="port",
           description="Legacy Compose alias of QDASH_PORT; the public_url port without it",
           replaced_by="QDASH_PORT"),

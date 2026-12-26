@@ -38,10 +38,12 @@ def test_the_environment_wins_over_the_file(tmp_path: Path) -> None:
     }
 
 
-@pytest.mark.parametrize("name", ["missing.env", "."])
-def test_a_missing_file_is_an_error(tmp_path: Path, name: str) -> None:
+@pytest.mark.parametrize(
+    ("name", "reason"), [("missing.env", "no such file"), (".", "is a directory")]
+)
+def test_a_missing_file_is_an_error(tmp_path: Path, name: str, reason: str) -> None:
     env: dict[str, str] = {}
-    with pytest.raises(EnvFileError, match="no such file"):
+    with pytest.raises(EnvFileError, match=reason):
         load_env_file(str(tmp_path / name), env)
     assert env == {}
 

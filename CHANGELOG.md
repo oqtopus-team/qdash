@@ -128,9 +128,10 @@ instead of `qdash.workflow.calibtasks`.
 
 #### One public port and one override directory
 
-`QDASH_PORT` is the port browsers open in both Docker Compose (Caddy's published port, `5714` when
-unset) and `qdash server start` (`5715` when unset), so one `.env` serves both. `UI_PORT` and,
-for `qdash server start`, `API_PORT` still work when `QDASH_PORT` is unset. Compose mounts
+`QDASH_PORT` is the port browsers open in both Docker Compose (Caddy's published port) and
+`qdash server start`, `5714` when unset in both, so one `.env` serves both. `UI_PORT` and, for
+`qdash server start`, `API_PORT` still work when `QDASH_PORT` is unset. The API container and
+`qdash server start --external` still bind `API_PORT`, `5715` when unset. Compose mounts
 `QDASH_CONFIG_OVERRIDE_DIR`, by default `./config.d`, at `/app/config.d`; the legacy
 `QDASH_CONFIG_OVERRIDE_PATH` still works. A deployment that relied on the previous defaults,
 `./config.local` (`compose.yaml`) or `./config` (`deploy/compose.yaml`), must move its override
@@ -141,7 +142,10 @@ files to `./config.d` or set `QDASH_CONFIG_OVERRIDE_DIR` to the old directory.
 #### `QUBEX_CONFIG_PATH` and `config.d/plugins/qubex.yaml`
 
 `QUBEX_CONFIG_PATH` names the Qubex configuration tree in `.env`, for Docker Compose, and for
-`qdash server start`. The legacy `CONFIG_PATH` still works, and `qdash server config validate`
+`qdash server start`, whose default is `data/plugins/qubex` in the instance home, the directory
+the Qubex plugins resolve. A home whose earlier `data/config-tree` still holds files keeps using
+it, and `qdash server config validate` warns (`deprecated-config-dir`) until you move the files
+or set `QUBEX_CONFIG_PATH`. The legacy `CONFIG_PATH` still works, and `qdash server config validate`
 warns about it (`deprecated-env-var`). The two fall back differently. `qdash server start` and
 the services use `CONFIG_PATH` when `QUBEX_CONFIG_PATH` names no existing directory. Docker
 Compose mounts `CONFIG_PATH` only when `QUBEX_CONFIG_PATH` is unset or empty: a non-empty
@@ -260,7 +264,10 @@ Database migrations of 1.12.0, including the saved-flow import, are not reversed
   and an optional `CLIENT_URL`; `--backend qubex` adds a commented `config.d/plugins/qubex.yaml`.
   It keeps existing files unless `--force`, asks for the values on a terminal unless
   `--non-interactive`, and prints the `qdash server config validate` and `qdash server start`
-  commands to run next.
+  commands to run next. A persistent instance reads `<home>/qdash.env` without `--env-file`, in
+  `qdash server start`, `qdash server config view`, and `qdash server config validate`, when the
+  file exists; `--no-env-file` skips it, `--ephemeral`, `--demo`, and `--external` never read it,
+  a broken file stops the command, and a `.env` in the current directory is still never read.
 - A local instance can use an Agent Runtime container: with `PI_AGENT_RUNTIME_URL` and
   `AGENT_RUNTIME_TOKEN_FILE` (or `AGENT_RUNTIME_TOKEN`) set, the AI features turn on and the
   managed Caddy routes `/mcp` to that runtime; without them `/mcp` still ends at the instance's

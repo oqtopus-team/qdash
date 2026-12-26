@@ -9,10 +9,12 @@ An instance lives in its home directory::
     <home>/data/mongo/db/   the mongod dbpath, with qdash-mongod.json next to it
     <home>/data/prefect/    PREFECT_HOME and the Prefect SQLite database
     <home>/data/calib/      calibration data, unless CALIB_DATA_PATH is set
-    <home>/data/config-tree/
-                            the backend configuration tree (QUBEX_CONFIG_PATH unless set)
     <home>/data/plugins/<plugin id>/
-                            each plugin's mutable data, as resolve_plugin_data_dir finds it
+                            each plugin's mutable data, as resolve_plugin_data_dir finds it;
+                            data/plugins/qubex/ is the Qubex configuration tree
+                            (QUBEX_CONFIG_PATH unless set)
+    <home>/data/config-tree/
+                            the legacy configuration tree, still used while it holds files
     <home>/data/caddy/      Caddy's own state directories, unless --no-proxy
     <home>/logs/            one log file per service
     <home>/run/server.lock  held by the running supervisor; a second start fails fast
@@ -26,7 +28,9 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import shutil
+import stat
 import time
 from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -38,6 +42,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 STATE_VERSION = 1
+QUBEX_PLUGIN_ID = "qubex"
+"""The plugin whose data directory holds the default configuration tree."""
 
 
 class SupervisorError(RuntimeError):
@@ -89,9 +95,44 @@ class InstanceLayout:
         return self.mongo_dir / "db"
 
     @property
-    def config_tree_dir(self) -> Path:
-        """The backend configuration tree (``QUBEX_CONFIG_PATH``), such as the demo chip's files."""
+    def qubex_config_dir(self) -> Path:
+        """The default Qubex configuration tree: the ``qubex`` plugin's data directory."""
+        return self.plugins_data_dir / QUBEX_PLUGIN_ID
+
+    @property
+    def legacy_config_tree_dir(self) -> Path:
+        """``<home>/data/config-tree``, the configuration tree that earlier instances used."""
         return self.data_dir / "config-tree"
+
+    def uses_legacy_config_tree(self) -> bool:
+        """Whether :attr:`legacy_config_tree_dir` is a directory that holds anything.
+
+        A path that cannot be checked, such as a directory without read permission, counts as
+        holding files: the instance never moves away from a tree it cannot see is empty.
+        """
+        try:
+            if not stat.S_ISDIR(self.legacy_config_tree_dir.stat().st_mode):
+                return False
+        except (FileNotFoundError, NotADirectoryError):
+            return False
+        except OSError:
+            return True
+        try:
+            with os.scandir(self.legacy_config_tree_dir) as entries:
+                return any(True for _ in entries)
+        except OSError:
+            return True
+
+    @property
+    def config_tree_dir(self) -> Path:
+        """The backend configuration tree (``QUBEX_CONFIG_PATH``) when no variable names one.
+
+        :attr:`qubex_config_dir`, unless the legacy ``data/config-tree`` of an older instance
+        holds files, which keeps that tree in use (``qdash server config validate`` warns).
+        """
+        if self.uses_legacy_config_tree():
+            return self.legacy_config_tree_dir
+        return self.qubex_config_dir
 
     @property
     def plugins_data_dir(self) -> Path:
@@ -164,8 +205,9 @@ class InstanceLayout:
             self.home,
             self.mongo_dbpath,
             self.prefect_dir,
-            self.config_tree_dir,
             self.plugins_data_dir,
+            # data/plugins/qubex for a new instance; never brings back data/config-tree.
+            self.config_tree_dir,
             self.logs_dir,
             self.run_dir,
         ):

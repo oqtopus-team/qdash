@@ -85,7 +85,7 @@ def test_defaults_scaffold_a_home_that_validates_cleanly(
         "QDASH_HOME": str(home.resolve()),
         "ENV": "local",
         "DEFAULT_BACKEND": "qubex_emulator",
-        "QDASH_PORT": "5715",
+        "QDASH_PORT": "5714",
     }
     text = env_file.read_text(encoding="utf-8")
     for example in ("# CLIENT_URL=", "# QUBEX_CONFIG_PATH=", "# PI_AGENT_RUNTIME_URL=",
@@ -93,10 +93,24 @@ def test_defaults_scaffold_a_home_that_validates_cleanly(
         assert example in text
     assert "PASSWORD" not in text
     assert f"created     {env_file}" in out
-    for command in next_commands(resolve_settings(InitOptions(), _env(tmp_path), tmp_path)):
-        assert command in out
+    settings = resolve_settings(InitOptions(), _env(tmp_path), tmp_path)
+    assert next_commands(settings, _env(tmp_path)) == [
+        "qdash server config validate",
+        "qdash server start",
+    ]
+    for command in next_commands(settings, _env(tmp_path)):
+        assert f"  {command}\n" in out
+    assert "#   qdash server start\n" in text
 
     status, report = _validate(capsys, tmp_path, home, env_file)
+    assert status == 0
+    assert report["errors"] == report["warnings"] == []
+    # Without --env-file, validate reads <home>/qdash.env itself, as the printed command does.
+    capsys.readouterr()
+    status = run_validate(
+        ConfigOptions(), as_json=True, environ=_env(tmp_path), cwd=tmp_path, container=False
+    )
+    report = json.loads(capsys.readouterr().out)
     assert status == 0
     assert report["errors"] == report["warnings"] == []
 
@@ -228,7 +242,7 @@ def test_interactive_mode_asks_for_what_the_options_leave_out(tmp_path: Path) ->
     assert status == EXIT_OK, err
     assert f"Instance home [{tmp_path / 'xdg-data' / 'qdash'}]:" in out
     assert "Default backend [qubex_emulator]:" in out
-    assert "Port browsers open [5715]:" in out
+    assert "Port browsers open [5714]:" in out
     settings = _settings(tmp_path / "asked" / "qdash.env")
     assert settings["DEFAULT_BACKEND"] == "qubex"
     assert settings["QDASH_PORT"] == "6000"
@@ -297,9 +311,8 @@ def test_the_command_line_parses_every_option(
 
 def test_next_commands_quote_paths_with_spaces(tmp_path: Path) -> None:
     settings = resolve_settings(InitOptions(home="my home"), _env(tmp_path), tmp_path)
-    assert next_commands(settings)[1] == (
-        f"qdash server start --home '{tmp_path / 'my home'}' "
-        f"--env-file '{tmp_path / 'my home' / 'qdash.env'}'"
+    assert next_commands(settings, _env(tmp_path))[1] == (
+        f"qdash server start --home '{tmp_path / 'my home'}'"
     )
 
 
@@ -340,7 +353,7 @@ def test_a_stale_temporary_file_is_never_touched(tmp_path: Path, force: bool) ->
     assert status == EXIT_OK, err
     assert stale.is_symlink()
     assert victim.read_text(encoding="utf-8") == "keep me\n"
-    assert _settings(home / "qdash.env")["QDASH_PORT"] == "5715"
+    assert _settings(home / "qdash.env")["QDASH_PORT"] == "5714"
     leftovers = sorted(path.name for path in home.iterdir() if path.name.endswith(".tmp"))
     assert leftovers == [".qdash.env.tmp"]
 
@@ -437,7 +450,7 @@ def test_force_replaces_an_explicit_env_file_link_itself(tmp_path: Path, danglin
     assert status == EXIT_OK, err
     assert not link.is_symlink()
     assert stat.S_IMODE(link.stat().st_mode) == 0o600
-    assert _settings(link)["QDASH_PORT"] == "5715"
+    assert _settings(link)["QDASH_PORT"] == "5714"
     if dangling:
         assert not target.exists(), "the link's target must never be created"
     else:

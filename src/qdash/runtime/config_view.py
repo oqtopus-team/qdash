@@ -1,7 +1,9 @@
 """The effective configuration ``qdash server config view`` shows, and where each value is from.
 
 The configuration is resolved on a copy of the environment, never on ``os.environ``:
-``--env-file`` is read with the precedence of ``qdash server start`` (the shell wins), the
+``--env-file``, or else a managed instance's ``<home>/qdash.env`` when it exists and
+``--no-env-file`` is not given, is read with the precedence of ``qdash server start`` (the
+shell wins), the
 directory options are applied as ``qdash server start`` applies them, and, unless
 ``--external``, the result is passed through :func:`qdash.runtime.local_env.service_env`, the
 function that builds the environment of a managed instance's services. The values are then
@@ -62,6 +64,8 @@ class ConfigOptions:
 
     home: str | None = None
     env_file: str | None = None
+    no_env_file: bool = False
+    """Read no settings file, not even a managed instance's ``<home>/qdash.env``."""
     config_dir: str | None = None
     config_override_dir: str | None = None
     log_dir: str | None = None
@@ -97,6 +101,8 @@ class ConfigInputs:
     env_file_names: frozenset[str]
     cli_names: frozenset[str]
     proxy: bool = True
+    env_file: Path | None = None
+    """The settings file that was read: ``--env-file``, or ``<home>/qdash.env``; None if none."""
     served_ui: Path | None = None
     """With ``--external``, the built UI ``qdash server start`` would serve; None without one."""
 
@@ -114,18 +120,37 @@ class ConfigView:
 def load_inputs(
     options: ConfigOptions, environ: Mapping[str, str] | None = None, *, cwd: Path | None = None
 ) -> ConfigInputs:
-    """Read ``--env-file`` and apply the directory options to a copy of ``environ``.
+    """Read the settings file and apply the directory options to a copy of ``environ``.
+
+    The settings file is ``--env-file``, or else, for a managed instance without
+    ``--no-env-file``, ``<home>/qdash.env`` when it exists, as ``qdash server start`` reads them.
+    The home is then the one resolved before the file was read, so a ``QDASH_HOME`` in the file
+    never names another home than the one whose file was read.
 
     Raises :class:`qdash.runtime.env_file.EnvFileError` when the file cannot be read, and
-    :class:`qdash.runtime.server.ServerOptionsError` when no UI matches the UI options.
+    :class:`qdash.runtime.server.ServerOptionsError` for an empty ``--env-file`` or ``--home``,
+    a home that cannot be expanded, or when no UI matches the UI options.
     """
+    from qdash.runtime.env_file import load_env_file, load_instance_env_file
+    from qdash.runtime.server import ServerOptionsError
+
+    for flag, value in (("--env-file", options.env_file), ("--home", options.home)):
+        if value is not None and not value.strip():
+            msg = f"{flag} must not be empty"
+            raise ServerOptionsError(msg)
     shell = dict(os.environ if environ is None else environ)
     env = dict(shell)
     added: list[str] = []
+    env_file: Path | None = None
+    pinned_home: tuple[Path, str] | None = None
     if options.env_file is not None:
-        from qdash.runtime.env_file import load_env_file
-
         added = load_env_file(options.env_file, env)
+        env_file = Path(options.env_file).expanduser()
+    elif not (options.no_env_file or options.external):
+        pinned_home = _managed_home(options, shell, cwd)
+        loaded = load_instance_env_file(pinned_home[0], env)
+        if loaded is not None:
+            env_file, added = loaded
     normalize_api_port(env)
     overrides = options.path_overrides()
     apply_path_overrides(overrides, env, cwd=cwd)
@@ -141,18 +166,21 @@ def load_inputs(
         return SOURCE_ENV_FILE if name in env_file_names else SOURCE_ENV
 
     home: Path | None
-    if options.home is not None:
-        base = Path.cwd() if cwd is None else cwd
-        given = Path(options.home).expanduser()
-        home = (given if given.is_absolute() else base / given).resolve()
-        home_source = SOURCE_CLI
-    elif options.external:
-        configured = env.get(HOME_ENV, "").strip()
-        home = Path(configured).expanduser().resolve() if configured else None
-        home_source = env_source(HOME_ENV)
-    else:
-        home = qdash_home(env)
-        home_source = env_source(HOME_ENV)
+    try:
+        if pinned_home is not None:
+            home, home_source = pinned_home
+        elif options.home is not None:
+            home = _given_home(options.home, cwd)
+            home_source = SOURCE_CLI
+        elif options.external:
+            configured = env.get(HOME_ENV, "").strip()
+            home = Path(configured).expanduser().resolve() if configured else None
+            home_source = env_source(HOME_ENV)
+        else:
+            home = qdash_home(env)
+            home_source = env_source(HOME_ENV)
+    except RuntimeError as exc:  # an unknown ~user, or no home directory to expand ~ against
+        raise _home_error(options, exc) from exc
     return ConfigInputs(
         mode=MODE_EXTERNAL if options.external else MODE_MANAGED,
         home=home,
@@ -163,7 +191,38 @@ def load_inputs(
         cli_names=cli_names,
         proxy=options.proxy,
         served_ui=served_ui,
+        env_file=env_file,
     )
+
+
+def _given_home(value: str, cwd: Path | None) -> Path:
+    base = Path.cwd() if cwd is None else cwd
+    given = Path(value).expanduser()
+    return (given if given.is_absolute() else base / given).resolve()
+
+
+def _home_error(options: ConfigOptions, exc: RuntimeError) -> Exception:
+    from qdash.runtime.server import ServerOptionsError
+
+    source = "--home" if options.home is not None else "QDASH_HOME or XDG_DATA_HOME"
+    return ServerOptionsError(f"the instance home cannot be resolved: {source} {exc}")
+
+
+def _managed_home(
+    options: ConfigOptions, shell: Mapping[str, str], cwd: Path | None
+) -> tuple[Path, str]:
+    """The managed instance's home before any settings file is read, with its source.
+
+    Raises :class:`qdash.runtime.server.ServerOptionsError` when it cannot be resolved, such
+    as for an unknown ``~user``.
+    """
+    try:
+        if options.home is not None:
+            return _given_home(options.home, cwd), SOURCE_CLI
+        home = qdash_home(dict(shell))
+    except RuntimeError as exc:
+        raise _home_error(options, exc) from exc
+    return home, SOURCE_ENV if shell.get(HOME_ENV, "").strip() else SOURCE_DEFAULT
 
 
 def _served_ui(options: ConfigOptions, cwd: Path | None) -> Path | None:

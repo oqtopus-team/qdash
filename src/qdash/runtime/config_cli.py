@@ -23,7 +23,9 @@ configuration and exits 1 on an error, 0 otherwise:
 - Warnings: a legacy variable the user sets (``UI_PORT``, ``QDASH_CONFIG_OVERRIDE_PATH``,
   ``CONFIG_PATH``), which still works, with the name that replaces it (:data:`DEPRECATED_ENVS`),
   and a legacy ``app/workflow.yaml`` in the override directory, whose settings belong in
-  ``plugins/qubex.yaml`` (:data:`LEGACY_WORKFLOW_OVERRIDE`).
+  ``plugins/qubex.yaml`` (:data:`LEGACY_WORKFLOW_OVERRIDE`), and, for a managed instance
+  without ``QUBEX_CONFIG_PATH`` or ``CONFIG_PATH``, a non-empty legacy ``<home>/data/config-tree``
+  that is still used instead of ``<home>/data/plugins/qubex`` (:func:`_legacy_config_tree_findings`).
 - Warnings, outside a container only: values that belong to Docker Compose, such as
   ``MONGO_HOST=mongo``, a ``prefect-server`` URL, or ``/app/...`` paths that do not exist, and,
   for a managed instance, links that would point at another port than the one serving the UI.
@@ -142,6 +144,27 @@ def _legacy_workflow_findings(effective: Mapping[str, str]) -> Iterator[Finding]
         f"{override_dir / LEGACY_WORKFLOW_OVERRIDE} is a legacy override that still works; "
         f"move its {keys} settings under config: in "
         f"{override_dir / 'plugins' / f'{WORKFLOW_PLUGIN_ID}.yaml'}, which takes precedence",
+    )
+
+
+def _legacy_config_tree_findings(inputs: ConfigInputs) -> Iterator[Finding]:
+    """A warning when a managed instance still uses its legacy ``data/config-tree``."""
+    from qdash.runtime.instance import InstanceLayout
+    from qdash.runtime.paths import QUBEX_CONFIG_PATH_ENV, select_config_tree
+
+    if inputs.mode != MODE_MANAGED or inputs.home is None:
+        return
+    if select_config_tree(inputs.environ) is not None:
+        return
+    layout = InstanceLayout(inputs.home)
+    if not layout.uses_legacy_config_tree():
+        return
+    yield Finding(
+        "warning",
+        "deprecated-config-dir",
+        f"{layout.legacy_config_tree_dir} is a legacy configuration tree that is still used "
+        f"because it holds files; move them to {layout.qubex_config_dir}, the default, or set "
+        f"{QUBEX_CONFIG_PATH_ENV} to keep the directory",
     )
 
 
@@ -540,6 +563,7 @@ def validate_config(
         *_plugin_findings(effective, {path for path, _problem in yaml_problems}),
         *_deprecated_findings(inputs),
         *_legacy_workflow_findings(effective),
+        *_legacy_config_tree_findings(inputs),
     ]
     if container:
         findings.append(

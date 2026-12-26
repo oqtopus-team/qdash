@@ -86,10 +86,10 @@ def test_managed_view_shows_the_instance_layout(
     assert view["mongo"]["port"] == 27018
     assert view["prefect"]["api_url"] == "http://127.0.0.1:4200/api"
     assert view["public"] == {
-        "public_url": "http://127.0.0.1:5715",
-        "prefect_public_url": "http://127.0.0.1:5715/prefect",
+        "public_url": "http://127.0.0.1:5714",
+        "prefect_public_url": "http://127.0.0.1:5714/prefect",
     }
-    assert view["ports"] == {"api_port": 5715, "public_port": 5715, "ui_port": 5715}
+    assert view["ports"] == {"api_port": 5714, "public_port": 5714, "ui_port": 5714}
     assert view["worker"]["resource_defaults"]["QDASH_MONGO_MAX_POOL_SIZE"] == "10"
     assert not layout.home.exists(), "view must not create the home"
 
@@ -99,10 +99,10 @@ def test_no_proxy_shows_the_prefect_server_itself(
 ) -> None:
     view = _view(capsys, tmp_path, _env(tmp_path), ConfigOptions(home="home", proxy=False))
     assert view["public"] == {
-        "public_url": "http://127.0.0.1:5715",
+        "public_url": "http://127.0.0.1:5714",
         "prefect_public_url": "http://127.0.0.1:4200",
     }
-    assert view["ports"] == {"api_port": 5715, "public_port": 5715, "ui_port": 5715}
+    assert view["ports"] == {"api_port": 5714, "public_port": 5714, "ui_port": 5714}
 
 
 def test_view_shows_the_features_the_api_would_report(
@@ -546,8 +546,11 @@ def test_compose_values_are_expected_in_a_container(
 @pytest.mark.parametrize(
     ("extra", "codes"),
     [
-        ({"UI_PORT": "5714"}, ["public-url", "deprecated-env-var"]),
-        ({"CLIENT_URL": "http://localhost:5714"}, ["public-url"]),
+        ({"UI_PORT": "3000"}, ["public-url", "deprecated-env-var"]),
+        ({"CLIENT_URL": "http://localhost:3000"}, ["public-url"]),
+        # The Compose UI port is the managed default, so a Compose .env now matches it.
+        ({"UI_PORT": "5714"}, ["deprecated-env-var"]),
+        ({"CLIENT_URL": "http://localhost:5714"}, []),
     ],
 )
 def test_compose_ui_port_misses_a_managed_instance(
@@ -750,7 +753,7 @@ def test_managed_view_still_renders_with_an_invalid_api_port(
     capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     view = _view(capsys, tmp_path, _env(tmp_path, API_PORT="oops"), ConfigOptions(home="h"))
-    assert view["ports"]["api_port"] == 5715
+    assert view["ports"]["api_port"] == 5714
 
 
 def _plugin_file(tmp_path: Path, name: str, content: str) -> Path:

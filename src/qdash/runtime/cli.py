@@ -21,7 +21,10 @@
 - ``qdash config ...`` is the qdash-sdk command (``qdash config init``), run unchanged.
 
 ``qdash server start`` and ``qdash worker start`` read no ``.env`` file unless ``--env-file``
-names one (``qdash.runtime.env_file``), whose variables rank below the environment's own.
+names one (``qdash.runtime.env_file``), whose variables rank below the environment's own. Without
+``--env-file``, ``qdash server start`` of a managed persistent instance and
+``qdash server config view`` and ``validate`` read ``<home>/qdash.env`` when it exists, unless
+``--no-env-file``; a ``.env`` in the current directory is never read.
 
 ``python -m qdash.runtime`` runs the same command. Each command imports the server, the
 worker, or the SDK only when it runs, so ``qdash --help`` and ``qdash version`` start fast and
@@ -129,6 +132,49 @@ def _load_env_file(args: argparse.Namespace) -> bool:
     return True
 
 
+def _load_instance_env_file(args: argparse.Namespace) -> bool:
+    """Load ``<home>/qdash.env`` of a managed persistent instance; False when it cannot be.
+
+    The home is resolved from ``--home``, the shell's ``QDASH_HOME``, or the default before the
+    file is read, and is then kept in ``args.home``, so a ``QDASH_HOME`` in the file never
+    moves the instance to another home than the one whose file was read.
+    """
+    from qdash.runtime.env_file import EnvFileError, load_instance_env_file
+
+    if args.env_file or args.no_env_file or args.external or args.ephemeral or args.demo:
+        return True
+    home = _resolved_home(args)
+    if home is None:
+        return False
+    try:
+        loaded = load_instance_env_file(home)
+    except EnvFileError as exc:
+        _error(str(exc))
+        return False
+    if loaded is not None:
+        args.home = str(home)
+    return True
+
+
+def _blank_option(args: argparse.Namespace) -> bool:
+    """Report an empty ``--env-file`` or ``--home``, which would otherwise mean the default."""
+    for flag, value in (("--env-file", args.env_file), ("--home", args.home)):
+        if value is not None and not value.strip():
+            _error(f"{flag} must not be empty")
+            return True
+    return False
+
+
+def _resolved_home(args: argparse.Namespace) -> Path | None:
+    """The instance home; None, with the error reported, when it cannot be expanded."""
+    try:
+        return _home(args)
+    except RuntimeError as exc:  # an unknown ~user, or no home directory to expand ~ against
+        source = "--home" if args.home else "QDASH_HOME or XDG_DATA_HOME"
+        _error(f"the instance home cannot be resolved: {source} {exc}")
+        return None
+
+
 def _warn_sdk_config_conflicts(home: Path | None) -> None:
     from qdash.runtime.paths import sdk_config_conflicts
 
@@ -178,6 +224,8 @@ def _server_options(args: argparse.Namespace) -> ServerOptions:
 def _server_start(args: argparse.Namespace) -> int:
     from qdash.runtime.server import ServerOptionsError, start_server
 
+    if _blank_option(args):
+        return EXIT_USAGE
     if args.external:
         given = [flag for name, flag in _LOCAL_ONLY_OPTIONS if getattr(args, name)]
         if given:
@@ -198,7 +246,10 @@ def _server_start(args: argparse.Namespace) -> int:
             _error(f"{flag} must be between 1 and 65535")
             return EXIT_USAGE
 
-    if not _load_env_file(args):
+    if not (_load_env_file(args) and _load_instance_env_file(args)):
+        return EXIT_USAGE
+    # Checked after --env-file, which may set QDASH_HOME, and before anything starts.
+    if not (args.external or args.ephemeral) and _resolved_home(args) is None:
         return EXIT_USAGE
     try:
         options = _server_options(args)
@@ -314,6 +365,7 @@ def _config_options(args: argparse.Namespace) -> ConfigOptions:
     return ConfigOptions(
         home=args.home,
         env_file=args.env_file,
+        no_env_file=args.no_env_file,
         config_dir=args.config_dir,
         config_override_dir=args.config_override_dir,
         log_dir=args.log_dir,
@@ -326,6 +378,8 @@ def _config_options(args: argparse.Namespace) -> ConfigOptions:
 
 
 def _config_usage_error(args: argparse.Namespace) -> bool:
+    if _blank_option(args):
+        return True
     if args.external and args.no_proxy:
         _error("--no-proxy cannot be combined with --external")
         return True
@@ -376,7 +430,7 @@ def _add_init_parser(server_actions: argparse._SubParsersAction[Any]) -> None:
         help=summary,
         description=(
             f"{summary[0].upper()}{summary[1:]}: <home>/config.d/, <home>/config.d/plugins/, "
-            "and a qdash.env for `qdash server start --env-file`. Existing files are kept "
+            "and a <home>/qdash.env, which `qdash server start` reads. Existing files are kept "
             "unless --force. On a terminal it asks for the values not given as options."
         ),
     )
@@ -388,7 +442,7 @@ def _add_init_parser(server_actions: argparse._SubParsersAction[Any]) -> None:
     init.add_argument(
         "--env-file", metavar="PATH", help="settings file to write (default: <home>/qdash.env)"
     )
-    init.add_argument("--port", help="port browsers open; sets QDASH_PORT (default: 5715)")
+    init.add_argument("--port", help="port browsers open; sets QDASH_PORT (default: 5714)")
     init.add_argument(
         "--backend",
         help=(
@@ -423,7 +477,8 @@ def _worker_start(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def _add_path_options(parser: argparse.ArgumentParser) -> None:
+def _add_path_options(parser: argparse.ArgumentParser, *, instance_env_file: bool = False) -> None:
+    """The directory options and ``--env-file``; ``instance_env_file`` adds ``--no-env-file``."""
     parser.add_argument(
         "--config-dir",
         metavar="DIR",
@@ -445,14 +500,28 @@ def _add_path_options(parser: argparse.ArgumentParser) -> None:
             "QDASH_CONFIG_OVERRIDE_DIR (default for a local instance: <home>/config.d)"
         ),
     )
-    parser.add_argument(
-        "--env-file",
-        metavar="PATH",
-        help=(
+    env_files = parser.add_mutually_exclusive_group() if instance_env_file else parser
+    if instance_env_file:
+        env_file_help = (
+            "read environment variables from this dotenv file instead of <home>/qdash.env; "
+            "variables already set win, and a .env in the current directory is never read"
+        )
+    else:
+        env_file_help = (
             "read environment variables from this dotenv file; variables already set win, "
             "and no .env file is ever read without this option"
-        ),
-    )
+        )
+    env_files.add_argument("--env-file", metavar="PATH", help=env_file_help)
+    if instance_env_file:
+        env_files.add_argument(
+            "--no-env-file",
+            action="store_true",
+            help=(
+                "read no settings file; without --env-file, a managed persistent instance "
+                "reads <home>/qdash.env when it exists (never with --external, --ephemeral, "
+                "or --demo)"
+            ),
+        )
 
 
 def _add_config_parser(server_actions: argparse._SubParsersAction[Any]) -> None:
@@ -511,7 +580,7 @@ def _add_config_parser(server_actions: argparse._SubParsersAction[Any]) -> None:
             metavar="DIR",
             help="with --external, evaluate as `qdash server start` with the same option",
         )
-        _add_path_options(parser_)
+        _add_path_options(parser_, instance_env_file=True)
         if action == "view":
             parser_.add_argument(
                 "--show-sources",
@@ -615,7 +684,7 @@ def _parser() -> argparse.ArgumentParser:
         "--port",
         help=(
             "port browsers open: the web UI, /api, and /prefect (default: $QDASH_PORT, else "
-            "the legacy $API_PORT, else 5715; free with --ephemeral; with --external, the "
+            "the legacy $API_PORT, else 5714; free with --ephemeral; with --external, the "
             "port the API binds, $API_PORT or 5715)"
         ),
     )
@@ -679,7 +748,7 @@ def _parser() -> argparse.ArgumentParser:
         metavar="DIR",
         help="built web UI directory to serve, such as ui/dist, instead of the bundled one",
     )
-    _add_path_options(server_start)
+    _add_path_options(server_start, instance_env_file=True)
     server_start.set_defaults(handler=_server_start)
 
     _add_init_parser(server_actions)

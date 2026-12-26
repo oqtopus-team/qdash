@@ -108,11 +108,11 @@ override files; only their locations and the services differ:
 
 | What | Docker Compose | `qdash server start` |
 | --- | --- | --- |
-| Settings file | `.env` next to `compose.yaml`, read by Compose | `qdash.env` in the home, read only with `--env-file`; `qdash server init` writes it |
-| Port browsers open | `QDASH_PORT`, default `5714` | `QDASH_PORT`, default `5715` |
+| Settings file | `.env` next to `compose.yaml`, read by Compose | `qdash.env` in the home, read when it exists unless `--env-file` names another; `qdash server init` writes it |
+| Port browsers open | `QDASH_PORT`, default `5714` | `QDASH_PORT`, default `5714` |
 | Override directory | `./config.d`, mounted at `/app/config.d` | `config.d/` in the home |
 | Plugin settings | `config.d/plugins/<plugin id>.yaml` | `config.d/plugins/<plugin id>.yaml` |
-| Qubex configuration tree | `QUBEX_CONFIG_PATH`, default `./qubex-config` for prebuilt images, `./config/qubex-config` in a source checkout | `QUBEX_CONFIG_PATH`, default `data/config-tree/` in the home |
+| Qubex configuration tree | `QUBEX_CONFIG_PATH`, default `./qubex-config` for prebuilt images, `./config/qubex-config` in a source checkout | `QUBEX_CONFIG_PATH`, default `data/plugins/qubex/` in the home |
 | Calibration data | `CALIB_DATA_PATH`, default `./calib_data` | `CALIB_DATA_PATH`, default `data/calib/` in the home |
 | Agent Runtime and `/mcp` | The `agent` profile | An [external container](/user-guide/setup/native/#connect-an-external-agent-runtime-container) named by `PI_AGENT_RUNTIME_URL` |
 
