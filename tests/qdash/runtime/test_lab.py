@@ -171,8 +171,77 @@ def test_config_suggestion_priority(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     sibling = tmp_path / "qubex-config"
     (sibling / "chip").mkdir(parents=True)
     assert lab._suggest_config(home) == sibling.resolve()
+    checkout = root / "config/qubex-config"
+    checkout.mkdir(parents=True)
+    (checkout / ".git").mkdir()
+    assert lab._suggest_config(home) == sibling.resolve()
+    (checkout / "chip").mkdir()
+    assert lab._suggest_config(home) == checkout.resolve()
+    local = home / "data/plugins/qubex"
+    local.mkdir(parents=True)
+    assert lab._suggest_config(home) == local
     monkeypatch.setenv("QUBEX_CONFIG_PATH", str(tree))
     assert lab._suggest_config(home) == tree.resolve()
+
+
+@pytest.mark.parametrize("backend", ["qubex", "qubex_emulator"])
+def test_setup_summary_shows_the_config_locations_before_confirming(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    backend: str,
+) -> None:
+    home, chips = tmp_path / "lab", tmp_path / "chips"
+    chips.mkdir()
+    qubex = backend == "qubex"
+    _terminal(monkeypatch, (f"{chips}\n" if qubex else "") + "5814\nn\n")
+    assert lab.main(["--home", str(home), "--backend", backend, "--init-only"]) == 1
+    assert not home.exists()
+    summary = capsys.readouterr().out.split("Install and save settings?")[0]
+    assert f"Settings: {home}/.env\n" in summary
+    assert f"Topologies: {home}/config.d/domain/topologies\n" in summary
+    assert f"Agent config: {home}/config.d/agent (API keys in .env)\n" in summary
+    assert (f"Qubex config: {chips}\n" in summary) is qubex
+
+
+@pytest.mark.parametrize(
+    ("link", "existing_tree", "interactive"),
+    [
+        ("data", False, True),
+        ("data", True, True),
+        ("data", True, False),
+        ("data/plugins/qubex", False, True),
+        ("data/plugins/qubex", False, False),
+    ],
+)
+def test_a_qubex_tree_linked_into_the_sdk_config_dir_is_refused(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    link: str,
+    existing_tree: bool,
+    interactive: bool,
+) -> None:
+    monkeypatch.setattr(lab.lab_setup, "ROOT", tmp_path / "checkout")
+    monkeypatch.setattr(lab.lab_setup, "backends", lambda: {"qubex": Mock()})
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg-config"))
+    sdk, home = tmp_path / "xdg-config/qdash", tmp_path / "lab"
+    sdk.mkdir(parents=True)
+    if existing_tree:
+        (sdk / "plugins/qubex").mkdir(parents=True)
+    (home / link).parent.mkdir(parents=True)
+    (home / link).symlink_to(sdk)
+    before = sorted(tmp_path.rglob("*"))
+    args = ["--home", str(home), "--init-only"]
+    if interactive:
+        _terminal(monkeypatch, "\n\n\n")
+    else:
+        args += ["-y", "--qubex-config", str(home / "data/plugins/qubex")]
+    assert lab.main(args) == 1
+    output = capsys.readouterr()
+    assert f"inside {sdk}" in output.err
+    assert "Install and save settings" not in output.out
+    assert sorted(tmp_path.rglob("*")) == before, "nothing may be created"
 
 
 @pytest.mark.parametrize("name", ["QUBEX_CONFIG_PATH", "CONFIG_PATH"])

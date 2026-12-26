@@ -1,10 +1,12 @@
 """``qdash server init``: scaffold the home and settings file of a managed instance.
 
-The command writes what ``qdash server start`` reads and nothing it generates itself: the override directory ``<home>/config.d`` with its ``plugins/`` directory, a short
+The command writes what ``qdash server start`` reads and nothing it generates itself: the override
+directory ``<home>/config.d`` with the directories of ``SCAFFOLD_OVERRIDE_SUBDIRS``, a short
 ``<home>/.env`` (``0600``), which ``qdash server start`` and ``qdash server config``
 read without ``--env-file``, with the core settings and commented examples, and, for the ``qubex``
-backend, a commented ``config.d/plugins/qubex.yaml``. It starts no service, downloads nothing,
-and never writes a password; the first ``qdash server start`` generates the credentials.
+backend, a commented ``config.d/plugins/qubex.yaml`` and the default Qubex configuration
+directory. It starts no service, downloads nothing, and never writes a password; the first
+``qdash server start`` generates the credentials.
 
 An existing file is kept unless ``--force``, so running the command again is safe. The result
 passes ``qdash server config validate`` without errors or warnings.
@@ -12,6 +14,7 @@ passes ``qdash server config validate`` without errors or warnings.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import sys
@@ -34,6 +37,19 @@ DEFAULT_BACKEND = "qubex_emulator"
 DEFAULT_ENV = "local"
 QUBEX_BACKEND = "qubex"
 """The backend whose workflow settings ``config.d/plugins/qubex.yaml`` holds."""
+
+_PLUGINS_SUBDIR = "plugins"
+_TOPOLOGIES_SUBDIR = "domain/topologies"
+_AGENT_SUBDIR = "agent"
+LEGACY_AGENT_SUBDIR = "copilot"
+"""Copies of constants of ``qdash.common.config``, whose import would slow ``qdash server list``."""
+
+SCAFFOLD_OVERRIDE_SUBDIRS = (_PLUGINS_SUBDIR, _TOPOLOGIES_SUBDIR, _AGENT_SUBDIR)
+"""The directories created in ``<home>/config.d``, one per kind of override users add files to.
+
+``tests/infra/test_runtime_config_scaffold_parity.py`` checks them against ``config/`` and
+``qdash.common.config``.
+"""
 
 _NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
 _UNQUOTABLE = ('"', "\\", "$", "\n", "\r", "`")
@@ -180,22 +196,81 @@ def _check_quotable(flag: str, value: str) -> None:
         raise InitError(msg)
 
 
-def _check_outside_sdk_config(home: Path, env_file: Path, environ: Mapping[str, str]) -> None:
-    """Refuse server files in or linked into the SDK's ``$XDG_CONFIG_HOME/qdash``."""
-    from qdash.common.config.loader import PLUGIN_OVERRIDE_DIR
+def _agent_override_dir(home: Path) -> Path:
+    """``config.d/agent``, or the legacy ``config.d/copilot`` when only that exists.
+
+    Creating an empty ``agent/`` beside it would stop the overrides in ``copilot/`` from being
+    read (``qdash.common.config.agent_profile.default_agent_config_dir``).
+    """
     from qdash.runtime.instance import InstanceLayout
+
+    override_dir = InstanceLayout(home).config_override_dir
+    agent_dir = override_dir / _AGENT_SUBDIR
+    legacy_dir = override_dir / LEGACY_AGENT_SUBDIR
+    return legacy_dir if legacy_dir.is_dir() and not agent_dir.exists() else agent_dir
+
+
+def _override_directories(home: Path) -> list[Path]:
+    """``config.d`` and the directories to create in it."""
+    from qdash.runtime.instance import InstanceLayout
+
+    override_dir = InstanceLayout(home).config_override_dir
+    return [
+        override_dir,
+        *(
+            _agent_override_dir(home) if subdir == _AGENT_SUBDIR else override_dir / subdir
+            for subdir in SCAFFOLD_OVERRIDE_SUBDIRS
+        ),
+    ]
+
+
+def _scaffold_directories(settings: InitSettings) -> list[Path]:
+    """Every directory :func:`scaffold` creates, parents first."""
+    from qdash.runtime.instance import InstanceLayout
+
+    directories = [settings.home, *_override_directories(settings.home)]
+    tree = InstanceLayout(settings.home).qubex_config_dir
+    if settings.backend == QUBEX_BACKEND and settings.qubex_config_path in (None, tree):
+        directories.append(tree)
+    return directories
+
+
+def _check_outside_sdk_config(
+    home: Path,
+    env_file: Path,
+    directories: list[Path],
+    environ: Mapping[str, str],
+    qubex_config_path: Path | None = None,
+) -> None:
+    """Refuse server files in or linked into the SDK's ``$XDG_CONFIG_HOME/qdash``.
+
+    Each of ``directories`` is checked with its parents below ``home``, any of which may be a link.
+    ``qubex_config_path`` is not created, but the server writes calibration data to it.
+    """
     from qdash.runtime.paths import sdk_config_conflicts, sdk_config_dir
 
-    problems = sdk_config_conflicts(home, environ)
+    try:
+        problems = sdk_config_conflicts(home, environ)
+        sdk_dir = sdk_config_dir(environ)
+    except RuntimeError as exc:  # XDG_CONFIG_HOME names an unknown ~user
+        msg = f"XDG_CONFIG_HOME cannot be expanded: {exc}"
+        raise InitError(msg) from exc
     if problems:
         raise InitError(problems[0])
-    sdk_dir = sdk_config_dir(environ)
-    override_dir = InstanceLayout(home).config_override_dir
-    for flag, path in (
-        ("--env-file", env_file),
-        (f"{home}/config.d", override_dir.resolve()),
-        (f"{home}/config.d/{PLUGIN_OVERRIDE_DIR}", (override_dir / PLUGIN_OVERRIDE_DIR).resolve()),
-    ):
+    places = {
+        path: None
+        for directory in directories
+        for path in reversed((directory, *directory.parents))
+        if path != home and path.is_relative_to(home)
+    }
+    try:
+        resolved = [("--env-file", env_file), *((str(path), path.resolve()) for path in places)]
+        if qubex_config_path is not None:
+            resolved.append(("QUBEX_CONFIG_PATH", qubex_config_path.resolve()))
+    except (OSError, RuntimeError) as exc:  # such as a symbolic link loop under the home
+        msg = f"{home} cannot be resolved: {exc}"
+        raise InitError(msg) from exc
+    for flag, path in resolved:
         if path.is_relative_to(sdk_dir):
             msg = (
                 f"{flag} resolves to {path}, inside {sdk_dir}, the directory of the QDash SDK's "
@@ -203,6 +278,17 @@ def _check_outside_sdk_config(home: Path, env_file: Path, environ: Mapping[str, 
                 "~/.local/share/qdash"
             )
             raise InitError(msg)
+
+
+def check_scaffold(settings: InitSettings, environ: Mapping[str, str] | None = None) -> None:
+    """Raise :class:`InitError` when :func:`scaffold` or the server would write into the SDK's directory."""
+    _check_outside_sdk_config(
+        settings.home,
+        settings.env_file,
+        _scaffold_directories(settings),
+        os.environ if environ is None else environ,
+        settings.qubex_config_path,
+    )
 
 
 def _check_env_file_place(home: Path, env_file: Path) -> None:
@@ -269,14 +355,7 @@ def resolve_settings(
         else home / ENV_FILE_NAME
     )
     _check_quotable("--home", str(home))
-    try:
-        _check_outside_sdk_config(home, env_file, environ)
-    except RuntimeError as exc:  # XDG_CONFIG_HOME names an unknown ~user
-        msg = f"XDG_CONFIG_HOME cannot be expanded: {exc}"
-        raise InitError(msg) from exc
-    except OSError as exc:  # such as a symbolic link loop under the home
-        msg = f"{home} cannot be resolved: {exc}"
-        raise InitError(msg) from exc
+    _check_outside_sdk_config(home, env_file, _override_directories(home), environ)
     _check_env_file_place(home, env_file)
     return InitSettings(
         home, env_file, port, backend, env, client_url, instance_name=options.instance_name
@@ -313,8 +392,11 @@ QDASH_PORT={settings.port}
 # Qubex configuration tree (chip directories) of the qubex backend.
 {config_line}
 
+# Custom chip topologies: add <topology_id>.yaml files to config.d/{_TOPOLOGIES_SUBDIR}/.
+
 # Model credentials: with one of them, `qdash server start` runs the Agent Runtime for agent chat
-# and the other AI features. --no-agent leaves it out.
+# and the other AI features. --no-agent leaves it out. Override the Agent's models and settings
+# with chat.yaml, config.yaml, and profiles/ in config.d/{_AGENT_SUBDIR}/.
 # OPENAI_API_KEY=
 # ANTHROPIC_API_KEY=
 # GEMINI_API_KEY=
@@ -386,16 +468,61 @@ def _write_all(descriptor: int, data: bytes, mode: int) -> None:
         os.close(descriptor)
 
 
+def _effective_qubex_config(settings: InitSettings, environ: Mapping[str, str]) -> str | None:
+    """The Qubex configuration tree the server reads; None when its backend is another one.
+
+    The shell wins over the settings file, which may be an edited one that was kept, and both
+    win over ``settings``.
+    """
+    from qdash.runtime.env_file import EnvFileError, load_env_file
+    from qdash.runtime.instance import InstanceLayout
+    from qdash.runtime.paths import CONFIG_TREE_ENVS, select_config_tree
+
+    effective = dict(environ)
+    # An unreadable file is for `qdash server config validate` to report.
+    with contextlib.suppress(EnvFileError):
+        load_env_file(str(settings.env_file), effective, strict=True)
+    backend = effective.get("DEFAULT_BACKEND", "").strip() or settings.backend
+    if backend != QUBEX_BACKEND:
+        return None
+    try:
+        selected = select_config_tree(effective)
+        if selected is not None:
+            return str(Path(selected[1]).expanduser())
+    except RuntimeError:  # an unknown ~user, also for `qdash server config validate` to report
+        return next(
+            value for name in CONFIG_TREE_ENVS if (value := effective.get(name, "").strip())
+        )
+    return str(settings.qubex_config_path or InstanceLayout(settings.home).config_tree_dir)
+
+
+def config_summary(settings: InitSettings, environ: Mapping[str, str] | None = None) -> str:
+    """Where the configuration of ``settings`` lives, one ``label: path`` per line."""
+    from qdash.runtime.instance import InstanceLayout
+
+    lines = [f"Settings: {settings.env_file}"]
+    tree = _effective_qubex_config(settings, os.environ if environ is None else environ)
+    if tree is not None:
+        lines.append(f"Qubex config: {tree}")
+    topologies = InstanceLayout(settings.home).config_override_dir / _TOPOLOGIES_SUBDIR
+    lines.append(f"Topologies: {topologies}")
+    agent = _agent_override_dir(settings.home)
+    lines.append(f"Agent config: {agent} (API keys in {settings.env_file.name})")
+    return "".join(f"{line}\n" for line in lines)
+
+
 def scaffold(
     settings: InitSettings, *, force: bool, environ: Mapping[str, str] | None = None
 ) -> InitResult:
-    """Create the directories and write the files of ``settings``."""
-    from qdash.common.config.loader import PLUGIN_OVERRIDE_DIR
+    """Create the directories and write the files of ``settings``.
+
+    Raises :class:`InitError`, before anything is created, for a directory linked into the SDK's.
+    """
     from qdash.runtime.instance import InstanceLayout
 
+    check_scaffold(settings, environ)
     result = InitResult()
-    override_dir = InstanceLayout(settings.home).config_override_dir
-    for directory in (settings.home, override_dir, override_dir / PLUGIN_OVERRIDE_DIR):
+    for directory in _scaffold_directories(settings):
         if directory.is_dir():
             result.existing.append(directory)
         else:
@@ -404,7 +531,8 @@ def scaffold(
     text = render_env_file(settings, os.environ if environ is None else environ)
     _write(settings.env_file, text, force=force, result=result, mode=0o600)
     if settings.backend == QUBEX_BACKEND:
-        qubex = override_dir / PLUGIN_OVERRIDE_DIR / f"{QUBEX_BACKEND}.yaml"
+        override_dir = InstanceLayout(settings.home).config_override_dir
+        qubex = override_dir / _PLUGINS_SUBDIR / f"{QUBEX_BACKEND}.yaml"
         _write(qubex, QUBEX_OVERRIDE, force=force, result=result)
     return result
 
@@ -485,6 +613,9 @@ def run_init(
         return EXIT_USAGE
     try:
         result = scaffold(settings, force=options.force, environ=env)
+    except InitError as exc:
+        err.write(f"qdash: error: {exc}\n")
+        return EXIT_USAGE
     except OSError as exc:
         err.write(f"qdash: error: cannot write the instance files: {exc}\n")
         return EXIT_FAILURE
@@ -498,6 +629,7 @@ def run_init(
             out.write(f"  {label:<11} {path}\n")
     if result.skipped:
         out.write("Existing files were kept; pass --force to replace them.\n")
+    out.write(f"\n{config_summary(settings, env)}")
     out.write("\nNext:\n")
     for command in next_commands(settings, env):
         out.write(f"  {command}\n")
