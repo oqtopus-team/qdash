@@ -2,9 +2,8 @@
 
 This template applies the current hardware configuration, records a coarse
 Chevron measurement without updating calibration parameters, and runs Rabi,
-T1, T2Echo, and Ramsey for explicitly selected MUXes or qubits. The same step
-then applies the configuration again, re-measures Rabi, and runs Ramsey on a
-five times longer time scale with a smaller detuning.
+T1, T2Echo, and adaptive Ramsey for explicitly selected MUXes or qubits. The
+adaptive Ramsey uses the short sweep's frequency estimate for its longer sweep.
 
 A failed coherence measurement does not stop a qubit's later measurements.
 A failed Configure or Rabi call stops the qubit's remaining calls, because the
@@ -107,31 +106,12 @@ def coherence_check(
                     },
                 ),
                 TaskCall(
-                    name="CheckRamsey",
-                    call_id="ramsey_short",
+                    name="CheckAdaptiveRamsey",
                     run={
-                        "time_range": sweep.arange(0, 10_001, 100),
-                        "detuning": 0.001,
-                        "interval": STANDARD_INTERVAL,
-                    },
-                ),
-                # Configure and CheckRabi run again on fresh hardware state before the
-                # long Ramsey. A target that fails either one skips the long Ramsey;
-                # other targets continue without waiting for every target's short pass.
-                TaskCall(name="Configure", call_id="configure_long_ramsey", on_failure="stop"),
-                TaskCall(
-                    name="CheckRabi",
-                    call_id="rabi_long_ramsey",
-                    on_failure="stop",
-                    run={"interval": SHORT_INTERVAL},
-                ),
-                TaskCall(
-                    name="CheckRamsey",
-                    call_id="ramsey_long",
-                    run={
-                        # Keep 101 points while extending the time scale by 5x.
-                        "time_range": sweep.arange(0, 50_001, 500),
-                        "detuning": 0.0002,
+                        "coarse_time_range": sweep.arange(0, 10_001, 100),
+                        "coarse_detuning": 0.001,
+                        "fine_time_range": sweep.arange(0, 50_001, 500),
+                        "fine_detuning": 0.0002,
                         "interval": STANDARD_INTERVAL,
                     },
                 ),

@@ -710,10 +710,7 @@ def test_check_templates_run_one_step_with_per_target_fail_fast(
         "rabi_initial",
         "CheckT1",
         "CheckT2Echo",
-        "ramsey_short",
-        "configure_long_ramsey",
-        "rabi_long_ramsey",
-        "ramsey_long",
+        "CheckAdaptiveRamsey",
     ]
     if template_name == "qubit_health_check":
         full_sequence.extend(("ConfigureEF", "CheckEFChevron"))
@@ -748,17 +745,18 @@ def test_check_templates_run_one_step_with_per_target_fail_fast(
     assert "task_parameters" not in captured["kwargs"]
     for session in recorder.sessions:
         for call_id in (
-            "ramsey_short",
-            "ramsey_long",
+            "CheckAdaptiveRamsey",
             "CheckChevron",
             "ConfigureEF",
             "CheckEFChevron",
         ):
             if call_id in session.parameters:
                 assert session.parameters[call_id] == tasks[call_id].settings()
-        if "ramsey_long" in session.parameters:
-            assert session.parameters["ramsey_long"]["run"] == {
-                "time_range": {"value": (0, 50_001, 500), "value_type": "np.arange"},
-                "detuning": {"value": 0.0002},
+        if "CheckAdaptiveRamsey" in session.parameters:
+            assert session.parameters["CheckAdaptiveRamsey"]["run"] == {
+                "coarse_time_range": {"value": (0, 10_001, 100), "value_type": "np.arange"},
+                "coarse_detuning": {"value": 0.001},
+                "fine_time_range": {"value": (0, 50_001, 500), "value_type": "np.arange"},
+                "fine_detuning": {"value": 0.0002},
                 "interval": {"value": 384 * 1024},
             }

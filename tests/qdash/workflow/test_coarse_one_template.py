@@ -48,7 +48,7 @@ def test_coarse_one_configures_before_readout_search_and_calibrates_all_pulses()
         "CheckDRAGPIPulse",
         "CheckT1",
         "CheckT2Echo",
-        "CheckRamsey",
+        "CheckAdaptiveRamsey",
     ]
 
 

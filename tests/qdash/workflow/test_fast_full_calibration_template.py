@@ -5,6 +5,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from qdash.calibration import sweep
 from qdash.workflow.service.steps import (
     ConfigureAll,
     FilterByMetric,
@@ -67,7 +68,7 @@ def test_fast_full_calibration_uses_shortened_one_qubit_steps(monkeypatch) -> No
         "CheckRabi",
         "CreateHPIPulse",
         "CheckHPIPulse",
-        "CheckRamsey",
+        "CheckAdaptiveRamsey",
     ]
     assert "CheckT1" not in names(one_qubit_check.tasks)
     assert "CheckT2Echo" not in names(one_qubit_check.tasks)
@@ -151,7 +152,6 @@ MEASUREMENT_INTERVALS = {
     "CheckHPIPulse": 384 * 1024,
     "CheckPIPulse": 384 * 1024,
     "CheckRabi": 256 * 1024,
-    "CheckRamsey": 384 * 1024,
     "CheckZX90": 384 * 1024,
 }
 
@@ -173,6 +173,15 @@ def test_fast_full_calibration_sets_durations_on_every_pulse_call(monkeypatch) -
     )
     expected_runs["ReadoutClassification"] = {"shots": 16384, "interval": 512 * 1024}
     expected_settings = {name: settings(run=run) for name, run in expected_runs.items()}
+    expected_settings["CheckAdaptiveRamsey"] = settings(
+        run={
+            "coarse_time_range": sweep.arange(0, 10_001, 100),
+            "coarse_detuning": 0.001,
+            "fine_time_range": sweep.arange(0, 50_001, 500),
+            "fine_detuning": 0.0002,
+            "interval": 384 * 1024,
+        }
+    )
     expected_settings["CheckCrossResonance"] = settings(
         run={
             "adiabatic_safe_factor": 0.80,
