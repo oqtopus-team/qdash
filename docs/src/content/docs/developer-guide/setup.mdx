@@ -10,8 +10,9 @@ without Docker or a `.env` file.
 
 | Work | Environment |
 | --- | --- |
-| Core, UI, or SDK changes, and parallel worktrees | mise with `mise run dev` (recommended; no Docker or `.env`) |
-| Persistent task development on a lab server | [`mise run lab`](#persistent-lab) |
+| Core, UI, or SDK changes and parallel worktrees (ephemeral, clean state) | `mise run dev` (`--dev --ephemeral`, hot reload, no Docker or `.env`) |
+| Testing new tasks or backends with persistent data (editable checkout) | [`mise run lab`](#persistent-lab) (`<home>/venv/`, `--dev`, `QDASH_LAB_MODE=1`, saved database and calibration data) |
+| Native evaluation or standalone deployment (preview; fixed package, no reload) | `qdash server init --name <name>` and `qdash server start --name <name>` ([Run Without Docker](/user-guide/setup/native/)) |
 | Core-only development without emulator dependencies | `mise run setup` then `mise run dev-core` |
 | Agent Runtime with model credentials or site configuration | `mise run dev-core` with the required settings |
 | The isolated metric runner | The full Docker Compose stack, `task deploy-local` (`compose.yaml`), with `.env` |
@@ -62,40 +63,54 @@ For day-to-day Core and UI work, run these from the repository root with mise:
 
 ## Persistent Lab
 
-Use `mise run lab` on a development server to keep the database, workflows, and results
-across restarts. It runs the native stack without Docker. The default backend, `qubex`,
-can operate **real hardware**. Use `mise run dev` for an isolated demo.
+Use `mise run lab` to keep the database, calibration data, workflows, and chip settings across
+restarts while editing tasks or plugins in a checkout. It runs the native stack without Docker.
+The default backend, `qubex`, can operate **real hardware**. Use `mise run dev` for an isolated
+demo.
 
-`qdash server` (`init`, `list`, `start`, `status`, `stop`, `config`) manages named instances
-under `$XDG_DATA_HOME/qdash/instances/<name>` (normally `~/.local/share/qdash/instances/<name>`).
-`mise run lab` is the checkout launcher for those instances: it selects or creates a named
-instance (or a custom `--home DIR`), syncs the selected editable plugin and its worker
-dependencies into `<home>/venv/` (recording metadata in `<home>/venv/.qdash-venv.json`), and
-launches `qdash server start --dev --name <name>` in Lab mode (`QDASH_LAB_MODE=1`) with hot
-reload.
+`qdash server` (`init`, `list`, `start`, `status`, `stop`, `config`) and `mise run lab` share
+the named-instance directory `$XDG_DATA_HOME/qdash/instances/<name>` (normally
+`~/.local/share/qdash/instances/<name>`), while keeping their listings separate. `mise run lab`
+selects or creates a named Lab instance (or a custom `--home DIR`), syncs the locked core
+packages and the selected editable plugin with its worker dependencies into `<home>/venv/`
+(recording metadata in `<home>/venv/.qdash-venv.json`), and launches
+`qdash server start --dev --name <name>` in Lab mode (`QDASH_LAB_MODE=1`) with hot reload.
 
 1. Run `./scripts/bootstrap.sh` in the checkout, then run `mise run lab`.
-   Select a [named instance](/user-guide/setup/native/#select-an-instance-by-name)
-   or choose **+ Create a new instance**. On first use, press Enter to name the instance
-   `lab`, or enter a different name.
+   The interactive picker lists only Lab instances (homes with `venv/.qdash-venv.json`) and
+   **+ Create a new instance**. On first use, press Enter to name the instance `lab` (or the
+   next free `lab-<n>` name that does not collide with an existing server instance), or enter
+   a different name.
 2. Type to filter the backends. Use the arrow keys and Enter to select one. For Qubex,
    press Enter to accept the suggested directory or enter the parent of your chip directories.
    The suggestion checks `QUBEX_CONFIG_PATH` or `CONFIG_PATH`, the lab home, a sibling
    `qubex-config/`, and the checkout's `data/plugins/qubex/`. If no tree is available,
    accepting the defaults creates `data/plugins/qubex/` under the instance home. You can open the UI
    immediately and add chip settings before running hardware tasks.
-3. Accept the suggested port (starting at `5714`) or enter your own. Press Enter to
-   confirm, or enter `n` to cancel. Lab installs the locked core packages and the
-   selected editable plugin with its worker dependencies into `<home>/venv/`. The first
-   install may download Python and dependencies.
+3. Accept the suggested port (starting at `5714`, skipping ports used or saved by other named
+   instances) or enter your own. Press Enter to confirm, or enter `n` to cancel. Lab saves
+   `.env` first, then installs the locked core packages and the selected editable plugin with
+   its worker dependencies into `<home>/venv/`. The first install may download Python and
+   dependencies.
+   If the first-time install is interrupted, the instance appears in `incomplete` state. Select
+   it in the Lab picker or run `mise run lab -- --name <name>` to resume installing without
+   re-entering the saved backend or port settings.
 4. Open the printed URL. On a terminal, the first start prints the generated admin login once.
    It is also stored in the home's `config/admin-credentials.json`. Check the backend's configuration and the chip before
    running a task. Installation alone does not verify hardware connectivity.
 5. Stop with Ctrl-C. Run `mise run lab -- --name lab` to reopen the instance directly.
-   Use `qdash server list` to check saved ports and homes, and `qdash server status --name lab`
-   or `qdash server stop --name lab` to inspect or stop it from another terminal. Separate
-   instances can run concurrently, but may still target the same instruments. Coordinate
-   hardware use.
+   `qdash server list` lists only `server` instances by default and notes how many Lab instances
+   are hidden; use `qdash server list --all` to inspect both `server` and `lab` instances with
+   their kind, state, saved port, and home. `qdash server status --name lab` and
+   `qdash server stop --name lab` work for both kinds from another terminal. Separate instances
+   can run concurrently, but may still target the same instruments. Coordinate hardware use.
+
+Targeting an existing `server` instance with `mise run lab -- --name <name>` (or `--home DIR`)
+prints a warning explaining that Lab mode installs an editable checkout environment in
+`<home>/venv/` and runs `--dev` with `QDASH_LAB_MODE=1` against that instance's data. On a
+terminal, it prompts for explicit `[y/N]` confirmation (pressing Enter cancels); when stdin is
+not a terminal, pass `-y` (`--non-interactive`) to confirm, or it refuses without modifying
+the instance.
 
 Both `mise run lab` and `qdash server start` run inside `<home>/venv/` automatically whenever
 that virtual environment exists. An instance provisioned with `mise run lab` keeps the same

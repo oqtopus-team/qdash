@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import subprocess
 import sys
 from typing import TYPE_CHECKING
@@ -19,6 +20,8 @@ from qdash.runtime.lab_setup import install_locked as real_install_locked
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from qdash.common.plugins.catalog import PluginRecord
+
 
 @pytest.fixture(autouse=True)
 def clean_lab(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -29,10 +32,37 @@ def clean_lab(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     for name in ("DEFAULT_BACKEND", "QUBEX_CONFIG_PATH", "CONFIG_PATH", "QDASH_LAB_MODE"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(sys, "stdin", io.StringIO())
-    monkeypatch.setattr(
-        lab.lab_setup, "install_locked", lambda home, record: home / "venv/bin/python"
-    )
+    monkeypatch.setattr(lab.lab_setup, "install_locked", _install)
+    monkeypatch.setattr(lab.lab_setup.shutil, "which", lambda _: "/tools/uv")
     monkeypatch.setattr(lab.lab_setup, "choose_backend", lambda choices: next(iter(choices)))
+
+
+def _server(name: str) -> Path:
+    """Create a server instance."""
+    assert cli.main(["server", "init", "--name", name, "--backend", "qubex_emulator", "-y"]) == 0
+    return named_instances.named_home(name)
+
+
+def _install(home: Path, record: PluginRecord) -> Path:
+    """Stand in for the installer: record a finished environment, which marks a Lab instance."""
+    layout = InstanceLayout(home)
+    layout.venv_python.parent.mkdir(parents=True, exist_ok=True)
+    layout.venv_python.touch()
+    layout.venv_metadata_file.write_text(json.dumps({"state": "ready", "backend": record.id}))
+    return layout.venv_python
+
+
+def _lab(name: str) -> Path:
+    """Create a Lab instance."""
+    home = _server(name)
+    _install(home, lab.lab_setup.backends()["qubex_emulator"])
+    return home
+
+
+def _files(home: Path) -> dict[str, bytes]:
+    return {
+        str(path.relative_to(home)): path.read_bytes() for path in home.rglob("*") if path.is_file()
+    }
 
 
 def _terminal(monkeypatch: pytest.MonkeyPatch, answers: str) -> None:
@@ -106,14 +136,14 @@ def test_unattended_setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
 def test_emulator_home_is_never_repurposed(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text("DEFAULT_BACKEND=qubex_emulator\n")
-    assert lab.main(["--home", str(tmp_path), "--backend", "qubex", "--init-only"]) == 1
+    assert lab.main(["--home", str(tmp_path), "--backend", "qubex", "--init-only", "-y"]) == 1
     assert env_file.read_text() == "DEFAULT_BACKEND=qubex_emulator\n"
 
 
 def test_selected_backend_installed_and_reused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    install = Mock(return_value=tmp_path / "python")
+    install = Mock(side_effect=_install)
     select = Mock(return_value="tergite_emulator")
     monkeypatch.setattr(lab.lab_setup, "install_locked", install)
     monkeypatch.setattr(lab.lab_setup, "choose_backend", select)
@@ -142,7 +172,7 @@ def test_enter_defaults_create_lab_tree_only_after_confirmation(
 ) -> None:
     root = tmp_path / "checkout"
     monkeypatch.setattr(lab.lab_setup, "ROOT", root)
-    monkeypatch.setattr(lab.lab_setup, "backends", lambda: {"qubex": Mock()})
+    monkeypatch.setattr(lab.lab_setup, "backends", lambda: {"qubex": Mock(id="qubex")})
     home = tmp_path / "lab"
     args = ["--home", str(home), "--init-only"]
     _terminal(monkeypatch, "\n\nn\n")
@@ -192,7 +222,7 @@ def test_shell_config_tree_must_match_the_displayed_one(
     home.mkdir(exist_ok=True)
     settings = "DEFAULT_BACKEND=qubex\n" + (f"QUBEX_CONFIG_PATH={tree}\n" if saved else "")
     (home / ".env").write_text(settings)
-    args = ["--home", str(home), "--init-only"]
+    args = ["--home", str(home), "--init-only", "-y"]
     monkeypatch.setenv(name, str(other))
     assert lab.main(args) == 1
     assert f"Unset {name} in the shell" in capsys.readouterr().err
@@ -207,7 +237,7 @@ def test_saved_legacy_config_path_is_displayed(
     tree = tmp_path / "chips"
     tree.mkdir()
     (tmp_path / ".env").write_text(f"DEFAULT_BACKEND=qubex\nCONFIG_PATH={tree}\n")
-    assert lab.main(["--home", str(tmp_path), "--init-only"]) == 0
+    assert lab.main(["--home", str(tmp_path), "--init-only", "-y"]) == 0
     assert f"Qubex hardware   {tree}\n" in capsys.readouterr().out
 
 
@@ -231,7 +261,7 @@ def test_shell_must_not_change_the_saved_config_tree(
     other.mkdir()
     monkeypatch.delenv("CHIPS", raising=False)
     (tmp_path / ".env").write_text(f"DEFAULT_BACKEND=qubex\n{setting.format(chips=chips)}\n")
-    args = ["--home", str(tmp_path), "--init-only"]
+    args = ["--home", str(tmp_path), "--init-only", "-y"]
     assert lab.main(args) == 0
     assert f"Qubex hardware   {chips}\n" in capsys.readouterr().out
     monkeypatch.setenv(shell[0], shell[1].format(other=other))
@@ -248,14 +278,14 @@ def test_named_instances_shared_with_server(
     assert cli.main(["server", "init", "--name", "first", "--backend", "qubex_emulator", "-y"]) == 0
     home = tmp_path / "xdg/qdash/instances/first"
     saved = (home / ".env").read_text()
-    assert lab.main(["--name", "first", "--init-only"]) == 0
+    assert lab.main(["--name", "first", "--init-only", "-y"]) == 0
     assert (home / ".env").read_text() == saved
     assert not (tmp_path / "unrelated").exists()
     monkeypatch.setattr(named_instances, "port_in_use", lambda port: port == 5715)
     assert lab.main(["--name", "second", "--backend", "qubex-emulator", "--init-only"]) == 0
     assert named_instances.saved_instances()["second"].port == 5716
     capsys.readouterr()
-    assert cli.main(["server", "list"]) == 0
+    assert cli.main(["server", "list", "--all"]) == 0
     listing = capsys.readouterr().out
     assert "first" in listing and "second" in listing and "5716" in listing
     with pytest.raises(SystemExit, match="2"):
@@ -343,9 +373,9 @@ def test_interrupted_first_install_resumes_without_asking_again(
     layout = InstanceLayout(home)
     settings = (home / ".env").read_bytes()
     saved = named_instances.saved_instances()
-    assert saved == {"lab": named_instances.NamedInstance(home, "qubex", 5814, "incomplete")}
+    assert saved == {"lab": named_instances.NamedInstance(home, "qubex", 5814, "incomplete", "lab")}
     capsys.readouterr()
-    assert cli.main(["server", "list"]) == 0
+    assert cli.main(["server", "list", "--all"]) == 0
     assert "incomplete" in capsys.readouterr().out
 
     def create_python(*_: object, **__: object) -> None:
@@ -378,7 +408,7 @@ def test_environment_without_settings_is_listed_as_incomplete(metadata: str, bac
     layout = InstanceLayout(home)
     layout.venv_dir.mkdir(parents=True)
     layout.venv_metadata_file.write_text(metadata)
-    expected = named_instances.NamedInstance(home, backend, None, "incomplete")
+    expected = named_instances.NamedInstance(home, backend, None, "incomplete", "lab")
     assert named_instances.saved_instances() == {"lab": expected}
     with instance_lock(layout):
         assert named_instances.saved_instances()["lab"].state == "active"
@@ -502,3 +532,243 @@ def test_malformed_lock_path_keeps_its_name_taken(
     _terminal(monkeypatch, "\n\n\n")
     assert lab.main(["--init-only"]) == 0
     assert list(named_instances.saved_instances()) == ["lab-2"]
+
+
+def test_server_list_hides_lab_instances(capsys: pytest.CaptureFixture[str]) -> None:
+    prod, first = _server("prod"), _lab("lab")
+    capsys.readouterr()
+    assert cli.main(["server", "list"]) == 0
+    server, hint = capsys.readouterr().out.splitlines()
+    assert server.split() == ["prod", "qubex_emulator", "port", "5714", "stopped", str(prod)]
+    assert hint == "1 lab instance hidden; run 'qdash server list --all' to show all."
+
+    _lab("lab-2")
+    capsys.readouterr()
+    assert cli.main(["server", "list"]) == 0
+    assert "\n2 lab instances hidden;" in capsys.readouterr().out
+
+    assert cli.main(["server", "list", "--all"]) == 0
+    output = capsys.readouterr().out
+    assert "hidden" not in output
+    rows = output.splitlines()
+    assert [row.split()[0] for row in rows] == ["lab", "lab-2", "prod"]
+    assert [row.split()[5] for row in rows] == ["lab", "lab", "server"]
+    assert rows[0].endswith(str(first))
+    assert len({row.index(str(first.parent)) for row in rows}) == 1
+
+
+@pytest.mark.parametrize(("count", "noun"), [(1, "instance"), (2, "instances")])
+def test_server_list_with_only_lab_instances(
+    capsys: pytest.CaptureFixture[str], count: int, noun: str
+) -> None:
+    for number in range(count):
+        _lab(f"lab-{number}")
+    capsys.readouterr()
+    assert cli.main(["server", "list"]) == 0
+    assert capsys.readouterr().out == (
+        f"No server instances. {count} lab {noun} hidden; "
+        "run 'qdash server list --all' to show all.\n"
+    )
+
+
+@pytest.mark.parametrize("flags", [[], ["--all"]])
+def test_server_list_without_instances(
+    capsys: pytest.CaptureFixture[str], flags: list[str]
+) -> None:
+    assert cli.main(["server", "list", *flags]) == 0
+    assert capsys.readouterr().out == (
+        "No named instances. Use qdash server init --name NAME or mise run lab.\n"
+    )
+
+
+def test_unreadable_environment_is_listed_as_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    home = _lab("lab")
+    metadata = InstanceLayout(home).venv_metadata_file
+    is_file = type(home).is_file
+
+    def refuse_metadata(path: Path) -> bool:
+        if path == metadata:
+            raise PermissionError
+        return is_file(path)
+
+    monkeypatch.setattr(type(home), "is_file", refuse_metadata)
+    saved = named_instances.saved_instances()["lab"]
+    assert (saved.kind, saved.state) == ("server", "unknown")
+
+
+def test_picker_lists_only_lab_instances(monkeypatch: pytest.MonkeyPatch) -> None:
+    _server("prod")
+    _lab("dev")
+    choose = Mock(return_value="dev")
+    monkeypatch.setattr(lab.lab_setup, "choose", choose)
+    _terminal(monkeypatch, "")
+    assert lab.main(["--init-only"]) == 0
+    assert list(choose.call_args.args[1]) == ["dev", ""]
+    assert list(named_instances.saved_instances(kind="lab")) == ["dev"]
+    assert list(named_instances.saved_instances(kind="server")) == ["prod"]
+
+
+def test_new_lab_avoids_the_names_and_ports_of_hidden_servers(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    server = _server("lab")
+    before = _files(server)
+    choose = Mock()
+    monkeypatch.setattr(lab.lab_setup, "choose", choose)
+    monkeypatch.setattr(lab.lab_setup, "choose_backend", lambda _: "qubex_emulator")
+    _terminal(monkeypatch, "lab\n")
+    assert lab.main(["--init-only"]) == 1
+    assert "already exists" in capsys.readouterr().err
+    _terminal(monkeypatch, "\n\n\n")
+    assert lab.main(["--init-only"]) == 0
+    choose.assert_not_called()
+    assert named_instances.saved_instances()["lab-2"].port == 5715
+    assert _files(server) == before
+
+
+@pytest.mark.parametrize("answer", ["\n", "n\n", "sure\n", ""])
+@pytest.mark.parametrize("by_name", [True, False], ids=["name", "home"])
+def test_server_instance_is_not_opened_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    answer: str,
+    by_name: bool,
+) -> None:
+    home = _server("prod")
+    before = _files(home)
+    install = Mock()
+    monkeypatch.setattr(lab.lab_setup, "install_locked", install)
+    capsys.readouterr()
+    _terminal(monkeypatch, answer)
+    selector = ["--name", "prod"] if by_name else ["--home", str(home)]
+    assert lab.main(selector) == 1
+    output = capsys.readouterr()
+    assert output.out.count("[y/N]") == 1
+    assert "is a qdash server instance" in output.err
+    assert str(home / "venv") in output.err
+    assert "QDASH_LAB_MODE=1" in output.err
+    assert f"qdash server start {' '.join(selector)}\n" in output.err
+    assert "Lab setup cancelled" in output.err
+    install.assert_not_called()
+    assert _files(home) == before
+
+
+@pytest.mark.parametrize("answer", ["y\n", "YES\n", None], ids=["y", "yes", "non-interactive"])
+def test_server_instance_opens_when_accepted(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], answer: str | None
+) -> None:
+    _server("prod")
+    start = Mock(return_value=0)
+    monkeypatch.setattr(lab.os, "execve", start)
+    capsys.readouterr()
+    _terminal(monkeypatch, answer or "")
+    assert lab.main(["--name", "prod", *(["-y"] if answer is None else [])]) == 0
+    start.assert_called_once()
+    output = capsys.readouterr()
+    assert "is a qdash server instance" in output.err
+    assert output.out.count("[y/N]") == (0 if answer is None else 1)
+
+
+@pytest.mark.parametrize(("answer", "code"), [("\n", 1), ("y\n", 0)])
+def test_server_data_without_settings_is_confirmed_once(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], answer: str, code: int
+) -> None:
+    home = named_instances.named_home("prod")
+    (home / "data").mkdir(parents=True)
+    monkeypatch.setattr(lab.lab_setup, "choose_backend", lambda _: "qubex_emulator")
+    _terminal(monkeypatch, f"\n{answer}")
+    assert lab.main(["--name", "prod", "--init-only"]) == code
+    output = capsys.readouterr()
+    assert "is a qdash server instance" in output.err
+    assert "[Y/n]" not in output.out
+    assert output.out.count("[y/N]") == 1
+    assert (home / ".env").exists() == (code == 0)
+
+
+def test_lab_instance_reopens_without_a_warning(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _lab("lab")
+    capsys.readouterr()
+    _terminal(monkeypatch, "")
+    assert lab.main(["--name", "lab", "--init-only"]) == 0
+    output = capsys.readouterr()
+    assert output.err == ""
+    assert "[y/N]" not in output.out
+
+
+def test_missing_uv_fails_before_saving_settings(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(lab.lab_setup.shutil, "which", lambda _: None)
+    assert lab.main(["--name", "lab", "--backend", "qubex_emulator", "-y"]) == 1
+    assert "Lab needs uv" in capsys.readouterr().err
+    assert not named_instances.named_home("lab").exists()
+
+
+@pytest.mark.parametrize("by_name", [True, False], ids=["name", "home"])
+def test_redirected_input_needs_explicit_consent_for_a_server_instance(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], by_name: bool
+) -> None:
+    home = _server("prod")
+    before = _files(home)
+    install = Mock(side_effect=_install)
+    monkeypatch.setattr(lab.lab_setup, "install_locked", install)
+    monkeypatch.setattr(sys, "stdin", io.StringIO("y\n"))
+    capsys.readouterr()
+    args = [*(["--name", "prod"] if by_name else ["--home", str(home)]), "--init-only"]
+    assert lab.main(args) == 1
+    assert "without confirmation. Pass -y to confirm." in capsys.readouterr().err
+    install.assert_not_called()
+    assert _files(home) == before
+
+    assert lab.main([*args, "-y"]) == 0
+    assert "is a qdash server instance" in capsys.readouterr().err
+    install.assert_called_once()
+
+
+@pytest.mark.skipif(
+    not hasattr(os, "geteuid") or os.geteuid() == 0, reason="needs enforced file permissions"
+)
+@pytest.mark.parametrize("denied", ["", ".env"], ids=["home", "settings"])
+def test_unreadable_home_does_not_hide_the_others(
+    capsys: pytest.CaptureFixture[str], denied: str
+) -> None:
+    locked = _server("locked")
+    _server("prod")
+    path = locked / denied
+    mode = path.stat().st_mode
+    capsys.readouterr()
+    path.chmod(0)
+    try:
+        saved = named_instances.saved_instances()
+        assert saved["prod"].port == 5715
+        # Only a home whose contents cannot even be checked disappears.
+        assert ("locked" in saved) == bool(denied)
+        assert cli.main(["server", "list"]) == 0
+        assert "prod" in capsys.readouterr().out
+        assert named_instances.suggest_port() == 5714
+    finally:
+        path.chmod(mode)
+
+
+def test_unreadable_instances_directory_lists_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    directory = Mock()
+    directory.glob.side_effect = PermissionError
+    monkeypatch.setattr(named_instances, "instances_dir", lambda: directory)
+    assert named_instances.saved_instances() == {}
+    assert named_instances.suggest_port() == 5714
+
+
+def test_long_names_keep_the_columns_aligned(capsys: pytest.CaptureFixture[str]) -> None:
+    homes = [_lab("lab"), _server("very-long-production-instance-name")]
+    with (homes[1] / ".env").open("a") as settings:
+        settings.write("DEFAULT_BACKEND=a_backend_with_a_very_long_name\n")
+    capsys.readouterr()
+    assert cli.main(["server", "list", "--all"]) == 0
+    rows = capsys.readouterr().out.splitlines()
+    assert "a_backend_with_a_very_long_name" in rows[1]
+    kinds = [row.index(f" {kind} ") for row, kind in zip(rows, ("lab", "server"), strict=True)]
+    paths = [row.index(str(home)) for row, home in zip(rows, homes, strict=True)]
+    assert len(set(kinds)) == 1
+    assert len(set(paths)) == 1

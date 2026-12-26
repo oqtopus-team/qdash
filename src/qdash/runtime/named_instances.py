@@ -6,7 +6,7 @@ import os
 import re
 import sys
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from qdash.runtime import init_cli
 from qdash.runtime.env_file import load_env_file
@@ -22,6 +22,8 @@ from qdash.runtime.processes import port_in_use
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+InstanceKind = Literal["server", "lab"]
 
 
 def instances_dir() -> Path:
@@ -49,10 +51,27 @@ class NamedInstance:
     backend: str
     port: int | None
     state: str
+    kind: InstanceKind
 
-    def label(self) -> str:
+    def label(
+        self, *, show_kind: bool = False, name_width: int = 18, backend_width: int = 20
+    ) -> str:
         """Show the same identifying details in the CLI and the interactive picker."""
-        return f"{self.home.name:<18} {self.backend:<20} port {self.port or '-':<6} {self.state}"
+        details = (
+            f"{self.home.name:<{name_width}} {self.backend:<{backend_width}} "
+            f"port {self.port or '-':<6} "
+        )
+        if show_kind:
+            return f"{details}{self.state:<10} {self.kind:<6}"
+        return f"{details}{self.state}"
+
+
+def instance_kind(layout: InstanceLayout) -> InstanceKind:
+    """Whether ``mise run lab`` owns the instance's environment; unreadable homes stay visible."""
+    try:
+        return "lab" if layout.venv_metadata_file.is_file() else "server"
+    except OSError:
+        return "server"
 
 
 def _instance_state(layout: InstanceLayout) -> str:
@@ -69,47 +88,77 @@ def _instance_state(layout: InstanceLayout) -> str:
     return "stopped"
 
 
-def saved_instances() -> dict[str, NamedInstance]:
-    """Find named homes without importing any plugins."""
+def _saved_instance(home: Path) -> NamedInstance | None:
+    """The instance in ``home``, or ``None`` when it holds none; ``OSError`` when unreadable."""
+    if not home.is_dir():
+        return None
+    try:
+        named_home(home.name)
+    except ValueError:
+        return None
+    layout = InstanceLayout(home)
+    settings = home / ".env"
+    has_settings = settings.is_file()
+    if not (has_settings or layout.data_dir.is_dir() or layout.venv_metadata_file.is_file()):
+        return None
+    kind = instance_kind(layout)
+    env: dict[str, str] = {}
+    port: int | None
+    try:
+        if has_settings:
+            load_env_file(str(settings), env, strict=True)
+        if not has_settings and kind == "lab":
+            raw_backend = read_venv_metadata(layout).get("backend", "default")
+            port = None
+        else:
+            raw_backend = env.get("DEFAULT_BACKEND", "default")
+            port = init_cli.parse_port(env.get("QDASH_PORT", str(init_cli.DEFAULT_PORT)))
+        backend = init_cli.parse_name("backend", raw_backend)
+    except (OSError, ValueError):
+        backend, port = "check settings", None
+    return NamedInstance(home, backend, port, _instance_state(layout), kind)
+
+
+def saved_instances(kind: InstanceKind | None = None) -> dict[str, NamedInstance]:
+    """Find named homes, optionally of one kind, without importing any plugins.
+
+    A home the user cannot read is skipped, so it does not hide the others.
+    """
+    try:
+        homes = sorted(instances_dir().glob("*"))
+    except OSError:
+        return {}
     saved = {}
-    for home in sorted(instances_dir().glob("*")):
-        if not home.is_dir():
-            continue
+    for home in homes:
         try:
-            named_home(home.name)
-        except ValueError:
+            instance = _saved_instance(home)
+        except OSError:
             continue
-        layout = InstanceLayout(home)
-        settings = home / ".env"
-        if not (
-            settings.is_file() or layout.data_dir.is_dir() or layout.venv_metadata_file.is_file()
-        ):
-            continue
-        env: dict[str, str] = {}
-        port: int | None
-        try:
-            if settings.is_file():
-                load_env_file(str(settings), env, strict=True)
-            if not settings.is_file() and layout.venv_metadata_file.is_file():
-                raw_backend = read_venv_metadata(layout).get("backend", "default")
-                port = None
-            else:
-                raw_backend = env.get("DEFAULT_BACKEND", "default")
-                port = init_cli.parse_port(env.get("QDASH_PORT", str(init_cli.DEFAULT_PORT)))
-            backend = init_cli.parse_name("backend", raw_backend)
-        except ValueError:
-            backend, port = "check settings", None
-        saved[home.name] = NamedInstance(home, backend, port, _instance_state(layout))
+        if instance is not None and kind in (None, instance.kind):
+            saved[home.name] = instance
     return saved
 
 
-def list_instances() -> int:
-    """List persistent named instances without starting services."""
+def list_instances(*, include_all: bool = False) -> int:
+    """List server instances, or every named instance, without starting services."""
     saved = saved_instances()
     if not saved:
         sys.stdout.write("No named instances. Use qdash server init --name NAME or mise run lab.\n")
-    for instance in saved.values():
-        sys.stdout.write(f"{instance.label()}   {instance.home}\n")
+        return 0
+    shown = [item for item in saved.values() if include_all or item.kind == "server"]
+    name_width = max([18, *(len(item.home.name) for item in shown)])
+    backend_width = max([20, *(len(item.backend) for item in shown)])
+    for instance in shown:
+        label = instance.label(
+            show_kind=include_all, name_width=name_width, backend_width=backend_width
+        )
+        sys.stdout.write(f"{label}   {instance.home}\n")
+    if hidden := len(saved) - len(shown):
+        prefix = "" if shown else "No server instances. "
+        noun = "instance" if hidden == 1 else "instances"
+        sys.stdout.write(
+            f"{prefix}{hidden} lab {noun} hidden; run 'qdash server list --all' to show all.\n"
+        )
     return 0
 
 

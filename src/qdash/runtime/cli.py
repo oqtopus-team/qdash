@@ -554,10 +554,10 @@ def _add_home(parser: argparse.ArgumentParser) -> None:
     group.add_argument("--name", help="select a persistent instance by name")
 
 
-def _server_list(_args: argparse.Namespace) -> int:
+def _server_list(args: argparse.Namespace) -> int:
     from qdash.runtime.named_instances import list_instances
 
-    return list_instances()
+    return list_instances(include_all=args.all)
 
 
 def _add_init_parser(server_actions: argparse._SubParsersAction[Any]) -> None:
@@ -939,9 +939,13 @@ def _parser() -> argparse.ArgumentParser:
     server_start.set_defaults(handler=_server_start)
 
     _add_init_parser(server_actions)
-    server_actions.add_parser(
-        "list", help="list named instances and their saved ports"
-    ).set_defaults(handler=_server_list)
+    server_list = server_actions.add_parser(
+        "list", help="list named server instances and their saved ports"
+    )
+    server_list.add_argument(
+        "--all", action="store_true", help="include Lab instances created by mise run lab"
+    )
+    server_list.set_defaults(handler=_server_list)
 
     for action, handler, summary in (
         ("status", _server_status, "show the services, ports, and paths of the local instance"),
