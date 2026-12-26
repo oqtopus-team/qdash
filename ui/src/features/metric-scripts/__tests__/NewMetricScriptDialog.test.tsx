@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { NewMetricScriptDialog } from "@/features/metric-scripts/NewMetricScriptDialog";
@@ -12,13 +12,14 @@ const mocks = vi.hoisted(() => ({
   templates: [] as { template_id: string; name: string; description: string; source: string }[],
   isPending: false,
   isLoading: false,
+  hasData: true,
 }));
 
 vi.mock("@/client/metric-script/metric-script", () => ({
   getListMetricScriptsQueryKey: () => ["/metric-scripts"],
   useCreateMetricScript: () => ({ mutate: mocks.mutate, isPending: mocks.isPending }),
   useListMetricScriptTemplates: () => ({
-    data: mocks.isLoading ? undefined : { data: { templates: mocks.templates } },
+    data: mocks.isLoading || !mocks.hasData ? undefined : { data: { templates: mocks.templates } },
     isLoading: mocks.isLoading,
   }),
 }));
@@ -52,6 +53,7 @@ describe("NewMetricScriptDialog", () => {
     ];
     mocks.isPending = false;
     mocks.isLoading = false;
+    mocks.hasData = true;
   });
 
   afterEach(() => {
@@ -60,6 +62,7 @@ describe("NewMetricScriptDialog", () => {
     mocks.templates = [];
     mocks.isPending = false;
     mocks.isLoading = false;
+    mocks.hasData = true;
   });
 
   it("is accessible and selects blank and private by default", async () => {
@@ -207,6 +210,173 @@ describe("NewMetricScriptDialog", () => {
     expect(mocks.mutate.mock.calls[0][0].data.template_id).toBe("a");
   });
 
+  it("blocks submission when the selected template disappears without reselection", async () => {
+    const { rerender, client, onOpenChange } = renderDialog();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Keep this name" } });
+    fireEvent.click(screen.getByRole("radio", { name: /Median ZX90 fidelity/ }));
+    mocks.templates = [];
+    rerender(
+      <QueryClientProvider client={client}>
+        <NewMetricScriptDialog open onOpenChange={onOpenChange} />
+      </QueryClientProvider>,
+    );
+    const message = screen.getByRole("alert");
+    expect(message).toHaveTextContent(
+      "The selected template is no longer available. Choose another starting point.",
+    );
+    expect(screen.getByRole("group", { name: "Start from" })).toHaveAccessibleDescription(
+      message.textContent ?? "",
+    );
+    expect(screen.getByLabelText("Name")).toHaveValue("Keep this name");
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Create script" })));
+    expect(mocks.mutate).not.toHaveBeenCalled();
+    expect(screen.getByRole("radio", { name: /Blank script/ })).toHaveFocus();
+    expect(screen.getByRole("radio", { name: /Blank script/ })).not.toBeChecked();
+    await expectNoA11yViolations();
+    fireEvent.click(screen.getByRole("radio", { name: /Blank script/ }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Create script" }));
+    await waitFor(() => expect(mocks.mutate).toHaveBeenCalledTimes(1));
+    expect(mocks.mutate.mock.calls[0][0].data).toEqual({
+      name: "Keep this name",
+      description: "",
+      visibility: "private",
+      source: expect.stringContaining("from qdash_metrics import metric"),
+    });
+  });
+
+  it("blocks a removed selection even when another template remains", async () => {
+    mocks.templates.push({
+      template_id: "other",
+      name: "Other template",
+      description: "",
+      source: "",
+    });
+    const { rerender, client, onOpenChange } = renderDialog();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Script" } });
+    fireEvent.click(screen.getByRole("radio", { name: /Median ZX90 fidelity/ }));
+    mocks.templates = mocks.templates.filter((template) => template.template_id === "other");
+    rerender(
+      <QueryClientProvider client={client}>
+        <NewMetricScriptDialog open onOpenChange={onOpenChange} />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "The selected template is no longer available.",
+    );
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Create script" })));
+    expect(mocks.mutate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("radio", { name: /Other template/ }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Create script" }));
+    await waitFor(() => expect(mocks.mutate).toHaveBeenCalledTimes(1));
+    expect(mocks.mutate.mock.calls[0][0].data).toEqual({
+      name: "Script",
+      description: "",
+      visibility: "private",
+      template_id: "other",
+    });
+  });
+
+  it("blocks an unknown selection when templates could not be loaded", async () => {
+    const { rerender, client, onOpenChange } = renderDialog();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Script" } });
+    fireEvent.click(screen.getByRole("radio", { name: /Median ZX90 fidelity/ }));
+    mocks.hasData = false;
+    rerender(
+      <QueryClientProvider client={client}>
+        <NewMetricScriptDialog open onOpenChange={onOpenChange} />
+      </QueryClientProvider>,
+    );
+    const message = screen.getByRole("alert");
+    expect(message).toHaveTextContent(
+      "The templates could not be loaded. Choose Blank script to continue.",
+    );
+    expect(screen.getByRole("group", { name: "Start from" })).toHaveAccessibleDescription(
+      message.textContent ?? "",
+    );
+    expect(
+      screen.queryByText(/The selected template is no longer available/),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create script" })).toBeEnabled();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Create script" })));
+    expect(mocks.mutate).not.toHaveBeenCalled();
+    const blank = screen.getByRole("radio", { name: /Blank script/ });
+    expect(blank).toHaveFocus();
+    expect(blank).not.toBeChecked();
+    fireEvent.click(blank);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Create script" }));
+    await waitFor(() => expect(mocks.mutate).toHaveBeenCalledTimes(1));
+    expect(mocks.mutate.mock.calls[0][0].data).toEqual({
+      name: "Script",
+      description: "",
+      visibility: "private",
+      source: expect.stringContaining("from qdash_metrics import metric"),
+    });
+  });
+
+  it("clears an API error when submission is blocked by an unavailable template", async () => {
+    mocks.mutate.mockImplementationOnce(
+      (_variables: unknown, options: { onError: (error: unknown) => void }) =>
+        options.onError({ response: { status: 409, data: { detail: "Script already exists" } } }),
+    );
+    const { rerender, client, onOpenChange } = renderDialog();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Script" } });
+    fireEvent.click(screen.getByRole("radio", { name: /Median ZX90 fidelity/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Create script" }));
+    expect(await screen.findByText("Script already exists")).toBeInTheDocument();
+    mocks.templates = [];
+    rerender(
+      <QueryClientProvider client={client}>
+        <NewMetricScriptDialog open onOpenChange={onOpenChange} />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Create script" }));
+    await waitFor(() =>
+      expect(screen.queryByText("Script already exists")).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "The selected template is no longer available.",
+    );
+    expect(mocks.mutate).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for the selected template while the list reloads", async () => {
+    const { rerender, client, onOpenChange } = renderDialog();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Script" } });
+    fireEvent.click(screen.getByRole("radio", { name: /Median ZX90 fidelity/ }));
+    mocks.isLoading = true;
+    rerender(
+      <QueryClientProvider client={client}>
+        <NewMetricScriptDialog open onOpenChange={onOpenChange} />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByText("Loading templates")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create script" })).toBeDisabled();
+    const form = screen.getByRole("button", { name: "Create script" }).closest("form");
+    if (!form) throw new Error("Form not found");
+    await act(async () => fireEvent.submit(form));
+    expect(mocks.mutate).not.toHaveBeenCalled();
+    mocks.isLoading = false;
+    rerender(
+      <QueryClientProvider client={client}>
+        <NewMetricScriptDialog open onOpenChange={onOpenChange} />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByRole("radio", { name: /Median ZX90 fidelity/ })).toBeChecked();
+    expect(screen.getByRole("button", { name: "Create script" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Create script" }));
+    await waitFor(() => expect(mocks.mutate).toHaveBeenCalledTimes(1));
+    expect(mocks.mutate.mock.calls[0][0].data).toEqual({
+      name: "Script",
+      description: "",
+      visibility: "private",
+      template_id: "zx90_median",
+    });
+  });
+
   it("accepts maximum lengths and trims surrounding spaces before validating", async () => {
     renderDialog();
     const name = "x".repeat(120);
@@ -259,6 +429,7 @@ describe("NewMetricScriptDialog", () => {
     mocks.isLoading = true;
     const { rerender, client, onOpenChange } = renderDialog();
     expect(screen.getByText("Loading templates")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create script" })).toBeEnabled();
     fireEvent.click(screen.getByRole("radio", { name: /Shared with project/ }));
     mocks.templates = [{ template_id: "a", name: "Template A", description: "", source: "" }];
     mocks.isLoading = false;

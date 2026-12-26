@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, useWatch } from "react-hook-form";
 
@@ -31,6 +31,7 @@ interface NewScriptFormProps {
 /** Validates the fields, creates the script, and opens it; unmounting with the dialog resets it. */
 function NewScriptForm({ onCancel, onCreated }: NewScriptFormProps) {
   const id = useId();
+  const blankRadioRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -57,13 +58,31 @@ function NewScriptForm({ onCancel, onCreated }: NewScriptFormProps) {
     },
   });
 
-  // Controlled, not registered: React Hook Form keeps an unmounted radio in its refs, so a
-  // template that left the list could still be submitted.
+  // Controlled radios avoid reading a checked, unmounted radio from React Hook Form's refs.
   const [templateId, visibility] = useWatch({ control, name: ["templateId", "visibility"] });
+  const missingTemplate =
+    templateId !== BLANK_TEMPLATE_ID &&
+    !templates.some((template) => template.template_id === templateId);
+  // A reset can empty the list before the refetch answers; only received data confirms removal.
+  const templatesLoaded = templatesResponse !== undefined;
+  const waitingForTemplate = missingTemplate && templatesLoading;
+  const templateError =
+    !missingTemplate || templatesLoading
+      ? null
+      : templatesLoaded
+        ? "The selected template is no longer available. Choose another starting point."
+        : "The templates could not be loaded. Choose Blank script to continue.";
 
-  /** Create the validated script and open it after success. */
+  /**
+   * Create the validated script and open it after success. A selected template that is not
+   * listed blocks the request and moves focus to the template choices.
+   */
   const submit = (data: NewMetricScriptFormData) => {
     setError(null);
+    if (missingTemplate) {
+      blankRadioRef.current?.focus();
+      return;
+    }
     createMutation.mutate(
       { data: toMetricScriptCreateRequest(data) },
       {
@@ -129,13 +148,17 @@ function NewScriptForm({ onCancel, onCreated }: NewScriptFormProps) {
         )}
       </fieldset>
 
-      <fieldset className="fieldset">
+      <fieldset
+        className="fieldset"
+        aria-describedby={templateError ? `${id}-template-error` : undefined}
+      >
         <legend className="fieldset-legend">Start from</legend>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <label className="choice-field gap-3 rounded-[var(--radius-field)] border border-base-300 p-3">
             <input
               type="radio"
               name={`${id}-template`}
+              ref={blankRadioRef}
               className="radio radio-sm"
               checked={templateId === BLANK_TEMPLATE_ID}
               onChange={() => setValue("templateId", BLANK_TEMPLATE_ID)}
@@ -167,6 +190,11 @@ function NewScriptForm({ onCancel, onCreated }: NewScriptFormProps) {
           ))}
         </div>
         {templatesLoading && <p className="label">Loading templates</p>}
+        {templateError && (
+          <p id={`${id}-template-error`} role="alert" className="text-xs text-error">
+            {templateError}
+          </p>
+        )}
       </fieldset>
 
       <fieldset className="fieldset">
@@ -213,7 +241,7 @@ function NewScriptForm({ onCancel, onCreated }: NewScriptFormProps) {
         <button type="button" className="btn btn-ghost" onClick={onCancel} disabled={pending}>
           Cancel
         </button>
-        <button type="submit" className="btn btn-primary" disabled={pending}>
+        <button type="submit" className="btn btn-primary" disabled={pending || waitingForTemplate}>
           {pending && (
             <span data-icon="inline-start" className="loading loading-spinner loading-xs" />
           )}
