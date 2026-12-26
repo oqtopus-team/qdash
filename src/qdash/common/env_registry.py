@@ -77,11 +77,13 @@ def _specs() -> tuple[EnvVarSpec, ...]:
           description="Home of a managed local instance; default $XDG_DATA_HOME/qdash"),
         s("QDASH_CONFIG_DIR", "paths", _SERVER, kind="path",
           description="QDash configuration tree; Compose sets /app/config"),
-        s("QDASH_CONFIG_OVERRIDE_DIR", "paths", (*_SERVER, "agent-runtime"), kind="path",
-          description="Site overrides merged over the configuration tree"),
-        s("QDASH_CONFIG_OVERRIDE_PATH", "compose", ("compose",), default="./config.local",
+        s("QDASH_CONFIG_OVERRIDE_DIR", "paths", (*_SERVER, "agent-runtime", "compose"),
+          kind="path",
+          description="Site overrides merged over the configuration tree; in .env, the host "
+          "directory Compose mounts at /app/config.d (default ./config.d)"),
+        s("QDASH_CONFIG_OVERRIDE_PATH", "compose", ("compose",), default="./config.d",
           kind="path", host_only=True,
-          description="Host directory Compose mounts at /app/config.d"),
+          description="Legacy Compose alias of QDASH_CONFIG_OVERRIDE_DIR"),
         s("QDASH_LOG_DIR", "paths", _SERVER, kind="path", description="Log file directory"),
         s("CALIB_DATA_PATH", "paths", (*_SERVER, "compose"), default="./calib_data",
           kind="path",
@@ -110,8 +112,11 @@ def _specs() -> tuple[EnvVarSpec, ...]:
         # Public addresses and the web UI
         s("CLIENT_URL", "public", ("api", "caddy", "compose"), default="", kind="url",
           description="Browser-facing QDash URL"),
+        s("QDASH_PORT", "public", ("api", "compose", "runtime"), default="5715", kind="port",
+          description="Port browsers open: Compose publishes Caddy on it (5714 when unset), "
+          "qdash server start serves on it; the base of public_url"),
         s("UI_PORT", "public", ("api", "compose", "runtime"), default="5714", kind="port",
-          description="Port browsers reach the UI on; the base of public_url"),
+          description="Legacy Compose alias of QDASH_PORT; the public_url port without it"),
         s("QDASH_PUBLIC_HOST", "public", ("api", "runtime"), default="localhost", host_only=True,
           description="Host of public_url without CLIENT_URL; a managed instance sets it"),
         s("QDASH_PREFECT_PUBLIC_URL", "public", ("api", "runtime"), default="", kind="url",
@@ -146,7 +151,9 @@ def _specs() -> tuple[EnvVarSpec, ...]:
         # API
         s("ENV", "api", ("api", "caddy", "compose", "runtime"), default="dev",
           description="Environment badge and Compose project name"),
-        s("API_PORT", "api", ("api", "runtime", "compose"), default="5715", kind="port"),
+        s("API_PORT", "api", ("api", "runtime", "compose"), default="5715", kind="port",
+          description="Port the API binds in a container or with --external; legacy alias of "
+          "QDASH_PORT for qdash server start"),
         s("API_WORKERS", "api", ("runtime", "compose"), default="4", kind="positive-int",
           description="gunicorn processes of the API container; uvicorn ignores it"),
         s("API_LOG_LEVEL", "api", ("compose",), default="info",

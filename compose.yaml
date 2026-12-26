@@ -21,12 +21,15 @@ x-workflow-environment: &workflow-environment
   # at /app/calib_data, and a host worker reads both variables instead of /app.
   CALIB_DATA_PATH: /app/calib_data
   QDASH_CONFIG_DIR: /app/config
-  # Files under QDASH_CONFIG_OVERRIDE_PATH (default ./config.local, git-ignored) are
-  # merged over ./config, as deploy/compose.yaml merges them over the image's config.
+  # Files under the host QDASH_CONFIG_OVERRIDE_DIR (default ./config.d, git-ignored; the
+  # legacy QDASH_CONFIG_OVERRIDE_PATH still works) are merged over ./config, as
+  # deploy/compose.yaml merges them over the image's config.
   QDASH_CONFIG_OVERRIDE_DIR: /app/config.d
   # QDASH_HOME is the home of `qdash server start` on a host. Kept out of the containers,
   # where it would place the Qubex tree under it instead of the /app/config/qubex-config mount.
   QDASH_HOME: ""
+  # The published port, so a shell QDASH_PORT wins over .env as it does for Caddy.
+  QDASH_PORT: ${QDASH_PORT:-${UI_PORT:-5714}}
 # agent-sandbox and metric-runner: no network, read-only root, root only to drop to per-user uids.
 x-isolated-runner: &isolated-runner
   restart: always
@@ -63,7 +66,8 @@ services:
       ENV: ${ENV:-dev}
       DEFAULT_THEME: ${DEFAULT_THEME:-${NEXT_PUBLIC_DEFAULT_THEME:-light}}
     ports:
-      - "${UI_PORT:-5714}:80"
+      # QDASH_PORT; the legacy UI_PORT still works.
+      - "${QDASH_PORT:-${UI_PORT:-5714}}:80"
     depends_on:
       - api
       - prefect-server
@@ -141,7 +145,7 @@ services:
       - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
       - ${CONFIG_PATH:-./config/qubex-config}:/app/config/qubex-config # Qubex backend configuration repository/data
       - ./config:/app/config # QDash app/domain/agent config files
-      - ${QDASH_CONFIG_OVERRIDE_PATH:-./config.local}:/app/config.d:ro # Site config overrides
+      - ${QDASH_CONFIG_OVERRIDE_DIR:-${QDASH_CONFIG_OVERRIDE_PATH:-./config.d}}:/app/config.d:ro # Site config overrides
       - ${QUELWARE_CLIENT_PATH:-${HOME}/.config/quelware-client}:/root/.config/quelware-client # quelware-client PAT path
       - worker-logs:/app/logs
     command: ["qdash", "worker", "start"]
@@ -176,7 +180,7 @@ services:
         QDASH_VERSION: ${QDASH_VERSION:-}
     volumes:
       - ./config:/app/config # QDash app/domain/agent config files
-      - ${QDASH_CONFIG_OVERRIDE_PATH:-./config.local}:/app/config.d:ro # Site config overrides
+      - ${QDASH_CONFIG_OVERRIDE_DIR:-${QDASH_CONFIG_OVERRIDE_PATH:-./config.d}}:/app/config.d:ro # Site config overrides
       - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
       - ${CONFIG_PATH:-./config/qubex-config}:/app/config/qubex-config # Qubex backend configuration repository/data
       - api-logs:/app/logs
@@ -227,7 +231,7 @@ services:
       - ./agent-runtime/src:/app/agent-runtime/src
       - ./agent-runtime/sandbox:/app/agent-runtime/sandbox # Hello protocol shared with agent-sandbox
       - ./config:/app/config # Read for agent language and model settings only
-      - ${QDASH_CONFIG_OVERRIDE_PATH:-./config.local}:/app/config.d:ro # Site config overrides
+      - ${QDASH_CONFIG_OVERRIDE_DIR:-${QDASH_CONFIG_OVERRIDE_PATH:-./config.d}}:/app/config.d:ro # Site config overrides
       - agent-runtime-state:/app/state
       - agent-runtime-auth:/run/agent-runtime-auth # Writable: the runtime creates the credential
       - agent-sandbox-socket:/run/agent-sandbox:ro
@@ -251,7 +255,7 @@ services:
       # Empty offers no workspace tools; AGENT_EXEC_SOCKET is the name before agent-sandbox.
       - AGENT_SANDBOX_SOCKET=${AGENT_SANDBOX_SOCKET-${AGENT_EXEC_SOCKET-/run/agent-sandbox/sandbox.sock}}
       # Browser-facing address for links in Agent answers.
-      - QDASH_WEB_URL=${CLIENT_URL:-http://localhost:${UI_PORT:-5714}}
+      - QDASH_WEB_URL=${CLIENT_URL:-http://localhost:${QDASH_PORT:-${UI_PORT:-5714}}}
       # Pi hides models without a credential; the placeholder keeps keyless endpoints usable.
       - OPENAI_COMPATIBLE_API_KEY_CHAT=${OPENAI_COMPATIBLE_API_KEY_CHAT:-openai-compatible}
       - OPENAI_COMPATIBLE_API_KEY_EVALUATION=${OPENAI_COMPATIBLE_API_KEY_EVALUATION:-openai-compatible}
@@ -317,6 +321,8 @@ services:
     restart: unless-stopped
     env_file:
       - .env
+    environment:
+      QDASH_PORT: ${QDASH_PORT:-${UI_PORT:-5714}}
     command:
       - tunnel
       - --no-autoupdate

@@ -21,8 +21,11 @@ DEPLOY_DIR = REPO_ROOT / "deploy"
 LEGACY_USER_FLOWS_DIR = "/app/qdash/workflow/user_flows"
 
 
-def render(*profiles: str) -> dict[str, Any]:
-    """Render deploy/compose.yaml with its .env.example and only the given profiles."""
+def render(*profiles: str, shell: dict[str, str] | None = None) -> dict[str, Any]:
+    """Render deploy/compose.yaml with its .env.example and only the given profiles.
+
+    ``shell`` adds variables to the environment, which wins over the env file.
+    """
     if shutil.which("docker") is None:
         pytest.skip("Docker Compose CLI is not installed")
     command = ["docker", "compose", "-f", str(DEPLOY_DIR / "compose.yaml")]
@@ -35,7 +38,7 @@ def render(*profiles: str) -> dict[str, Any]:
         key: value
         for key, value in os.environ.items()
         if key in {"PATH", "HOME"} or key.startswith("DOCKER_")
-    }
+    } | (shell or {})
     result = subprocess.run(  # noqa: S603
         command, capture_output=True, check=False, cwd=DEPLOY_DIR, env=environment, text=True
     )
@@ -88,7 +91,8 @@ def test_caddy_serves_the_ui_from_the_ui_image(deploy_compose: dict[str, Any]) -
     assert caddy["image"] == "ghcr.io/oqtopus-team/qdash-ui:latest"
     assert caddy["environment"] == {
         "QDASH_API_UPSTREAM": "api:5715",
-        "CLIENT_URL": "http://localhost:5714",
+        # Unset in deploy/.env.example: links are built from QDASH_PORT.
+        "CLIENT_URL": "",
         "ENV": "qdash",
         "DEFAULT_THEME": "light",
     }
@@ -183,13 +187,55 @@ def test_agent_runtime_writes_its_own_credential() -> None:
 
 
 def test_config_overrides_mount_read_only_from_deploy_config() -> None:
-    """./config next to compose.yaml is merged over each image's bundled /app/config."""
+    """./config.d next to compose.yaml is merged over each image's bundled /app/config."""
     services = render("agent")["services"]
     for name in ("api", "user-flow-worker", "agent-runtime"):
         assert services[name]["environment"]["QDASH_CONFIG_OVERRIDE_DIR"] == "/app/config.d", name
         mounts = {volume["target"]: volume for volume in services[name]["volumes"]}
         override = mounts["/app/config.d"]
-        assert override["source"] == str(DEPLOY_DIR / "config"), name
+        assert override["source"] == str(DEPLOY_DIR / "config.d"), name
         assert override["read_only"] is True, name
         # The image's bundled configuration stays in place underneath.
         assert "/app/config" not in mounts, name
+
+
+OVERRIDE_SERVICES = ("api", "user-flow-worker", "agent-runtime")
+
+
+@pytest.mark.parametrize(
+    ("shell", "expected"),
+    [
+        ({}, "config.d"),
+        ({"QDASH_CONFIG_OVERRIDE_PATH": "./config"}, "config"),
+        ({"QDASH_CONFIG_OVERRIDE_DIR": "./site"}, "site"),
+        ({"QDASH_CONFIG_OVERRIDE_DIR": "./site", "QDASH_CONFIG_OVERRIDE_PATH": "./config"}, "site"),
+    ],
+)
+def test_the_override_dir_wins_over_the_legacy_override_path(
+    shell: dict[str, str], expected: str
+) -> None:
+    """QDASH_CONFIG_OVERRIDE_DIR names the host directory; an old .env's PATH still works."""
+    services = render("agent", shell=shell)["services"]
+    for name in OVERRIDE_SERVICES:
+        mounts = {volume["target"]: volume for volume in services[name]["volumes"]}
+        assert mounts["/app/config.d"]["source"] == str(DEPLOY_DIR / expected), name
+        # The containers always read their mount point, never the host path from .env.
+        assert services[name]["environment"]["QDASH_CONFIG_OVERRIDE_DIR"] == "/app/config.d"
+
+
+@pytest.mark.parametrize(
+    ("shell", "published"),
+    [
+        ({}, "5714"),
+        ({"QDASH_PORT": "8080"}, "8080"),
+        ({"QDASH_PORT": "", "UI_PORT": "6714"}, "6714"),
+        ({"QDASH_PORT": "8080", "UI_PORT": "6714"}, "8080"),
+    ],
+)
+def test_qdash_port_wins_over_the_legacy_ui_port(shell: dict[str, str], published: str) -> None:
+    services = render("agent", shell=shell)["services"]
+    (port,) = services["caddy"]["ports"]
+    assert port["published"] == published
+    assert port["target"] == 80
+    web_url = services["agent-runtime"]["environment"]["QDASH_WEB_URL"]
+    assert web_url == f"http://localhost:{published}"

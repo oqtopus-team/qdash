@@ -195,8 +195,9 @@ again at each start until `stats.files_missing` is 0.
 
 ## Check Direct Service Access
 
-Caddy owns `UI_PORT` and proxies the API at `http://<host>:<UI_PORT>/api` and Prefect at
-`http://<host>:<UI_PORT>/prefect`. Do not publish `UI_PORT` on `ui` in Compose overrides; remove
+Caddy owns `QDASH_PORT` (the legacy `UI_PORT` when `QDASH_PORT` is unset) and proxies the API at
+`http://<host>:<QDASH_PORT>/api` and Prefect at `http://<host>:<QDASH_PORT>/prefect`. Do not
+publish that port on `ui` in Compose overrides; remove
 any existing `ui` port override so it does not conflict with Caddy. Databases do not publish host
 ports; use [container database shells](/user-guide/operations/#open-a-database-shell) for database access.
 

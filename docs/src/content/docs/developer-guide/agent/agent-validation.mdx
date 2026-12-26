@@ -54,7 +54,7 @@ task validate-agent-fake-loop -- --chip-id agentval-loop --qid 4 --create-chip -
   --config-path ./config/qubex-config
 ```
 
-The URL above uses the default browser port; replace `5714` if `UI_PORT` differs.
+The URL above uses the default browser port; replace `5714` if `QDASH_PORT` differs.
 `--config-path` must be the host path of the deployment's configuration. `--env-file` selects
 another model environment file; `--scenario` selects scenarios; `--model provider/id` selects a
 configured chat model. Exit codes: 0 passed, 1 failed, 2 blocked or not run.

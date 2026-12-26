@@ -32,7 +32,7 @@ from qdash.common.work_pools import DEFAULT_WORK_POOL
 from qdash.config import Settings
 from qdash.runtime import caddy, cli, local, local_caddy, local_env, server, web
 from qdash.runtime import paths as runtime_paths
-from qdash.runtime.config_cli import view_json
+from qdash.runtime.config_cli import DEPRECATED_ENVS, view_json
 from qdash.runtime.config_view import ConfigOptions, resolve_view
 from qdash.runtime.env_file import load_env_file
 from qdash.runtime.instance import InstanceLayout
@@ -69,10 +69,12 @@ TOPOLOGY_KEYS = frozenset(
         "paths.plugins_data_dir",
         # Read from config_dir: the container's /app/config does not exist on the test host.
         "plugins.default_backend",
-        # Compose publishes Caddy on 5714 (UI_PORT), a managed instance on 5715 (API_PORT).
+        # Both serve browsers on QDASH_PORT, but on another host name (localhost against the
+        # managed 127.0.0.1). API_PORT is the internal API port in Compose, and the legacy
+        # name of the public port for a managed instance.
         "public.public_url",
         "public.prefect_public_url",
-        "ports.ui_port",
+        "ports.api_port",
         # Service names on the Compose network against the managed loopback services, whose
         # login is generated at the first start.
         "mongo.host",
@@ -220,6 +222,39 @@ def test_env_examples_are_registered(example: Path) -> None:
     assert sorted(_example_names(example) - set(ENV_VARS)) == []
 
 
+@pytest.mark.parametrize("example", ENV_EXAMPLES, ids=lambda path: str(path.relative_to(REPO_ROOT)))
+def test_env_examples_set_the_canonical_names(example: Path) -> None:
+    """The templates set QDASH_PORT and show config.d, never the legacy aliases."""
+    text = example.read_text(encoding="utf-8")
+    active = set(re.findall(r"^([A-Z][A-Z0-9_]*)=", text, flags=re.MULTILINE))
+    assert "QDASH_PORT" in active
+    assert active & set(DEPRECATED_ENVS) == set()
+    assert "API_PORT" not in _example_names(example)
+    assert re.search(r"^# QDASH_CONFIG_OVERRIDE_DIR=\./config\.d$", text, flags=re.MULTILINE)
+
+
+def test_env_examples_share_the_core_section() -> None:
+    """The settings before the first blank line, which every installation sets, agree."""
+
+    def core(path: Path) -> list[str]:
+        block = path.read_text(encoding="utf-8").split("\n# Core\n", 1)[1].split("\n\n", 1)[0]
+        return [str(name) for name in re.findall(r"^([A-Z][A-Z0-9_]*)=", block, re.MULTILINE)]
+
+    repository, deploy = (core(path) for path in ENV_EXAMPLES)
+    assert [name for name in deploy if name != "QDASH_VERSION"] == repository
+    assert repository[:3] == ["ENV", "DEFAULT_BACKEND", "QDASH_PORT"]
+
+
+def test_legacy_aliases_are_registered_with_their_replacements() -> None:
+    for name, replacement in DEPRECATED_ENVS.items():
+        assert replacement in ENV_VARS, replacement
+        assert ENV_VARS[name].description.startswith("Legacy"), name
+        assert replacement in ENV_VARS[name].description, name
+    assert ENV_VARS["QDASH_PORT"].kind == "port"
+    assert ENV_VARS["QDASH_PORT"].default == str(local.DEFAULT_API_PORT)
+    assert ENV_VARS["QDASH_CONFIG_OVERRIDE_PATH"].default == "./config.d"
+
+
 def test_settings_fields_are_registered_with_their_defaults() -> None:
     for name, field in Settings.model_fields.items():
         spec = ENV_VARS.get(name.upper())
@@ -286,7 +321,7 @@ def test_managed_instance_never_sets_client_variables(tmp_path: Path) -> None:
 
 
 def _interpolate(value: object, environ: Mapping[str, str]) -> str:
-    """Compose's ``${NAME}``, ``${NAME:-default}``, and ``${NAME-default}``, one level deep."""
+    """Compose's ``${NAME}``, ``${NAME:-default}``, and ``${NAME-default}``, nested defaults too."""
 
     def replace(match: re.Match[str]) -> str:
         name, colon, default = match.group(1), match.group(2), str(match.group(3) or "")
@@ -294,7 +329,12 @@ def _interpolate(value: object, environ: Mapping[str, str]) -> str:
             return environ[name]
         return default
 
-    return re.sub(r"\$\{(\w+)(?:(:?)-([^}]*))?\}", replace, str(value))
+    # Innermost first: a default holds no "$", so ${A:-${B:-x}} resolves ${B:-x} first.
+    text, previous = str(value), None
+    while text != previous:
+        previous = text
+        text = re.sub(r"\$\{(\w+)(?:(:?)-([^}$]*))?\}", replace, text)
+    return text
 
 
 def _example_env() -> dict[str, str]:
@@ -314,10 +354,7 @@ def _compose_worker_env() -> dict[str, str]:
 def _native_env() -> dict[str, str]:
     """The same ``.env.example`` for ``--env-file``, without what applies only to Compose."""
     compose_only = {
-        "UI_PORT",
-        "CLIENT_URL",
         "CONFIG_PATH",
-        "QDASH_CONFIG_OVERRIDE_PATH",
         "MONGO_INITDB_ROOT_USERNAME",
         "MONGO_INITDB_ROOT_PASSWORD",
     }
@@ -349,6 +386,10 @@ def test_compose_and_managed_views_differ_only_in_topology(tmp_path: Path) -> No
     assert docker["backend.default_backend"] == native["backend.default_backend"]
     assert docker["mongo.host"] == "mongo"
     assert native["mongo.host"] == "127.0.0.1"
+    # One .env: Compose publishes Caddy on QDASH_PORT, and a managed instance serves on it.
+    assert docker["ports.public_port"] == native["ports.public_port"] == 5714
+    assert docker["public.public_url"] == "http://localhost:5714"
+    assert native["public.public_url"] == "http://127.0.0.1:5714"
 
 
 def _image_api_command() -> list[str]:

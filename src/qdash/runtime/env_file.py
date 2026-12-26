@@ -24,6 +24,10 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 API_PORT_ENV = "API_PORT"
+PUBLIC_PORT_ENV = "QDASH_PORT"
+"""The port browsers open, shared by Docker Compose (Caddy) and a managed local instance.
+
+It wins over the legacy ``UI_PORT`` (Compose) and ``API_PORT`` (``qdash server start``)."""
 
 
 class EnvFileError(ValueError):

@@ -15,7 +15,7 @@ import pytest
 
 from qdash.runtime import console as ui
 from qdash.runtime import instance as inst
-from qdash.runtime import local, mongod
+from qdash.runtime import local, local_env, mongod
 from qdash.runtime.local import LocalOptions, Plan, Ports
 from qdash.runtime.local_mongo import MongoCredentials
 from qdash.runtime.processes import free_port
@@ -54,9 +54,51 @@ def test_the_port_option_wins_over_api_port() -> None:
 
 @pytest.mark.parametrize("value", ["", "   "])
 def test_a_blank_api_port_is_unset(value: str) -> None:
-    assert local.api_port_from_env({"API_PORT": value}) is None
+    assert local_env.api_port_from_env({"API_PORT": value}) is None
+    assert local_env.public_port_from_env({"QDASH_PORT": value, "API_PORT": value}) is None
     assert local.resolve_ports(ServerOptions(), LocalOptions(), {"API_PORT": value}).api == 5715
     assert local.explicit_ports(ServerOptions(), LocalOptions(), {"API_PORT": value}) == set()
+
+
+@pytest.mark.parametrize(
+    ("environ", "expected"),
+    [
+        ({"QDASH_PORT": "6100"}, 6100),
+        ({"QDASH_PORT": "6100", "API_PORT": "6000"}, 6100),
+        ({"QDASH_PORT": " ", "API_PORT": "6000"}, 6000),
+        ({"API_PORT": "6000"}, 6000),
+        ({}, 5715),
+    ],
+)
+def test_qdash_port_wins_over_api_port(environ: dict[str, str], expected: int) -> None:
+    ports = local.resolve_ports(ServerOptions(), LocalOptions(), environ)
+    assert ports.api == expected
+    assert ("api" in local.explicit_ports(ServerOptions(), LocalOptions(), environ)) is (
+        expected != 5715
+    )
+
+
+def test_the_port_option_wins_over_qdash_port() -> None:
+    environ = {"QDASH_PORT": "6100", "API_PORT": "6000"}
+    assert local.resolve_ports(ServerOptions(port=1234), LocalOptions(), environ).api == 1234
+
+
+@pytest.mark.parametrize("name", ["QDASH_PORT", "API_PORT"])
+def test_the_port_option_wins_over_an_invalid_port_variable(tmp_path: Path, name: str) -> None:
+    """`--port 7777` starts even when the variable it replaces is not a port."""
+    environ = {name: "invalid"}
+    server = ServerOptions(port=7777)
+    ports = local.resolve_ports(server, LocalOptions(), environ)
+    assert ports.api == 7777
+    assert local.explicit_ports(server, LocalOptions(), environ) == {"api"}
+    child = local.service_env(inst.InstanceLayout(tmp_path), ports, None, environ, proxy=True)
+    assert child["QDASH_PORT"] == "7777"
+    assert child["API_PORT"] == "7777"
+
+
+def test_an_invalid_qdash_port_is_refused() -> None:
+    with pytest.raises(ServerOptionsError, match="QDASH_PORT"):
+        local_env.public_port_from_env({"QDASH_PORT": "http://x"})
 
 
 def test_a_managed_instance_reads_api_port_in_any_case(tmp_path: Path) -> None:

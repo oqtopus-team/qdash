@@ -132,3 +132,51 @@ def test_prefect_public_url_reads_its_environment_variable(
     monkeypatch.setenv("QDASH_PREFECT_PUBLIC_URL", "http://127.0.0.1:14200")
 
     assert Settings().prefect_public_url == "http://127.0.0.1:14200"
+
+
+@pytest.mark.parametrize(
+    ("environ", "expected"),
+    [
+        ({"QDASH_PORT": "8080", "UI_PORT": "5714"}, "http://localhost:8080"),
+        ({"QDASH_PORT": "", "UI_PORT": "6714"}, "http://localhost:6714"),
+        ({"QDASH_PORT": "  "}, "http://localhost:5714"),
+        (
+            {"QDASH_PORT": "8080", "CLIENT_URL": "https://qdash.example.com"},
+            "https://qdash.example.com",
+        ),
+    ],
+)
+def test_public_url_prefers_qdash_port_over_the_legacy_ui_port(
+    monkeypatch: pytest.MonkeyPatch, environ: dict[str, str], expected: str
+) -> None:
+    for name in ("QDASH_PORT", "UI_PORT", "CLIENT_URL", "QDASH_PUBLIC_HOST"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in environ.items():
+        monkeypatch.setenv(name, value)
+
+    assert Settings().public_url == expected
+
+
+def test_local_cors_defaults_follow_qdash_port() -> None:
+    settings = Settings.model_construct(env="local", client_url="", qdash_port=8080, ui_port=5714)
+
+    assert resolve_api_cors_origins(settings) == [
+        "http://localhost:8080",
+        "http://127.0.0.1:8080",
+    ]
+
+
+@pytest.mark.parametrize("blank", ["", "  "])
+def test_a_blank_legacy_ui_port_keeps_its_default(
+    monkeypatch: pytest.MonkeyPatch, blank: str
+) -> None:
+    for name in ("CLIENT_URL", "QDASH_PUBLIC_HOST"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("UI_PORT", blank)
+    monkeypatch.setenv("QDASH_PORT", "8080")
+    settings = Settings()
+    assert settings.ui_port == 5714
+    assert settings.public_url == "http://localhost:8080"
+
+    monkeypatch.delenv("QDASH_PORT")
+    assert Settings().public_url == "http://localhost:5714"

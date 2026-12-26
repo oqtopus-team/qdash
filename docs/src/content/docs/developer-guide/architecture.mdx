@@ -38,7 +38,7 @@ See the [workflow engine](/developer-guide/workflow/engine-architecture/) for li
 
 ## Browser Entry Point
 
-Only Caddy publishes a host port in `compose.yaml`, on `UI_PORT`. Its image, built from
+Only Caddy publishes a host port in `compose.yaml`, on `QDASH_PORT` (legacy name `UI_PORT`). Its image, built from
 `ui/Dockerfile`, holds the built UI and `config/caddy/Caddyfile`, which routes requests as follows:
 
 | Browser path | Destination |
@@ -54,7 +54,7 @@ The routes before the UI live in `config/caddy/Caddyfile.common`, shared with th
 Caddyfile. When the container starts, `config/caddy/entrypoint.sh` writes `ENV` and
 `DEFAULT_THEME` to `/runtime-config.js`, which the UI loads before it starts; `index.html` and
 that file are never cached. Internal services use Compose service names. Separate production
-stacks need different `ENV` and `UI_PORT` values.
+stacks need different `ENV` and `QDASH_PORT` values.
 
 `qdash server start` runs the same Caddyfiles on the host. Every address and path that differs is
 an environment variable whose default is the container's value, such as

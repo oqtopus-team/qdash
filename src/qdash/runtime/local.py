@@ -68,8 +68,8 @@ from qdash.runtime.local_caddy import (
 from qdash.runtime.local_env import (
     DEMO_BACKEND,
     LOOPBACK,
-    api_port_from_env,
     explicit_ports,
+    public_port_from_env,
     service_env,
     ui_dev_port_from_env,
 )
@@ -199,14 +199,15 @@ def resolve_ports(
 ) -> Ports:
     """Explicit ports win. Ephemeral instances pick free ports, persistent ones the defaults.
 
-    The API port also follows ``API_PORT``, in both modes; ``MONGO_PORT`` is not read,
+    The public (API) port follows ``--port``, then ``QDASH_PORT``, then the legacy
+    ``API_PORT``, in both modes; ``MONGO_PORT`` is not read,
     because in an existing ``.env`` it names the Compose MongoDB. ``ui_dev`` adds the port of
     the managed Vite dev server, which also follows ``UI_DEV_PORT``. With the proxy, the API
     port is Caddy's, and the API itself always gets a free loopback port.
     """
     from qdash.runtime.server import UI_DEV_PORT
 
-    api_port = server.port if server.port is not None else api_port_from_env(environ)
+    api_port = server.port if server.port is not None else public_port_from_env(environ)
     ui_dev_port = None
     if ui_dev:
         ui_dev_port = local.ui_dev_port or ui_dev_port_from_env(environ)

@@ -14,6 +14,8 @@ configuration and exits 1 on an error, 0 otherwise:
   rejects, or a plugin file with an invalid name or a link out of the override directory. A
   ``plugins/*.yml`` file, which is never read, and a plugin or schema that cannot be loaded
   to check its ``config`` are warnings.
+- Warnings: a legacy variable the user sets (``UI_PORT``, ``QDASH_CONFIG_OVERRIDE_PATH``), which
+  still works, with the name that replaces it (:data:`DEPRECATED_ENVS`).
 - Warnings, outside a container only: values that belong to Docker Compose, such as
   ``MONGO_HOST=mongo``, a ``prefect-server`` URL, or ``/app/...`` paths that do not exist, and,
   for a managed instance, links that would point at another port than the one serving the UI.
@@ -64,6 +66,11 @@ COMPOSE_PATH_ENVS = (
 )
 """Directories the Compose files set to container paths under ``/app``."""
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+DEPRECATED_ENVS = {
+    "UI_PORT": "QDASH_PORT",
+    "QDASH_CONFIG_OVERRIDE_PATH": "QDASH_CONFIG_OVERRIDE_DIR",
+}
+"""Legacy variables that still work, each with the variable that replaces it."""
 
 
 @dataclass(frozen=True)
@@ -97,6 +104,17 @@ def _sdk_findings(inputs: ConfigInputs, effective: Mapping[str, str]) -> Iterato
                 "sdk-config-conflict",
                 f"{name} {directory} holds {SDK_CONFIG_FILE}, the QDash SDK's client "
                 "configuration; keep server files in a directory of their own",
+            )
+
+
+def _deprecated_findings(inputs: ConfigInputs) -> Iterator[Finding]:
+    """A warning for each legacy variable the shell or ``--env-file`` sets; it still works."""
+    for name, replacement in DEPRECATED_ENVS.items():
+        if inputs.environ.get(name, "").strip():
+            yield Finding(
+                "warning",
+                "deprecated-env-var",
+                f"{name} is a legacy name that still works; set {replacement} instead",
             )
 
 
@@ -376,7 +394,10 @@ def _hostname(url: str) -> str | None:
 def _public_port_findings(
     env: Mapping[str, str], effective: Mapping[str, str]
 ) -> Iterator[Finding]:
-    """Links built from a Compose ``UI_PORT`` or ``CLIENT_URL`` miss a managed instance's UI."""
+    """Links built from a Compose ``UI_PORT`` or ``CLIENT_URL`` miss a managed instance's UI.
+
+    A ``QDASH_PORT`` replaces ``UI_PORT`` in the instance, so ``UI_PORT`` is not checked then.
+    """
     api_port = effective.get("API_PORT", "").strip()
     client_url = env.get("CLIENT_URL", "").strip()
     if client_url:
@@ -394,6 +415,8 @@ def _public_port_findings(
                 "Compose UI port)",
             )
         return
+    if env.get("QDASH_PORT", "").strip():
+        return
     ui_port = env.get("UI_PORT", "").strip()
     # A value that is not a port is an error of its own and is never repeated here.
     if is_decimal(ui_port) and ui_port != api_port:
@@ -401,7 +424,8 @@ def _public_port_findings(
             "warning",
             "public-url",
             f"UI_PORT={ui_port} makes QDash links point at port {ui_port}, but this instance "
-            f"serves the web UI on {api_port}; unset UI_PORT unless a proxy serves it there",
+            f"serves the web UI on {api_port}; set QDASH_PORT instead, or unset UI_PORT "
+            "unless a proxy serves it there",
         )
 
 
@@ -438,6 +462,7 @@ def validate_config(
         *_caddy_findings(inputs),
         *_yaml_findings(yaml_problems),
         *_plugin_findings(effective, {path for path, _problem in yaml_problems}),
+        *_deprecated_findings(inputs),
     ]
     if container:
         findings.append(

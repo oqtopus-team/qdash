@@ -126,6 +126,18 @@ replacement; change it to `OneQubit` or `TwoQubit` as described in
 and save it again in QDash. Import `BaseTask` and its result types from `qdash.plugin_sdk`
 instead of `qdash.workflow.calibtasks`.
 
+#### One public port and one override directory
+
+`QDASH_PORT` is the port browsers open in both Docker Compose (Caddy's published port, `5714` when
+unset) and `qdash server start` (`5715` when unset), so one `.env` serves both. `UI_PORT` and,
+for `qdash server start`, `API_PORT` still work when `QDASH_PORT` is unset. Compose mounts
+`QDASH_CONFIG_OVERRIDE_DIR`, by default `./config.d`, at `/app/config.d`; the legacy
+`QDASH_CONFIG_OVERRIDE_PATH` still works. A deployment that relied on the previous defaults,
+`./config.local` (`compose.yaml`) or `./config` (`deploy/compose.yaml`), must move its override
+files to `./config.d` or set `QDASH_CONFIG_OVERRIDE_DIR` to the old directory.
+`qdash server config validate` warns (`deprecated-env-var`) about `UI_PORT` and
+`QDASH_CONFIG_OVERRIDE_PATH`.
+
 #### Compose services removed or renamed
 
 The `ui`, `deployment-service`, `calibration-migration`, `mongo-express`, and

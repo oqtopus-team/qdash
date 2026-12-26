@@ -178,8 +178,10 @@ open after the move.
 
 ## Open the Web UI, API, and Prefect
 
-Caddy is the only service browsers reach. It listens on `API_PORT` (`--port`), `5715` by
-default, and on the interface `--host` names, `127.0.0.1` by default:
+Caddy is the only service browsers reach. It listens on `--port`, else `QDASH_PORT`, else the
+legacy `API_PORT`, `5715` by default, and on the interface `--host` names, `127.0.0.1` by
+default. Docker Compose publishes its Caddy on the same `QDASH_PORT`, so one `.env` gives both
+deployments the same address:
 
 | Address | Serves |
 | --- | --- |
@@ -193,7 +195,7 @@ own.
 
 ### Start Without the Proxy
 
-`--no-proxy` starts no Caddy and downloads none. The API then serves the web UI on `API_PORT`,
+`--no-proxy` starts no Caddy and downloads none. The API then serves the web UI on that port,
 and `/prefect` is not available: open the **Prefect server** address in the services table
 instead.
 
@@ -264,14 +266,16 @@ and `qdash worker start` when the override directory does.
 
 QDash builds the links it returns to its own pages, such as the execution URL of a task run,
 from `CLIENT_URL`. Without it, they use the web UI address in the services table, such as
-`http://127.0.0.1:5715`, unless `UI_PORT` names another port. Open QDash at that address: a
+`http://127.0.0.1:5715`. Without `QDASH_PORT`, a legacy `UI_PORT` that names another port
+still sets the port of the links. Open QDash at that address: a
 browser signed in at `127.0.0.1` is not signed in at `localhost`. Links to a flow run in the Prefect UI use the same address plus `/prefect`, unless
 `QDASH_PREFECT_PUBLIC_URL` names another; `--ephemeral --demo` always links to its own Prefect.
 
 Set `CLIENT_URL` when browsers reach the instance at another address, such as through a reverse
-proxy that adds HTTPS, and leave `QDASH_PREFECT_PUBLIC_URL` unset. A Docker Compose `.env` sets
-`UI_PORT` and `CLIENT_URL` to the Compose UI port, so remove both from a file you pass with
-`--env-file`.
+proxy that adds HTTPS, and leave `QDASH_PREFECT_PUBLIC_URL` unset. A Docker Compose `.env` from
+`.env.example` sets only `QDASH_PORT`, so you can pass it with `--env-file` unchanged. An older
+`.env` also sets `UI_PORT` and `CLIENT_URL` to the Compose UI port: replace `UI_PORT` with
+`QDASH_PORT`, and remove a `CLIENT_URL` that names `localhost`.
 
 With `--no-proxy`, `QDASH_PREFECT_PUBLIC_URL` defaults to the **Prefect server** address. If you
 set it, the Prefect UI calls its API at that address plus `/api`, so serve the Prefect server at
@@ -297,7 +301,9 @@ override YAML file that does not parse, or a plugin configuration that cannot lo
 `plugins/*.yaml` file with an unknown setting or a `config` that an enabled, installed plugin's
 `config_schema` rejects. The messages name the plugin and the setting, never its value. It only
 warns about values left over from Docker
-Compose, such as `MONGO_HOST=mongo` or `/app/...` paths that do not exist:
+Compose, such as `MONGO_HOST=mongo` or `/app/...` paths that do not exist, and about legacy
+names that still work: `UI_PORT` (use `QDASH_PORT`) and `QDASH_CONFIG_OVERRIDE_PATH` (use
+`QDASH_CONFIG_OVERRIDE_DIR`) report `deprecated-env-var`:
 
 ```bash
 qdash server config validate --env-file ~/qdash/qdash.env
@@ -329,7 +335,7 @@ second `qdash server start` on a home that is already running exits with an erro
 Give each instance a home `/srv/qdash/<name>` and a settings file `/etc/qdash/<name>.env`, and
 choose three ports per instance:
 
-| Instance | `API_PORT` (Caddy) | `--prefect-port` | `--mongo-port` |
+| Instance | `QDASH_PORT` (Caddy) | `--prefect-port` | `--mongo-port` |
 | --- | --- | --- | --- |
 | `staging` | `6715` | `4210` | `27028` |
 | `dev` | `7715` | `4220` | `27038` |
@@ -340,7 +346,7 @@ Caddy takes any free port. Instances of one account reserve their ports in
 `/tmp/qdash-port-locks-<uid>`, so do not set `PrivateTmp=` in their systemd units.
 
 ```bash title="/etc/qdash/staging.env"
-API_PORT=6715
+QDASH_PORT=6715
 CLIENT_URL=https://staging.qdash.example.org
 QDASH_MAX_PARALLEL_WORKERS=4
 QDASH_DASK_WORKER_MEMORY_LIMIT=2GiB
@@ -442,7 +448,7 @@ supervisor's output; the services write to `logs/` in the home.
 
 ### Route Each Instance Through Caddy
 
-Each instance runs its own Caddy on its `API_PORT`. A Caddy server on the host can add HTTPS and
+Each instance runs its own Caddy on its `QDASH_PORT`. A Caddy server on the host can add HTTPS and
 give each instance one host name, which serves its web UI, API, and Prefect UI. The `CLIENT_URL`
 in each instance's file must name the same address:
 
