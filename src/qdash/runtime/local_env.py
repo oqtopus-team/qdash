@@ -3,8 +3,7 @@
 Every child inherits the shell's environment with the instance's own ports, homes, and Prefect
 database, so it never reaches another instance's services; ``QDASH_PORT`` (or the legacy
 ``API_PORT``) and ``UI_DEV_PORT`` count as ports the user chose. ``--ephemeral --demo`` also drops
-the host's hardware configuration and credentials (:data:`DEMO_DROPPED_PREFIXES`,
-:data:`DEMO_DROPPED_NAMES`).
+the host's hardware configuration and credentials (:func:`instance_environ`).
 """
 
 from __future__ import annotations
@@ -14,6 +13,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from qdash.runtime.child_env import is_provider_env
 from qdash.runtime.env_file import API_PORT_ENV, PUBLIC_PORT_ENV, normalize_api_port
 from qdash.runtime.paths import CONFIG_OVERRIDE_DIR_ENV, CONFIG_TREE_ENVS, select_config_tree
 
@@ -36,26 +36,44 @@ PREFECT_UI_API_URL_ENV = "PREFECT_SERVER_UI_API_URL"
 MANAGED_PROXY_ENV = "QDASH_MANAGED_PROXY"
 """Tells the API whether the managed Caddy runs, as in ``qdash.common.capabilities``."""
 MANAGED_MCP_ENV = "QDASH_MANAGED_MCP"
-"""Tells the API whether the managed ``qdash-mcp`` runs, as in ``qdash.common.capabilities``."""
+"""Tells the API whether the instance serves ``/mcp`` itself, with its ``qdash-mcp`` or Agent
+Runtime, as in ``qdash.common.capabilities``."""
+MANAGED_AGENT_RUNTIME_ENV = "QDASH_MANAGED_AGENT_RUNTIME"
+"""Tells the API whether the managed Agent Runtime runs, as in ``qdash.common.capabilities``."""
 PREFECT_SERVE_BASE = "/prefect"
 """Where Caddy serves Prefect; ``compose.yaml`` sets the same base path."""
 
 DEMO_DROPPED_PREFIXES = (
-    "QUBEX_", "QIBOLAB_", "QDASH_SLACK_", "SLACK_", "OPENAI_", "ANTHROPIC_", "GEMINI_",
-    "CLASSIFIER_", "CF_ACCESS_", "AWS_", "METRIC_RUNNER_",
+    "QUBEX_", "QIBOLAB_", "QDASH_SLACK_", "SLACK_", "METRIC_RUNNER_", "AGENT_RUNTIME_",
+    "AGENT_SANDBOX_", "QDASH_AGENT_",
 )  # fmt: skip
-"""Hardware-backend settings, service credentials (``AWS_*`` holds the Bedrock token), and the
-host's metric script runner, which an ephemeral demo never inherits."""
+"""Hardware-backend settings, service credentials, and the host's metric script runner and Agent
+Runtime settings, which an ephemeral demo never inherits. Nor does it inherit the variables of
+model providers (:func:`qdash.runtime.child_env.is_provider_env`)."""
 DEMO_DROPPED_NAMES = (
     "QUBEX_CONFIG_PATH", "CONFIG_PATH", "HARDWARE_CONFIG_TYPE", "QDASH_CONFIG_DIR",
     "QDASH_CONFIG_OVERRIDE_DIR", "QDASH_CONFIG_OVERRIDE_PATH", "CONFIG_REPO_URL",
     "KNOWLEDGE_REPO_URL", "GITHUB_TOKEN", "GITHUB_USER", "QDASH_GIT_TOKEN", "TUNNEL_TOKEN",
     "PI_AGENT_RUNTIME_URL", "AGENT_RUNTIME_TOKEN", "AGENT_RUNTIME_TOKEN_FILE", "QDASH_MCP_URL",
+    "AGENT_EXEC_SOCKET",
     "QDASH_ADMIN_USERNAME", "QDASH_ADMIN_PASSWORD", "POSTGRES_USER", "POSTGRES_PASSWORD",
 )  # fmt: skip
 """Lab configuration, service addresses, tokens, and admin logins an ephemeral demo never inherits.
 
 Without ``QDASH_CONFIG_DIR`` the demo reads the configuration bundled with QDash."""
+
+
+def instance_environ(environ: Mapping[str, str], *, isolated_demo: bool) -> dict[str, str]:
+    """``environ`` as this instance may use it: ``isolated_demo`` drops the host's settings."""
+    if not isolated_demo:
+        return dict(environ)
+    return {
+        name: value
+        for name, value in environ.items()
+        if not name.startswith(DEMO_DROPPED_PREFIXES)
+        and name not in DEMO_DROPPED_NAMES
+        and not is_provider_env(name)
+    }
 
 
 def _with_own_bin(env: dict[str, str]) -> dict[str, str]:
@@ -110,7 +128,9 @@ def service_env(
     ``/prefect`` then, unless that is set; when it is, the Prefect UI calls its API at
     ``<that URL>/api``, so a reverse proxy in front of the Prefect server serves both.
 
-    ``managed_mcp`` says whether the instance runs its own ``qdash-mcp`` behind that Caddy.
+    ``managed_mcp`` says whether the instance serves ``/mcp`` itself behind that Caddy. With
+    ``ports.agent_internal``, the API uses the managed Agent Runtime on that port, with the
+    secret in ``<home>/config/agent-runtime.token`` instead of an inherited one.
 
     ``public_host`` is the host of the address the services table shows. Links to the port this
     instance serves use it, because the sign-in cookie belongs to one host: ``localhost`` and
@@ -131,15 +151,13 @@ def service_env(
     Leaving the variable unset would not do, because ``resolve_config_override_dir`` then falls
     back to a container's ``/app/config.d``.
     """
-    env = _with_own_bin(dict(os.environ if environ is None else environ))
+    given = os.environ if environ is None else environ
+    env = _with_own_bin(instance_environ(given, isolated_demo=isolated_demo))
     # Another spelling would compete with the API_PORT set below.
     normalize_api_port(env)
     for name in ("MONGO_INITDB_ROOT_USERNAME", "MONGO_INITDB_ROOT_PASSWORD"):
         env.pop(name, None)
     if isolated_demo:
-        for name in list(env):
-            if name.startswith(DEMO_DROPPED_PREFIXES) or name in DEMO_DROPPED_NAMES:
-                del env[name]
         env["DEFAULT_BACKEND"] = DEMO_BACKEND
     # Prefect reads PREFECT_SERVER_DATABASE_* before the PREFECT_API_DATABASE_* aliases, so an
     # inherited value under either name would take the managed server off its own database.
@@ -160,7 +178,13 @@ def service_env(
         "PREFECT_SERVER_API_PORT": str(ports.prefect),
         MANAGED_PROXY_ENV: "true" if proxy else "false",
         MANAGED_MCP_ENV: "true" if managed_mcp else "false",
+        MANAGED_AGENT_RUNTIME_ENV: "true" if ports.agent_internal is not None else "false",
     }
+    if ports.agent_internal is not None:
+        # The API and the runtime would prefer an inherited token to the file.
+        env.pop("AGENT_RUNTIME_TOKEN", None)
+        env["AGENT_RUNTIME_TOKEN_FILE"] = str(layout.agent_token_file)
+        env["PI_AGENT_RUNTIME_URL"] = f"http://{LOOPBACK}:{ports.agent_internal}"
     if not env.get("MONGO_DB_NAME", "").strip():
         env["MONGO_DB_NAME"] = "qdash"
     if isolated_demo or not env.get("QDASH_LOG_DIR", "").strip():
@@ -270,6 +294,7 @@ def explicit_ports(
             ("mongo", local.mongo_port),
             ("ui_dev", local.ui_dev_port if ui_dev else None),
             ("mcp_internal", local.mcp_port),
+            ("agent_internal", local.agent_port),
         )
         if value is not None
     }

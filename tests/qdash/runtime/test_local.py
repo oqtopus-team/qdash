@@ -811,7 +811,8 @@ def test_the_services_table_lists_what_the_instance_does_not_serve(
 
     monkeypatch.delenv("QDASH_MCP_URL", raising=False)
     missing = (
-        "Agent Runtime (needs PI_AGENT_RUNTIME_URL); "
+        "Agent Runtime (needs a model credential such as OPENAI_API_KEY, or "
+        "PI_AGENT_RUNTIME_URL); "
         "isolated metric script runner (Docker Compose only)"
     )
     no_mcp = "remote MCP endpoint (/mcp) (managed qdash-mcp is off)"

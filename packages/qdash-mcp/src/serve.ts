@@ -12,10 +12,9 @@ import { type AddressInfo, isIP, type Socket } from "node:net";
 import type { ServerAssets } from "./assets.ts";
 import { codeModeByEnv } from "./code-mode.ts";
 import type { StdioDiagnostics } from "./diagnostics.ts";
+import { parseListenArgs, type Environment } from "./listen-args.ts";
 import { createQDashMcpHandler, isMcpRequestTarget } from "./server.ts";
 import { readOnlyByEnv } from "./write-mode.ts";
-
-type Environment = Readonly<Record<string, string | undefined>>;
 
 export const DEFAULT_SERVE_HOST = "127.0.0.1";
 export const DEFAULT_SERVE_PORT = 8003;
@@ -56,15 +55,6 @@ export type ServeArgs =
   | { kind: "help" }
   | { kind: "error"; message: string };
 
-/** The non-blank value of the first of `names` that `env` sets, with its name. */
-function firstSet(env: Environment, names: readonly string[]): [string, string] | undefined {
-  for (const name of names) {
-    const value = env[name]?.trim();
-    if (value) return [name, value];
-  }
-  return undefined;
-}
-
 /** Whether `value` is an http(s) URL without credentials, which fetch would refuse. */
 function isHttpUrl(value: string): boolean {
   try {
@@ -75,43 +65,14 @@ function isHttpUrl(value: string): boolean {
   }
 }
 
-/** Whether `value` is an IP address or a host name, and so no URL pasted by mistake. */
-function isHost(value: string): boolean {
-  return isIP(value) !== 0 || /^[A-Za-z0-9]([A-Za-z0-9._-]{0,251}[A-Za-z0-9])?$/.test(value);
-}
-
 /** The configuration of `qdash-mcp serve`: an option wins over its variable. */
 export function parseServeArgs(argv: readonly string[], env: Environment): ServeArgs {
   const error = (message: string): ServeArgs => ({ kind: "error", message });
-  const given = new Map<string, string>();
-  for (let index = 0; index < argv.length; index += 1) {
-    const arg = argv[index] ?? "";
-    const equals = arg.startsWith("--") ? arg.indexOf("=") : -1;
-    const flag = equals === -1 ? arg : arg.slice(0, equals);
-    if (flag === "--help" || flag === "-h") return { kind: "help" };
-    if (flag !== "--host" && flag !== "--port") {
-      // Only the name of an option is repeated: anything else may be a pasted credential.
-      return error(
-        /^--?[a-z][a-z-]*$/i.test(flag) ? `unknown option: ${flag}` : "unexpected argument",
-      );
-    }
-    if (given.has(flag)) return error(`${flag} is given more than once`);
-    const value = equals === -1 ? argv[(index += 1)] : arg.slice(equals + 1);
-    if (!value || (equals === -1 && value.startsWith("--"))) return error(`${flag} needs a value`);
-    given.set(flag, value);
-  }
-  const option = (flag: string): [string, string] | undefined => {
-    const value = given.get(flag);
-    return value === undefined ? undefined : [flag, value];
-  };
-  const host = option("--host") ?? firstSet(env, ["QDASH_MCP_HOST"]);
-  if (host && !isHost(host[1])) {
-    return error(`${host[0]} must be an IP address or a host name, without a scheme or port`);
-  }
-  const port = option("--port") ?? firstSet(env, ["QDASH_MCP_PORT", "PORT"]);
-  if (port && !(/^\d{1,5}$/.test(port[1]) && Number(port[1]) < 65536)) {
-    return error(`${port[0]} must be a port between 0 and 65535`);
-  }
+  const listenArgs = parseListenArgs(argv, env, {
+    host: ["QDASH_MCP_HOST"],
+    port: ["QDASH_MCP_PORT", "PORT"],
+  });
+  if (listenArgs.kind !== "run") return listenArgs;
   // The messages name the variable only: a value may hold a credential pasted by mistake.
   const baseUrl = env.QDASH_BASE_URL?.trim();
   if (!baseUrl) return error("QDASH_BASE_URL is required: set it to the QDash API's address");
@@ -127,8 +88,8 @@ export function parseServeArgs(argv: readonly string[], env: Environment): Serve
   return {
     kind: "run",
     config: {
-      host: host?.[1] ?? DEFAULT_SERVE_HOST,
-      port: port ? Number(port[1]) : DEFAULT_SERVE_PORT,
+      host: listenArgs.host ?? DEFAULT_SERVE_HOST,
+      port: listenArgs.port ?? DEFAULT_SERVE_PORT,
       baseUrl,
       ...(webUrl ? { webUrl } : {}),
       enableWrites: !readOnlyByEnv(env),

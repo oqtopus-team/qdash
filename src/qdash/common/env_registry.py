@@ -79,7 +79,7 @@ def _specs() -> tuple[EnvVarSpec, ...]:
         # Directories
         s("QDASH_HOME", "paths", ("runtime",), kind="path", host_only=True,
           description="Home of a managed local instance; default $XDG_DATA_HOME/qdash"),
-        s("QDASH_CONFIG_DIR", "paths", _SERVER, kind="path",
+        s("QDASH_CONFIG_DIR", "paths", (*_SERVER, "agent-runtime"), kind="path",
           description="QDash configuration tree; Compose sets /app/config"),
         s("QDASH_CONFIG_OVERRIDE_DIR", "paths", (*_SERVER, "agent-runtime", "compose"),
           kind="path",
@@ -116,6 +116,9 @@ def _specs() -> tuple[EnvVarSpec, ...]:
           description="caddy binary instead of the pinned download"),
         s("QDASH_MCP_PATH", "paths", ("runtime",), kind="path", host_only=True,
           description="qdash-mcp binary instead of the one of the QDash release"),
+        s("QDASH_AGENT_RUNTIME_PATH", "paths", ("runtime",), kind="path", host_only=True,
+          description="qdash-agent-runtime binary instead of the one of the QDash release; the "
+          "managed instance then runs it without a model credential too"),
         s("XDG_DATA_HOME", "system", ("runtime",), kind="path", host_only=True),
         s("XDG_CONFIG_HOME", "system", ("runtime", "client"), kind="path", host_only=True),
         s("XDG_STATE_HOME", "system", ("worker",), kind="path", host_only=True),
@@ -134,9 +137,10 @@ def _specs() -> tuple[EnvVarSpec, ...]:
           description="Browser-facing Prefect UI; empty means <public_url>/prefect"),
         s("QDASH_MANAGED_PROXY", "public", ("api", "runtime"), kind="bool", host_only=True,
           description="Whether the managed instance runs its Caddy; the instance sets it"),
-        # Remote MCP: qdash-mcp, in the Agent Runtime or beside a managed instance
+        # Remote MCP: in the Agent Runtime, or qdash-mcp beside a managed instance
         s("QDASH_MANAGED_MCP", "public", ("api", "runtime"), kind="bool", host_only=True,
-          description="Whether the managed instance runs its qdash-mcp; the instance sets it"),
+          description="Whether the managed instance serves /mcp with its qdash-mcp or Agent "
+          "Runtime; the instance sets it"),
         s("QDASH_MCP_URL", "public", ("api", "runtime"), kind="url", host_only=True,
           description="MCP server the managed Caddy serves at /mcp instead of its qdash-mcp"),
         s("QDASH_MCP_VERSION", "public", ("runtime",), host_only=True,
@@ -192,7 +196,14 @@ def _specs() -> tuple[EnvVarSpec, ...]:
         s("TIMEZONE", "api", ("api", "caddy", "runtime"), default="Asia/Tokyo"),
         s("QDASH_SLOW_REQUEST_MS", "api", ("api",), default="500", kind="int"),
         s("PI_AGENT_RUNTIME_URL", "agent", ("api", "compose"), kind="url",
-          description="Agent Runtime the API calls; unset turns the AI features off in the UI"),
+          description="Agent Runtime the API calls; without it, qdash server start runs its "
+          "own once a model credential is set, and the AI features are off otherwise"),
+        s("QDASH_AGENT_RUNTIME_VERSION", "agent", ("runtime",), host_only=True,
+          description="QDash release whose qdash-agent-runtime is downloaded; default the "
+          "installed one"),
+        s("QDASH_MANAGED_AGENT_RUNTIME", "agent", ("api", "runtime"), kind="bool",
+          host_only=True,
+          description="Whether the managed instance runs its Agent Runtime; the instance sets it"),
         s("METRIC_RUNNER_MODE", "api", ("api",), default="socket",
           description="local runs metric scripts inside the API process, for development"),
         s("METRIC_RUNNER_SOCKET", "api", ("api",), default="/run/metric-runner/metric.sock",
@@ -267,6 +278,22 @@ def _specs() -> tuple[EnvVarSpec, ...]:
         s("QDASH_ADMIN_PASSWORD", "auth", ("api", "runtime"), secret=True),
         s("AGENT_RUNTIME_TOKEN", "auth", ("api", "agent-runtime"), secret=True),
         s("AGENT_RUNTIME_TOKEN_FILE", "auth", ("api", "agent-runtime"), kind="path"),
+        # Agent Runtime: set by Compose, its image, or the managed instance
+        s("AGENT_RUNTIME_HOST", "agent", _AGENT,
+          description="Interface the Agent Runtime binds; empty means every interface"),
+        s("PORT", "agent", _AGENT, default="8002", kind="port",
+          description="Port the Agent Runtime binds"),
+        s("AGENT_STATE_DIR", "agent", _AGENT, default="/app/state", kind="path",
+          description="Durable conversations"),
+        s("PI_CODING_AGENT_DIR", "agent", _AGENT, default="/app/.pi-agent", kind="path",
+          description="Generated model settings"),
+        s("AGENT_WORK_DIR", "agent", _AGENT, default="/app/workspace", kind="path",
+          description="Working directory of the agent's own process"),
+        s("AGENT_SANDBOX_SOCKET", "agent", (*_AGENT, "compose"), kind="path",
+          description="Socket of the agent-sandbox container; without it the agent has no shell "
+          "or files"),
+        s("AGENT_EXEC_SOCKET", "agent", (*_AGENT, "compose"), kind="path",
+          description="Legacy name of AGENT_SANDBOX_SOCKET"),
         # Agent models
         s("QDASH_AGENT_PROFILE", "agent", _AGENT),
         s("OPENAI_API_KEY", "agent", _AGENT, secret=True),

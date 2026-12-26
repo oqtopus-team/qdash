@@ -15,11 +15,13 @@ Without Docker, the command runs every dependency itself, as children of one sup
 6. With ``--dev`` in a source checkout, unless ``--no-ui`` or ``--ui-dir``: the Vite dev server
    (``bun run --cwd ui dev``) with hot reload, on a loopback port.
 7. ``qdash-mcp`` (:mod:`qdash.runtime.local_mcp`), the remote MCP server, on a free loopback
-   port, unless ``--no-mcp`` or an external MCP server or Agent Runtime is configured.
-8. Caddy (:mod:`qdash.runtime.local_caddy`), the public port: the web UI at ``/``, the API at
+   port, unless ``--no-mcp``, an external MCP server or Agent Runtime, or the next service.
+8. ``qdash-agent-runtime`` (:mod:`qdash.runtime.local_agent_runtime`), the AI features and
+   ``/mcp``, on a free loopback port, once a model credential is set and unless ``--no-agent``.
+9. Caddy (:mod:`qdash.runtime.local_caddy`), the public port: the web UI at ``/``, the API at
    ``/api``, Prefect at ``/prefect``, and the remote MCP endpoint at ``/mcp``, with the routes
    of the Docker Compose stack.
-9. ``qdash worker start``, unless ``--no-worker``.
+10. ``qdash worker start``, unless ``--no-worker``.
 
 ``--no-proxy`` starts no Caddy: the API listens on the public port and serves the built web UI
 itself, ``/prefect`` and ``/mcp`` are not served, and the managed Vite is a second public port whose origin
@@ -49,6 +51,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from qdash.common.capabilities import AGENT_RUNTIME_URL_ENV
 from qdash.runtime import console as ui
 from qdash.runtime.instance import (
     InstanceLayout,
@@ -61,6 +64,17 @@ from qdash.runtime.instance import (
     read_state,
     write_state,
 )
+from qdash.runtime.local_agent_runtime import (
+    AGENT_RUNTIME_SERVICE,
+    AgentRuntimePlan,
+    agent_runtime_service,
+    agent_serves_mcp,
+    load_or_create_agent_token,
+    prepare_agent_runtime,
+    runs_managed_agent_runtime,
+    starts_managed_agent_runtime,
+    unreleased_agent_runtime,
+)
 from qdash.runtime.local_caddy import (
     PROXIED_API_SERVICE,
     ProxyPlan,
@@ -72,6 +86,7 @@ from qdash.runtime.local_env import (
     DEMO_BACKEND,
     LOOPBACK,
     explicit_ports,
+    instance_environ,
     public_port_from_env,
     service_env,
     ui_dev_port_from_env,
@@ -143,6 +158,7 @@ PORT_NAMES = {
     "mongo": "MongoDB",
     "ui_dev": VITE_SERVICE,
     "mcp_internal": MCP_SERVICE,
+    "agent_internal": AGENT_RUNTIME_SERVICE,
 }
 
 
@@ -164,9 +180,13 @@ class LocalOptions:
     """Serve the web UI, the API, and Prefect behind the managed Caddy."""
     caddy_path: str | None = None
     mcp: bool = True
-    """Run ``qdash-mcp`` for ``/mcp``, unless an external server is configured."""
+    """Serve ``/mcp`` with ``qdash-mcp`` or the Agent Runtime, unless with an external server."""
     mcp_path: str | None = None
     mcp_port: int | None = None
+    agent: bool = True
+    """Run the Agent Runtime once a model credential is set, unless an external one is."""
+    agent_path: str | None = None
+    agent_port: int | None = None
 
     @property
     def isolated_demo(self) -> bool:
@@ -187,6 +207,8 @@ class Ports:
     """The loopback port of the API behind Caddy; None with ``--no-proxy``."""
     mcp_internal: int | None = None
     """The loopback port of the managed ``qdash-mcp``; None when it does not run."""
+    agent_internal: int | None = None
+    """The loopback port of the managed Agent Runtime; None when it does not run."""
 
     def by_name(self) -> dict[str, int]:
         ports = {"api": self.api, "prefect": self.prefect, "mongo": self.mongo}
@@ -196,6 +218,8 @@ class Ports:
             ports["api_internal"] = self.api_internal
         if self.mcp_internal is not None:
             ports["mcp_internal"] = self.mcp_internal
+        if self.agent_internal is not None:
+            ports["agent_internal"] = self.agent_internal
         return ports
 
 
@@ -233,7 +257,8 @@ def resolve_ports(
     because in an existing ``.env`` it names the Compose MongoDB. ``ui_dev`` adds the port of
     the managed Vite dev server, which also follows ``UI_DEV_PORT``. With the proxy, the API
     port is Caddy's, and the API itself always gets a free loopback port, as does the managed
-    ``qdash-mcp`` unless ``--mcp-port`` names one.
+    ``qdash-mcp`` unless ``--mcp-port`` names one, and the Agent Runtime unless ``--agent-port``
+    does.
     """
     from qdash.runtime.server import UI_DEV_PORT
 
@@ -241,11 +266,14 @@ def resolve_ports(
     ui_dev_port = None
     if ui_dev:
         ui_dev_port = local.ui_dev_port or ui_dev_port_from_env(environ)
+    given = instance_environ(
+        os.environ if environ is None else environ, isolated_demo=local.isolated_demo
+    )
+    managed_agent = starts_managed_agent_runtime(
+        given, agent_enabled=local.agent, agent_path=local.agent_path
+    )
     managed_mcp = runs_managed_mcp(
-        os.environ if environ is None else environ,
-        proxy=local.proxy,
-        mcp=local.mcp,
-        isolated_demo=local.isolated_demo,
+        given, proxy=local.proxy, mcp=local.mcp, managed_agent=managed_agent
     )
     prefect_port, mongo_port = local.prefect_port, local.mongo_port
     if not local.ephemeral:
@@ -256,7 +284,14 @@ def resolve_ports(
             ui_dev_port = ui_dev_port or UI_DEV_PORT
     taken = {
         port
-        for port in (api_port, prefect_port, mongo_port, ui_dev_port, local.mcp_port)
+        for port in (
+            api_port,
+            prefect_port,
+            mongo_port,
+            ui_dev_port,
+            local.mcp_port,
+            local.agent_port,
+        )
         if port is not None
     }
 
@@ -277,6 +312,7 @@ def resolve_ports(
         ui_dev=(ui_dev_port or unique()) if ui_dev else None,
         api_internal=unique() if local.proxy else None,
         mcp_internal=(local.mcp_port or unique()) if managed_mcp else None,
+        agent_internal=(local.agent_port or unique()) if managed_agent else None,
     )
 
 
@@ -504,8 +540,20 @@ class Plan:
     """The managed Caddy, with ``ports.api_internal``; None with ``--no-proxy``."""
     mcp: McpPlan | None = None
     """The managed ``qdash-mcp``, with ``ports.mcp_internal``; None when it does not run."""
+    agent: AgentRuntimePlan | None = None
+    """The managed Agent Runtime, with ``ports.agent_internal``; None when it does not run."""
     port_lock: PortLock | None = None
     """The reservation of ``ports.api`` that :func:`run_local_server` holds for Caddy."""
+
+    @property
+    def agent_mcp(self) -> bool:
+        """Whether the managed Agent Runtime serves ``/mcp``."""
+        return self.agent is not None and self.agent.serves_mcp
+
+    @property
+    def managed_mcp(self) -> bool:
+        """Whether this instance serves ``/mcp`` itself."""
+        return self.mcp is not None or self.agent_mcp
 
 
 def build_steps(plan: Plan, server: ServerOptions, local: LocalOptions) -> list[Step]:
@@ -525,7 +573,7 @@ def build_steps(plan: Plan, server: ServerOptions, local: LocalOptions) -> list[
             ui_port=vite_port,
             isolated_demo=local.isolated_demo,
             proxy=plan.proxy is not None,
-            managed_mcp=plan.mcp is not None,
+            managed_mcp=plan.managed_mcp,
             public_host=host,
         )
         for credentials in (None, plan.credentials)
@@ -630,7 +678,27 @@ def build_steps(plan: Plan, server: ServerOptions, local: LocalOptions) -> list[
                 ready=http_ready,
             )
         )
+    if plan.agent is not None:
+        if ports.agent_internal is None:
+            msg = "the managed Agent Runtime needs a port of its own"
+            raise SupervisorError(msg)
+        steps.append(
+            agent_runtime_service(
+                plan.agent,
+                layout,
+                base_env=plain_env,
+                api_port=api_port,
+                public_url=public_url,
+                agent_port=ports.agent_internal,
+                ready=http_ready,
+            )
+        )
     if plan.proxy is not None:
+        # Only an Agent Runtime the user names is an upstream of /mcp by its address; whether the
+        # managed one serves it is mcp_port, so --no-mcp holds for it too.
+        caddy_base = dict(plain_env)
+        if plan.agent is not None:
+            del caddy_base[AGENT_RUNTIME_URL_ENV]
         if plan.mcp is not None:
             if ports.mcp_internal is None:
                 msg = "the managed qdash-mcp needs a port of its own"
@@ -649,7 +717,7 @@ def build_steps(plan: Plan, server: ServerOptions, local: LocalOptions) -> list[
             caddy_service(
                 plan.proxy,
                 layout,
-                base_env=plain_env,
+                base_env=caddy_base,
                 host=server.host,
                 public_url=public_url,
                 port=ports.api,
@@ -657,7 +725,7 @@ def build_steps(plan: Plan, server: ServerOptions, local: LocalOptions) -> list[
                 prefect_port=ports.prefect,
                 ui_dir=plan.ui_dir,
                 vite_port=vite_port,
-                mcp_port=ports.mcp_internal if plan.mcp is not None else None,
+                mcp_port=ports.agent_internal if plan.agent_mcp else ports.mcp_internal,
                 ready=http_ready,
                 port_lock=plan.port_lock,
             )
@@ -743,6 +811,64 @@ def _prepare_managed_mcp(
     return None
 
 
+def _prepare_managed_agent(
+    local: LocalOptions,
+    ports: Ports,
+    environ: Mapping[str, str],
+    reporter: ConsoleReporter,
+    cancelled: Callable[[], bool],
+) -> AgentRuntimePlan | None:
+    """The Agent Runtime to run, with a port in ``ports``, or None.
+
+    A QDash build without a release has no binary to download. Only the AI features are missing
+    then, so the start goes on with a warning, unless ``--agent-port`` asked for the server.
+    """
+    if ports.agent_internal is not None:
+        serves_mcp = agent_serves_mcp(environ, proxy=local.proxy, mcp=local.mcp)
+        return prepare_agent_runtime(
+            local.agent_path,
+            reporter,
+            environ=environ,
+            serves_mcp=serves_mcp,
+            cancelled=cancelled,
+        )
+    problem = unreleased_agent_runtime(
+        environ, agent_enabled=local.agent, agent_path=local.agent_path
+    )
+    if problem is None:
+        return None
+    if local.agent_port is not None:
+        raise problem
+    reporter.warn(f"Starting without the Agent Runtime (AI features): {problem}")
+    return None
+
+
+def _warn_unused_options(
+    local: LocalOptions, ports: Ports, environ: Mapping[str, str], reporter: ConsoleReporter
+) -> None:
+    """Name the ``--mcp-*`` and ``--agent-*`` options that this start does not use."""
+    external_agent = bool(environ.get(AGENT_RUNTIME_URL_ENV, "").strip())
+    if local.agent_path is not None or local.agent_port is not None:
+        if external_agent:
+            reporter.warn(
+                f"{AGENT_RUNTIME_URL_ENV} names the Agent Runtime; --agent-path and --agent-port "
+                "are not used"
+            )
+        elif not runs_managed_agent_runtime(
+            environ, agent_enabled=local.agent, agent_path=local.agent_path
+        ):
+            reporter.warn(
+                "No Agent Runtime starts, so --agent-port is not used: set a model credential "
+                "such as OPENAI_API_KEY, or pass --agent-path"
+            )
+    if local.proxy and (local.mcp_path is not None or local.mcp_port is not None):
+        serving = external_mcp_env(environ)
+        if serving is None and ports.agent_internal is not None:
+            serving = "The managed Agent Runtime"
+        if serving is not None:
+            reporter.warn(f"{serving} serves /mcp; --mcp-path and --mcp-port are not used")
+
+
 def prepare(
     server: ServerOptions,
     local: LocalOptions,
@@ -774,12 +900,11 @@ def prepare(
     ui_dir = None if ui_checkout is not None else resolve_ui_dir(server)
     bun = check_vite_tools(ui_checkout) if ui_checkout is not None else "bun"
     check_ports({PORT_NAMES[name]: port for name, port in ports.by_name().items()})
+    environ = instance_environ(os.environ, isolated_demo=local.isolated_demo)
     if local.proxy:
-        external = external_mcp_env(os.environ, isolated_demo=local.isolated_demo)
         # Refuses an unusable address before anything is downloaded.
-        external_mcp_upstream(os.environ, isolated_demo=local.isolated_demo)
-        if external is not None and (local.mcp_path is not None or local.mcp_port is not None):
-            reporter.warn(f"{external} serves /mcp; --mcp-path and --mcp-port are not used")
+        external_mcp_upstream(environ)
+    _warn_unused_options(local, ports, environ, reporter)
 
     reporter.step("Resolving mongod")
     resolved = resolve_mongod(
@@ -799,6 +924,7 @@ def prepare(
         mcp = _prepare_managed_mcp(local, reporter, cancelled)
         if mcp is None:
             ports = replace(ports, mcp_internal=None)
+    agent = _prepare_managed_agent(local, ports, environ, reporter, cancelled)
 
     layout.create()
     marker_path = layout.mongo_dir / DATA_MARKER_NAME
@@ -807,6 +933,8 @@ def prepare(
     if marker is None:
         write_data_marker(marker_path, DataMarker(version=format_version(version)))
     credentials = load_or_create_credentials(layout.credentials_file)
+    if agent is not None:
+        load_or_create_agent_token(layout.agent_token_file)
     return Plan(
         layout=layout,
         ports=ports,
@@ -818,6 +946,7 @@ def prepare(
         bun=bun,
         proxy=proxy,
         mcp=mcp,
+        agent=agent,
     )
 
 
@@ -831,7 +960,7 @@ def unavailable_features(plan: Plan, local: LocalOptions) -> str | None:
         None,
         isolated_demo=local.isolated_demo,
         proxy=plan.proxy is not None,
-        managed_mcp=plan.mcp is not None,
+        managed_mcp=plan.managed_mcp,
     )
     return format_unavailable_features(resolve_runtime_capabilities(env))
 
@@ -864,6 +993,7 @@ def _state(
             **({"Not available": unavailable} if unavailable is not None else {}),
         },
         ui=plan.ui_dir is not None,
+        agent_mcp=plan.agent_mcp,
         instance_id=instance_id,
     )
 

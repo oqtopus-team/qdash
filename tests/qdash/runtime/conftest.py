@@ -15,6 +15,7 @@ import pytest
 
 from qdash.runtime import port_lock, processes
 from qdash.runtime.instance import InstanceLayout
+from qdash.runtime.local_agent_runtime import has_llm_provider_config
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -31,6 +32,15 @@ def _private_host_state(
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path_factory.mktemp("cache")))
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path_factory.mktemp("data")))
     monkeypatch.delenv("QDASH_HOME", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _no_inherited_agent_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A model credential of the shell running the tests would start an Agent Runtime."""
+    settings = ("AGENT_", "QDASH_AGENT_", "PI_AGENT_RUNTIME_URL", "QDASH_MANAGED_")
+    for name, value in list(os.environ.items()):
+        if has_llm_provider_config({name: value}) or name.startswith(settings):
+            monkeypatch.delenv(name)
 
 
 class Recorder:

@@ -5,7 +5,7 @@ Unless ``--no-proxy``, the local runtime (:mod:`qdash.runtime.local`) runs the o
 files of the Docker Compose stack, unchanged. Caddy listens on ``--host`` and the public port
 and serves the web UI at ``/``, the API at ``/api``, and Prefect at ``/prefect`` after a QDash
 access check, and the remote MCP endpoint at ``/mcp`` (:mod:`qdash.runtime.local_mcp`); the API,
-Prefect, and ``qdash-mcp`` listen on loopback only. The environment tells the
+Prefect, ``qdash-mcp``, and the Agent Runtime listen on loopback only. The environment tells the
 Caddyfiles where this instance's upstreams and files are, so instances share nothing.
 
 With ``--dev`` and a managed Vite dev server, ``Caddyfile.dev`` takes the place of
@@ -13,7 +13,7 @@ With ``--dev`` and a managed Vite dev server, ``Caddyfile.dev`` takes the place 
 
 ``/mcp`` goes to the server that ``QDASH_MCP_URL`` names, else to the external Agent Runtime
 that ``PI_AGENT_RUNTIME_URL`` names, such as the Agent Runtime container, else to the managed
-``qdash-mcp`` (:func:`mcp_upstream`). Without any of them, it goes to this instance's own API,
+Agent Runtime or ``qdash-mcp`` (:func:`mcp_upstream`). Without any of them, it goes to this instance's own API,
 which answers 404, so the bearer tokens it carries never leave the instance.
 """
 
@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING
 
 from qdash.runtime import console as ui
 from qdash.runtime.caddy import CaddyError
+from qdash.runtime.local_agent_runtime import AGENT_RUNTIME_SERVICE
 from qdash.runtime.local_env import LOOPBACK, PREFECT_SERVE_BASE
 from qdash.runtime.local_mcp import MCP_PATH, MCP_SERVICE, external_mcp_upstream
 from qdash.runtime.port_lock import PortLock
@@ -112,7 +113,7 @@ def mcp_upstream(base: Mapping[str, str], api: str, mcp_port: int | None = None)
     """Where Caddy sends ``/mcp``.
 
     The server of ``QDASH_MCP_URL``, else the Agent Runtime of ``PI_AGENT_RUNTIME_URL``, else the
-    managed ``qdash-mcp`` on ``mcp_port``, else ``api``. Raises :class:`CaddyError` for a URL
+    managed server on ``mcp_port``, else ``api``. Raises :class:`CaddyError` for a URL
     Caddy cannot proxy to; the message never repeats it.
     """
     managed = None if mcp_port is None else f"{LOOPBACK}:{mcp_port}"
@@ -133,7 +134,8 @@ def caddy_env(
 ) -> dict[str, str]:
     """The variables the Caddyfiles read, on top of the children's environment ``base``.
 
-    ``mcp_port`` is the port of the managed ``qdash-mcp``; None when it does not run.
+    ``mcp_port`` is the port of the managed ``qdash-mcp`` or Agent Runtime that serves ``/mcp``;
+    None when neither does.
     """
     api = f"{LOOPBACK}:{api_port}"
     vite = {} if vite_port is None else {"QDASH_UI_UPSTREAM": f"{LOOPBACK}:{vite_port}"}
@@ -297,12 +299,16 @@ def proxied_endpoints(state: InstanceState, states: Mapping[str, str]) -> list[u
         PROXIED_API_SERVICE: ("API", f"{public}/api"),
         "Prefect server": ("Prefect", f"{public}{PREFECT_SERVE_BASE}"),
         MCP_SERVICE: ("Remote MCP", f"{public}{MCP_PATH}"),
+        AGENT_RUNTIME_SERVICE: ("Agent Runtime", ""),
     }
-    order = [VITE_SERVICE, PROXIED_API_SERVICE, "Prefect server", MCP_SERVICE]
+    order = list(rows)
     records = sorted(
         state.services, key=lambda r: order.index(r.name) if r.name in order else len(order)
     )
     for record in records:
         name, address = rows.get(record.name, (record.name, record.address))
-        endpoints.append(ui.Endpoint(name, address, record.pid, states.get(record.name, "")))
+        status = states.get(record.name, "")
+        endpoints.append(ui.Endpoint(name, address or record.address, record.pid, status))
+        if record.name == AGENT_RUNTIME_SERVICE and state.agent_mcp:
+            endpoints.append(ui.Endpoint(*rows[MCP_SERVICE], record.pid, status))
     return endpoints

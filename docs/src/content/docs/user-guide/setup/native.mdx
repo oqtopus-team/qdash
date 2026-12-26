@@ -4,9 +4,10 @@ description: "How to install the qdash-app package, start QDash with qdash serve
 ---
 
 `qdash server start` runs a complete QDash instance on one machine without Docker: MongoDB, a
-Prefect server, the API, the worker, a standalone `qdash-mcp` server, and a Caddy proxy that
-serves the web UI, the API, the Prefect UI, and the remote MCP endpoint (`/mcp`) from one
-address. Use it to evaluate QDash or to try calibration workflows on a simulated chip.
+Prefect server, the API, the worker, a standalone `qdash-mcp` server (or a standalone
+`qdash-agent-runtime` when model credentials are configured), and a Caddy proxy that serves the
+web UI, the API, the Prefect UI, and the remote MCP endpoint (`/mcp`) from one address. Use it to
+evaluate QDash or to try calibration workflows on a simulated chip.
 
 <Aside type="caution">
 Running without Docker is a preview. Docker Compose remains the supported path for production
@@ -15,9 +16,10 @@ and laboratory hardware; use the [Docker Compose setup](/user-guide/setup/) ther
 
 ## Check the Platform
 
-The command downloads the official MongoDB, Caddy, and `qdash-mcp` builds for the host on first
-start. Caddy and `qdash-mcp` publish builds for every platform below, so the command runs where
-MongoDB publishes one:
+The command downloads the official MongoDB, Caddy, `qdash-mcp`, and (when model credentials are
+set) `qdash-agent-runtime` builds for the host on first start. Caddy, `qdash-mcp`, and
+`qdash-agent-runtime` publish builds for every platform below, so the command runs where MongoDB
+publishes one:
 
 | Platform | Architectures |
 | --- | --- |
@@ -31,14 +33,16 @@ another Linux distribution, point `--mongod-path` (or `QDASH_MONGOD_PATH`) at an
 `mongod`.
 
 The first start downloads MongoDB to `~/.cache/qdash/mongod`, Caddy 2.11.9 to
-`~/.cache/qdash/caddy`, and `qdash-mcp` (matching the installed QDash release) to
-`~/.cache/qdash/mcp` (under `$XDG_CACHE_HOME` when it is set), and verifies each archive against
-its SHA-256 digest. Later starts reuse them, so they work offline. On a host without internet
-access, install MongoDB 9.0, Caddy, and `qdash-mcp` from your own mirror and pass their binaries
-with `--mongod-path`, `--caddy-path` (or `QDASH_CADDY_PATH`), and `--mcp-path` (or
-`QDASH_MCP_PATH`) instead. In a source checkout without a matching release, build `qdash-mcp`
-with `task build-mcp-binary` and pass `--mcp-path`, or start with `--no-mcp`. To run without
-Caddy, see [Start Without the Proxy](#start-without-the-proxy).
+`~/.cache/qdash/caddy`, `qdash-mcp` to `~/.cache/qdash/mcp`, and (when the managed AI Agent is
+enabled) `qdash-agent-runtime` to `~/.cache/qdash/agent-runtime` (under `$XDG_CACHE_HOME` when it
+is set), matching the installed QDash release and verifying each archive against its SHA-256
+digest. Later starts reuse them, so they work offline. On a host without internet access, install
+MongoDB 9.0, Caddy, `qdash-mcp`, and `qdash-agent-runtime` from your own mirror and pass their
+binaries with `--mongod-path`, `--caddy-path` (or `QDASH_CADDY_PATH`), `--mcp-path` (or
+`QDASH_MCP_PATH`), and `--agent-path` (or `QDASH_AGENT_RUNTIME_PATH`) instead. In a source
+checkout without a matching release, build them with `task build-mcp-binary` or
+`task build-agent-runtime-binary` and pass `--mcp-path` / `--agent-path`, or start with `--no-mcp`
+/ `--no-agent`. To run without Caddy, see [Start Without the Proxy](#start-without-the-proxy).
 
 ## Install QDash
 
@@ -408,8 +412,9 @@ qdash server config view --show-sources
 ```
 
 `qdash server config validate` checks the same configuration. It exits with status 1 on an
-error, such as an invalid port, a `QDASH_CADDY_PATH` or `QDASH_MCP_PATH` that is not an executable
-file, a home or override directory inside `~/.config/qdash`, an
+error, such as an invalid port, a `QDASH_CADDY_PATH`, `QDASH_MCP_PATH`, or
+`QDASH_AGENT_RUNTIME_PATH` that is not an executable file, a home or override directory inside
+`~/.config/qdash`, an
 override YAML file that does not parse, or a plugin configuration that cannot load, such as a
 `plugins/*.yaml` file with an unknown setting or a `config` that an enabled, installed plugin's
 `config_schema` rejects. The messages name the plugin and the setting, never its value. It only
@@ -427,18 +432,19 @@ qdash server config validate
 
 Both commands read `.env` in the home as `qdash server start` does, and accept `--home`,
 `--env-file`, `--no-env-file`, and the directory options of `qdash server start`,
-so you can check another instance before you start it. Pass `--no-proxy` or `--no-mcp` if you
-start the instance with those flags. `--json` prints the result for scripts, and `--external`
-evaluates the environment as `--external` or a container uses it. With `--external`, also pass the
-`--no-ui` or `--ui-dir` you start the server with. For a container, pass `--no-ui`: its proxy
-serves the web UI and `/prefect`.
+so you can check another instance before you start it. Pass `--no-proxy`, `--no-mcp`, or
+`--no-agent` if you start the instance with those flags. `--json` prints the result for scripts,
+and `--external` evaluates the environment as `--external` or a container uses it. With
+`--external`, also pass the `--no-ui` or `--ui-dir` you start the server with. For a container,
+pass `--no-ui`: its proxy serves the web UI and `/prefect`.
 
 ### Find the Logs
 
 `logs/` in the home holds the output of each service, such as `server.log` for the API,
-`caddy.log` for the proxy, `mcp.log` for `qdash-mcp`, and `worker-stdout.log` for the worker,
-next to the logs QDash writes itself: `api.log`, `worker.log`, and `prefect.log` for flow runs.
-`--log-dir` or `QDASH_LOG_DIR` moves the logs QDash writes.
+`caddy.log` for the proxy, `mcp.log` for `qdash-mcp`, `agent-runtime.log` for
+`qdash-agent-runtime`, and `worker-stdout.log` for the worker, next to the logs QDash writes
+itself: `api.log`, `worker.log`, and `prefect.log` for flow runs. `--log-dir` or `QDASH_LOG_DIR`
+moves the logs QDash writes.
 
 ## Run Multiple Instances on One Host
 
@@ -605,12 +611,35 @@ running calibrations. Let only one instance use a physical quantum device or a g
 another device.
 </Aside>
 
-## Connect an External Agent Runtime Container
+## Enable the AI Agent
 
-The [AI Agent](/user-guide/setup/ai/) runs in the Agent Runtime, which `qdash server start` does not
-start. Run its container next to the instance to turn on the Agent. The managed Caddy then routes
-`/mcp` to that runtime instead of the managed `qdash-mcp`, unless `QDASH_MCP_URL` names another
-server.
+`qdash server start` runs a managed standalone `qdash-agent-runtime` automatically whenever a
+model provider credential or endpoint is set in the home's `.env` or the shell—such as
+`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `AWS_BEARER_TOKEN_BEDROCK`, or an
+`OPENAI_COMPATIBLE_BASE_URL_*` variable—or when `--agent-path` (`QDASH_AGENT_RUNTIME_PATH`) names
+a binary:
+
+```bash title="~/.local/share/qdash/.env"
+OPENAI_API_KEY=sk-...
+```
+
+`qdash server start` wires the loopback address, generates the shared credential in
+`config/agent-runtime.token` (`0600`), stores durable sessions in `data/agent-runtime/`, and
+passes `config.d` as `QDASH_CONFIG_OVERRIDE_DIR`. To isolate unrelated host secrets, the managed
+runtime inherits only standard runtime settings and recognized provider variables (`OPENAI_*`,
+`ANTHROPIC_*`, `GEMINI_*`, `AWS_*`, `CLASSIFIER_*`, `OPENAI_COMPATIBLE_*`); use those prefixes
+when referencing custom endpoints or keys in `config.d`. The managed `qdash-agent-runtime` also serves
+`/mcp` behind Caddy, so `qdash server start` does not start a separate `qdash-mcp` process (if
+`QDASH_MCP_URL` is set, Caddy routes `/mcp` directly to that external server instead). Workspace tools (`bash`, `read`, `write`, `edit`) stay off
+because no `agent-sandbox` container runs natively. Pass `--no-agent` to disable the managed Agent
+Runtime.
+
+### Connect an External Agent Runtime Container
+
+To run the Agent Runtime in Docker next to a native instance instead of using the managed binary,
+set `PI_AGENT_RUNTIME_URL`. When `PI_AGENT_RUNTIME_URL` is set, `qdash server start` does not
+start a managed `qdash-agent-runtime`, and Caddy routes `/mcp` to that runtime instead of the
+managed `qdash-mcp` (unless `QDASH_MCP_URL` names another server).
 
 <Steps>
 
@@ -691,25 +720,31 @@ no Caddy runs.
 
 ## Features Not Available Without Docker
 
-The services table lists these under **Not available**:
+Docker Compose layers container isolation and production operations (PostgreSQL, multi-worker
+`gunicorn`, and container resource limits) on top of the same core services:
 
-- The [AI Agent](/user-guide/setup/ai/) (in-app chat, evaluations, and agent-sandbox), until you
-  [connect an Agent Runtime](#connect-an-external-agent-runtime-container).
-- Metric scripts run only in the isolated metric runner container (`metric-runner`). You can open
-  and copy a script and change its name, description, and visibility, but not run it or save
-  changed code.
+- **Agent workspace tools (`agent-sandbox`)**: shell and file tools (`bash`, `read`, `write`,
+  `edit`) run only in the isolated `agent-sandbox` container. In-app AI Agent chat, evaluations,
+  QDash tools, and read-only Code Mode run natively once a model credential is set.
+- **Isolated metric script runner (`metric-runner`)**: metric scripts run only in the isolated
+  metric runner container. Without it, you can open and copy a script and change its name,
+  description, and visibility, but not run it or save changed code.
 
-With `--no-proxy`, the table also lists the Prefect UI at `/prefect` and the remote MCP endpoint
-at `/mcp`. With `--no-mcp` (or in an unreleased source checkout without `--mcp-path`), the table
-lists `/mcp` unless `QDASH_MCP_URL` or `PI_AGENT_RUNTIME_URL` routes it to an external server.
+The services table lists **Agent Runtime** under **Not available** until a model credential is set,
+when started with `--no-agent`, or in an unreleased checkout without `--agent-path`—unless an
+external `PI_AGENT_RUNTIME_URL` and its credential are configured. With `--no-proxy`, the table also lists the Prefect
+UI at `/prefect` and the remote MCP endpoint at `/mcp`. With `--no-mcp` (or in an unreleased
+source checkout without `--mcp-path`), the table lists `/mcp` unless `QDASH_MCP_URL` or
+`PI_AGENT_RUNTIME_URL` routes it to an external server.
 
 The web UI turns off the controls that need a missing feature and shows the reason. For scripts,
 `capabilities` in the output of `qdash server config view --json` has `available` and `reason`
 for each feature. `capabilities.mcp` is independent of `capabilities.agent_runtime`: it reports
-`available: true` whenever the proxy routes `/mcp` to the managed `qdash-mcp` process,
-`QDASH_MCP_URL`, or `PI_AGENT_RUNTIME_URL`. The AI Agent (`agent_runtime`) counts as available
-when the API has both its address (`PI_AGENT_RUNTIME_URL`) and its credential
-(`AGENT_RUNTIME_TOKEN` or `AGENT_RUNTIME_TOKEN_FILE`); QDash does not check that it is running.
+`available: true` whenever the proxy routes `/mcp` to the managed `qdash-mcp` or
+`qdash-agent-runtime` process, `QDASH_MCP_URL`, or `PI_AGENT_RUNTIME_URL`. `capabilities.agent_runtime`
+reports `available: true` when the managed `qdash-agent-runtime` runs, or when the API has both an
+external `PI_AGENT_RUNTIME_URL` and its credential (`AGENT_RUNTIME_TOKEN` or
+`AGENT_RUNTIME_TOKEN_FILE`); QDash does not check that an external runtime is running.
 
 ## Upgrade and Roll Back
 

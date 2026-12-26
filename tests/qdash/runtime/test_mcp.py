@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
 TARGET = "darwin-arm64"
 VERSION = "1.12.0"
-RELEASE = Release(VERSION, TARGET)
+RELEASE = Release("qdash-mcp", VERSION, TARGET)
 MCP_SCRIPT = b"#!/bin/sh\necho '1.12.0'\n"
 
 

@@ -18,6 +18,7 @@ import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { Connection, RemoteExecutionEnv } from "@earendil-works/pi-env";
 
 import { DEFAULT_SANDBOX_SOCKET, workspaceName } from "../../sandbox/protocol.ts";
+import { runtimeAssets } from "../config/runtime-assets.ts";
 
 /** The pi-durable coding tools the workspace enables, as the model sees them. */
 export const WORKSPACE_TOOL_NAMES = ["bash", "edit", "read", "write"] as const;
@@ -62,14 +63,21 @@ export function workspacePath(root: string, ownerId: string, sessionId: string):
   return join(root, workspaceName(ownerId), workspaceName(sessionId));
 }
 
-const RELAY = join(dirname(fileURLToPath(import.meta.url)), "sandbox-relay.ts");
+function relayCommand(): readonly string[] {
+  return (
+    runtimeAssets().relayCommand ?? [
+      process.execPath,
+      join(dirname(fileURLToPath(import.meta.url)), "sandbox-relay.ts"),
+    ]
+  );
+}
 
 type Log = (message: string) => void;
 const defaultLog: Log = (message) => console.log(`[agent-runtime] ${message}`);
 
 function openConnection(config: SandboxConfig, ownerId: string, log: Log): Connection {
   return new Connection({
-    command: [process.execPath, RELAY, "--socket", config.socketPath, "--owner", ownerId],
+    command: [...relayCommand(), "--socket", config.socketPath, "--owner", ownerId],
     onLog: (text) => log(`agent-sandbox: ${text.trimEnd()}`),
   });
 }

@@ -19,8 +19,9 @@ Use the [Qubex emulator](/user-guide/setup/qubex-emulator/) to try QDash without
 source, use a [source checkout](#run-from-a-source-checkout); for host-side code development, use
 [developer setup](/developer-guide/setup/). To evaluate QDash on synthetic data without Docker,
 [run it with `qdash server start`](/user-guide/setup/native/); native instances include the remote
-MCP endpoint (`/mcp`), while the in-app AI Agent (`agent-runtime` / `agent-sandbox`) and isolated
-metric script runner (`metric-runner`) remain Docker Compose features.
+MCP endpoint (`/mcp`) and can run the in-app AI Agent (`qdash-agent-runtime`) when model
+credentials are set, while Docker Compose adds the production isolation and operations layer
+(`agent-sandbox`, `metric-runner`, PostgreSQL, and container resource limits).
 
 ## Prepare the Host
 

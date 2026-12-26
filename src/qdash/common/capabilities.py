@@ -1,10 +1,11 @@
 """Which optional features this deployment serves, and why one is not available.
 
-Docker Compose runs services that ``qdash server start`` does not: the Agent Runtime and the
-isolated metric script runner. A managed instance can use an Agent Runtime that runs elsewhere,
-such as its container, which ``PI_AGENT_RUNTIME_URL`` names. The remote MCP endpoint is there with
-either: the Agent Runtime serves it in Docker Compose, and the managed Caddy routes ``/mcp`` to
-the server ``QDASH_MCP_URL`` names, that Agent Runtime, or a managed ``qdash-mcp``
+Docker Compose runs a service that ``qdash server start`` does not: the isolated metric script
+runner. A managed instance runs its own Agent Runtime once a model credential is set
+(:mod:`qdash.runtime.local_agent_runtime`), or uses one that runs elsewhere, such as its container,
+which ``PI_AGENT_RUNTIME_URL`` names. The remote MCP endpoint is there with either: the Agent
+Runtime serves it in Docker Compose, and the managed Caddy routes ``/mcp`` to the server
+``QDASH_MCP_URL`` names, that Agent Runtime, or a managed ``qdash-mcp``
 (:mod:`qdash.runtime.local_mcp`). :func:`resolve_runtime_capabilities`
 is the one place that decides, from the environment of the API, which of them are there. The
 API publishes the result with ``GET /config/all`` so the web UI can explain a missing feature
@@ -40,7 +41,10 @@ MANAGED_PROXY_ENV = "QDASH_MANAGED_PROXY"
 """Set by ``qdash server start`` for its services: ``true`` behind its Caddy, ``false`` with
 ``--no-proxy``. Unset in every other deployment, such as Docker Compose."""
 MANAGED_MCP_ENV = "QDASH_MANAGED_MCP"
-"""Set by ``qdash server start`` for its services: whether it runs its own ``qdash-mcp``."""
+"""Set by ``qdash server start`` for its services: whether it serves ``/mcp`` itself, with its
+``qdash-mcp`` or its Agent Runtime; ``false`` with ``--no-mcp``."""
+MANAGED_AGENT_RUNTIME_ENV = "QDASH_MANAGED_AGENT_RUNTIME"
+"""Set by ``qdash server start`` for its services: whether it runs its own Agent Runtime."""
 MCP_URL_ENV = "QDASH_MCP_URL"
 """An MCP server the user runs, which the managed Caddy serves at ``/mcp``."""
 UI_DIR_ENV = "QDASH_UI_DIR"
@@ -73,8 +77,10 @@ class RuntimeCapabilities(BaseModel):
 
 
 AGENT_RUNTIME_REASON = (
-    "The Agent Runtime is not configured on this server. It is part of the Docker Compose setup; "
-    "a server without Docker connects to one with PI_AGENT_RUNTIME_URL."
+    "The Agent Runtime is not running on this server. qdash server start runs it when a model "
+    "credential such as OPENAI_API_KEY is set, unless it was started with --no-agent or no "
+    "qdash-agent-runtime binary is released for its QDash version; PI_AGENT_RUNTIME_URL connects "
+    "one that runs elsewhere."
 )
 AGENT_CREDENTIAL_REASON = (
     "The Agent Runtime has not been started on this server: its credential is missing. With "
@@ -86,7 +92,7 @@ MCP_PROXY_REASON = (
     "routes /mcp."
 )
 MCP_DISABLED_REASON = (
-    "The remote MCP endpoint is off: this server runs without its managed qdash-mcp, because it "
+    "The remote MCP endpoint is off: this server runs without a managed MCP server, because it "
     "was started with --no-mcp or no qdash-mcp binary is released for its QDash version."
 )
 METRIC_SCRIPT_RUNNER_REASON = (
@@ -195,20 +201,30 @@ def _behind_proxy(environ: Mapping[str, str]) -> bool:
     return not _value(environ, UI_DIR_ENV)
 
 
+def _managed_agent_runtime(environ: Mapping[str, str]) -> bool:
+    return _value(environ, MANAGED_AGENT_RUNTIME_ENV).lower() == "true"
+
+
 def _mcp_feature(environ: Mapping[str, str], *, proxied: bool, agent: bool) -> FeatureAvailability:
     """Whether a proxy routes ``/mcp`` to a server; ``agent`` is the Agent Runtime's own state.
 
     The managed Caddy prefers ``QDASH_MCP_URL``, then ``PI_AGENT_RUNTIME_URL``, to its own
-    ``qdash-mcp`` (:mod:`qdash.runtime.local_mcp`). The credential of the Agent Runtime does
-    not matter there: MCP clients send their own QDash tokens.
+    Agent Runtime or ``qdash-mcp`` (:mod:`qdash.runtime.local_mcp`). The credential of the Agent
+    Runtime does not matter there: MCP clients send their own QDash tokens. The managed Agent
+    Runtime serves ``/mcp`` unless ``QDASH_MANAGED_MCP`` says that ``--no-mcp`` left it out.
     """
     if not proxied:
         return _feature(False, MCP_PROXY_REASON)
+    managed_mcp = _value(environ, MANAGED_MCP_ENV).lower()
+    managed_agent = _managed_agent_runtime(environ)
     if (
-        _value(environ, MANAGED_MCP_ENV).lower() == "true"
+        managed_mcp == "true"
+        or (managed_agent and not managed_mcp)
         or mcp_server_upstream(_value(environ, MCP_URL_ENV)) is not None
     ):
         return _feature(True, "")
+    if managed_agent:
+        return _feature(False, MCP_DISABLED_REASON)
     if _value(environ, MANAGED_PROXY_ENV).lower() == "true":
         upstream = agent_runtime_upstream(_value(environ, AGENT_RUNTIME_URL_ENV))
         return _feature(upstream is not None, MCP_DISABLED_REASON)
@@ -302,7 +318,8 @@ def resolve_runtime_capabilities(
     proxied = _behind_proxy(env) if proxy_enabled is None else proxy_enabled
     url = _value(env, AGENT_RUNTIME_URL_ENV)
     addressed = bool(url)
-    agent = addressed and _has_agent_credential(env)
+    # A managed instance writes the credential of its Agent Runtime before it starts the API.
+    agent = _managed_agent_runtime(env) or (addressed and _has_agent_credential(env))
     return RuntimeCapabilities(
         agent_runtime=_feature(
             agent, AGENT_CREDENTIAL_REASON if addressed else AGENT_RUNTIME_REASON
@@ -323,7 +340,7 @@ def format_unavailable_features(capabilities: RuntimeCapabilities) -> str | None
         why = (
             "AGENT_RUNTIME_TOKEN or AGENT_RUNTIME_TOKEN_FILE"
             if capabilities.agent_runtime.reason == AGENT_CREDENTIAL_REASON
-            else AGENT_RUNTIME_URL_ENV
+            else f"a model credential such as OPENAI_API_KEY, or {AGENT_RUNTIME_URL_ENV}"
         )
         parts.append(f"Agent Runtime (needs {why})")
     if not capabilities.metric_script_runner.available:

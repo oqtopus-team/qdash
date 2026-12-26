@@ -10,7 +10,8 @@ configuration and exits 1 on an error, 0 otherwise:
   rejects, a ``QDASH_CADDY_PATH`` that is not an executable file (unless ``--no-proxy`` or
   ``--external``), a ``QDASH_MCP_PATH`` or ``QDASH_MCP_VERSION`` the managed ``qdash-mcp``
   could not use (unless it would not run), a ``QDASH_MCP_URL`` that the managed Caddy could not
-  proxy ``/mcp`` to, an override YAML file that does not parse, and a plugin configuration that
+  proxy ``/mcp`` to, a ``QDASH_AGENT_RUNTIME_PATH`` or ``QDASH_AGENT_RUNTIME_VERSION`` the managed
+  Agent Runtime could not use (unless it would not run), an override YAML file that does not parse, and a plugin configuration that
   cannot be loaded: an ``app/plugins.yaml`` or ``plugins/<plugin id>.yaml`` that holds an unknown or
   invalid setting, a ``config`` that an enabled, installed plugin's ``config_schema``
   rejects, or a plugin file with an invalid name or a link out of the override directory. A
@@ -19,7 +20,8 @@ configuration and exits 1 on an error, 0 otherwise:
 - Errors: a ``PI_AGENT_RUNTIME_URL`` that is not an ``http``/``https`` URL Caddy can proxy to
   (no host, a path, or credentials), and, without ``AGENT_RUNTIME_TOKEN``, an
   ``AGENT_RUNTIME_TOKEN_FILE`` that is not a readable, non-empty regular file. In a container a
-  missing file is accepted: the Agent Runtime creates it on its first start.
+  missing file is accepted: the Agent Runtime creates it on its first start. So is that of a
+  managed Agent Runtime, which ``qdash server start`` creates.
 - Warnings: an Agent Runtime address without a credential, or a credential without an address
   (:func:`_agent_runtime_findings`).
 - Warnings: a legacy variable the user sets (``UI_PORT``, ``QDASH_CONFIG_OVERRIDE_PATH``,
@@ -177,6 +179,7 @@ def _agent_runtime_findings(effective: Mapping[str, str], *, container: bool) ->
         AGENT_RUNTIME_TOKEN_FILE_ENV,
         AGENT_RUNTIME_URL_ENV,
         CREDENTIAL_FILE_MISSING,
+        MANAGED_AGENT_RUNTIME_ENV,
         agent_runtime_url_problem,
         agent_token_file_problem,
     )
@@ -187,8 +190,10 @@ def _agent_runtime_findings(effective: Mapping[str, str], *, container: bool) ->
     if url and (problem := agent_runtime_url_problem(url)) is not None:
         yield Finding("error", "agent-runtime-url", f"{AGENT_RUNTIME_URL_ENV} {problem}")
     problem = agent_token_file_problem(token_file) if token_file and not token else None
-    # In a container, the Agent Runtime creates a missing file on its first start.
-    if problem is not None and not (container and problem[0] == CREDENTIAL_FILE_MISSING):
+    # In a container, the Agent Runtime creates a missing file on its first start; for a managed
+    # one, qdash server start does.
+    created = container or effective.get(MANAGED_AGENT_RUNTIME_ENV) == "true"
+    if problem is not None and not (created and problem[0] == CREDENTIAL_FILE_MISSING):
         yield Finding(
             "error",
             "agent-runtime-token-file",
@@ -550,6 +555,7 @@ def _caddy_findings(inputs: ConfigInputs) -> Iterator[Finding]:
 def _mcp_findings(inputs: ConfigInputs) -> Iterator[Finding]:
     """The ``/mcp`` settings ``qdash server start`` would refuse; nothing is downloaded."""
     from qdash.common.capabilities import MCP_URL_ENV
+    from qdash.runtime.local_agent_runtime import starts_managed_agent_runtime
     from qdash.runtime.local_mcp import (
         InvalidMcpUrlError,
         external_mcp_env,
@@ -573,7 +579,10 @@ def _mcp_findings(inputs: ConfigInputs) -> Iterator[Finding]:
             external_mcp_upstream(inputs.environ)
         except InvalidMcpUrlError as exc:
             yield Finding("error", "mcp-url", str(exc))
-    if not runs_managed_mcp(inputs.environ, proxy=inputs.proxy, mcp=inputs.mcp):
+    managed_agent = starts_managed_agent_runtime(inputs.environ, agent_enabled=inputs.agent)
+    if not runs_managed_mcp(
+        inputs.environ, proxy=inputs.proxy, mcp=inputs.mcp, managed_agent=managed_agent
+    ):
         return
     path = inputs.environ.get(MCP_PATH_ENV, "").strip()
     if path:
@@ -593,6 +602,40 @@ def _mcp_findings(inputs: ConfigInputs) -> Iterator[Finding]:
             yield Finding("error", "mcp-version", str(exc))
 
 
+def _managed_agent_findings(inputs: ConfigInputs) -> Iterator[Finding]:
+    """The settings of the managed Agent Runtime ``qdash server start`` would refuse."""
+    from qdash.runtime.agent_runtime import (
+        AGENT_RUNTIME_PATH_ENV,
+        AGENT_RUNTIME_VERSION_ENV,
+        AgentRuntimeError,
+        InvalidAgentRuntimePathError,
+        check_executable,
+        release_version,
+    )
+    from qdash.runtime.local_agent_runtime import runs_managed_agent_runtime
+
+    if inputs.mode != MODE_MANAGED or not runs_managed_agent_runtime(
+        inputs.environ, agent_enabled=inputs.agent
+    ):
+        return
+    path = inputs.environ.get(AGENT_RUNTIME_PATH_ENV, "").strip()
+    if path:
+        try:
+            check_executable(path, AGENT_RUNTIME_PATH_ENV)
+        except InvalidAgentRuntimePathError as exc:
+            yield Finding(
+                "error",
+                "agent-runtime-path",
+                f"{AGENT_RUNTIME_PATH_ENV} {exc.reason}; name an executable qdash-agent-runtime, "
+                "unset it to use the binary of this QDash release, or start with --no-agent",
+            )
+    elif inputs.environ.get(AGENT_RUNTIME_VERSION_ENV, "").strip():
+        try:
+            release_version(inputs.environ)
+        except AgentRuntimeError as exc:
+            yield Finding("error", "agent-runtime-version", str(exc))
+
+
 def validate_config(
     inputs: ConfigInputs,
     effective: Mapping[str, str],
@@ -607,6 +650,7 @@ def validate_config(
         *_number_findings(inputs, effective, view),
         *_caddy_findings(inputs),
         *_mcp_findings(inputs),
+        *_managed_agent_findings(inputs),
         *_agent_runtime_findings(effective, container=container),
         *_yaml_findings(yaml_problems),
         *_plugin_findings(effective, {path for path, _problem in yaml_problems}),

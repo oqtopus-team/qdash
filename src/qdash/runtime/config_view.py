@@ -56,6 +56,8 @@ SOURCE_CONFIG_FILE = "config-file"
 
 CONTAINER_LOG_DIR = "/app/logs"
 """Where the API and the worker write their logs without ``QDASH_LOG_DIR``."""
+AGENT_RUNTIME_PLACEHOLDER_PORT = 8002
+"""Stands for the free port of the managed Agent Runtime, which only a start picks."""
 
 
 @dataclass(frozen=True)
@@ -75,7 +77,9 @@ class ConfigOptions:
     proxy: bool = True
     """Resolve as an instance behind the managed Caddy; False as with ``--no-proxy``."""
     mcp: bool = True
-    """Resolve as an instance that may run its own ``qdash-mcp``; False as with ``--no-mcp``."""
+    """Resolve as an instance that may serve ``/mcp`` itself; False as with ``--no-mcp``."""
+    agent: bool = True
+    """Resolve as an instance that may run its Agent Runtime; False as with ``--no-agent``."""
     ui: bool | None = None
     """With ``external``, ``--ui`` or ``--no-ui`` as in ``qdash server start``; else a UI if found."""
     ui_dir: str | None = None
@@ -104,6 +108,7 @@ class ConfigInputs:
     cli_names: frozenset[str]
     proxy: bool = True
     mcp: bool = True
+    agent: bool = True
     env_file: Path | None = None
     """The settings file that was read: ``--env-file``, or ``<home>/.env``; None if none."""
     served_ui: Path | None = None
@@ -194,6 +199,7 @@ def load_inputs(
         cli_names=cli_names,
         proxy=options.proxy,
         mcp=options.mcp,
+        agent=options.agent,
         served_ui=served_ui,
         env_file=env_file,
     )
@@ -266,6 +272,7 @@ def effective_environment(inputs: ConfigInputs) -> dict[str, str]:
         DEFAULT_PREFECT_PORT,
         Ports,
     )
+    from qdash.runtime.local_agent_runtime import agent_serves_mcp, starts_managed_agent_runtime
     from qdash.runtime.local_env import public_port_from_env, service_env
     from qdash.runtime.local_mcp import runs_managed_mcp
     from qdash.runtime.mcp import unreleased_problem
@@ -276,15 +283,27 @@ def effective_environment(inputs: ConfigInputs) -> dict[str, str]:
     except ServerOptionsError:
         api_port = DEFAULT_API_PORT  # validate reports the invalid QDASH_PORT or API_PORT
     layout = InstanceLayout(inputs.home)
-    ports = Ports(api=api_port, prefect=DEFAULT_PREFECT_PORT, mongo=DEFAULT_MONGO_PORT)
+    managed_agent = starts_managed_agent_runtime(inputs.environ, agent_enabled=inputs.agent)
+    if managed_agent:
+        managed_mcp = agent_serves_mcp(inputs.environ, proxy=inputs.proxy, mcp=inputs.mcp)
+    else:
+        managed_mcp = (
+            runs_managed_mcp(inputs.environ, proxy=inputs.proxy, mcp=inputs.mcp)
+            and unreleased_problem(environ=inputs.environ) is None
+        )
+    ports = Ports(
+        api=api_port,
+        prefect=DEFAULT_PREFECT_PORT,
+        mongo=DEFAULT_MONGO_PORT,
+        agent_internal=AGENT_RUNTIME_PLACEHOLDER_PORT if managed_agent else None,
+    )
     return service_env(
         layout,
         ports,
         stored_credentials(layout),
         inputs.environ,
         proxy=inputs.proxy,
-        managed_mcp=runs_managed_mcp(inputs.environ, proxy=inputs.proxy, mcp=inputs.mcp)
-        and unreleased_problem(environ=inputs.environ) is None,
+        managed_mcp=managed_mcp,
     )
 
 

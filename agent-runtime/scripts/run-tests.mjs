@@ -31,6 +31,7 @@ const MEASURED_SECONDS = {
   "durable-waits.test.mjs": 3.5,
   "chat-reattach-server.test.mjs": 3.4,
   "chat-control.test.mjs": 3.2,
+  "binary.test.mjs": 3.0,
   "cli-chat-parity.test.mjs": 3.1,
   "chat-recovery-server.test.mjs": 3.1,
   "agent-loop-parity.test.mjs": 2.3,
@@ -42,6 +43,10 @@ const MEASURED_SECONDS = {
   "fake-loop-validation.test.mjs": 1.0,
 };
 const DEFAULT_SECONDS = 0.3;
+
+// Bun's default of 5 seconds fails suites that start processes when the machine is busy, as in
+// `task check`. A timeout of the caller, a test, or a file still wins.
+const TIMEOUT = "--timeout=30000";
 
 function fail(message, code) {
   console.error(`run-tests: ${message}`);
@@ -99,7 +104,11 @@ function splitFiles(files, workers) {
 }
 
 function bunTest(args, stdio) {
-  return spawn(process.execPath, ["test", ...args], { cwd: ROOT, stdio, env: process.env });
+  return spawn(process.execPath, ["test", TIMEOUT, ...args], {
+    cwd: ROOT,
+    stdio,
+    env: process.env,
+  });
 }
 
 function runBatch(index, files) {

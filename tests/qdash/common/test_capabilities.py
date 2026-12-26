@@ -83,7 +83,8 @@ def test_managed_instance_behind_caddy_serves_prefect_and_mcp(tmp_path: Path) ->
         "prefect_proxy": True,
     }
     assert format_unavailable_features(resolved) == (
-        "Agent Runtime (needs PI_AGENT_RUNTIME_URL); "
+        "Agent Runtime (needs a model credential such as OPENAI_API_KEY, or "
+        "PI_AGENT_RUNTIME_URL); "
         "isolated metric script runner (Docker Compose only)"
     )
 
@@ -199,6 +200,39 @@ def test_the_managed_caddy_serves_an_external_mcp(tmp_path: Path, external: dict
 
     direct = resolve_runtime_capabilities(_managed_env(tmp_path, proxy=False) | external)
     assert direct.mcp.reason == capabilities.MCP_PROXY_REASON
+
+
+@pytest.mark.parametrize(
+    ("managed_mcp", "proxy", "reason"),
+    [
+        (None, "true", None),
+        ("true", "true", None),
+        ("false", "true", capabilities.MCP_DISABLED_REASON),
+        (None, "false", capabilities.MCP_PROXY_REASON),
+    ],
+    ids=["unset", "serves-mcp", "no-mcp", "no-proxy"],
+)
+def test_a_managed_agent_runtime_is_available_before_its_token_exists(
+    tmp_path: Path, managed_mcp: str | None, proxy: str, reason: str | None
+) -> None:
+    environ = {
+        **ADDRESS,
+        "AGENT_RUNTIME_TOKEN_FILE": str(tmp_path / "absent"),
+        "QDASH_MANAGED_PROXY": proxy,
+        "QDASH_MANAGED_AGENT_RUNTIME": "true",
+        **({} if managed_mcp is None else {"QDASH_MANAGED_MCP": managed_mcp}),
+    }
+    resolved = resolve_runtime_capabilities(environ)
+    assert resolved.agent_runtime.available
+    assert (resolved.mcp.available, resolved.mcp.reason) == (reason is None, reason)
+
+    external = resolve_runtime_capabilities(environ | {"QDASH_MCP_URL": "http://127.0.0.1:8003"})
+    assert external.mcp.available is (proxy == "true")
+
+
+def test_the_managed_instance_overrides_an_inherited_agent_setting(tmp_path: Path) -> None:
+    env = _managed_env(tmp_path, proxy=True, QDASH_MANAGED_AGENT_RUNTIME="true")
+    assert not resolve_runtime_capabilities(env).agent_runtime.available
 
 
 def test_the_managed_instance_overrides_an_inherited_mcp_setting(tmp_path: Path) -> None:

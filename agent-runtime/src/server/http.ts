@@ -1,5 +1,13 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { chmodSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import type { ServerResponse } from "node:http";
 import { basename, dirname, join } from "node:path";
 
@@ -23,6 +31,7 @@ export function ensureRuntimeTokenFile(env: NodeJS.ProcessEnv = process.env): vo
   const tokenPath = env.AGENT_RUNTIME_TOKEN_FILE;
   if (env.AGENT_RUNTIME_TOKEN || !tokenPath) return;
   if (!existsSync(tokenPath)) {
+    mkdirSync(dirname(tokenPath), { recursive: true });
     // Write beside the target and rename, so a reader never sees a partial secret.
     const temporary = join(dirname(tokenPath), `.${basename(tokenPath)}.${process.pid}.tmp`);
     try {

@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -58,7 +58,8 @@ import {
   configureClassify,
 } from "./tools/classify-tool.ts";
 import { loadLanguageConfig } from "./config/config.ts";
-import { CONTAINER_CONFIG_ROOT } from "./config/config-layers.ts";
+import { CONTAINER_CONFIG_ROOT, resolveConfigOverrideDir } from "./config/config-layers.ts";
+import { agentConfigRoot } from "./config/embedded-config.ts";
 import { sandboxConfigFromEnv, WORKSPACE_TOOL_NAMES } from "./workspace/sandbox-env.ts";
 import { askUserTool } from "./tools/ask-tool.ts";
 import {
@@ -66,10 +67,12 @@ import {
   bundledExtensions,
   createBundledResourceLoader,
   describeBundledExtensions,
+  embeddedSkills,
   isTrustedExtension,
   localToolNames,
   trustedBundleRoots,
 } from "./config/bundled-extensions.ts";
+import { runtimeAssets } from "./config/runtime-assets.ts";
 import type { EvaluateResult, PromptPreview, PromptPreviewRequest } from "./context/evaluate.ts";
 import {
   EvaluationRunner,
@@ -91,6 +94,7 @@ import { buildSystemPrompt } from "./context/prompt.ts";
 import {
   buildSkillTool,
   expandSkillCommand,
+  readSkill,
   skillCommands,
   type SkillCommand,
   type SkillSummary,
@@ -117,28 +121,30 @@ export {
   type ThinkingLevel,
 } from "./chat/session-api.ts";
 
-const AGENT_DIR = process.env.PI_CODING_AGENT_DIR ?? "/app/.pi-agent";
-const WORK_DIR = process.env.AGENT_WORK_DIR ?? "/app/workspace";
-const STATE_DIR = process.env.AGENT_STATE_DIR ?? "/app/state";
+const AGENT_DIR = process.env.PI_CODING_AGENT_DIR?.trim() || "/app/.pi-agent";
+const WORK_DIR = process.env.AGENT_WORK_DIR?.trim() || "/app/workspace";
+const STATE_DIR = process.env.AGENT_STATE_DIR?.trim() || "/app/state";
 // config.yaml (AGENT_CONFIG_PATH) and the optional classifier.yaml
-// (CLASSIFIER_CONFIG_PATH) default to /app/config/agent; chat.yaml and
+// (CLASSIFIER_CONFIG_PATH) default to agent/ of QDASH_CONFIG_DIR, in the container
+// /app/config; chat.yaml and
 // evaluation.yaml, or those of QDASH_AGENT_PROFILE, sit next to config.yaml.
 // All are resolved once per process in SharedRuntime.create (see
 // agent-profile.ts). The classifier models back present_results and classify
 // when one of them is usable. Files under QDASH_CONFIG_OVERRIDE_DIR, by default
 // /app/config.d when it exists, are deep-merged over the bundled ones
 // (see config-layers.ts).
-const CONFIG_ROOT = CONTAINER_CONFIG_ROOT;
+const CONFIG_ROOT = process.env.QDASH_CONFIG_DIR?.trim() || CONTAINER_CONFIG_ROOT;
 // One model request; a whole turn is bounded by the server's own timers.
 const MODEL_STREAM_TIMEOUT_MS = Number(process.env.MODEL_STREAM_TIMEOUT_MS ?? 180_000);
 // The Agent workspace (agent-sandbox container); without it the chat has no
 // shell or files, only QDash tools.
 const SANDBOX_CONFIG = sandboxConfigFromEnv();
-// The pi packages built into this image are the only extensions and skills
+// The pi packages built into this image or executable are the only extensions and skills
 // loaded (see bundled-extensions.ts). Those outside the allowlisted packages
 // are trusted as a whole.
-const BUNDLED = bundledExtensions(fileURLToPath(new URL("../../packages/", import.meta.url)));
-const BUNDLED_PATHS = BUNDLED.map(({ path }) => path);
+const BUNDLED =
+  runtimeAssets().bundled ??
+  bundledExtensions(fileURLToPath(new URL("../../packages/", import.meta.url)));
 const EXTENSION_PATHS = trustedBundleRoots(BUNDLED, ALLOWLISTED_PACKAGES);
 
 /** Report a `models.json` load or validation error on `modelRuntime`, matching Pi's startup warning. */
@@ -190,7 +196,7 @@ export class SharedRuntime {
     );
     this.evaluations = new EvaluationRunner(modelRuntime, enabledTools, this, {
       workDir: WORK_DIR,
-      bundledPaths: BUNDLED_PATHS,
+      bundled: BUNDLED,
     });
   }
 
@@ -230,15 +236,20 @@ export class SharedRuntime {
 
   /** Load the Pi model catalog and adapt the bundled pi extensions once. */
   static async create(): Promise<SharedRuntime> {
-    mkdirSync(STATE_DIR, { recursive: true });
+    for (const directory of [STATE_DIR, AGENT_DIR, WORK_DIR]) {
+      mkdirSync(directory, { recursive: true });
+    }
     if (SANDBOX_CONFIG) {
       console.log(`[agent-runtime] workspace tools: agent-sandbox at ${SANDBOX_CONFIG.socketPath}`);
     } else {
       console.warn("[agent-runtime] workspace tools disabled: AGENT_SANDBOX_SOCKET is not set");
     }
 
-    const configPaths = resolveAgentConfigPaths(process.env, CONFIG_ROOT, (message) =>
-      console.warn(`[agent-runtime] ${message}`),
+    const configPaths = resolveAgentConfigPaths(
+      process.env,
+      agentConfigRoot(CONFIG_ROOT, AGENT_DIR, runtimeAssets().agentConfig),
+      (message) => console.warn(`[agent-runtime] ${message}`),
+      resolveConfigOverrideDir(process.env, CONFIG_ROOT),
     );
     if (configPaths.overrideAgentDir !== undefined) {
       console.log(`[agent-runtime] agent config override: ${configPaths.overrideAgentDir}`);
@@ -275,13 +286,14 @@ export class SharedRuntime {
     });
     warnModelsJsonError(modelRuntime);
 
-    const skills: SkillSummary[] = loader
-      .getSkills()
-      .skills.filter((skill) => !skill.disableModelInvocation)
-      .map(({ name, description, filePath }) => ({
-        name,
-        description,
-        filePath,
+    const loadedSkills = [...loader.getSkills().skills, ...embeddedSkills(BUNDLED)];
+    const skills: SkillSummary[] = loadedSkills
+      .filter((skill) => !skill.disableModelInvocation)
+      .map((skill) => ({
+        name: skill.name,
+        description: skill.description,
+        filePath: skill.filePath,
+        ...("text" in skill ? { text: skill.text } : {}),
       }));
     console.log(
       `[agent-runtime] skills: ${skills.map((skill) => skill.name).join(", ") || "none"}`,
@@ -292,7 +304,7 @@ export class SharedRuntime {
       BUNDLED,
       EXTENSION_PATHS,
       extensions,
-      loader.getSkills().skills,
+      loadedSkills,
     )) {
       console.log(line);
     }
@@ -316,11 +328,7 @@ export class SharedRuntime {
     // Listed in the prompt or marked in the guide, so the model loads them before calling.
     const deferredToolNames = qdashToolNames.filter(isDeferredTool);
     const toolGuide = guideSkill
-      ? extractToolGuide(
-          readFileSync(guideSkill.filePath, "utf8"),
-          qdashToolNames,
-          deferredToolNames,
-        )
+      ? extractToolGuide(readSkill(guideSkill), qdashToolNames, deferredToolNames)
       : null;
     if (!toolGuide) console.warn("[agent-runtime] no tool guide: qdash skill not found");
     const intentGuide = buildIntentGuide(qdashToolNames, deferredToolNames);
@@ -364,7 +372,9 @@ export class SharedRuntime {
       askUserTool,
       ...(skills.length ? [buildSkillTool(skills)] : []),
     ]);
-    const imageProcessor = createBoundedImageProcessor(await createNodePiImages());
+    const imageProcessor = createBoundedImageProcessor(
+      runtimeAssets().createImages?.() ?? (await createNodePiImages()),
+    );
     const chatParts: ChatRegistryParts = {
       extensions,
       modelRuntime,

@@ -3,10 +3,10 @@
 The wheel carries three resource trees next to the server modules, so an installed ``qdash``
 needs neither the repository checkout nor Bun or Node.js:
 
-- ``qdash/_resources/config``: the versioned defaults of ``config/app`` and ``config/domain``
-  that ``qdash.common.config.paths.BUNDLED_CONFIG_DIR`` reads as the last fallback. Only the
+- ``qdash/_resources/config``: the versioned defaults of ``config/app``, ``config/domain``,
+  and ``config/agent`` that ``qdash.common.config.paths.BUNDLED_CONFIG_DIR`` reads as the last fallback. Only the
   files in ``CONFIG_FILES`` and ``CONFIG_GLOBS`` are bundled: never ``config/qubex-config``,
-  ``config/agent``, secrets, calibration data, or user overrides.
+  the profiles of ``config/agent``, secrets, calibration data, or user overrides.
 - ``qdash/_resources/caddy``: the ``config/caddy`` files of ``CADDY_FILES``, which the Caddy
   of ``qdash server start`` runs, the same files the Docker image runs.
 - ``qdash/web``: the built UI from ``ui/dist`` (``bun run --cwd ui build``), which
@@ -34,6 +34,10 @@ REQUIRE_UI_ENV = "QDASH_REQUIRE_UI_BUILD"
 CONFIG_SOURCE = "config"
 CONFIG_TARGET = "qdash/_resources/config"
 CONFIG_FILES = (
+    "agent/chat.yaml",
+    "agent/classifier.yaml",
+    "agent/config.yaml",
+    "agent/evaluation.yaml",
     "app/logging/api.yaml",
     "app/logging/prefect.yaml",
     "app/logging/workflow.yaml",

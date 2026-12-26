@@ -17,6 +17,7 @@ on:
       - "src/qdash/**"
       - "ui/**"
       - "packages/agent-ui-spec/**"
+      - "config/agent/**"
       - "config/app/**"
       - "config/caddy/**"
       - "config/domain/**"
@@ -118,6 +119,8 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.4.0"
+          # Published packages must not come from a cache another workflow run can write.
+          no-cache: true
 
       # The wheel bundles ui/dist as qdash/web; QDASH_REQUIRE_UI_BUILD below refuses a
       # build without it.

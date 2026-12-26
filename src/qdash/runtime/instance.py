@@ -3,7 +3,8 @@
 An instance lives in its home directory::
 
     <home>/config/          generated local credentials (0600), never the SDK config.toml:
-                            mongo-credentials.json and the local admin's admin-credentials.json
+                            mongo-credentials.json, the local admin's admin-credentials.json,
+                            and agent-runtime.token, which the API and Agent Runtime share
     <home>/config.d/        site configuration overrides (QDASH_CONFIG_OVERRIDE_DIR unless
                             set), merged over the bundled configuration like /app/config.d
     <home>/data/mongo/db/   the mongod dbpath, with qdash-mongod.json next to it
@@ -15,12 +16,17 @@ An instance lives in its home directory::
                             (QUBEX_CONFIG_PATH unless set)
     <home>/data/config-tree/
                             the legacy configuration tree, still used while it holds files
+    <home>/data/agent-runtime/
+                            the managed Agent Runtime's conversations
     <home>/data/caddy/      Caddy's own state directories, unless --no-proxy
     <home>/logs/            one log file per service
     <home>/run/server.lock  held by the running supervisor; a second start fails fast
     <home>/run/server.json  PIDs, process start times, addresses, and paths; no secrets
     <home>/run/runtime-config.js
                             the settings of the web UI that Caddy serves
+    <home>/run/pi-agent/    the Agent Runtime's generated model settings
+    <home>/run/agent-workspace/
+                            the Agent Runtime's working directory
     <home>/run/empty-ui/    what Caddy serves at / when the instance has no web UI
 """
 
@@ -76,6 +82,11 @@ class InstanceLayout:
     def admin_credentials_file(self) -> Path:
         """The local admin login that the first-run setup generates (0600)."""
         return self.config_dir / "admin-credentials.json"
+
+    @property
+    def agent_token_file(self) -> Path:
+        """The secret the API and the managed Agent Runtime share (0600)."""
+        return self.config_dir / "agent-runtime.token"
 
     @property
     def config_override_dir(self) -> Path:
@@ -175,6 +186,11 @@ class InstanceLayout:
         return self.data_dir / "caddy"
 
     @property
+    def agent_state_dir(self) -> Path:
+        """The durable conversations of the managed Agent Runtime (``AGENT_STATE_DIR``)."""
+        return self.data_dir / "agent-runtime"
+
+    @property
     def calib_dir(self) -> Path:
         return self.data_dir / "calib"
 
@@ -185,6 +201,16 @@ class InstanceLayout:
     @property
     def run_dir(self) -> Path:
         return self.home / "run"
+
+    @property
+    def agent_dir(self) -> Path:
+        """What the Agent Runtime generates on each start (``PI_CODING_AGENT_DIR``)."""
+        return self.run_dir / "pi-agent"
+
+    @property
+    def agent_work_dir(self) -> Path:
+        """The Agent Runtime's working directory (``AGENT_WORK_DIR``)."""
+        return self.run_dir / "agent-workspace"
 
     @property
     def empty_ui_dir(self) -> Path:
@@ -229,6 +255,8 @@ class InstanceState:
     ports: dict[str, int] = field(default_factory=dict)
     paths: dict[str, str] = field(default_factory=dict)
     ui: bool = False
+    agent_mcp: bool = False
+    """Whether the managed Agent Runtime serves ``/mcp``."""
     instance_id: str = ""
     """Unique per run, so ``stop`` never deletes the state of a replacement instance."""
     version: int = STATE_VERSION
@@ -249,6 +277,7 @@ class InstanceState:
             ports={str(key): int(value) for key, value in raw.get("ports", {}).items()},
             paths={str(key): str(value) for key, value in raw.get("paths", {}).items()},
             ui=bool(raw.get("ui", False)),
+            agent_mcp=bool(raw.get("agent_mcp", False)),
             instance_id=str(raw.get("instance_id", "")),
             version=int(raw.get("version", STATE_VERSION)),
         )
