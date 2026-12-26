@@ -226,13 +226,14 @@ def test_file_migration_copies_legacy_execution_and_classifier(init_db, tmp_path
     assert execution_source.exists()
 
     execution = init_db["execution_history"].find_one({"_id": execution_id})
-    assert execution["calib_data_path"] == str(execution_target)
+    stored_root = "projects/proj-1/chips/chip-1/executions/20260102/001"
+    assert execution["calib_data_path"] == stored_root
     task = init_db["task_result_history"].find_one({"_id": task_id})
-    assert task["figure_path"] == [str(execution_target / "fig" / "result.png")]
-    assert task["json_figure_path"] == [str(execution_target / "fig" / "result.json")]
-    assert task["raw_data_path"] == [str(execution_target / "raw_data" / "result.nc")]
+    assert task["figure_path"] == [f"{stored_root}/fig/result.png"]
+    assert task["json_figure_path"] == [f"{stored_root}/fig/result.json"]
+    assert task["raw_data_path"] == [f"{stored_root}/raw_data/result.nc"]
     knowledge = init_db["issue_knowledge"].find_one({"_id": knowledge_id})
-    assert knowledge["figure_paths"] == [str(execution_target / "fig" / "result.png")]
+    assert knowledge["figure_paths"] == [f"{stored_root}/fig/result.png"]
     assert (
         init_db["migration_archive"].count_documents(
             {"migration_id": MIGRATION_ID, "migration_kind": "artifact_path_rewrite"}
@@ -277,12 +278,34 @@ def test_file_migration_moves_flat_project_execution_to_date_layout(init_db, tmp
     date_target = flat_source.parent / "20260102" / "001"
     assert (date_target / "result.json").read_text() == "result"
     assert not flat_source.exists()
-    assert init_db["execution_history"].find_one({"_id": execution_id})["calib_data_path"] == str(
-        date_target
+    assert init_db["execution_history"].find_one({"_id": execution_id})["calib_data_path"] == (
+        "projects/proj-1/chips/chip-1/executions/20260102/001"
     )
     assert stats["moved"] == 1
     assert stats["database_records_updated"] == 1
     assert "migration_archive_lookup_idx" in init_db["migration_archive"].index_information()
+
+
+@pytest.mark.parametrize("prefix", ["", "{base}/", "/app/calib_data/", "calib_data/"])
+def test_file_migration_skips_an_execution_already_at_its_target(init_db, tmp_path, prefix) -> None:
+    relative = "projects/proj-1/chips/chip-1/executions/20260102/001"
+    (tmp_path / relative).mkdir(parents=True)
+    path = prefix.format(base=tmp_path) + relative
+    init_db["execution_history"].insert_one(
+        {
+            "project_id": "proj-1",
+            "chip_id": "chip-1",
+            "execution_id": "20260102-001",
+            "username": "alice",
+            "calib_data_path": path,
+        }
+    )
+
+    stats = migrate_calibration_files(init_db, base_path=tmp_path, dry_run=False)
+
+    assert stats["missing"] == 0
+    assert stats["database_records_updated"] == 0
+    assert init_db["execution_history"].find_one({})["calib_data_path"] == path
 
 
 def test_migration_reclaims_expired_lock(init_db) -> None:

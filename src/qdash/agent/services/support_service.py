@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
-from qdash.common.config.path_resolver import resolve_calib_data_path
+from qdash.common.config.path_resolver import PathOutsideCalibData, resolve_served_calib_data_path
 from qdash.common.utils.json import sanitize_for_json
 
 if TYPE_CHECKING:
@@ -84,7 +84,11 @@ class AgentSupportService:
         """Read existing raster figures (PNG, JPEG, WebP) and return labeled target images."""
         images: list[tuple[str, str]] = []
         for figure_path in figure_paths:
-            path = resolve_calib_data_path(figure_path)
+            try:
+                path = resolve_served_calib_data_path(figure_path)
+            except PathOutsideCalibData:
+                self._logger.warning("Figure %s is outside calibration data, skipping", figure_path)
+                continue
             if path.is_file() and path.suffix.lower() in _VISION_FIGURE_SUFFIXES:
                 if path.stat().st_size > self._max_figure_size:
                     self._logger.warning("Figure %s exceeds 5MB size limit, skipping", figure_path)

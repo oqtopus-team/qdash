@@ -83,7 +83,8 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
  * Parameters
  * ----------
  * path : str
- *     Absolute file path to the calibration figure image
+ *     Path of the calibration figure image as the task result lists it, relative to the
+ *     calibration data root or absolute in older results
  *
  * Returns
  * -------

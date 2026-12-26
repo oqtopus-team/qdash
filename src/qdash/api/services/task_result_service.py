@@ -536,7 +536,7 @@ class TaskResultService:
         Parameters
         ----------
         paths : list[str]
-            Absolute paths to include in the archive.
+            Paths to include in the archive, as task results list them.
         filename : str
             Desired archive filename (will be sanitised).
 

@@ -189,14 +189,15 @@ export function registerFigureAndEvidenceTools(pi: Pick<ExtensionAPI, "registerT
   pi.registerTool({
     name: "qdash_get_figure",
     label: "QDash Get Figure",
-    description: "Fetch a QDash calibration figure by absolute figure path and render images in interactive TUI.",
+    description:
+      "Fetch a QDash calibration figure by the path a task result lists and render images in interactive TUI.",
     promptSnippet: "Fetch and render a QDash calibration figure image or JSON figure by path",
     promptGuidelines: [
       "Use qdash_get_figure when the user asks to inspect a calibration figure path from a task result or execution.",
     ],
     parameters: Type.Object({
       ...connectionParams,
-      path: Type.String({ description: "Absolute figure path, e.g. /app/calib_data/.../fig/Figure.png" }),
+      path: Type.String({ description: "Figure path as listed in figure_path or json_figure_path" }),
     }),
     async execute(_toolCallId, params: { profile?: string; configPath?: string; useEnv?: boolean; path: string }) {
       const client = await makeClient(params);
@@ -302,7 +303,9 @@ export function registerFigureAndEvidenceTools(pi: Pick<ExtensionAPI, "registerT
     ],
     parameters: Type.Object({
       ...connectionParams,
-      path: Type.Optional(Type.String({ description: "Absolute JSON figure path. If omitted, taskId is required." })),
+      path: Type.Optional(
+        Type.String({ description: "JSON figure path as listed in json_figure_path. If omitted, taskId is required." }),
+      ),
       taskId: Type.Optional(Type.String({ description: "Task result ID used to select json_figure_path." })),
       index: Type.Optional(Type.Number({ description: "JSON figure index for taskId selection. Defaults to 0." })),
       includeData: Type.Optional(

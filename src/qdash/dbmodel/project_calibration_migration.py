@@ -6,15 +6,19 @@ import logging
 import os
 import shutil
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from pymongo import ASCENDING, MongoClient, ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
+from qdash.common.config.path_resolver import locate_calib_data_path
+from qdash.common.config.paths import resolve_calib_data_base
+
 logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from pymongo.database import Database
 
 MIGRATION_ID = "project-scoped-calibration-v1"
@@ -467,17 +471,22 @@ def _copy_tree_without_overwrite(source: Path, target: Path, conflict_root: Path
     return stats
 
 
-def _rewrite_artifact_path(value: Any, *, sources: list[Path], target: Path) -> Any:
-    """Rewrite one legacy execution path while leaving unrelated values untouched."""
+def _rewrite_artifact_path(
+    value: Any, *, sources: list[Path], target: Path, base_path: Path
+) -> Any:
+    """Rewrite one legacy execution path while leaving unrelated values untouched.
+
+    ``value`` may have any form ``locate_calib_data_path`` takes; the new path is stored relative.
+    """
     if not isinstance(value, str) or not value:
         return value
-    candidate = Path(value)
+    candidate = locate_calib_data_path(value, base_path)
     for source in sources:
         try:
             relative = candidate.relative_to(source)
         except ValueError:
             continue
-        return str(target / relative)
+        return (target / relative).relative_to(base_path).as_posix()
     return value
 
 
@@ -508,16 +517,19 @@ def _migrate_execution_document_paths(
     execution: dict[str, Any],
     source: Path,
     target: Path,
+    base_path: Path,
     dry_run: bool,
 ) -> int:
     """Rewrite execution, task-result, and derived knowledge artifact paths."""
     stored_root = execution.get("calib_data_path")
     sources = [source]
     if isinstance(stored_root, str) and stored_root:
-        sources.append(Path(stored_root))
+        sources.append(locate_calib_data_path(stored_root, base_path))
 
     updates: list[tuple[str, dict[str, Any], dict[str, Any]]] = []
-    new_root = _rewrite_artifact_path(stored_root, sources=sources, target=target)
+    new_root = _rewrite_artifact_path(
+        stored_root, sources=sources, target=target, base_path=base_path
+    )
     if new_root != stored_root:
         updates.append(("execution_history", execution, {"calib_data_path": new_root}))
 
@@ -534,7 +546,8 @@ def _migrate_execution_document_paths(
             if not isinstance(old_paths, list):
                 continue
             new_paths = [
-                _rewrite_artifact_path(path, sources=sources, target=target) for path in old_paths
+                _rewrite_artifact_path(path, sources=sources, target=target, base_path=base_path)
+                for path in old_paths
             ]
             if new_paths != old_paths:
                 task_updates[field] = new_paths
@@ -556,7 +569,8 @@ def _migrate_execution_document_paths(
             if not isinstance(old_paths, list):
                 continue
             new_paths = [
-                _rewrite_artifact_path(path, sources=sources, target=target) for path in old_paths
+                _rewrite_artifact_path(path, sources=sources, target=target, base_path=base_path)
+                for path in old_paths
             ]
             if new_paths != old_paths:
                 updates.append(("issue_knowledge", knowledge, {"figure_paths": new_paths}))
@@ -694,7 +708,8 @@ def migrate_calibration_files(
         )
         flat_source = project_chip_path / "executions" / execution_id
         target = project_chip_path / "executions" / date_str / index
-        if execution.get("calib_data_path") == str(target) and target.is_dir():
+        stored_root = execution.get("calib_data_path") or ""
+        if locate_calib_data_path(stored_root, base_path) == target and target.is_dir():
             continue
         source = flat_source if flat_source.is_dir() else legacy_source
         if not source.is_dir():
@@ -720,6 +735,7 @@ def migrate_calibration_files(
                 execution=execution,
                 source=source,
                 target=target,
+                base_path=base_path,
                 dry_run=True,
             )
             continue
@@ -740,6 +756,7 @@ def migrate_calibration_files(
             execution=execution,
             source=source,
             target=target,
+            base_path=base_path,
             dry_run=False,
         )
 
@@ -810,7 +827,7 @@ def run_from_environment(*, dry_run: bool, allow_missing_artifacts: bool = False
             return stats
         stats["files"] = migrate_calibration_files(
             database,
-            base_path=Path(os.getenv("CALIB_DATA_PATH", "/app/calib_data")),
+            base_path=resolve_calib_data_base(),
             dry_run=dry_run,
             allow_missing=allow_missing_artifacts,
         )
