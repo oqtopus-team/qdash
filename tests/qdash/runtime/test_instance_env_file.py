@@ -432,73 +432,28 @@ def test_a_new_instance_uses_the_qubex_plugin_directory(
     expected = str(layout.data_dir / "plugins" / "qubex")
     assert view["paths"]["qubex_config_path"] == view["paths"]["config_path"] == expected
     assert view["sources"]["paths.qubex_config_path"] == "instance-default"
-    assert not layout.legacy_config_tree_dir.exists()
-    status, report = _validate(capsys, tmp_path, _env(tmp_path), ConfigOptions())
+    status, _report = _validate(capsys, tmp_path, _env(tmp_path), ConfigOptions())
     assert status == 0
-    assert "deprecated-config-dir" not in [w["code"] for w in report["warnings"]]
-
-
-def _legacy_tree(layout: InstanceLayout) -> None:
-    (layout.legacy_config_tree_dir / "demo-16q").mkdir(parents=True)
-
-
-def test_a_legacy_config_tree_with_files_is_still_used_and_warned_about(
-    capsys: pytest.CaptureFixture[str], tmp_path: Path
-) -> None:
-    layout = InstanceLayout(_default_home(tmp_path))
-    _legacy_tree(layout)
-    layout.create()
-
-    view = _view(capsys, tmp_path, _env(tmp_path), ConfigOptions())
-    assert view["paths"]["qubex_config_path"] == str(layout.legacy_config_tree_dir)
-    assert not layout.qubex_config_dir.exists()
-
-    status, report = _validate(capsys, tmp_path, _env(tmp_path), ConfigOptions())
-    assert status == 0
-    warnings = [w for w in report["warnings"] if w["code"] == "deprecated-config-dir"]
-    assert len(warnings) == 1
-    assert str(layout.legacy_config_tree_dir) in warnings[0]["message"]
-    assert str(layout.qubex_config_dir) in warnings[0]["message"]
-    assert "QUBEX_CONFIG_PATH" in warnings[0]["message"]
-
-
-def test_an_empty_legacy_config_tree_is_ignored(
-    capsys: pytest.CaptureFixture[str], tmp_path: Path
-) -> None:
-    layout = InstanceLayout(_default_home(tmp_path))
-    layout.legacy_config_tree_dir.mkdir(parents=True)
-
-    assert layout.config_tree_dir == layout.qubex_config_dir
-    status, report = _validate(capsys, tmp_path, _env(tmp_path), ConfigOptions())
-    assert status == 0
-    assert "deprecated-config-dir" not in [w["code"] for w in report["warnings"]]
 
 
 @pytest.mark.parametrize("name", ["QUBEX_CONFIG_PATH", "CONFIG_PATH"])
-def test_a_named_config_tree_wins_over_the_legacy_one_without_a_warning(
+def test_a_named_config_tree_wins_over_the_default(
     capsys: pytest.CaptureFixture[str], tmp_path: Path, name: str
 ) -> None:
-    layout = InstanceLayout(_default_home(tmp_path))
-    _legacy_tree(layout)
+    InstanceLayout(_default_home(tmp_path)).create()
     chosen = tmp_path / "qubex-config"
     chosen.mkdir()
     environ = _env(tmp_path, **{name: str(chosen)})
 
     view = _view(capsys, tmp_path, environ, ConfigOptions())
     assert view["paths"]["qubex_config_path"] == str(chosen)
-    _status, report = _validate(capsys, tmp_path, environ, ConfigOptions())
-    assert "deprecated-config-dir" not in [w["code"] for w in report["warnings"]]
 
 
-def test_services_use_the_legacy_tree_only_while_it_holds_files(tmp_path: Path) -> None:
+def test_services_use_the_qubex_plugin_directory(tmp_path: Path) -> None:
     layout = InstanceLayout(tmp_path / "home")
     ports = local.Ports(api=5714, prefect=4200, mongo=27018)
     env = local_env.service_env(layout, ports, None, {})
     assert env["QUBEX_CONFIG_PATH"] == env["CONFIG_PATH"] == str(layout.qubex_config_dir)
-
-    _legacy_tree(layout)
-    env = local_env.service_env(layout, ports, None, {})
-    assert env["QUBEX_CONFIG_PATH"] == env["CONFIG_PATH"] == str(layout.legacy_config_tree_dir)
 
 
 def test_init_then_validate_and_start_need_no_options(
@@ -557,34 +512,6 @@ def test_init_writes_the_default_port_5714(tmp_path: Path) -> None:
     text = (tmp_path / "home" / ".env").read_text(encoding="utf-8")
     assert "QDASH_PORT=5714\n" in text
     assert f"#   qdash server start --home {tmp_path / 'home'}\n" in text
-
-
-@pytest.mark.skipif(
-    not hasattr(os, "geteuid") or os.geteuid() == 0, reason="root can list any directory"
-)
-def test_an_unlistable_legacy_config_tree_is_kept(
-    capsys: pytest.CaptureFixture[str], tmp_path: Path
-) -> None:
-    layout = InstanceLayout(_default_home(tmp_path))
-    _legacy_tree(layout)
-    # Searchable, so its files are still readable by name, but its entries cannot be listed.
-    layout.legacy_config_tree_dir.chmod(0o100)
-    try:
-        assert layout.uses_legacy_config_tree()
-        assert layout.config_tree_dir == layout.legacy_config_tree_dir
-        status, report = _validate(capsys, tmp_path, _env(tmp_path), ConfigOptions())
-        assert status == 0
-        assert "deprecated-config-dir" in [w["code"] for w in report["warnings"]]
-    finally:
-        layout.legacy_config_tree_dir.chmod(0o700)
-
-
-def test_a_legacy_config_tree_that_is_a_file_is_ignored(tmp_path: Path) -> None:
-    layout = InstanceLayout(tmp_path / "home")
-    layout.data_dir.mkdir(parents=True)
-    layout.legacy_config_tree_dir.write_text("not a tree")
-    assert not layout.uses_legacy_config_tree()
-    assert layout.config_tree_dir == layout.qubex_config_dir
 
 
 COMMANDS = [["server", "start"], ["server", "config", "view"], ["server", "config", "validate"]]

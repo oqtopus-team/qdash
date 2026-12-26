@@ -24,7 +24,7 @@ LAYOUT_VARIABLES = (
 # What the script runs, for a PATH without docker.
 TOOLS = (
     "cat", "cp", "date", "dirname", "find", "grep", "head", "ls", "mkdir", "mktemp", "mv", "od",
-    "printenv", "rm", "rmdir", "sed", "sort", "tail", "tr",
+    "printenv", "rm", "rmdir", "sed", "tail", "tr",
 )  # fmt: skip
 non_root = pytest.mark.skipif(
     os.name != "posix" or os.geteuid() == 0, reason="root ignores permissions"
@@ -120,7 +120,6 @@ def test_help_exits_0() -> None:
     )
     assert result.returncode == 0
     assert "--execute" in result.stdout
-    assert "--native-home" in result.stdout
 
 
 def test_unknown_or_conflicting_flags_are_refused(tmp_path: Path) -> None:
@@ -420,51 +419,6 @@ def test_a_symlinked_destination_is_refused(tmp_path: Path) -> None:
     assert (project / "calib_data/file").is_file()
     assert (project / "config.local/file").is_file()
     assert not any((tmp_path / "elsewhere").iterdir())
-
-
-def test_native_home_moves_the_legacy_config_tree(tmp_path: Path) -> None:
-    project = tmp_path / "project"
-    project.mkdir()
-    home = tmp_path / "home"
-    fill(home / "data/config-tree/64Q", "chip.yaml")
-    (home / "data/plugins/qubex").mkdir(parents=True)
-
-    dry = run(project, "--native-home", str(home))
-    assert dry.returncode == 0, dry.stderr
-    assert (home / "data/config-tree/64Q/chip.yaml").is_file()
-
-    result = run(project, "--execute", "--skip-running-check", "--native-home", str(home))
-
-    assert result.returncode == 0, result.stderr
-    assert tree(home) == {"data/plugins/qubex/64Q/chip.yaml"}
-
-
-def test_native_home_refuses_a_non_empty_destination(tmp_path: Path) -> None:
-    fill(tmp_path / "home/data/config-tree", "old.yaml")
-    fill(tmp_path / "home/data/plugins/qubex", "new.yaml")
-
-    result = run(
-        tmp_path, "--execute", "--skip-running-check", "--native-home", str(tmp_path / "home")
-    )
-
-    assert_refused(result, "is not empty")
-    assert tree(tmp_path / "home") == {
-        "data/config-tree/old.yaml",
-        "data/plugins/qubex/new.yaml",
-    }
-
-
-def test_native_home_overlapping_the_project_is_refused(tmp_path: Path) -> None:
-    """Both the project's qubex-config and the home's config-tree would become one directory."""
-    fill(tmp_path / "qubex-config", "a.yaml")
-    fill(tmp_path / "data/config-tree", "b.yaml")
-    fill(tmp_path / "calib_data")
-
-    result = run(tmp_path, "--execute", "--skip-running-check", "--native-home", str(tmp_path))
-
-    assert_refused(result, "two planned moves use")
-    assert "data/plugins/qubex" in result.stderr
-    assert tree(tmp_path) == {"qubex-config/a.yaml", "data/config-tree/b.yaml", "calib_data/file"}
 
 
 @pytest.mark.parametrize("args", [(), ("--execute", "--skip-running-check")])

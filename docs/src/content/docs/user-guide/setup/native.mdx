@@ -159,14 +159,9 @@ come after it; plugin developers read
 The Qubex and `qubex_emulator` backends read their configuration tree from `QUBEX_CONFIG_PATH`.
 When it is unset, `qdash server start` sets it to `data/plugins/qubex` under the home, where
 `--demo` writes `demo-16q`. Set `QUBEX_CONFIG_PATH` to use another tree, such as a Git checkout
-of your configuration repository. A home that an earlier QDash version created may hold the tree
-in `data/config-tree` instead: while that directory holds files and neither `QUBEX_CONFIG_PATH`
-nor `CONFIG_PATH` is set, the instance keeps using it, and `qdash server config validate` warns
-(`deprecated-config-dir`). Stop the instance and move the directory with
-`bash scripts/migrate-layout.sh --native-home <home> --execute`, run from a source checkout, or set
-`QUBEX_CONFIG_PATH` to keep the old directory. The legacy `CONFIG_PATH` still
-works when `QUBEX_CONFIG_PATH` is unset or names no directory; `qdash server config validate` warns about it
-(`deprecated-env-var`). The services receive the chosen tree under both names.
+of your configuration repository. The legacy `CONFIG_PATH` still works when `QUBEX_CONFIG_PATH` is
+unset or names no directory; `qdash server config validate` warns about it (`deprecated-env-var`).
+The services receive the chosen tree under both names.
 
 These defaults keep each home's plugin data apart. Two instances share it only when you make
 them: by giving both the same `QUBEX_CONFIG_PATH` or plugin variable, or by linking a directory of one
@@ -424,9 +419,8 @@ warns about values left over from Docker
 Compose, such as `MONGO_HOST=mongo` or `/app/...` paths that do not exist, and about legacy
 names that still work: `UI_PORT` (use `QDASH_PORT`), `QDASH_CONFIG_OVERRIDE_PATH` (use
 `QDASH_CONFIG_OVERRIDE_DIR`), and `CONFIG_PATH` (use `QUBEX_CONFIG_PATH`) report
-`deprecated-env-var`, an `app/workflow.yaml` in the override directory reports
-`deprecated-config-file`, and a legacy `data/config-tree` still in use reports
-`deprecated-config-dir`:
+`deprecated-env-var`, and an `app/workflow.yaml` in the override directory reports
+`deprecated-config-file`:
 
 ```bash
 qdash server config validate

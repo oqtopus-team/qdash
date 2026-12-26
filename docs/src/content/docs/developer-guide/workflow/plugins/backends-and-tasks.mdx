@@ -256,7 +256,7 @@ configuration tree this way, with `env_name=("QUBEX_CONFIG_PATH", "CONFIG_PATH")
 those naming a directory, then `$QDASH_HOME/data/plugins/qubex`, then `/app/config/qubex-config`,
 then `config/qubex-config`. `qdash server start` sets both variables to the same tree, its home's
 `data/plugins/qubex` when neither is set, so its services use the same directory the plugin
-resolves; a home whose legacy `data/config-tree` still holds files keeps using that instead. Keep static settings in the plugin's
+resolves. Keep static settings in the plugin's
 `config` (see
 [Enable and configure the plugin](/developer-guide/workflow/plugins/manifest-and-resources/#enable-and-configure-the-plugin))
 and only data the plugin writes in this directory.
