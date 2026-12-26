@@ -167,12 +167,48 @@ def _symbol_row(top: str, bottom: str) -> Text:
     return line
 
 
-def print_banner(console: Console, version: str, subtitle: str = "") -> None:
+def _checkout_revision() -> str | None:
+    """Show the running commit separately from releases tagged on the main branch."""
+    import re
+
+    from qdash.runtime.server import checkout_root
+
+    root = checkout_root()
+    if root is None or not (root / ".git").exists():
+        return None
+    try:
+        from git import Repo
+        from git.exc import GitError
+    except ImportError:
+        return None
+
+    try:
+        with Repo(root) as repo:
+            head = repo.git.rev_parse("--short=9", "HEAD", kill_after_timeout=2)
+            # Release tags need not be ancestors of develop, so git describe can lag behind.
+            tags = repo.git.tag(
+                "--list",
+                "--sort=-version:refname",
+                "--format=%(refname:strip=2)",
+                "v[0-9]*",
+                kill_after_timeout=2,
+            )
+    except (GitError, OSError, ValueError):
+        return None
+    latest = next(
+        (tag for tag in tags.splitlines() if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag)), None
+    )
+    return f"HEAD {head} · latest tag {latest}" if latest else f"HEAD {head}"
+
+
+def print_banner(console: Console, version: str, subtitle: str = "", *, dev: bool = False) -> None:
     """Keep the logo and metadata together when the terminal has room."""
     from rich.text import Text
 
     styled = _styled(console)
     release = f"v{version}" if version and version != "unknown" else ""
+    if dev:
+        release = _checkout_revision() or release
     caption = "qubit calibration platform"
     indent = 2
     width = max(map(len, _SYMBOL)) + 3

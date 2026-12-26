@@ -1100,7 +1100,7 @@ def run_local_server(
     reporter = ConsoleReporter(console, starting=True)
     instance_id = uuid.uuid4().hex
     keep_home = False
-    ui.print_banner(console, version, mode)
+    ui.print_banner(console, version, mode, dev=server.dev)
     try:
         with (
             stop_on_signals(event),
