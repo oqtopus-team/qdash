@@ -1,13 +1,14 @@
 """Install a checkout's backend in a persistent instance and start it in Lab mode.
 
-``qdash server`` owns named instances: ``list``, ``status`` and ``stop`` manage the ones this
-launcher creates.
+Lab and ``qdash server`` instances share one directory of names. The picker offers only Lab
+instances; ``qdash server list --all``, ``status`` and ``stop`` also cover them.
 """
 
 from __future__ import annotations
 
 import argparse
 import os
+import shlex
 import subprocess
 import sys
 from dataclasses import replace
@@ -17,7 +18,12 @@ from typing import TYPE_CHECKING
 from qdash.runtime import init_cli, lab_setup
 from qdash.runtime.env_file import load_env_file
 from qdash.runtime.instance import InstanceLayout, lock_is_held, read_venv_metadata
-from qdash.runtime.named_instances import named_home, saved_instances, suggest_port
+from qdash.runtime.named_instances import (
+    instance_kind,
+    named_home,
+    saved_instances,
+    suggest_port,
+)
 from qdash.runtime.paths import CONFIG_TREE_ENVS, QUBEX_CONFIG_PATH_ENV, select_config_tree
 
 if TYPE_CHECKING:
@@ -87,7 +93,7 @@ def _select_name(args: argparse.Namespace, interactive: bool) -> str:
     """The instance to open or create, from ``--name`` or the picker."""
     if args.name is not None or not interactive:
         return str(args.name or "lab")
-    saved = saved_instances()
+    saved = saved_instances(kind="lab")
     if saved:
         labels = {name: item.label() for name, item in saved.items()}
         labels[""] = "+ Create a new instance"
@@ -104,6 +110,29 @@ def _select_name(args: argparse.Namespace, interactive: bool) -> str:
     if not _name_is_free(home):
         raise ValueError(f"{home} already exists. Use --name {name} to open it.")
     return name
+
+
+def _is_server_instance(layout: InstanceLayout) -> bool:
+    """Whether the home holds an instance that ``mise run lab`` has not installed into."""
+    saved = (layout.home / ".env").is_file() or layout.data_dir.is_dir()
+    return saved and instance_kind(layout) == "server"
+
+
+def _warn_server_instance(settings: init_cli.InitSettings) -> None:
+    """Explain what Lab mode changes in an instance of ``qdash server``."""
+    layout = InstanceLayout(settings.home)
+    selector = (
+        ["--home", str(settings.home)]
+        if settings.instance_name is None
+        else ["--name", settings.instance_name]
+    )
+    sys.stderr.write(
+        f"Warning: {settings.home} is a qdash server instance, not a Lab instance.\n"
+        f"Lab mode installs an editable checkout environment in {layout.venv_dir} and runs\n"
+        "the server with --dev and QDASH_LAB_MODE=1 against this instance's data.\n"
+        f"To start it normally, use: qdash server start {shlex.join(selector)}\n"
+    )
+    sys.stderr.flush()
 
 
 def _check_effective_config(settings: init_cli.InitSettings, directory: Path) -> None:
@@ -136,6 +165,15 @@ def _setup(args: argparse.Namespace, choices: dict[str, PluginRecord]) -> init_c
         instance_name=name,
     )
     settings = init_cli.resolve_settings(options, os.environ, Path.cwd())
+    is_server = _is_server_instance(InstanceLayout(settings.home))
+    if is_server:
+        lab_setup.check_environment_owner(settings.home)
+        _warn_server_instance(settings)
+        if not interactive and not args.non_interactive:
+            raise ValueError(
+                "Refusing to open a qdash server instance in Lab mode without confirmation. "
+                "Pass -y to confirm."
+            )
     existing = settings.env_file.exists()
     saved: dict[str, str] = {}
     if existing:
@@ -211,7 +249,13 @@ def _setup(args: argparse.Namespace, choices: dict[str, PluginRecord]) -> init_c
             if args.init_only
             else "Install, save settings and start QDash Lab"
         )
-        if interactive and _prompt(question + "? [Y/n]").lower() not in {"", "y", "yes"}:
+    else:
+        question = "Open this server instance in Lab mode"
+    if interactive and (is_server or not existing):
+        # Converting a server instance needs an explicit yes.
+        accepted = {"y", "yes"} if is_server else {"", "y", "yes"}
+        hint = "[y/N]" if is_server else "[Y/n]"
+        if _prompt(f"{question}? {hint}").lower() not in accepted:
             raise EOFError
     return settings
 
@@ -249,6 +293,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         choices = lab_setup.backends()
         settings = _setup(args, choices)
+        # Settings saved without an environment would look like a server instance.
+        lab_setup.require_uv(choices[settings.backend])
         with lab_setup.environment_lock(settings.home):
             # Save the answers first, so an interrupted installation resumes without asking again.
             if not settings.env_file.exists():

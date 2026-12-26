@@ -6,8 +6,10 @@ description: "How to install the qdash-app package, start QDash with qdash serve
 `qdash server start` runs a complete QDash instance on one machine without Docker: MongoDB, a
 Prefect server, the API, the worker, a standalone `qdash-mcp` server (or a standalone
 `qdash-agent-runtime` when model credentials are configured), and a Caddy proxy that serves the
-web UI, the API, the Prefect UI, and the remote MCP endpoint (`/mcp`) from one address. Use it to
-evaluate QDash or to try calibration workflows on a simulated chip.
+web UI, the API, the Prefect UI, and the remote MCP endpoint (`/mcp`) from one address. Use
+`qdash server` to run a fixed installed package without hot reload for evaluation or standalone
+deployments. To develop or verify calibration tasks from a source checkout with persistent data
+and hot reload, use [`mise run lab`](/developer-guide/setup/#persistent-lab) instead.
 
 <Aside type="caution">
 Running without Docker is a preview. Docker Compose remains the supported path for production
@@ -474,17 +476,24 @@ qdash server stop --name staging
 New named homes live in `$XDG_DATA_HOME/qdash/instances/<name>`, normally
 `~/.local/share/qdash/instances/<name>`. `qdash server init --name <name>` suggests a port
 starting at `5714`, skips busy ports and ports saved by other named instances, and prints
-follow-up commands using `--name <name>`. `qdash server list` shows saved ports; use
-`qdash server status --name <name>` to see live addresses when you override a port at startup.
+follow-up commands using `--name <name>`. `qdash server list` lists named `server` instances
+and their saved ports by default; when Lab instances created by `mise run lab` exist, it notes
+how many are hidden. Run `qdash server list --all` to list both `server` and `lab` instances
+with their kind column. `qdash server status --name <name>` and
+`qdash server stop --name <name>` work for both kinds; use `status` to see live addresses when
+you override a port at startup.
 
-[Lab mode](/developer-guide/setup/#persistent-lab) opens the same instance with
-`mise run lab -- --name staging` from a checkout. Stop the current instance before switching
-modes. If a persistent instance has a `<home>/venv/` directory—for example, one created by
-`mise run lab`—`qdash server start` runs inside that Python environment automatically.
-Otherwise, `qdash server start` uses the invoking Python environment, so install the required
-plugins there before running tasks. Running without `--name` still uses the usual instance
-home. Custom `--home` directories outside the named homes and temporary instances do not
-appear in `qdash server list`.
+[Persistent Lab](/developer-guide/setup/#persistent-lab) instances share the same named-instance
+directory. Targeting an existing `server` instance with `mise run lab -- --name staging` (or
+`--home DIR`) from a checkout prints a warning before installing an editable environment into
+`<home>/venv/`: it prompts with `[y/N]` interactively and requires `-y` when stdin is not a
+terminal, refusing without modifying the instance otherwise. Stop the current instance before
+switching modes. If a persistent instance has
+a `<home>/venv/` directory—for example, one created by `mise run lab`—`qdash server start` runs
+inside that Python environment automatically. Otherwise, `qdash server start` uses the invoking
+Python environment, so install the required plugins there before running tasks. Running without
+`--name` still uses the usual instance home. Custom `--home` directories outside the named
+homes and temporary instances do not appear in `qdash server list`.
 
 ### Separate the Homes and Settings
 

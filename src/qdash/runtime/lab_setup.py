@@ -156,6 +156,14 @@ def environment_lock(home: Path) -> Generator[None]:
         ) from exc
 
 
+def require_uv(record: PluginRecord) -> str:
+    """The uv executable; raise ``ValueError`` when ``record`` cannot be installed."""
+    uv = shutil.which("uv")
+    if uv is None or record.worker_python is None:
+        raise ValueError("Lab needs uv and a backend with worker dependencies.")
+    return uv
+
+
 def install(home: Path, record: PluginRecord) -> Path:
     """Sync locked core packages and the selected editable worker into ``<home>/venv``."""
     with environment_lock(home):
@@ -164,9 +172,7 @@ def install(home: Path, record: PluginRecord) -> Path:
 
 def install_locked(home: Path, record: PluginRecord) -> Path:
     """:func:`install` for a caller that already holds :func:`environment_lock`."""
-    uv = shutil.which("uv")
-    if uv is None or record.worker_python is None:
-        raise ValueError("Lab needs uv and a backend with worker dependencies.")
+    uv = require_uv(record)
     layout = InstanceLayout(home)
     metadata = {
         "state": VENV_READY,
