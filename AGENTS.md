@@ -78,11 +78,15 @@ instance gets its own free ports, temporary database, and Vite cache. Instances 
 same checkout still reload each other's source edits.
 
 1. Run `./scripts/bootstrap.sh` from each new worktree's root and after pulling updates.
-2. When you need a running app, start `mise run dev -- --no-show-login` in that worktree
-   to keep credentials out of agent logs. Leave it running while editing for hot reload.
+2. Start `mise run dev` in that worktree and leave it running for hot reload. Use
+   `mise run dev -- --no-show-login` to hide the login when sharing or recording output.
 3. Use the URL next to **Open QDash in your browser** for that instance. Keep its **Home**
    path with the URL so you can identify it later.
-4. Stop your own instance with Ctrl-C in its terminal or `uv run qdash server stop --home <Home>`
+4. For browser checks with Computer Use, sign in at that URL with the temporary **User ID**
+   and **Password** from the same terminal. If hidden, use `username` and `password` from
+   that instance's `<Home>/config/admin-credentials.json`. Keep credentials out of chat,
+   pull requests, and screenshots.
+5. Stop your own instance with Ctrl-C in its terminal or `uv run qdash server stop --home <Home>`
    using its printed path. Stopping deletes its temporary data.
 
 Run `mise run check-core` or `task check-fast` in parallel while editing. Full pre-push
