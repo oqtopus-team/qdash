@@ -1,11 +1,11 @@
-"""``--env-file`` of ``qdash server start`` and ``qdash worker start``, and ``<home>/qdash.env``.
+"""``--env-file`` of ``qdash server start`` and ``qdash worker start``, and ``<home>/.env``.
 
-The ``qdash`` command never reads a ``.env`` file on its own: one in the current directory
-may belong to a Docker Compose deployment (host mount paths, ``MONGO_HOST=mongo``) or to an
-unrelated project. ``--env-file`` names the file to read instead. Without it, a managed
-persistent instance reads the settings file ``qdash server init`` writes into its home,
-``<home>/qdash.env``, when that file exists (:func:`load_instance_env_file`); ``--no-env-file``
-turns that off. Its variables have the
+The ``qdash`` command never reads the ``.env`` of the current directory: it may belong to a
+Docker Compose deployment (host mount paths, ``MONGO_HOST=mongo``) or to an unrelated project.
+``--env-file`` names the file to read instead. Without it, a managed persistent instance reads
+the settings file ``qdash server init`` writes into its home, ``<home>/.env``, when that file
+exists (:func:`load_instance_env_file`); ``--no-env-file`` turns that off. The current
+directory counts only when ``--home`` or ``QDASH_HOME`` names it as the home. Its variables have the
 lowest precedence: a variable already in the environment, even an empty one, keeps its
 value, as with Docker Compose. ``${NAME}`` and ``${NAME:-default}`` references are expanded
 with the same precedence: a value from the environment wins over one the file sets earlier,
@@ -33,8 +33,12 @@ PUBLIC_PORT_ENV = "QDASH_PORT"
 It wins over the legacy ``UI_PORT`` (Compose) and ``API_PORT`` (``qdash server start``)."""
 
 
-INSTANCE_ENV_FILE_NAME = "qdash.env"
-"""The settings file of a managed instance in its home, as ``qdash server init`` writes it."""
+INSTANCE_ENV_FILE_NAME = ".env"
+"""The settings file of a managed instance in its home, as ``qdash server init`` writes it.
+
+The same name as the ``.env`` of a Docker Compose project, which keeps ``.env`` and ``config.d/``
+in the same places. Only the one in the home is read, by this process: the services run in
+``<home>/run`` (:mod:`qdash.runtime.supervisor`), so none of them finds it on its own."""
 
 
 class EnvFileError(ValueError):
@@ -142,14 +146,14 @@ def _bindings(
 
 
 def instance_env_file(home: Path) -> Path:
-    """``<home>/qdash.env``, the settings file a managed persistent instance reads by default."""
+    """``<home>/.env``, the settings file a managed persistent instance reads by default."""
     return home / INSTANCE_ENV_FILE_NAME
 
 
 def load_instance_env_file(
     home: Path, environ: MutableMapping[str, str] | None = None
 ) -> tuple[Path, list[str]] | None:
-    """Load ``<home>/qdash.env`` as ``--env-file`` would, when it exists; None when it does not.
+    """Load ``<home>/.env`` as ``--env-file`` would, when it exists; None when it does not.
 
     Returns the file and the names it added. Only the instance home is looked at, never the
     current directory. A missing file is skipped, so an instance needs no settings file, but one

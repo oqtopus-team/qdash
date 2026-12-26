@@ -108,7 +108,7 @@ override files; only their locations and the services differ:
 
 | What | Docker Compose | `qdash server start` |
 | --- | --- | --- |
-| Settings file | `.env` next to `compose.yaml`, read by Compose | `qdash.env` in the home, read when it exists unless `--env-file` names another; `qdash server init` writes it |
+| Settings file | `.env` next to `compose.yaml`, read by Compose | `.env` in the home, read when it exists unless `--env-file` names another; `qdash server init` writes it |
 | Port browsers open | `QDASH_PORT`, default `5714` | `QDASH_PORT`, default `5714` |
 | Override directory | `./config.d`, mounted at `/app/config.d` | `config.d/` in the home |
 | Plugin settings | `config.d/plugins/<plugin id>.yaml` | `config.d/plugins/<plugin id>.yaml` |

@@ -1,8 +1,8 @@
-"""``<home>/qdash.env``, the default port 5714, and the ``data/plugins/qubex`` configuration tree.
+"""``<home>/.env``, the default port 5714, and the ``data/plugins/qubex`` configuration tree.
 
 A managed persistent instance reads the settings file ``qdash server init`` writes into its
 home without ``--env-file``; ``--no-env-file``, ``--external``, ``--ephemeral``, and ``--demo``
-never read it, and a ``.env`` in the current directory is never read at all.
+never read it, and the ``.env`` of the current directory is read only when it is the home.
 """
 
 from __future__ import annotations
@@ -61,7 +61,7 @@ def _default_home(tmp_path: Path) -> Path:
 
 def _settings_file(home: Path, text: str = f"{PROBE}=from-home\n") -> Path:
     home.mkdir(parents=True, exist_ok=True)
-    path = home / "qdash.env"
+    path = home / ".env"
     path.write_text(text, encoding="utf-8")
     return path
 
@@ -219,20 +219,34 @@ def test_a_dotenv_in_the_current_directory_is_never_read(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _record_local(monkeypatch)
-    (tmp_path / ".env").write_text(f"{PROBE}=from-dotenv\nDEFAULT_BACKEND=from-dotenv\n")
-    # The current directory as the home: only its qdash.env would count, and there is none.
-    assert cli.main(["server", "start", "--home", "."]) == 0
+    # A Docker Compose project as the current directory, and homes elsewhere without a .env.
+    project = tmp_path / "compose-project"
+    project.mkdir()
+    (project / ".env").write_text(f"{PROBE}=from-dotenv\nDEFAULT_BACKEND=from-dotenv\n")
+    monkeypatch.chdir(project)
     assert cli.main(["server", "start"]) == 0
+    assert cli.main(["server", "start", "--home", str(tmp_path / "lab")]) == 0
     assert PROBE not in os.environ
 
-    assert cli.main(["server", "config", "view", "--json", "--home", "."]) == 0
-    view = json.loads(capsys.readouterr().out)
-    assert view["backend"]["default_backend"] is None
+    for argv in ([], ["--home", str(tmp_path / "lab")]):
+        assert cli.main(["server", "config", "view", "--json", *argv]) == 0
+        view = json.loads(capsys.readouterr().out)
+        assert view["backend"]["default_backend"] is None
+
+
+def test_the_current_directory_counts_only_when_it_is_the_home(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls = _record_local(monkeypatch)
+    (tmp_path / ".env").write_text(f"{PROBE}=from-home\n")
+    assert cli.main(["server", "start", "--home", "."]) == 0
+    assert os.environ[PROBE] == "from-home"
+    assert calls[0][1].home == tmp_path.resolve()
 
 
 def _broken(home: Path, kind: str) -> str:
     home.mkdir(parents=True, exist_ok=True)
-    path = home / "qdash.env"
+    path = home / ".env"
     if kind == "directory":
         path.mkdir()
         return "is a directory"
@@ -261,7 +275,7 @@ def test_a_broken_settings_file_is_a_usage_error(
     assert cli.main(command) == cli.EXIT_USAGE
 
     err = capsys.readouterr().err
-    assert str(_default_home(tmp_path) / "qdash.env") in err
+    assert str(_default_home(tmp_path) / ".env") in err
     assert reason in err
     assert "--no-env-file" in err
     assert PROBE not in os.environ
@@ -539,7 +553,7 @@ def test_next_commands_omit_a_home_that_qdash_home_names(tmp_path: Path) -> None
 def test_init_writes_the_default_port_5714(tmp_path: Path) -> None:
     environ = _env(tmp_path)
     assert run_init(InitOptions(home="home"), environ=environ, cwd=tmp_path) == 0
-    text = (tmp_path / "home" / "qdash.env").read_text(encoding="utf-8")
+    text = (tmp_path / "home" / ".env").read_text(encoding="utf-8")
     assert "QDASH_PORT=5714\n" in text
     assert f"#   qdash server start --home {tmp_path / 'home'}\n" in text
 

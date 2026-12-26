@@ -1,7 +1,7 @@
 """``qdash server init``: scaffold the home and settings file of a managed instance.
 
 The command writes what ``qdash server start`` reads and nothing it generates itself: the override directory ``<home>/config.d`` with its ``plugins/`` directory, a short
-``<home>/qdash.env`` (``0600``), which ``qdash server start`` and ``qdash server config``
+``<home>/.env`` (``0600``), which ``qdash server start`` and ``qdash server config``
 read without ``--env-file``, with the core settings and commented examples, and, for the ``qubex``
 backend, a commented ``config.d/plugins/qubex.yaml``. It starts no service, downloads nothing,
 and never writes a password; the first ``qdash server start`` generates the credentials.
@@ -20,6 +20,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TextIO
 from urllib.parse import urlsplit
 
+from qdash.runtime.env_file import INSTANCE_ENV_FILE_NAME as ENV_FILE_NAME
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
@@ -27,7 +29,6 @@ EXIT_OK = 0
 EXIT_FAILURE = 1
 EXIT_USAGE = 2
 
-ENV_FILE_NAME = "qdash.env"
 DEFAULT_PORT = 5714
 DEFAULT_BACKEND = "qubex_emulator"
 DEFAULT_ENV = "local"
@@ -402,7 +403,7 @@ def command_options(settings: InitSettings, environ: Mapping[str, str]) -> str:
     """The options that make ``qdash server start`` use ``settings``; empty when none are needed.
 
     ``--home`` only when the home is not the one resolved without it (``QDASH_HOME``, else the
-    default), and ``--env-file`` only when the file is not ``<home>/qdash.env``, which is read
+    default), and ``--env-file`` only when the file is not ``<home>/.env``, which is read
     by default.
     """
     from qdash.runtime.paths import qdash_home

@@ -26,7 +26,7 @@ def _private_host_state(
     monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory
 ) -> None:
     """Keep the user's downloads, port reservations, and instance out of the tests, and theirs
-    out of it: the default home would hold a ``qdash.env`` that ``qdash server start`` reads."""
+    out of it: the default home would hold a ``.env`` that ``qdash server start`` reads."""
     monkeypatch.setattr(port_lock, "LOCKS_PARENT", tmp_path_factory.mktemp("locks"))
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path_factory.mktemp("cache")))
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path_factory.mktemp("data")))

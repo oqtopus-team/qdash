@@ -294,7 +294,7 @@ def test_the_command_takes_no_proxy_but_not_with_external(
 
 
 def test_sources_name_each_origin(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
-    env_file = tmp_path / "qdash.env"
+    env_file = tmp_path / "site.env"
     env_file.write_text("QDASH_LOG_DIR=file-logs\nDEFAULT_BACKEND=from-file\n", encoding="utf-8")
     environ = _env(tmp_path, DEFAULT_BACKEND="qubex_emulator")
     options = ConfigOptions(home="home", env_file=str(env_file), config_dir="cfg")
@@ -320,7 +320,7 @@ def test_sources_name_each_origin(capsys: pytest.CaptureFixture[str], tmp_path: 
 def test_public_urls_name_the_public_host_as_their_source(
     capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
-    env_file = tmp_path / "qdash.env"
+    env_file = tmp_path / "site.env"
     env_file.write_text("CLIENT_URL=https://client.example\n", encoding="utf-8")
     host = _env(tmp_path, QDASH_PUBLIC_HOST="qdash.example")
 
@@ -367,7 +367,7 @@ def test_text_view_lists_sources(capsys: pytest.CaptureFixture[str], tmp_path: P
 def test_env_file_is_read_into_a_copy(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
-    env_file = tmp_path / "qdash.env"
+    env_file = tmp_path / "site.env"
     env_file.write_text("QDASH_CONFIG_PARITY_PROBE=from-file\nDEFAULT_BACKEND=x\n")
     monkeypatch.delenv("QDASH_CONFIG_PARITY_PROBE", raising=False)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg-config"))
@@ -962,7 +962,7 @@ def test_a_plugin_schema_reads_the_env_file_and_leaves_os_environ_alone(
     pytest.importorskip("qdash_slack")
     monkeypatch.delenv("QDASH_SLACK_TIMEOUT_SECONDS", raising=False)
     monkeypatch.delenv("QDASH_SLACK_BOT_TOKEN", raising=False)
-    env_file = tmp_path / "qdash.env"
+    env_file = tmp_path / "site.env"
     env_file.write_text(
         f"QDASH_SLACK_TIMEOUT_SECONDS=-1\nQDASH_SLACK_BOT_TOKEN={LEAKED}\n"
         "QDASH_SLACK_CHANNEL_ID=C1\n",
@@ -1003,7 +1003,7 @@ def test_the_environment_is_restored_when_a_schema_raises(
         raise KeyboardInterrupt
 
     monkeypatch.setattr(targets, "validate_plugin_config", failing)
-    env_file = tmp_path / "qdash.env"
+    env_file = tmp_path / "site.env"
     env_file.write_text("QDASH_TEST_ONLY_IN_FILE=from-file\n", encoding="utf-8")
     before = dict(os.environ)
 
@@ -1273,7 +1273,7 @@ def test_a_mirrored_legacy_tree_keeps_its_source(
     environ = _env(tmp_path)
     options = ConfigOptions(home="h")
     if from_file:
-        env_file = tmp_path / "qdash.env"
+        env_file = tmp_path / "site.env"
         env_file.write_text(f"CONFIG_PATH={tree}\n", encoding="utf-8")
         options = ConfigOptions(home="h", env_file=str(env_file))
     else:

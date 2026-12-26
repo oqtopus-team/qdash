@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
 
 def test_the_environment_wins_over_the_file(tmp_path: Path) -> None:
-    env_file = tmp_path / "qdash.env"
+    env_file = tmp_path / "site.env"
     env_file.write_text(
         "# a comment\n"
         "MONGO_DB_NAME=from-file\n"
@@ -57,7 +57,7 @@ def test_an_unreadable_file_is_an_error(tmp_path: Path) -> None:
 
 def test_references_see_the_environment_before_the_file(tmp_path: Path) -> None:
     """A file value the environment overrides never reaches a reference to it."""
-    env_file = tmp_path / "qdash.env"
+    env_file = tmp_path / "site.env"
     env_file.write_text("UI_PORT=5714\nCLIENT_URL=http://localhost:${UI_PORT}\n")
     env = {"UI_PORT": "6000"}
 
@@ -67,7 +67,7 @@ def test_references_see_the_environment_before_the_file(tmp_path: Path) -> None:
 
 
 def test_references_fall_back_to_earlier_file_values_and_defaults(tmp_path: Path) -> None:
-    env_file = tmp_path / "qdash.env"
+    env_file = tmp_path / "site.env"
     env_file.write_text(
         "BASE=/srv/qdash\nCALIB_DATA_PATH=${BASE}/calib\nLOG_LEVEL=${QDASH_UNSET_LEVEL:-INFO}\n"
     )
@@ -84,17 +84,17 @@ def test_references_fall_back_to_earlier_file_values_and_defaults(tmp_path: Path
 def test_a_file_in_an_unsearchable_directory_is_an_error(tmp_path: Path) -> None:
     locked = tmp_path / "locked"
     locked.mkdir()
-    (locked / "qdash.env").write_text("NAME=value\n")
+    (locked / "site.env").write_text("NAME=value\n")
     locked.chmod(0)
     try:
         with pytest.raises(EnvFileError, match="cannot be read"):
-            load_env_file(str(locked / "qdash.env"), {})
+            load_env_file(str(locked / "site.env"), {})
     finally:
         locked.chmod(0o700)
 
 
 def test_a_reassignment_builds_on_the_earlier_value(tmp_path: Path) -> None:
-    env_file = tmp_path / "qdash.env"
+    env_file = tmp_path / "site.env"
     env_file.write_text("CALIB_DATA_PATH=/srv/qdash\nCALIB_DATA_PATH=${CALIB_DATA_PATH}/runs\n")
     env: dict[str, str] = {}
 
@@ -104,7 +104,7 @@ def test_a_reassignment_builds_on_the_earlier_value(tmp_path: Path) -> None:
 
 
 def test_a_reassignment_still_ranks_below_the_environment(tmp_path: Path) -> None:
-    env_file = tmp_path / "qdash.env"
+    env_file = tmp_path / "site.env"
     env_file.write_text(
         "CALIB_DATA_PATH=/srv/qdash\n"
         "CALIB_DATA_PATH=${CALIB_DATA_PATH}/runs\n"
@@ -118,7 +118,7 @@ def test_a_reassignment_still_ranks_below_the_environment(tmp_path: Path) -> Non
 
 
 def test_an_unparsable_statement_is_skipped(tmp_path: Path) -> None:
-    env_file = tmp_path / "qdash.env"
+    env_file = tmp_path / "site.env"
     env_file.write_text("GOOD=1\nthis is not an assignment\nALSO_GOOD=2\n")
     env: dict[str, str] = {}
 
@@ -140,7 +140,7 @@ def test_an_unparsable_statement_is_skipped(tmp_path: Path) -> None:
 def test_every_spelling_of_api_port_is_one_variable(
     tmp_path: Path, shell: dict[str, str], file: str, expected: tuple[str, list[str]]
 ) -> None:
-    env_file = tmp_path / "qdash.env"
+    env_file = tmp_path / "site.env"
     env_file.write_text(file)
     env = dict(shell)
 
@@ -167,7 +167,7 @@ def test_every_spelling_of_api_port_is_one_variable(
 def test_references_to_api_port_see_the_value_that_is_kept(
     tmp_path: Path, shell: dict[str, str], file: str, port: str, reference: str
 ) -> None:
-    env_file = tmp_path / "qdash.env"
+    env_file = tmp_path / "site.env"
     env_file.write_text(f"{file}CLIENT_URL=http://localhost:${{{reference}}}\n")
     env = dict(shell)
 
@@ -177,7 +177,7 @@ def test_references_to_api_port_see_the_value_that_is_kept(
 
 
 def test_a_default_applies_only_without_any_spelling_of_api_port(tmp_path: Path) -> None:
-    env_file = tmp_path / "qdash.env"
+    env_file = tmp_path / "site.env"
     env_file.write_text("CLIENT_URL=http://localhost:${API_PORT:-5715}\n")
     unset: dict[str, str] = {}
     lower = {"api_port": "6001"}

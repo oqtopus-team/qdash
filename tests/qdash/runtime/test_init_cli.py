@@ -76,7 +76,7 @@ def test_defaults_scaffold_a_home_that_validates_cleanly(
 ) -> None:
     status, out, err = _init(tmp_path, InitOptions())
     home = tmp_path / "xdg-data" / "qdash"
-    env_file = home / "qdash.env"
+    env_file = home / ".env"
 
     assert status == EXIT_OK, err
     assert (home / "config.d" / "plugins").is_dir()
@@ -105,7 +105,7 @@ def test_defaults_scaffold_a_home_that_validates_cleanly(
     status, report = _validate(capsys, tmp_path, home, env_file)
     assert status == 0
     assert report["errors"] == report["warnings"] == []
-    # Without --env-file, validate reads <home>/qdash.env itself, as the printed command does.
+    # Without --env-file, validate reads <home>/.env itself, as the printed command does.
     capsys.readouterr()
     status = run_validate(
         ConfigOptions(), as_json=True, environ=_env(tmp_path), cwd=tmp_path, container=False
@@ -118,7 +118,7 @@ def test_defaults_scaffold_a_home_that_validates_cleanly(
 @pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
 def test_the_settings_file_is_private(tmp_path: Path) -> None:
     _init(tmp_path, InitOptions(home="home"))
-    mode = stat.S_IMODE((tmp_path / "home" / "qdash.env").stat().st_mode)
+    mode = stat.S_IMODE((tmp_path / "home" / ".env").stat().st_mode)
     assert mode == 0o600
 
 
@@ -153,7 +153,7 @@ def test_options_set_the_written_values(capsys: pytest.CaptureFixture[str], tmp_
 def test_running_again_keeps_every_file(tmp_path: Path) -> None:
     options = InitOptions(home="home", backend="qubex")
     _init(tmp_path, options)
-    env_file = tmp_path / "home" / "qdash.env"
+    env_file = tmp_path / "home" / ".env"
     qubex = tmp_path / "home" / "config.d" / "plugins" / "qubex.yaml"
     env_file.write_text("ENV=edited\n", encoding="utf-8")
     qubex.write_text("config: {}\n", encoding="utf-8")
@@ -170,7 +170,7 @@ def test_running_again_keeps_every_file(tmp_path: Path) -> None:
 
 def test_force_replaces_the_generated_files(tmp_path: Path) -> None:
     _init(tmp_path, InitOptions(home="home", backend="qubex"))
-    env_file = tmp_path / "home" / "qdash.env"
+    env_file = tmp_path / "home" / ".env"
     env_file.write_text("ENV=edited\n", encoding="utf-8")
 
     status, out, _err = _init(tmp_path, InitOptions(home="home", port="9000", force=True))
@@ -194,7 +194,7 @@ def test_an_invalid_port_writes_nothing(tmp_path: Path, port: str) -> None:
     ("options", "message"),
     [
         (InitOptions(home="xdg-config/qdash"), "QDASH_HOME"),
-        (InitOptions(home="home", env_file="xdg-config/qdash/qdash.env"), "--env-file"),
+        (InitOptions(home="home", env_file="xdg-config/qdash/.env"), "--env-file"),
         (InitOptions(home="home", client_url="ftp://host"), "--client-url"),
         (InitOptions(home="home", client_url="http://host:99999"), "--client-url"),
         (InitOptions(home="home", client_url='https://h/"x'), "--client-url"),
@@ -212,11 +212,11 @@ def test_an_invalid_port_writes_nothing(tmp_path: Path, port: str) -> None:
             InitOptions(home="home", env_file="home/config.d/plugins/qubex.yaml", backend="qubex"),
             "override directory",
         ),
-        (InitOptions(home="home", env_file="home/config.d/qdash.env"), "override directory"),
+        (InitOptions(home="home", env_file="home/config.d/.env"), "override directory"),
         (InitOptions(home="home", env_file="home"), "is the instance home"),
         (InitOptions(home="home", port="9" * 5000), "--port"),
         (InitOptions(home="~qdash-no-such-user-xyz/home"), "--home"),
-        (InitOptions(home="home", env_file="~qdash-no-such-user-xyz/qdash.env"), "--env-file"),
+        (InitOptions(home="home", env_file="~qdash-no-such-user-xyz/.env"), "--env-file"),
     ],
 )
 def test_unusable_options_write_nothing(tmp_path: Path, options: InitOptions, message: str) -> None:
@@ -243,7 +243,7 @@ def test_interactive_mode_asks_for_what_the_options_leave_out(tmp_path: Path) ->
     assert f"Instance home [{tmp_path / 'xdg-data' / 'qdash'}]:" in out
     assert "Default backend [qubex_emulator]:" in out
     assert "Port browsers open [5714]:" in out
-    settings = _settings(tmp_path / "asked" / "qdash.env")
+    settings = _settings(tmp_path / "asked" / ".env")
     assert settings["DEFAULT_BACKEND"] == "qubex"
     assert settings["QDASH_PORT"] == "6000"
     assert settings["CLIENT_URL"] == "https://lab.example.com"
@@ -255,7 +255,7 @@ def test_empty_answers_take_the_defaults(tmp_path: Path) -> None:
     )
     assert status == EXIT_OK
     assert "Instance home" not in out, "an option is never asked for"
-    assert "CLIENT_URL" not in _settings(tmp_path / "home" / "qdash.env")
+    assert "CLIENT_URL" not in _settings(tmp_path / "home" / ".env")
 
 
 def test_a_closed_input_writes_nothing(tmp_path: Path) -> None:
@@ -276,7 +276,7 @@ def test_the_command_line_runs_without_asking_off_a_terminal(
     status = cli.main(["server", "init", "--home", str(home), "--port", "7000"])
 
     assert status == EXIT_OK
-    assert _settings(home / "qdash.env")["QDASH_PORT"] == "7000"
+    assert _settings(home / ".env")["QDASH_PORT"] == "7000"
     assert "qdash server start --home" in capsys.readouterr().out
 
 
@@ -345,7 +345,7 @@ def test_a_stale_temporary_file_is_never_touched(tmp_path: Path, force: bool) ->
     home.mkdir()
     victim = tmp_path / "victim"
     victim.write_text("keep me\n", encoding="utf-8")
-    stale = home / ".qdash.env.tmp"
+    stale = home / "..env.tmp"
     stale.symlink_to(victim)
 
     status, _out, err = _init(tmp_path, InitOptions(home="home", force=force))
@@ -353,9 +353,9 @@ def test_a_stale_temporary_file_is_never_touched(tmp_path: Path, force: bool) ->
     assert status == EXIT_OK, err
     assert stale.is_symlink()
     assert victim.read_text(encoding="utf-8") == "keep me\n"
-    assert _settings(home / "qdash.env")["QDASH_PORT"] == "5714"
+    assert _settings(home / ".env")["QDASH_PORT"] == "5714"
     leftovers = sorted(path.name for path in home.iterdir() if path.name.endswith(".tmp"))
-    assert leftovers == [".qdash.env.tmp"]
+    assert leftovers == ["..env.tmp"]
 
 
 def test_an_existing_file_or_link_is_never_followed_without_force(tmp_path: Path) -> None:
@@ -363,7 +363,7 @@ def test_an_existing_file_or_link_is_never_followed_without_force(tmp_path: Path
     home.mkdir()
     victim = tmp_path / "victim"
     victim.write_text("keep me\n", encoding="utf-8")
-    (home / "qdash.env").symlink_to(victim)
+    (home / ".env").symlink_to(victim)
     dangling = home / "config.d" / "plugins" / "qubex.yaml"
     dangling.parent.mkdir(parents=True)
     dangling.symlink_to(tmp_path / "nowhere.yaml")
@@ -373,7 +373,7 @@ def test_an_existing_file_or_link_is_never_followed_without_force(tmp_path: Path
     assert status == EXIT_OK
     assert victim.read_text(encoding="utf-8") == "keep me\n"
     assert not (tmp_path / "nowhere.yaml").exists()
-    assert f"kept        {home / 'qdash.env'}" in out
+    assert f"kept        {home / '.env'}" in out
     assert f"kept        {dangling}" in out
 
 
@@ -383,15 +383,15 @@ def test_force_replaces_a_link_with_a_private_file(tmp_path: Path) -> None:
     home.mkdir()
     victim = tmp_path / "victim"
     victim.write_text("keep me\n", encoding="utf-8")
-    (home / "qdash.env").symlink_to(victim)
+    (home / ".env").symlink_to(victim)
 
     status, out, _err = _init(tmp_path, InitOptions(home="home", force=True))
 
     assert status == EXIT_OK
     assert victim.read_text(encoding="utf-8") == "keep me\n"
-    assert not (home / "qdash.env").is_symlink()
-    assert stat.S_IMODE((home / "qdash.env").stat().st_mode) == 0o600
-    assert f"overwritten {home / 'qdash.env'}" in out
+    assert not (home / ".env").is_symlink()
+    assert stat.S_IMODE((home / ".env").stat().st_mode) == 0o600
+    assert f"overwritten {home / '.env'}" in out
     assert [path.name for path in home.iterdir() if path.name.endswith(".tmp")] == []
 
 
@@ -488,4 +488,4 @@ def test_an_explicit_home_ignores_an_unusable_inherited_one(tmp_path: Path) -> N
         tmp_path, InitOptions(home="home"), QDASH_HOME="~qdash-no-such-user-xyz/q"
     )
     assert status == EXIT_OK, err
-    assert (tmp_path / "home" / "qdash.env").is_file()
+    assert (tmp_path / "home" / ".env").is_file()

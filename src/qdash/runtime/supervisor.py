@@ -174,6 +174,10 @@ class Supervisor:
     def _spawn(
         self, argv: Sequence[str], env: Mapping[str, str], log: IO[bytes]
     ) -> subprocess.Popen[bytes]:
+        # Not the home: Prefect and other pydantic-settings readers load a .env (and Prefect a
+        # prefect.toml) from their working directory, which would bring <home>/.env back
+        # behind --no-env-file, --env-file, or --demo. Every path a child gets is absolute.
+        self.layout.run_dir.mkdir(parents=True, exist_ok=True)
         try:
             return subprocess.Popen(  # noqa: S603 - argv built by qdash, no shell
                 list(argv),
@@ -182,7 +186,7 @@ class Supervisor:
                 stdout=log,
                 stderr=subprocess.STDOUT,
                 start_new_session=True,
-                cwd=self.layout.home,
+                cwd=self.layout.run_dir,
             )
         except OSError as exc:
             msg = f"could not run {argv[0]}: {exc}"

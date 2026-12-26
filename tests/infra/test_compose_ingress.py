@@ -660,10 +660,10 @@ def test_check_calib_tasks_path_resolves_against_the_env_files_directory(
     """A .env linked to another directory still resolves paths against the project."""
     project = tmp_path / "project"
     _make_custom_task_dirs(project)
-    (project / "config" / "qdash.env").write_text(
+    (project / "config" / "site.env").write_text(
         f"CALIB_TASKS_PATH={value.format(project=project)}\n"
     )
-    (project / ".env").symlink_to(Path("config") / "qdash.env")
+    (project / ".env").symlink_to(Path("config") / "site.env")
 
     result = _run_task_script("check-env-config", project, {})
 

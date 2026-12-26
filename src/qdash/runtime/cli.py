@@ -23,8 +23,9 @@
 ``qdash server start`` and ``qdash worker start`` read no ``.env`` file unless ``--env-file``
 names one (``qdash.runtime.env_file``), whose variables rank below the environment's own. Without
 ``--env-file``, ``qdash server start`` of a managed persistent instance and
-``qdash server config view`` and ``validate`` read ``<home>/qdash.env`` when it exists, unless
-``--no-env-file``; a ``.env`` in the current directory is never read.
+``qdash server config view`` and ``validate`` read ``<home>/.env`` when it exists, unless
+``--no-env-file``; the ``.env`` of the current directory is never read unless that directory is
+the home.
 
 ``python -m qdash.runtime`` runs the same command. Each command imports the server, the
 worker, or the SDK only when it runs, so ``qdash --help`` and ``qdash version`` start fast and
@@ -133,7 +134,7 @@ def _load_env_file(args: argparse.Namespace) -> bool:
 
 
 def _load_instance_env_file(args: argparse.Namespace) -> bool:
-    """Load ``<home>/qdash.env`` of a managed persistent instance; False when it cannot be.
+    """Load ``<home>/.env`` of a managed persistent instance; False when it cannot be.
 
     The home is resolved from ``--home``, the shell's ``QDASH_HOME``, or the default before the
     file is read, and is then kept in ``args.home``, so a ``QDASH_HOME`` in the file never
@@ -430,7 +431,7 @@ def _add_init_parser(server_actions: argparse._SubParsersAction[Any]) -> None:
         help=summary,
         description=(
             f"{summary[0].upper()}{summary[1:]}: <home>/config.d/, <home>/config.d/plugins/, "
-            "and a <home>/qdash.env, which `qdash server start` reads. Existing files are kept "
+            "and a <home>/.env, which `qdash server start` reads. Existing files are kept "
             "unless --force. On a terminal it asks for the values not given as options."
         ),
     )
@@ -440,7 +441,7 @@ def _add_init_parser(server_actions: argparse._SubParsersAction[Any]) -> None:
         help="instance home to create (default: $QDASH_HOME or $XDG_DATA_HOME/qdash)",
     )
     init.add_argument(
-        "--env-file", metavar="PATH", help="settings file to write (default: <home>/qdash.env)"
+        "--env-file", metavar="PATH", help="settings file to write (default: <home>/.env)"
     )
     init.add_argument("--port", help="port browsers open; sets QDASH_PORT (default: 5714)")
     init.add_argument(
@@ -503,8 +504,9 @@ def _add_path_options(parser: argparse.ArgumentParser, *, instance_env_file: boo
     env_files = parser.add_mutually_exclusive_group() if instance_env_file else parser
     if instance_env_file:
         env_file_help = (
-            "read environment variables from this dotenv file instead of <home>/qdash.env; "
-            "variables already set win, and a .env in the current directory is never read"
+            "read environment variables from this dotenv file instead of <home>/.env; "
+            "variables already set win, and the .env of the current directory is never read "
+            "unless it is the home"
         )
     else:
         env_file_help = (
@@ -518,7 +520,7 @@ def _add_path_options(parser: argparse.ArgumentParser, *, instance_env_file: boo
             action="store_true",
             help=(
                 "read no settings file; without --env-file, a managed persistent instance "
-                "reads <home>/qdash.env when it exists (never with --external, --ephemeral, "
+                "reads <home>/.env when it exists (never with --external, --ephemeral, "
                 "or --demo)"
             ),
         )

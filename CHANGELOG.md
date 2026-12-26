@@ -260,14 +260,16 @@ Database migrations of 1.12.0, including the saved-flow import, are not reversed
   Python package and the `qdash` command, plus a `qdash-app` alias. Docker Compose remains the
   production path.
 - `qdash server init` creates the home of a local instance without starting it: `config.d/`,
-  `config.d/plugins/`, and a `qdash.env` (mode `0600`) with `ENV`, `DEFAULT_BACKEND`, `QDASH_PORT`,
+  `config.d/plugins/`, and a `.env` (mode `0600`) with `ENV`, `DEFAULT_BACKEND`, `QDASH_PORT`,
   and an optional `CLIENT_URL`; `--backend qubex` adds a commented `config.d/plugins/qubex.yaml`.
   It keeps existing files unless `--force`, asks for the values on a terminal unless
   `--non-interactive`, and prints the `qdash server config validate` and `qdash server start`
-  commands to run next. A persistent instance reads `<home>/qdash.env` without `--env-file`, in
+  commands to run next. A persistent instance reads `<home>/.env`, named and placed as in a Docker Compose
+  project, without `--env-file`, in
   `qdash server start`, `qdash server config view`, and `qdash server config validate`, when the
   file exists; `--no-env-file` skips it, `--ephemeral`, `--demo`, and `--external` never read it,
-  a broken file stops the command, and a `.env` in the current directory is still never read.
+  a broken file stops the command, and the `.env` of the current directory is never read unless
+  that directory is the home.
 - A local instance can use an Agent Runtime container: with `PI_AGENT_RUNTIME_URL` and
   `AGENT_RUNTIME_TOKEN_FILE` (or `AGENT_RUNTIME_TOKEN`) set, the AI features turn on and the
   managed Caddy routes `/mcp` to that runtime; without them `/mcp` still ends at the instance's

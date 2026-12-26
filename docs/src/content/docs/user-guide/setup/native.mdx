@@ -188,9 +188,9 @@ legacy `API_PORT`, `5714` by default, and on the interface `--host` names, `127.
 default. Docker Compose publishes its Caddy on the same `QDASH_PORT` with the same default, so
 both deployments open at the same address. They cannot both use it on one host. Only an
 instance that starts without `QDASH_PORT`, for example with `--no-env-file` or a home without
-`qdash.env`, moves to the next free port with a warning when `5714` is busy. An instance whose
+`.env`, moves to the next free port with a warning when `5714` is busy. An instance whose
 `QDASH_PORT` is set, including the `QDASH_PORT=5714` that `qdash server init` writes to
-`qdash.env`, and Docker Compose stop with an error instead. To run both side by side, pass
+`.env`, and Docker Compose stop with an error instead. To run both side by side, pass
 `--port` or set another `QDASH_PORT` for the native instance.
 
 | Address | Serves |
@@ -234,7 +234,7 @@ or input that is not a terminal, takes the defaults for the rest:
 | Option | Default |
 | --- | --- |
 | `--home` | `QDASH_HOME`, else `~/.local/share/qdash` |
-| `--env-file` | `qdash.env` in the home, which `qdash server start` reads without options |
+| `--env-file` | `.env` in the home, which `qdash server start` reads without options |
 | `--backend` | `qubex_emulator`; `qubex` also writes a commented `config.d/plugins/qubex.yaml` |
 | `--port` | `5714` |
 | `--env` | `local` |
@@ -246,7 +246,7 @@ The settings file, readable only by you, sets `QDASH_HOME`, `ENV`, `DEFAULT_BACK
 
 <FileTree>
 - ~/.local/share/qdash/
-  - qdash.env settings that `qdash server start` reads
+  - .env settings that `qdash server start` reads
   - config.d/ overrides merged over the bundled configuration
     - plugins/ one `<plugin id>.yaml` per plugin
 </FileTree>
@@ -259,7 +259,7 @@ Running the command again keeps every existing file and lists it as `kept`; `--f
 the files it writes. It refuses a home or settings file inside `~/.config/qdash` and a port
 outside `1` to `65535`. It ends with the commands to run next, which name `--home` only for a
 home other than `QDASH_HOME` or the default, and `--env-file` only for a settings file other than
-`qdash.env` in the home:
+`.env` in the home:
 
 ```bash
 qdash server config validate
@@ -271,17 +271,21 @@ The validation of a new home reports no errors and no warnings.
 ## Configure the Instance
 
 `qdash server start` and `qdash worker start` read their settings from environment variables,
-like the Docker Compose services, and never read a `.env` in the current directory: it may belong
-to a Docker Compose installation, whose host paths and service names such as `MONGO_HOST=mongo`
-do not apply here.
+like the Docker Compose services, and never read the `.env` of the current directory unless that
+directory is the home: it may belong to a Docker Compose installation, whose host paths and
+service names such as `MONGO_HOST=mongo` do not apply here.
 
-A persistent instance reads the settings file in its home, `qdash.env`, when it exists. The home
+A persistent instance reads the settings file in its home, `.env`, when it exists, as Docker
+Compose reads the `.env` next to `compose.yaml`; a home holds `.env` and `config.d/` where a
+Compose project does. The services run in `run/` under the home, so programs that look for a
+`.env` in their working directory, such as Prefect, never read the home's `.env` themselves:
+`--no-env-file`, `--env-file`, and `--demo` decide alone whether it is read. The home
 is `--home`, else `QDASH_HOME` from the shell, else `~/.local/share/qdash`; a `QDASH_HOME` in the
-file does not move it. A home without the file starts with the defaults. A `qdash.env` that is a
+file does not move it. A home without the file starts with the defaults. A `.env` that is a
 directory, cannot be read, or holds a line that does not parse stops the command before anything
 starts. `--ephemeral`, `--demo`, and `--external` never read it, and `--no-env-file` skips it.
 
-To read another file, name it with `--env-file`; it replaces `qdash.env` in the home.
+To read another file, name it with `--env-file`; it replaces `.env` in the home.
 `qdash worker start` reads only the file `--env-file` names:
 
 ```bash
@@ -295,7 +299,7 @@ from the highest:
    `MONGO_PORT`, `PREFECT_API_URL`, and `QDASH_HOME`.
 2. Command-line options, such as `--port` or `--config-dir`.
 3. Variables set in the shell, even empty ones.
-4. Variables from `--env-file`, or else from `qdash.env` in the home.
+4. Variables from `--env-file`, or else from `.env` in the home.
 5. The defaults of QDash.
 
 Relative paths are resolved against the directory the command runs in, whether they come from an
@@ -381,7 +385,7 @@ Prefect addresses, the ports, the default backend, the plugin configuration, and
 defaults. For each configured plugin it shows whether the plugin is enabled, the names of its
 `config` settings without their values, and its `plugins/<plugin id>.yaml` file. It starts nothing and shows passwords and tokens as
 `***`. `--show-sources` adds where each value comes from: `cli`, `env` (the shell),
-`env-file` (`--env-file` or `qdash.env` in the home), `instance-default` (set by the local
+`env-file` (`--env-file` or `.env` in the home), `instance-default` (set by the local
 instance), or `default`:
 
 ```bash
@@ -405,7 +409,7 @@ names that still work: `UI_PORT` (use `QDASH_PORT`), `QDASH_CONFIG_OVERRIDE_PATH
 qdash server config validate
 ```
 
-Both commands read `qdash.env` in the home as `qdash server start` does, and accept `--home`,
+Both commands read `.env` in the home as `qdash server start` does, and accept `--home`,
 `--env-file`, `--no-env-file`, and the directory options of `qdash server start`,
 so you can check another instance before you start it. Pass `--no-proxy` if you start the
 instance with it. `--json` prints the result for scripts, and `--external` evaluates the
@@ -423,7 +427,7 @@ QDash writes.
 ## Run Multiple Instances on One Host
 
 One host can run several instances, such as `staging` and `dev`, when each has its own home,
-its own settings, and its own ports. Each persistent instance reads the `qdash.env` in its own
+its own settings, and its own ports. Each persistent instance reads the `.env` in its own
 home, or the file its `--env-file` names. An instance keeps its MongoDB data, Prefect database,
 calibration data, logs, run lock, and `config.d` in its home, so two homes share no state. A
 second `qdash server start` on a home that is already running exits with an error.
@@ -642,7 +646,7 @@ the managed Caddy routes `/mcp` to it. Without it, `/mcp` answers 404 from the i
 
 3. Add the runtime's address and the credential file to the instance's settings file:
 
-   ```bash title="qdash.env"
+   ```bash title=".env"
    PI_AGENT_RUNTIME_URL=http://127.0.0.1:8002
    AGENT_RUNTIME_TOKEN_FILE=/home/you/.local/share/qdash/agent-runtime-token
    ```

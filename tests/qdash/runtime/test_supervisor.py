@@ -8,6 +8,7 @@ import signal
 import socket
 import sys
 import threading
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -25,7 +26,6 @@ from tests.qdash.runtime.conftest import IGNORE_TERM, LEADER, Recorder, wait_dea
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from pathlib import Path
 
     from qdash.runtime.instance import InstanceLayout
 
@@ -371,3 +371,42 @@ def test_rollback_completes_and_keeps_the_startup_error_when_on_change_fails(
     assert supervisor.running == []
     assert "stop:mongo" in _events(layout)
     assert any("rollback also failed" in note for note in exc.value.__notes__)
+
+
+def test_children_run_in_the_run_directory_not_the_home(layout: InstanceLayout) -> None:
+    """A child never starts next to <home>/.env, which dotenv-aware programs read by themselves."""
+    (layout.home / ".env").write_text("QDASH_ENV_FILE_PROBE=from-home\n")
+    recorded = layout.home / "cwd.txt"
+    code = f"import os, pathlib; pathlib.Path({str(recorded)!r}).write_text(os.getcwd())"
+    _supervisor(layout, [_task("probe", code)]).start()
+
+    cwd = Path(recorded.read_text()).resolve()
+    assert cwd == layout.run_dir.resolve()
+    assert not (cwd / ".env").exists()
+
+
+PREFECT_TIMEOUT_PROBE = (
+    "from prefect.settings import get_current_settings\n"
+    "print(get_current_settings().api.request_timeout)\n"
+)
+
+
+def test_prefect_children_never_read_the_home_env_file(layout: InstanceLayout) -> None:
+    """With --no-env-file, a setting in <home>/.env must not reach Prefect behind QDash's back."""
+    import subprocess
+
+    (layout.home / ".env").write_text("PREFECT_API_REQUEST_TIMEOUT=invalid\n")
+    env = {name: value for name, value in os.environ.items() if not name.startswith("PREFECT_")} | {
+        "PREFECT_HOME": str(layout.home / "data" / "prefect")
+    }
+    argv = [sys.executable, "-c", PREFECT_TIMEOUT_PROBE]
+    # The premise: Prefect reads .env from its working directory, so the home would break it.
+    in_home = subprocess.run(  # noqa: S603 - this interpreter with fixed arguments
+        argv, cwd=layout.home, env=env, capture_output=True, text=True, check=False
+    )
+    assert in_home.returncode != 0
+    assert "request_timeout" in in_home.stderr
+
+    _supervisor(layout, [TaskSpec("prefect", argv, env, "prefect.log")]).start()
+
+    assert (layout.logs_dir / "prefect.log").read_text().strip().endswith("60.0")

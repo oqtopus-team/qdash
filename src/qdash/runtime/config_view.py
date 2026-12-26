@@ -1,7 +1,7 @@
 """The effective configuration ``qdash server config view`` shows, and where each value is from.
 
 The configuration is resolved on a copy of the environment, never on ``os.environ``:
-``--env-file``, or else a managed instance's ``<home>/qdash.env`` when it exists and
+``--env-file``, or else a managed instance's ``<home>/.env`` when it exists and
 ``--no-env-file`` is not given, is read with the precedence of ``qdash server start`` (the
 shell wins), the
 directory options are applied as ``qdash server start`` applies them, and, unless
@@ -65,7 +65,7 @@ class ConfigOptions:
     home: str | None = None
     env_file: str | None = None
     no_env_file: bool = False
-    """Read no settings file, not even a managed instance's ``<home>/qdash.env``."""
+    """Read no settings file, not even a managed instance's ``<home>/.env``."""
     config_dir: str | None = None
     config_override_dir: str | None = None
     log_dir: str | None = None
@@ -102,7 +102,7 @@ class ConfigInputs:
     cli_names: frozenset[str]
     proxy: bool = True
     env_file: Path | None = None
-    """The settings file that was read: ``--env-file``, or ``<home>/qdash.env``; None if none."""
+    """The settings file that was read: ``--env-file``, or ``<home>/.env``; None if none."""
     served_ui: Path | None = None
     """With ``--external``, the built UI ``qdash server start`` would serve; None without one."""
 
@@ -123,7 +123,7 @@ def load_inputs(
     """Read the settings file and apply the directory options to a copy of ``environ``.
 
     The settings file is ``--env-file``, or else, for a managed instance without
-    ``--no-env-file``, ``<home>/qdash.env`` when it exists, as ``qdash server start`` reads them.
+    ``--no-env-file``, ``<home>/.env`` when it exists, as ``qdash server start`` reads them.
     The home is then the one resolved before the file was read, so a ``QDASH_HOME`` in the file
     never names another home than the one whose file was read.
 
