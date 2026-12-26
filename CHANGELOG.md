@@ -138,6 +138,27 @@ files to `./config.d` or set `QDASH_CONFIG_OVERRIDE_DIR` to the old directory.
 `qdash server config validate` warns (`deprecated-env-var`) about `UI_PORT` and
 `QDASH_CONFIG_OVERRIDE_PATH`.
 
+#### `QUBEX_CONFIG_PATH` and `config.d/plugins/qubex.yaml`
+
+`QUBEX_CONFIG_PATH` names the Qubex configuration tree in `.env`, for Docker Compose, and for
+`qdash server start`. The legacy `CONFIG_PATH` still works, and `qdash server config validate`
+warns about it (`deprecated-env-var`). The two fall back differently. `qdash server start` and
+the services use `CONFIG_PATH` when `QUBEX_CONFIG_PATH` names no existing directory. Docker
+Compose mounts `CONFIG_PATH` only when `QUBEX_CONFIG_PATH` is unset or empty: a non-empty
+`QUBEX_CONFIG_PATH` is mounted even if its directory does not exist yet. Compose now sets
+`QUBEX_CONFIG_PATH=/app/config/qubex-config` and an empty `CONFIG_PATH` in the `api` and
+`user-flow-worker` containers, so the host path in `.env` never reaches them.
+
+The Qubex workflow settings `seed_import`, `params_updater`, and `github` move to the `qubex`
+plugin's `config`, usually `config.d/plugins/qubex.yaml`, which takes precedence over
+`config.d/app/workflow.yaml` and the bundled `config/app/workflow.yaml`. A
+`config.d/app/workflow.yaml` still works; `qdash server config validate` warns about it
+(`deprecated-config-file`). It rejects unknown or mistyped settings in `plugins/qubex.yaml`,
+including a null section or `branch` and a file name that is not a plain `.yaml` name, so a
+setting the workflow would refuse fails validation instead of a calibration run. The settings of
+a `qubex` entry with `enabled: false` are not applied. Move
+its settings under `config:` in `config.d/plugins/qubex.yaml`.
+
 #### Compose services removed or renamed
 
 The `ui`, `deployment-service`, `calibration-migration`, `mongo-express`, and

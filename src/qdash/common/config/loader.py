@@ -9,6 +9,11 @@ directory, or with an empty one, every loader returns exactly the base configura
 The plugin configuration has one more layer: each ``plugins/<plugin id>.yaml`` of the override
 directory holds one plugin's entry, ``enabled`` and ``config``, and is deep-merged over
 ``plugins.<plugin id>`` of the merged ``app/plugins.yaml`` (see :func:`load_plugins_layers`).
+
+The workflow settings ``seed_import``, ``params_updater``, and ``github`` belong to the Qubex
+plugin: ``plugins.qubex.config`` (usually ``config.d/plugins/qubex.yaml``) is merged over the
+bundled ``app/workflow.yaml`` and the legacy override of that file (see
+:meth:`ConfigLoader.load_workflow`).
 """
 
 from __future__ import annotations
@@ -53,6 +58,11 @@ PLUGIN_OVERRIDE_DIR = "plugins"
 PLUGIN_OVERRIDE_SUFFIX = ".yaml"
 PLUGIN_ENTRY_KEYS: Final = frozenset({"enabled", "config"})
 """The settings of one plugin entry, the fields of ``PluginEntryConfig``."""
+WORKFLOW_CONFIG_FILE = "app/workflow.yaml"
+WORKFLOW_PLUGIN_ID: Final = "qubex"
+"""The plugin whose ``config`` holds the workflow settings of :data:`WORKFLOW_PLUGIN_KEYS`."""
+WORKFLOW_PLUGIN_KEYS: Final = ("seed_import", "params_updater", "github")
+"""The ``app/workflow.yaml`` settings an operator sets in ``plugins/qubex.yaml`` instead."""
 
 # The id pattern of qdash.plugin_sdk.PluginSpec, repeated because it is private to the SDK.
 _PLUGIN_ID_PATTERN: Final = re.compile(r"^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$")
@@ -493,8 +503,42 @@ class ConfigLoader:
     @classmethod
     @lru_cache(maxsize=1)
     def load_workflow(cls) -> dict[str, Any]:
-        """Load workflow configuration."""
-        return cls._load_config("app/workflow.yaml")
+        """Load the workflow configuration.
+
+        Three layers are deep-merged, later ones winning: the bundled ``app/workflow.yaml``,
+        the legacy ``app/workflow.yaml`` of the override directory, and the
+        :data:`WORKFLOW_PLUGIN_KEYS` settings of ``plugins.qubex.config`` in the plugin
+        configuration (:meth:`load_plugins`), such as ``config.d/plugins/qubex.yaml``. Other
+        keys of that ``config`` are not workflow settings and are left out, and a plugin entry
+        with ``enabled: false`` contributes nothing, as ``qdash server config validate`` does not
+        check its ``config`` either.
+
+        Raises:
+            PluginsConfigError: The plugin configuration cannot be read, or the ``qubex``
+                entry is invalid, such as an ``enabled`` that is not a boolean.
+        """
+        # Imported here: qdash.common.config.plugins imports this module.
+        from pydantic import ValidationError
+
+        from qdash.common.config.plugins import PluginEntryConfig, describe_validation_error
+
+        config = cls._load_config(WORKFLOW_CONFIG_FILE)
+        raw = (cls.load_plugins().get("plugins") or {}).get(WORKFLOW_PLUGIN_ID)
+        if raw is None:
+            return config
+        # Read as PluginsConfig reads it, so `enabled: "false"`, `0`, or an expanded
+        # ${VARIABLE} disables the plugin here exactly when it disables it everywhere else.
+        try:
+            entry = PluginEntryConfig.model_validate(raw)
+        except ValidationError as exc:
+            problem = describe_validation_error(exc)
+            msg = f"Invalid plugin configuration of plugins.{WORKFLOW_PLUGIN_ID}: {problem}"
+            # The cause would quote the values; drop it.
+            raise PluginsConfigError(msg) from None
+        if not entry.enabled:
+            return config
+        overrides = {key: entry.config[key] for key in WORKFLOW_PLUGIN_KEYS if key in entry.config}
+        return _deep_merge(config, overrides)
 
     @classmethod
     def clear_cache(cls) -> None:

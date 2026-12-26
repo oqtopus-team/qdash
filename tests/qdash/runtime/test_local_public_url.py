@@ -32,6 +32,7 @@ def _isolated_env(monkeypatch: pytest.MonkeyPatch) -> None:
         "API_PORT",
         "UI_PORT",
         "CLIENT_URL",
+        "QUBEX_CONFIG_PATH",
         "CONFIG_PATH",
         "DEFAULT_BACKEND",
     ):
@@ -147,13 +148,59 @@ def test_the_configuration_tree_lives_in_the_home(
 ) -> None:
     plan = _plan(tmp_path)
     for env in _envs(plan, ServerOptions(), LocalOptions(demo=True)):
+        assert env["QUBEX_CONFIG_PATH"] == str(plan.layout.config_tree_dir)
         assert env["CONFIG_PATH"] == str(plan.layout.config_tree_dir)
     plan.layout.create()
     assert plan.layout.config_tree_dir.is_dir()
 
-    monkeypatch.setenv("CONFIG_PATH", "/lab/qubex-config")
+    monkeypatch.setenv("QUBEX_CONFIG_PATH", "/lab/qubex-config")
     env = local.service_env(plan.layout, plan.ports, None)
-    assert env["CONFIG_PATH"] == "/lab/qubex-config"
+    assert env["QUBEX_CONFIG_PATH"] == env["CONFIG_PATH"] == "/lab/qubex-config"
+
+
+@pytest.mark.parametrize(
+    ("given", "expected"),
+    [
+        ({"QUBEX_CONFIG_PATH": "/lab/new", "CONFIG_PATH": "/lab/old"}, "/lab/new"),
+        ({"CONFIG_PATH": "/lab/old"}, "/lab/old"),
+        ({"QUBEX_CONFIG_PATH": " ", "CONFIG_PATH": "/lab/old"}, "/lab/old"),
+    ],
+    ids=["canonical-wins", "legacy-only", "blank-canonical"],
+)
+def test_the_tree_variable_wins_over_its_legacy_name(
+    tmp_path: Path, given: dict[str, str], expected: str
+) -> None:
+    """Both names reach the services with one value, so a plugin reading either agrees."""
+    plan = _plan(tmp_path)
+    env = local.service_env(plan.layout, plan.ports, None, given)
+    assert env["QUBEX_CONFIG_PATH"] == env["CONFIG_PATH"] == expected
+
+
+def test_an_existing_legacy_tree_beats_a_missing_canonical_one(tmp_path: Path) -> None:
+    """As in the plugins' resolver: the first variable naming a directory wins."""
+    legacy = tmp_path / "legacy"
+    legacy.mkdir()
+    plan = _plan(tmp_path)
+    given = {"QUBEX_CONFIG_PATH": str(tmp_path / "missing"), "CONFIG_PATH": str(legacy)}
+    env = local.service_env(plan.layout, plan.ports, None, given)
+    assert env["QUBEX_CONFIG_PATH"] == env["CONFIG_PATH"] == str(legacy)
+
+
+def test_an_existing_canonical_tree_beats_an_existing_legacy_one(tmp_path: Path) -> None:
+    canonical, legacy = tmp_path / "canonical", tmp_path / "legacy"
+    canonical.mkdir()
+    legacy.mkdir()
+    plan = _plan(tmp_path)
+    given = {"QUBEX_CONFIG_PATH": str(canonical), "CONFIG_PATH": str(legacy)}
+    env = local.service_env(plan.layout, plan.ports, None, given)
+    assert env["QUBEX_CONFIG_PATH"] == env["CONFIG_PATH"] == str(canonical)
+
+
+def test_an_isolated_demo_drops_both_tree_variables(tmp_path: Path) -> None:
+    plan = _plan(tmp_path)
+    given = {"QUBEX_CONFIG_PATH": "/lab/new", "CONFIG_PATH": "/lab/old"}
+    env = local.service_env(plan.layout, plan.ports, None, given, isolated_demo=True)
+    assert env["QUBEX_CONFIG_PATH"] == env["CONFIG_PATH"] == str(plan.layout.config_tree_dir)
 
 
 def test_demo_makes_the_emulator_the_default_backend(tmp_path: Path) -> None:

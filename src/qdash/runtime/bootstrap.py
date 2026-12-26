@@ -16,7 +16,7 @@ Every step is idempotent and never overwrites what exists:
   exception is the admin a run interrupted before linking its project, which a retry completes.
 - ``--demo`` adds the ``demo-16q`` chip (topology ``square-lattice-mux-16``) on the
   ``qubex_emulator`` backend of the ``qdash-qubex-emulator`` plugin: the chip's directory in
-  the configuration tree (``CONFIG_PATH``), written from the plugin's ``qubex_emulator``
+  the configuration tree (``QUBEX_CONFIG_PATH``), written from the plugin's ``qubex_emulator``
   preset, and the backend record and task definitions of the local admin's default project.
   A chip, directory, backend record, or task definition that already exists is left as it
   is, so calibration results recorded on an earlier run are kept. The backend runs the Qubex

@@ -15,7 +15,7 @@ In v1.12, deploy a hardware installation from a
 
 1. Set `DEFAULT_BACKEND="qubex"` in `.env`.
 2. Put the [configuration tree](#place-the-qubex-configuration) in `config/qubex-config/`, or set
-   `CONFIG_PATH` in `.env` to its directory.
+   `QUBEX_CONFIG_PATH` in `.env` to its directory.
 3. Optional: set `QUBEX_CONFIGURATION_MODE` in `.env`, such as `ge-ef-cr`; unset, Qubex uses its
    default mode.
 4. For QuEL hardware, keep the `quelware-client` credentials in `~/.config/quelware-client`, which
@@ -37,7 +37,7 @@ production and laboratory hardware installations. Create the installation with
 <Steps>
 
 1. Put the [configuration tree](#place-the-qubex-configuration) in `~/qdash/qubex-config/`, or set
-   `CONFIG_PATH` in `.env` to its directory.
+   `QUBEX_CONFIG_PATH` in `.env` to its directory.
 2. Optional: set `QUBEX_CONFIGURATION_MODE` in `.env`, such as `ge-ef-cr`; unset, Qubex uses its
    default mode.
 3. For QuEL hardware, mount the `quelware-client` credentials into the worker in
@@ -121,7 +121,7 @@ copy them outside the deployment's configuration directory.
 
 ### Register an Existing Configuration
 
-When a chip directory already exists under `CONFIG_PATH`, register it in QDash without creating
+When a chip directory already exists under `QUBEX_CONFIG_PATH`, register it in QDash without creating
 new files:
 
 <Steps>

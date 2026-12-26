@@ -80,6 +80,7 @@ def test_managed_view_shows_the_instance_layout(
     assert view["paths"]["config_override_dir"] == str(layout.config_override_dir)
     assert view["paths"]["log_dir"] == str(layout.logs_dir)
     assert view["paths"]["calib_data_dir"] == str(layout.calib_dir)
+    assert view["paths"]["qubex_config_path"] == str(layout.config_tree_dir)
     assert view["paths"]["config_path"] == str(layout.config_tree_dir)
     assert view["mongo"]["host"] == "127.0.0.1"
     assert view["mongo"]["port"] == 27018
@@ -510,7 +511,7 @@ def test_broken_override_yaml_is_an_error(
 COMPOSE_ENV = {
     "MONGO_HOST": "mongo",
     "PREFECT_API_URL": "http://prefect-server:4200/api",
-    "CONFIG_PATH": "/app/qdash-parity-missing/qubex-config",
+    "QUBEX_CONFIG_PATH": "/app/qdash-parity-missing/qubex-config",
     "CALIB_TASKS_EXTRA_PATHS": "/app/qdash-parity-missing/calibtasks",
 }
 
@@ -585,7 +586,11 @@ def test_client_url_keeps_the_qdash_port_of_a_managed_instance(
 
 @pytest.mark.parametrize(
     ("name", "replacement"),
-    [("UI_PORT", "QDASH_PORT"), ("QDASH_CONFIG_OVERRIDE_PATH", "QDASH_CONFIG_OVERRIDE_DIR")],
+    [
+        ("UI_PORT", "QDASH_PORT"),
+        ("QDASH_CONFIG_OVERRIDE_PATH", "QDASH_CONFIG_OVERRIDE_DIR"),
+        ("CONFIG_PATH", "QUBEX_CONFIG_PATH"),
+    ],
 )
 @pytest.mark.parametrize("container", [False, True])
 def test_legacy_variables_are_deprecated_but_valid(
@@ -611,7 +616,7 @@ def test_legacy_variables_are_deprecated_but_valid(
 def test_a_blank_legacy_variable_is_not_reported(
     capsys: pytest.CaptureFixture[str], tmp_path: Path, value: str
 ) -> None:
-    environ = _env(tmp_path, UI_PORT=value, QDASH_CONFIG_OVERRIDE_PATH=value)
+    environ = _env(tmp_path, UI_PORT=value, QDASH_CONFIG_OVERRIDE_PATH=value, CONFIG_PATH=value)
     _status, report = _validate(capsys, tmp_path, environ, ConfigOptions(external=True))
     assert "deprecated-env-var" not in _codes(report, "warnings")
 
@@ -1120,3 +1125,188 @@ def test_an_unlistable_plugins_directory_neither_crashes_view_nor_validate(
     assert "cannot be listed" in view["plugins"]["error"]
     assert status == 1
     assert _codes(report, "errors") == ["plugin-config"]
+
+
+@pytest.mark.parametrize(
+    ("given", "expected", "source"),
+    [
+        ({"QUBEX_CONFIG_PATH": "new", "CONFIG_PATH": "old"}, "new", "env"),
+        ({"CONFIG_PATH": "old"}, "old", "env"),
+        ({}, None, "default"),
+    ],
+    ids=["canonical-wins", "legacy-only", "unset"],
+)
+def test_external_view_shows_the_qubex_tree_by_precedence(
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    given: dict[str, str],
+    expected: str | None,
+    source: str,
+) -> None:
+    view = _view(
+        capsys, tmp_path, _env(tmp_path, **given), ConfigOptions(external=True), show_sources=True
+    )
+    tree = None if expected is None else str((tmp_path / expected).resolve())
+    assert view["paths"]["qubex_config_path"] == tree
+    assert view["paths"]["config_path"] == tree
+    assert view["sources"]["paths.qubex_config_path"] == source
+
+
+def test_a_managed_instance_reports_a_missing_container_tree_once(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """The instance mirrors QUBEX_CONFIG_PATH into CONFIG_PATH; the path is reported once."""
+    missing = "/app/qdash-parity-missing/qubex-config"
+    environ = _env(tmp_path, QUBEX_CONFIG_PATH=missing)
+    _status, report = _validate(capsys, tmp_path, environ, ConfigOptions(home="h"))
+    compose = [w for w in report["warnings"] if w["code"] == "compose-value"]
+    assert [w["message"].split()[0] for w in compose] == ["QUBEX_CONFIG_PATH"]
+
+
+def test_a_legacy_workflow_override_is_deprecated_but_valid(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    legacy = tmp_path / "site" / "app" / "workflow.yaml"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text("github:\n  branch: lab\n", encoding="utf-8")
+
+    status, report = _validate(capsys, tmp_path, _env(tmp_path), SITE)
+
+    assert status == 0
+    assert report["errors"] == []
+    assert _codes(report, "warnings") == ["deprecated-config-file"]
+    message = report["warnings"][0]["message"]
+    assert str(legacy.resolve()) in message
+    assert "seed_import, params_updater, github" in message
+    assert str((tmp_path / "site" / "plugins" / "qubex.yaml").resolve()) in message
+
+
+def test_without_a_legacy_workflow_override_nothing_is_deprecated(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    (tmp_path / "site" / "app").mkdir(parents=True)
+    _status, report = _validate(capsys, tmp_path, _env(tmp_path), SITE)
+    assert "deprecated-config-file" not in _codes(report, "warnings")
+
+
+QUBEX_WORKFLOW_CONFIG = """config:
+  seed_import:
+    params_file_names: [control_amplitude.yaml]
+  params_updater:
+    parameter_file_map: {t1: t1.yaml}
+    extra_file_map: {t1: [t1_extra.yaml]}
+    mux_file_names: [capture_delay.yaml]
+  github:
+    enabled: false
+    branch: lab
+    params_file_names: [t1.yaml]
+"""
+
+
+def test_qubex_workflow_settings_in_its_plugin_file_pass(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    pytest.importorskip("qdash_qubex")
+    _plugin_file(tmp_path, "qubex.yaml", QUBEX_WORKFLOW_CONFIG)
+
+    status, report = _validate(capsys, tmp_path, _env(tmp_path), SITE)
+
+    assert status == 0
+    assert report["errors"] == []
+    assert "plugin-config" not in _codes(report, "warnings")
+
+
+@pytest.mark.parametrize(
+    ("content", "problem"),
+    [
+        ("config:\n  github:\n    branche: lab\n", "github.branche: extra_forbidden"),
+        ("config:\n  seed_imports: {}\n", "seed_imports: extra_forbidden"),
+        ("config:\n  github:\n    enabled: 'yes'\n", "github.enabled: bool_type"),
+    ],
+)
+def test_qubex_workflow_settings_its_schema_rejects_fail(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, content: str, problem: str
+) -> None:
+    pytest.importorskip("qdash_qubex")
+    _plugin_file(tmp_path, "qubex.yaml", content)
+
+    status, report = _validate(capsys, tmp_path, _env(tmp_path), SITE)
+
+    assert status == 1
+    assert _codes(report, "errors") == ["plugin-config"]
+    assert "Plugin 'qubex' config is rejected by" in report["errors"][0]["message"]
+    assert problem in report["errors"][0]["message"]
+
+
+def test_a_managed_view_keeps_an_existing_legacy_tree(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """A QUBEX_CONFIG_PATH naming no directory does not hide a CONFIG_PATH naming one."""
+    legacy = tmp_path / "legacy"
+    legacy.mkdir()
+    environ = _env(tmp_path, QUBEX_CONFIG_PATH=str(tmp_path / "missing"), CONFIG_PATH=str(legacy))
+    view = _view(capsys, tmp_path, environ, ConfigOptions(home="h"), show_sources=True)
+    assert view["paths"]["qubex_config_path"] == str(legacy)
+    assert view["paths"]["config_path"] == str(legacy)
+    assert view["sources"]["paths.qubex_config_path"] == "env"
+
+
+def test_an_external_view_keeps_an_existing_legacy_tree(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    legacy = tmp_path / "legacy"
+    legacy.mkdir()
+    environ = _env(tmp_path, QUBEX_CONFIG_PATH=str(tmp_path / "missing"), CONFIG_PATH=str(legacy))
+    view = _view(capsys, tmp_path, environ, ConfigOptions(external=True))
+    assert view["paths"]["qubex_config_path"] == str(legacy)
+
+
+@pytest.mark.parametrize("from_file", [False, True], ids=["shell", "env-file"])
+def test_a_mirrored_legacy_tree_keeps_its_source(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, from_file: bool
+) -> None:
+    """The instance copies CONFIG_PATH into QUBEX_CONFIG_PATH; the source stays the user's."""
+    tree = tmp_path / "lab-tree"
+    environ = _env(tmp_path)
+    options = ConfigOptions(home="h")
+    if from_file:
+        env_file = tmp_path / "qdash.env"
+        env_file.write_text(f"CONFIG_PATH={tree}\n", encoding="utf-8")
+        options = ConfigOptions(home="h", env_file=str(env_file))
+    else:
+        environ["CONFIG_PATH"] = str(tree)
+    view = _view(capsys, tmp_path, environ, options, show_sources=True)
+    expected = "env-file" if from_file else "env"
+    assert view["paths"]["qubex_config_path"] == str(tree)
+    assert view["sources"]["paths.qubex_config_path"] == expected
+    assert view["sources"]["paths.config_path"] == expected
+
+
+def test_an_unset_tree_reads_as_the_instance_default(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    view = _view(capsys, tmp_path, _env(tmp_path), ConfigOptions(home="h"), show_sources=True)
+    assert view["sources"]["paths.qubex_config_path"] == "instance-default"
+
+
+@pytest.mark.parametrize(
+    ("content", "problem"),
+    [
+        ("config:\n  github:\n    branch: null\n", "github.branch"),
+        ("config:\n  seed_import: null\n", "seed_import"),
+        ("config:\n  seed_import:\n    params_file_names: [t1.yml]\n", "seed_import"),
+        ("config:\n  params_updater:\n    parameter_file_map: {t1: t1.yml}\n", "params_updater"),
+    ],
+    ids=["null-branch", "null-seed-import", "seed-yml", "params-updater-yml"],
+)
+def test_qubex_settings_its_readers_reject_fail_validation(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, content: str, problem: str
+) -> None:
+    pytest.importorskip("qdash_qubex")
+    _plugin_file(tmp_path, "qubex.yaml", content)
+
+    status, report = _validate(capsys, tmp_path, _env(tmp_path), SITE)
+
+    assert status == 1
+    assert _codes(report, "errors") == ["plugin-config"]
+    assert problem in report["errors"][0]["message"]

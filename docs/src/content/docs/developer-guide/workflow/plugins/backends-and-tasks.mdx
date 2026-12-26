@@ -211,7 +211,7 @@ worker installs them before importing a plugin's adapter or task modules:
 | `calibration_notes` | A `CalibrationNoteStore`: `latest_master_note`, `create_master_note`, and `merge_master_note` |
 | `chip_size(project_id=..., chip_id=...)` | The chip's number of qubits, or `None` for an unknown chip |
 | `resolve_mux_mapping(project_id=..., chip_id=..., topology_id=...)` | The chip's `MuxMappingProtocol`: the topology's, then the chip's, then the legacy `qid // 4` layout |
-| `workflow_settings()` | The deployment's `config/app/workflow.yaml` settings |
+| `workflow_settings()` | The deployment's `config/app/workflow.yaml` settings, with the `seed_import`, `params_updater`, and `github` of `plugins.qubex.config` merged over them |
 
 Outside QDash, `get_services()` raises `ServicesUnavailableError` until a test installs its own
 with `install_services()` from `qdash.plugin_sdk.runtime`. A backend whose wiring file uses
@@ -225,8 +225,8 @@ A plugin that writes files at run time, such as a configuration repository, a ca
 calibration notes, finds its directory with `resolve_plugin_data_dir()` (contract `1.4.0`). The
 first rule that applies wins:
 
-1. The first variable in `env_name` that names an existing path, such as `CONFIG_PATH` for an
-   external Git checkout. A missing path is skipped, because Docker Compose passes the host's
+1. The first variable in `env_name` that names an existing path, such as `QUBEX_CONFIG_PATH`
+   for an external Git checkout. A missing path is skipped, because Docker Compose passes the host's
    value into containers, where only the mount point exists.
 2. `$QDASH_HOME/data/plugins/<plugin id>` when `QDASH_HOME` is set, so each instance of
    `qdash server start` keeps its own data without any setting. The Docker Compose files set
@@ -252,9 +252,10 @@ data_dir.mkdir(parents=True, exist_ok=True)
 
 The function creates nothing, and it raises `ValueError` for a plugin id with a path separator,
 `..`, or anything else a `PluginSpec` id may not hold. The Qubex plugins resolve their
-configuration tree this way, as `CONFIG_PATH`, then `$QDASH_HOME/data/plugins/qubex`, then
-`/app/config/qubex-config`, then `config/qubex-config`; `qdash server start` sets `CONFIG_PATH`
-to its home's `data/config-tree` when it is unset, so its services use that tree. Keep static settings in the plugin's
+configuration tree this way, with `env_name=("QUBEX_CONFIG_PATH", "CONFIG_PATH")`: the first of
+those naming a directory, then `$QDASH_HOME/data/plugins/qubex`, then `/app/config/qubex-config`,
+then `config/qubex-config`. `qdash server start` sets both variables to the same tree, its home's
+`data/config-tree` when neither is set, so its services use that tree. Keep static settings in the plugin's
 `config` (see
 [Enable and configure the plugin](/developer-guide/workflow/plugins/manifest-and-resources/#enable-and-configure-the-plugin))
 and only data the plugin writes in this directory.

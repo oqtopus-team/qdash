@@ -32,6 +32,10 @@ x-workflow-environment: &workflow-environment
   # Files under the host QDASH_CONFIG_OVERRIDE_DIR (default ./config.d; the legacy
   # QDASH_CONFIG_OVERRIDE_PATH still works) are merged over the image's /app/config.
   QDASH_CONFIG_OVERRIDE_DIR: /app/config.d
+  # .env names the host Qubex tree in QUBEX_CONFIG_PATH (or the legacy CONFIG_PATH), mounted
+  # here; the legacy name is blanked so neither host path reaches the containers.
+  QUBEX_CONFIG_PATH: /app/config/qubex-config
+  CONFIG_PATH: ""
   # QDASH_HOME is the home of `qdash server start` on a host. Kept out of the containers,
   # where it would place the Qubex tree under it instead of the /app/config/qubex-config mount.
   QDASH_HOME: ""
@@ -90,7 +94,7 @@ services:
       # CALIB_TASKS_PATH: /app/source/qdash/workflow/calibtasks
     volumes:
       - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
-      - ${CONFIG_PATH:-./qubex-config}:/app/config/qubex-config
+      - ${QUBEX_CONFIG_PATH:-${CONFIG_PATH:-./qubex-config}}:/app/config/qubex-config
       - api-logs:/app/logs
       # Written by agent-runtime under --profile agent; empty otherwise.
       - agent-runtime-auth:/run/agent-runtime-auth:ro
@@ -148,7 +152,7 @@ services:
       QDASH_MONGO_MAX_POOL_SIZE: ${QDASH_MONGO_MAX_POOL_SIZE:-10}
     volumes:
       - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
-      - ${CONFIG_PATH:-./qubex-config}:/app/config/qubex-config
+      - ${QUBEX_CONFIG_PATH:-${CONFIG_PATH:-./qubex-config}}:/app/config/qubex-config
       - ${QDASH_CONFIG_OVERRIDE_DIR:-${QDASH_CONFIG_OVERRIDE_PATH:-./config.d}}:/app/config.d:ro
       - worker-logs:/app/logs
       # Custom calibration tasks added to the built-in ones (also in api):

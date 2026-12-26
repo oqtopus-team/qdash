@@ -120,9 +120,11 @@ configuration settings:
   write or delete it through `resolve_active_calib_data_path()`. Both refuse a path or symlink
   that leaves the directory.
 - `QDASH_CONFIG_DIR` (`/app/config` in containers): QDash application config (`config/app`,
-  `config/domain`, `config/agent`), separate from `CONFIG_PATH`. Without it, `/app/config`, and a
+  `config/domain`, `config/agent`), separate from `QUBEX_CONFIG_PATH`. Without it, `/app/config`, and a
   source checkout's `config/`, an installed wheel reads the defaults it bundles.
-- `CONFIG_PATH` (`/app/config/qubex-config` in containers): Qubex backend configuration tree.
+- `QUBEX_CONFIG_PATH` (`/app/config/qubex-config` in containers): Qubex backend configuration
+  tree. The legacy `CONFIG_PATH` is read when `QUBEX_CONFIG_PATH` names no directory; Compose sets
+  it empty in the containers.
 - `CALIB_TASKS_EXTRA_PATHS`: container directories of custom tasks added alongside built-in plugin
   tasks; see [Add a custom task outside the package](/developer-guide/workflow/engine-architecture/#add-a-custom-task-outside-the-package).
 - `CALIB_TASKS_PATH` (legacy; Compose also accepts `CALIBTASKS_PATH`): overrides built-in tasks

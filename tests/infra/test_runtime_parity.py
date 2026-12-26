@@ -63,6 +63,7 @@ TOPOLOGY_KEYS = frozenset(
         "paths.config_override_dir",
         "paths.log_dir",
         "paths.calib_data_dir",
+        "paths.qubex_config_path",
         "paths.config_path",
         "paths.calib_tasks_extra_paths",
         # $QDASH_HOME/data/plugins; Compose sets no QDASH_HOME, so each plugin uses its mount.
@@ -354,6 +355,7 @@ def _compose_worker_env() -> dict[str, str]:
 def _native_env() -> dict[str, str]:
     """The same ``.env.example`` for ``--env-file``, without what applies only to Compose."""
     compose_only = {
+        "QUBEX_CONFIG_PATH",
         "CONFIG_PATH",
         "MONGO_INITDB_ROOT_USERNAME",
         "MONGO_INITDB_ROOT_PASSWORD",

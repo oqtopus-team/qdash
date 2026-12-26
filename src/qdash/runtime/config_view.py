@@ -26,7 +26,14 @@ from typing import TYPE_CHECKING, Any
 
 from qdash.common.capabilities import UI_DIR_ENV
 from qdash.runtime.env_file import normalize_api_port
-from qdash.runtime.paths import HOME_ENV, PathOverrides, apply_path_overrides, qdash_home
+from qdash.runtime.paths import (
+    CONFIG_TREE_ENVS,
+    HOME_ENV,
+    PathOverrides,
+    apply_path_overrides,
+    qdash_home,
+    select_config_tree,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -394,6 +401,16 @@ def build_view(inputs: ConfigInputs, effective: Mapping[str, str]) -> ConfigView
     config_dir = resolve_config_dir(effective)
     override_dir = resolve_config_override_dir(config_dir, effective)
     extra = effective.get("CALIB_TASKS_EXTRA_PATHS", "").split(os.pathsep)
+    selected = select_config_tree(effective)
+    config_tree = selected[1] if selected is not None else None
+    tree_names: tuple[str, ...] = CONFIG_TREE_ENVS
+    if selected is not None:
+        # A managed instance copies the chosen tree into both names; the source is the variable
+        # the user gave it in, so a mirrored legacy CONFIG_PATH still reads as env or env-file.
+        user_names = [
+            name for name in CONFIG_TREE_ENVS if inputs.environ.get(name, "").strip() == config_tree
+        ]
+        tree_names = (*user_names, selected[0]) if user_names else (selected[0],)
     paths = {
         "config_dir": item("paths.config_dir", ("QDASH_CONFIG_DIR",), str(config_dir)),
         "config_override_dir": item(
@@ -407,7 +424,9 @@ def build_view(inputs: ConfigInputs, effective: Mapping[str, str]) -> ConfigView
         "calib_data_dir": item(
             "paths.calib_data_dir", ("CALIB_DATA_PATH",), str(resolve_calib_data_base(effective))
         ),
-        "config_path": item("paths.config_path", ("CONFIG_PATH",), env("CONFIG_PATH")),
+        "qubex_config_path": item("paths.qubex_config_path", tree_names, config_tree),
+        # The legacy name of qubex_config_path, kept for scripts that read the JSON view.
+        "config_path": item("paths.config_path", tree_names, config_tree),
         "plugins_data_dir": item(
             "paths.plugins_data_dir",
             (HOME_ENV,),

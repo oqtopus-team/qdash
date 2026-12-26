@@ -79,6 +79,37 @@ def test_uses_config_path_from_environment(monkeypatch, tmp_path: Path) -> None:
     assert [node.name for node in service.get_file_tree()] == ["settings.yaml"]
 
 
+def test_qubex_config_path_wins_over_the_legacy_config_path(monkeypatch, tmp_path: Path) -> None:
+    canonical, legacy = tmp_path / "canonical", tmp_path / "legacy"
+    canonical.mkdir()
+    legacy.mkdir()
+    monkeypatch.setenv("QUBEX_CONFIG_PATH", str(canonical))
+    monkeypatch.setenv("CONFIG_PATH", str(legacy))
+
+    assert FileService()._base_path == canonical.resolve()
+
+
+def test_database_only_backend_prefers_qubex_config_path(monkeypatch, tmp_path: Path) -> None:
+    canonical, legacy = tmp_path / "canonical", tmp_path / "legacy"
+    canonical.mkdir()
+    legacy.mkdir()
+    monkeypatch.setenv("DEFAULT_BACKEND", "my_backend")
+    monkeypatch.setenv("QUBEX_CONFIG_PATH", str(canonical))
+    monkeypatch.setenv("CONFIG_PATH", str(legacy))
+
+    assert FileService()._base_path == canonical.resolve()
+
+
+def test_database_only_backend_skips_a_missing_qubex_config_path(
+    monkeypatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("DEFAULT_BACKEND", "my_backend")
+    monkeypatch.setenv("QUBEX_CONFIG_PATH", str(tmp_path / "missing"))
+    monkeypatch.setenv("CONFIG_PATH", str(tmp_path))
+
+    assert FileService()._base_path == tmp_path.resolve()
+
+
 def test_falls_back_to_container_qubex_config_path(monkeypatch) -> None:
     monkeypatch.delenv("CONFIG_PATH", raising=False)
     monkeypatch.setattr("qdash_qubex.config.paths.QUBEX_CONFIG_BASE", Path("/tmp"))

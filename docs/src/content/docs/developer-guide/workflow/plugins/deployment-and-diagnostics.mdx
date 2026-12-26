@@ -239,7 +239,8 @@ The config file workspace and chip setup read the configuration tree resolved by
 `ConfigTreeSpec` (see
 [Describe the backend to the API](/developer-guide/workflow/plugins/manifest-and-resources/#describe-the-backend-to-the-api)).
 Without a backend name they use the default backend's tree; when the default backend has none, the
-file workspace falls back to `CONFIG_PATH` or another installed backend's tree. Requests select
+file workspace falls back to `QUBEX_CONFIG_PATH` (else the legacy `CONFIG_PATH`) or another
+installed backend's tree. Requests select
 another backend's tree as follows:
 
 | Request | Backend selector |

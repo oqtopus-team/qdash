@@ -148,7 +148,11 @@ in the overlay.
 The images include the default QDash configuration. Operators supply the rest:
 
 - **qubex configuration.** Place the qubex-config checkout at `./qubex-config`, or set
-  `CONFIG_PATH`. The `api` and `user-flow-worker` services mount it.
+  `QUBEX_CONFIG_PATH` (the legacy `CONFIG_PATH` still works). The `api` and `user-flow-worker`
+  services mount it at `/app/config/qubex-config` and read it only there.
+- **Qubex workflow settings.** Set `seed_import`, `params_updater`, and `github` under `config:`
+  in `./config.d/plugins/qubex.yaml`. A `./config.d/app/workflow.yaml` still works, but
+  `qdash server config validate` reports it as deprecated, and `plugins/qubex.yaml` wins over it.
 - **Custom calibration tasks.** Put the tasks in `./plugins/calibtasks/<backend>/`, such as
   `./plugins/calibtasks/qubex/check_lab_rabi.py`. Uncomment the `./plugins/calibtasks` mount in
   `api` and `user-flow-worker`, and set `CALIB_TASKS_EXTRA_PATHS=/app/plugins/calibtasks` in
@@ -165,8 +169,10 @@ The images include the default QDash configuration. Operators supply the rest:
   `api`, `user-flow-worker`, and `agent-runtime` mount the directory read-only at
   `/app/config.d` and merge each settings file over the image's file: keys you do not set
   keep their defaults, and lists replace the default list. A file under `domain/topologies/` or
-  `app/logging/` replaces the image's file of the same name. Set `QDASH_CONFIG_OVERRIDE_DIR` in `.env`
-  to use another directory (the legacy `QDASH_CONFIG_OVERRIDE_PATH` still works), and restart the
+  `app/logging/` replaces the image's file of the same name. The image's `domain/` catalogs and
+  logging files are part of the release; override them only when needed. The Caddy files are not
+  overridable here: the UI image copies them into `/etc/caddy/`. Set `QDASH_CONFIG_OVERRIDE_DIR`
+  in `.env` to use another directory (the legacy `QDASH_CONFIG_OVERRIDE_PATH` still works), and restart the
   services after a change.
 - **QuEL hardware credentials.** Mount the `quelware-client` directory into
   `user-flow-worker` from `compose.override.yaml`, which Docker Compose reads next to
@@ -194,8 +200,8 @@ task deploy-local    # back to the source stack
 `task deploy-image` pulls the `latest` images unless `.env` sets `QDASH_VERSION`; set it to the
 release your checkout is on, or to `beta` for a `develop` checkout.
 
-Keep `ENV` and `CONFIG_PATH` set in `.env`, as the repository's `.env.example` does: the two
-files default `CONFIG_PATH` differently, while both mount `./config.d` (or
+Keep `ENV` and `QUBEX_CONFIG_PATH` set in `.env`, as the repository's `.env.example` does: the two
+files default `QUBEX_CONFIG_PATH` differently, while both mount `./config.d` (or
 `QDASH_CONFIG_OVERRIDE_DIR`) for overrides, and the same `ENV` makes
 each switch replace the other stack's containers instead of starting a second project. The
 source stack runs the Agent without a profile; set `COMPOSE_PROFILES=agent` to keep it with the

@@ -89,9 +89,17 @@ Change these settings in `.env` when needed:
 | `MONGO_VERSION` | MongoDB image release; example `9.0.8` is for empty data only |
 | `MONGO_DATA_PATH`, `POSTGRES_DATA_PATH` | Optional: database directories; default `./mongo_data/data/db` and `./postgres_data` |
 | `CALIB_DATA_PATH` | Optional: figures, raw data, and artifacts; default `./calib_data` |
-| `CONFIG_PATH` | Optional: Qubex configuration tree; default `./qubex-config` (`./config/qubex-config` in a checkout) |
-| `QDASH_CONFIG_OVERRIDE_DIR` | Optional: directory of files merged over QDash's `config/` at the same paths, such as `app/settings.yaml`; default `./config.d` (the legacy `QDASH_CONFIG_OVERRIDE_PATH` still works) |
+| `QUBEX_CONFIG_PATH` | Optional: Qubex configuration tree; default `./qubex-config` (`./config/qubex-config` in a checkout). The legacy `CONFIG_PATH` still works |
+| `QDASH_CONFIG_OVERRIDE_DIR` | Optional: directory of files merged over QDash's `config/` at the same paths, such as `app/settings.yaml`, and of `plugins/<plugin id>.yaml` files; default `./config.d` (the legacy `QDASH_CONFIG_OVERRIDE_PATH` still works) |
 | `CLIENT_URL` | Optional: public UI URL for links and redirects; default `http://localhost:<QDASH_PORT>` |
+
+Keep site settings in the override directory and leave the bundled `config/` as shipped: its
+`domain/` catalogs and logging files change with each release, and the UI image copies the
+`caddy/` files into `/etc/caddy/`, out of reach of the override directory. The Qubex
+workflow settings `seed_import`, `params_updater`, and `github` belong in
+`config.d/plugins/qubex.yaml` under `config:`, as in
+[Override the Configuration](/user-guide/setup/native/#override-the-configuration); a
+`config.d/app/workflow.yaml` still works but is deprecated.
 
 <Aside type="caution" title="Existing MongoDB data">
 [Pin the release that last wrote the data](/user-guide/mongodb-upgrade/) before starting.

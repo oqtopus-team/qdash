@@ -622,6 +622,7 @@ def test_an_invalid_ui_dev_port_is_an_options_error() -> None:
 HOST_HARDWARE_ENV = {
     "QUBEX_CONFIGURATION_MODE": "ge-ef-cr",
     "QIBOLAB_PLATFORMS": "/lab/platforms",
+    "QUBEX_CONFIG_PATH": "/lab/qubex-config",
     "CONFIG_PATH": "/lab/config",
     "QDASH_CONFIG_OVERRIDE_DIR": "/lab/config.d",
     "QDASH_SLACK_BOT_TOKEN": "xoxb-real",
@@ -647,9 +648,15 @@ def test_an_ephemeral_demo_inherits_no_hardware_config_or_credentials(
     steps = local.build_steps(plan, ServerOptions(dev=dev), LocalOptions(ephemeral=True, demo=True))
     for step in steps:
         for name in HOST_HARDWARE_ENV:
-            if name not in {"DEFAULT_BACKEND", "CONFIG_PATH", "QDASH_CONFIG_OVERRIDE_DIR"}:
+            if name not in {
+                "DEFAULT_BACKEND",
+                "QUBEX_CONFIG_PATH",
+                "CONFIG_PATH",
+                "QDASH_CONFIG_OVERRIDE_DIR",
+            }:
                 assert name not in step.env, f"{name} leaks into {step.name}"
         assert step.env["DEFAULT_BACKEND"] == "qubex_emulator"
+        assert step.env["QUBEX_CONFIG_PATH"] == str(plan.layout.config_tree_dir)
         assert step.env["CONFIG_PATH"] == str(plan.layout.config_tree_dir)
         assert step.env["QDASH_CONFIG_OVERRIDE_DIR"] == str(plan.layout.config_override_dir)
         assert step.env["CALIB_DATA_PATH"] == str(plan.layout.calib_dir)

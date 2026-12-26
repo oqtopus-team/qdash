@@ -1270,6 +1270,67 @@ def test_containers_pin_their_data_and_config_paths(
         assert volumes["/app/config.d"]["read_only"] is True, name
 
 
+def _without_tree_vars(example: str) -> str:
+    lines = (REPO_ROOT / example).read_text().splitlines(keepends=True)
+    return "".join(
+        line for line in lines if not line.startswith(("QUBEX_CONFIG_PATH=", "CONFIG_PATH="))
+    )
+
+
+@pytest.mark.parametrize(
+    ("example", "compose_file", "default"),
+    [
+        (".env.example", "compose.yaml", "config/qubex-config"),
+        ("deploy/.env.example", "deploy/compose.yaml", "deploy/qubex-config"),
+    ],
+    ids=["repository", "deploy"],
+)
+@pytest.mark.parametrize(
+    ("tree_env", "source"),
+    [
+        ("QUBEX_CONFIG_PATH=/srv/qubex-new\nCONFIG_PATH=/srv/qubex-old\n", "/srv/qubex-new"),
+        ("CONFIG_PATH=/srv/qubex-old\n", "/srv/qubex-old"),
+        ("", None),
+    ],
+    ids=["canonical-wins", "legacy-only", "default"],
+)
+def test_the_qubex_tree_mount_prefers_qubex_config_path(
+    tmp_path: Path,
+    example: str,
+    compose_file: str,
+    default: str,
+    tree_env: str,
+    source: str | None,
+) -> None:
+    """QUBEX_CONFIG_PATH names the mounted tree; the legacy CONFIG_PATH still works."""
+    env = _without_tree_vars(example) + tree_env
+    services = render(tmp_path, env, "agent", files=(REPO_ROOT / compose_file,))["services"]
+
+    for name in ("api", "user-flow-worker"):
+        volumes = {volume["target"]: volume["source"] for volume in services[name]["volumes"]}
+        expected = source if source is not None else str(REPO_ROOT / default)
+        assert volumes["/app/config/qubex-config"] == expected, name
+
+
+@pytest.mark.parametrize(
+    ("example", "compose_file"),
+    [(".env.example", "compose.yaml"), ("deploy/.env.example", "deploy/compose.yaml")],
+    ids=["repository", "deploy"],
+)
+def test_containers_never_see_a_host_qubex_tree(
+    tmp_path: Path, example: str, compose_file: str
+) -> None:
+    """.env reaches the containers, but they read the tree only at its mount point."""
+    env = _without_tree_vars(example)
+    env += "QUBEX_CONFIG_PATH=/srv/qubex-new\nCONFIG_PATH=/srv/qubex-old\n"
+    services = render_resolved(tmp_path, REPO_ROOT / compose_file, env, {})["services"]
+
+    for name in ("api", "user-flow-worker"):
+        env_vars = environment(services[name])
+        assert env_vars["QUBEX_CONFIG_PATH"] == "/app/config/qubex-config", name
+        assert env_vars["CONFIG_PATH"] == "", name
+
+
 def test_repository_env_example_selects_the_dev_stack_and_the_emulator(tmp_path: Path) -> None:
     """A .env copied from .env.example names the stack dev and runs the Qubex emulator."""
     compose = render(tmp_path, (REPO_ROOT / ".env.example").read_text())

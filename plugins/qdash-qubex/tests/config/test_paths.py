@@ -9,6 +9,39 @@ from qdash_qubex.config import paths
 from qdash_qubex.config.paths import qubex_wiring_path, resolve_qubex_config_dir
 
 
+def test_qubex_config_path_wins_over_the_legacy_config_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    canonical, legacy = tmp_path / "canonical", tmp_path / "legacy"
+    canonical.mkdir()
+    legacy.mkdir()
+    monkeypatch.setenv("QUBEX_CONFIG_PATH", str(canonical))
+    monkeypatch.setenv("CONFIG_PATH", str(legacy))
+    monkeypatch.setenv("QDASH_HOME", str(tmp_path / "home"))
+
+    assert resolve_qubex_config_dir() == canonical.resolve()
+
+
+def test_a_missing_qubex_config_path_falls_back_to_config_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Compose passes the host value into the container, where only the mount exists.
+    monkeypatch.setenv("QUBEX_CONFIG_PATH", str(tmp_path / "missing"))
+    monkeypatch.setenv("CONFIG_PATH", str(tmp_path))
+
+    assert resolve_qubex_config_dir() == tmp_path.resolve()
+
+
+def test_qubex_config_path_wins_over_qdash_home(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.delenv("CONFIG_PATH", raising=False)
+    monkeypatch.setenv("QUBEX_CONFIG_PATH", str(tmp_path))
+    monkeypatch.setenv("QDASH_HOME", str(tmp_path / "home"))
+
+    assert resolve_qubex_config_dir() == tmp_path.resolve()
+
+
 def test_config_path_env_wins_when_it_exists(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

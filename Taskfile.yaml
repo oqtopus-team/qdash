@@ -264,7 +264,7 @@ tasks:
     desc: Install every workspace package, dependency group, and extra (Qubex and Slack plugins)
     cmds:
       - uv sync --locked --all-groups --all-packages --all-extras
-      - mkdir -p "${CONFIG_PATH:-./config/qubex-config}"
+      - mkdir -p "${QUBEX_CONFIG_PATH:-${CONFIG_PATH:-./config/qubex-config}}"
       - bun install --frozen-lockfile
       - task: install-git-hooks
 
