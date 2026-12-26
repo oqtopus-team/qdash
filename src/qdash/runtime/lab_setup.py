@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -24,6 +25,8 @@ from qdash.runtime.instance import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
+
     from prompt_toolkit.formatted_text import StyleAndTextTuples
     from prompt_toolkit.key_binding import KeyPressEvent
 
@@ -126,20 +129,26 @@ def _write_metadata(path: Path, metadata: dict[str, str]) -> None:
     path.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
 
 
-def install(home: Path, record: PluginRecord) -> Path:
-    """Sync locked core packages and the selected editable worker into ``<home>/venv``."""
-    uv = shutil.which("uv")
-    if uv is None or record.worker_python is None:
-        raise ValueError("Lab needs uv and a backend with worker dependencies.")
+def check_environment_owner(home: Path) -> None:
+    """Refuse a ``<home>/venv`` that the lab did not create."""
     layout = InstanceLayout(home)
     if layout.venv_dir.exists() and not layout.venv_metadata_file.exists():
         raise ValueError(
             f"{layout.venv_dir} was not created by mise run lab, so it is left as it is. "
             "Move or remove it, or use another home."
         )
+
+
+@contextmanager
+def environment_lock(home: Path) -> Generator[None]:
+    """Keep servers and other installations out of ``home`` while its environment changes.
+
+    A user's own environment is refused before the lock creates ``<home>/run``.
+    """
+    check_environment_owner(home)
     try:
-        with instance_lock(layout):
-            return _install_locked(uv, layout, record)
+        with instance_lock(InstanceLayout(home)):
+            yield
     except InstanceLockedError as exc:
         raise ValueError(
             f"The instance in {home} is running, or its Python environment is being updated. "
@@ -147,8 +156,18 @@ def install(home: Path, record: PluginRecord) -> Path:
         ) from exc
 
 
-def _install_locked(uv: str, layout: InstanceLayout, record: PluginRecord) -> Path:
-    """Bring ``<home>/venv`` up to date while no server can start from it."""
+def install(home: Path, record: PluginRecord) -> Path:
+    """Sync locked core packages and the selected editable worker into ``<home>/venv``."""
+    with environment_lock(home):
+        return install_locked(home, record)
+
+
+def install_locked(home: Path, record: PluginRecord) -> Path:
+    """:func:`install` for a caller that already holds :func:`environment_lock`."""
+    uv = shutil.which("uv")
+    if uv is None or record.worker_python is None:
+        raise ValueError("Lab needs uv and a backend with worker dependencies.")
+    layout = InstanceLayout(home)
     metadata = {
         "state": VENV_READY,
         "backend": record.id,

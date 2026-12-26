@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 
 from qdash.runtime import init_cli, lab_setup
 from qdash.runtime.env_file import load_env_file
-from qdash.runtime.instance import InstanceLayout
+from qdash.runtime.instance import InstanceLayout, lock_is_held, read_venv_metadata
 from qdash.runtime.named_instances import named_home, saved_instances, suggest_port
 from qdash.runtime.paths import CONFIG_TREE_ENVS, QUBEX_CONFIG_PATH_ENV, select_config_tree
 
@@ -58,6 +58,31 @@ def _prompt(label: str, default: str = "") -> str:
     return answer.strip() or default
 
 
+def _name_is_free(home: Path) -> bool:
+    """Whether ``home`` is absent or only the ``run/`` leftover of a start that saved nothing."""
+    layout = InstanceLayout(home)
+    run, lock = layout.run_dir, layout.lock_file
+    try:
+        if not home.exists():
+            return True
+        entries = list(home.iterdir())
+        if not entries:
+            return True
+        if entries != [run] or run.is_symlink():
+            return False
+        entries = list(run.iterdir())
+        if not entries:
+            return True
+        return (
+            entries == [lock]
+            and not lock.is_symlink()
+            and lock.is_file()
+            and not lock_is_held(layout)
+        )
+    except OSError:
+        return False
+
+
 def _select_name(args: argparse.Namespace, interactive: bool) -> str:
     """The instance to open or create, from ``--name`` or the picker."""
     if args.name is not None or not interactive:
@@ -71,12 +96,12 @@ def _select_name(args: argparse.Namespace, interactive: bool) -> str:
             return selected
     default = "lab"
     number = 2
-    while named_home(default).exists():
+    while not _name_is_free(named_home(default)):
         default = f"lab-{number}"
         number += 1
     name = _prompt("New instance name", default)
     home = named_home(name)
-    if home.exists():
+    if not _name_is_free(home):
         raise ValueError(f"{home} already exists. Use --name {name} to open it.")
     return name
 
@@ -124,7 +149,14 @@ def _setup(args: argparse.Namespace, choices: dict[str, PluginRecord]) -> init_c
             )
     else:
         sys.stdout.write(f"QDash Lab   {settings.home}\n")
-        backend = args.backend or (lab_setup.choose_backend(choices) if interactive else "qubex")
+        # An installation without saved settings still records the backend it was for.
+        recorded = read_venv_metadata(InstanceLayout(settings.home)).get("backend")
+        if args.backend is not None:
+            backend = args.backend
+        elif recorded in choices:
+            backend = recorded
+        else:
+            backend = lab_setup.choose_backend(choices) if interactive else "qubex"
     if backend not in choices:
         raise ValueError(f"Unknown lab backend {backend!r}. Choose from {', '.join(choices)}.")
     if os.environ.get("DEFAULT_BACKEND", backend) != backend:
@@ -217,11 +249,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         choices = lab_setup.backends()
         settings = _setup(args, choices)
-        python = lab_setup.install(settings.home, choices[settings.backend])
-        if not settings.env_file.exists():
-            if settings.qubex_config_path == InstanceLayout(settings.home).qubex_config_dir:
-                settings.qubex_config_path.mkdir(parents=True, exist_ok=True)
-            init_cli.scaffold(settings, force=False)
+        with lab_setup.environment_lock(settings.home):
+            # Save the answers first, so an interrupted installation resumes without asking again.
+            if not settings.env_file.exists():
+                if settings.qubex_config_path == InstanceLayout(settings.home).qubex_config_dir:
+                    settings.qubex_config_path.mkdir(parents=True, exist_ok=True)
+                init_cli.scaffold(settings, force=False)
+            python = lab_setup.install_locked(settings.home, choices[settings.backend])
     except (EOFError, KeyboardInterrupt):
         sys.stderr.write("Lab setup cancelled.\n")
         return 1

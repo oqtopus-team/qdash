@@ -272,7 +272,7 @@ def _check_instance_venv(args: argparse.Namespace, layout: InstanceLayout) -> No
         return
     selector = ["--name", args.name] if args.name else ["--home", str(layout.home)]
     if "backend" in metadata and not instance_env_file(layout.home).exists():
-        # The lab saves its settings only after the first install completes.
+        # No settings file names the backend, so the command does.
         selector += ["--backend", metadata["backend"]]
     msg = (
         f"the Python environment {layout.venv_dir} is incomplete; repair it from a QDash "
