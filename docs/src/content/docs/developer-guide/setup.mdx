@@ -21,19 +21,17 @@ For day-to-day Core and UI work, run these from the repository root with mise:
 
 <Steps>
 
-1. Install the pinned toolchain once per checkout (see [mise host toolchain](#mise-host-toolchain)):
+1. After cloning or pulling, review the checkout's `mise.toml` and run:
 
    ```bash
-   mise trust && mise install --locked
+   ./scripts/bootstrap.sh
    ```
 
-2. Install the Core dependencies (see [Install Dependencies](#install-dependencies)):
+   The script trusts `mise.toml`, installs the [pinned tools](#mise-host-toolchain), syncs
+   Python and Bun [dependencies](#install-dependencies) including workspace plugins, and
+   installs the Git hooks. You can run it again after every pull.
 
-   ```bash
-   mise run setup
-   ```
-
-3. Start an isolated instance with API reload and Vite hot reload, without `.env` or Docker:
+2. Start an isolated instance with API reload and Vite hot reload, without `.env` or Docker:
 
    ```bash
    mise run dev
@@ -42,16 +40,15 @@ For day-to-day Core and UI work, run these from the repository root with mise:
    It shows the temporary admin login in your terminal. When sharing your screen, use
    `mise run dev -- --no-show-login`. The task accepts extra arguments, such as
    `mise run dev -- --no-ui`. For the demo chip on the `qubex_emulator` simulator, run
-   `mise run setup-plugins` and then `mise run dev -- --demo`. Each worktree gets its own
+   `mise run dev -- --demo`. Each worktree gets its own
    instance; see [Run Natively Without Docker](#run-natively-without-docker).
 
-4. While editing, run `mise run check-core` or `task check-fast`. Both run in parallel across
+3. While editing, run `mise run check-core` or `task check-fast`. Both run in parallel across
    worktrees; see [Check Core Without Docker](#check-core-without-docker).
 
-5. Before pushing, install every plugin, run the full check, and commit with the pinned scanners:
+4. Before pushing, run the full check and commit with the pinned scanners:
 
    ```bash
-   mise run setup-plugins
    mise run check
    mise exec -- git commit
    ```
@@ -96,12 +93,16 @@ Every environment continues with [Install Dependencies](#install-dependencies).
 <Tabs syncKey="dev-env">
 <TabItem label="mise host toolchain">
 
-Install [mise](https://mise.jdx.dev/), trust the checkout's `mise.toml`, and install the exact
-releases recorded in `mise.lock`:
+Install [mise](https://mise.jdx.dev/) and run `./scripts/bootstrap.sh` from the repository root.
+The script skips the user mise configuration so personal tools don't need entries in `mise.lock`.
+This setting applies only while the script runs.
+
+For a Core-only environment, install the tools and Core dependencies separately instead:
 
 ```bash
 mise trust
-mise install --locked
+MISE_IGNORED_CONFIG_PATHS="$HOME/.config/mise" mise install --locked
+mise run setup
 ```
 
 `mise.toml` pins Python, uv, Node.js, Bun, Task, Betterleaks, Trufflehog, Lefthook, Hadolint,
@@ -109,10 +110,6 @@ and Lychee, and `mise.lock` records their download URLs and checksums for Linux 
 Inside the checkout, mise puts these tools on `PATH` when its shell activation is set up; otherwise
 prefix commands with `mise exec --`. The DevContainer pins the same releases, except that it
 follows Node.js by major version.
-
-If your global mise configuration declares tools that are not in this lockfile,
-`mise install --locked` fails on them. Run it as
-`MISE_IGNORED_CONFIG_PATHS=~/.config/mise mise install --locked` to install only the project's tools.
 
 </TabItem>
 <TabItem label="DevContainer">
@@ -152,6 +149,8 @@ Run these from the repository root inside the chosen environment, before checks 
 <Tabs syncKey="dev-env">
 <TabItem label="mise host toolchain">
 
+Bootstrap already runs `mise run setup-plugins`. To switch to Core only, run:
+
 ```bash
 mise run setup
 ```
@@ -164,8 +163,6 @@ package and extra:
 ```bash
 mise run setup-plugins
 ```
-
-Running `mise run setup` again returns the environment to Core only.
 
 </TabItem>
 <TabItem label="DevContainer">
