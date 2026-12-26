@@ -139,7 +139,7 @@ def test_overlay_mounts_plugins_yaml_outside_the_read_only_config_mount(overlay:
         service = compose["services"][name]
         assert service["environment"]["QDASH_CONFIG_OVERRIDE_DIR"] == OVERRIDE_DIR
         _inline_plugins(compose, service)
-        # Docker cannot create a config's mount point inside the read-only ./config mount.
+        # Docker cannot create a config's mount point inside the read-only ./config.d mount.
         read_only = [volume["target"] for volume in service["volumes"] if volume.get("read_only")]
         assert not any(PLUGINS_TARGET.startswith(f"{target}/") for target in read_only), name
 

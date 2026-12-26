@@ -104,7 +104,7 @@ For a lab setup, point the overlay at your files (paths relative to `deploy/`, o
 
 Exports are kept in the `laboneq-exports` volume, mounted at `/laboneq_exports`.
 
-The deployment's configuration overrides (`QDASH_CONFIG_OVERRIDE_PATH`, `deploy/config` by
+The deployment's configuration overrides (`QDASH_CONFIG_OVERRIDE_DIR`, `deploy/config.d` by
 default) stay in effect. QDash reads a single override directory, so before the other services
 start a one-shot `laboneq-config` service (`python -m qdash_laboneq.compose_config`) copies
 that tree into the `laboneq-config` volume and merges `LABONEQ_PLUGINS` over its

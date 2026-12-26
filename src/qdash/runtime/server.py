@@ -383,7 +383,7 @@ def dev_cors_environment(
             return {}
         port = ui_dev_port
     if explicit is None:
-        ui_port = env.get("UI_PORT", "").strip() or "5714"
+        ui_port = env.get("QDASH_PORT", "").strip() or env.get("UI_PORT", "").strip() or "5714"
         explicit = [f"http://{host}:{ui_port}" for host in ("localhost", "127.0.0.1")]
     origins = [*ui_dev_origins(port, ui_dev_hosts), *explicit]
     return {CORS_ORIGINS_ENV: json.dumps(list(dict.fromkeys(origins)))}

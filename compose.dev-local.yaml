@@ -1,7 +1,7 @@
 # Development-only overlay for `task dev-local`. `task dev-services` and
 # `task dev-local-down` add it to compose.yaml; deployments never load it.
 #
-# The browser still enters through the caddy service on UI_PORT with the routes of
+# The browser still enters through the caddy service on QDASH_PORT with the routes of
 # config/caddy/Caddyfile.common, but the API and the Vite dev server run with hot reload
 # outside Compose: on the host, reached at host.docker.internal, or in the DevContainer,
 # reached by its service name, which compose.devcontainer.yaml sets as

@@ -1,8 +1,8 @@
 """The environment of the children of a managed local instance (:mod:`qdash.runtime.local`).
 
 Every child inherits the shell's environment with the instance's own ports, homes, and Prefect
-database, so it never reaches another instance's services; ``API_PORT`` and ``UI_DEV_PORT``
-count as ports the user chose. ``--ephemeral --demo`` also drops
+database, so it never reaches another instance's services; ``QDASH_PORT`` (or the legacy
+``API_PORT``) and ``UI_DEV_PORT`` count as ports the user chose. ``--ephemeral --demo`` also drops
 the host's hardware configuration and credentials (:data:`DEMO_DROPPED_PREFIXES`,
 :data:`DEMO_DROPPED_NAMES`).
 """
@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from qdash.runtime.env_file import API_PORT_ENV, normalize_api_port
+from qdash.runtime.env_file import API_PORT_ENV, PUBLIC_PORT_ENV, normalize_api_port
 from qdash.runtime.paths import CONFIG_OVERRIDE_DIR_ENV
 
 if TYPE_CHECKING:
@@ -111,7 +111,10 @@ def service_env(
     instance serves use it, because the sign-in cookie belongs to one host: ``localhost`` and
     ``127.0.0.1`` do not share it.
 
-    ``UI_PORT``, ``CLIENT_URL``, and ``QDASH_PREFECT_PUBLIC_URL`` are kept when set. Site
+    ``QDASH_PORT`` and ``UI_PORT`` become the port that serves the UI, the same value, so
+    ``Settings.public_url`` points at it. A ``QDASH_PORT`` the shell sets has already chosen
+    ``ports.api`` (:func:`public_port_from_env`) and replaces a legacy ``UI_PORT``; without
+    it, ``UI_PORT``, ``CLIENT_URL``, and ``QDASH_PREFECT_PUBLIC_URL`` are kept when set. Site
     overrides are read from ``<home>/config.d`` unless ``QDASH_CONFIG_OVERRIDE_DIR`` names
     another directory. ``isolated_demo``
     (``--ephemeral --demo``) also drops the host's configuration directories, hardware
@@ -167,7 +170,13 @@ def service_env(
         served_on: int | None = ports.api
     else:
         served_on = ui_port if ui_port is not None else None if dev else ports.api
-    explicit = env.get("UI_PORT", "").strip() or env.get("CLIENT_URL", "").strip()
+    # An inherited QDASH_PORT already chose ports.api; it never names another port here.
+    public_port_given = bool(env.pop(PUBLIC_PORT_ENV, "").strip())
+    legacy_ui_port = bool(env.get("UI_PORT", "").strip()) and not public_port_given
+    explicit = legacy_ui_port or bool(env.get("CLIENT_URL", "").strip())
+    if served_on is not None and not legacy_ui_port:
+        # Kept with CLIENT_URL too: that names the links, this the port the instance serves.
+        env[PUBLIC_PORT_ENV] = str(served_on)
     if served_on is not None and not explicit:
         env["UI_PORT"] = str(served_on)
     # Another UI_PORT is an address this instance does not serve or show.
@@ -218,6 +227,17 @@ def api_port_from_env(environ: Mapping[str, str] | None = None) -> int | None:
     return _port_from_env(API_PORT_ENV, env)
 
 
+def public_port_from_env(environ: Mapping[str, str] | None = None) -> int | None:
+    """The public port a managed instance serves: ``QDASH_PORT``, else ``API_PORT``, or None.
+
+    Raises :class:`qdash.runtime.server.ServerOptionsError` for a value that is not a port,
+    as :func:`api_port_from_env`; ``API_PORT`` is not read when ``QDASH_PORT`` is set.
+    """
+    env = os.environ if environ is None else environ
+    public = _port_from_env(PUBLIC_PORT_ENV, env)
+    return public if public is not None else api_port_from_env(env)
+
+
 def ui_dev_port_from_env(environ: Mapping[str, str] | None = None) -> int | None:
     """``UI_DEV_PORT`` as a port, or None when it is unset or blank; as :func:`api_port_from_env`."""
     return _port_from_env("UI_DEV_PORT", environ)
@@ -230,8 +250,8 @@ def explicit_ports(
     *,
     ui_dev: bool = False,
 ) -> set[str]:
-    """The names in :meth:`Ports.by_name` the user chose: an option, ``API_PORT``, or
-    ``UI_DEV_PORT`` when ``ui_dev`` runs the Vite dev server."""
+    """The names in :meth:`Ports.by_name` the user chose: an option, ``QDASH_PORT`` or
+    ``API_PORT``, or ``UI_DEV_PORT`` when ``ui_dev`` runs the Vite dev server."""
     explicit = {
         name
         for name, value in (
@@ -242,7 +262,8 @@ def explicit_ports(
         )
         if value is not None
     }
-    if api_port_from_env(environ) is not None:
+    # An option wins without reading the variables, so an invalid one never stops the start.
+    if server.port is None and public_port_from_env(environ) is not None:
         explicit.add("api")
     if ui_dev and ui_dev_port_from_env(environ) is not None:
         explicit.add("ui_dev")

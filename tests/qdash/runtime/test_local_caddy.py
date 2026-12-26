@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 PASSWORD = "not-a-real-password"  # noqa: S105 - a test value
 PORTS = Ports(api=15715, prefect=14200, mongo=17018, api_internal=16715)
 INHERITED = (
-    "UI_PORT", "CLIENT_URL", "QDASH_PREFECT_PUBLIC_URL", "API_CORS_ORIGINS", "ENV", "TIMEZONE",
+    "QDASH_PORT", "API_PORT", "UI_PORT", "CLIENT_URL", "QDASH_PREFECT_PUBLIC_URL", "API_CORS_ORIGINS", "ENV", "TIMEZONE",
     "DEFAULT_THEME", "NEXT_PUBLIC_DEFAULT_THEME", "PREFECT_SERVER_UI_STATIC_DIRECTORY",
 )  # fmt: skip
 
@@ -482,3 +482,35 @@ def test_links_follow_an_explicit_client_url_or_ui_port(
     settings = settings_from(_steps(plan)[PROXIED_API_SERVICE].env)
     assert settings.public_url == "https://qdash.example"
     assert settings.prefect_public_url == "https://qdash.example/prefect"
+
+
+def test_caddy_listens_on_qdash_port_and_links_follow_it(
+    plan: Plan, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A Compose .env with QDASH_PORT and the legacy UI_PORT serves one port natively."""
+    environ = {"QDASH_PORT": "15800", "API_PORT": "15715", "UI_PORT": "8080"}
+    for name, value in environ.items():
+        monkeypatch.setenv(name, value)
+    ports = local.resolve_ports(ServerOptions(), LocalOptions(), environ)
+    assert ports.api == 15800
+    steps = _steps(replace(plan, ports=replace(PORTS, api=ports.api)))
+    assert steps[CADDY_SERVICE].env["QDASH_LISTEN_ADDR"] == ":15800"
+    api = steps[PROXIED_API_SERVICE].env
+    assert api["QDASH_PORT"] == api["UI_PORT"] == "15800"
+    assert settings_from(api).public_url == "http://127.0.0.1:15800"
+
+
+def test_the_port_option_prepares_an_instance_despite_an_invalid_qdash_port(
+    tmp_path: Path, prepared: list[str | None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("QDASH_PORT", "invalid")
+    server = ServerOptions(ui=False, port=7777)
+    options = LocalOptions()
+    ports = local.resolve_ports(server, options)
+    assert local.explicit_ports(server, options) == {"api"}
+    layout = InstanceLayout(tmp_path / "home")
+    plan = local.prepare(server, options, layout, ports, _reporter()[1])
+    assert prepared == [None]
+    steps = _steps(plan, server)
+    assert steps[CADDY_SERVICE].env["QDASH_LISTEN_ADDR"] == ":7777"
+    assert settings_from(steps[PROXIED_API_SERVICE].env).public_port == 7777

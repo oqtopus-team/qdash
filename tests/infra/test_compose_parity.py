@@ -113,8 +113,9 @@ def test_config_overrides_are_read_only_and_announced(
         service = compose["services"][name]
         assert service["environment"]["QDASH_CONFIG_OVERRIDE_DIR"] == "/app/config.d", stack
         assert mounts(service)["/app/config.d"]["read_only"] is True, stack
+    # Both stacks default to ./config.d next to their compose file.
     assert mounts(stacks["root"]["services"][name])["/app/config.d"]["source"] == str(
-        REPO_ROOT / "config.local"
+        REPO_ROOT / "config.d"
     )
 
 

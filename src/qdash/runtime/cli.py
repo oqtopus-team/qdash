@@ -551,8 +551,9 @@ def _parser() -> argparse.ArgumentParser:
     server_start.add_argument(
         "--port",
         help=(
-            "port browsers open: the web UI, /api, and /prefect (default: $API_PORT or 5715; "
-            "free with --ephemeral)"
+            "port browsers open: the web UI, /api, and /prefect (default: $QDASH_PORT, else "
+            "the legacy $API_PORT, else 5715; free with --ephemeral; with --external, the "
+            "port the API binds, $API_PORT or 5715)"
         ),
     )
     server_start.add_argument(

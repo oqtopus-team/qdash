@@ -88,7 +88,7 @@ def test_managed_view_shows_the_instance_layout(
         "public_url": "http://127.0.0.1:5715",
         "prefect_public_url": "http://127.0.0.1:5715/prefect",
     }
-    assert view["ports"] == {"api_port": 5715, "ui_port": 5715}
+    assert view["ports"] == {"api_port": 5715, "public_port": 5715, "ui_port": 5715}
     assert view["worker"]["resource_defaults"]["QDASH_MONGO_MAX_POOL_SIZE"] == "10"
     assert not layout.home.exists(), "view must not create the home"
 
@@ -101,7 +101,7 @@ def test_no_proxy_shows_the_prefect_server_itself(
         "public_url": "http://127.0.0.1:5715",
         "prefect_public_url": "http://127.0.0.1:4200",
     }
-    assert view["ports"] == {"api_port": 5715, "ui_port": 5715}
+    assert view["ports"] == {"api_port": 5715, "public_port": 5715, "ui_port": 5715}
 
 
 def test_view_shows_the_features_the_api_would_report(
@@ -543,15 +543,77 @@ def test_compose_values_are_expected_in_a_container(
 
 
 @pytest.mark.parametrize(
-    "extra",
-    [{"UI_PORT": "5714"}, {"CLIENT_URL": "http://localhost:5714"}],
+    ("extra", "codes"),
+    [
+        ({"UI_PORT": "5714"}, ["public-url", "deprecated-env-var"]),
+        ({"CLIENT_URL": "http://localhost:5714"}, ["public-url"]),
+    ],
 )
 def test_compose_ui_port_misses_a_managed_instance(
-    capsys: pytest.CaptureFixture[str], tmp_path: Path, extra: dict[str, str]
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, extra: dict[str, str], codes: list[str]
 ) -> None:
     status, report = _validate(capsys, tmp_path, _env(tmp_path, **extra), ConfigOptions(home="h"))
     assert status == 0
-    assert _codes(report, "warnings") == ["public-url"]
+    assert sorted(_codes(report, "warnings")) == sorted(codes)
+
+
+def test_qdash_port_serves_the_links_of_a_managed_instance(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    environ = _env(tmp_path, QDASH_PORT="5714", API_PORT="6000")
+    status, report = _validate(capsys, tmp_path, environ, ConfigOptions(home="h"))
+    assert status == 0
+    assert report["warnings"] == []
+    view = _view(capsys, tmp_path, environ, ConfigOptions(home="h"))
+    assert view["public"]["public_url"] == "http://127.0.0.1:5714"
+    assert view["ports"]["public_port"] == 5714
+    # A managed instance serves on QDASH_PORT; the legacy API_PORT follows it.
+    assert view["ports"]["api_port"] == 5714
+
+
+@pytest.mark.parametrize("legacy", [{}, {"UI_PORT": "6600"}])
+@pytest.mark.parametrize("proxy", [True, False])
+def test_client_url_keeps_the_qdash_port_of_a_managed_instance(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, legacy: dict[str, str], proxy: bool
+) -> None:
+    """CLIENT_URL names the links; the port the instance serves is still QDASH_PORT."""
+    environ = _env(tmp_path, QDASH_PORT="6100", CLIENT_URL="https://qdash.example.org", **legacy)
+    view = _view(capsys, tmp_path, environ, ConfigOptions(home="h", proxy=proxy))
+    assert view["ports"]["public_port"] == 6100
+    assert view["public"]["public_url"] == "https://qdash.example.org"
+
+
+@pytest.mark.parametrize(
+    ("name", "replacement"),
+    [("UI_PORT", "QDASH_PORT"), ("QDASH_CONFIG_OVERRIDE_PATH", "QDASH_CONFIG_OVERRIDE_DIR")],
+)
+@pytest.mark.parametrize("container", [False, True])
+def test_legacy_variables_are_deprecated_but_valid(
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    name: str,
+    replacement: str,
+    container: bool,
+) -> None:
+    environ = _env(tmp_path, **{name: "5715" if name == "UI_PORT" else "./config.local"})
+    status, report = _validate(
+        capsys, tmp_path, environ, ConfigOptions(external=True), container=container
+    )
+    assert status == 0
+    assert report["errors"] == []
+    deprecated = [w for w in report["warnings"] if w["code"] == "deprecated-env-var"]
+    assert len(deprecated) == 1
+    assert name in deprecated[0]["message"]
+    assert replacement in deprecated[0]["message"]
+
+
+@pytest.mark.parametrize("value", ["", "  "])
+def test_a_blank_legacy_variable_is_not_reported(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, value: str
+) -> None:
+    environ = _env(tmp_path, UI_PORT=value, QDASH_CONFIG_OVERRIDE_PATH=value)
+    _status, report = _validate(capsys, tmp_path, environ, ConfigOptions(external=True))
+    assert "deprecated-env-var" not in _codes(report, "warnings")
 
 
 def test_text_validate_reports_errors(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:

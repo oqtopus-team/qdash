@@ -1,4 +1,4 @@
-"""Check the rendered compose.yaml: Caddy on UI_PORT is the only published port.
+"""Check the rendered compose.yaml: Caddy on QDASH_PORT (or UI_PORT) is the only published port.
 
 The MongoDB image tests check that MONGO_VERSION in .env selects the image and that
 Compose refuses an .env without it, since no default release fits existing data.
@@ -139,6 +139,101 @@ def test_legacy_env_publishes_only_caddy(tmp_path: Path) -> None:
     assert published(compose) == {"caddy": {("", "5714", 80)}}
     # The tunnel shares the host network and forwards to UI_PORT, as before.
     assert compose["services"]["tunnel"]["network_mode"] == "host"
+
+
+@pytest.mark.parametrize(
+    ("extra", "port"),
+    [
+        ("", "5714"),
+        ("QDASH_PORT=8080\n", "8080"),
+        ("QDASH_PORT=\n", "5714"),
+    ],
+)
+def test_qdash_port_wins_over_a_legacy_ui_port(tmp_path: Path, extra: str, port: str) -> None:
+    """An old .env with UI_PORT keeps its port; QDASH_PORT, when set, replaces it."""
+    compose = render(tmp_path, LEGACY_ENV + extra, "agent")
+
+    assert published(compose) == {"caddy": {("", port, 80)}}
+    # CLIENT_URL of the old .env still names the browser URL of Agent links.
+    agent = environment(compose["services"]["agent-runtime"])
+    assert agent["QDASH_WEB_URL"] == "http://localhost:5714"
+    without_client_url = (LEGACY_ENV + extra).replace(
+        "CLIENT_URL=http://localhost:${UI_PORT}\n", ""
+    )
+    agent = environment(render(tmp_path, without_client_url, "agent")["services"]["agent-runtime"])
+    assert agent["QDASH_WEB_URL"] == f"http://localhost:{port}"
+
+
+def render_resolved(
+    tmp_path: Path, compose_file: Path, env: str, shell_env: dict[str, str]
+) -> dict[str, Any]:
+    """Render with env resolution: env_file values reach each service, as at `up`."""
+    if shutil.which("docker") is None:
+        pytest.skip("Docker Compose CLI is not installed")
+    (tmp_path / ".env").write_text(env)
+    command = ["docker", "compose", "--project-directory", str(tmp_path), "-f", str(compose_file)]
+    command += ["--profile", "agent", "--profile", "tunnel", "config", "--format", "json"]
+    result = subprocess.run(  # noqa: S603
+        command,
+        capture_output=True,
+        check=False,
+        cwd=tmp_path,
+        env={**clean_environment(), **shell_env},
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    compose: dict[str, Any] = json.loads(result.stdout)
+    return compose
+
+
+@pytest.mark.parametrize(
+    ("example", "compose_file"),
+    [(".env.example", "compose.yaml"), ("deploy/.env.example", "deploy/compose.yaml")],
+)
+@pytest.mark.parametrize(
+    ("shell_env", "port"),
+    [({}, "5714"), ({"QDASH_PORT": "8080"}, "8080"), ({"UI_PORT": "6714"}, "5714")],
+)
+def test_a_shell_qdash_port_reaches_every_service(
+    tmp_path: Path, example: str, compose_file: str, shell_env: dict[str, str], port: str
+) -> None:
+    """A shell QDASH_PORT wins over .env's for Caddy, the links of the API and worker, and Agent."""
+    env = (REPO_ROOT / example).read_text()
+    assert "\nQDASH_PORT=5714\n" in env
+    compose = render_resolved(tmp_path, REPO_ROOT / compose_file, env, shell_env)
+    services = compose["services"]
+
+    assert {str(binding["published"]) for binding in services["caddy"]["ports"]} == {port}
+    for name in ("api", "user-flow-worker", "tunnel"):
+        assert environment(services[name])["QDASH_PORT"] == port, name
+    agent = environment(services["agent-runtime"])
+    assert agent["QDASH_WEB_URL"] == f"http://localhost:{port}"
+
+
+def test_the_repository_env_example_publishes_qdash_port(tmp_path: Path) -> None:
+    compose = render(tmp_path, (REPO_ROOT / ".env.example").read_text(), "agent")
+
+    assert published(compose) == {"caddy": {("", "5714", 80)}}
+    for name in ("api", "user-flow-worker", "agent-runtime"):
+        volumes = {volume["target"]: volume for volume in compose["services"][name]["volumes"]}
+        assert volumes["/app/config.d"]["source"] == str(REPO_ROOT / "config.d"), name
+
+
+@pytest.mark.parametrize(
+    ("extra", "source"),
+    [
+        ("", "config.d"),
+        ("QDASH_CONFIG_OVERRIDE_PATH=./config.local\n", "config.local"),
+        ("QDASH_CONFIG_OVERRIDE_DIR=./site\nQDASH_CONFIG_OVERRIDE_PATH=./config.local\n", "site"),
+    ],
+)
+def test_the_override_dir_defaults_to_config_d(tmp_path: Path, extra: str, source: str) -> None:
+    """./config.d by default; an old .env's QDASH_CONFIG_OVERRIDE_PATH keeps its directory."""
+    services = render(tmp_path, LEGACY_ENV + extra, "agent")["services"]
+    for name in ("api", "user-flow-worker", "agent-runtime"):
+        volumes = {volume["target"]: volume for volume in services[name]["volumes"]}
+        assert volumes["/app/config.d"]["source"] == str(REPO_ROOT / source), name
+        assert environment(services[name])["QDASH_CONFIG_OVERRIDE_DIR"] == "/app/config.d", name
 
 
 def test_stacks_differing_only_in_env_and_ui_port_do_not_share_host_ports(
@@ -1038,14 +1133,10 @@ def env_example_names(example: str) -> set[str]:
     return names
 
 
-# Settings only the prebuilt-image deployment exposes: the image registry, the UI theme, and
-# extra task paths. Host data paths and QDASH_VERSION (for `task deploy-image`) are in both, so
-# one .env serves both stacks.
-DEPLOY_ONLY_ENV = {
-    "QDASH_IMAGE_REGISTRY",
-    "DEFAULT_THEME",
-    "CALIB_TASKS_EXTRA_PATHS",
-}
+# Settings only the prebuilt-image deployment exposes: the image registry. Host data paths,
+# QDASH_PORT, QDASH_CONFIG_OVERRIDE_DIR, and QDASH_VERSION (for `task deploy-image`) are in
+# both, so one .env serves both stacks.
+DEPLOY_ONLY_ENV = {"QDASH_IMAGE_REGISTRY"}
 # Settings only a repository checkout uses, for its development tasks.
 REPOSITORY_ONLY_ENV = {"KNOWLEDGE_REPO_URL"}
 
@@ -1156,8 +1247,8 @@ def test_containers_pin_their_data_and_config_paths(
     """The API and worker see the mount points, never the host paths .env names.
 
     Both read .env, where CALIB_DATA_PATH is the host directory mounted at
-    /app/calib_data and QDASH_CONFIG_OVERRIDE_PATH the one mounted at
-    /app/config.d, and both follow CALIB_DATA_PATH, QDASH_CONFIG_DIR and
+    /app/calib_data and QDASH_CONFIG_OVERRIDE_DIR (or the legacy QDASH_CONFIG_OVERRIDE_PATH)
+    the one mounted at /app/config.d, and both follow CALIB_DATA_PATH, QDASH_CONFIG_DIR and
     QDASH_CONFIG_OVERRIDE_DIR when set.
     """
     env = (REPO_ROOT / example).read_text()

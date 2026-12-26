@@ -184,7 +184,7 @@ tasks:
       # the migrations and the worker at the checkout's code (cached when unchanged).
       - docker compose -f compose.yaml -f compose.dev-local.yaml up -d --wait mongo
       - docker compose -f compose.yaml -f compose.dev-local.yaml run --build --rm --no-deps api python -m qdash.dbmodel.migration run --execute
-      # compose.dev-local.yaml points Caddy on UI_PORT at the API and UI of
+      # compose.dev-local.yaml points Caddy on QDASH_PORT at the API and UI of
       # dev-api-local and dev-ui-local and publishes the loopback ports they use.
       - docker compose -f compose.yaml -f compose.dev-local.yaml up -d --build mongo postgres prefect-server user-flow-worker agent-runtime caddy
 
@@ -240,7 +240,7 @@ tasks:
         stop_command "uvicorn src.qdash.api.main:app" "API"
         stop_command "bun run dev" "UI"
         stop_port "${API_PORT:-5715}" "API"
-        # Not UI_PORT: Caddy's published port belongs to Docker.
+        # Not QDASH_PORT (UI_PORT): Caddy's published port belongs to Docker.
         stop_port "${UI_DEV_PORT:-5713}" "UI"
       - docker compose -f compose.yaml -f compose.dev-local.yaml down
 
@@ -324,7 +324,7 @@ tasks:
     dotenv: [../.env]
     silent: true
     cmds:
-      # Browsers use Caddy on UI_PORT; Vite listens on UI_DEV_PORT. The bind
+      # Browsers use Caddy on QDASH_PORT; Vite listens on UI_DEV_PORT. The bind
       # follows dev-api-local.
       - |
         /bin/sh -c '

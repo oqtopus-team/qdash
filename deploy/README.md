@@ -18,21 +18,22 @@ directories so Docker does not create them owned by root:
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/oqtopus-team/qdash/vX.Y.Z/deploy/compose.yaml
 curl -fsSL -o .env https://raw.githubusercontent.com/oqtopus-team/qdash/vX.Y.Z/deploy/.env.example
-mkdir -p mongo_data/data/db postgres_data calib_data qubex-config config
+mkdir -p mongo_data/data/db postgres_data calib_data qubex-config config.d
 ```
 
 Releases include these files from v1.12.0. For the develop build, download them from `develop`
 instead of `vX.Y.Z` and set `QDASH_VERSION=beta`, the images built from `develop`.
 
-Edit `.env`: set `QDASH_VERSION` to the release, replace every `change-me` value, and set
-`CLIENT_URL` to the address browsers use. The example's `DEFAULT_BACKEND="qubex_emulator"` runs
+Edit `.env`: set `QDASH_VERSION` to the release and replace every `change-me` value.
+`QDASH_PORT` (default `5714`) is the one port browsers open; set `CLIENT_URL` only when they
+reach QDash at another address, such as through a tunnel or a reverse proxy. The example's `DEFAULT_BACKEND="qubex_emulator"` runs
 without hardware; set `qubex` for real hardware. Then start the stack:
 
 ```bash
 docker compose up -d
 ```
 
-Open `CLIENT_URL` (by default <http://localhost:5714>) and sign in with
+Open `CLIENT_URL`, or `http://localhost:<QDASH_PORT>` (by default <http://localhost:5714>), and sign in with
 `QDASH_ADMIN_USERNAME` and `QDASH_ADMIN_PASSWORD`.
 
 Data lives under this directory by default: `mongo_data/`, `postgres_data/`, and
@@ -72,7 +73,7 @@ Each overlay is a single file that pulls two images published with QDash under t
 Workflow Editor offers the backend's template, and the backend's worker. It needs no repository
 checkout and builds nothing. It makes the backend the default (`DEFAULT_BACKEND`) and carries
 its `app/plugins.yaml` inline (Compose `configs:`), which puts the backend on the worker's own
-Prefect work pool. That file is mounted at `/app/emulator-config` and replaces `./config` as the
+Prefect work pool. That file is mounted at `/app/emulator-config` and replaces `./config.d` as the
 [configuration override](#mount-your-configuration) directory (`QDASH_CONFIG_OVERRIDE_DIR`).
 
 Releases include the overlays from v1.12.0. In the directory with `compose.yaml` and `.env` from
@@ -152,19 +153,21 @@ The images include the default QDash configuration. Operators supply the rest:
   `./plugins/calibtasks/qubex/check_lab_rabi.py`. Uncomment the `./plugins/calibtasks` mount in
   `api` and `user-flow-worker`, and set `CALIB_TASKS_EXTRA_PATHS=/app/plugins/calibtasks` in
   `.env`. Both services add these tasks to the built-in ones; a task with a built-in task's name
-  replaces it. List the task in `config/app/plugins.yaml` to enable it.
+  replaces it. List the task in `config.d/app/plugins.yaml` to enable it.
 - **Replacing the built-in tasks (legacy).** Uncomment the `./calibtasks` mount and the
   `CALIB_TASKS_PATH` setting in `api`. Because this directory replaces the API's built-in task
   catalog, populate it with a complete task tree for the deployed release. The worker imports its
   tasks from the packages installed in its image and has no such mount; use
   `CALIB_TASKS_EXTRA_PATHS` above when the worker must run custom tasks.
-- **Configuration overrides.** Put only the files you change under `./config`, at the path
-  they have in the image, such as `./config/app/settings.yaml` or `./config/agent/chat.yaml`.
+- **Configuration overrides.** Put only the files you change under `./config.d`, at the path
+  they have in the image, such as `./config.d/app/settings.yaml`, `./config.d/agent/chat.yaml`, or
+  `./config.d/plugins/<plugin id>.yaml`.
   `api`, `user-flow-worker`, and `agent-runtime` mount the directory read-only at
   `/app/config.d` and merge each settings file over the image's file: keys you do not set
   keep their defaults, and lists replace the default list. A file under `domain/topologies/` or
-  `app/logging/` replaces the image's file of the same name. Set `QDASH_CONFIG_OVERRIDE_PATH` in `.env`
-  to use another directory, and restart the services after a change.
+  `app/logging/` replaces the image's file of the same name. Set `QDASH_CONFIG_OVERRIDE_DIR` in `.env`
+  to use another directory (the legacy `QDASH_CONFIG_OVERRIDE_PATH` still works), and restart the
+  services after a change.
 - **QuEL hardware credentials.** Mount the `quelware-client` directory into
   `user-flow-worker` from `compose.override.yaml`, which Docker Compose reads next to
   `compose.yaml` and an upgrade keeps:
@@ -191,8 +194,9 @@ task deploy-local    # back to the source stack
 `task deploy-image` pulls the `latest` images unless `.env` sets `QDASH_VERSION`; set it to the
 release your checkout is on, or to `beta` for a `develop` checkout.
 
-Keep `ENV`, `CONFIG_PATH`, and `QDASH_CONFIG_OVERRIDE_PATH` set in `.env`, as the repository's
-`.env.example` does: the two files default the paths differently, and the same `ENV` makes
+Keep `ENV` and `CONFIG_PATH` set in `.env`, as the repository's `.env.example` does: the two
+files default `CONFIG_PATH` differently, while both mount `./config.d` (or
+`QDASH_CONFIG_OVERRIDE_DIR`) for overrides, and the same `ENV` makes
 each switch replace the other stack's containers instead of starting a second project. The
 source stack runs the Agent without a profile; set `COMPOSE_PROFILES=agent` to keep it with the
 prebuilt images. Switching to a checkout older than the image release can fail when the newer
@@ -248,8 +252,17 @@ them up too. No volume holds flow files; the worker reads each flow's source fro
 it runs. Keep `MONGO_VERSION` at the release
 that wrote the data; upgrade MongoDB separately.
 
+A release that names the override directory `./config.d` no longer mounts `./config` by
+default. Move your override files from `./config` to `./config.d`, or keep them in place with
+`QDASH_CONFIG_OVERRIDE_DIR=./config` in `.env`. `UI_PORT` and `QDASH_CONFIG_OVERRIDE_PATH` in an
+existing `.env` keep working; rename them to `QDASH_PORT` and `QDASH_CONFIG_OVERRIDE_DIR`, which
+win when both are set. An older `.env` also sets `CLIENT_URL=http://localhost:${UI_PORT}`: when you
+rename `UI_PORT`, remove that line or point it at `${QDASH_PORT}`; otherwise `CLIENT_URL` loses
+its port once `UI_PORT` is gone. `qdash server config validate` warns about the legacy names.
+
 A release that reads `config/app/plugins.yaml` no longer reads `config/app/backend.yaml`.
-Rename `./config/app/backend.yaml` to `./config/app/plugins.yaml`; the services refuse to start
+Rename `./config.d/app/backend.yaml` (`./config/app/backend.yaml` in an older layout) to
+`./config.d/app/plugins.yaml`; the services refuse to start
 while only the legacy name exists.
 
 A release that names the Agent workspace service `agent-sandbox` replaces `agent-exec` and its

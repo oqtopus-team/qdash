@@ -196,13 +196,13 @@ def effective_environment(inputs: ConfigInputs) -> dict[str, str]:
         DEFAULT_PREFECT_PORT,
         Ports,
     )
-    from qdash.runtime.local_env import api_port_from_env, service_env
+    from qdash.runtime.local_env import public_port_from_env, service_env
     from qdash.runtime.server import ServerOptionsError
 
     try:
-        api_port = api_port_from_env(inputs.environ) or DEFAULT_API_PORT
+        api_port = public_port_from_env(inputs.environ) or DEFAULT_API_PORT
     except ServerOptionsError:
-        api_port = DEFAULT_API_PORT  # validate reports the invalid API_PORT
+        api_port = DEFAULT_API_PORT  # validate reports the invalid QDASH_PORT or API_PORT
     layout = InstanceLayout(inputs.home)
     ports = Ports(api=api_port, prefect=DEFAULT_PREFECT_PORT, mongo=DEFAULT_MONGO_PORT)
     return service_env(
@@ -433,12 +433,18 @@ def build_view(inputs: ConfigInputs, effective: Mapping[str, str]) -> ConfigView
     public = {
         "public_url": item(
             "public.public_url",
-            ("CLIENT_URL", "UI_PORT", "QDASH_PUBLIC_HOST"),
+            ("CLIENT_URL", "QDASH_PORT", "UI_PORT", "QDASH_PUBLIC_HOST"),
             settings.public_url if settings else None,
         ),
         "prefect_public_url": item(
             "public.prefect_public_url",
-            ("QDASH_PREFECT_PUBLIC_URL", "CLIENT_URL", "UI_PORT", "QDASH_PUBLIC_HOST"),
+            (
+                "QDASH_PREFECT_PUBLIC_URL",
+                "CLIENT_URL",
+                "QDASH_PORT",
+                "UI_PORT",
+                "QDASH_PUBLIC_HOST",
+            ),
             settings.prefect_public_url if settings else None,
         ),
     }
@@ -480,6 +486,11 @@ def build_view(inputs: ConfigInputs, effective: Mapping[str, str]) -> ConfigView
     }
     ports = {
         "api_port": item("ports.api_port", ("API_PORT",), settings.api_port if settings else None),
+        "public_port": item(
+            "ports.public_port",
+            ("QDASH_PORT", "UI_PORT"),
+            settings.public_port if settings else None,
+        ),
         "ui_port": item("ports.ui_port", ("UI_PORT",), settings.ui_port if settings else None),
     }
     backend = {

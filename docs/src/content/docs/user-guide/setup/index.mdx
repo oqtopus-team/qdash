@@ -56,7 +56,7 @@ QDASH_REF=develop
 mkdir -p ~/qdash && cd ~/qdash
 curl -fsSLO "https://raw.githubusercontent.com/oqtopus-team/qdash/${QDASH_REF}/deploy/compose.yaml"
 curl -fsSL -o .env "https://raw.githubusercontent.com/oqtopus-team/qdash/${QDASH_REF}/deploy/.env.example"
-mkdir -p mongo_data/data/db postgres_data calib_data qubex-config config
+mkdir -p mongo_data/data/db postgres_data calib_data qubex-config config.d
 ```
 
 Creating the data directories first keeps Docker from creating them owned by root.
@@ -83,15 +83,15 @@ Change these settings in `.env` when needed:
 | --- | --- |
 | `QDASH_ADMIN_USERNAME`, `QDASH_ADMIN_PASSWORD` | Initial administrator credentials |
 | `ENV` | Deployment and Compose project name |
-| `UI_PORT` | Published port; default `5714` |
+| `QDASH_PORT` | Published port; default `5714`. The legacy `UI_PORT` still works; when you rename it in an older `.env`, also remove or update its `CLIENT_URL=http://localhost:${UI_PORT}` |
 | `QDASH_VERSION` | Image tag of the `qdash-*` images; pin a release such as `1.12.0` |
 | `DEFAULT_BACKEND` | Calibration backend: `qubex` or `qubex_emulator` |
 | `MONGO_VERSION` | MongoDB image release; example `9.0.8` is for empty data only |
 | `MONGO_DATA_PATH`, `POSTGRES_DATA_PATH` | Optional: database directories; default `./mongo_data/data/db` and `./postgres_data` |
 | `CALIB_DATA_PATH` | Optional: figures, raw data, and artifacts; default `./calib_data` |
 | `CONFIG_PATH` | Optional: Qubex configuration tree; default `./qubex-config` (`./config/qubex-config` in a checkout) |
-| `QDASH_CONFIG_OVERRIDE_PATH` | Optional: directory of files merged over QDash's `config/` at the same paths, such as `app/settings.yaml`; default `./config` (`./config.local` in a checkout) |
-| `CLIENT_URL` | Public UI URL for links and redirects |
+| `QDASH_CONFIG_OVERRIDE_DIR` | Optional: directory of files merged over QDash's `config/` at the same paths, such as `app/settings.yaml`; default `./config.d` (the legacy `QDASH_CONFIG_OVERRIDE_PATH` still works) |
+| `CLIENT_URL` | Optional: public UI URL for links and redirects; default `http://localhost:<QDASH_PORT>` |
 
 <Aside type="caution" title="Existing MongoDB data">
 [Pin the release that last wrote the data](/user-guide/mongodb-upgrade/) before starting.
@@ -119,7 +119,7 @@ Run `docker compose ps --all`. Long-running services should be running, and Mong
 should be healthy. If startup fails, read [service logs](/user-guide/operations/#inspect-logs)
 before continuing.
 
-Open these addresses using your configured `UI_PORT`:
+Open these addresses using your configured `QDASH_PORT`:
 
 | Service | Default address |
 | --- | --- |
@@ -128,7 +128,7 @@ Open these addresses using your configured `UI_PORT`:
 | Prefect | [http://localhost:5714/prefect/dashboard](http://localhost:5714/prefect/dashboard) |
 
 Sign in with the administrator credentials. QDash creates a default project for that account.
-Only `UI_PORT` is exposed; use [Operations](/user-guide/operations/) for logs and database access.
+Only `QDASH_PORT` is exposed; use [Operations](/user-guide/operations/) for logs and database access.
 Then [run your first calibration](/user-guide/first-calibration/); on hardware, confirm the chip's
 configuration before starting a task.
 
@@ -150,7 +150,7 @@ curl -fsSLO "https://raw.githubusercontent.com/oqtopus-team/qdash/${QDASH_REF}/d
 docker compose -f compose.yaml -f compose.qibocal-emulator.yaml up -d
 ```
 
-The overlay makes the backend the default and replaces `./config` with its own `plugins.yaml` as
+The overlay makes the backend the default and replaces `./config.d` with its own `plugins.yaml` as
 the configuration override directory. The Tergite worker image is `linux/amd64` only, so on an
 arm64 host such as Apple silicon it runs under emulation and is slower. Pass the same `-f`
 options to every `docker compose` command of the stack, or set
@@ -292,7 +292,7 @@ is logged without altering the recorded session or intervention.
 
 ### Run Several Deployments on One Host
 
-Give each deployment its own directory and distinct `ENV` and `UI_PORT` values in `.env`.
+Give each deployment its own directory and distinct `ENV` and `QDASH_PORT` values in `.env`.
 `docker compose ls` lists the Compose projects on the host. Keep database and artifact
 directories separate as well; different Compose names alone do not separate data.
 
