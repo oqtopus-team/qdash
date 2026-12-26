@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import io
+from typing import TYPE_CHECKING
 
 import pytest
 from typing_extensions import override
 
 from qdash.runtime import console as ui
 from qdash.runtime.local import ConsoleReporter
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 @pytest.mark.parametrize("failed", [False, True])
@@ -254,3 +258,41 @@ def test_long_addresses_fold_instead_of_being_truncated(colour: bool) -> None:
         if "segment" in part or "END" in part
     )
     assert folded.replace("│", "").endswith("END-OF-URL")
+
+
+def test_dev_banner_uses_worktree_head_and_latest_release_tag(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from git import Actor, Repo
+
+    monkeypatch.setattr("qdash.runtime.server.checkout_root", lambda: tmp_path)
+    actor = Actor("Test", "test@example.com")
+    with Repo.init(tmp_path) as repo:
+        dev = repo.index.commit("develop", author=actor, committer=actor, skip_hooks=True)
+        repo.create_tag("v1.9.9")
+        repo.index.commit("release", author=actor, committer=actor, skip_hooks=True)
+        repo.create_tag("v1.12.2")
+        repo.create_tag("v2.0.0-rc1")
+        repo.create_tag("sdk-v3.0.0")
+        repo.head.reference = dev
+
+    stream = io.StringIO()
+    ui.print_banner(ui.make_console(stream, colour=False), "1.9.9.post1.dev42", dev=True)
+    assert f"HEAD {dev.hexsha[:9]} · latest tag v1.12.2" in stream.getvalue()
+    assert "1.9.9" not in stream.getvalue()
+
+
+def test_dev_banner_handles_missing_git_metadata(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from git import Actor, Repo
+
+    monkeypatch.setattr("qdash.runtime.server.checkout_root", lambda: tmp_path)
+    stream = io.StringIO()
+    ui.print_banner(ui.make_console(stream, colour=False), "1.2.3", dev=True)
+    assert "v1.2.3" in stream.getvalue()
+    with Repo.init(tmp_path) as repo:
+        assert ui._checkout_revision() is None
+        actor = Actor("Test", "test@example.com")
+        head = repo.index.commit("base", author=actor, committer=actor, skip_hooks=True)
+        assert ui._checkout_revision() == f"HEAD {head.hexsha[:9]}"

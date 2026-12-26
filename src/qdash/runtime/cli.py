@@ -369,7 +369,7 @@ def _print_external_banner(options: ServerOptions) -> None:
     mongo = redact(mongo)
     prefect = redact(os.environ.get("PREFECT_API_URL", "")) or "(Prefect default)"
     console = make_console()
-    print_banner(console, qdash_version(), MODE_EXTERNAL)
+    print_banner(console, qdash_version(), MODE_EXTERNAL, dev=options.dev)
     endpoints = (
         Endpoint("API", f"{url}/api"),
         Endpoint("Web UI", f"{url} (when a built UI is available)"),
