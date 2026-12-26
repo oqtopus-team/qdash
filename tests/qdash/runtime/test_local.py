@@ -18,6 +18,7 @@ from qdash.runtime import console as ui
 from qdash.runtime import local, local_mongo
 from qdash.runtime.instance import InstanceLayout, read_state
 from qdash.runtime.local import LocalOptions, Plan, Ports
+from qdash.runtime.local_caddy import ProxyPlan
 from qdash.runtime.local_mongo import MongoCredentials
 from qdash.runtime.processes import pid_alive
 from qdash.runtime.server import ServerOptions
@@ -783,6 +784,59 @@ def test_the_worker_output_log_leaves_worker_log_to_the_worker(tmp_path: Path) -
     assert isinstance(worker, ServiceSpec)
     assert worker.log_name == "worker-stdout.log"
     assert "worker.log" not in [step.log_name for step in steps]
+
+
+def test_the_services_table_lists_what_the_instance_does_not_serve(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("PI_AGENT_RUNTIME_URL", raising=False)
+    monkeypatch.delenv("METRIC_RUNNER_MODE", raising=False)
+    monkeypatch.setenv("METRIC_RUNNER_SOCKET", str(tmp_path / "none.sock"))
+    direct = _plan(tmp_path)
+    proxied = replace(direct, proxy=ProxyPlan(Path("/c/caddy"), "2", Path("/c/Caddyfile")))
+
+    def not_available(plan: Plan, options: LocalOptions) -> str | None:
+        return local._state(plan, "persistent", options, [], "id").paths.get("Not available")
+
+    compose_only = (
+        "Agent Runtime, remote MCP endpoint (/mcp), isolated metric script runner "
+        "(Docker Compose only)"
+    )
+    assert not_available(proxied, LocalOptions()) == compose_only
+    assert not_available(direct, LocalOptions(proxy=False)) == (
+        f"{compose_only}; Prefect UI at /prefect (needs the proxy)"
+    )
+
+    monkeypatch.setenv("METRIC_RUNNER_MODE", "local")
+    monkeypatch.setenv("PI_AGENT_RUNTIME_URL", "http://127.0.0.1:8002")
+    monkeypatch.setenv("AGENT_RUNTIME_TOKEN", "secret")
+    assert not_available(proxied, LocalOptions()) == (
+        "remote MCP endpoint (/mcp) (Docker Compose only)"
+    )
+    # An ephemeral demo reaches neither the host's Agent Runtime nor its script runner.
+    assert not_available(proxied, LocalOptions(ephemeral=True, demo=True)) == compose_only
+
+
+def test_an_isolated_demo_drops_the_hosts_metric_script_runner(tmp_path: Path) -> None:
+    plan = _plan(tmp_path)
+    inherited = {
+        "METRIC_RUNNER_MODE": "local",
+        "METRIC_RUNNER_SOCKET": "/tmp/lab.sock",
+        "METRIC_RUNNER_CONCURRENCY": "8",
+    }
+
+    demo = local.service_env(plan.layout, plan.ports, None, inherited, isolated_demo=True)
+    assert not [name for name in demo if name.startswith("METRIC_RUNNER_")]
+
+    regular = local.service_env(plan.layout, plan.ports, None, inherited)
+    assert regular["METRIC_RUNNER_MODE"] == "local"
+
+
+def test_the_api_learns_whether_the_managed_proxy_runs(tmp_path: Path) -> None:
+    plan = _plan(tmp_path)
+    for proxy, expected in ((True, "true"), (False, "false")):
+        env = local.service_env(plan.layout, plan.ports, None, {}, proxy=proxy)
+        assert env["QDASH_MANAGED_PROXY"] == expected
 
 
 AVAILABLE = frozenset({"qubex_emulator", "minimal_lab"})

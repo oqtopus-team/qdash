@@ -318,12 +318,17 @@ def _config_options(args: argparse.Namespace) -> ConfigOptions:
         calib_data_dir=args.calib_data_dir,
         external=args.external,
         proxy=not args.no_proxy,
+        ui=args.ui,
+        ui_dir=args.ui_dir,
     )
 
 
 def _config_usage_error(args: argparse.Namespace) -> bool:
     if args.external and args.no_proxy:
         _error("--no-proxy cannot be combined with --external")
+        return True
+    if not args.external and (args.ui is not None or args.ui_dir is not None):
+        _error("--ui, --no-ui, and --ui-dir need --external")
         return True
     return False
 
@@ -428,6 +433,20 @@ def _add_config_parser(server_actions: argparse._SubParsersAction[Any]) -> None:
             "--no-proxy",
             action="store_true",
             help="evaluate as `qdash server start --no-proxy`: no Caddy, so no /prefect",
+        )
+        parser_.add_argument(
+            "--ui",
+            action=argparse.BooleanOptionalAction,
+            default=None,
+            help=(
+                "with --external, evaluate as `qdash server start` with the same option; use "
+                "--no-ui for an API that another proxy serves, such as a container"
+            ),
+        )
+        parser_.add_argument(
+            "--ui-dir",
+            metavar="DIR",
+            help="with --external, evaluate as `qdash server start` with the same option",
         )
         _add_path_options(parser_)
         if action == "view":

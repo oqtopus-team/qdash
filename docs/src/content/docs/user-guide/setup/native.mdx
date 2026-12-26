@@ -306,7 +306,9 @@ qdash server config validate --env-file ~/qdash/qdash.env
 Both commands accept `--home`, `--env-file`, and the directory options of `qdash server start`,
 so you can check another instance before you start it. Pass `--no-proxy` if you start the
 instance with it. `--json` prints the result for scripts, and `--external` evaluates the
-environment as `--external` or a container uses it.
+environment as `--external` or a container uses it. With `--external`, also pass the `--no-ui` or
+`--ui-dir` you start the server with. For a container, pass `--no-ui`: its proxy serves the web UI
+and `/prefect`.
 
 ### Find the Logs
 
@@ -485,8 +487,16 @@ The services table lists these under **Not available**:
 
 - The [AI Agent](/user-guide/setup/ai/) and its remote MCP endpoint (`/mcp`) run in the Agent
   Runtime container.
-- Metric scripts run only in the isolated metric runner container; without it, running a
-  metric script fails with an unavailable error.
+- Metric scripts run only in the isolated metric runner container. You can open and copy a
+  script and change its name, description, and visibility, but not run it or save changed code.
+
+With `--no-proxy`, the table also lists the Prefect UI at `/prefect`.
+
+The web UI turns off the controls that need a missing feature and shows the reason. For scripts,
+`capabilities` in the output of `qdash server config view --json` has `available` and `reason`
+for each feature. The Agent counts as available when the API has both its address
+(`PI_AGENT_RUNTIME_URL`) and its credential (`AGENT_RUNTIME_TOKEN` or `AGENT_RUNTIME_TOKEN_FILE`);
+QDash does not check that it is running.
 
 ## Upgrade and Roll Back
 

@@ -33,23 +33,25 @@ PREFECT_PUBLIC_URL_ENV = "QDASH_PREFECT_PUBLIC_URL"
 """The browser-facing Prefect UI, as ``Settings.qdash_prefect_public_url`` in ``qdash.config``."""
 PREFECT_UI_API_URL_ENV = "PREFECT_SERVER_UI_API_URL"
 """The Prefect API address the Prefect UI calls from the browser."""
+MANAGED_PROXY_ENV = "QDASH_MANAGED_PROXY"
+"""Tells the API whether the managed Caddy runs, as in ``qdash.common.capabilities``."""
 PREFECT_SERVE_BASE = "/prefect"
 """Where Caddy serves Prefect; ``compose.yaml`` sets the same base path."""
 
 DEMO_DROPPED_PREFIXES = (
     "QUBEX_", "QIBOLAB_", "QDASH_SLACK_", "SLACK_", "OPENAI_", "ANTHROPIC_", "GEMINI_",
-    "CLASSIFIER_", "CF_ACCESS_", "AWS_",
+    "CLASSIFIER_", "CF_ACCESS_", "AWS_", "METRIC_RUNNER_",
 )  # fmt: skip
-"""Hardware-backend settings and service credentials (``AWS_*`` holds the Bedrock token) an
-ephemeral demo never inherits."""
+"""Hardware-backend settings, service credentials (``AWS_*`` holds the Bedrock token), and the
+host's metric script runner, which an ephemeral demo never inherits."""
 DEMO_DROPPED_NAMES = (
     "CONFIG_PATH", "HARDWARE_CONFIG_TYPE", "QDASH_CONFIG_DIR", "QDASH_CONFIG_OVERRIDE_DIR",
     "QDASH_CONFIG_OVERRIDE_PATH", "CONFIG_REPO_URL", "KNOWLEDGE_REPO_URL", "GITHUB_TOKEN",
-    "GITHUB_USER", "QDASH_GIT_TOKEN", "TUNNEL_TOKEN", "AGENT_RUNTIME_TOKEN",
-    "AGENT_RUNTIME_TOKEN_FILE", "QDASH_ADMIN_USERNAME", "QDASH_ADMIN_PASSWORD",
-    "POSTGRES_USER", "POSTGRES_PASSWORD",
+    "GITHUB_USER", "QDASH_GIT_TOKEN", "TUNNEL_TOKEN", "PI_AGENT_RUNTIME_URL",
+    "AGENT_RUNTIME_TOKEN", "AGENT_RUNTIME_TOKEN_FILE", "QDASH_ADMIN_USERNAME",
+    "QDASH_ADMIN_PASSWORD", "POSTGRES_USER", "POSTGRES_PASSWORD",
 )  # fmt: skip
-"""Lab configuration, repository tokens, and admin logins an ephemeral demo never inherits.
+"""Lab configuration, service addresses, tokens, and admin logins an ephemeral demo never inherits.
 
 Without ``QDASH_CONFIG_DIR`` the demo reads the configuration bundled with QDash."""
 
@@ -148,6 +150,7 @@ def service_env(
         "PREFECT_API_DATABASE_CONNECTION_URL": database_url,
         "PREFECT_SERVER_API_HOST": LOOPBACK,
         "PREFECT_SERVER_API_PORT": str(ports.prefect),
+        MANAGED_PROXY_ENV: "true" if proxy else "false",
     }
     if not env.get("MONGO_DB_NAME", "").strip():
         env["MONGO_DB_NAME"] = "qdash"

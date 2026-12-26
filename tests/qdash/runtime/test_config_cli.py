@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 import os
 import re
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -15,9 +16,6 @@ from qdash.runtime import cli
 from qdash.runtime.config_cli import run_validate, run_view
 from qdash.runtime.config_view import ConfigOptions
 from qdash.runtime.instance import InstanceLayout
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 SECRETS = ("hunter2-secret", "prefect-secret", "client-secret", "stored-secret", "gh-secret")
 
@@ -104,6 +102,123 @@ def test_no_proxy_shows_the_prefect_server_itself(
         "prefect_public_url": "http://127.0.0.1:4200",
     }
     assert view["ports"] == {"api_port": 5715, "ui_port": 5715}
+
+
+def test_view_shows_the_features_the_api_would_report(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    def capabilities(options: ConfigOptions, **extra: str) -> dict[str, Any]:
+        environ = _env(tmp_path, METRIC_RUNNER_SOCKET=str(tmp_path / "none.sock"), **extra)
+        return _view(capsys, tmp_path, environ, options)["capabilities"]
+
+    def names(section: dict[str, Any]) -> set[str]:
+        return {name for name, feature in section.items() if feature["available"]}
+
+    proxied = capabilities(ConfigOptions(home="home"))
+    assert names(proxied) == {"prefect_proxy"}
+    assert proxied["prefect_proxy"] == {"available": True, "reason": None}
+    assert "Docker Compose" in proxied["agent_runtime"]["reason"]
+    assert names(capabilities(ConfigOptions(home="home", proxy=False))) == set()
+
+    agent = {
+        "PI_AGENT_RUNTIME_URL": "http://agent-runtime:8002",
+        "AGENT_RUNTIME_TOKEN": "hunter2-secret",
+    }
+    api_alone = ConfigOptions(external=True, ui=False)
+    container = capabilities(api_alone, METRIC_RUNNER_MODE="local", **agent)
+    assert names(container) == set(container)
+
+    # An unusable path is reported as a missing feature, not as a crash.
+    long_path = _env(tmp_path, METRIC_RUNNER_SOCKET="/tmp/" + "x" * 2048)
+    view = _view(capsys, tmp_path, long_path, ConfigOptions(home="home"))
+    assert view["capabilities"]["metric_script_runner"]["available"] is False
+
+
+@pytest.fixture
+def built_ui(tmp_path: Path) -> Path:
+    ui_dir = tmp_path / "ui-dist"
+    ui_dir.mkdir()
+    (ui_dir / "index.html").write_text("<!doctype html>", encoding="utf-8")
+    return ui_dir
+
+
+@pytest.mark.parametrize(
+    ("bundled", "ui", "ui_dir", "prefect", "source"),
+    [
+        (True, None, None, False, "default"),
+        (True, False, None, True, "default"),
+        (False, None, None, True, "default"),
+        (False, None, "ui-dist", False, "cli"),
+    ],
+)
+def test_external_view_agrees_with_the_server_it_describes(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    built_ui: Path,
+    bundled: bool,
+    ui: bool | None,
+    ui_dir: str | None,
+    prefect: bool,
+    source: str,
+) -> None:
+    """``start --external`` and ``config view --external`` find the same UI to serve."""
+    import uvicorn
+
+    from qdash.common.capabilities import resolve_runtime_capabilities
+    from qdash.runtime import server, web
+
+    monkeypatch.setattr(web, "WEB_DIR", built_ui if bundled else tmp_path / "none")
+    monkeypatch.setattr(server, "checkout_ui_dir", lambda: None)
+    options = ConfigOptions(external=True, ui=ui, ui_dir=ui_dir)
+
+    view = _view(capsys, tmp_path, _env(tmp_path), options, show_sources=True)
+
+    assert view["capabilities"]["prefect_proxy"]["available"] is prefect
+    assert view["sources"]["capabilities.prefect_proxy.available"] == source
+
+    monkeypatch.setattr(uvicorn, "run", lambda *_args, **_kwargs: None)
+    monkeypatch.setenv("QDASH_UI_DIR", "")
+    monkeypatch.delenv("QDASH_MANAGED_PROXY", raising=False)
+    monkeypatch.chdir(tmp_path)
+    start = server.ServerOptions(
+        skip_migrations=True, ui=ui, ui_dir=Path(ui_dir) if ui_dir is not None else None
+    )
+    server.start_server(start)
+    assert resolve_runtime_capabilities(os.environ).prefect_proxy.available is prefect
+
+
+@pytest.mark.parametrize("action", ["view", "validate"])
+def test_the_ui_options_need_external_and_a_built_ui(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, action: str
+) -> None:
+    from qdash.runtime import cli
+
+    argv = ["server", "config", action, "--home", str(tmp_path / "home"), "--json"]
+    for option in (["--no-ui"], ["--ui-dir", str(tmp_path)]):
+        assert cli.main([*argv, *option]) == cli.EXIT_USAGE
+        assert "need --external" in capsys.readouterr().err
+    assert cli.main([*argv, "--external", "--ui-dir", str(tmp_path)]) == cli.EXIT_USAGE
+    assert "holds no built UI" in capsys.readouterr().err
+
+
+def test_view_text_and_sources_cover_the_capabilities(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    environ = _env(
+        tmp_path,
+        PI_AGENT_RUNTIME_URL="http://user:hunter2-secret@agent:8002",
+        AGENT_RUNTIME_TOKEN="hunter2-secret",
+    )
+    options = ConfigOptions(home="home")
+    sources = _view(capsys, tmp_path, environ, options, show_sources=True)["sources"]
+    assert sources["capabilities.agent_runtime.available"] == "env"
+    assert sources["capabilities.prefect_proxy.available"] == "instance-default"
+
+    assert run_view(options, environ=environ, cwd=tmp_path) == 0
+    text = capsys.readouterr().out
+    assert re.search(r"^  agent_runtime\.available +True$", text, re.MULTILINE)
+    assert "hunter2-secret" not in text
 
 
 @pytest.mark.parametrize(

@@ -52,6 +52,8 @@ export function FlowTriageFieldset({
 }: FlowTriageFieldsetProps) {
   const helpId = useId();
   const retriesId = useId();
+  // An earlier choice must not look active once the run can no longer be triaged.
+  const enabled = value.enabled && unavailableReason === null;
   const update = (patch: Partial<FlowTriageSettings>) => onChange({ ...value, ...patch });
 
   return (
@@ -61,7 +63,7 @@ export function FlowTriageFieldset({
         <input
           type="checkbox"
           className="toggle toggle-primary toggle-sm"
-          checked={value.enabled}
+          checked={enabled}
           disabled={unavailableReason !== null}
           aria-describedby={helpId}
           onChange={(event) => update({ enabled: event.target.checked })}
@@ -72,7 +74,7 @@ export function FlowTriageFieldset({
         {unavailableReason ??
           "When the run ends, QDash checks its task results and opens an Agent chat only for failed or borderline tasks. A clean run costs no model call."}
       </p>
-      {value.enabled && (
+      {enabled && (
         <div className="space-y-3">
           <div role="radiogroup" aria-label="Triage mode" className="space-y-2">
             {MODE_OPTIONS.map((option) => (

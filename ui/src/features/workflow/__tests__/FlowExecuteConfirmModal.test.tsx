@@ -1,7 +1,16 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cloneElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { expectNoA11yViolations } from "@/test/a11y";
+import { resetFeatures, setFeatureUnavailable } from "@/test/runtimeCapabilities";
+
 import { FlowExecuteConfirmModal } from "../FlowExecuteConfirmModal";
+
+vi.mock(
+  "@/contexts/RuntimeCapabilitiesContext",
+  async () => (await import("@/test/runtimeCapabilities")).runtimeCapabilitiesMocks,
+);
 
 afterEach(cleanup);
 
@@ -467,6 +476,8 @@ describe("FlowExecuteConfirmModal tabs and execution preview", () => {
 });
 
 describe("FlowExecuteConfirmModal Agent Triage", () => {
+  afterEach(resetFeatures);
+
   it("is not offered when the Agent is disabled", () => {
     render(<FlowExecuteConfirmModal {...props} disabledReason={null} />);
     expect(screen.queryByRole("checkbox", { name: "Enable post-run Agent Triage" })).toBeNull();
@@ -530,6 +541,32 @@ describe("FlowExecuteConfirmModal Agent Triage", () => {
         { enabled: true, mode: "auto_recover", max_retries_per_qubit: 2 },
       ),
     );
+  });
+
+  it("cannot be enabled on a server without the Agent Runtime", async () => {
+    const onConfirm = vi.fn();
+    const modal = (
+      <FlowExecuteConfirmModal
+        {...props}
+        agentEnabled
+        disabledReason={null}
+        onConfirm={onConfirm}
+      />
+    );
+    const { rerender } = render(modal);
+    // Chosen before the server's answer arrived.
+    fireEvent.click(screen.getByRole("checkbox", { name: "Enable post-run Agent Triage" }));
+    setFeatureUnavailable("agent_runtime", "Docker Compose only.");
+    rerender(cloneElement(modal));
+
+    const toggle = screen.getByRole("checkbox", { name: "Enable post-run Agent Triage" });
+    expect(toggle).toBeDisabled();
+    expect(toggle).not.toBeChecked();
+    expect(toggle).toHaveAccessibleDescription("Docker Compose only.");
+    expect(screen.queryByRole("radiogroup", { name: "Triage mode" })).toBeNull();
+    await expectNoA11yViolations(screen.getByRole("dialog"));
+    fireEvent.click(screen.getByRole("button", { name: "Execute" }));
+    expect(onConfirm).toHaveBeenCalledWith(undefined);
   });
 
   it("cannot be enabled for a workflow without a chip", () => {

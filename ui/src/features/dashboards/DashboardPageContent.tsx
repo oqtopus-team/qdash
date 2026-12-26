@@ -26,6 +26,7 @@ import { PageContainer } from "@/components/ui/PageContainer";
 import { useToast } from "@/components/ui/Toast";
 import { useOptionalChatDock } from "@/contexts/ChatDockContext";
 import { useProject } from "@/contexts/ProjectContext";
+import { useFeatureAvailability } from "@/contexts/RuntimeCapabilitiesContext";
 import { useDashboardUrlState } from "@/hooks/url-state/useDashboardUrlState";
 import { getApiErrorMessage, getApiErrorStatus } from "@/lib/utils/apiError";
 import { useChipTopologyId, useDefaultChipId } from "@/features/metric-scripts/useChipTopology";
@@ -126,11 +127,26 @@ export function DashboardPageContent({ dashboardId }: { dashboardId: string | nu
     ? !created &&
       (draft.length > 0 || JSON.stringify(newMeta) !== JSON.stringify(EMPTY_NEW_DASHBOARD))
     : editing && !panelsEqual(draft, savedPanels);
-  const { pendingTemplate, templatePreviewQuery, templatePreview, starterScripts, previewPanels } =
-    useTemplatePreview(
-      isNew && canEdit,
-      isNew && draft.length === 0 && newMeta.template_id ? newMeta.template_id : null,
-    );
+  const {
+    addsScripts,
+    pendingTemplate,
+    templatePreviewQuery,
+    templatePreview,
+    starterScripts,
+    previewPanels,
+  } = useTemplatePreview(
+    isNew && canEdit,
+    isNew && draft.length === 0 && newMeta.template_id ? newMeta.template_id : null,
+  );
+
+  // Creating a template's starter script validates it on the server.
+  const runner = useFeatureAvailability("metric_script_runner");
+  const saveBlocked =
+    runner.available || addsScripts === false
+      ? null
+      : addsScripts
+        ? runner.reason
+        : `It is not known whether this template adds metric scripts. ${runner.reason}`;
 
   // Warn before a reload or tab close drops unsaved layout changes.
   useEffect(() => {
@@ -480,6 +496,7 @@ export function DashboardPageContent({ dashboardId }: { dashboardId: string | nu
           isNew={isNew}
           dirty={dirty}
           busy={busy}
+          saveBlocked={saveBlocked}
           panelCount={draft.length}
           onAddPanel={() => {
             setEditorPanelId(null);

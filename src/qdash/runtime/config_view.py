@@ -12,7 +12,8 @@ read with the resolvers the API and the worker use themselves
 Every value is shown through :func:`qdash.common.env_registry.redact_value`: no password,
 token, or URL credential is ever printed. The plugin configuration (``app/plugins.yaml`` and
 the override layer's ``plugins/<plugin id>.yaml``) is shown by plugin: whether it is enabled
-and the names of its ``config`` settings, never their values.
+and the names of its ``config`` settings, never their values. ``capabilities`` tells which
+optional features the API would report as available (:mod:`qdash.common.capabilities`).
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from qdash.common.capabilities import UI_DIR_ENV
 from qdash.runtime.env_file import normalize_api_port
 from qdash.runtime.paths import HOME_ENV, PathOverrides, apply_path_overrides, qdash_home
 
@@ -61,6 +63,10 @@ class ConfigOptions:
     """Resolve as ``qdash server start --external`` or a container: no managed instance."""
     proxy: bool = True
     """Resolve as an instance behind the managed Caddy; False as with ``--no-proxy``."""
+    ui: bool | None = None
+    """With ``external``, ``--ui`` or ``--no-ui`` as in ``qdash server start``; else a UI if found."""
+    ui_dir: str | None = None
+    """With ``external``, ``--ui-dir`` as in ``qdash server start``."""
 
     def path_overrides(self) -> PathOverrides:
         return PathOverrides(
@@ -84,6 +90,8 @@ class ConfigInputs:
     env_file_names: frozenset[str]
     cli_names: frozenset[str]
     proxy: bool = True
+    served_ui: Path | None = None
+    """With ``--external``, the built UI ``qdash server start`` would serve; None without one."""
 
 
 @dataclass(frozen=True)
@@ -101,7 +109,8 @@ def load_inputs(
 ) -> ConfigInputs:
     """Read ``--env-file`` and apply the directory options to a copy of ``environ``.
 
-    Raises :class:`qdash.runtime.env_file.EnvFileError` when the file cannot be read.
+    Raises :class:`qdash.runtime.env_file.EnvFileError` when the file cannot be read, and
+    :class:`qdash.runtime.server.ServerOptionsError` when no UI matches the UI options.
     """
     shell = dict(os.environ if environ is None else environ)
     env = dict(shell)
@@ -115,6 +124,9 @@ def load_inputs(
     apply_path_overrides(overrides, env, cwd=cwd)
     cli_names = frozenset(name for name, value in overrides.by_env().items() if value is not None)
     env_file_names = frozenset(added)
+    served_ui = _served_ui(options, cwd) if options.external else None
+    if options.ui_dir is not None:
+        cli_names |= {UI_DIR_ENV}
 
     def env_source(name: str) -> str:
         if not env.get(name, "").strip():
@@ -143,7 +155,18 @@ def load_inputs(
         env_file_names=env_file_names,
         cli_names=cli_names,
         proxy=options.proxy,
+        served_ui=served_ui,
     )
+
+
+def _served_ui(options: ConfigOptions, cwd: Path | None) -> Path | None:
+    """The UI ``qdash server start --external`` would serve, by its own rules."""
+    from qdash.runtime.server import ServerOptions, resolve_ui_dir
+
+    ui_dir = Path(options.ui_dir).expanduser() if options.ui_dir is not None else None
+    if ui_dir is not None and cwd is not None:
+        ui_dir = cwd / ui_dir
+    return resolve_ui_dir(ServerOptions(ui=options.ui, ui_dir=ui_dir))
 
 
 def stored_credentials(layout: InstanceLayout) -> MongoCredentials | None:
@@ -160,10 +183,12 @@ def stored_credentials(layout: InstanceLayout) -> MongoCredentials | None:
 def effective_environment(inputs: ConfigInputs) -> dict[str, str]:
     """The environment the services see: :func:`service_env` of a managed instance's defaults.
 
-    ``--external`` leaves the environment as it is, since nothing manages the services.
+    ``--external`` adds only the UI the server would serve, as ``start_server`` does for its
+    processes, since nothing manages the services.
     """
     if inputs.mode == MODE_EXTERNAL or inputs.home is None:
-        return dict(inputs.environ)
+        served = {UI_DIR_ENV: str(inputs.served_ui)} if inputs.served_ui is not None else {}
+        return {**inputs.environ, **served}
     from qdash.runtime.instance import InstanceLayout
     from qdash.runtime.local import (
         DEFAULT_API_PORT,
@@ -221,7 +246,8 @@ def source_of(names: tuple[str, ...], inputs: ConfigInputs, effective: Mapping[s
         if name in inputs.cli_names:
             return SOURCE_CLI
         if value != inputs.environ.get(name):
-            return SOURCE_INSTANCE
+            # --external has no instance: the only addition is the built UI found by default.
+            return SOURCE_DEFAULT if inputs.mode == MODE_EXTERNAL else SOURCE_INSTANCE
         return SOURCE_ENV_FILE if name in inputs.env_file_names else SOURCE_ENV
     return SOURCE_DEFAULT
 
@@ -308,6 +334,31 @@ def plugins_section(
             }
             for plugin_id, entry in sorted(config.plugins.items())
         }
+    return section
+
+
+def capabilities_section(
+    inputs: ConfigInputs, effective: Mapping[str, str], sources: dict[str, str]
+) -> dict[str, Any]:
+    """The features the API would report, and in ``sources`` what decides each of them."""
+    from qdash.common.capabilities import (
+        AGENT_RUNTIME_URL_ENV,
+        MANAGED_PROXY_ENV,
+        METRIC_RUNNER_MODE_ENV,
+        METRIC_RUNNER_SOCKET_ENV,
+        resolve_runtime_capabilities,
+    )
+
+    decided_by = {
+        "agent_runtime": (AGENT_RUNTIME_URL_ENV,),
+        "mcp": (AGENT_RUNTIME_URL_ENV, MANAGED_PROXY_ENV, UI_DIR_ENV),
+        "metric_script_runner": (METRIC_RUNNER_MODE_ENV, METRIC_RUNNER_SOCKET_ENV),
+        "prefect_proxy": (MANAGED_PROXY_ENV, UI_DIR_ENV),
+    }
+    section = resolve_runtime_capabilities(effective).model_dump()
+    for name, variables in decided_by.items():
+        for key in section[name]:
+            sources[f"capabilities.{name}.{key}"] = source_of(variables, inputs, effective)
     return section
 
 
@@ -471,6 +522,7 @@ def build_view(inputs: ConfigInputs, effective: Mapping[str, str]) -> ConfigView
         "backend": backend,
         "plugins": plugins,
         "worker": worker,
+        "capabilities": capabilities_section(inputs, effective, sources),
     }
     return ConfigView(data=data, sources=sources, settings_errors=settings_errors)
 

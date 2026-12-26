@@ -14,6 +14,8 @@ from typing import Any
 
 import pytest
 
+from qdash.common.capabilities import resolve_runtime_capabilities
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEPLOY_DIR = REPO_ROOT / "deploy"
 LEGACY_USER_FLOWS_DIR = "/app/qdash/workflow/user_flows"
@@ -130,6 +132,38 @@ def test_core_stack_starts_without_the_agent_profile() -> None:
         missing = set(service.get("depends_on", {})) - set(services)
         assert not missing, f"{name} depends on services outside the core stack: {missing}"
     assert "agent-runtime-auth" not in render("agent")["services"]["api"].get("depends_on", {})
+
+
+@pytest.mark.parametrize("profiles", [(), ("agent",)], ids=["core", "agent"])
+def test_the_api_reports_the_agent_only_once_it_has_a_credential(
+    tmp_path: Path, profiles: tuple[str, ...]
+) -> None:
+    """The API gets the Agent's address in every stack, so the address alone proves nothing.
+
+    The api image names the token file on the shared volume, which stays empty until the
+    Agent Runtime of ``--profile agent`` writes it on its first start.
+    """
+    services = render(*profiles)["services"]
+    assert ("agent-runtime" in services) is bool(profiles)
+    environment = services["api"]["environment"]
+    assert environment["PI_AGENT_RUNTIME_URL"]
+    assert environment["AGENT_RUNTIME_TOKEN"] == ""
+    dockerfile = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert "ENV AGENT_RUNTIME_TOKEN_FILE=/run/agent-runtime-auth/token" in dockerfile
+    targets = [volume["target"] for volume in services["api"]["volumes"]]
+    assert "/run/agent-runtime-auth" in targets
+
+    token = tmp_path / "token"  # The volume, as the container sees it.
+    environ = {**environment, "AGENT_RUNTIME_TOKEN_FILE": str(token)}
+    before = resolve_runtime_capabilities(environ)
+    assert not before.agent_runtime.available
+    assert not before.mcp.available
+
+    if profiles:
+        token.write_text("written-by-agent-runtime\n", encoding="utf-8")
+        started = resolve_runtime_capabilities(environ)
+        assert started.agent_runtime.available
+        assert started.mcp.available
 
 
 def test_agent_runtime_writes_its_own_credential() -> None:

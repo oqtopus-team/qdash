@@ -18,8 +18,10 @@ import { countLabel } from "@/features/metric-scripts/format";
 import { MetricScriptList } from "@/features/metric-scripts/MetricScriptList";
 import { NewMetricScriptDialog } from "@/features/metric-scripts/NewMetricScriptDialog";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { DisabledReason } from "@/components/ui/DisabledReason";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorCard } from "@/components/ui/ErrorCard";
+import { FeatureUnavailableNotice } from "@/components/ui/FeatureUnavailableNotice";
 import { PageContainer } from "@/components/ui/PageContainer";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { useToast } from "@/components/ui/Toast";
@@ -27,6 +29,7 @@ import { useAutoAnimate } from "@/hooks/useAutoAnimate";
 import { useAuth } from "@/contexts/AuthContext";
 import { useOptionalChatDock } from "@/contexts/ChatDockContext";
 import { useProject } from "@/contexts/ProjectContext";
+import { useFeatureAvailability } from "@/contexts/RuntimeCapabilitiesContext";
 import {
   DASHBOARD_LIST_TABS,
   type DashboardListTab,
@@ -165,6 +168,8 @@ export function DashboardListPageContent() {
   const { user } = useAuth();
   const { canEdit } = useProject();
   const dock = useOptionalChatDock();
+  const agent = useFeatureAvailability("agent_runtime");
+  const runner = useFeatureAvailability("metric_script_runner");
   const { tab, setTab } = useDashboardListUrlState();
   const [newScriptOpen, setNewScriptOpen] = useState(false);
 
@@ -271,10 +276,17 @@ export function DashboardListPageContent() {
   const newButton = canEdit ? (
     <div className="flex flex-wrap items-center gap-2">
       {dock && (
-        <button type="button" className="btn btn-primary btn-sm" onClick={createWithAi}>
-          <Bot data-icon="inline-start" aria-hidden="true" />
-          Create with Agent
-        </button>
+        <DisabledReason reason={agent.reason}>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={createWithAi}
+            disabled={!agent.available}
+          >
+            <Bot data-icon="inline-start" aria-hidden="true" />
+            Create with Agent
+          </button>
+        </DisabledReason>
       )}
       <button
         type="button"
@@ -291,10 +303,17 @@ export function DashboardListPageContent() {
   ) : null;
 
   const newScriptButton = canEdit ? (
-    <button type="button" className="btn btn-primary btn-sm" onClick={() => setNewScriptOpen(true)}>
-      <Plus data-icon="inline-start" aria-hidden="true" />
-      New script
-    </button>
+    <DisabledReason reason={runner.reason}>
+      <button
+        type="button"
+        className="btn btn-primary btn-sm"
+        onClick={() => setNewScriptOpen(true)}
+        disabled={!runner.available}
+      >
+        <Plus data-icon="inline-start" aria-hidden="true" />
+        New script
+      </button>
+    </DisabledReason>
   ) : null;
 
   const total = mine.length + shared.length;
@@ -334,7 +353,18 @@ export function DashboardListPageContent() {
 
       <div role="tabpanel" id="dashboards-tabpanel" aria-labelledby={`dashboards-tab-${tab}`}>
         {tab === "scripts" ? (
-          <MetricScriptList newButton={newScriptButton} />
+          <>
+            {!runner.available && (
+              <FeatureUnavailableNotice
+                title="Metric scripts cannot run here"
+                reason={runner.reason}
+                className="mb-4"
+              >
+                Existing scripts can be opened and copied, but new ones cannot be created.
+              </FeatureUnavailableNotice>
+            )}
+            <MetricScriptList newButton={newScriptButton} />
+          </>
         ) : isLoading ? (
           <div className="flex flex-col gap-2" aria-busy="true" aria-label="Loading dashboards">
             {[0, 1, 2].map((index) => (

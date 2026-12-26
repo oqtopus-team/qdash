@@ -1,7 +1,18 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render as renderBare,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { DashboardTemplateResponse } from "@/schemas";
+import { expectNoA11yViolations } from "@/test/a11y";
+import { resetFeatures, setFeatureUnavailable } from "@/test/runtimeCapabilities";
 
 import { DashboardFormDialog } from "../DashboardFormDialog";
 
@@ -12,6 +23,13 @@ const COLLISION: DashboardTemplateResponse = {
   panel_count: 8,
   panel_types: ["markdown", "metric_script", "qubit_metric"],
 };
+
+const previewTemplate = vi.hoisted(() => vi.fn());
+
+vi.mock(
+  "@/contexts/RuntimeCapabilitiesContext",
+  async () => (await import("@/test/runtimeCapabilities")).runtimeCapabilitiesMocks,
+);
 
 const templatesQuery = vi.hoisted(() => ({
   state: {
@@ -32,6 +50,11 @@ const templatesQuery = vi.hoisted(() => ({
 vi.mock("@/client/dashboard/dashboard", async () => {
   const { useEffect, useReducer } = await import("react");
   return {
+    getPreviewDashboardTemplateQueryOptions: (id: string, options: { query: object }) => ({
+      queryKey: ["template-preview", id],
+      queryFn: () => previewTemplate(id),
+      ...options.query,
+    }),
     useListDashboardTemplates: () => {
       const [, rerender] = useReducer((n: number) => n + 1, 0);
       useEffect(() => {
@@ -57,6 +80,10 @@ vi.mock("@/client/chip/chip", () => ({
     },
   }),
 }));
+
+function render(ui: ReactElement) {
+  return renderBare(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>);
+}
 
 function renderCreate() {
   const onSubmit = vi.fn();
@@ -86,6 +113,7 @@ describe("DashboardFormDialog (create)", () => {
 
   afterEach(() => {
     cleanup();
+    resetFeatures();
     vi.clearAllMocks();
   });
 
@@ -139,6 +167,89 @@ describe("DashboardFormDialog (create)", () => {
     expect(screen.getByLabelText("Name")).toHaveValue("");
     fireEvent.click(screen.getByRole("radio", { name: /Frequency Collision Map/ }));
     expect(screen.getByLabelText("Name")).toHaveValue("Frequency Collision Map");
+  });
+
+  describe("without the metric script runner", () => {
+    const loaded = { data: { data: { templates: [COLLISION] } }, isLoading: false };
+    const collision = () => screen.getByRole("radio", { name: /Frequency Collision Map/ });
+    const blank = () => screen.getByRole("radio", { name: /Blank dashboard/ });
+
+    beforeEach(() => setFeatureUnavailable("metric_script_runner", "Docker Compose only."));
+
+    it("offers no template that would add a script, and starts blank", async () => {
+      previewTemplate.mockResolvedValue({ data: { scripts_to_create: [{ name: "Checks" }] } });
+      const onSubmit = renderCreate();
+      act(() => templatesQuery.set(loaded));
+      // Nothing is chosen or created until QDash says what the template needs.
+      expect(collision()).toBeDisabled();
+      expect(blank()).not.toBeChecked();
+
+      await waitFor(() => expect(blank()).toBeChecked());
+      expect(collision()).toBeDisabled();
+      expect(collision()).toHaveAccessibleDescription(/Docker Compose only\./);
+      const notice = screen.getByRole("note");
+      expect(notice).toHaveTextContent("Not available here: Frequency Collision Map");
+      await expectNoA11yViolations(screen.getByRole("dialog"));
+
+      expect(screen.getByLabelText("Name")).toHaveValue("");
+      fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Manual" } });
+      fireEvent.click(screen.getByRole("button", { name: "Create dashboard" }));
+      expect(onSubmit.mock.calls[0][0]).toMatchObject({ name: "Manual", template_id: null });
+    });
+
+    it("keeps a template whose scripts the project already has", async () => {
+      previewTemplate.mockResolvedValue({ data: { scripts_to_create: [] } });
+      const onSubmit = renderCreate();
+      act(() => templatesQuery.set(loaded));
+
+      await waitFor(() => expect(collision()).toBeChecked());
+      expect(screen.queryByRole("note")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Create dashboard" }));
+      expect(onSubmit.mock.calls[0][0]).toMatchObject({ template_id: "frequency-collision-map" });
+    });
+
+    it("keeps Blank dashboard when the user chose it before the check ended", async () => {
+      let finishCheck: (preview: unknown) => void = () => {};
+      previewTemplate.mockReturnValue(new Promise((resolve) => (finishCheck = resolve)));
+      const onSubmit = renderCreate();
+      act(() => templatesQuery.set(loaded));
+      fireEvent.click(blank());
+
+      await act(async () => finishCheck({ data: { scripts_to_create: [] } }));
+
+      await waitFor(() => expect(collision()).toBeEnabled());
+      expect(blank()).toBeChecked();
+      expect(screen.getByLabelText("Name")).toHaveValue("");
+      fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Manual" } });
+      fireEvent.click(screen.getByRole("button", { name: "Create dashboard" }));
+      expect(onSubmit.mock.calls[0][0]).toMatchObject({ name: "Manual", template_id: null });
+    });
+
+    it("blocks a template that cannot be checked", async () => {
+      previewTemplate.mockRejectedValue(new Error("unreachable"));
+      renderCreate();
+      act(() => templatesQuery.set(loaded));
+
+      await waitFor(() => expect(blank()).toBeChecked());
+      expect(collision()).toBeDisabled();
+    });
+
+    it("refuses a template chosen before the runner was known to be missing", async () => {
+      previewTemplate.mockResolvedValue({ data: { scripts_to_create: [{ name: "Checks" }] } });
+      resetFeatures();
+      const onSubmit = renderCreate();
+      act(() => templatesQuery.set(loaded));
+      expect(collision()).toBeChecked();
+
+      setFeatureUnavailable("metric_script_runner", "Docker Compose only.");
+      act(() => templatesQuery.set({}));
+
+      const create = screen.getByRole("button", { name: "Create dashboard" });
+      expect(create).toBeDisabled();
+      fireEvent.submit(create.closest("form")!);
+      expect(onSubmit).not.toHaveBeenCalled();
+      expect(await screen.findByRole("note")).toBeInTheDocument();
+    });
   });
 
   it("falls back to an explicit blank start when templates fail to load", () => {

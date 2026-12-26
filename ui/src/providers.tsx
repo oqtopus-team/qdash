@@ -12,6 +12,7 @@ import { ToastContainer } from "@/components/ui/Toast";
 import { TooltipProvider } from "@/components/ui/Tooltip";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { ProjectProvider } from "@/contexts/ProjectContext";
+import { RuntimeCapabilitiesProvider } from "@/contexts/RuntimeCapabilitiesContext";
 import { appHotkeys } from "@/lib/appHotkeys";
 import { readRuntimeConfig } from "@/lib/runtimeConfig";
 
@@ -35,23 +36,25 @@ export function Providers({
       <HotkeysProvider appHotkeys={appHotkeys} defaultOptions={hotkeysDefaults}>
         <QueryClientProvider client={queryClient}>
           <AuthProvider>
-            <ProjectProvider>
-              <ThemeProvider>
-                {/* `m.*` components animate with the DOM animation features loaded here, and
+            <RuntimeCapabilitiesProvider>
+              <ProjectProvider>
+                <ThemeProvider>
+                  {/* `m.*` components animate with the DOM animation features loaded here, and
                     every animation honors the operating system's reduced-motion setting. */}
-                <LazyMotion features={domAnimation}>
-                  <MotionConfig reducedMotion="user">
-                    <TooltipProvider>
-                      {/* Hover cards preview links in chat answers only; page navigation has none. */}
-                      <LinkHoverCardProvider scope="chat">
-                        {children}
-                        <ToastContainer />
-                      </LinkHoverCardProvider>
-                    </TooltipProvider>
-                  </MotionConfig>
-                </LazyMotion>
-              </ThemeProvider>
-            </ProjectProvider>
+                  <LazyMotion features={domAnimation}>
+                    <MotionConfig reducedMotion="user">
+                      <TooltipProvider>
+                        {/* Hover cards preview links in chat answers only; page navigation has none. */}
+                        <LinkHoverCardProvider scope="chat">
+                          {children}
+                          <ToastContainer />
+                        </LinkHoverCardProvider>
+                      </TooltipProvider>
+                    </MotionConfig>
+                  </LazyMotion>
+                </ThemeProvider>
+              </ProjectProvider>
+            </RuntimeCapabilitiesProvider>
           </AuthProvider>
           <TanStackDevtoolsDock />
         </QueryClientProvider>

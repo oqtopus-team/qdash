@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from qdash.api.dependencies import get_config_service
 from qdash.api.lib.cache_control import STATIC_CONFIG_CACHE_CONTROL
 from qdash.api.services.config_service import ConfigService
+from qdash.common.capabilities import RuntimeCapabilities, resolve_runtime_capabilities
 
 router = APIRouter(tags=["config"])
 
@@ -38,6 +39,10 @@ class AllConfigResponse(BaseModel):
     ui: UISettings = Field(default_factory=UISettings)
     metrics: dict[str, Any] = Field(default_factory=dict)
     agent: dict[str, Any] = Field(default_factory=dict)
+    capabilities: RuntimeCapabilities = Field(
+        default_factory=resolve_runtime_capabilities,
+        description="Optional features of this deployment, and why one is not available",
+    )
 
 
 @router.get(
@@ -54,7 +59,8 @@ def get_config_all(
     """Get all application configuration.
 
     This endpoint returns all configuration needed by the frontend in a single
-    request, including UI settings, metrics configuration, and agent settings.
+    request, including UI settings, metrics configuration, agent settings,
+    and which optional features the deployment serves.
 
     Returns
     -------
@@ -77,4 +83,5 @@ def get_config_all(
         ),
         metrics=config["metrics"],
         agent=config["agent"],
+        capabilities=resolve_runtime_capabilities(),
     )

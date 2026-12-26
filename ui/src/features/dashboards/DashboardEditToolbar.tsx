@@ -2,6 +2,8 @@ import type { Ref } from "react";
 
 import { CircleAlert, Plus, RotateCcw, Save } from "lucide-react";
 
+import { DisabledReason } from "@/components/ui/DisabledReason";
+
 import { MAX_PANELS } from "./dashboardDraft";
 
 interface DashboardEditToolbarProps {
@@ -9,6 +11,8 @@ interface DashboardEditToolbarProps {
   isNew: boolean;
   dirty: boolean;
   busy: boolean;
+  /** Why Save would be refused, when it is known beforehand. */
+  saveBlocked: string | null;
   panelCount: number;
   onAddPanel: () => void;
   onDiscard: () => void;
@@ -22,6 +26,7 @@ export function DashboardEditToolbar({
   isNew,
   dirty,
   busy,
+  saveBlocked,
   panelCount,
   onAddPanel,
   onDiscard,
@@ -65,19 +70,21 @@ export function DashboardEditToolbar({
           <RotateCcw data-icon="inline-start" aria-hidden="true" />
           Discard
         </button>
-        <button
-          type="button"
-          className="btn btn-primary btn-sm"
-          disabled={!dirty || busy}
-          onClick={onSave}
-        >
-          {busy ? (
-            <span data-icon="inline-start" className="loading loading-spinner loading-xs" />
-          ) : (
-            <Save data-icon="inline-start" aria-hidden="true" />
-          )}
-          Save
-        </button>
+        <DisabledReason reason={saveBlocked}>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={!dirty || busy || saveBlocked !== null}
+            onClick={onSave}
+          >
+            {busy ? (
+              <span data-icon="inline-start" className="loading loading-spinner loading-xs" />
+            ) : (
+              <Save data-icon="inline-start" aria-hidden="true" />
+            )}
+            Save
+          </button>
+        </DisabledReason>
         {!isNew && (
           <button type="button" className="btn btn-ghost btn-sm" onClick={onDone}>
             Done
