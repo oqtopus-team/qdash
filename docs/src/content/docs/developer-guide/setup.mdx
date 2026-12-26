@@ -39,7 +39,8 @@ For day-to-day Core and UI work, run these from the repository root with mise:
    mise run dev
    ```
 
-   It runs `uv run qdash server start --dev --ephemeral` and appends extra arguments, such as
+   It shows the temporary admin login in your terminal. When sharing your screen, use
+   `mise run dev -- --no-show-login`. The task accepts extra arguments, such as
    `mise run dev -- --no-ui`. For the demo chip on the `qubex_emulator` simulator, run
    `mise run setup-plugins` and then `mise run dev -- --demo`. Each worktree gets its own
    instance; see [Run Natively Without Docker](#run-natively-without-docker).
@@ -198,14 +199,14 @@ A successful build ends with `[build] Complete!`.
 `mise run dev` starts an isolated instance with it:
 
 ```bash
-mise run dev                     # uv run qdash server start --dev --ephemeral
+mise run dev                     # uv run qdash server start --dev --ephemeral --show-login
 mise run dev -- --no-ui          # extra arguments are appended
 mise run dev -- --demo           # the emulator demo; needs mise run setup-plugins
-mise run dev -- --show-login     # show the generated admin login in a private terminal
+mise run dev -- --no-show-login  # hide the login when sharing your screen
 ```
 
-`--show-login` leaves the temporary username and password in your terminal scrollback.
-Use it only in a private terminal. QDash skips it for redirected output, CI, and hosts other
+`mise run dev` leaves the generated username and password in your terminal scrollback.
+QDash skips the login display for redirected output, CI, and hosts other
 than `127.0.0.1`, `::1`, or `localhost`. It never prints credentials from your environment.
 
 To keep data between starts, run `uv run qdash server start --dev --demo` instead.

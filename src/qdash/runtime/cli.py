@@ -643,7 +643,8 @@ def _parser() -> argparse.ArgumentParser:
     )
     server_start.add_argument(
         "--show-login",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
+        default=False,
         help="show the generated admin login on a terminal for a loopback --dev --ephemeral server",
     )
     mode = server_start.add_mutually_exclusive_group()

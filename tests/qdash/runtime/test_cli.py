@@ -335,7 +335,11 @@ def test_show_login_requires_an_ephemeral_dev_server(monkeypatch: pytest.MonkeyP
     for option in ("--dev", "--ephemeral", "--external"):
         assert cli.main([*start, option]) == cli.EXIT_USAGE
     assert cli.main([*start, "--dev", "--ephemeral"]) == 0
-    assert calls == [(ServerOptions(dev=True), LocalOptions(ephemeral=True, show_login=True))]
+    assert cli.main([*start, "--dev", "--ephemeral", "--no-show-login"]) == 0
+    assert calls == [
+        (ServerOptions(dev=True), LocalOptions(ephemeral=True, show_login=True)),
+        (ServerOptions(dev=True), LocalOptions(ephemeral=True)),
+    ]
 
 
 def test_server_start_ephemeral(monkeypatch: pytest.MonkeyPatch) -> None:
