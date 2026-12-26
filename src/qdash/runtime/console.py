@@ -18,6 +18,7 @@ from typing import IO, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from rich.console import Console
+    from rich.progress import Progress
 
 BANNER = (
     " ██████╗ ██████╗  █████╗ ███████╗██╗  ██╗",
@@ -152,6 +153,27 @@ def _marker(console: Console, kind: str) -> str:
     return _escape({"step": "[..]", "ok": "[ok]", "warn": "[!!]", "fail": "[xx]"}[kind])
 
 
+def startup_progress(console: Console, message: str) -> Progress | None:
+    """Show elapsed time for a step whose duration and download size are unknown."""
+    if not _styled(console) or not console.is_interactive:
+        return None
+    from rich.progress import Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
+
+    progress = Progress(
+        " ",
+        SpinnerColumn(style=ACCENT),
+        TextColumn("{task.description}", markup=False),
+        TimeElapsedColumn(),
+        console=console,
+        transient=True,
+        redirect_stdout=False,
+        redirect_stderr=False,
+    )
+    progress.add_task(message, total=None)
+    progress.start()
+    return progress
+
+
 def step(console: Console, message: str) -> None:
     """A startup or shutdown step that has begun."""
     console.print(f"  {_marker(console, 'step')} {_escape(message)}")
@@ -174,6 +196,41 @@ def warn(console: Console, message: str) -> None:
 def fail(console: Console, message: str) -> None:
     """A step that failed; the caller then rolls back and exits non-zero."""
     console.print(f"  {_marker(console, 'fail')} {_escape(message)}")
+
+
+def print_dev_summary(
+    console: Console, summary: InstanceSummary, *, home: str, login: str, demo: str | None
+) -> None:
+    """Show the public links for a temporary dev server. Full details stay in server status."""
+    from rich.style import Style
+    from rich.text import Text
+
+    ok(console, "QDash is running", "Hot reload on")
+    console.print()
+    styled = _styled(console)
+    for endpoint in summary.endpoints:
+        if endpoint.service.startswith("Web UI"):
+            url = redact(endpoint.address)
+            prompt = Text("  Open QDash in your browser  ", style="bold" if styled else "")
+            link = Style(color=ACCENT, bold=True, underline=True, link=url) if styled else None
+            prompt.append(url, style=link)
+            console.print(prompt)
+            console.print()
+            break
+    for endpoint in summary.endpoints:
+        label = "Prefect" if endpoint.service == "Prefect server" else endpoint.service
+        if label in {"API", "Prefect", "Remote MCP"}:
+            line = f"  {label:<12} {redact(endpoint.address)}"
+            console.print(Text(line, style="dim" if styled else ""))
+    if demo is not None:
+        console.print(f"  Demo         {_escape(demo)}")
+    console.print()
+    console.print(f"  Home         {_escape(home)}")
+    console.print(f"  Admin login  {_escape(login)} under Home")
+    console.print("  Logs         logs/ under Home")
+    console.print()
+    console.print("  Press Ctrl-C to stop and delete this temporary instance.")
+    console.print()
 
 
 def print_summary(console: Console, summary: InstanceSummary, *, title: str = "") -> None:

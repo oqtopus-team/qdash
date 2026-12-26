@@ -201,9 +201,22 @@ A successful build ends with `[build] Complete!`.
 mise run dev                     # uv run qdash server start --dev --ephemeral
 mise run dev -- --no-ui          # extra arguments are appended
 mise run dev -- --demo           # the emulator demo; needs mise run setup-plugins
+mise run dev -- --show-login     # show the generated admin login in a private terminal
 ```
 
+`--show-login` leaves the temporary username and password in your terminal scrollback.
+Use it only in a private terminal. QDash skips it for redirected output, CI, and hosts other
+than `127.0.0.1`, `::1`, or `localhost`. It never prints credentials from your environment.
+
 To keep data between starts, run `uv run qdash server start --dev --demo` instead.
+
+You can run `mise run dev` more than once in the same checkout. Each instance has its own
+ports, database, and Vite cache. Both servers reload edits to the same source files.
+Use separate Git worktrees when agents need to edit code independently.
+
+If a service or task exits with an error or times out during startup, `mise run dev` prints
+up to 20 lines from the end of its log before deleting the temporary instance. Review the
+output for sensitive details before sharing it.
 
 The API runs as one process that restarts when a file changes under `src/` or under the source
 directory of any editable-installed distribution that publishes a `qdash.plugins` entry point,
@@ -211,7 +224,9 @@ such as `plugins/qdash-qubex/src`; `--dev` refuses `--workers`. Each flow run st
 process, so workflow and task changes apply to the next run. In the checkout, `--dev` also runs
 the web UI's Vite dev server with hot reload, which needs Bun and `bun install` at the
 repository root; `--no-ui` skips it, and `--ui-dir` serves that built UI instead. Open the
-**Web UI (Vite, hot reload)** address the summary prints. Without `--ephemeral`, as in
+URL next to **Open QDash in your browser**. For service PIDs, full paths, and optional features,
+run `uv run qdash server status --home <Home>` with the **Home** path from the summary.
+Without `--ephemeral`, as in
 `uv run qdash server start --dev --demo`, it is `http://127.0.0.1:5714` by default; `mise run dev`
 passes `--ephemeral`, which picks a free port. Caddy serves that address with
 `config/caddy/Caddyfile.dev`, as in `task dev-local`: Vite with its HMR websocket at `/`, the API

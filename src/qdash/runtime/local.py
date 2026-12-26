@@ -109,6 +109,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping
 
     from rich.console import Console
+    from rich.progress import Progress
 
     from qdash.runtime.local_mongo import MongoCredentials
     from qdash.runtime.server import ServerOptions
@@ -167,6 +168,7 @@ class LocalOptions:
     """Run ``qdash-mcp`` for ``/mcp``, unless an external server is configured."""
     mcp_path: str | None = None
     mcp_port: int | None = None
+    show_login: bool = False
 
     @property
     def isolated_demo(self) -> bool:
@@ -202,19 +204,34 @@ class Ports:
 class ConsoleReporter:
     """A :class:`qdash.runtime.supervisor.Reporter` that prints through ``console``."""
 
-    def __init__(self, console: Console) -> None:
+    def __init__(self, console: Console, *, starting: bool = False) -> None:
         self.console = console
+        self.starting = starting
+        self.progress: Progress | None = None
+
+    def stop_progress(self) -> None:
+        if self.progress is not None:
+            self.progress.stop()
+            self.progress = None
 
     def step(self, message: str) -> None:
-        ui.step(self.console, message)
+        self.stop_progress()
+        if self.starting:
+            self.progress = ui.startup_progress(self.console, message)
+        if self.progress is None:
+            ui.step(self.console, message)
 
     def ok(self, message: str, detail: str = "") -> None:
+        self.stop_progress()
         ui.ok(self.console, message, detail)
 
     def warn(self, message: str) -> None:
+        self.stop_progress()
         ui.warn(self.console, message)
 
     def fail(self, message: str) -> None:
+        self.starting = False
+        self.stop_progress()
         ui.fail(self.console, message)
 
 
@@ -739,7 +756,13 @@ def _prepare_managed_mcp(
         return prepare_mcp(local.mcp_path, reporter, cancelled=cancelled)
     if local.mcp_port is not None:
         raise problem
-    reporter.warn(f"Starting without the remote MCP endpoint (/mcp): {problem}")
+    if local.ephemeral:
+        ui.step(
+            reporter.console,
+            "Optional remote MCP is off for this build (use --mcp-path to enable it)",
+        )
+    else:
+        reporter.warn(f"Starting without the remote MCP endpoint (/mcp): {problem}")
     return None
 
 
@@ -868,6 +891,27 @@ def _state(
     )
 
 
+def _show_dev_login(
+    console: Console, server: ServerOptions, local: LocalOptions, layout: InstanceLayout
+) -> None:
+    """Only the interactive startup terminal may receive a disposable, generated login."""
+    if not (local.show_login and local.ephemeral and server.dev and console.file.isatty()):
+        return
+    if server.host not in {"127.0.0.1", "::1", "localhost"} or os.environ.get("CI", ""):
+        return
+    from qdash.runtime.bootstrap import BootstrapError, read_admin_credentials
+
+    try:
+        login = read_admin_credentials(layout.admin_credentials_file)
+    except (BootstrapError, OSError):
+        ui.warn(console, "Could not read the temporary admin login")
+        return
+    if login is not None:
+        console.print(f"  User ID      {login.username}", markup=False)
+        console.print(f"  Password     {login.password}", markup=False)
+        console.print()
+
+
 def _finish(layout: InstanceLayout, supervisor: Supervisor, reporter: ConsoleReporter) -> bool:
     """Remove ``server.json`` unless a process outlived SIGKILL; True when it was removed.
 
@@ -910,7 +954,7 @@ def run_local_server(
 
         home = (local.home or qdash_home()).expanduser().resolve()
     layout = InstanceLayout(home)
-    reporter = ConsoleReporter(console)
+    reporter = ConsoleReporter(console, starting=True)
     instance_id = uuid.uuid4().hex
     keep_home = False
     ui.print_banner(console, version, mode)
@@ -950,7 +994,12 @@ def run_local_server(
                 write_state(layout.state_file, _state(plan, mode, local, records, instance_id))
 
             supervisor = Supervisor(
-                layout, build_steps(plan, server, local), reporter, event, on_change=record
+                layout,
+                build_steps(plan, server, local),
+                reporter,
+                event,
+                on_change=record,
+                ephemeral=local.ephemeral,
             )
             record([])
             try:
@@ -962,19 +1011,29 @@ def run_local_server(
                 reporter.fail(f"unexpected error: {type(exc).__name__}: {exc}")
                 keep_home = not _finish(layout, supervisor, reporter)
                 return 1
+            reporter.starting = False
+            reporter.stop_progress()
             # From here on the services run: whatever happens, they are stopped while the
             # lock is still held, before an ephemeral home is deleted.
             status = 0
             try:
                 console.print()
-                ui.print_summary(
-                    console,
-                    summary_from_state(
-                        _state(plan, mode, local, supervisor.records(), instance_id)
-                    ),
-                    title="QDash is running. Press Ctrl-C to stop.",
-                )
-                print_dev_hints(console, server, plan)
+                state = _state(plan, mode, local, supervisor.records(), instance_id)
+                summary = summary_from_state(state)
+                if local.ephemeral and plan.ui_checkout is not None:
+                    ui.print_dev_summary(
+                        console,
+                        summary,
+                        home=str(layout.home),
+                        login=str(layout.admin_credentials_file.relative_to(layout.home)),
+                        demo=state.paths.get("Demo"),
+                    )
+                else:
+                    ui.print_summary(
+                        console, summary, title="QDash is running. Press Ctrl-C to stop."
+                    )
+                    print_dev_hints(console, server, plan)
+                _show_dev_login(console, server, local, layout)
                 exited = supervisor.wait()
                 if exited is not None:
                     reporter.fail(f"{exited} exited unexpectedly; see {layout.logs_dir}")
@@ -999,6 +1058,7 @@ def run_local_server(
         reporter.fail(str(exc))
         return 1
     finally:
+        reporter.stop_progress()
         if local.ephemeral and keep_home:
             ui.warn(console, f"Ephemeral data kept in {home}: QDash processes are still running")
         elif local.ephemeral and delete_home(home):
