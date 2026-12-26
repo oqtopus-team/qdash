@@ -185,6 +185,7 @@ def _warn_sdk_config_conflicts(home: Path | None) -> None:
 
 
 _LOCAL_ONLY_OPTIONS = (
+    ("show_login", "--show-login"),
     ("ephemeral", "--ephemeral"),
     ("no_worker", "--no-worker"),
     ("home", "--home"),
@@ -238,6 +239,9 @@ def _server_start(args: argparse.Namespace) -> int:
             return EXIT_USAGE
     elif args.ephemeral and args.home:
         _error("--ephemeral uses a temporary home; it cannot be combined with --home")
+        return EXIT_USAGE
+    elif args.show_login and not (args.dev and args.ephemeral):
+        _error("--show-login requires --dev --ephemeral")
         return EXIT_USAGE
     elif args.no_proxy and args.caddy_path:
         _error("--no-proxy starts no Caddy; it cannot be combined with --caddy-path")
@@ -306,6 +310,7 @@ def _server_start_local(args: argparse.Namespace, options: ServerOptions) -> int
     local = LocalOptions(
         home=Path(args.home) if args.home else None,
         ephemeral=args.ephemeral,
+        show_login=args.show_login,
         worker=not args.no_worker,
         mongod_path=args.mongod_path,
         mongo_port=args.mongo_port,
@@ -635,6 +640,12 @@ def _parser() -> argparse.ArgumentParser:
             "against an existing MongoDB and Prefect. Relative directories are resolved "
             "against the current directory."
         ),
+    )
+    server_start.add_argument(
+        "--show-login",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="show the generated admin login on a terminal for a loopback --dev --ephemeral server",
     )
     mode = server_start.add_mutually_exclusive_group()
     mode.add_argument(

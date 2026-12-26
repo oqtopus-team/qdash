@@ -99,7 +99,8 @@ The `qubex_emulator` backend runs the production Qubex calibration tasks on a si
 
 3. Open the **Admin login** file the table names, `~/.local/share/qdash/config/admin-credentials.json`
    by default. It holds the username `admin` and a generated password, readable only by you;
-   the password is never printed.
+   the password stays out of the terminal for this command. The development shortcut
+   `mise run dev` displays its temporary login locally unless you pass `-- --no-show-login`.
 
 4. Open the web UI and sign in as `admin`. The **Local** project holds the chip `demo-16q`
    on the `qubex_emulator` backend.

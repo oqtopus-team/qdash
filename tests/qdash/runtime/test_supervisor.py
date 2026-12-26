@@ -8,6 +8,7 @@ import signal
 import socket
 import sys
 import threading
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -168,18 +169,54 @@ def test_a_failed_task_rolls_back(layout: InstanceLayout, child: Path) -> None:
     assert _events(layout) == ["start:mongo", "stop:mongo"]
 
 
-def test_readiness_timeout_rolls_back(layout: InstanceLayout, child: Path) -> None:
+def test_ephemeral_task_failure_shows_only_recent_safe_output(layout: InstanceLayout) -> None:
+    task = _task(
+        "migrate",
+        """
+import os
+print('omitted')
+for n in range(20):
+    print(n)
+print(os.environ['QDASH_PASSWORD'])
+print('error opening https://user:private@example.invalid')
+print('Authorization: Bearer example')
+print('migration failed')
+raise SystemExit(4)
+""",
+    )
+    task = replace(task, env={**task.env, "QDASH_PASSWORD": "hidden-value"})
+    supervisor = Supervisor(layout, [task], Recorder(), threading.Event(), ephemeral=True)
+    with pytest.raises(StartupError, match="migrate failed with status 4") as error:
+        supervisor.start()
+    message = str(error.value)
+    assert "migration failed" in message
+    assert message.count("<redacted>") == 3
+    for omitted in ("omitted", "hidden-value", "private", "example"):
+        assert omitted not in message
+
+
+def test_startup_tail_handles_missing_and_oversized_logs(tmp_path: Path) -> None:
+    path = tmp_path / "vite.log"
+    assert sv._startup_tail(path, {}) == ""
+    path.write_bytes(b"x" * 10000 + b"\n\x1b[31mUnexpected token\x1b[0m \xff\n")
+    assert sv._startup_tail(path, {}) == "Unexpected token \ufffd"
+
+
+@pytest.mark.parametrize("ephemeral", [False, True])
+def test_readiness_timeout_rolls_back(layout: InstanceLayout, child: Path, ephemeral: bool) -> None:
     never = ServiceSpec(
         name="slow",
-        argv=[sys.executable, "-c", "import time; time.sleep(30)"],
+        argv=[sys.executable, "-c", "import time; print('waiting', flush=True); time.sleep(30)"],
         env=dict(os.environ),
         log_name="slow.log",
         ready=lambda: False,
         ready_timeout=0.5,
     )
-    supervisor = _supervisor(layout, [_service(child, layout, "mongo"), never])
-    with pytest.raises(StartupError, match="slow was not ready within"):
+    steps = [_service(child, layout, "mongo"), never]
+    supervisor = Supervisor(layout, steps, Recorder(), threading.Event(), ephemeral=ephemeral)
+    with pytest.raises(StartupError, match="slow was not ready within") as error:
         supervisor.start()
+    assert ("waiting" in str(error.value)) is ephemeral
     assert supervisor.running == []
     assert _events(layout)[-1] == "stop:mongo"
 

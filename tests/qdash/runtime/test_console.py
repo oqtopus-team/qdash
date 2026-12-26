@@ -8,6 +8,37 @@ import pytest
 from typing_extensions import override
 
 from qdash.runtime import console as ui
+from qdash.runtime.local import ConsoleReporter
+
+
+@pytest.mark.parametrize("failed", [False, True])
+def test_startup_progress_releases_the_terminal(failed: bool) -> None:
+    stream = io.StringIO()
+    console = ui.make_console(stream, colour=True)
+    console.is_interactive = True
+    reporter = ConsoleReporter(console, starting=True)
+    try:
+        reporter.step("Resolving caddy")
+        reporter.step("Downloading caddy")
+        if failed:
+            reporter.fail("Download failed")
+        else:
+            reporter.ok("Downloaded caddy")
+        assert reporter.progress is None
+        output = stream.getvalue()
+        assert "Downloading caddy" in output
+        assert "0:00:" in output
+        assert ("Download failed" if failed else "Downloaded caddy") in output
+    finally:
+        reporter.stop_progress()
+
+
+def test_plain_startup_has_no_spinner() -> None:
+    stream = io.StringIO()
+    reporter = ConsoleReporter(ui.make_console(stream, colour=False), starting=True)
+    reporter.step("Starting Prefect")
+    reporter.ok("Prefect ready")
+    assert stream.getvalue() == "  [..] Starting Prefect\n  [ok] Prefect ready\n"
 
 
 def _summary() -> ui.InstanceSummary:
@@ -22,6 +53,43 @@ def _summary() -> ui.InstanceSummary:
         ),
         paths=(("Home", "/tmp/qdash [home]"), ("Logs", "/tmp/qdash/logs")),
     )
+
+
+def test_dev_summary_shows_the_home_once_and_keeps_service_details_in_status() -> None:
+    stream = io.StringIO()
+    ui.print_dev_summary(
+        ui.make_console(stream, colour=False),
+        _summary(),
+        home="/tmp/qdash [home]",
+        login="config/admin-credentials.json",
+        demo="simulated chip",
+    )
+    output = stream.getvalue()
+    assert output.count("/tmp/qdash [home]") == 1
+    assert "Open QDash in your browser  http://127.0.0.1:5715\n" in output
+    assert output.index("Open QDash") < output.index("API")
+    assert "\x1b" not in output
+    assert "http://127.0.0.1:4200" in output
+    assert "config/admin-credentials.json" in output
+    assert "simulated chip" in output
+    assert "Ctrl-C" in output
+    assert "MongoDB" not in output
+    assert "QDash worker" not in output
+
+
+def test_dev_summary_only_links_the_web_ui() -> None:
+    stream = io.StringIO()
+    ui.print_dev_summary(
+        ui.make_console(stream, colour=True),
+        _summary(),
+        home="/tmp/home",
+        login="config/admin-credentials.json",
+        demo=None,
+    )
+    output = stream.getvalue()
+    assert ";http://127.0.0.1:5715\x1b" in output
+    assert ";http://127.0.0.1:5715/api" not in output
+    assert ";http://127.0.0.1:4200" not in output
 
 
 def _render(*, colour: bool, states: bool = False) -> str:

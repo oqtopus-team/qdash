@@ -65,4 +65,4 @@ description = "Start an isolated on-demand instance with API reload and per-work
 # parallel. It works right after the Core-only `mise run setup`. Extra arguments are appended,
 # as in mise run dev -- --no-ui; the emulator demo, mise run dev -- --demo, needs
 # mise run setup-plugins first.
-run = "uv run qdash server start --dev --ephemeral"
+run = "uv run qdash server start --dev --ephemeral --show-login"

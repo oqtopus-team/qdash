@@ -214,6 +214,48 @@ def test_hints_are_printed_without_bun_installed(
     assert LocalOptions().demo is False
 
 
+@pytest.mark.parametrize(
+    ("requested", "tty", "host", "ci", "shown"),
+    [
+        (True, True, "127.0.0.1", "", True),
+        (False, True, "127.0.0.1", "", False),
+        (True, False, "127.0.0.1", "", False),
+        (True, True, "192.0.2.5", "", False),
+        (True, True, "127.0.0.1", "true", False),
+    ],
+)
+def test_temporary_login_visibility(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    requested: bool,
+    tty: bool,
+    host: str,
+    ci: str,
+    shown: bool,
+) -> None:
+    from qdash.runtime.bootstrap import AdminCredentials, write_admin_credentials
+    from qdash.runtime.console import make_console
+
+    stream = io.StringIO()
+    monkeypatch.setattr(stream, "isatty", lambda: tty)
+    monkeypatch.setenv("CI", ci)
+    monkeypatch.setenv("QDASH_ADMIN_PASSWORD", "operator-value")
+    layout = InstanceLayout(tmp_path)
+    write_admin_credentials(
+        layout.admin_credentials_file, AdminCredentials("admin", "temporary-value")
+    )
+    local._show_dev_login(
+        make_console(stream, colour=False),
+        ServerOptions(dev=True, host=host),
+        LocalOptions(ephemeral=True, show_login=requested),
+        layout,
+    )
+    output = stream.getvalue()
+    assert ("temporary-value" in output) is shown
+    assert ("admin" in output) is shown
+    assert "operator-value" not in output
+
+
 def _checkout(root: Path) -> Path:
     (root / "ui").mkdir(parents=True)
     (root / "ui" / "package.json").write_text("{}", encoding="utf-8")
@@ -280,6 +322,7 @@ def test_the_vite_step_runs_bun_on_the_chosen_port_against_this_api(
     ]  # fmt: skip
     assert vite.env["API_URL"] == "http://127.0.0.1:15715/api"
     assert vite.env["UI_DEV_PORT"] == "15713"
+    assert vite.env["QDASH_HOME"] == str(tmp_path / "home")
     assert "MONGO_INITDB_ROOT_PASSWORD" not in vite.env, "Vite never gets database credentials"
     assert vite.address == "http://127.0.0.1:15713"
     assert vite.log_name == "vite.log"
