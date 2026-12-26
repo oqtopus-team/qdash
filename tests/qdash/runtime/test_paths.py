@@ -5,12 +5,15 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+import pytest
+
 from qdash.runtime.paths import (
     PathOverrides,
     apply_path_overrides,
     qdash_home,
     sdk_config_conflicts,
     sdk_config_dir,
+    select_config_tree,
 )
 
 
@@ -48,13 +51,46 @@ def test_home_directory(tmp_path: Path) -> None:
 
 
 def test_override_dir_and_backend_config_path_become_absolute(tmp_path: Path) -> None:
-    env = {"QDASH_CONFIG_OVERRIDE_DIR": "/inherited", "CONFIG_PATH": "lab/qubex-config"}
+    env = {
+        "QDASH_CONFIG_OVERRIDE_DIR": "/inherited",
+        "QUBEX_CONFIG_PATH": "lab/qubex-config",
+        "CONFIG_PATH": "lab/legacy-config",
+    }
     resolved = apply_path_overrides(PathOverrides(config_override_dir="site"), env, cwd=tmp_path)
     assert env == {
         "QDASH_CONFIG_OVERRIDE_DIR": str((tmp_path / "site").resolve()),
-        "CONFIG_PATH": str((tmp_path / "lab" / "qubex-config").resolve()),
+        "QUBEX_CONFIG_PATH": str((tmp_path / "lab" / "qubex-config").resolve()),
+        "CONFIG_PATH": str((tmp_path / "lab" / "legacy-config").resolve()),
     }
     assert set(resolved) == set(env)
+
+
+@pytest.mark.parametrize(
+    ("canonical", "legacy", "expected"),
+    [
+        ("dir", "other", ("QUBEX_CONFIG_PATH", "dir")),
+        ("missing", "dir", ("CONFIG_PATH", "dir")),
+        ("missing", "gone", ("QUBEX_CONFIG_PATH", "missing")),
+        ("", "gone", ("CONFIG_PATH", "gone")),
+        ("  ", "", None),
+    ],
+    ids=["canonical-dir", "legacy-dir", "neither-dir", "legacy-only", "unset"],
+)
+def test_the_config_tree_prefers_an_existing_directory(
+    tmp_path: Path, canonical: str, legacy: str, expected: tuple[str, str] | None
+) -> None:
+    for name in ("dir", "other"):
+        (tmp_path / name).mkdir()
+
+    def absolute(value: str) -> str:
+        return str(tmp_path / value) if value.strip() else value
+
+    env = {"QUBEX_CONFIG_PATH": absolute(canonical), "CONFIG_PATH": absolute(legacy)}
+    selected = select_config_tree(env)
+    if expected is None:
+        assert selected is None
+    else:
+        assert selected == (expected[0], str(tmp_path / expected[1]))
 
 
 def test_every_extra_task_directory_becomes_absolute(tmp_path: Path) -> None:

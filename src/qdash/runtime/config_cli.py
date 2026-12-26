@@ -14,8 +14,10 @@ configuration and exits 1 on an error, 0 otherwise:
   rejects, or a plugin file with an invalid name or a link out of the override directory. A
   ``plugins/*.yml`` file, which is never read, and a plugin or schema that cannot be loaded
   to check its ``config`` are warnings.
-- Warnings: a legacy variable the user sets (``UI_PORT``, ``QDASH_CONFIG_OVERRIDE_PATH``), which
-  still works, with the name that replaces it (:data:`DEPRECATED_ENVS`).
+- Warnings: a legacy variable the user sets (``UI_PORT``, ``QDASH_CONFIG_OVERRIDE_PATH``,
+  ``CONFIG_PATH``), which still works, with the name that replaces it (:data:`DEPRECATED_ENVS`),
+  and a legacy ``app/workflow.yaml`` in the override directory, whose settings belong in
+  ``plugins/qubex.yaml`` (:data:`LEGACY_WORKFLOW_OVERRIDE`).
 - Warnings, outside a container only: values that belong to Docker Compose, such as
   ``MONGO_HOST=mongo``, a ``prefect-server`` URL, or ``/app/...`` paths that do not exist, and,
   for a managed instance, links that would point at another port than the one serving the UI.
@@ -34,6 +36,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlsplit
 
+from qdash.common.env_registry import legacy_env_names
 from qdash.runtime.config_view import (
     MODE_MANAGED,
     ConfigInputs,
@@ -62,15 +65,15 @@ COMPOSE_PATH_ENVS = (
     "QDASH_CONFIG_OVERRIDE_DIR",
     "QDASH_LOG_DIR",
     "CALIB_DATA_PATH",
+    "QUBEX_CONFIG_PATH",
     "CONFIG_PATH",
 )
 """Directories the Compose files set to container paths under ``/app``."""
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
-DEPRECATED_ENVS = {
-    "UI_PORT": "QDASH_PORT",
-    "QDASH_CONFIG_OVERRIDE_PATH": "QDASH_CONFIG_OVERRIDE_DIR",
-}
+DEPRECATED_ENVS = legacy_env_names()
 """Legacy variables that still work, each with the variable that replaces it."""
+LEGACY_WORKFLOW_OVERRIDE = "app/workflow.yaml"
+"""The override file whose settings now belong in ``plugins/qubex.yaml``; it still works."""
 
 
 @dataclass(frozen=True)
@@ -116,6 +119,24 @@ def _deprecated_findings(inputs: ConfigInputs) -> Iterator[Finding]:
                 "deprecated-env-var",
                 f"{name} is a legacy name that still works; set {replacement} instead",
             )
+
+
+def _legacy_workflow_findings(effective: Mapping[str, str]) -> Iterator[Finding]:
+    """A warning when the override directory holds the legacy ``app/workflow.yaml``."""
+    from qdash.common.config.loader import WORKFLOW_PLUGIN_ID, WORKFLOW_PLUGIN_KEYS
+    from qdash.common.config.paths import resolve_config_dir, resolve_config_override_dir
+
+    override_dir = resolve_config_override_dir(resolve_config_dir(effective), effective)
+    if override_dir is None or not (override_dir / LEGACY_WORKFLOW_OVERRIDE).is_file():
+        return
+    keys = ", ".join(WORKFLOW_PLUGIN_KEYS)
+    yield Finding(
+        "warning",
+        "deprecated-config-file",
+        f"{override_dir / LEGACY_WORKFLOW_OVERRIDE} is a legacy override that still works; "
+        f"move its {keys} settings under config: in "
+        f"{override_dir / 'plugins' / f'{WORKFLOW_PLUGIN_ID}.yaml'}, which takes precedence",
+    )
 
 
 def _number_problem(kind: str, raw: str) -> str | None:
@@ -364,9 +385,14 @@ def _compose_findings(inputs: ConfigInputs, effective: Mapping[str, str]) -> Ite
             f"PREFECT_API_URL points at {COMPOSE_PREFECT_HOST}, the Docker Compose service, "
             f"which does not resolve outside Compose{replaced}",
         )
+    reported: set[str] = set()
     for name in COMPOSE_PATH_ENVS:
         value = effective.get(name, "").strip()
+        # A managed instance mirrors QUBEX_CONFIG_PATH into the legacy CONFIG_PATH: one finding.
+        if DEPRECATED_ENVS.get(name) in COMPOSE_PATH_ENVS and value in reported:
+            continue
         if value and _under_container_root(value) and not Path(value).exists():
+            reported.add(value)
             yield _missing_container_path(name, value)
     for raw in effective.get("CALIB_TASKS_EXTRA_PATHS", "").split(os.pathsep):
         entry = raw.strip()
@@ -463,6 +489,7 @@ def validate_config(
         *_yaml_findings(yaml_problems),
         *_plugin_findings(effective, {path for path, _problem in yaml_problems}),
         *_deprecated_findings(inputs),
+        *_legacy_workflow_findings(effective),
     ]
     if container:
         findings.append(

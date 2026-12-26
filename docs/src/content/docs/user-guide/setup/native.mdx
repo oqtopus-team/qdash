@@ -138,7 +138,7 @@ keeps logs, calibration data, and configuration files in the temporary home, and
 configuration directories, hardware settings, and service credentials in the environment.
 
 The demo chip's configuration files are in `data/config-tree/demo-16q` under the home, the
-configuration tree an instance uses unless `CONFIG_PATH` names another.
+configuration tree an instance uses unless `QUBEX_CONFIG_PATH` names another.
 
 A plugin that resolves its data directory with `resolve_plugin_data_dir()` keeps the data it
 writes at run time in `data/plugins/<plugin id>/` under the home by default, because the
@@ -148,13 +148,15 @@ come after it; plugin developers read
 [Keep mutable data](/developer-guide/workflow/plugins/backends-and-tasks/#keep-mutable-data).
 
 The Qubex and `qubex_emulator` backends are the exception in practice. They read their
-configuration tree from `CONFIG_PATH`, and `qdash server start` sets `CONFIG_PATH` to
-`data/config-tree` under the home when it is unset, so they use `data/config-tree`, where
-`--demo` writes `demo-16q`, and not `data/plugins/qubex`. Set `CONFIG_PATH` to use another tree,
-such as a Git checkout of your configuration repository.
+configuration tree from `QUBEX_CONFIG_PATH`, and `qdash server start` sets `QUBEX_CONFIG_PATH`
+to `data/config-tree` under the home when it is unset, so they use `data/config-tree`, where
+`--demo` writes `demo-16q`, and not `data/plugins/qubex`. Set `QUBEX_CONFIG_PATH` to use another
+tree, such as a Git checkout of your configuration repository. The legacy `CONFIG_PATH` still
+works when `QUBEX_CONFIG_PATH` is unset or names no directory; `qdash server config validate` warns about it
+(`deprecated-env-var`). The services receive the chosen tree under both names.
 
 These defaults keep each home's plugin data apart. Two instances share it only when you make
-them: by giving both the same `CONFIG_PATH` or plugin variable, or by linking a directory of one
+them: by giving both the same `QUBEX_CONFIG_PATH` or plugin variable, or by linking a directory of one
 home into the other.
 
 ### Move Calibration Data Between Docker and a Local Instance
@@ -227,7 +229,7 @@ from the highest:
 
 Relative paths are resolved against the directory the command runs in, whether they come from an
 option, the shell, or the file. This applies to `QDASH_CONFIG_DIR`, `QDASH_CONFIG_OVERRIDE_DIR`,
-`QDASH_LOG_DIR`, `CALIB_DATA_PATH`, `CONFIG_PATH`, and each directory in
+`QDASH_LOG_DIR`, `CALIB_DATA_PATH`, `QUBEX_CONFIG_PATH`, `CONFIG_PATH`, and each directory in
 `CALIB_TASKS_EXTRA_PATHS`.
 
 A worker sets `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS`, `MKL_NUM_THREADS`, and
@@ -240,7 +242,12 @@ the same defaults the Docker Compose worker uses; see
 The package bundles QDash's configuration, such as `app/settings.yaml` and `app/plugins.yaml`. To
 change it, put a file at the same relative path in the override directory: its keys are
 deep-merged over the bundled file, as files in `/app/config.d` are in Docker Compose. A logging
-file, such as `app/logging/prefect.yaml`, replaces the bundled one instead.
+file, such as `app/logging/prefect.yaml`, replaces the bundled one instead. The catalogs under
+`domain/` and the logging files ship with QDash and change with each release; override them only
+when you need to, and put every site setting in the override directory rather than in the bundled
+files. The Caddy files in `caddy/` are not read from the override directory: `qdash server start`
+uses the copies in the installed package, and the Docker Compose UI image copies them into
+`/etc/caddy/`.
 
 Plugin settings can go in `app/plugins.yaml` of the override directory, or one file per plugin
 in `plugins/<plugin id>.yaml`, which is merged last. Both hold static settings that you edit,
@@ -249,6 +256,20 @@ and plugins never write to them; the data plugins write goes to the directories 
 example, `~/.local/share/qdash/config.d/plugins/slack.yaml` configures the `slack` plugin; the
 file format is in
 [Enable and configure the plugin](/developer-guide/workflow/plugins/manifest-and-resources/#enable-and-configure-the-plugin).
+
+The Qubex workflow settings `seed_import`, `params_updater`, and `github` go under `config:` in
+`plugins/qubex.yaml`. For example, this file pushes the configuration repository to the `lab`
+branch:
+
+```yaml title="config.d/plugins/qubex.yaml"
+config:
+  github:
+    branch: lab
+```
+
+They are merged over the bundled `app/workflow.yaml` and over an `app/workflow.yaml` in the
+override directory, which still works but is deprecated: `qdash server config validate` warns
+about it (`deprecated-config-file`) and rejects a misspelled setting in `plugins/qubex.yaml`.
 
 A local instance reads the override directory `config.d` in its home,
 `~/.local/share/qdash/config.d` by default, unless `--config-override-dir` or
@@ -302,8 +323,10 @@ override YAML file that does not parse, or a plugin configuration that cannot lo
 `config_schema` rejects. The messages name the plugin and the setting, never its value. It only
 warns about values left over from Docker
 Compose, such as `MONGO_HOST=mongo` or `/app/...` paths that do not exist, and about legacy
-names that still work: `UI_PORT` (use `QDASH_PORT`) and `QDASH_CONFIG_OVERRIDE_PATH` (use
-`QDASH_CONFIG_OVERRIDE_DIR`) report `deprecated-env-var`:
+names that still work: `UI_PORT` (use `QDASH_PORT`), `QDASH_CONFIG_OVERRIDE_PATH` (use
+`QDASH_CONFIG_OVERRIDE_DIR`), and `CONFIG_PATH` (use `QUBEX_CONFIG_PATH`) report
+`deprecated-env-var`, and an `app/workflow.yaml` in the override directory reports
+`deprecated-config-file`:
 
 ```bash
 qdash server config validate --env-file ~/qdash/qdash.env
@@ -483,7 +506,7 @@ describes each setting:
 <Aside type="caution">
 Each instance keeps its execution lock in its own MongoDB, so instances never see each other's
 running calibrations. Let only one instance use a physical quantum device or a given
-`CONFIG_PATH`. Point every other instance at an emulator, such as `qubex_emulator`, or at
+`QUBEX_CONFIG_PATH`. Point every other instance at an emulator, such as `qubex_emulator`, or at
 another device.
 </Aside>
 

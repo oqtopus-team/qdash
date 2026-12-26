@@ -62,6 +62,8 @@ class EnvVarSpec:
     host_only: bool = False
     client_only: bool = False
     description: str = ""
+    replaced_by: str | None = None
+    """The variable that replaces this legacy name; ``config validate`` warns when it is set."""
 
 
 _API_WORKER: tuple[Owner, ...] = ("api", "worker")
@@ -83,13 +85,17 @@ def _specs() -> tuple[EnvVarSpec, ...]:
           "directory Compose mounts at /app/config.d (default ./config.d)"),
         s("QDASH_CONFIG_OVERRIDE_PATH", "compose", ("compose",), default="./config.d",
           kind="path", host_only=True,
-          description="Legacy Compose alias of QDASH_CONFIG_OVERRIDE_DIR"),
+          description="Legacy Compose alias of QDASH_CONFIG_OVERRIDE_DIR",
+          replaced_by="QDASH_CONFIG_OVERRIDE_DIR"),
         s("QDASH_LOG_DIR", "paths", _SERVER, kind="path", description="Log file directory"),
         s("CALIB_DATA_PATH", "paths", (*_SERVER, "compose"), default="./calib_data",
           kind="path",
           description="Calibration data; a host path in .env, /app/calib_data in Compose"),
+        s("QUBEX_CONFIG_PATH", "paths", ("worker", "runtime", "compose", "plugin"), kind="path",
+          description="Qubex configuration tree (chip directories); in .env, the host "
+          "directory Compose mounts at /app/config/qubex-config"),
         s("CONFIG_PATH", "paths", ("worker", "runtime", "compose", "plugin"), kind="path",
-          description="Backend configuration repository, such as the qubex-config tree"),
+          description="Legacy name of QUBEX_CONFIG_PATH", replaced_by="QUBEX_CONFIG_PATH"),
         s("CALIB_TASKS_EXTRA_PATHS", "paths", _SERVER, kind="path-list",
           description="Custom calibration task directories, os.pathsep-separated"),
         s("CALIB_TASKS_PATH", "paths", ("api", "compose"), kind="path",
@@ -116,7 +122,8 @@ def _specs() -> tuple[EnvVarSpec, ...]:
           description="Port browsers open: Compose publishes Caddy on it (5714 when unset), "
           "qdash server start serves on it; the base of public_url"),
         s("UI_PORT", "public", ("api", "compose", "runtime"), default="5714", kind="port",
-          description="Legacy Compose alias of QDASH_PORT; the public_url port without it"),
+          description="Legacy Compose alias of QDASH_PORT; the public_url port without it",
+          replaced_by="QDASH_PORT"),
         s("QDASH_PUBLIC_HOST", "public", ("api", "runtime"), default="localhost", host_only=True,
           description="Host of public_url without CLIENT_URL; a managed instance sets it"),
         s("QDASH_PREFECT_PUBLIC_URL", "public", ("api", "runtime"), default="", kind="url",
@@ -312,6 +319,11 @@ WORKER_RESOURCE_ENVS = (
 def worker_resource_defaults() -> dict[str, str]:
     """The registered defaults of :data:`WORKER_RESOURCE_ENVS`, as the worker applies them."""
     return {name: ENV_VARS[name].default or "" for name in WORKER_RESOURCE_ENVS}
+
+
+def legacy_env_names() -> dict[str, str]:
+    """Each legacy variable that still works, with the variable that replaces it."""
+    return {spec.name: spec.replaced_by for spec in ENV_REGISTRY if spec.replaced_by is not None}
 
 
 def client_only_env_names() -> frozenset[str]:

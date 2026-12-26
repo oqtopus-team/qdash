@@ -77,6 +77,8 @@ os.environ.pop("QDASH_CONFIG_DIR", None)
 os.environ.pop("QDASH_CONFIG_OVERRIDE_DIR", None)
 # Nor a developer's QDash home, which moves the plugin data directories under it.
 os.environ.pop("QDASH_HOME", None)
+# Nor a developer's Qubex tree, which would win over the CONFIG_PATH a test sets.
+os.environ.pop("QUBEX_CONFIG_PATH", None)
 os.environ.setdefault("QPU_DATA_PATH", "/tmp/qpu")
 os.environ.setdefault("OPENAI_API_KEY", "test-openai-key")
 # Tests read the default Agent model files unless they select a profile.

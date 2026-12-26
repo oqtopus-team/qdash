@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from qdash.runtime.env_file import API_PORT_ENV, PUBLIC_PORT_ENV, normalize_api_port
-from qdash.runtime.paths import CONFIG_OVERRIDE_DIR_ENV
+from qdash.runtime.paths import CONFIG_OVERRIDE_DIR_ENV, CONFIG_TREE_ENVS, select_config_tree
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -45,11 +45,11 @@ DEMO_DROPPED_PREFIXES = (
 """Hardware-backend settings, service credentials (``AWS_*`` holds the Bedrock token), and the
 host's metric script runner, which an ephemeral demo never inherits."""
 DEMO_DROPPED_NAMES = (
-    "CONFIG_PATH", "HARDWARE_CONFIG_TYPE", "QDASH_CONFIG_DIR", "QDASH_CONFIG_OVERRIDE_DIR",
-    "QDASH_CONFIG_OVERRIDE_PATH", "CONFIG_REPO_URL", "KNOWLEDGE_REPO_URL", "GITHUB_TOKEN",
-    "GITHUB_USER", "QDASH_GIT_TOKEN", "TUNNEL_TOKEN", "PI_AGENT_RUNTIME_URL",
-    "AGENT_RUNTIME_TOKEN", "AGENT_RUNTIME_TOKEN_FILE", "QDASH_ADMIN_USERNAME",
-    "QDASH_ADMIN_PASSWORD", "POSTGRES_USER", "POSTGRES_PASSWORD",
+    "QUBEX_CONFIG_PATH", "CONFIG_PATH", "HARDWARE_CONFIG_TYPE", "QDASH_CONFIG_DIR",
+    "QDASH_CONFIG_OVERRIDE_DIR", "QDASH_CONFIG_OVERRIDE_PATH", "CONFIG_REPO_URL",
+    "KNOWLEDGE_REPO_URL", "GITHUB_TOKEN", "GITHUB_USER", "QDASH_GIT_TOKEN", "TUNNEL_TOKEN",
+    "PI_AGENT_RUNTIME_URL", "AGENT_RUNTIME_TOKEN", "AGENT_RUNTIME_TOKEN_FILE",
+    "QDASH_ADMIN_USERNAME", "QDASH_ADMIN_PASSWORD", "POSTGRES_USER", "POSTGRES_PASSWORD",
 )  # fmt: skip
 """Lab configuration, service addresses, tokens, and admin logins an ephemeral demo never inherits.
 
@@ -162,8 +162,11 @@ def service_env(
     if isolated_demo or not env.get("CALIB_DATA_PATH", "").strip():
         env["CALIB_DATA_PATH"] = str(layout.calib_dir)
     # The configuration tree root that tree-based backends such as qubex_emulator resolve.
-    if not env.get("CONFIG_PATH", "").strip():
-        env["CONFIG_PATH"] = str(layout.config_tree_dir)
+    # The legacy CONFIG_PATH mirrors it, so a plugin that still reads only that name agrees.
+    selected = select_config_tree(env)
+    config_tree = selected[1] if selected is not None else str(layout.config_tree_dir)
+    for name in CONFIG_TREE_ENVS:
+        env[name] = config_tree
     # settings.public_url, the base of the links the API returns, defaults to the Compose UI
     # port 5714; a managed instance serves the UI from Caddy, the API, or the managed Vite.
     if proxy:

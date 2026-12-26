@@ -72,25 +72,28 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Served for a database-only backend when CONFIG_PATH names no directory and no installed
-# backend resolves a tree. It normally does not exist, so the Config page reports the
-# workspace missing instead of exposing QDash's own config/.
+# Served for a database-only backend when QUBEX_CONFIG_PATH (or the legacy CONFIG_PATH) names
+# no directory and no installed backend resolves a tree. It normally does not exist, so the
+# Config page reports the workspace missing instead of exposing QDash's own config/.
 _UNCONFIGURED_CONFIG_TREE = CONFIG_DIR / "backend-config"
+
+CONFIG_TREE_ENVS = ("QUBEX_CONFIG_PATH", "CONFIG_PATH")
+"""The variables naming the configuration tree, in precedence order; ``CONFIG_PATH`` is legacy."""
 
 
 def _default_config_tree() -> Path:
     """The config workspace: the default backend's configuration tree.
 
     A database-only backend has no tree, so the workspace serves the directory
-    ``CONFIG_PATH`` names, else the tree another installed backend resolves (the
-    ``CONFIG_PATH`` mount of the workspace plugins), instead of exposing QDash's own
-    ``config/``.
+    ``QUBEX_CONFIG_PATH`` (else the legacy ``CONFIG_PATH``) names, else the tree another
+    installed backend resolves (the same mount of the workspace plugins), instead of exposing
+    QDash's own ``config/``.
     """
     base = get_backend_manifest(get_default_backend()).config_tree_base()
     if base is not None:
         return base
     configured = resolve_runtime_base_path(
-        env_name="CONFIG_PATH", container_path=_UNCONFIGURED_CONFIG_TREE
+        env_name=CONFIG_TREE_ENVS, container_path=_UNCONFIGURED_CONFIG_TREE
     )
     if configured.exists():
         return configured

@@ -10,7 +10,7 @@ An instance lives in its home directory::
     <home>/data/prefect/    PREFECT_HOME and the Prefect SQLite database
     <home>/data/calib/      calibration data, unless CALIB_DATA_PATH is set
     <home>/data/config-tree/
-                            the backend configuration tree (CONFIG_PATH unless set)
+                            the backend configuration tree (QUBEX_CONFIG_PATH unless set)
     <home>/data/plugins/<plugin id>/
                             each plugin's mutable data, as resolve_plugin_data_dir finds it
     <home>/data/caddy/      Caddy's own state directories, unless --no-proxy
@@ -90,7 +90,7 @@ class InstanceLayout:
 
     @property
     def config_tree_dir(self) -> Path:
-        """The backend configuration tree (``CONFIG_PATH``), such as the demo chip's files."""
+        """The backend configuration tree (``QUBEX_CONFIG_PATH``), such as the demo chip's files."""
         return self.data_dir / "config-tree"
 
     @property
@@ -104,7 +104,7 @@ class InstanceLayout:
         It is the directory ``qdash.plugin_sdk.resolve_plugin_data_dir`` resolves for the
         plugin in this instance's services, which run with ``QDASH_HOME`` set to the home,
         unless the plugin names another one by an environment variable such as
-        ``CONFIG_PATH``.
+        ``QUBEX_CONFIG_PATH``.
 
         Raises:
             ValueError: ``plugin_id`` is not a plugin id, so it could leave the directory.

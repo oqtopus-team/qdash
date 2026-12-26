@@ -10,6 +10,7 @@ from qdash.common.env_registry import (
     REDACTED,
     client_only_env_names,
     is_secret_env,
+    legacy_env_names,
     redact_url,
     redact_value,
     worker_resource_defaults,
@@ -88,3 +89,20 @@ def test_worker_resource_defaults() -> None:
         "NUMEXPR_NUM_THREADS": "1",
         "QDASH_MONGO_MAX_POOL_SIZE": "10",
     }
+
+
+def test_legacy_variables_name_a_registered_replacement() -> None:
+    legacy = legacy_env_names()
+    assert legacy["CONFIG_PATH"] == "QUBEX_CONFIG_PATH"
+    assert legacy["UI_PORT"] == "QDASH_PORT"
+    assert legacy["QDASH_CONFIG_OVERRIDE_PATH"] == "QDASH_CONFIG_OVERRIDE_DIR"
+    for name, replacement in legacy.items():
+        assert replacement in ENV_VARS, name
+        assert ENV_VARS[replacement].replaced_by is None, name
+
+
+def test_the_qubex_tree_variable_shares_its_legacy_owners() -> None:
+    canonical, legacy = ENV_VARS["QUBEX_CONFIG_PATH"], ENV_VARS["CONFIG_PATH"]
+    assert canonical.category == legacy.category == "paths"
+    assert canonical.kind == legacy.kind == "path"
+    assert canonical.owners == legacy.owners == ("worker", "runtime", "compose", "plugin")

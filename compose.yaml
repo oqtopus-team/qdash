@@ -25,6 +25,10 @@ x-workflow-environment: &workflow-environment
   # legacy QDASH_CONFIG_OVERRIDE_PATH still works) are merged over ./config, as
   # deploy/compose.yaml merges them over the image's config.
   QDASH_CONFIG_OVERRIDE_DIR: /app/config.d
+  # .env names the host Qubex tree in QUBEX_CONFIG_PATH (or the legacy CONFIG_PATH), mounted
+  # here; the legacy name is blanked so neither host path reaches the containers.
+  QUBEX_CONFIG_PATH: /app/config/qubex-config
+  CONFIG_PATH: ""
   # QDASH_HOME is the home of `qdash server start` on a host. Kept out of the containers,
   # where it would place the Qubex tree under it instead of the /app/config/qubex-config mount.
   QDASH_HOME: ""
@@ -143,7 +147,7 @@ services:
       # added to them (also in api); set CALIB_TASKS_EXTRA_PATHS=/app/plugins/calibtasks in .env:
       # - ./plugins/calibtasks:/app/plugins/calibtasks:ro
       - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
-      - ${CONFIG_PATH:-./config/qubex-config}:/app/config/qubex-config # Qubex backend configuration repository/data
+      - ${QUBEX_CONFIG_PATH:-${CONFIG_PATH:-./config/qubex-config}}:/app/config/qubex-config # Qubex backend configuration repository/data
       - ./config:/app/config # QDash app/domain/agent config files
       - ${QDASH_CONFIG_OVERRIDE_DIR:-${QDASH_CONFIG_OVERRIDE_PATH:-./config.d}}:/app/config.d:ro # Site config overrides
       - ${QUELWARE_CLIENT_PATH:-${HOME}/.config/quelware-client}:/root/.config/quelware-client # quelware-client PAT path
@@ -182,7 +186,7 @@ services:
       - ./config:/app/config # QDash app/domain/agent config files
       - ${QDASH_CONFIG_OVERRIDE_DIR:-${QDASH_CONFIG_OVERRIDE_PATH:-./config.d}}:/app/config.d:ro # Site config overrides
       - ${CALIB_DATA_PATH:-./calib_data}:/app/calib_data
-      - ${CONFIG_PATH:-./config/qubex-config}:/app/config/qubex-config # Qubex backend configuration repository/data
+      - ${QUBEX_CONFIG_PATH:-${CONFIG_PATH:-./config/qubex-config}}:/app/config/qubex-config # Qubex backend configuration repository/data
       - api-logs:/app/logs
       - agent-runtime-auth:/run/agent-runtime-auth:ro # Written by agent-runtime
       - metric-runner-socket:/run/metric-runner:ro

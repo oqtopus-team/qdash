@@ -3,7 +3,8 @@
 The server and the worker read their directories from the environment:
 ``QDASH_CONFIG_DIR`` (configuration tree), ``QDASH_CONFIG_OVERRIDE_DIR`` (site overrides
 merged over it), ``QDASH_LOG_DIR`` (log files), ``CALIB_DATA_PATH`` (calibration data),
-``CONFIG_PATH`` (a backend's configuration repository), and ``CALIB_TASKS_EXTRA_PATHS``
+``QUBEX_CONFIG_PATH`` and its legacy name ``CONFIG_PATH`` (a backend's configuration
+repository), and ``CALIB_TASKS_EXTRA_PATHS``
 (custom task directories, separated by ``os.pathsep``). The command-line options of
 ``qdash server start`` and ``qdash worker start`` set some of those variables, and every
 value, set by an option or inherited, is exported as an absolute path. A relative value is therefore read against the
@@ -34,14 +35,18 @@ HOME_ENV = "QDASH_HOME"
 # As in qdash.common.config.paths and qdash.common.config.path_resolver.
 CONFIG_OVERRIDE_DIR_ENV = "QDASH_CONFIG_OVERRIDE_DIR"
 CALIB_TASKS_EXTRA_PATHS_ENV = "CALIB_TASKS_EXTRA_PATHS"
-# Read by the backend plugins, such as qdash_qubex.config.paths.
+# Read by the backend plugins, such as qdash_qubex.config.paths; CONFIG_PATH is the legacy name.
+QUBEX_CONFIG_PATH_ENV = "QUBEX_CONFIG_PATH"
 CONFIG_PATH_ENV = "CONFIG_PATH"
+CONFIG_TREE_ENVS = (QUBEX_CONFIG_PATH_ENV, CONFIG_PATH_ENV)
+"""The variables naming the backend configuration tree, in precedence order."""
 
 PATH_ENVS = (
     CONFIG_DIR_ENV,
     CONFIG_OVERRIDE_DIR_ENV,
     LOG_DIR_ENV,
     CALIB_DATA_PATH_ENV,
+    QUBEX_CONFIG_PATH_ENV,
     CONFIG_PATH_ENV,
 )
 """The directory variables :func:`apply_path_overrides` exports as absolute paths."""
@@ -66,8 +71,24 @@ class PathOverrides:
             CONFIG_OVERRIDE_DIR_ENV: self.config_override_dir,
             LOG_DIR_ENV: self.log_dir,
             CALIB_DATA_PATH_ENV: self.calib_data_dir,
+            QUBEX_CONFIG_PATH_ENV: None,
             CONFIG_PATH_ENV: None,
         }
+
+
+def select_config_tree(environ: Mapping[str, str]) -> tuple[str, str] | None:
+    """The variable that names the backend configuration tree, with its value; None if unset.
+
+    The first of :data:`CONFIG_TREE_ENVS` that names an existing directory wins, as in the
+    plugins' resolver (``qdash.plugin_sdk.resolve_plugin_data_dir``), so a legacy
+    ``CONFIG_PATH`` naming a directory beats a ``QUBEX_CONFIG_PATH`` naming none. Without
+    one, the first that is set wins. A blank variable counts as unset.
+    """
+    given = [(name, value) for name in CONFIG_TREE_ENVS if (value := environ.get(name, "").strip())]
+    for name, value in given:
+        if Path(value).expanduser().is_dir():
+            return name, value
+    return given[0] if given else None
 
 
 def _absolute(value: str, cwd: Path) -> Path:
