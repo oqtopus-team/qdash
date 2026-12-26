@@ -189,7 +189,9 @@ class LocalOptions:
     """Run the Agent Runtime once a model credential is set, unless an external one is."""
     agent_path: str | None = None
     agent_port: int | None = None
-    show_login: bool = False
+    show_login: bool | None = None
+    """True shows the login of a disposable dev instance, False never shows one, and None shows
+    a generated admin login once, on the start that created it."""
 
     @property
     def isolated_demo(self) -> bool:
@@ -1044,9 +1046,9 @@ def _show_dev_login(
     console: Console, server: ServerOptions, local: LocalOptions, layout: InstanceLayout
 ) -> None:
     """Only the interactive startup terminal may receive a disposable, generated login."""
-    if not (local.show_login and local.ephemeral and server.dev and console.file.isatty()):
+    if not (local.show_login is True and local.ephemeral and server.dev and console.file.isatty()):
         return
-    if server.host not in {"127.0.0.1", "::1", "localhost"} or os.environ.get("CI", ""):
+    if server.host not in {"127.0.0.1", "::1", "localhost"} or "CI" in os.environ:
         return
     from qdash.runtime.bootstrap import BootstrapError, read_admin_credentials
 
@@ -1059,6 +1061,31 @@ def _show_dev_login(
         console.print(f"  User ID      {login.username}", markup=False)
         console.print(f"  Password     {login.password}", markup=False)
         console.print()
+
+
+def _show_initial_login(console: Console, layout: InstanceLayout) -> None:
+    """Show the admin login this start generated, on an interactive terminal only.
+
+    The caller checks that this start wrote the credentials file. The password goes to
+    ``console`` alone, never through the reporter, the instance state, or a log.
+    """
+    # Not console.is_terminal, which follows the colour preference such as NO_COLOR.
+    if not console.file.isatty() or "CI" in os.environ:
+        return
+    from qdash.runtime.bootstrap import BootstrapError, read_admin_credentials
+
+    try:
+        login = read_admin_credentials(layout.admin_credentials_file)
+    except (BootstrapError, OSError):
+        ui.warn(console, f"Could not read the admin login in {layout.admin_credentials_file}")
+        return
+    if login is None:
+        return
+    console.print("  Initial admin login (shown only this once)")
+    console.print(f"  User ID      {login.username}", markup=False)
+    console.print(f"  Password     {login.password}", markup=False)
+    console.print("  Change the password in Settings after you sign in.")
+    console.print()
 
 
 def _finish(layout: InstanceLayout, supervisor: Supervisor, reporter: ConsoleReporter) -> bool:
@@ -1151,6 +1178,8 @@ def run_local_server(
                 ephemeral=local.ephemeral,
             )
             record([])
+            # The bootstrap step writes this file only when it generates the local admin.
+            had_admin_login = layout.admin_credentials_file.exists()
             try:
                 supervisor.start()
             except (SupervisorError, MongodError):
@@ -1184,7 +1213,10 @@ def run_local_server(
                         console, summary, title="QDash is running. Press Ctrl-C to stop."
                     )
                     print_dev_hints(console, server, plan)
-                _show_dev_login(console, server, local, layout)
+                if local.show_login is True:
+                    _show_dev_login(console, server, local, layout)
+                elif local.show_login is None and not had_admin_login:
+                    _show_initial_login(console, layout)
                 exited = supervisor.wait()
                 if exited is not None:
                     reporter.fail(f"{exited} exited unexpectedly; see {layout.logs_dir}")

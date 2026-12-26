@@ -88,8 +88,8 @@ reload.
    confirm, or enter `n` to cancel. Lab installs the locked core packages and the
    selected editable plugin with its worker dependencies into `<home>/venv/`. The first
    install may download Python and dependencies.
-4. Open the printed URL. The admin login is stored in the home's
-   `config/admin-credentials.json`. Check the backend's configuration and the chip before
+4. Open the printed URL. On a terminal, the first start prints the generated admin login once.
+   It is also stored in the home's `config/admin-credentials.json`. Check the backend's configuration and the chip before
    running a task. Installation alone does not verify hardware connectivity.
 5. Stop with Ctrl-C. Run `mise run lab -- --name lab` to reopen the instance directly.
    Use `qdash server list` to check saved ports and homes, and `qdash server status --name lab`

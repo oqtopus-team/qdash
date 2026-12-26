@@ -217,11 +217,12 @@ def test_hints_are_printed_without_bun_installed(
 @pytest.mark.parametrize(
     ("requested", "tty", "host", "ci", "shown"),
     [
-        (True, True, "127.0.0.1", "", True),
-        (False, True, "127.0.0.1", "", False),
-        (True, False, "127.0.0.1", "", False),
-        (True, True, "192.0.2.5", "", False),
+        (True, True, "127.0.0.1", None, True),
+        (False, True, "127.0.0.1", None, False),
+        (True, False, "127.0.0.1", None, False),
+        (True, True, "192.0.2.5", None, False),
         (True, True, "127.0.0.1", "true", False),
+        (True, True, "127.0.0.1", "", False),
     ],
 )
 def test_temporary_login_visibility(
@@ -230,7 +231,7 @@ def test_temporary_login_visibility(
     requested: bool,
     tty: bool,
     host: str,
-    ci: str,
+    ci: str | None,
     shown: bool,
 ) -> None:
     from qdash.runtime.bootstrap import AdminCredentials, write_admin_credentials
@@ -238,7 +239,9 @@ def test_temporary_login_visibility(
 
     stream = io.StringIO()
     monkeypatch.setattr(stream, "isatty", lambda: tty)
-    monkeypatch.setenv("CI", ci)
+    monkeypatch.delenv("CI", raising=False)
+    if ci is not None:
+        monkeypatch.setenv("CI", ci)
     monkeypatch.setenv("QDASH_ADMIN_PASSWORD", "operator-value")
     layout = InstanceLayout(tmp_path)
     write_admin_credentials(
