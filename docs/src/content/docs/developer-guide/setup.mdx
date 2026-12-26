@@ -11,6 +11,7 @@ without Docker or a `.env` file.
 | Work | Environment |
 | --- | --- |
 | Core, UI, or SDK changes, and parallel worktrees | mise with `mise run dev` (recommended; no Docker or `.env`) |
+| Persistent task development on a lab server | [`mise run lab`](#persistent-lab) |
 | Core-only development without emulator dependencies | `mise run setup` then `mise run dev-core` |
 | Agent Runtime with model credentials or site configuration | `mise run dev-core` with the required settings |
 | The isolated metric runner | The full Docker Compose stack, `task deploy-local` (`compose.yaml`), with `.env` |
@@ -58,6 +59,50 @@ For day-to-day Core and UI work, run these from the repository root with mise:
    [Before Pushing](/developer-guide/development-flow/#before-pushing).
 
 </Steps>
+
+## Persistent Lab
+
+Use `mise run lab` on a development server to keep the database, workflows, and results
+across restarts. It runs the native stack without Docker. The default backend, `qubex`,
+can operate **real hardware**. Use `mise run dev` for an isolated demo.
+
+1. Run `./scripts/bootstrap.sh` in the checkout, then run `mise run lab`.
+2. Type to filter the backends. Use the arrow keys and Enter to select one. For Qubex,
+   press Enter to accept the suggested directory or enter the parent of your chip directories.
+   The suggestion checks `QUBEX_CONFIG_PATH` or `CONFIG_PATH`, the lab home, a sibling
+   `qubex-config/`, and the checkout's `data/plugins/qubex/`. If no tree is available,
+   accepting the defaults creates `~/.qdash/lab/data/plugins/qubex/`. You can open the UI
+   immediately and add chip settings before running hardware tasks.
+3. Press Enter for port `5714` and again to confirm, or enter `n` to cancel. Lab installs the
+   selected plugin and its worker dependencies in a dedicated virtual environment under
+   `~/.qdash/lab/venvs/`. The first install may download Python and dependencies.
+4. Open the printed URL. The admin login is stored in the home's
+   `config/admin-credentials.json`. Check the backend's configuration and the chip before
+   running a task. Installation alone does not verify hardware connectivity.
+5. Stop with Ctrl-C. Run `mise run lab` again to reuse the settings in `~/.qdash/lab/.env`.
+   Use a separate `--home` for a different backend. Each home has its own data, but
+   independent homes can still target the same instruments.
+
+To install and save settings without starting services, pass `--init-only`. For example,
+to prepare a separate emulator environment without prompts and then start it:
+
+```bash
+mise run lab -- --home ~/.qdash/sim --backend qubex_emulator --port 5814 --non-interactive --init-only
+mise run lab -- --home ~/.qdash/sim
+```
+
+For unattended Qubex setup, pass `--backend qubex --qubex-config /path/to/qubex-config`
+on first use. The selector reads the checkout's plugin manifests. Workspace packages use
+`uv.lock`. Other plugins install their worker extra separately and may require additional
+configuration from the plugin README.
+
+The API rebuilds task metadata in memory from the editable task sources after a reload.
+The next run loads the edited task code. Run `task generate-task-catalog` before committing
+changes to task declarations. The lab leaves the shipped catalogs unchanged.
+
+A new lab starts with its own MongoDB and Prefect data. Pointing it at a Qubex configuration
+directory does not import Compose history or queued runs. Keep the existing deployment and
+its backups until you have verified the data you need in the new instance.
 
 ## Prerequisites
 

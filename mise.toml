@@ -72,3 +72,7 @@ run = "uv run --locked --all-packages --all-extras qdash server start --dev --ep
 [tasks.dev-core]
 description = "Start QDash without a demo chip or emulator dependencies"
 run = "uv run --locked qdash server start --dev --ephemeral --show-login"
+
+[tasks.lab]
+description = "Set up and run a persistent plugin development environment"
+run = "uv run --no-sync python -m qdash.runtime.lab"

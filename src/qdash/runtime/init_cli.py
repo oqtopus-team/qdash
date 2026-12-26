@@ -68,6 +68,7 @@ class InitSettings:
     backend: str
     env: str
     client_url: str | None
+    qubex_config_path: Path | None = None
 
 
 @dataclass
@@ -284,6 +285,10 @@ def render_env_file(settings: InitSettings, environ: Mapping[str, str]) -> str:
         if settings.client_url is not None
         else "# CLIENT_URL=https://qdash.example.com"
     )
+    config_line = "# QUBEX_CONFIG_PATH=/path/to/qubex-config"
+    if settings.qubex_config_path is not None:
+        _check_quotable("QUBEX_CONFIG_PATH", str(settings.qubex_config_path))
+        config_line = f'QUBEX_CONFIG_PATH="{settings.qubex_config_path}"'
     options = command_options(settings, environ)
     start = f"qdash server start {options}" if options else "qdash server start"
     return f"""\
@@ -301,7 +306,7 @@ QDASH_PORT={settings.port}
 {client_url}
 
 # Qubex configuration tree (chip directories) of the qubex backend.
-# QUBEX_CONFIG_PATH=/path/to/qubex-config
+{config_line}
 
 # Model credentials: with one of them, `qdash server start` runs the Agent Runtime for agent chat
 # and the other AI features. --no-agent leaves it out.

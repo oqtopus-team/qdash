@@ -41,12 +41,12 @@ from qdash.api.lib.task_catalog import (
     PluginTaskSource,
     TaskCatalog,
     TaskCatalogFormatError,
+    active_task_catalog,
     borrow_overlay_tasks,
     declared_catalog_tasks,
     discover_tasks,
     is_extension_task_entry,
     iter_python_files,
-    load_bundled_task_catalog,
     merge_overlay_layers,
     overlay_tasks,
     parse_task_catalog,
@@ -238,7 +238,7 @@ class TaskFileService:
 
         """
         if self._base_path is None:
-            names = set(load_bundled_task_catalog()["backends"])
+            names = set(active_task_catalog()["backends"])
         elif not self._base_path.exists():
             raise HTTPException(
                 status_code=404, detail=f"Caltasks directory not found: {self._base_path}"
@@ -517,7 +517,7 @@ class TaskFileService:
             return True
         if self._base_path is not None:
             return False
-        return bool(load_bundled_task_catalog()["backends"].get(lender))
+        return bool(active_task_catalog()["backends"].get(lender))
 
     def _base_tasks(
         self, backend: str, backend_path: Path | None, *, required: bool
@@ -629,7 +629,7 @@ class TaskFileService:
         """
         _validate_backend_name(backend)
         try:
-            return _catalog_backend_tasks(load_bundled_task_catalog(), backend)
+            return _catalog_backend_tasks(active_task_catalog(), backend)
         except CatalogUnavailableError as exc:
             raise HTTPException(
                 status_code=404, detail=f"Backend directory not found: {backend}"

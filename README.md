@@ -101,6 +101,9 @@ Ctrl-C stops the instance and deletes its data.
 Use `mise run dev-core` for a blank project without the demo chip. After each `git pull`,
 rerun `./scripts/bootstrap.sh` to sync the pinned tools, Python and Bun dependencies, and Git hooks.
 
+For persistent task development, run [`mise run lab`](https://oqtopus-team.github.io/qdash/developer-guide/setup/#persistent-lab).
+Choose a backend on first launch. The default, Qubex, targets real hardware.
+
 See [Developer Setup](https://oqtopus-team.github.io/qdash/developer-guide/setup/) for
 Core-only and DevContainer workflows.
 

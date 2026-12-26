@@ -12,6 +12,9 @@ the same bytes.
 from __future__ import annotations
 
 import json
+import os
+from functools import cache
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from qdash.api.lib.task_catalog.discovery import discover_tasks, task_constant_collector
@@ -19,14 +22,14 @@ from qdash.api.lib.task_catalog.manifest import (
     RUNTIME_TASK_FIELDS,
     TASK_CATALOG_VERSION,
     TaskCatalog,
+    load_bundled_task_catalog,
 )
 from qdash.api.lib.task_catalog.parameter_helpers import installed_parameter_helpers
-from qdash.api.lib.task_catalog.plugins import task_inheritance
+from qdash.api.lib.task_catalog.plugins import bundled_task_directories, task_inheritance
 from qdash.common.config.plugins import resolve_inherited_tasks
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
-    from pathlib import Path
 
     from qdash.api.lib.task_catalog.parameter_helpers import ParameterHelpers
     from qdash.api.schemas.task_file import TaskInfo
@@ -177,3 +180,17 @@ def _check_run_parameter_defaults(discovered: dict[str, dict[str, TaskInfo]]) ->
             "are available by running this script with `uv run --all-packages`: "
             + ", ".join(unresolved)
         )
+
+
+def active_task_catalog() -> TaskCatalog:
+    """Serve shipped metadata except in a lab API that reloads on editable source changes."""
+    if os.environ.get("QDASH_LAB_TASK_CATALOG") == "1":
+        return _lab_task_catalog()
+    return load_bundled_task_catalog()
+
+
+@cache
+def _lab_task_catalog() -> TaskCatalog:
+    """One static scan per reloaded API process, without modifying the checkout."""
+    base = Path(__file__).resolve().parents[3] / "workflow" / "calibtasks"
+    return build_task_catalog(base, bundled_task_directories())

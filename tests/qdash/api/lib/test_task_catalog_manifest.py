@@ -21,6 +21,7 @@ from qdash.api.lib.task_catalog import (
     TASK_CATALOG_FILENAME,
     TaskCatalog,
     TaskCatalogFormatError,
+    active_task_catalog,
     build_task_catalog,
     bundled_task_catalog_paths,
     bundled_task_directories,
@@ -371,3 +372,14 @@ def test_builtin_emulator_backend_includes_the_inherited_qubex_tasks(
 def test_parse_task_catalog_rejects_other_shapes(document: object) -> None:
     with pytest.raises(TaskCatalogFormatError):
         parse_task_catalog(document)
+
+
+def test_lab_rebuilds_catalog_once_per_api_process(
+    monkeypatch: pytest.MonkeyPatch, live_catalog: TaskCatalog
+) -> None:
+    monkeypatch.setenv("QDASH_LAB_TASK_CATALOG", "1")
+    first = active_task_catalog()
+    assert first == live_catalog
+    assert active_task_catalog() is first
+    monkeypatch.delenv("QDASH_LAB_TASK_CATALOG")
+    assert active_task_catalog() is not first

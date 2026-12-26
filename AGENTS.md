@@ -90,6 +90,11 @@ same checkout still reload each other's source edits.
 5. Stop your own instance with Ctrl-C in its terminal or `uv run qdash server stop --home <Home>`
    using its printed path. Stopping deletes its temporary data.
 
+For a developer's persistent hardware lab, see [Lab setup](docs/src/content/docs/developer-guide/setup.mdx#persistent-lab).
+`mise run lab` defaults to Qubex on first setup. Use `--init-only` to install without starting
+services. Confirm the home, backend, chip, and target with the operator before hardware runs.
+Lab data survives shutdown. Keep parallel agent tests on `mise run dev`.
+
 Run `mise run check-core` or `task check-fast` in parallel while editing. Before pushing,
 run `mise run check` in that worktree. It selects affected suites and scans for leaks.
 Only full checks take turns across linked worktrees.

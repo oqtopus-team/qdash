@@ -21,6 +21,7 @@ modules, so listing tasks cannot run workflow code:
 ``scripts/generate_task_catalog.py`` writes the catalog of each bundled plugin task package
 (each manifest's ``bundled_task_module``, such as ``qdash_qubex.tasks``) to the file the
 manifest's ``bundled_task_catalog_resolver`` returns, inside the plugin. ``TaskFileService``
+in Lab mode scans the editable sources once per API process. Otherwise it
 serves those built-in tasks from the plugins' catalogs without reading the task sources, and
 parses sources with ``discover_tasks`` only for task directories an operator configures:
 ``CALIB_TASKS_PATH`` replaces the built-in tasks, the plugin task modules of a backend are
@@ -29,6 +30,7 @@ overlaid on them, and each ``CALIB_TASKS_EXTRA_PATHS`` directory is overlaid on 
 
 from qdash.api.lib.task_catalog.catalog import (
     TaskCatalogError,
+    active_task_catalog,
     build_task_catalog,
     render_task_catalog,
 )
@@ -103,6 +105,7 @@ __all__ = [
     "TaskCatalogParameterHelpers",
     "TaskDiscovery",
     "UnsupportedExpressionError",
+    "active_task_catalog",
     "borrow_overlay_tasks",
     "build_task_catalog",
     "bundled_task_catalog_paths",
