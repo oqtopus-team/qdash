@@ -7,7 +7,7 @@ Run commands from the repository root. On the host, run checks and commits with 
 toolchain (`mise run check`, `mise exec -- git commit`); in the DevContainer, run them directly.
 
 <Aside type="tip" title="Before every push">
-Run the full `task check` and require exit status 0, even for documentation-only changes.
+Run `mise run check` or `task check-affected` in the DevContainer and require exit status 0.
 </Aside>
 
 ## Setup and Services
@@ -24,7 +24,9 @@ To test the full deployment, follow [Setup](/user-guide/setup/) and run `task de
 ## Checks
 
 ```bash
-task check-fast          # changed files only; does not replace task check
+mise run check           # affected suites or full check, including secret scanning
+mise run check-full      # force all checks with the worktree lock
+task check-fast          # changed files during development
 task lint                # auto-fix Python, UI, and TypeScript package lint/format
 task ci-lint             # check Python lint/format
 task ci-typecheck        # ty type check
@@ -40,7 +42,7 @@ task ci-pi-packages      # pi extension and release-script checks
 task ci-agent-runtime    # runtime tests and typecheck
 task test-ui             # UI tests
 task ci                  # Python lint, type checking, and tests
-task check               # required before every push; Python, UI, workspace packages, Dockerfiles,
+task check               # full suite in the container, Python, UI, workspace packages, Dockerfiles,
                          # secret scan
                          # task check-all is an alias
 ```

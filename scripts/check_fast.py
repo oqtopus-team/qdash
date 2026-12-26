@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run fast checks on the files changed on this branch: a development loop, not a gate.
+"""Plan local checks for the current branch.
 
 The changed files are the branch's commits since its merge base with ``--base``, plus staged,
 unstaged, and untracked (non-ignored) files. A deleted file still picks the checks of its area,
@@ -7,7 +7,7 @@ but only existing files are passed to tools. Each kind of file gets only the che
 affect: Ruff, ty, and the matching pytest files for Python; typecheck, lint,
 format, and related Vitest tests for ui/; the package task for a TypeScript package; and
 hadolint for Dockerfiles.
-``task check`` stays required before every push. Stdlib only.
+With --push, check entire affected suites and scan for leaks, or run the full gate.
 """
 
 from __future__ import annotations
@@ -25,6 +25,16 @@ from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_BASE = "origin/develop"
+QUBEX = {"qdash-qubex", "qdash-qubex-emulator"}
+WORKSPACE_PLUGINS = QUBEX | {"qdash-slack"}
+# Backend CI runs these outside the uv workspace, each with its own pytest configuration.
+OFFLINE_PLUGINS = {
+    "qdash-qibocal-emulator",
+    "qdash-tergite-emulator",
+    "qdash-qm",
+    "qdash-laboneq",
+    "qdash-qblox",
+}
 # The paths task ci-typecheck passes to ty; test_check_fast keeps them in step.
 TYPECHECK_ROOTS = (
     "src/qdash/common",
@@ -112,7 +122,9 @@ def _git(args: list[str]) -> tuple[int, str, str]:
     return result.returncode, result.stdout, result.stderr
 
 
-def changed_files(base: str, git: Git) -> tuple[list[str], list[str]]:
+def changed_files(
+    base: str, git: Git, *, tracked_only: bool = False
+) -> tuple[list[str], list[str]]:
     """Return every changed path, deleted ones included, and notes on what was not compared.
 
     Raises:
@@ -127,7 +139,9 @@ def changed_files(base: str, git: Git) -> tuple[list[str], list[str]]:
         notes.append(f"{base} not found; only staged, unstaged, and untracked files are checked.")
     else:
         commands.append([*diff, f"{base}...HEAD"])
-    commands += [[*diff, "--cached"], diff, ["ls-files", "-z", "--others", "--exclude-standard"]]
+    commands += [[*diff, "--cached"], diff]
+    if not tracked_only:
+        commands.append(["ls-files", "-z", "--others", "--exclude-standard"])
     files: set[str] = set()
     for command in commands:
         status, out, err = git(command)
@@ -313,16 +327,165 @@ def run(plan: Plan, runner: Callable[[Step], int], *, dry_run: bool) -> int:
     return 0
 
 
+def push_area(path: str) -> str | None:
+    """Unknown paths require the full suite, even when other paths are well understood."""
+    if path.startswith("plugins/"):
+        plugin, _, relative = path.removeprefix("plugins/").partition("/")
+        if plugin in WORKSPACE_PLUGINS | OFFLINE_PLUGINS and relative.startswith(
+            ("src/", "tests/")
+        ):
+            return plugin
+        return None
+    if path in {"AGENTS.md", "README.md", "CHANGELOG.md", "CONTRIBUTING.md"}:
+        return "markdown"
+    if path.startswith("docs/src/content/docs/") and path.endswith((".md", ".mdx")):
+        return "docs"
+    if path.startswith("ui/src/") and not path.startswith(("ui/src/client/", "ui/src/schemas/")):
+        return "ui"
+    if path.endswith(".py") and not path.endswith("/conftest.py"):
+        if path.startswith(("src/qdash/common/plugins/", "src/qdash/workflow/backends/")):
+            return None
+        if path.startswith(("src/qdash/runtime/", "tests/qdash/runtime/")):
+            return "runtime"
+        if path.startswith(("src/qdash/api/services/", "tests/qdash/api/")):
+            return "api"
+        if path.startswith(("src/qdash/workflow/engine/", "tests/qdash/workflow/")):
+            return "workflow"
+        if path.startswith("tests/qdash/") or (
+            path.startswith("src/qdash/") and not path.startswith("src/qdash/api/")
+        ):
+            return "core"
+    return None
+
+
+def docs_steps() -> tuple[Step, ...]:
+    # The full Taskfile gate does not build the documentation site.
+    return (
+        Step("Docs dependencies", ("bun", "install", "--frozen-lockfile"), "docs"),
+        Step("Docs", ("task", "check-docs", "check-docs-links")),
+    )
+
+
+def offline_steps(plugins: set[str]) -> tuple[Step, ...]:
+    return tuple(
+        Step(
+            f"Offline tests for {plugin}",
+            (
+                "env",
+                f"PYTHONPATH=plugins/{plugin}/src",
+                "uv",
+                "run",
+                "--no-sync",
+                "pytest",
+                f"plugins/{plugin}/tests",
+                "-q",
+                "-m",
+                "not real_backend",
+            ),
+        )
+        for plugin in sorted(plugins & OFFLINE_PLUGINS)
+    )
+
+
+def affected_plan(areas: set[str]) -> Plan:
+    steps = [Step("Secret scan", ("task", "scan-leaks-local"))]
+    if "core" in areas:
+        # Shared code can affect every Core suite, including compatibility and infra.
+        suites = ["tests"]
+    else:
+        suites = [f"tests/qdash/{area}" for area in sorted(areas & {"api", "workflow", "runtime"})]
+        if suites:
+            suites.append("tests/infra/test_xdist_groups.py")
+        if "runtime" in areas:
+            suites.append("tests/infra/test_runtime_parity.py")
+        if "api" in areas:
+            suites.append("tests/infra/test_api_import_boundaries.py")
+        if "workflow" in areas:
+            suites.extend(("tests/compatibility", "tests/infra/test_plugin_boundary_guardrails.py"))
+    plugins = areas & (WORKSPACE_PLUGINS | OFFLINE_PLUGINS)
+    if plugins & QUBEX:
+        # The emulator imports Qubex and the Qubex tests exercise the emulator.
+        plugins.update(QUBEX)
+        steps.append(
+            Step(
+                "Task catalog",
+                ("uv", "run", "--all-packages", "scripts/generate_task_catalog.py", "--check"),
+            )
+        )
+    if plugins:
+        if "core" not in areas and "workflow" not in areas:
+            suites.append("tests/infra/test_plugin_boundary_guardrails.py")
+        suites.extend(f"plugins/{plugin}/tests" for plugin in sorted(plugins & WORKSPACE_PLUGINS))
+    if suites:
+        if areas & {"core", "workflow"}:
+            steps.append(Step("Plugin SDK API", ("task", "check-plugin-sdk-api")))
+        steps.extend(
+            (
+                Step("Lint", ("uv", "run", "ruff", "check", ".")),
+                Step("Format", ("uv", "run", "ruff", "format", "--check", ".")),
+                Step("Types", ("task", "ci-typecheck")),
+                Step(
+                    "Python tests", ("uv", "run", "pytest", *PYTEST_FLAGS, *_xdist_args(), *suites)
+                ),
+            )
+        )
+    steps.extend(offline_steps(plugins))
+    if "ui" in areas:
+        steps.append(Step("UI", ("task", "ci-ui")))
+    if "docs" in areas:
+        steps.extend(docs_steps())
+    return Plan(tuple(steps), ())
+
+
+def check_push(*, host: bool, dry_run: bool) -> int:
+    base = os.environ.get("LEAKS_BASE") or DEFAULT_BASE
+    try:
+        files, notes = changed_files(base, _git, tracked_only=True)
+    except GitError as exc:
+        print(f"check: {exc}", file=sys.stderr)
+        return 2
+    if notes:
+        print(f"Cannot resolve {base}. Fetch the push target first.", file=sys.stderr)
+        return 2
+    print(f"Tracked changes against {base}: {len(files)}. Stage new files before checking.")
+    areas = set()
+    unknown = []
+    for path in files:
+        area = push_area(path)
+        if area is None:
+            unknown.append(path)
+            if path.startswith("plugins/"):
+                areas.add(path.split("/")[1])
+        else:
+            areas.add(area)
+    if unknown:
+        full = ("mise", "run", "check-full") if host else ("task", "check")
+        extra = docs_steps() if "docs" in areas else ()
+        plan = Plan((Step(f"Full check for {unknown[0]}", full), *offline_steps(areas), *extra), ())
+        return run(plan, _run_step, dry_run=dry_run)
+
+    # Keep concurrent worktrees within a smaller budget. Full checks use the usual profile.
+    os.environ.setdefault("QDASH_CHECK_PROFILE", "low")
+    plan = affected_plan(areas)
+    return run(plan, _run_step, dry_run=dry_run)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--base",
-        default=os.environ.get("CHECK_FAST_BASE") or DEFAULT_BASE,
+        default=None,
         help=f"ref the branch is compared with (default: $CHECK_FAST_BASE or {DEFAULT_BASE})",
     )
     parser.add_argument("--dry-run", action="store_true", help="print the plan, run nothing")
+    parser.add_argument("--push", choices=("host", "container"))
     args = parser.parse_args(argv)
+    if args.push:
+        if args.base is not None:
+            parser.error("Set LEAKS_BASE to select the same target for checks and the leak scan.")
+        return check_push(host=args.push == "host", dry_run=args.dry_run)
 
+    args.base = args.base or os.environ.get("CHECK_FAST_BASE") or DEFAULT_BASE
     started = time.monotonic()
 
     def exists(path: str) -> bool:
@@ -348,7 +511,7 @@ def main(argv: list[str] | None = None) -> int:
     status = run(plan, _run_step, dry_run=args.dry_run)
     verb = "planned" if args.dry_run else "finished"
     print(f"\ncheck-fast {verb} in {time.monotonic() - started:.1f}s.")
-    print("Run 'mise run check' (or 'task check' in the DevContainer) before pushing.")
+    print("Run 'mise run check' (or 'task check-affected' in the DevContainer) before pushing.")
     return status
 
 

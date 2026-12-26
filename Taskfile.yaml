@@ -609,8 +609,13 @@ tasks:
         --ignore=tests/scripts/test_generate_task_catalog.py
         {{.PYTEST_XDIST}} -q --tb=short -p no:cov -p no:typeguard
 
+  check-affected:
+    desc: Check affected areas before push inside the DevContainer
+    cmds:
+      - python3 "{{.ROOT_DIR}}/scripts/check_fast.py" --push container {{.CLI_ARGS}}
+
   check-fast:
-    desc: Run fast checks on changed files only (dev loop; run 'task check' before push)
+    desc: Run fast checks on changed files only (development loop)
     cmds:
       - python3 "{{.ROOT_DIR}}/scripts/check_fast.py" {{.CLI_ARGS}}
 

@@ -52,4 +52,4 @@ the engine.
 - Tests run under pytest-xdist `--dist loadgroup`. A test module that uses a `scope="module"`
   fixture sets `pytestmark = pytest.mark.xdist_group("<name>")`.
 
-Run `task test-workflow` while iterating and the full `task check` before pushing.
+Run `task test-workflow` while iterating and follow the root pre-push procedure before pushing.
