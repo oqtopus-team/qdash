@@ -42,10 +42,13 @@ def discover(roots: list[Path], base: Path) -> list[str]:
     """Test files under ``roots`` as sorted POSIX paths relative to ``base``."""
     found = set()
     for root in roots:
-        if not root.is_dir():
-            raise ShardError(f"not a directory: {root}")
         if not root.resolve().is_relative_to(base.resolve()):
             raise ShardError(f"not inside {base}: {root}")
+        if root.is_file() and root.match("test_*.py"):
+            found.add(root.resolve().relative_to(base.resolve()).as_posix())
+            continue
+        if not root.is_dir():
+            raise ShardError(f"not a directory: {root}")
         for path in root.rglob("*.py"):
             if SKIPPED_DIRS.intersection(path.relative_to(root).parts[:-1]):
                 continue
@@ -84,7 +87,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--shard", type=int, required=True, help="1-based shard to print")
     parser.add_argument("--total", type=int, required=True, help="number of shards")
-    parser.add_argument("roots", nargs="+", type=Path, help="directories holding the tests")
+    parser.add_argument(
+        "roots", nargs="+", type=Path, help="test directories or explicit test modules"
+    )
     args = parser.parse_args(argv)
 
     base = Path.cwd()

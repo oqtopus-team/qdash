@@ -17,6 +17,8 @@ on:
       - "bun.lock"
       - "Taskfile.yaml"
       - "scripts/check_resources.py"
+      - "scripts/check_fast.py"
+      - "scripts/ci_test_plan.py"
       - "scripts/dist_manifest.py"
       - ".github/scripts/audit-exceptions*.mjs"
       - ".github/workflows/frontend-ci.yml"
@@ -36,6 +38,8 @@ on:
       - "bun.lock"
       - "Taskfile.yaml"
       - "scripts/check_resources.py"
+      - "scripts/check_fast.py"
+      - "scripts/ci_test_plan.py"
       - "scripts/dist_manifest.py"
       - ".github/scripts/audit-exceptions*.mjs"
       - ".github/workflows/frontend-ci.yml"
@@ -195,19 +199,30 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+          fetch-depth: 2
+
+      - name: Select affected suites
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/ci_test_plan.py
 
       - name: Setup Bun
+        if: steps.scope.outputs.agent == 'true'
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.4.0"
 
       # vp, which builds the client and SDK, needs Node.js 22.18 or later.
       - name: Setup Node.js
+        if: steps.scope.outputs.agent == 'true'
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 26
 
       - name: Cache Bun packages
+        if: steps.scope.outputs.agent == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
@@ -216,18 +231,22 @@ jobs:
             bun-${{ runner.os }}-
 
       - name: Install Go Task
+        if: steps.scope.outputs.agent == 'true'
         uses: arduino/setup-task@b91d5d2c96a56797b48ac1e0e89220bf64044611 # v2.0.0
         with:
           version: 3.x
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install dependencies
+        if: steps.scope.outputs.agent == 'true'
         run: bun install --frozen-lockfile
 
       - name: Run pi package checks
+        if: steps.scope.outputs.agent == 'true'
         run: task ci-pi-packages
 
       - name: Run agent-runtime checks
+        if: steps.scope.outputs.agent == 'true'
         run: task ci-agent-runtime
 
   knip:

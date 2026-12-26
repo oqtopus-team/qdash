@@ -387,8 +387,8 @@ def offline_steps(plugins: set[str]) -> tuple[Step, ...]:
     )
 
 
-def affected_plan(areas: set[str]) -> Plan:
-    steps = [Step("Secret scan", ("task", "scan-leaks-local"))]
+def python_suites(areas: set[str]) -> list[str]:
+    """Return workspace pytest paths shared by local checks and develop PRs."""
     if "core" in areas:
         # Shared code can affect every Core suite, including compatibility and infra.
         suites = ["tests"]
@@ -406,16 +406,23 @@ def affected_plan(areas: set[str]) -> Plan:
     if plugins & QUBEX:
         # The emulator imports Qubex and the Qubex tests exercise the emulator.
         plugins.update(QUBEX)
+    if plugins:
+        if "core" not in areas and "workflow" not in areas:
+            suites.append("tests/infra/test_plugin_boundary_guardrails.py")
+        suites.extend(f"plugins/{plugin}/tests" for plugin in sorted(plugins & WORKSPACE_PLUGINS))
+    return suites
+
+
+def affected_plan(areas: set[str]) -> Plan:
+    steps = [Step("Secret scan", ("task", "scan-leaks-local"))]
+    suites = python_suites(areas)
+    if areas & QUBEX:
         steps.append(
             Step(
                 "Task catalog",
                 ("uv", "run", "--all-packages", "scripts/generate_task_catalog.py", "--check"),
             )
         )
-    if plugins:
-        if "core" not in areas and "workflow" not in areas:
-            suites.append("tests/infra/test_plugin_boundary_guardrails.py")
-        suites.extend(f"plugins/{plugin}/tests" for plugin in sorted(plugins & WORKSPACE_PLUGINS))
     if suites:
         if areas & {"core", "workflow"}:
             steps.append(Step("Plugin SDK API", ("task", "check-plugin-sdk-api")))
@@ -429,7 +436,7 @@ def affected_plan(areas: set[str]) -> Plan:
                 ),
             )
         )
-    steps.extend(offline_steps(plugins))
+    steps.extend(offline_steps(areas))
     if "ui" in areas:
         steps.append(Step("UI", ("task", "ci-ui")))
     if "docs" in areas:
