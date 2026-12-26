@@ -3,7 +3,6 @@
 #   docker build -f ui/Dockerfile .
 # The settings the UI reads at startup (ENV, DEFAULT_THEME) are written to
 # /srv/runtime-config.js when the container starts, so one image serves every deployment.
-# Keep the Caddy image aligned with the caddy service in compose.dev-local.yaml.
 
 # The UI is a member of the root Bun workspace and installs from the root bun.lock. Only the
 # root manifest, the lockfile, and the manifests of the UI and the workspace packages it

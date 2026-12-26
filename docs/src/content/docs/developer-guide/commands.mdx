@@ -13,12 +13,13 @@ Run the full `task check` and require exit status 0, even for documentation-only
 ## Setup and Services
 
 ```bash
+./scripts/bootstrap.sh   # after cloning or pulling on the host
+mise run dev             # isolated instance with hot reload, no Docker or .env
+mise run dev -- --demo   # include the Qubex emulator demo
 task -l                  # list tasks
-task dev-local-setup     # install host-side Python and Bun workspace dependencies
-task dev-local           # Caddy and Docker services + hot-reload API/UI
-task dev-local-down      # stop host API/UI and local Docker Compose services
-task deploy-local        # full Docker Compose stack
 ```
+
+To test the full deployment, follow [Setup](/user-guide/setup/) and run `task deploy-local`.
 
 ## Checks
 

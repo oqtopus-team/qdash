@@ -34,6 +34,10 @@ built on `qdash-plugin-sdk`.
 
 ## Getting Started
 
+For development, follow [Local Development](#local-development). It requires only Git and mise.
+
+### Deploy with Docker Compose
+
 Deploy QDash from a source checkout with Docker Compose. You need Git, Docker with Compose
 v2.24.4 or later, Python 3, and [Task](https://taskfile.dev/). Clone the repository and create
 `.env`:

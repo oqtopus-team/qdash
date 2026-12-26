@@ -60,7 +60,8 @@ stacks need different `ENV` and `QDASH_PORT` values.
 an environment variable whose default is the container's value, such as
 `{$QDASH_STATIC_ROOT:/srv}`; `src/qdash/runtime/local_caddy.py` sets them for the instance. Add a
 route to the shared files, never to one deployment, and give a new variable a Compose default. The
-native Caddy has no Agent Runtime, so it sends `/mcp` to its own API, which answers 404.
+native proxy routes `/mcp` to a configured or managed MCP server or Agent Runtime. Without
+either, the local API answers 404.
 
 The API container starts through the same command, as
 `qdash server start --external --no-ui --server gunicorn`. `src/qdash/runtime/server.py` applies the
@@ -70,16 +71,14 @@ with uvicorn.
 
 ### Development Routing
 
-`task dev-local` adds `compose.dev-local.yaml`: Caddy runs `config/caddy/Caddyfile.dev`, which
-routes to hot-reload API and Vite processes instead of serving the built UI.
-On macOS they listen on loopback; on Linux they listen on `0.0.0.0` so Docker can reach them.
-Use `QDASH_DEV_BIND` to restrict a Linux listener. In a DevContainer, the stack must share its `ENV`.
-See [Setup](/developer-guide/setup/#run-the-development-stack) for commands and ports.
+`mise run dev` starts Caddy with `config/caddy/Caddyfile.dev`. It proxies the UI and hot
+reload websocket to Vite, `/api` to the local API, and `/prefect` to Prefect. Each instance
+picks its own browser port. See [Developer Setup](/developer-guide/setup/#run-natively-without-docker)
+for the startup commands.
 
 ### Proxy Trust and Prefect Access
 
-Caddy replaces forwarded scheme headers. The API trusts callers reaching its private port;
-a Linux development listener can extend that trust to the local network.
+Caddy replaces forwarded scheme headers. The API trusts callers reaching its private port.
 Prefect requires QDash sign-in. Administrators can write; other users get only the read operations
 allowed by `src/qdash/api/lib/prefect_access.py`. Keep Prefect CSRF protection enabled.
 

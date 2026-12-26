@@ -5,14 +5,19 @@ Published files live in `docs/public/images/guides/`.
 
 ## Recording
 
-Start the stack, then record a named scenario in another terminal:
+Start `mise run dev` in one terminal. In another terminal, set `UI_PORT` to the port
+printed next to **Open QDash in your browser** and enter the temporary user ID and password on separate lines:
 
 ```bash
-task dev-local
+export UI_PORT=5714  # replace with the printed port
+read -r QDASH_ADMIN_USERNAME
+read -rs QDASH_ADMIN_PASSWORD
+export QDASH_ADMIN_USERNAME QDASH_ADMIN_PASSWORD
 task docs-gif -- login
+unset UI_PORT QDASH_ADMIN_USERNAME QDASH_ADMIN_PASSWORD
 ```
 
-The recorder uses `UI_PORT` from `.env` and downloads Chromium on its first run.
+The recorder downloads Chromium on its first run.
 Intermediate video and poster files stay in `.tmp/docs-demos/<scenario>/`.
 Use representative data; recordings can expose whatever appears on screen.
 
@@ -25,7 +30,7 @@ uv run --with playwright python3 docs/demos/record.py --help
 ## Scenario Format
 
 Copy a scenario in `docs/demos/scenarios/`. Set `name` (the output filename), `target.url`,
-and `steps`. `${VAR}` expands from `.env`. The optional `auth` section signs in before recording.
+and `steps`. `${VAR}` expands from the environment or `.env`. The optional `auth` section signs in before recording.
 Targets match accessible names or visible text; use `css=` or `xpath=` for explicit selectors.
 
 | Action | Fields | Notes |

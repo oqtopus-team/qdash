@@ -34,7 +34,6 @@ on:
       - "uv.lock"
       - "Taskfile.yaml"
       - "compose.yaml"
-      - "compose.dev-local.yaml"
       - "Dockerfile"
       - "config/caddy/**"
       - "ui/Dockerfile"
@@ -72,7 +71,6 @@ on:
       - "uv.lock"
       - "Taskfile.yaml"
       - "compose.yaml"
-      - "compose.dev-local.yaml"
       - "Dockerfile"
       - "config/caddy/**"
       - "ui/Dockerfile"
@@ -200,13 +198,13 @@ jobs:
         run: uv sync --all-packages --all-groups --all-extras
 
       # Only shard 1 runs the proxy tests (scripts/pytest_shard.py keeps them there).
-      # The caddy service builds its image from ui/Dockerfile; the development overlay names
-      # the same Caddy release as a plain image (tests/infra/test_compose_ingress.py checks).
+      # Use the Caddy release in the final stage of the deployed UI image.
       - name: Install deployment Caddy for proxy tests
         if: matrix.shard == 1
         shell: bash
         run: |
-          image=$(docker compose --env-file .env.example -f compose.yaml -f compose.dev-local.yaml config --format json --no-env-resolution | jq -r '.services.caddy.image')
+          image=$(awk '$1 == "FROM" { image = $2 } END { print image }' ui/Dockerfile)
+          [[ "$image" == caddy:* ]]
           container=$(docker create "$image")
           trap 'docker rm "$container"' EXIT
           docker cp "$container:/usr/bin/caddy" "$RUNNER_TEMP/caddy"

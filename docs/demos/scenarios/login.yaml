@@ -5,7 +5,7 @@ target:
   viewport: "1280x800"
 # No `auth` block: this scenario *demonstrates* logging in, so we record the
 # form interaction itself rather than pre-authenticating. The password is read
-# from .env and is only ever rendered as masked dots in the recording.
+# from the environment and is only ever rendered as masked dots in the recording.
 steps:
   - action: navigate
     label: open-login
