@@ -235,7 +235,7 @@ With `mise run dev`, you can keep the same database, Prefect server, and login w
 | Change | What reloads |
 | --- | --- |
 | YAML under `config/app`, `config/domain`, or their site overrides | The API restarts and the worker restarts when idle. |
-| YAML under `config/agent` | The API restarts. |
+| YAML under `config/agent` | The API restarts; restart the instance for a running Agent Runtime to pick up the change. |
 | `src/qdash/runtime/worker.py`, top-level `src/qdash/workflow/*.py` scripts, or Python settings under `src/qdash/common/config` and `src/qdash/config.py` | The API restarts and the worker restarts when idle. |
 | The active Caddyfile or its imported routes | Caddy reloads the routes in place. |
 

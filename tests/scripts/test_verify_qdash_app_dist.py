@@ -46,6 +46,7 @@ verify = _load()
 GOOD_ENTRIES = [
     "qdash/web/index.html",
     "qdash/web/assets/index-abc.js",
+    "qdash/_resources/config/agent/chat.yaml",
     "qdash/_resources/config/app/settings.yaml",
     "qdash/_resources/config/app/plugins.yaml",
     "qdash/_resources/caddy/Caddyfile",
@@ -81,7 +82,7 @@ def test_a_complete_wheel_passes() -> None:
         ("qdash/web/node_modules/pkg/index.js", "node_modules"),
         ("qdash/_resources/config/qubex-config/chip.yaml", "deployment configuration"),
         ("qdash/_resources/config/caddy/Caddyfile", "deployment configuration"),
-        ("qdash/_resources/config/agent/settings.yaml", "deployment configuration"),
+        ("qdash/_resources/config/agent/profiles/lab/chat.yaml", "deployment configuration"),
         ("qdash_demo_emulator/plugin.py", "plugin package"),
         ("qdash_qubex_emulator/plugin.py", "plugin package"),
         ("qdash_qubex/plugin.py", "plugin package"),

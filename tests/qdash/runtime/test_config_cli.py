@@ -125,7 +125,7 @@ def test_view_shows_the_features_the_api_would_report(
     assert names(proxied) == {"mcp", "prefect_proxy"}
     assert proxied["mcp"] == {"available": True, "reason": None}
     assert proxied["prefect_proxy"] == {"available": True, "reason": None}
-    assert "Docker Compose" in proxied["agent_runtime"]["reason"]
+    assert "OPENAI_API_KEY" in proxied["agent_runtime"]["reason"]
     direct = capabilities(ConfigOptions(home="home", proxy=False))
     assert names(direct) == set()
     assert "without its proxy" in direct["mcp"]["reason"]
@@ -371,9 +371,110 @@ def test_validate_refuses_mcp_settings_the_start_refuses(
     assert code not in _codes(report, "errors")
 
 
+@pytest.mark.parametrize(
+    ("installed", "extra", "options", "agent", "mcp"),
+    [
+        ("1.12.0", {"OPENAI_API_KEY": "hunter2-secret"}, ConfigOptions(home="home"), True, True),
+        (
+            "1.12.0",
+            {"OPENAI_API_KEY": "hunter2-secret"},
+            ConfigOptions(home="home", agent=False),
+            False,
+            True,
+        ),
+        (
+            "1.12.0",
+            {"OPENAI_API_KEY": "hunter2-secret"},
+            ConfigOptions(home="home", mcp=False),
+            True,
+            False,
+        ),
+        (
+            "1.12.0",
+            {"OPENAI_API_KEY": "hunter2-secret"},
+            ConfigOptions(home="home", proxy=False),
+            True,
+            False,
+        ),
+        ("1.12.0", {"OPENAI_API_KEY": " "}, ConfigOptions(home="home"), False, True),
+        ("0.0.0", {"OPENAI_API_KEY": "hunter2-secret"}, ConfigOptions(home="home"), False, False),
+        ("0.0.0", {"QDASH_AGENT_RUNTIME_PATH": "/bin/sh"}, ConfigOptions(home="home"), True, True),
+        (
+            "0.0.0",
+            {"QDASH_AGENT_RUNTIME_PATH": "/bin/sh"},
+            ConfigOptions(home="home", agent=False),
+            False,
+            False,
+        ),
+    ],
+)
+def test_view_reports_the_managed_agent_runtime_as_the_start_would_run_it(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    installed: str,
+    extra: dict[str, str],
+    options: ConfigOptions,
+    agent: bool,
+    mcp: bool,
+) -> None:
+    monkeypatch.setattr(cli, "qdash_version", lambda: installed)
+    view = _view(capsys, tmp_path, _env(tmp_path, **extra), options)
+    assert view["capabilities"]["agent_runtime"]["available"] is agent
+    assert view["capabilities"]["mcp"]["available"] is mcp
+
+    # Neither the missing token file nor the internal address is a problem of the user's.
+    status, report = _validate(capsys, tmp_path, _env(tmp_path, **extra), options)
+    assert status == 0
+    assert not [code for code in _codes(report, "warnings") if code.startswith("agent-runtime")]
+    assert "hunter2-secret" not in json.dumps([view, report])
+
+
+@pytest.mark.parametrize(
+    ("extra", "code", "reason"),
+    [
+        (
+            {"QDASH_AGENT_RUNTIME_PATH": "/missing/s3cret/agent"},
+            "agent-runtime-path",
+            "QDASH_AGENT_RUNTIME_PATH does not exist",
+        ),
+        (
+            {"QDASH_AGENT_RUNTIME_VERSION": "s3cret", "OPENAI_API_KEY": "s3cret"},
+            "agent-runtime-version",
+            "QDASH_AGENT_RUNTIME_VERSION must be",
+        ),
+    ],
+)
+def test_validate_refuses_agent_runtime_settings_the_start_refuses(
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    extra: dict[str, str],
+    code: str,
+    reason: str,
+) -> None:
+    environ = _env(tmp_path, **extra)
+    for options in (ConfigOptions(home="h"), ConfigOptions(home="h", proxy=False)):
+        status, report = _validate(capsys, tmp_path, environ, options)
+        assert status == 1
+        assert _codes(report, "errors") == [code]
+        assert report["errors"][0]["message"].startswith(reason)
+        assert "s3cret" not in report["errors"][0]["message"]
+    for options in (ConfigOptions(home="h", agent=False), ConfigOptions(external=True)):
+        _status, report = _validate(capsys, tmp_path, environ, options)
+        assert code not in _codes(report, "errors"), "no managed Agent Runtime runs"
+
+
 @pytest.mark.parametrize("action", ["view", "validate"])
-def test_no_mcp_is_an_option_of_the_command_but_not_with_external(
-    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, action: str
+@pytest.mark.parametrize(
+    ("flag", "expected"),
+    [("--no-mcp", ConfigOptions(mcp=False)), ("--no-agent", ConfigOptions(agent=False))],
+)
+def test_a_service_left_out_is_an_option_of_the_command_but_not_with_external(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    action: str,
+    flag: str,
+    expected: ConfigOptions,
 ) -> None:
     seen: list[ConfigOptions] = []
 
@@ -382,11 +483,11 @@ def test_no_mcp_is_an_option_of_the_command_but_not_with_external(
         return 0
 
     monkeypatch.setattr(f"qdash.runtime.config_cli.run_{action}", record)
-    assert cli.main(["server", "config", action, "--no-mcp"]) == 0
-    assert seen == [ConfigOptions(mcp=False)]
-    argv = ["server", "config", action, "--no-mcp", "--external"]
+    assert cli.main(["server", "config", action, flag]) == 0
+    assert seen == [expected]
+    argv = ["server", "config", action, flag, "--external"]
     assert cli.main(argv) == cli.EXIT_USAGE
-    assert "--no-mcp cannot be combined with --external" in capsys.readouterr().err
+    assert f"{flag} cannot be combined with --external" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("action", ["view", "validate"])

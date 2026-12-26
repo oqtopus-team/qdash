@@ -1,10 +1,10 @@
 name: Release
 
-# Creates a draft GitHub Release for a QDash tag, with the standalone qdash-mcp binaries that
-# `qdash server start` downloads (src/qdash/runtime/mcp.py). publish-images.yml pushes the release's
-# images to GHCR in parallel, so the release stays a draft until a maintainer has confirmed
-# that every image is published, then publishes it, so GitHub never lists a release as
-# latest before its images can be pulled.
+# Creates a draft GitHub Release for a QDash tag, with the standalone qdash-mcp and
+# qdash-agent-runtime binaries that `qdash server start` downloads (src/qdash/runtime/mcp.py and
+# agent_runtime.py). publish-images.yml pushes the release's images to GHCR in parallel, so the
+# release stays a draft until a maintainer has confirmed that every image is published, then
+# publishes it, so GitHub never lists a release as latest before its images can be pulled.
 on:
   push:
     tags:
@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   mcp-binary:
-    name: qdash-mcp (${{ matrix.target }})
+    name: qdash-mcp and qdash-agent-runtime (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     env:
@@ -62,10 +62,19 @@ jobs:
           test "$(build/bin/qdash-mcp --version)" = "${release}"
           tar -czf "build/assets/qdash-mcp_${release}_${TARGET}.tar.gz" -C build/bin qdash-mcp
 
-      - name: Upload the archive
+      - name: Build and package qdash-agent-runtime
+        run: |
+          release="${VERSION#v}"
+          bun agent-runtime/scripts/build-binary.ts \
+            --target "${BUN_TARGET}" --version "${release}" --outfile build/bin/qdash-agent-runtime
+          test "$(build/bin/qdash-agent-runtime --version)" = "${release}"
+          tar -czf "build/assets/qdash-agent-runtime_${release}_${TARGET}.tar.gz" \
+            -C build/bin qdash-agent-runtime
+
+      - name: Upload the archives
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: qdash-mcp-${{ matrix.target }}
+          name: qdash-binaries-${{ matrix.target }}
           path: build/assets/*.tar.gz
           if-no-files-found: error
 
@@ -92,10 +101,10 @@ jobs:
             exit 1
           fi
 
-      - name: Download the qdash-mcp archives
+      - name: Download the archives
         uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
         with:
-          pattern: qdash-mcp-*
+          pattern: qdash-binaries-*
           path: assets
           merge-multiple: true
 
@@ -103,15 +112,17 @@ jobs:
         working-directory: assets
         run: |
           release="${VERSION#v}"
-          for target in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64; do
-            test -s "qdash-mcp_${release}_${target}.tar.gz"
+          for binary in qdash-mcp qdash-agent-runtime; do
+            for target in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64; do
+              test -s "${binary}_${release}_${target}.tar.gz"
+            done
+            sha256sum "${binary}"_*.tar.gz > "${binary}_${release}_checksums.txt"
+            cat "${binary}_${release}_checksums.txt"
           done
-          sha256sum qdash-mcp_*.tar.gz > "qdash-mcp_${release}_checksums.txt"
-          cat "qdash-mcp_${release}_checksums.txt"
 
       - name: Create draft release
         run: |
-          gh release create "${VERSION}" assets/qdash-mcp_* \
+          gh release create "${VERSION}" assets/qdash-mcp_* assets/qdash-agent-runtime_* \
             --draft --title "${VERSION}" --generate-notes
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

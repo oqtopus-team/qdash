@@ -303,8 +303,14 @@ QDASH_PORT={settings.port}
 # Qubex configuration tree (chip directories) of the qubex backend.
 # QUBEX_CONFIG_PATH=/path/to/qubex-config
 
-# External Agent Runtime, such as the agent-runtime container: the AI features, and /mcp
-# instead of the managed qdash-mcp. Set both; the token file holds the runtime's credential.
+# Model credentials: with one of them, `qdash server start` runs the Agent Runtime for agent chat
+# and the other AI features. --no-agent leaves it out.
+# OPENAI_API_KEY=
+# ANTHROPIC_API_KEY=
+# GEMINI_API_KEY=
+
+# External Agent Runtime, such as the agent-runtime container, instead of the managed one. Set
+# both; the token file holds the runtime's credential.
 # PI_AGENT_RUNTIME_URL=http://127.0.0.1:8002
 # AGENT_RUNTIME_TOKEN_FILE=/path/to/agent-runtime-token
 """

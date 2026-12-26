@@ -435,6 +435,12 @@ tasks:
     cmds:
       - bun packages/qdash-mcp/scripts/build-binary.ts {{range .CLI_ARGS_LIST}}{{shellQuote .}} {{end}}
 
+  build-agent-runtime-binary:
+    desc: Compile the standalone qdash-agent-runtime to agent-runtime/dist (--version, --target, --outfile after --)
+    deps: [build-client-ts]
+    cmds:
+      - bun agent-runtime/scripts/build-binary.ts {{range .CLI_ARGS_LIST}}{{shellQuote .}} {{end}}
+
   pi-local:
     desc: Run the pi CLI with pi-qdash and the Agent chat models from .env (args after --)
     deps: [build-client-ts]

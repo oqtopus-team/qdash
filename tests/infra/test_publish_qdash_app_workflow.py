@@ -75,6 +75,7 @@ def test_pull_requests_validate_every_input_of_the_distribution() -> None:
         "src/qdash/**",
         "ui/**",
         "packages/agent-ui-spec/**",
+        "config/agent/**",
         "config/app/**",
         "config/domain/**",
         "hatch_build.py",
@@ -250,6 +251,10 @@ def test_actions_are_pinned_like_the_client_workflow() -> None:
         if action in client:
             assert ref == client[action], f"{action} must match publish-qdash-client.yml"
     assert app["pypa/gh-action-pypi-publish"] == client["pypa/gh-action-pypi-publish"]
+
+
+def test_the_published_ui_is_built_without_a_shared_bun_cache() -> None:
+    assert _step("build", "Set up Bun")["with"]["no-cache"] is True
 
 
 def test_the_client_workflow_keeps_publishing_its_own_packages() -> None:

@@ -298,6 +298,20 @@ def test_server_start_local_options(monkeypatch: pytest.MonkeyPatch, tmp_path: P
     )
 
 
+def test_the_agent_runtime_options(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _record_local(monkeypatch)
+    assert LocalOptions().agent is True
+    argv = ["server", "start", "--no-proxy", "--agent-path", "/a/agent", "--agent-port", "18002"]
+    assert cli.main(argv) == 0
+    # The variable may stay in a shared --env-file; only the options contradict --no-agent.
+    monkeypatch.setenv("QDASH_AGENT_RUNTIME_PATH", "/a/agent")
+    assert cli.main(["server", "start", "--no-agent"]) == 0
+    assert [options for _server, options in calls] == [
+        LocalOptions(proxy=False, agent_path="/a/agent", agent_port=18002),
+        LocalOptions(agent=False),
+    ]
+
+
 def test_no_proxy_leaves_caddy_out(monkeypatch: pytest.MonkeyPatch) -> None:
     calls = _record_local(monkeypatch)
     assert LocalOptions().proxy is True
@@ -385,6 +399,12 @@ def test_demo_without_the_emulator_fails_before_anything_starts(
         (["--no-proxy", "--mcp-path", "m"], "--no-proxy starts no qdash-mcp"),
         (["--no-proxy", "--mcp-port", "8003"], "--no-proxy starts no qdash-mcp"),
         (["--mcp-port", "0"], "--mcp-port must be between 1 and 65535"),
+        (["--external", "--no-agent"], "--no-agent cannot be combined with --external"),
+        (["--external", "--agent-path", "a"], "--agent-path cannot be combined"),
+        (["--external", "--agent-port", "8002"], "--agent-port cannot be combined"),
+        (["--no-agent", "--agent-path", "a"], "--no-agent starts no qdash-agent-runtime"),
+        (["--no-agent", "--agent-port", "8002"], "--no-agent starts no qdash-agent-runtime"),
+        (["--agent-port", "65536"], "--agent-port must be between 1 and 65535"),
         (["--ephemeral", "--home", "h"], "--ephemeral uses a temporary home"),
         (["--mongo-port", "0"], "--mongo-port must be between 1 and 65535"),
         (["--prefect-port", "70000"], "--prefect-port must be between 1 and 65535"),

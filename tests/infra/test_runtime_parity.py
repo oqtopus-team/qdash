@@ -31,7 +31,19 @@ from qdash.common.env_registry import (
 from qdash.common.plugins import registry as plugin_registry
 from qdash.common.work_pools import DEFAULT_WORK_POOL
 from qdash.config import Settings
-from qdash.runtime import caddy, cli, local, local_caddy, local_env, local_mcp, mcp, server, web
+from qdash.runtime import (
+    agent_runtime,
+    caddy,
+    cli,
+    local,
+    local_agent_runtime,
+    local_caddy,
+    local_env,
+    local_mcp,
+    mcp,
+    server,
+    web,
+)
 from qdash.runtime import paths as runtime_paths
 from qdash.runtime.config_cli import DEPRECATED_ENVS, view_json
 from qdash.runtime.config_view import ConfigOptions, resolve_view
@@ -203,7 +215,9 @@ def _service_env_names(tmp_path: Path) -> set[str]:
     ports = local.Ports(api=5715, prefect=4200, mongo=27018)
     credentials = MongoCredentials("qdash", "pw")
     proxied = local_env.service_env(layout, ports, credentials, {}, proxy=True)
+    with_agent = local.Ports(api=5715, prefect=4200, mongo=27018, agent_internal=8002)
     variants = (
+        local_env.service_env(layout, with_agent, credentials, {}),
         local_env.service_env(layout, ports, credentials, {}),
         local_env.service_env(layout, ports, credentials, {}, dev=True, ui_port=5713),
         local_env.service_env(layout, ports, credentials, {}, isolated_demo=True),
@@ -278,6 +292,17 @@ def test_runtime_variables_are_registered(tmp_path: Path) -> None:
         | set(runtime_paths.PATH_LIST_ENVS)
         | {runtime_paths.HOME_ENV, web.UI_DIR_ENV, caddy.CADDY_PATH_ENV}
         | {mcp.MCP_PATH_ENV, mcp.MCP_VERSION_ENV, MCP_URL_ENV}
+        | {agent_runtime.AGENT_RUNTIME_PATH_ENV, agent_runtime.AGENT_RUNTIME_VERSION_ENV}
+        | set(local_agent_runtime.LLM_PROVIDER_ENVS)
+        | set(
+            local_agent_runtime.agent_runtime_env(
+                {},
+                InstanceLayout(tmp_path / "home"),
+                api_port=1,
+                public_url="http://x",
+                agent_port=2,
+            )
+        )
         | set(local_mcp.mcp_env({}, api_port=1, public_url="http://x", mcp_port=2))
         | {start_worker.WORKER_ROLE_ENV, start_worker.LOG_DIR_ENV, WORK_POOL_ENV}
         | {start_worker._PREFECT_LOG_FILE_ENV, "PREFECT_LOGGING_SETTINGS_PATH"}

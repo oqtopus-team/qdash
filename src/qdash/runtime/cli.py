@@ -1,8 +1,9 @@
 """The ``qdash`` command: run the QDash server and worker from an installed package.
 
 - ``qdash server start`` runs a managed local instance: the official ``mongod``, a Prefect
-  server on SQLite, the database migrations, the API, the remote MCP server (``--no-mcp``
-  leaves it out), Caddy in front of the web UI, the API, Prefect, and ``/mcp`` (``--no-proxy``
+  server on SQLite, the database migrations, the API, the Agent Runtime for the AI features
+  once a model credential is set (``--no-agent`` leaves it out), the remote MCP server
+  (``--no-mcp`` leaves it out), Caddy in front of the web UI, the API, Prefect, and ``/mcp`` (``--no-proxy``
   leaves it out), and the worker, stopped in reverse order on
   Ctrl-C (``qdash.runtime.local``). ``--ephemeral`` runs it in a temporary home deleted on
   exit; ``--external`` serves only the API and UI against the MongoDB and Prefect the
@@ -195,6 +196,9 @@ _LOCAL_ONLY_OPTIONS = (
     ("no_mcp", "--no-mcp"),
     ("mcp_path", "--mcp-path"),
     ("mcp_port", "--mcp-port"),
+    ("no_agent", "--no-agent"),
+    ("agent_path", "--agent-path"),
+    ("agent_port", "--agent-port"),
     ("mongo_port", "--mongo-port"),
     ("prefect_port", "--prefect-port"),
     ("ui_dev_port", "--ui-dev-port"),
@@ -252,11 +256,18 @@ def _server_start(args: argparse.Namespace) -> int:
         flag = "--no-mcp" if args.no_mcp else "--no-proxy"
         _error(f"{flag} starts no qdash-mcp; it cannot be combined with --mcp-path or --mcp-port")
         return EXIT_USAGE
+    elif args.no_agent and (args.agent_path is not None or args.agent_port is not None):
+        _error(
+            "--no-agent starts no qdash-agent-runtime; it cannot be combined with --agent-path or "
+            "--agent-port"
+        )
+        return EXIT_USAGE
     for flag, port in (
         ("--mongo-port", args.mongo_port),
         ("--prefect-port", args.prefect_port),
         ("--ui-dev-port", args.ui_dev_port),
         ("--mcp-port", args.mcp_port),
+        ("--agent-port", args.agent_port),
     ):
         if port is not None and not 0 < port < 65536:
             _error(f"{flag} must be between 1 and 65535")
@@ -322,6 +333,9 @@ def _server_start_local(args: argparse.Namespace, options: ServerOptions) -> int
         mcp=not args.no_mcp,
         mcp_path=args.mcp_path,
         mcp_port=args.mcp_port,
+        agent=not args.no_agent,
+        agent_path=args.agent_path,
+        agent_port=args.agent_port,
     )
     try:
         return run_local_server(options, local, make_console(), version=qdash_version())
@@ -393,6 +407,7 @@ def _config_options(args: argparse.Namespace) -> ConfigOptions:
         external=args.external,
         proxy=not args.no_proxy,
         mcp=not args.no_mcp,
+        agent=not args.no_agent,
         ui=args.ui,
         ui_dir=args.ui_dir,
     )
@@ -406,6 +421,9 @@ def _config_usage_error(args: argparse.Namespace) -> bool:
         return True
     if args.external and args.no_mcp:
         _error("--no-mcp cannot be combined with --external")
+        return True
+    if args.external and args.no_agent:
+        _error("--no-agent cannot be combined with --external")
         return True
     if not args.external and (args.ui is not None or args.ui_dir is not None):
         _error("--ui, --no-ui, and --ui-dir need --external")
@@ -597,6 +615,11 @@ def _add_config_parser(server_actions: argparse._SubParsersAction[Any]) -> None:
             help="evaluate as `qdash server start --no-mcp`: no managed remote MCP server",
         )
         parser_.add_argument(
+            "--no-agent",
+            action="store_true",
+            help="evaluate as `qdash server start --no-agent`: no managed Agent Runtime",
+        )
+        parser_.add_argument(
             "--ui",
             action=argparse.BooleanOptionalAction,
             default=None,
@@ -633,8 +656,9 @@ def _parser() -> argparse.ArgumentParser:
         help="run QDash locally: MongoDB, Prefect, migrations, API/UI, Caddy, and the worker",
         description=(
             "Run a managed local QDash instance: the official mongod, a Prefect server on "
-            "SQLite, the database migrations, the API, the remote MCP server, the worker, and "
-            "Caddy, which serves the web UI at /, the API at /api, Prefect at /prefect, and the "
+            "SQLite, the database migrations, the API, the Agent Runtime for the AI features "
+            "once a model credential such as OPENAI_API_KEY is set, the remote MCP server, the "
+            "worker, and Caddy, which serves the web UI at /, the API at /api, Prefect at /prefect, and the "
             "remote MCP endpoint at /mcp on one port. Ctrl-C "
             "stops them in reverse order. --external instead serves only the API and UI "
             "against an existing MongoDB and Prefect. Relative directories are resolved "
@@ -709,12 +733,33 @@ def _parser() -> argparse.ArgumentParser:
         "--no-mcp",
         action="store_true",
         help=(
-            "start no qdash-mcp; /mcp is then served only by the server $QDASH_MCP_URL or "
-            "$PI_AGENT_RUNTIME_URL names"
+            "start no qdash-mcp, and do not serve /mcp with the managed Agent Runtime; only the "
+            "server $QDASH_MCP_URL or $PI_AGENT_RUNTIME_URL names then serves it"
         ),
     )
     server_start.add_argument(
         "--mcp-port", type=int, help="loopback port of qdash-mcp (default: a free port)"
+    )
+    server_start.add_argument(
+        "--agent-path",
+        metavar="PATH",
+        help=(
+            "qdash-agent-runtime to run for the AI features instead of the binary of this QDash "
+            "release, also without a model credential (default: $QDASH_AGENT_RUNTIME_PATH)"
+        ),
+    )
+    server_start.add_argument(
+        "--no-agent",
+        action="store_true",
+        help=(
+            "start no qdash-agent-runtime, even when a model credential is set; an Agent Runtime "
+            "that $PI_AGENT_RUNTIME_URL names is still used"
+        ),
+    )
+    server_start.add_argument(
+        "--agent-port",
+        type=int,
+        help="loopback port of qdash-agent-runtime (default: a free port)",
     )
     server_start.add_argument(
         "--mongo-port", type=int, help="local MongoDB port (default: 27018; free with --ephemeral)"

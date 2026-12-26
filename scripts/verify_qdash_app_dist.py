@@ -67,6 +67,7 @@ WEB_PREFIX = "qdash/web/"
 CONFIG_PREFIX = "qdash/_resources/config/"
 REQUIRED_WHEEL_FILES = (
     "qdash/web/index.html",
+    "qdash/_resources/config/agent/chat.yaml",
     "qdash/_resources/config/app/settings.yaml",
     "qdash/_resources/config/app/plugins.yaml",
     "qdash/_resources/caddy/Caddyfile",
@@ -76,7 +77,7 @@ REQUIRED_WHEEL_FILES = (
 REQUIRED_WHEEL_PREFIXES = ("qdash/web/assets/", CONFIG_PREFIX)
 PLUGIN_PACKAGES = re.compile(r"qdash_(?:demo_emulator|qubex|qubex_emulator|slack)/")
 """Backend and event plugins, which ship in their own distributions, never in this wheel."""
-DEPLOYMENT_CONFIG = frozenset({"qubex-config", "caddy", "agent", "qubex"})
+DEPLOYMENT_CONFIG = ("qubex-config/", "caddy/", "agent/profiles/", "qubex/")
 """Configuration directories that belong to a deployment, never to the wheel."""
 FORBIDDEN_REQUIREMENT = re.compile(r"\s@\s|file:|git\+|hg\+|svn\+|bzr\+|https?://", re.IGNORECASE)
 """A direct, VCS, or local reference, which PyPI refuses and a user cannot resolve."""
@@ -140,8 +141,7 @@ def wheel_problems(entries: Sequence[str]) -> list[str]:
         if PLUGIN_PACKAGES.match(entry):
             problems.append(f"ships a plugin package: {entry}")
         if entry.startswith(CONFIG_PREFIX):
-            config_parts = entry.removeprefix(CONFIG_PREFIX).split("/")
-            if config_parts[0] in DEPLOYMENT_CONFIG:
+            if entry.removeprefix(CONFIG_PREFIX).startswith(DEPLOYMENT_CONFIG):
                 problems.append(f"ships deployment configuration: {entry}")
     return problems
 
@@ -635,8 +635,9 @@ def smoke_ephemeral(venv: Venv, work: Path, env: dict[str, str], timeout: float)
     def homes() -> list[Path]:
         return list(tmp.glob("qdash-ephemeral-*"))
 
-    # The wheel is checked before its GitHub release, which holds qdash-mcp, is published.
-    args = ["--ephemeral", "--no-mcp", "--port", str(port)]
+    # The wheel is checked before its GitHub release, which holds qdash-mcp and
+    # qdash-agent-runtime, is published.
+    args = ["--ephemeral", "--no-mcp", "--no-agent", "--port", str(port)]
     with started_server(venv, args, work, env, log, homes) as server:
         wait_for_health(port, server, timeout)
         check_web(port)
@@ -662,6 +663,7 @@ def smoke_persistent(venv: Venv, work: Path, env: dict[str, str], timeout: float
         "--home",
         str(home),
         "--no-mcp",
+        "--no-agent",
         "--port",
         str(port),
         "--mongo-port",

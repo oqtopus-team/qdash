@@ -10,8 +10,13 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { setDefaultTimeout } from "bun:test";
+
 import { loadSkillResources } from "../src/index.ts";
 import { connect, fakeQDash, spawnServe, textOf } from "./serve-harness.mjs";
+
+// Bun ignores a timeout given to `before`, whose build can take over 5 seconds.
+setDefaultTimeout(120_000);
 
 const BUILD = fileURLToPath(new URL("../scripts/build-binary.ts", import.meta.url));
 
@@ -35,7 +40,7 @@ before(async () => {
     cwd: directory,
     env: { HOME: directory, QDASH_BASE_URL: qdash.baseUrl },
   });
-}, 120_000);
+});
 
 after(async () => {
   served?.child.kill("SIGKILL");

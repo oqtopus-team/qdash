@@ -49,6 +49,10 @@ RESOURCE_DIRS = ("qdash/_resources/config/", "qdash/_resources/caddy/", "qdash/w
 """Package data hatch_build.py adds: the configuration, the Caddy files, and the built UI."""
 BUNDLED_CADDY = ("Caddyfile", "Caddyfile.common")
 BUNDLED_CONFIG = (
+    "agent/chat.yaml",
+    "agent/classifier.yaml",
+    "agent/config.yaml",
+    "agent/evaluation.yaml",
     "app/logging/api.yaml",
     "app/logging/prefect.yaml",
     "app/logging/workflow.yaml",
@@ -306,7 +310,7 @@ def test_wheel_bundles_the_caddy_files_unchanged(
 
 
 def test_wheel_leaves_deployment_configuration_out(wheel_entries: list[str]) -> None:
-    for excluded in ("qubex-config", "caddy", "agent", "qubex", "task-knowledge"):
+    for excluded in ("qubex-config", "caddy", "agent/profiles", "qubex", "task-knowledge"):
         leaked = [entry for entry in wheel_entries if f"/config/{excluded}/" in entry]
         assert not leaked, f"the wheel ships config/{excluded}: {leaked}"
 

@@ -4,8 +4,11 @@ One of these answers ``/mcp``, in this order:
 
 1. ``QDASH_MCP_URL``: an MCP server the user runs.
 2. ``PI_AGENT_RUNTIME_URL``: the Agent Runtime the user connected, which serves ``/mcp`` too.
-3. The managed ``qdash-mcp`` (:mod:`qdash.runtime.mcp`), a service on a free loopback port that
-   calls this instance's API with each caller's own QDash token. ``--no-mcp`` leaves it out.
+3. The managed Agent Runtime (:mod:`qdash.runtime.local_agent_runtime`), when it runs.
+4. The managed ``qdash-mcp`` (:mod:`qdash.runtime.mcp`), a service on a free loopback port that
+   calls this instance's API with each caller's own QDash token.
+
+``--no-mcp`` leaves out the last two.
 
 Without any of them, Caddy sends ``/mcp`` to the API, which answers 404. ``--no-proxy`` runs no
 Caddy, so nothing serves ``/mcp``. ``--ephemeral --demo`` ignores both variables, as it does the
@@ -88,10 +91,20 @@ def external_mcp_upstream(environ: Mapping[str, str], *, isolated_demo: bool = F
 
 
 def runs_managed_mcp(
-    environ: Mapping[str, str], *, proxy: bool, mcp: bool, isolated_demo: bool = False
+    environ: Mapping[str, str],
+    *,
+    proxy: bool,
+    mcp: bool,
+    isolated_demo: bool = False,
+    managed_agent: bool = False,
 ) -> bool:
-    """Whether an instance with these options runs its own ``qdash-mcp``."""
-    return proxy and mcp and external_mcp_env(environ, isolated_demo=isolated_demo) is None
+    """Whether an instance with these options runs its own ``qdash-mcp``.
+
+    Not with ``managed_agent``, a managed Agent Runtime, which serves ``/mcp`` too.
+    """
+    if not proxy or not mcp or managed_agent:
+        return False
+    return external_mcp_env(environ, isolated_demo=isolated_demo) is None
 
 
 def prepare_mcp(
