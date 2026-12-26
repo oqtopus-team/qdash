@@ -1,7 +1,7 @@
 """Terminal output of ``qdash server``: the banner, startup steps, and the endpoint table.
 
 Output goes through ``rich``. On a terminal the banner and the step markers are coloured;
-when the stream is not a terminal, or ``NO_COLOR`` is set, the same text is written without
+when the stream is not a terminal, or ``NO_COLOR`` is set, a compact heading is written without
 escape codes and the tables without borders, so logs and pipes stay plain.
 
 Nothing here ever receives a credential: :class:`InstanceSummary` has no field for one, and
@@ -19,16 +19,41 @@ from typing import IO, TYPE_CHECKING
 if TYPE_CHECKING:
     from rich.console import Console
     from rich.progress import Progress
+    from rich.text import Text
 
-BANNER = (
-    " ██████╗ ██████╗  █████╗ ███████╗██╗  ██╗",
-    "██╔═══██╗██╔══██╗██╔══██╗██╔════╝██║  ██║",
-    "██║   ██║██║  ██║███████║███████╗███████║",
-    "██║▄▄ ██║██║  ██║██╔══██║╚════██║██╔══██║",
-    "╚██████╔╝██████╔╝██║  ██║███████║██║  ██║",
-    " ╚══▀▀═╝ ╚═════╝ ╚═╝  ╚═╝╚══════╝╚═╝  ╚═╝",
+# Pixel adaptation of OQTOPUS team's oqtopus-normal_symbol, CC BY 4.0.
+# https://github.com/oqtopus-team/artwork/blob/main/SVG/oqtopus-normal_symbol.svg
+# https://creativecommons.org/licenses/by/4.0/
+_SYMBOL = (
+    "            RRRRRR",
+    "           RR.....BB",
+    "          R........BB",
+    "         RR.......W.BB",
+    "         R........W..B",
+    " BBBB   ..........W.WB",
+    "BBBBBBBRRR..........WB",
+    "B...RRR  R...........B",
+    "RRRR.BBBBR..........B",
+    "RRR BBBRR .........BB",
+    "   R..RR  .......BBB",
+    "    RRR  BRRRBB.B",
+    "      BBBRR  BR",
+    "    BBBBRR  B R",
+    "    BB  RR BB RR",
+    "    BB  RR B  RR",
+    "     BRRR  BB RR",
+    "      RR    BBR",
 )
-_BANNER_COLOURS = ("#22d3ee", "#22d3ee", "#2dd4bf", "#2dd4bf", "#14b8a6", "#0d9488")
+_INK = {"R": "#ff405c", "B": "#6266ff", ".": "#423667", "W": "#ffffff"}
+_WORDMARK = (
+    " ▄████▄  █████▄   ▄████▄  ▄█████  ██  ██",
+    " ██  ██  ██  ██   ██  ██  ██      ██  ██",
+    " ██  ██  ██  ██   ██████  ▀████▄  ██████",
+    " ██ ▄██  ██  ██   ██  ██      ██  ██  ██",
+    " ▀█████  █████▀   ██  ██  █████▀  ██  ██",
+    "     ▀▀",
+)
+_BANNER_COLOURS = ("#9baaff", "#86baff", "#70ccff", "#56dcf0", "#40e1d2", "#2dd4bf")
 ACCENT = "#2dd4bf"
 
 MODE_PERSISTENT = "local persistent"
@@ -125,20 +150,53 @@ def _styled(console: Console) -> bool:
     return console.is_terminal and not console.no_color
 
 
-def print_banner(console: Console, version: str, subtitle: str = "") -> None:
-    """The QDash wordmark, the version, and an optional subtitle such as the mode."""
+def _symbol_row(top: str, bottom: str) -> Text:
+    """Pack two pixel rows into one terminal line, leaving empty pixels transparent."""
+    from itertools import zip_longest
+
     from rich.text import Text
 
-    console.print()
+    line = Text()
+    for upper, lower in zip_longest(top, bottom, fillvalue=" "):
+        if upper == " ":
+            line.append(" " if lower == " " else "▄", style=_INK.get(lower))
+        elif lower == " " or upper == lower:
+            line.append("▀" if lower == " " else "█", style=_INK[upper])
+        else:
+            line.append("▀", style=f"{_INK[upper]} on {_INK[lower]}")
+    return line
+
+
+def print_banner(console: Console, version: str, subtitle: str = "") -> None:
+    """Keep the logo and metadata together when the terminal has room."""
+    from rich.text import Text
+
     styled = _styled(console)
-    for line, colour in zip(BANNER, _BANNER_COLOURS, strict=True):
-        console.print(Text("  " + line, style=f"bold {colour}" if styled else ""))
-    caption = Text("  qubit calibration platform", style="dim" if styled else "")
-    if version and version != "unknown":
-        caption.append(f"  v{version}", style=f"bold {ACCENT}" if styled else "")
-    console.print(caption)
-    if subtitle:
-        console.print(Text("  " + subtitle, style="dim" if styled else ""))
+    release = f"v{version}" if version and version != "unknown" else ""
+    caption = "qubit calibration platform"
+    indent = 2
+    width = max(map(len, _SYMBOL)) + 3
+    details = (caption, release, subtitle)
+    console.print()
+    if styled and console.width >= indent + width + max(map(len, (*_WORDMARK, *details))):
+        rows = [
+            Text(line, style=colour)
+            for line, colour in zip(_WORDMARK, _BANNER_COLOURS, strict=True)
+        ]
+        rows.extend((Text(caption, style="dim"), Text(release, style=ACCENT), Text(subtitle)))
+        for top, bottom, label in zip(_SYMBOL[::2], _SYMBOL[1::2], rows, strict=True):
+            mark = _symbol_row(top, bottom)
+            if label:
+                mark.pad_right(width - mark.cell_len)
+                mark.append(label)
+            console.print(Text(" " * indent) + mark)
+    else:
+        heading = Text("  QDash", style=f"bold {ACCENT}" if styled else "")
+        if release:
+            heading.append(f"  {release}")
+        console.print(heading, soft_wrap=False)
+        if subtitle:
+            console.print(Text("  " + subtitle), soft_wrap=False)
     console.print()
 
 
