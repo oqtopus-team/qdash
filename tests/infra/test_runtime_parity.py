@@ -21,6 +21,7 @@ import pytest
 import yaml
 from typing_extensions import override
 
+from qdash.common.capabilities import MCP_URL_ENV
 from qdash.common.config import paths as common_paths
 from qdash.common.env_registry import (
     ENV_VARS,
@@ -30,7 +31,7 @@ from qdash.common.env_registry import (
 from qdash.common.plugins import registry as plugin_registry
 from qdash.common.work_pools import DEFAULT_WORK_POOL
 from qdash.config import Settings
-from qdash.runtime import caddy, cli, local, local_caddy, local_env, server, web
+from qdash.runtime import caddy, cli, local, local_caddy, local_env, local_mcp, mcp, server, web
 from qdash.runtime import paths as runtime_paths
 from qdash.runtime.config_cli import DEPRECATED_ENVS, view_json
 from qdash.runtime.config_view import ConfigOptions, resolve_view
@@ -86,6 +87,10 @@ TOPOLOGY_KEYS = frozenset(
         # Compose sets the worker pool on the container; `qdash worker start` sets it when it
         # starts (worker.resource_defaults, which must match, shows the value it applies).
         "mongo.max_pool_size",
+        # A managed instance runs its own qdash-mcp; in Compose the optional Agent Runtime
+        # serves /mcp, and .env.example configures none.
+        "capabilities.mcp.available",
+        "capabilities.mcp.reason",
     }
 )
 """The ``config view`` keys allowed to differ between Docker Compose and a managed instance."""
@@ -272,6 +277,8 @@ def test_runtime_variables_are_registered(tmp_path: Path) -> None:
         | set(runtime_paths.PATH_ENVS)
         | set(runtime_paths.PATH_LIST_ENVS)
         | {runtime_paths.HOME_ENV, web.UI_DIR_ENV, caddy.CADDY_PATH_ENV}
+        | {mcp.MCP_PATH_ENV, mcp.MCP_VERSION_ENV, MCP_URL_ENV}
+        | set(local_mcp.mcp_env({}, api_port=1, public_url="http://x", mcp_port=2))
         | {start_worker.WORKER_ROLE_ENV, start_worker.LOG_DIR_ENV, WORK_POOL_ENV}
         | {start_worker._PREFECT_LOG_FILE_ENV, "PREFECT_LOGGING_SETTINGS_PATH"}
         | set(start_worker.RESOURCE_DEFAULTS)

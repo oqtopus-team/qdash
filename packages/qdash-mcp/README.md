@@ -5,7 +5,9 @@ such as Claude Code, Codex, and Antigravity access to QDash: its reads, and its 
 approved by the user in the MCP client (see [Writes and approval](#writes-and-approval)). It
 runs in two modes:
 
-- **Remote** (Streamable HTTP at `/mcp`): runs inside the QDash Agent Runtime and is
+- **Remote** (Streamable HTTP at `/mcp`): runs inside the QDash Agent Runtime, or as
+  `qdash-mcp serve` beside `qdash server start` (see
+  [Run the remote endpoint on its own](#run-the-remote-endpoint-on-its-own)), and is
   published through Caddy at `<QDash URL>/mcp`. Each request carries the user's QDash token.
 - **Local** (stdio, the `qdash-mcp` command): runs on your machine with your QDash client
   configuration, the same `~/.config/qdash/config.toml` profiles pi CLI and the SDKs use.
@@ -218,6 +220,29 @@ these values are replaced by `[redacted]`: the profile's token, Cloudflare Acces
 password; the bearer token a username/password sign-in obtains; and the values of
 `QDASH_TOKEN`, `QDASH_API_TOKEN`, `QDASH_PASSWORD`, `QDASH_CF_ACCESS_CLIENT_SECRET`, and the
 variable `QDASH_PASSWORD_ENV` names.
+
+## Run the remote endpoint on its own
+
+`qdash-mcp serve` serves `/mcp` without the Agent Runtime, and `/health` (`200`, or `503` while it
+drains for a shutdown). `qdash server start` runs it behind its Caddy, from the standalone binary
+of the QDash release; `--mcp-path` names another binary and `--no-mcp` leaves it out.
+
+```text
+QDASH_BASE_URL=http://127.0.0.1:5715/api qdash-mcp serve [--host 127.0.0.1] [--port 8003]
+```
+
+`QDASH_MCP_HOST` and `QDASH_MCP_PORT` replace the defaults, `QDASH_WEB_URL` is the web UI address
+for links, and `QDASH_MCP_READ_ONLY` and `QDASH_MCP_CODE_MODE` work as below. The server holds no
+credential: every request carries its caller's QDash token.
+
+`task build-mcp-binary` compiles the command, its skills, and the Code Mode sandbox into
+`packages/qdash-mcp/dist/qdash-mcp`, which needs neither Bun nor a checkout. A source checkout or a
+beta of QDash has no released binary, so build one for it:
+
+```sh
+task build-mcp-binary
+qdash server start --mcp-path packages/qdash-mcp/dist/qdash-mcp
+```
 
 ## What it offers
 

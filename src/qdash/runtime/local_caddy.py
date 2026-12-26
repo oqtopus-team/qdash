@@ -4,7 +4,8 @@ Unless ``--no-proxy``, the local runtime (:mod:`qdash.runtime.local`) runs the o
 (:mod:`qdash.runtime.caddy`) as its last service before the worker, with the ``config/caddy``
 files of the Docker Compose stack, unchanged. Caddy listens on ``--host`` and the public port
 and serves the web UI at ``/``, the API at ``/api``, and Prefect at ``/prefect`` after a QDash
-access check; the API and Prefect listen on loopback only. The environment tells the
+access check, and the remote MCP endpoint at ``/mcp`` (:mod:`qdash.runtime.local_mcp`); the API,
+Prefect, and ``qdash-mcp`` listen on loopback only. The environment tells the
 Caddyfiles where this instance's upstreams and files are, so instances share nothing.
 
 With ``--dev`` and a managed Vite dev server, ``Caddyfile.dev`` takes the place of
@@ -21,6 +22,7 @@ from typing import TYPE_CHECKING
 from qdash.runtime import console as ui
 from qdash.runtime.caddy import CaddyError
 from qdash.runtime.local_env import LOOPBACK, PREFECT_SERVE_BASE
+from qdash.runtime.local_mcp import MCP_PATH, MCP_SERVICE
 from qdash.runtime.port_lock import PortLock
 from qdash.runtime.supervisor import ServiceSpec, StartupError, check_ports
 from qdash.runtime.vite import VITE_SERVICE, WILDCARD_HOSTS
@@ -111,8 +113,12 @@ def caddy_env(
     prefect_port: int,
     ui_dir: Path | None,
     vite_port: int | None,
+    mcp_upstream: str | None = None,
 ) -> dict[str, str]:
-    """The variables the Caddyfiles read, on top of the children's environment ``base``."""
+    """The variables the Caddyfiles read, on top of the children's environment ``base``.
+
+    ``mcp_upstream`` is the server that answers ``/mcp``; None when there is none.
+    """
     api = f"{LOOPBACK}:{api_port}"
     vite = {} if vite_port is None else {"QDASH_UI_UPSTREAM": f"{LOOPBACK}:{vite_port}"}
     return {
@@ -126,9 +132,10 @@ def caddy_env(
         "QDASH_API_UPSTREAM": api,
         "QDASH_PREFECT_UPSTREAM": f"{LOOPBACK}:{prefect_port}",
         **vite,
-        # No Agent Runtime runs here. Its default name could resolve to a foreign host on the
-        # local network and receive bearer tokens, so this instance's API answers /mcp: 404.
-        "QDASH_AGENT_RUNTIME_UPSTREAM": api,
+        # The Caddyfile's default, the Compose Agent Runtime, could resolve to a foreign host
+        # on the local network and receive bearer tokens, so without an MCP server this
+        # instance's API answers /mcp: 404.
+        "QDASH_AGENT_RUNTIME_UPSTREAM": mcp_upstream or api,
         "XDG_CONFIG_HOME": str(layout.caddy_dir / "config"),
         "XDG_DATA_HOME": str(layout.caddy_dir / "data"),
     }
@@ -204,6 +211,7 @@ def caddy_service(
     prefect_port: int,
     ui_dir: Path | None,
     vite_port: int | None,
+    mcp_upstream: str | None = None,
     ready: Callable[[str], Callable[[], bool]],
     port_lock: PortLock | None = None,
 ) -> ServiceSpec:
@@ -221,6 +229,7 @@ def caddy_service(
         prefect_port=prefect_port,
         ui_dir=ui_dir,
         vite_port=vite_port,
+        mcp_upstream=mcp_upstream,
     )
 
     reservation = port_lock or PortLock(port)
@@ -272,8 +281,9 @@ def proxied_endpoints(state: InstanceState, states: Mapping[str, str]) -> list[u
         VITE_SERVICE: ("Web UI (Vite, hot reload)", public),
         PROXIED_API_SERVICE: ("API", f"{public}/api"),
         "Prefect server": ("Prefect", f"{public}{PREFECT_SERVE_BASE}"),
+        MCP_SERVICE: ("Remote MCP", f"{public}{MCP_PATH}"),
     }
-    order = [VITE_SERVICE, PROXIED_API_SERVICE, "Prefect server"]
+    order = [VITE_SERVICE, PROXIED_API_SERVICE, "Prefect server", MCP_SERVICE]
     records = sorted(
         state.services, key=lambda r: order.index(r.name) if r.name in order else len(order)
     )

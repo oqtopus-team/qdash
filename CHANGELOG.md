@@ -239,22 +239,25 @@ Database migrations of 1.12.0, including the saved-flow import, are not reversed
   Reanalysis, manual correction, and the agent now open only figures inside the calibration data
   directory, as downloads already did; a symlink there that leads outside is refused.
 - Run QDash and its plugins on Python 3.13.
-- Try QDash without Docker, as a preview: `pip install qdash-app` and `qdash server start`, or
-  `uvx qdash-app server start --ephemeral`, create a local admin with a generated password.
-  `qdash server start --demo` adds the `demo-16q` chip on the `qubex_emulator` backend, which
-  runs the Qubex calibration tasks on a simulator; it needs the `qdash-app[emulator]` extra and
-  the `qubex` library, so until `qubex` is on PyPI it runs from a QDash checkout, and without the
-  plugin it exits before starting any service. `--dev` reloads the API on source changes in a
-  checkout and runs the web UI's Vite dev server with hot reload; `--demo --dev --ephemeral`
-  gives each worktree an isolated demo on its own ports. A managed Caddy 2.11.9 serves the web
-  UI, the API, and the Prefect UI at `/prefect`, for signed-in users, from one port with the
-  Docker Compose Caddyfiles; `--caddy-path` (`QDASH_CADDY_PATH`) names an installed one and
-  `--no-proxy` starts none. The web UI turns off the controls that need a service the server
-  lacks, such as the Agent or the metric script runner, and shows the reason; with Docker Compose
-  it does so for the Agent until the `agent` profile has started once. The server is
-  published on PyPI as `qdash-app` until the `qdash` name is available; it installs the `qdash`
-  Python package and the `qdash` command, plus a `qdash-app` alias. Docker Compose remains the
-  production path.
+- Try QDash without Docker, as a preview: `pip install qdash-app` and `qdash server start`, or `uvx
+  qdash-app server start --ephemeral`, create a local admin with a generated password. `qdash server
+  start --demo` adds the `demo-16q` chip on the `qubex_emulator` backend, which runs the Qubex
+  calibration tasks on a simulator; it needs the `qdash-app[emulator]` extra and the `qubex`
+  library, so until `qubex` is on PyPI it runs from a QDash checkout, and without the plugin it
+  exits before starting any service. `--dev` reloads the API on source changes in a checkout and
+  runs the web UI's Vite dev server with hot reload; `--demo --dev --ephemeral` gives each worktree
+  an isolated demo on its own ports. A managed Caddy 2.11.9 serves the web UI, the API, and the
+  Prefect UI at `/prefect`, for signed-in users, from one port with the Docker Compose Caddyfiles;
+  `--caddy-path` (`QDASH_CADDY_PATH`) names an installed one and `--no-proxy` starts none. It also
+  serves the remote MCP endpoint at `/mcp` with the standalone `qdash-mcp` binary of the same QDash
+  release, downloaded and checked at the first start; `--mcp-path` (`QDASH_MCP_PATH`) names another
+  binary, `--mcp-port` sets its port, `--no-mcp` starts none, and `QDASH_MCP_URL` or
+  `PI_AGENT_RUNTIME_URL` names a server to use instead. The web UI turns off the controls that need
+  a service the server lacks, such as the Agent or the metric script runner, and shows the reason;
+  with Docker Compose it does so for the Agent until the `agent` profile has started once. The
+  server is published on PyPI as `qdash-app` until the `qdash` name is available; it installs the
+  `qdash` Python package and the `qdash` command, plus a `qdash-app` alias. Docker Compose remains
+  the production path.
 - The API and worker images install same-commit wheels of QDash, built by the root
   `Dockerfile` (`api`, `worker-base`, and `worker` targets), instead of source copies on
   `PYTHONPATH`. The GHCR image names stay `qdash-api`, `qdash-workflow`, and

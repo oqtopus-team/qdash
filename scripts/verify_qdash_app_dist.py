@@ -635,7 +635,8 @@ def smoke_ephemeral(venv: Venv, work: Path, env: dict[str, str], timeout: float)
     def homes() -> list[Path]:
         return list(tmp.glob("qdash-ephemeral-*"))
 
-    args = ["--ephemeral", "--port", str(port)]
+    # The wheel is checked before its GitHub release, which holds qdash-mcp, is published.
+    args = ["--ephemeral", "--no-mcp", "--port", str(port)]
     with started_server(venv, args, work, env, log, homes) as server:
         wait_for_health(port, server, timeout)
         check_web(port)
@@ -660,6 +661,7 @@ def smoke_persistent(venv: Venv, work: Path, env: dict[str, str], timeout: float
     args = [
         "--home",
         str(home),
+        "--no-mcp",
         "--port",
         str(port),
         "--mongo-port",

@@ -3,6 +3,7 @@
  * `qdash://skills/<skill>/<path>` another Markdown document of it (such as a reference). The
  * documents are indexed and read once, when the server starts, from regular files under the
  * skills directory; a read only looks a URI up in that index, so no request names a path.
+ * The compiled binary carries the same files instead of a directory (embedded-skills.ts).
  */
 import { lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
@@ -17,6 +18,9 @@ const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 // A skill holds a handful of documents; these bounds only stop a broken tree from loading.
 const MAX_DEPTH = 4;
 const MAX_DOCUMENT_BYTES = 512 * 1024;
+
+/** Skill documents by path relative to the skills directory, with `/` separators. */
+export type SkillFiles = Readonly<Record<string, string>>;
 
 interface SkillDocument {
   readonly resource: Resource;
@@ -111,20 +115,35 @@ function markdownFiles(root: string, directory: string, depth: number): string[]
 
 /** Sort key of a document path: by skill, its SKILL.md first, then its other documents. */
 function listingKey(path: string): string {
-  const [skill, ...rest] = path.split(sep);
+  const [skill, ...rest] = path.split("/");
   const main = rest.length === 1 && rest[0] === "SKILL.md";
   return `${skill}/${main ? "0" : "1"}/${rest.join("/")}`;
 }
 
+/** Read the Markdown documents under `skillsDir`. */
+export function readSkillFiles(skillsDir: string): SkillFiles {
+  const root = realpathSync(skillsDir);
+  return Object.fromEntries(
+    markdownFiles(root, root, 0).map((path) => [
+      path.split(sep).join("/"),
+      readFileSync(join(root, path), "utf8"),
+    ]),
+  );
+}
+
 /** Index the skills under `skillsDir` (default: pi-qdash's). */
 export function loadSkillResources(skillsDir: string = piQdashSkillsDir()): SkillResources {
-  const root = realpathSync(skillsDir);
+  return skillResources(readSkillFiles(skillsDir));
+}
+
+/** Index the skills of `files`. */
+export function skillResources(files: SkillFiles): SkillResources {
   const documents = new Map<string, SkillDocument>();
-  const paths = markdownFiles(root, root, 0).sort((a, b) =>
+  const entries = Object.entries(files).sort(([a], [b]) =>
     listingKey(a).localeCompare(listingKey(b)),
   );
-  for (const path of paths) {
-    const segments = path.split(sep);
+  for (const [path, text] of entries) {
+    const segments = path.split("/");
     const [skill, ...rest] = segments;
     // Only documents of a skill directory; loose files at the root belong to no skill.
     if (!skill || rest.length === 0) continue;
@@ -132,7 +151,6 @@ export function loadSkillResources(skillsDir: string = piQdashSkillsDir()): Skil
     const uri = isSkill
       ? `${SKILL_URI_PREFIX}${skill}`
       : `${SKILL_URI_PREFIX}${segments.join("/")}`;
-    const text = readFileSync(join(root, path), "utf8");
     const meta = isSkill ? frontMatter(text) : {};
     const description = isSkill ? meta.description : markdownDescription(text);
     documents.set(uri, {

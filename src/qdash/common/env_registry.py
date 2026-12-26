@@ -42,7 +42,9 @@ Category = Literal[
     "compose",
     "system",
 ]
-Owner = Literal["api", "worker", "runtime", "caddy", "agent-runtime", "compose", "client", "plugin"]
+Owner = Literal[
+    "api", "worker", "runtime", "caddy", "agent-runtime", "mcp", "compose", "client", "plugin"
+]
 Kind = Literal["string", "path", "path-list", "url", "port", "positive-int", "int", "bool"]
 
 REDACTED = "***"
@@ -112,6 +114,8 @@ def _specs() -> tuple[EnvVarSpec, ...]:
           description="mongod binary instead of the pinned download"),
         s("QDASH_CADDY_PATH", "paths", ("runtime",), kind="path", host_only=True,
           description="caddy binary instead of the pinned download"),
+        s("QDASH_MCP_PATH", "paths", ("runtime",), kind="path", host_only=True,
+          description="qdash-mcp binary instead of the one of the QDash release"),
         s("XDG_DATA_HOME", "system", ("runtime",), kind="path", host_only=True),
         s("XDG_CONFIG_HOME", "system", ("runtime", "client"), kind="path", host_only=True),
         s("XDG_STATE_HOME", "system", ("worker",), kind="path", host_only=True),
@@ -130,6 +134,23 @@ def _specs() -> tuple[EnvVarSpec, ...]:
           description="Browser-facing Prefect UI; empty means <public_url>/prefect"),
         s("QDASH_MANAGED_PROXY", "public", ("api", "runtime"), kind="bool", host_only=True,
           description="Whether the managed instance runs its Caddy; the instance sets it"),
+        # Remote MCP: qdash-mcp, in the Agent Runtime or beside a managed instance
+        s("QDASH_MANAGED_MCP", "public", ("api", "runtime"), kind="bool", host_only=True,
+          description="Whether the managed instance runs its qdash-mcp; the instance sets it"),
+        s("QDASH_MCP_URL", "public", ("api", "runtime"), kind="url", host_only=True,
+          description="MCP server the managed Caddy serves at /mcp instead of its qdash-mcp"),
+        s("QDASH_MCP_VERSION", "public", ("runtime",), host_only=True,
+          description="QDash release whose qdash-mcp is downloaded; default the installed one"),
+        s("QDASH_MCP_HOST", "public", ("mcp",), default="127.0.0.1",
+          description="Interface qdash-mcp serve binds"),
+        s("QDASH_MCP_PORT", "public", ("mcp",), default="8003", kind="port",
+          description="Port qdash-mcp serve binds"),
+        s("QDASH_MCP_READ_ONLY", "public", ("mcp", "agent-runtime"), kind="bool",
+          description="1 or true offers MCP clients the read-only tools only"),
+        s("QDASH_MCP_CODE_MODE", "public", ("mcp", "agent-runtime"), kind="bool",
+          description="0 or false leaves out qdash_search and qdash_execute"),
+        s("QDASH_WEB_URL", "public", ("mcp", "agent-runtime"), kind="url",
+          description="QDash web UI address for links in MCP tool results"),
         s("API_CORS_ORIGINS", "api", ("api",), description="Allowed CORS origins"),
         s("UI_DEV_PORT", "ui", ("runtime",), default="5713", kind="port", host_only=True,
           description="Vite dev server of qdash server start --dev"),
@@ -278,7 +299,7 @@ def _specs() -> tuple[EnvVarSpec, ...]:
         s("GITHUB_USER", "integration", ("api",)),
         s("QDASH_GIT_TOKEN", "integration", ("api",), secret=True),
         # SDK and API clients; never read by a server process
-        s("QDASH_BASE_URL", "client", ("client", "agent-runtime"), kind="url",
+        s("QDASH_BASE_URL", "client", ("client", "agent-runtime", "mcp"), kind="url",
           client_only=True),
         s("QDASH_API_TOKEN", "client", ("client",), secret=True, client_only=True),
         s("QDASH_USERNAME", "client", ("client",), client_only=True),

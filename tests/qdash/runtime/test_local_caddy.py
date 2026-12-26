@@ -21,6 +21,7 @@ from qdash.runtime.config_view import settings_from
 from qdash.runtime.instance import InstanceLayout, InstanceState, SupervisorError
 from qdash.runtime.local import LocalOptions, Plan, Ports
 from qdash.runtime.local_caddy import CADDY_SERVICE, PROXIED_API_SERVICE, ProxyPlan
+from qdash.runtime.local_mcp import McpPlan
 from qdash.runtime.local_mongo import MongoCredentials
 from qdash.runtime.processes import ProcessRecord
 from qdash.runtime.server import ServerOptions
@@ -34,6 +35,7 @@ PORTS = Ports(api=15715, prefect=14200, mongo=17018, api_internal=16715)
 INHERITED = (
     "QDASH_PORT", "API_PORT", "UI_PORT", "CLIENT_URL", "QDASH_PREFECT_PUBLIC_URL", "API_CORS_ORIGINS", "ENV", "TIMEZONE",
     "DEFAULT_THEME", "NEXT_PUBLIC_DEFAULT_THEME", "PREFECT_SERVER_UI_STATIC_DIRECTORY",
+    "QDASH_MCP_URL", "PI_AGENT_RUNTIME_URL",
 )  # fmt: skip
 
 
@@ -114,7 +116,7 @@ def test_the_caddyfile_variables_point_at_this_instance(plan: Plan) -> None:
 
 
 def test_mcp_requests_never_leave_the_instance(plan: Plan, monkeypatch: pytest.MonkeyPatch) -> None:
-    """They carry bearer tokens, and no Agent Runtime runs here."""
+    """They carry bearer tokens, and this plan has no MCP server."""
     monkeypatch.setenv("QDASH_AGENT_RUNTIME_UPSTREAM", "agent-runtime:8002")
     env = _steps(plan)[CADDY_SERVICE].env
     assert env["QDASH_AGENT_RUNTIME_UPSTREAM"] == env["QDASH_API_UPSTREAM"]
@@ -308,6 +310,8 @@ def prepared(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str | None
     monkeypatch.setattr(mongod, "mongod_version", lambda _path: (9, 0, 8))
     monkeypatch.setattr(local, "check_ports", lambda _ports: None)
     monkeypatch.setattr(local, "prepare_proxy", prepare_proxy)
+    qdash_mcp = McpPlan(Path("/opt/qdash-mcp"), "1.12.0")
+    monkeypatch.setattr(local, "prepare_mcp", lambda *_a, **_k: qdash_mcp)
     return requests
 
 

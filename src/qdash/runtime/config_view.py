@@ -70,6 +70,8 @@ class ConfigOptions:
     """Resolve as ``qdash server start --external`` or a container: no managed instance."""
     proxy: bool = True
     """Resolve as an instance behind the managed Caddy; False as with ``--no-proxy``."""
+    mcp: bool = True
+    """Resolve as an instance that may run its own ``qdash-mcp``; False as with ``--no-mcp``."""
     ui: bool | None = None
     """With ``external``, ``--ui`` or ``--no-ui`` as in ``qdash server start``; else a UI if found."""
     ui_dir: str | None = None
@@ -97,6 +99,7 @@ class ConfigInputs:
     env_file_names: frozenset[str]
     cli_names: frozenset[str]
     proxy: bool = True
+    mcp: bool = True
     served_ui: Path | None = None
     """With ``--external``, the built UI ``qdash server start`` would serve; None without one."""
 
@@ -162,6 +165,7 @@ def load_inputs(
         env_file_names=env_file_names,
         cli_names=cli_names,
         proxy=options.proxy,
+        mcp=options.mcp,
         served_ui=served_ui,
     )
 
@@ -204,6 +208,8 @@ def effective_environment(inputs: ConfigInputs) -> dict[str, str]:
         Ports,
     )
     from qdash.runtime.local_env import public_port_from_env, service_env
+    from qdash.runtime.local_mcp import runs_managed_mcp
+    from qdash.runtime.mcp import unreleased_problem
     from qdash.runtime.server import ServerOptionsError
 
     try:
@@ -213,7 +219,13 @@ def effective_environment(inputs: ConfigInputs) -> dict[str, str]:
     layout = InstanceLayout(inputs.home)
     ports = Ports(api=api_port, prefect=DEFAULT_PREFECT_PORT, mongo=DEFAULT_MONGO_PORT)
     return service_env(
-        layout, ports, stored_credentials(layout), inputs.environ, proxy=inputs.proxy
+        layout,
+        ports,
+        stored_credentials(layout),
+        inputs.environ,
+        proxy=inputs.proxy,
+        managed_mcp=runs_managed_mcp(inputs.environ, proxy=inputs.proxy, mcp=inputs.mcp)
+        and unreleased_problem(environ=inputs.environ) is None,
     )
 
 
@@ -350,7 +362,9 @@ def capabilities_section(
     """The features the API would report, and in ``sources`` what decides each of them."""
     from qdash.common.capabilities import (
         AGENT_RUNTIME_URL_ENV,
+        MANAGED_MCP_ENV,
         MANAGED_PROXY_ENV,
+        MCP_URL_ENV,
         METRIC_RUNNER_MODE_ENV,
         METRIC_RUNNER_SOCKET_ENV,
         resolve_runtime_capabilities,
@@ -358,7 +372,13 @@ def capabilities_section(
 
     decided_by = {
         "agent_runtime": (AGENT_RUNTIME_URL_ENV,),
-        "mcp": (AGENT_RUNTIME_URL_ENV, MANAGED_PROXY_ENV, UI_DIR_ENV),
+        "mcp": (
+            MCP_URL_ENV,
+            AGENT_RUNTIME_URL_ENV,
+            MANAGED_MCP_ENV,
+            MANAGED_PROXY_ENV,
+            UI_DIR_ENV,
+        ),
         "metric_script_runner": (METRIC_RUNNER_MODE_ENV, METRIC_RUNNER_SOCKET_ENV),
         "prefect_proxy": (MANAGED_PROXY_ENV, UI_DIR_ENV),
     }

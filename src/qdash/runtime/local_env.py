@@ -35,6 +35,8 @@ PREFECT_UI_API_URL_ENV = "PREFECT_SERVER_UI_API_URL"
 """The Prefect API address the Prefect UI calls from the browser."""
 MANAGED_PROXY_ENV = "QDASH_MANAGED_PROXY"
 """Tells the API whether the managed Caddy runs, as in ``qdash.common.capabilities``."""
+MANAGED_MCP_ENV = "QDASH_MANAGED_MCP"
+"""Tells the API whether the managed ``qdash-mcp`` runs, as in ``qdash.common.capabilities``."""
 PREFECT_SERVE_BASE = "/prefect"
 """Where Caddy serves Prefect; ``compose.yaml`` sets the same base path."""
 
@@ -48,7 +50,7 @@ DEMO_DROPPED_NAMES = (
     "QUBEX_CONFIG_PATH", "CONFIG_PATH", "HARDWARE_CONFIG_TYPE", "QDASH_CONFIG_DIR",
     "QDASH_CONFIG_OVERRIDE_DIR", "QDASH_CONFIG_OVERRIDE_PATH", "CONFIG_REPO_URL",
     "KNOWLEDGE_REPO_URL", "GITHUB_TOKEN", "GITHUB_USER", "QDASH_GIT_TOKEN", "TUNNEL_TOKEN",
-    "PI_AGENT_RUNTIME_URL", "AGENT_RUNTIME_TOKEN", "AGENT_RUNTIME_TOKEN_FILE",
+    "PI_AGENT_RUNTIME_URL", "AGENT_RUNTIME_TOKEN", "AGENT_RUNTIME_TOKEN_FILE", "QDASH_MCP_URL",
     "QDASH_ADMIN_USERNAME", "QDASH_ADMIN_PASSWORD", "POSTGRES_USER", "POSTGRES_PASSWORD",
 )  # fmt: skip
 """Lab configuration, service addresses, tokens, and admin logins an ephemeral demo never inherits.
@@ -93,6 +95,7 @@ def service_env(
     ui_port: int | None = None,
     isolated_demo: bool = False,
     proxy: bool = False,
+    managed_mcp: bool = False,
     public_host: str = LOOPBACK,
 ) -> dict[str, str]:
     """The environment of the children; ``credentials`` only for those that use MongoDB.
@@ -106,6 +109,8 @@ def service_env(
     links go to the managed Prefect server (``QDASH_PREFECT_PUBLIC_URL``), since nothing serves
     ``/prefect`` then, unless that is set; when it is, the Prefect UI calls its API at
     ``<that URL>/api``, so a reverse proxy in front of the Prefect server serves both.
+
+    ``managed_mcp`` says whether the instance runs its own ``qdash-mcp`` behind that Caddy.
 
     ``public_host`` is the host of the address the services table shows. Links to the port this
     instance serves use it, because the sign-in cookie belongs to one host: ``localhost`` and
@@ -154,6 +159,7 @@ def service_env(
         "PREFECT_SERVER_API_HOST": LOOPBACK,
         "PREFECT_SERVER_API_PORT": str(ports.prefect),
         MANAGED_PROXY_ENV: "true" if proxy else "false",
+        MANAGED_MCP_ENV: "true" if managed_mcp else "false",
     }
     if not env.get("MONGO_DB_NAME", "").strip():
         env["MONGO_DB_NAME"] = "qdash"
@@ -262,6 +268,7 @@ def explicit_ports(
             ("prefect", local.prefect_port),
             ("mongo", local.mongo_port),
             ("ui_dev", local.ui_dev_port if ui_dev else None),
+            ("mcp_internal", local.mcp_port),
         )
         if value is not None
     }

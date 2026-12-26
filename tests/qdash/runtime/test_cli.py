@@ -281,7 +281,7 @@ def test_server_start_local_options(monkeypatch: pytest.MonkeyPatch, tmp_path: P
     argv = [
         "server", "start", "--no-worker", "--home", str(tmp_path), "--mongod-path", "/m/mongod",
         "--mongo-port", "17018", "--prefect-port", "14200", "--port", "15715", "--no-ui",
-        "--caddy-path", "/c/caddy",
+        "--caddy-path", "/c/caddy", "--mcp-path", "/m/qdash-mcp", "--mcp-port", "18003",
     ]  # fmt: skip
     assert cli.main(argv) == 0
     server, local = calls[0]
@@ -293,6 +293,8 @@ def test_server_start_local_options(monkeypatch: pytest.MonkeyPatch, tmp_path: P
         mongo_port=17018,
         prefect_port=14200,
         caddy_path="/c/caddy",
+        mcp_path="/m/qdash-mcp",
+        mcp_port=18003,
     )
 
 
@@ -303,6 +305,18 @@ def test_no_proxy_leaves_caddy_out(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("QDASH_CADDY_PATH", "/c/caddy")
     assert cli.main(["server", "start", "--no-proxy"]) == 0
     assert calls == [(ServerOptions(), LocalOptions(proxy=False))]
+
+
+def test_no_mcp_leaves_qdash_mcp_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _record_local(monkeypatch)
+    assert LocalOptions().mcp is True
+    monkeypatch.setenv("QDASH_MCP_PATH", "/m/qdash-mcp")
+    assert cli.main(["server", "start", "--no-mcp"]) == 0
+    assert cli.main(["server", "start", "--no-mcp", "--no-proxy"]) == 0
+    assert calls == [
+        (ServerOptions(), LocalOptions(mcp=False)),
+        (ServerOptions(), LocalOptions(mcp=False, proxy=False)),
+    ]
 
 
 def test_server_start_demo_dev_ephemeral(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -350,6 +364,14 @@ def test_demo_without_the_emulator_fails_before_anything_starts(
         (["--external", "--caddy-path", "c"], "--caddy-path cannot be combined"),
         (["--external", "--no-proxy"], "--no-proxy cannot be combined with --external"),
         (["--no-proxy", "--caddy-path", "c"], "--no-proxy starts no Caddy"),
+        (["--external", "--no-mcp"], "--no-mcp cannot be combined with --external"),
+        (["--external", "--mcp-path", "m"], "--mcp-path cannot be combined"),
+        (["--external", "--mcp-port", "8003"], "--mcp-port cannot be combined"),
+        (["--no-mcp", "--mcp-path", "m"], "--no-mcp starts no qdash-mcp"),
+        (["--no-mcp", "--mcp-port", "8003"], "--no-mcp starts no qdash-mcp"),
+        (["--no-proxy", "--mcp-path", "m"], "--no-proxy starts no qdash-mcp"),
+        (["--no-proxy", "--mcp-port", "8003"], "--no-proxy starts no qdash-mcp"),
+        (["--mcp-port", "0"], "--mcp-port must be between 1 and 65535"),
         (["--ephemeral", "--home", "h"], "--ephemeral uses a temporary home"),
         (["--mongo-port", "0"], "--mongo-port must be between 1 and 65535"),
         (["--prefect-port", "70000"], "--prefect-port must be between 1 and 65535"),

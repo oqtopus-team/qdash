@@ -4,9 +4,9 @@ description: "How to install the qdash-app package, start QDash with qdash serve
 ---
 
 `qdash server start` runs a complete QDash instance on one machine without Docker: MongoDB, a
-Prefect server, the API, the worker, and a Caddy proxy that serves the web UI, the API, and the
-Prefect UI from one address. Use it to evaluate QDash or to try calibration workflows on a
-simulated chip.
+Prefect server, the API, the worker, a standalone `qdash-mcp` server, and a Caddy proxy that
+serves the web UI, the API, the Prefect UI, and the remote MCP endpoint (`/mcp`) from one
+address. Use it to evaluate QDash or to try calibration workflows on a simulated chip.
 
 <Aside type="caution">
 Running without Docker is a preview. Docker Compose remains the supported path for production
@@ -15,8 +15,9 @@ and laboratory hardware; use the [Docker Compose setup](/user-guide/setup/) ther
 
 ## Check the Platform
 
-The command downloads the official MongoDB and Caddy builds for the host on first start. Caddy
-publishes one for every platform below, so the command runs where MongoDB publishes one:
+The command downloads the official MongoDB, Caddy, and `qdash-mcp` builds for the host on first
+start. Caddy and `qdash-mcp` publish builds for every platform below, so the command runs where
+MongoDB publishes one:
 
 | Platform | Architectures |
 | --- | --- |
@@ -29,12 +30,15 @@ It needs Python 3.11, 3.12, or 3.13. Windows is not supported yet; use WSL with 
 another Linux distribution, point `--mongod-path` (or `QDASH_MONGOD_PATH`) at an installed
 `mongod`.
 
-The first start downloads MongoDB to `~/.cache/qdash/mongod` and Caddy 2.11.9 to
-`~/.cache/qdash/caddy` (under `$XDG_CACHE_HOME` when it is set), and checks both against pinned
-SHA-256 digests. Later starts reuse them, so they work offline. On a host without internet
-access, install MongoDB 9.0 and Caddy from your own mirror and pass their binaries with
-`--mongod-path` and `--caddy-path` (or `QDASH_CADDY_PATH`) instead. To run without Caddy, see
-[Start Without the Proxy](#start-without-the-proxy).
+The first start downloads MongoDB to `~/.cache/qdash/mongod`, Caddy 2.11.9 to
+`~/.cache/qdash/caddy`, and `qdash-mcp` (matching the installed QDash release) to
+`~/.cache/qdash/mcp` (under `$XDG_CACHE_HOME` when it is set), and verifies each archive against
+its SHA-256 digest. Later starts reuse them, so they work offline. On a host without internet
+access, install MongoDB 9.0, Caddy, and `qdash-mcp` from your own mirror and pass their binaries
+with `--mongod-path`, `--caddy-path` (or `QDASH_CADDY_PATH`), and `--mcp-path` (or
+`QDASH_MCP_PATH`) instead. In a source checkout without a matching release, build `qdash-mcp`
+with `task build-mcp-binary` and pass `--mcp-path`, or start with `--no-mcp`. To run without
+Caddy, see [Start Without the Proxy](#start-without-the-proxy).
 
 ## Install QDash
 
@@ -178,28 +182,38 @@ earlier recorded with a `/app/calib_data/...` path need no conversion and open o
 result recorded with another absolute path, such as one a worker outside Docker wrote, does not
 open after the move.
 
-## Open the Web UI, API, and Prefect
+## Open the Web UI, API, Prefect, and Remote MCP
 
-Caddy is the only service browsers reach. It listens on `--port`, else `QDASH_PORT`, else the
-legacy `API_PORT`, `5715` by default, and on the interface `--host` names, `127.0.0.1` by
-default. Docker Compose publishes its Caddy on the same `QDASH_PORT`, so one `.env` gives both
-deployments the same address:
+Caddy is the only service browsers and remote MCP clients reach. It listens on `--port`, else
+`QDASH_PORT`, else the legacy `API_PORT`, `5715` by default, and on the interface `--host` names,
+`127.0.0.1` by default. Docker Compose publishes its Caddy on the same `QDASH_PORT`, so one `.env`
+gives both deployments the same address:
 
 | Address | Serves |
 | --- | --- |
 | `http://127.0.0.1:5715` | Web UI |
 | `http://127.0.0.1:5715/api` | API |
 | `http://127.0.0.1:5715/prefect` | Prefect UI, for signed-in QDash users |
+| `http://127.0.0.1:5715/mcp` | Remote MCP endpoint (Streamable HTTP), for external MCP clients with a QDash bearer token |
 
 As with Docker Compose, administrators can change Prefect objects and other users can only read
-them. The API and the Prefect server themselves listen on `127.0.0.1` only, on ports of their
-own.
+them. The API, the Prefect server, and `qdash-mcp` themselves listen on `127.0.0.1` only, on ports
+of their own.
+
+By default, Caddy proxies `/mcp` to the managed `qdash-mcp` process, which serves QDash's tools,
+skills, and read-only Code Mode (`qdash_search`, `qdash_execute`) in an in-process QuickJS
+sandbox without Docker, Bun, or an LLM API key. To use an external MCP server, set `QDASH_MCP_URL`
+(highest priority) or `PI_AGENT_RUNTIME_URL` (second priority); both accept an `http://` or
+`https://` origin with no path (or `/mcp`), and Caddy forwards caller bearer tokens to that
+upstream, so point them only at trusted services. When either variable is set, `qdash server
+start` does not start a managed `qdash-mcp`. Pass `--no-mcp` to disable the managed `qdash-mcp`
+server without affecting an external `QDASH_MCP_URL` or `PI_AGENT_RUNTIME_URL`.
 
 ### Start Without the Proxy
 
-`--no-proxy` starts no Caddy and downloads none. The API then serves the web UI on that port,
-and `/prefect` is not available: open the **Prefect server** address in the services table
-instead.
+`--no-proxy` starts no Caddy and no managed `qdash-mcp`, and downloads neither. The API then
+serves the web UI on that port, and `/prefect` and `/mcp` are not available: open the **Prefect
+server** address in the services table instead.
 
 <Aside type="caution">
 The Prefect server has no sign-in of its own. With `--no-proxy`, anyone who reaches its port can
@@ -317,7 +331,8 @@ qdash server config view --env-file ~/qdash/qdash.env --show-sources
 ```
 
 `qdash server config validate` checks the same configuration. It exits with status 1 on an
-error, such as an invalid port, a `QDASH_CADDY_PATH` that is not an executable file, a home or override directory inside `~/.config/qdash`, an
+error, such as an invalid port, a `QDASH_CADDY_PATH` or `QDASH_MCP_PATH` that is not an executable
+file, a home or override directory inside `~/.config/qdash`, an
 override YAML file that does not parse, or a plugin configuration that cannot load, such as a
 `plugins/*.yaml` file with an unknown setting or a `config` that an enabled, installed plugin's
 `config_schema` rejects. The messages name the plugin and the setting, never its value. It only
@@ -333,18 +348,18 @@ qdash server config validate --env-file ~/qdash/qdash.env
 ```
 
 Both commands accept `--home`, `--env-file`, and the directory options of `qdash server start`,
-so you can check another instance before you start it. Pass `--no-proxy` if you start the
-instance with it. `--json` prints the result for scripts, and `--external` evaluates the
-environment as `--external` or a container uses it. With `--external`, also pass the `--no-ui` or
-`--ui-dir` you start the server with. For a container, pass `--no-ui`: its proxy serves the web UI
-and `/prefect`.
+so you can check another instance before you start it. Pass `--no-proxy` or `--no-mcp` if you
+start the instance with those flags. `--json` prints the result for scripts, and `--external`
+evaluates the environment as `--external` or a container uses it. With `--external`, also pass the
+`--no-ui` or `--ui-dir` you start the server with. For a container, pass `--no-ui`: its proxy
+serves the web UI and `/prefect`.
 
 ### Find the Logs
 
 `logs/` in the home holds the output of each service, such as `server.log` for the API,
-`caddy.log` for the proxy, and `worker-stdout.log` for the worker, next to the logs QDash writes itself: `api.log`,
-`worker.log`, and `prefect.log` for flow runs. `--log-dir` or `QDASH_LOG_DIR` moves the logs
-QDash writes.
+`caddy.log` for the proxy, `mcp.log` for `qdash-mcp`, and `worker-stdout.log` for the worker,
+next to the logs QDash writes itself: `api.log`, `worker.log`, and `prefect.log` for flow runs.
+`--log-dir` or `QDASH_LOG_DIR` moves the logs QDash writes.
 
 ## Run Multiple Instances on One Host
 
@@ -514,18 +529,23 @@ another device.
 
 The services table lists these under **Not available**:
 
-- The [AI Agent](/user-guide/setup/ai/) and its remote MCP endpoint (`/mcp`) run in the Agent
-  Runtime container.
-- Metric scripts run only in the isolated metric runner container. You can open and copy a
-  script and change its name, description, and visibility, but not run it or save changed code.
+- The [AI Agent](/user-guide/setup/ai/) (in-app chat, evaluations, and agent-sandbox) runs in the
+  Agent Runtime container.
+- Metric scripts run only in the isolated metric runner container (`metric-runner`). You can open
+  and copy a script and change its name, description, and visibility, but not run it or save
+  changed code.
 
-With `--no-proxy`, the table also lists the Prefect UI at `/prefect`.
+With `--no-proxy`, the table also lists the Prefect UI at `/prefect` and the remote MCP endpoint
+at `/mcp`. With `--no-mcp` (or in an unreleased source checkout without `--mcp-path`), the table
+lists `/mcp` unless `QDASH_MCP_URL` or `PI_AGENT_RUNTIME_URL` routes it to an external server.
 
 The web UI turns off the controls that need a missing feature and shows the reason. For scripts,
 `capabilities` in the output of `qdash server config view --json` has `available` and `reason`
-for each feature. The Agent counts as available when the API has both its address
-(`PI_AGENT_RUNTIME_URL`) and its credential (`AGENT_RUNTIME_TOKEN` or `AGENT_RUNTIME_TOKEN_FILE`);
-QDash does not check that it is running.
+for each feature. `capabilities.mcp` is independent of `capabilities.agent_runtime`: it reports
+`available: true` whenever the proxy routes `/mcp` to the managed `qdash-mcp` process,
+`QDASH_MCP_URL`, or `PI_AGENT_RUNTIME_URL`. The AI Agent (`agent_runtime`) counts as available
+when the API has both its address (`PI_AGENT_RUNTIME_URL`) and its credential
+(`AGENT_RUNTIME_TOKEN` or `AGENT_RUNTIME_TOKEN_FILE`); QDash does not check that it is running.
 
 ## Upgrade and Roll Back
 
