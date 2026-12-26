@@ -9,11 +9,11 @@ the API starts, only in managed local mode (never with ``--external`` or in Dock
 Every step is idempotent and never overwrites what exists:
 
 - On a database without any user, it creates the ``admin`` user with a random password and
-  the ``Local`` project it owns, through the same user repository and ``ProjectService`` the
-  API uses. The password is written only to the credentials file (mode ``0600``) and is
-  never printed or logged. When any user exists, or ``QDASH_ADMIN_USERNAME`` names the
-  operator's own admin, nothing is created; the one exception is the admin a run interrupted
-  before linking its project, which a retry completes.
+  the ``Local`` project it owns, through ``qdash.api.services.admin_bootstrap``, which the API
+  uses for the ``QDASH_ADMIN_USERNAME`` admin. The password is written only to the credentials
+  file (mode ``0600``) and is never printed or logged. When any user exists, or
+  ``QDASH_ADMIN_USERNAME`` names the operator's own admin, nothing is created; the one
+  exception is the admin a run interrupted before linking its project, which a retry completes.
 - ``--demo`` adds the ``demo-16q`` chip (topology ``square-lattice-mux-16``) on the
   ``qubex_emulator`` backend of the ``qdash-qubex-emulator`` plugin: the chip's directory in
   the configuration tree (``CONFIG_PATH``), written from the plugin's ``qubex_emulator``
@@ -41,10 +41,12 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from qdash.plugin_sdk import BaseTask
+    from qdash.repository.project import ProjectRecord
     from qdash.repository.user import UserRecord
 
 ADMIN_USERNAME = "admin"
 LOCAL_PROJECT_NAME = "Local"
+LOCAL_PROJECT_DESCRIPTION = "Created by `qdash server start` on first run."
 DEMO_CHIP_ID = "demo-16q"
 DEMO_TOPOLOGY_ID = "square-lattice-mux-16"
 DEMO_CHIP_SIZE = 16
@@ -127,32 +129,7 @@ def _env_admin_configured(environ: Mapping[str, str]) -> bool:
     return bool(environ.get("QDASH_ADMIN_USERNAME", "").strip())
 
 
-def _link_local_project(user: UserRecord, report: BootstrapReport) -> None:
-    """Make the admin's ``Local`` project its default project, creating it when missing.
-
-    A ``Local`` project the admin already owns, left by a run interrupted after creating it,
-    is reused and its owner membership restored, so a retry never creates a second one.
-    """
-    from qdash.api.lib.errors import ConflictError
-    from qdash.api.services.project_service import ProjectService
-    from qdash.repository.project import MongoProjectRepository
-
-    service = ProjectService()
-    try:
-        project = service.create_project(
-            owner_username=user.username,
-            name=LOCAL_PROJECT_NAME,
-            description="Created by `qdash server start` on first run.",
-        )
-    except ConflictError:
-        existing = MongoProjectRepository().find_one(
-            {"owner_user_id": user.user_id, "name": LOCAL_PROJECT_NAME}
-        )
-        if existing is None:
-            raise
-        service.ensure_owner_membership(existing)
-        project = existing
-    service.set_user_default_project(user, project.project_id)
+def _report_project(report: BootstrapReport, user: UserRecord, project: ProjectRecord) -> None:
     report.project_id = project.project_id
     report.owner = user.username
 
@@ -193,20 +170,19 @@ def ensure_local_admin(
     When users exist, only the local admin an interrupted run left without a default project
     is completed; every other user is left as it is.
     """
-    from pymongo.errors import DuplicateKeyError
+    from qdash.api.services.admin_bootstrap import (
+        create_admin_with_project,
+        link_default_project,
+    )
+    from qdash.repository.user import MongoUserRepository
 
-    from qdash.api.lib.auth import get_password_hash
-    from qdash.datamodel.system_info import SystemInfoModel
-    from qdash.datamodel.user import SystemRole, generate_user_id
-    from qdash.repository.user import MongoUserRepository, UserRecord
-
-    users = MongoUserRepository()
-    if users.count() > 0:
+    if MongoUserRepository().count() > 0:
         unfinished = _unfinished_local_admin(credentials_file)
         if unfinished is None:
             report.admin = "skipped (users already exist)"
             return
-        _link_local_project(unfinished, report)
+        project = link_default_project(unfinished, LOCAL_PROJECT_NAME, LOCAL_PROJECT_DESCRIPTION)
+        _report_project(report, unfinished, project)
         report.admin = f"completed {unfinished.username!r} (password in {credentials_file})"
         return
     if _env_admin_configured(environ):
@@ -220,21 +196,17 @@ def ensure_local_admin(
         credentials = AdminCredentials(ADMIN_USERNAME, secrets.token_urlsafe(PASSWORD_BYTES))
         write_admin_credentials(credentials_file, credentials)
 
-    user = UserRecord(
-        user_id=generate_user_id(),
-        username=credentials.username,
-        hashed_password=get_password_hash(credentials.password),
-        access_token=secrets.token_urlsafe(32),
+    result = create_admin_with_project(
+        credentials.username,
+        credentials.password,
         display_name="Local administrator",
-        system_role=SystemRole.ADMIN,
-        system_info=SystemInfoModel(),
+        project_name=LOCAL_PROJECT_NAME,
+        project_description=LOCAL_PROJECT_DESCRIPTION,
     )
-    try:
-        users.insert(user)
-    except DuplicateKeyError:
+    if result.user is None or result.project is None:
         report.admin = f"skipped ({credentials.username!r} already exists)"
         return
-    _link_local_project(user, report)
+    _report_project(report, result.user, result.project)
     report.admin = f"created {credentials.username!r} (password in {credentials_file})"
 
 

@@ -30,7 +30,7 @@ from qdash.common.env_registry import (
 from qdash.common.plugins import registry as plugin_registry
 from qdash.common.work_pools import DEFAULT_WORK_POOL
 from qdash.config import Settings
-from qdash.runtime import caddy, cli, local, local_caddy, local_env, web
+from qdash.runtime import caddy, cli, local, local_caddy, local_env, server, web
 from qdash.runtime import paths as runtime_paths
 from qdash.runtime.config_cli import view_json
 from qdash.runtime.config_view import ConfigOptions, resolve_view
@@ -48,6 +48,7 @@ CADDYFILE_COMMON = REPO_ROOT / "config" / "caddy" / "Caddyfile.common"
 CADDY_ENTRYPOINT = REPO_ROOT / "config" / "caddy" / "entrypoint.sh"
 ENV_EXAMPLES = (REPO_ROOT / ".env.example", REPO_ROOT / "deploy" / ".env.example")
 COMPOSE = REPO_ROOT / "compose.yaml"
+DOCKERFILE = REPO_ROOT / "Dockerfile"
 
 SYSTEM_ENVS = frozenset({"PATH"})
 """Set by ``service_env`` for the operating system, not QDash: not in the registry."""
@@ -348,6 +349,59 @@ def test_compose_and_managed_views_differ_only_in_topology(tmp_path: Path) -> No
     assert docker["backend.default_backend"] == native["backend.default_backend"]
     assert docker["mongo.host"] == "mongo"
     assert native["mongo.host"] == "127.0.0.1"
+
+
+def _image_api_command() -> list[str]:
+    """The ``CMD`` of the Dockerfile's ``api`` stage."""
+    text = DOCKERFILE.read_text(encoding="utf-8")
+    stage = re.search(r"^FROM \S+ AS api$(.*?)(?=^FROM )", text, flags=re.MULTILINE | re.DOTALL)
+    assert stage is not None
+    (command,) = re.findall(r"^CMD (\[.*\])$", stage.group(1), flags=re.MULTILINE)
+    return [str(argument) for argument in json.loads(command)]
+
+
+def _compose_api_command(environ: Mapping[str, str]) -> list[str]:
+    service = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"]["api"]
+    return [_interpolate(argument, environ) for argument in service["command"]]
+
+
+def _container_options(command: list[str]) -> server.ServerOptions:
+    assert command[0] == "qdash"
+    options = cli._server_options(cli._parser().parse_args(command[1:]))
+    server.validate_options(options)
+    return options
+
+
+@pytest.mark.parametrize("environ", [{}, {"API_PORT": "6000", "API_WORKERS": "2"}])
+def test_the_image_and_compose_start_the_same_api_server(
+    monkeypatch: pytest.MonkeyPatch, environ: dict[str, str]
+) -> None:
+    for name in ("API_PORT", "API_WORKERS"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in environ.items():
+        monkeypatch.setenv(name, value)
+    image = _container_options(_image_api_command())
+    compose = _container_options(_compose_api_command(environ))
+
+    # Both migrate first; an ENTRYPOINT would also migrate for one-off commands.
+    assert not image.skip_migrations
+    assert not compose.skip_migrations
+    port, workers = environ.get("API_PORT", "5715"), environ.get("API_WORKERS", "4")
+    argv = server.gunicorn_argv(image)
+    assert argv == [
+        "gunicorn", "qdash.api.main:app", "--workers", workers,
+        "--worker-class", "uvicorn.workers.UvicornWorker", "--bind", f"0.0.0.0:{port}",
+        "--forwarded-allow-ips=*",
+    ]  # fmt: skip
+    assert server.gunicorn_argv(compose) == [*argv, "--log-level", "info"]
+
+
+def test_api_container_variables_are_registered_with_their_defaults() -> None:
+    service = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"]["api"]
+    defaults = dict(re.findall(r"\$\{(\w+):-([^}]*)\}", " ".join(service["command"])))
+    assert set(defaults) == {"API_PORT", "API_WORKERS", "API_LOG_LEVEL"}
+    assert {name: ENV_VARS[name].default for name in defaults} == defaults
+    assert ENV_VARS[server.API_WORKERS_ENV].default == str(server.DEFAULT_GUNICORN_WORKERS)
 
 
 def test_view_names_a_source_for_every_item(tmp_path: Path) -> None:

@@ -143,6 +143,16 @@ def test_health_checks_match(stacks: dict[str, dict[str, Any]]) -> None:
     assert root == deploy
 
 
+def test_api_runs_the_unified_server_command(stacks: dict[str, dict[str, Any]]) -> None:
+    """compose.yaml names the command; the deploy stack uses the image's CMD, which matches it."""
+    command = stacks["root"]["services"]["api"]["command"]
+    assert command[:4] == ["qdash", "server", "start", "--external"]
+    assert command[command.index("--server") + 1] == "gunicorn"
+    assert stacks["deploy"]["services"]["api"].get("command") is None
+    for stack, compose in stacks.items():
+        assert compose["services"]["api"].get("entrypoint") is None, stack
+
+
 def test_worker_waits_for_a_healthy_api(stacks: dict[str, dict[str, Any]]) -> None:
     for stack, compose in stacks.items():
         depends_on = compose["services"]["user-flow-worker"]["depends_on"]

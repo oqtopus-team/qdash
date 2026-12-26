@@ -54,6 +54,12 @@ if TYPE_CHECKING:
 PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
 
 
+@pytest.fixture(autouse=True)
+def _calibration_data_in_tmp_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stored figures are read only from the calibration data directory."""
+    monkeypatch.setenv("CALIB_DATA_PATH", str(tmp_path))
+
+
 def _heatmap(z_value: float = 0.0) -> go.Figure:
     return go.Figure(
         data=[

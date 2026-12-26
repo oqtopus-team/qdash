@@ -62,6 +62,12 @@ an environment variable whose default is the container's value, such as
 route to the shared files, never to one deployment, and give a new variable a Compose default. The
 native Caddy has no Agent Runtime, so it sends `/mcp` to its own API, which answers 404.
 
+The API container starts through the same command, as
+`qdash server start --external --no-ui --server gunicorn`. `src/qdash/runtime/server.py` applies the
+pending database migrations, then replaces itself with gunicorn, whose workers serve the API behind
+Caddy. A managed instance applies the migrations as a startup step of its own and serves the API
+with uvicorn.
+
 ### Development Routing
 
 `task dev-local` adds `compose.dev-local.yaml`: Caddy runs `config/caddy/Caddyfile.dev`, which

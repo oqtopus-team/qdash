@@ -114,6 +114,11 @@ Host development and Docker containers see different absolute paths. Use the sha
 configuration settings:
 
 - `CALIB_DATA_PATH` (`/app/calib_data` in containers): calibration artifacts and output files.
+  MongoDB stores their paths relative to it (`to_portable_calib_data_path()`), while workflow code
+  uses absolute paths. Read a file by its stored path only through
+  `resolve_served_calib_data_path()`, which also takes the absolute paths of older records, and
+  write or delete it through `resolve_active_calib_data_path()`. Both refuse a path or symlink
+  that leaves the directory.
 - `QDASH_CONFIG_DIR` (`/app/config` in containers): QDash application config (`config/app`,
   `config/domain`, `config/agent`), separate from `CONFIG_PATH`. Without it, `/app/config`, and a
   source checkout's `config/`, an installed wheel reads the defaults it bundles.

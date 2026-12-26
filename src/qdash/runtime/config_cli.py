@@ -39,6 +39,7 @@ from qdash.runtime.config_view import (
     ConfigView,
     resolve_view,
 )
+from qdash.runtime.server import is_decimal
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterator, Mapping
@@ -99,17 +100,13 @@ def _sdk_findings(inputs: ConfigInputs, effective: Mapping[str, str]) -> Iterato
             )
 
 
-def _is_decimal(text: str) -> bool:
-    return text.isascii() and text.isdecimal()
-
-
 def _number_problem(kind: str, raw: str) -> str | None:
     """What is wrong with ``raw`` as a value of ``kind``, or None; never the value itself."""
-    if kind == "port" and not (_is_decimal(raw) and 0 < int(raw) < 65536):
+    if kind == "port" and not (is_decimal(raw) and 0 < int(raw) < 65536):
         return "must be a port between 1 and 65535"
-    if kind == "positive-int" and not (_is_decimal(raw) and int(raw) >= 1):
+    if kind == "positive-int" and not (is_decimal(raw) and int(raw) >= 1):
         return "must be an integer of at least 1"
-    if kind == "int" and not _is_decimal(raw.removeprefix("-")):
+    if kind == "int" and not is_decimal(raw.removeprefix("-")):
         return "must be an integer"
     return None
 
@@ -399,7 +396,7 @@ def _public_port_findings(
         return
     ui_port = env.get("UI_PORT", "").strip()
     # A value that is not a port is an error of its own and is never repeated here.
-    if _is_decimal(ui_port) and ui_port != api_port:
+    if is_decimal(ui_port) and ui_port != api_port:
         yield Finding(
             "warning",
             "public-url",

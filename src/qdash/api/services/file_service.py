@@ -323,7 +323,8 @@ class FileService:
         Parameters
         ----------
         path : str
-            Absolute file path inside the calibration data tree.
+            File path as a task result lists it: relative to the calibration data root, or
+            absolute inside it.
 
         Returns
         -------

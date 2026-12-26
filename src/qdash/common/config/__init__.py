@@ -22,6 +22,7 @@ from qdash.common.config.path_resolver import (
     resolve_workflow_path,
     resolve_workflow_service_dir,
     resolve_workflow_templates_dir,
+    to_portable_calib_data_path,
 )
 from qdash.common.config.paths import (
     CALIB_DATA_BASE,
@@ -104,4 +105,5 @@ __all__ = [
     "resolve_workflow_path",
     "resolve_workflow_service_dir",
     "resolve_workflow_templates_dir",
+    "to_portable_calib_data_path",
 ]

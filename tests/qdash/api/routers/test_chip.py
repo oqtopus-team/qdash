@@ -941,6 +941,7 @@ class TestReanalyzeFigureFailures:
         task_name,
     ):
         """An invalid figure answers 500 without the file content or parser message."""
+        monkeypatch.setenv("CALIB_DATA_PATH", str(tmp_path))
         malformed = tmp_path / f"{task_name}_0_raw_1.json"
         # Parses as JSON, but Plotly's error quotes the invalid trace type.
         malformed.write_text('{"data": [{"type": "secret-figure-content"}]}', encoding="utf-8")

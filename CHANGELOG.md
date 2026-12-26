@@ -144,8 +144,10 @@ project is the server's only project, and `uv sync --package qdash-workflow` no 
 - `compose.yaml` builds `api` and `user-flow-worker` from the root `Dockerfile` and mounts no
   `src/qdash`, SDK, or plugin source, so a source change needs `docker compose up -d --build`
   (`task restart-api` for the API). Use `task dev-local` for hot reload. The API runs
-  `gunicorn qdash.api.main:app` and the worker `qdash worker start`; update a
-  `compose.override.yaml` that sets `command: python start_worker.py` or `gunicorn main:app`.
+  `qdash server start --external --no-ui --server gunicorn`, which applies the migrations and then
+  runs gunicorn, and the worker `qdash worker start`; update a `compose.override.yaml` that sets
+  `command: python start_worker.py` or `gunicorn main:app`. `API_WORKERS` and `API_PORT` keep
+  their meaning.
 - A `compose.override.yaml` that builds from either removed Dockerfile builds from
   `./Dockerfile` with `target: api` or `target: worker`; `WORKFLOW_UV_EXTRAS=""` is no longer
   needed for `worker-base`.
@@ -196,6 +198,13 @@ Database migrations of 1.12.0, including the saved-flow import, are not reversed
   and a `config` that the plugin's `config_schema` rejects, without quoting values.
 - A `default_backend` in `app/plugins.yaml` that is certainly not installed gives way, with a
   warning, to the first installed backend. `DEFAULT_BACKEND` is always used as set.
+- Move calibration results between Docker Compose and `qdash server start` by copying the database
+  and the calibration data directory: new results record the paths of their figures and raw data
+  relative to `CALIB_DATA_PATH`. Results recorded with absolute paths keep working without a
+  migration. The API returns the paths as stored, so a script that opened them as local files must
+  join new ones to its calibration data directory; QDash 1.11.0 cannot open the new paths.
+  Reanalysis, manual correction, and the agent now open only figures inside the calibration data
+  directory, as downloads already did; a symlink there that leads outside is refused.
 - Run QDash and its plugins on Python 3.13.
 - Try QDash without Docker, as a preview: `pip install qdash-app` and `qdash server start`, or
   `uvx qdash-app server start --ephemeral`, create a local admin with a generated password.

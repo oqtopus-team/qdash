@@ -9,6 +9,7 @@ Used by workflow components for managing calibration execution state.
 import logging
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from datetime import timedelta
 from typing import Any, Final
 
@@ -16,6 +17,11 @@ from pymongo import ReturnDocument
 from pymongo.collection import Collection
 from pymongo.errors import DuplicateKeyError
 
+from qdash.common.config.path_resolver import (
+    PathOutsideCalibData,
+    resolve_calib_data_path,
+    to_portable_calib_data_path,
+)
 from qdash.common.utils.datetime import now
 from qdash.datamodel.execution import (
     TERMINAL_EXECUTION_STATUSES,
@@ -327,7 +333,7 @@ class MongoExecutionRepository:
                     "username": initial_model.username,
                     "name": initial_model.name,
                     "execution_id": execution_id,
-                    "calib_data_path": initial_model.calib_data_path,
+                    "calib_data_path": to_portable_calib_data_path(initial_model.calib_data_path),
                     "note": {},
                     "status": ExecutionStatusModel.SCHEDULED,
                     "tags": [],
@@ -371,7 +377,7 @@ class MongoExecutionRepository:
                 "project_id": update_data["project_id"],
                 "username": update_data["username"],
                 "name": update_data["name"],
-                "calib_data_path": update_data["calib_data_path"],
+                "calib_data_path": to_portable_calib_data_path(model.calib_data_path),
                 "note": update_data["note"],
                 "status": update_data["status"],
                 "tags": update_data["tags"],
@@ -401,6 +407,9 @@ class MongoExecutionRepository:
     def _doc_to_model(self, doc: dict[str, Any]) -> ExecutionModel:
         """Convert MongoDB document to ExecutionModel.
 
+        The stored ``calib_data_path`` is relative to the calibration data root; the model
+        carries the directory this process reads and writes.
+
         Parameters
         ----------
         doc : dict
@@ -412,12 +421,17 @@ class MongoExecutionRepository:
             Converted model
 
         """
+        calib_data_path = doc.get("calib_data_path", "")
+        if calib_data_path:
+            # An execution stays readable when its directory cannot be looked up.
+            with suppress(PathOutsideCalibData):
+                calib_data_path = str(resolve_calib_data_path(calib_data_path))
         return ExecutionModel(
             project_id=doc.get("project_id"),
             username=doc.get("username", "admin"),
             name=doc.get("name", ""),
             execution_id=doc.get("execution_id", ""),
-            calib_data_path=doc.get("calib_data_path", ""),
+            calib_data_path=calib_data_path,
             note=doc.get("note", {}),
             status=doc.get("status", ExecutionStatusModel.SCHEDULED),
             tags=doc.get("tags", []),

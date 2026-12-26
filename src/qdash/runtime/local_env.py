@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from qdash.runtime.env_file import API_PORT_ENV, normalize_api_port
 from qdash.runtime.paths import CONFIG_OVERRIDE_DIR_ENV
 
 if TYPE_CHECKING:
@@ -123,6 +124,8 @@ def service_env(
     back to a container's ``/app/config.d``.
     """
     env = _with_own_bin(dict(os.environ if environ is None else environ))
+    # Another spelling would compete with the API_PORT set below.
+    normalize_api_port(env)
     for name in ("MONGO_INITDB_ROOT_USERNAME", "MONGO_INITDB_ROOT_PASSWORD"):
         env.pop(name, None)
     if isolated_demo:
@@ -140,7 +143,7 @@ def service_env(
         "QDASH_HOME": str(layout.home),
         "MONGO_HOST": LOOPBACK,
         "MONGO_PORT": str(ports.mongo),
-        "API_PORT": str(ports.api),
+        API_PORT_ENV: str(ports.api),
         "PREFECT_HOME": str(layout.prefect_dir),
         "PREFECT_API_URL": f"http://{LOOPBACK}:{ports.prefect}/api",
         "PREFECT_SERVER_DATABASE_CONNECTION_URL": database_url,
@@ -197,25 +200,22 @@ def service_env(
 
 
 def _port_from_env(name: str, environ: Mapping[str, str] | None) -> int | None:
-    from qdash.runtime.server import ServerOptionsError
+    from qdash.runtime.server import parse_port
 
     env = os.environ if environ is None else environ
-    value = env.get(name, "").strip()
-    if not value:
-        return None
-    if not value.isdigit() or not 0 < int(value) < 65536:
-        msg = f"{name} must be a port between 1 and 65535, not {value!r}"
-        raise ServerOptionsError(msg)
-    return int(value)
+    value = env.get(name, "")
+    return parse_port(name, value) if value.strip() else None
 
 
 def api_port_from_env(environ: Mapping[str, str] | None = None) -> int | None:
-    """``API_PORT`` as a port, or None when it is unset or blank.
+    """``API_PORT``, in any case, as a port, or None when it is unset or blank.
 
     Raises :class:`qdash.runtime.server.ServerOptionsError` for any other value that is not
     a port between 1 and 65535, instead of silently serving on the default.
     """
-    return _port_from_env("API_PORT", environ)
+    env = dict(os.environ if environ is None else environ)
+    normalize_api_port(env)
+    return _port_from_env(API_PORT_ENV, env)
 
 
 def ui_dev_port_from_env(environ: Mapping[str, str] | None = None) -> int | None:

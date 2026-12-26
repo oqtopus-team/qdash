@@ -116,6 +116,10 @@ Single-task executions can lack this step metadata. `step_record.py` under
 | `transform_result` | Copied input/output candidates, filter decisions or generated schedule |
 | `pipeline.records_transform_steps` | System pipeline plan records transforms; absent in old plans |
 
+`calib_data_path` of `execution_history`, and `figure_path`, `json_figure_path`, and
+`raw_data_path` of `task_result_history`, are POSIX paths relative to `CALIB_DATA_PATH`. Records
+written by QDash 1.11.0 or earlier, and files outside that directory, hold absolute paths.
+
 A transform Execution has no task results or measurement artifacts. Its `calib_data_path` is
 retained for schema compatibility but the directory is not created. Readers must not require
 that path to exist. Saved workflows can run several sequences in one Run; step keys and indices

@@ -157,6 +157,25 @@ These defaults keep each home's plugin data apart. Two instances share it only w
 them: by giving both the same `CONFIG_PATH` or plugin variable, or by linking a directory of one
 home into the other.
 
+### Move Calibration Data Between Docker and a Local Instance
+
+Figures and raw data move with the database in both directions, because QDash records their
+paths relative to the calibration data directory. That directory is `calib_data/` or the
+`CALIB_DATA_PATH` of `.env` with Docker Compose, and `data/calib` in the home, unless
+`CALIB_DATA_PATH` names another, with `qdash server start`.
+
+Stop QDash on both sides, copy the database, and copy the contents of the calibration data
+directory, keeping its layout:
+
+```bash
+rsync -a ~/qdash/calib_data/ ~/.local/share/qdash/data/calib/
+```
+
+Swap the two directories to go from a local instance to Docker. Results that QDash 1.11.0 or
+earlier recorded with a `/app/calib_data/...` path need no conversion and open on both sides. A
+result recorded with another absolute path, such as one a worker outside Docker wrote, does not
+open after the move.
+
 ## Open the Web UI, API, and Prefect
 
 Caddy is the only service browsers reach. It listens on `API_PORT` (`--port`), `5715` by

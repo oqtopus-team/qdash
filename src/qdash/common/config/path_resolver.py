@@ -5,7 +5,9 @@ from __future__ import annotations
 import keyword
 import logging
 import os
+from contextlib import contextmanager
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from qdash.common.config.paths import (
     CALIB_DATA_BASE,
@@ -16,6 +18,9 @@ from qdash.common.config.paths import (
     resolve_calib_data_base,
 )
 from qdash.plugin_sdk.runtime import resolve_runtime_base_path
+
+if TYPE_CHECKING:
+    from collections.abc import Generator, Iterable
 
 REPO_WORKFLOW_DIR = Path("src/qdash/workflow")
 
@@ -127,24 +132,8 @@ def resolve_workflow_service_dir() -> Path:
     return resolve_workflow_path(SERVICE_DIR, "service")
 
 
-def resolve_calib_data_path(path: str | Path) -> Path:
-    """Resolve a calibration data path stored from either host or container runtime.
-
-    Workflow workers commonly store figure paths using the container mount point
-    (``/app/calib_data``). When the API runs directly on the host for local
-    development, those paths need to be read through ``CALIB_DATA_PATH`` instead.
-    """
-    candidate = Path(path)
-    if candidate.exists():
-        return candidate
-
-    try:
-        relative_path = candidate.relative_to(CALIB_DATA_BASE)
-    except ValueError:
-        return candidate
-
-    mapped = _host_calib_data_base() / relative_path
-    return mapped if mapped.exists() else candidate
+class PathOutsideCalibData(ValueError):
+    """A path leaves the calibration data tree, or cannot name a file in it."""
 
 
 def _host_calib_data_base() -> Path:
@@ -156,33 +145,169 @@ def _host_calib_data_base() -> Path:
     return env_dir(CALIB_DATA_PATH_ENV) or Path("calib_data").resolve()
 
 
-class PathOutsideCalibData(ValueError):
-    """A client asked for a file outside the calibration data tree."""
+def _calib_data_bases() -> tuple[Path, ...]:
+    """The directories calibration data may live under, the one writers use first."""
+    return tuple(
+        dict.fromkeys((resolve_calib_data_base(), _host_calib_data_base(), CALIB_DATA_BASE))
+    )
 
 
 def calib_data_roots() -> tuple[Path, ...]:
     """Directories whose files the API may serve back to clients."""
-    return tuple(
-        dict.fromkeys(root.resolve() for root in (CALIB_DATA_BASE, _host_calib_data_base()))
-    )
+    return tuple(dict.fromkeys(base.resolve() for base in _calib_data_bases()))
+
+
+@contextmanager
+def _refusing_unusable(path: str | Path) -> Generator[None, None, None]:
+    """Refuse a path no calibration file has, and report a failed lookup of it the same way.
+
+    A backslash is a path separator on Windows only, and a NUL never names a file. A name the
+    filesystem rejects, such as one that is too long, fails in ``exists()`` or ``resolve()``.
+    """
+    text = str(path)
+    if "\x00" in text or "\\" in text:
+        raise PathOutsideCalibData(text)
+    try:
+        yield
+    except PathOutsideCalibData:
+        raise
+    except (OSError, RuntimeError, ValueError) as err:  # RuntimeError: a link loop before 3.13
+        raise PathOutsideCalibData(text) from err
+
+
+def _relative_to_base(path: Path, base: Path) -> Path | None:
+    if ".." not in path.parts and path.is_relative_to(base):
+        return path.relative_to(base)
+    # The root may be named through a symlink, such as /tmp on macOS, or the path through "..".
+    resolved, root = path.resolve(), base.resolve()
+    return resolved.relative_to(root) if resolved.is_relative_to(root) else None
+
+
+def to_portable_calib_data_path(path: str | Path) -> str:
+    """Return ``path`` as MongoDB stores it: a POSIX path relative to the calibration data root.
+
+    The result, such as ``projects/p/chips/c/executions/20261226/001/fig/CheckRabi_Q00.png``,
+    names the same file under any ``CALIB_DATA_PATH``, so a database moves between Docker and
+    native installations with its files. ``resolve_calib_data_path`` turns it back into a file.
+
+    An empty path stays empty and a relative path is only normalized. An absolute path without a
+    portable form is returned unchanged: one outside every calibration data root, or an existing
+    file under a root this process does not write to, which a relative path would not find.
+
+    Raises:
+        PathOutsideCalibData: If the path contains a backslash or a NUL, or is relative and
+            contains ``..``.
+
+    """
+    if str(path) == "":
+        return ""
+    with _refusing_unusable(path):
+        candidate = Path(path)
+        if not candidate.is_absolute():
+            if ".." in candidate.parts:
+                raise PathOutsideCalibData(str(path))
+            return candidate.as_posix()
+
+        active, *others = _calib_data_bases()
+        relative = _relative_to_base(candidate, active)
+        if relative is None and not candidate.exists():
+            relatives = (_relative_to_base(candidate, base) for base in others)
+            relative = next((item for item in relatives if item is not None), None)
+        return str(path) if relative is None else relative.as_posix()
+
+
+def to_portable_calib_data_paths(paths: Iterable[str | Path]) -> list[str]:
+    """Return each path as ``to_portable_calib_data_path`` stores it."""
+    return [to_portable_calib_data_path(path) for path in paths]
+
+
+def locate_calib_data_path(path: str | Path, base: Path) -> Path:
+    """Return the file a stored path names when ``base`` holds the calibration data.
+
+    Besides paths relative to the root, this maps the two older forms onto ``base``:
+    ``/app/calib_data/...``, which containers stored, and ``calib_data/...``, which the
+    project-scoped migration stored when it ran on a host with ``CALIB_DATA_PATH=./calib_data``.
+    Any other absolute path is returned unchanged. The result is not checked for containment.
+    """
+    stored = Path(path)
+    if stored.is_relative_to(CALIB_DATA_BASE):
+        return base / stored.relative_to(CALIB_DATA_BASE)
+    located = base / stored
+    if stored.is_relative_to(CALIB_DATA_BASE.name) and not located.exists():
+        return base / stored.relative_to(CALIB_DATA_BASE.name)
+    return located
+
+
+def resolve_calib_data_path(path: str | Path) -> Path:
+    """Resolve a stored calibration data path to a file path of this process.
+
+    A relative path, as ``to_portable_calib_data_path`` stores it, always resolves under the root
+    this process writes to (``resolve_calib_data_base``), whether or not the file exists there.
+
+    An absolute path comes from a record written before paths were stored relative, or from a file
+    outside the root. It is returned unchanged when it exists; otherwise a path under the container
+    mount point (``/app/calib_data``) is read through ``CALIB_DATA_PATH`` instead.
+
+    The returned path need not exist, and it may leave the calibration data tree. Use
+    ``resolve_served_calib_data_path`` to read the file and ``resolve_active_calib_data_path`` to
+    write or delete it.
+
+    Raises:
+        PathOutsideCalibData: If the path contains a backslash or a NUL, is relative and contains
+            ``..``, or cannot be looked up.
+
+    """
+    with _refusing_unusable(path):
+        candidate = Path(path)
+        if not candidate.is_absolute():
+            if ".." in candidate.parts:
+                raise PathOutsideCalibData(str(path))
+            return locate_calib_data_path(candidate, resolve_calib_data_base())
+        if candidate.exists() or not candidate.is_relative_to(CALIB_DATA_BASE):
+            return candidate
+        mapped = locate_calib_data_path(candidate, _host_calib_data_base())
+        return mapped if mapped.exists() else candidate
+
+
+def _resolve_within(path: str | Path, roots: tuple[Path, ...]) -> Path:
+    with _refusing_unusable(path):
+        resolved = resolve_calib_data_path(path).resolve()
+        if not any(resolved.is_relative_to(root) for root in roots):
+            raise PathOutsideCalibData(str(path))
+        # Fail here, not in the caller's own check, when the file cannot be looked up.
+        resolved.exists()
+        return resolved
+
+
+def resolve_active_calib_data_path(path: str | Path) -> Path:
+    """Resolve a stored path to a file under the root this process writes to.
+
+    Use it for a path to write or delete. ``..`` and symlinks are followed, and the result must
+    stay under ``resolve_calib_data_base``; another calibration data root is refused too.
+
+    Raises:
+        PathOutsideCalibData: If the path leaves that root or cannot name a file.
+
+    """
+    return _resolve_within(path, (resolve_calib_data_base().resolve(),))
 
 
 def resolve_served_calib_data_path(path: str | Path) -> Path:
-    """Resolve a client-supplied calibration data path for reading.
+    """Resolve a stored or client-supplied calibration data path for reading.
 
-    Paths stored by the workflow are absolute, so endpoints take them from the
-    client. The resolved file (``..`` and symlinks followed) must stay inside the
-    calibration data tree; anything else is refused, so an endpoint cannot be
-    used to read arbitrary server files.
+    Clients send back the paths task results list: relative to the calibration data root, or
+    absolute in older records. The resolved file (``..`` and symlinks followed) must stay inside
+    the calibration data tree; anything else is refused, so neither a request nor a stored record
+    can reach arbitrary server files. An absolute path may name a file under any calibration data
+    root, a relative one only under the root this process writes to.
 
     Raises:
-        PathOutsideCalibData: If the path leaves the calibration data tree.
+        PathOutsideCalibData: If the path leaves the calibration data tree or cannot name a file.
 
     """
-    resolved = resolve_calib_data_path(path).resolve()
-    if not any(resolved.is_relative_to(root) for root in calib_data_roots()):
-        raise PathOutsideCalibData(str(path))
-    return resolved
+    if not Path(path).is_absolute():
+        return resolve_active_calib_data_path(path)
+    return _resolve_within(path, calib_data_roots())
 
 
 def execution_calib_data_dir(username: str, execution_id: str) -> Path:

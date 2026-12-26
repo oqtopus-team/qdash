@@ -340,9 +340,11 @@ def test_api_stage_runs_migrations_then_the_installed_app() -> None:
     api = stage("api")
     cmd = json.loads(api.lines("CMD")[-1].removeprefix("CMD "))
 
-    assert cmd[:2] == ["sh", "-c"]
-    assert cmd[2].startswith("python -m qdash.dbmodel.migration run --execute && exec gunicorn ")
-    assert " qdash.api.main:app " in cmd[2]
+    assert cmd[:4] == ["qdash", "server", "start", "--external"]
+    assert cmd[cmd.index("--server") + 1] == "gunicorn"
+    # One-off commands (`docker compose run --rm api ...`) must not run the migrations.
+    assert "--skip-migrations" not in cmd
+    assert not api.lines("ENTRYPOINT")
     assert "COPY --from=api-builder /app/.venv /app/.venv" in api.lines("COPY")
     assert "COPY config /app/config" in api.lines("COPY")
     assert "COPY src/qdash /app/source/qdash" in api.lines("COPY")
@@ -464,6 +466,5 @@ def test_compose_commands_run_the_installed_entry_points() -> None:
     api_command = services["api"]["command"]
 
     assert services["user-flow-worker"]["command"] == ["qdash", "worker", "start"]
-    assert api_command[2].startswith(
-        "python -m qdash.dbmodel.migration run --execute && exec gunicorn qdash.api.main:app "
-    )
+    assert api_command[:4] == ["qdash", "server", "start", "--external"]
+    assert "--skip-migrations" not in api_command

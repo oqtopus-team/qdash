@@ -173,7 +173,8 @@ class TaskContext:
         qid: str = "",
     ) -> None:
         """Save figures for a task."""
-        override_dir = savedir or None
+        # Absolute, so the recorded paths never read as relative to the calibration data root.
+        override_dir = str(Path(savedir).absolute()) if savedir else None
         png_paths, json_paths = self.data_saver.save_figures(
             figures,
             task_name,

@@ -28,6 +28,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from qdash.common.config.path_resolver import locate_calib_data_path
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(REPO_ROOT / ".env")
 MD_DIR = REPO_ROOT / "docs" / "task-knowledge"
@@ -101,6 +103,7 @@ def _query_latest_figures(uri: str) -> dict[str, dict]:
 
 def _copy_from_calib_dir(
     task_figures: dict[str, dict],
+    calib_dir: Path,
     *,
     from_json: bool = False,
 ) -> dict[str, list[str]]:
@@ -120,13 +123,13 @@ def _copy_from_calib_dir(
         task_files: list[str] = []
 
         for i, png_path in enumerate(png_paths):
-            src = Path(png_path)
+            src = locate_calib_data_path(png_path, calib_dir)
             dest_name = f"{task_name}_{i}.png"
             dest = task_dir / dest_name
 
             if from_json and i < len(json_paths):
                 # Regenerate PNG from Plotly JSON
-                json_src = Path(json_paths[i])
+                json_src = locate_calib_data_path(json_paths[i], calib_dir)
                 if json_src.exists():
                     _plotly_json_to_png(json_src, dest)
                     task_files.append(dest_name)
@@ -142,7 +145,7 @@ def _copy_from_calib_dir(
 
         # Also copy JSON files for interactive Plotly display
         for i, json_path in enumerate(json_paths):
-            src = Path(json_path)
+            src = locate_calib_data_path(json_path, calib_dir)
             json_dest_name = f"{task_name}_{i}.json"
             json_dest = task_dir / json_dest_name
             if src.exists():
@@ -334,7 +337,7 @@ def main() -> int:
         copied = _fetch_from_api(task_figures, args.api_url)
     else:
         print(f"Copying figures from: {args.calib_dir}")
-        copied = _copy_from_calib_dir(task_figures, from_json=args.from_json)
+        copied = _copy_from_calib_dir(task_figures, Path(args.calib_dir), from_json=args.from_json)
 
     print(f"\nPlaced {sum(len(v) for v in copied.values())} figures for {len(copied)} tasks")
 
