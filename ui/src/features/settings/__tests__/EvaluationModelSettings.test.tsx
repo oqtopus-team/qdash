@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { expectNoA11yViolations } from "@/test/a11y";
@@ -22,16 +22,34 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
+/** The trigger of the evaluation model select, found through its visible label. */
+function modelSelect() {
+  return screen.getByLabelText("Default evaluation model");
+}
+
+/** Picks an option of the open list; Base UI commits a mouse click only after a pointerdown. */
+function pickOption(name: string) {
+  const option = screen.getByRole("option", { name });
+  fireEvent.pointerDown(option, { pointerType: "mouse" });
+  fireEvent.click(option);
+}
+
 describe("EvaluationModelSettings", () => {
   it("chooses the default evaluation model for new evaluations", async () => {
     render(<EvaluationModelSettings />);
-    const select = screen.getByLabelText("Default evaluation model") as HTMLSelectElement;
-    expect(screen.getByRole("option", { name: "ising (default)" })).toBeTruthy();
+    expect(modelSelect().textContent).toContain("ising (default)");
     expect(screen.getByText("openai-compatible-evaluation:ising")).toBeTruthy();
     await expectNoA11yViolations();
 
-    fireEvent.change(select, { target: { value: "model:google:gemini-4-neon" } });
+    fireEvent.click(modelSelect());
+    expect(screen.getByRole("option", { name: "ising (default)" })).toBeTruthy();
+    await act(async () => {
+      await expectNoA11yViolations();
+    });
+
+    pickOption("gemini-4-neon");
     expect(localStorage.getItem("qdash_evaluation_model_key")).toBe("model:google:gemini-4-neon");
+    expect(modelSelect().textContent).toContain("gemini-4-neon");
     expect(screen.getByText("google:gemini-4-neon")).toBeTruthy();
     expect(screen.getByText("google")).toBeTruthy();
   });
@@ -43,9 +61,9 @@ describe("EvaluationModelSettings", () => {
     expect(screen.getByRole("status").textContent).toContain(
       "Your previous choice, google:gemini-4-neon, is no longer available. Evaluations use ising instead.",
     );
-    expect((screen.getByLabelText("Default evaluation model") as HTMLSelectElement).disabled).toBe(
-      true,
-    );
+    expect(modelSelect()).toBeDisabled();
+    fireEvent.click(modelSelect());
+    expect(screen.queryByRole("listbox")).toBeNull();
     await expectNoA11yViolations();
   });
 
@@ -53,6 +71,7 @@ describe("EvaluationModelSettings", () => {
     agentConfig.evaluationModels = [];
     render(<EvaluationModelSettings />);
     expect(screen.getByText(/No evaluation model is available/)).toBeTruthy();
-    expect(screen.getAllByText("No evaluation model available").length).toBeGreaterThan(0);
+    expect(modelSelect()).toBeDisabled();
+    expect(modelSelect().textContent).toContain("No evaluation model available");
   });
 });

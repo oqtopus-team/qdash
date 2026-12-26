@@ -58,7 +58,7 @@ export function AgentInstructionsSettings() {
       </label>
       <textarea
         id="agent-instructions"
-        className={`textarea textarea-bordered w-full min-h-32 text-sm ${tooLong ? "textarea-error" : ""}`}
+        className={`textarea w-full min-h-32 text-sm ${tooLong ? "textarea-error" : ""}`}
         placeholder={EXAMPLES.join("\n")}
         value={draft}
         onChange={(event) => setDraft(event.target.value)}

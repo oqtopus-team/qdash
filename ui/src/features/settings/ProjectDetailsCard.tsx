@@ -91,7 +91,7 @@ function ProjectDetailsForm({ project, isDefault }: ProjectDetailsFormProps) {
           </label>
           <input
             id="project-details-name"
-            className={`input input-bordered w-full max-w-md ${errors.name ? "input-error" : ""}`}
+            className={`input w-full max-w-md ${errors.name ? "input-error" : ""}`}
             autoComplete="off"
             aria-invalid={Boolean(errors.name)}
             aria-describedby={errors.name ? "project-details-name-error" : undefined}
@@ -109,9 +109,7 @@ function ProjectDetailsForm({ project, isDefault }: ProjectDetailsFormProps) {
           </label>
           <textarea
             id="project-details-description"
-            className={`textarea textarea-bordered w-full max-w-xl ${
-              errors.description ? "textarea-error" : ""
-            }`}
+            className={`textarea w-full max-w-xl ${errors.description ? "textarea-error" : ""}`}
             rows={2}
             aria-invalid={Boolean(errors.description)}
             aria-describedby={errors.description ? "project-details-description-error" : undefined}

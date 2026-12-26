@@ -8,7 +8,7 @@ import { PasswordChangeCard } from "@/features/settings/PasswordChangeCard";
 import { ProfileSettingsPanel } from "@/features/settings/ProfileSettingsPanel";
 import { PageContainer } from "@/components/ui/PageContainer";
 import { PageHeader } from "@/components/ui/PageHeader";
-import { SelectedLabel } from "@/components/ui/SelectedLabel";
+import { Select } from "@/components/ui/Select";
 import { useAuth } from "@/contexts/AuthContext";
 import { useSettingsUrlState } from "@/hooks/url-state";
 import { useChatModelSelection } from "@/hooks/useChatModelSelection";
@@ -34,23 +34,23 @@ function AgentSettingsPanel() {
               Default chat model
             </label>
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-              <select
+              <Select
                 id="agent-chat-model"
-                className="select select-bordered w-full sm:max-w-md"
+                className="sm:max-w-md"
+                options={options.map((option) => ({
+                  value: option.key,
+                  label:
+                    option.isConfiguredDefault && status === "ready"
+                      ? `${option.label} (default)`
+                      : option.label,
+                }))}
                 value={selected.key}
-                onChange={(event) => select(event.target.value)}
+                onValueChange={(key) => {
+                  if (key !== null) select(key);
+                }}
                 disabled={!canSwitch}
                 aria-describedby="agent-chat-model-help"
-              >
-                <SelectedLabel />
-                {options.map((option) => (
-                  <option key={option.key} value={option.key}>
-                    {option.isConfiguredDefault && status === "ready"
-                      ? `${option.label} (default)`
-                      : option.label}
-                  </option>
-                ))}
-              </select>
+              />
               {effective && (
                 <div className="badge badge-neutral gap-1 w-fit">
                   <Cpu className="h-3 w-3" />
@@ -101,6 +101,7 @@ function AgentSettingsPanel() {
   );
 }
 
+/** Settings page with tabs for appearance, project, Agent, account and API token settings. */
 export function SettingsPageContent() {
   const { user } = useAuth();
   const { tab: activeTab, setTab: setActiveTab } = useSettingsUrlState();
@@ -118,7 +119,7 @@ export function SettingsPageContent() {
         description="Appearance, project, Agent, account and API tokens"
       />
       <div className="w-full gap-8">
-        <div className="tabs tabs-boxed mb-4 sm:mb-6 w-full sm:w-fit overflow-x-auto flex-nowrap">
+        <div className="tabs tabs-box mb-4 sm:mb-6 w-full sm:w-fit overflow-x-auto flex-nowrap">
           <a
             className={`tab ${activeTab === "appearance" ? "tab-active" : ""}`}
             onClick={() => setActiveTab("appearance")}

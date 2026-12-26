@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { SettingsPageContent } from "@/features/settings/SettingsPageContent";
 import { SETTINGS_SEARCH_DEFAULTS, settingsSearchSchema } from "@/hooks/url-state";
+import { expectNoA11yViolations } from "@/test/a11y";
 import { renderAtRoute } from "@/test/router";
 import { glyphAvatarDataUri, resolveAvatarSpec } from "@/lib/avatar/glyphAvatar";
 import type { MemberResponse } from "@/schemas";
@@ -14,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   inviteMember: vi.fn(),
   inviteError: null as unknown,
   updateMember: vi.fn(),
+  updatePending: false,
   removeMember: vi.fn(),
 }));
 
@@ -71,7 +73,7 @@ vi.mock("@/client/projects/projects", () => ({
   }),
   useUpdateProjectMember: () => ({
     mutateAsync: mocks.updateMember,
-    isPending: false,
+    isPending: mocks.updatePending,
     error: null,
   }),
   useRemoveProjectMember: () => ({
@@ -108,6 +110,13 @@ function memberRow(table: HTMLElement, username: string): HTMLElement {
   return within(table).getByText(username).closest("tr") as HTMLElement;
 }
 
+/** Picks an option of the open list; Base UI commits a mouse click only after a pointerdown. */
+function pickOption(name: string) {
+  const option = screen.getByRole("option", { name });
+  fireEvent.pointerDown(option, { pointerType: "mouse" });
+  fireEvent.click(option);
+}
+
 function expectAvatar(row: HTMLElement, username: string) {
   const avatar = within(row).getByRole("img", { name: username });
   expect(avatar.getAttribute("src")).toBe(glyphAvatarDataUri(resolveAvatarSpec(username, null)));
@@ -119,6 +128,7 @@ describe("Settings project members avatars", () => {
     vi.clearAllMocks();
     mocks.isOwner = true;
     mocks.inviteError = null;
+    mocks.updatePending = false;
   });
 
   it("shows each member's avatar beside the username", async () => {
@@ -134,9 +144,15 @@ describe("Settings project members avatars", () => {
     const table = await renderProjectTab();
     const bobRow = memberRow(table, "bob");
 
-    fireEvent.change(within(bobRow).getByRole("combobox"), {
-      target: { value: "editor" },
+    const roleSelect = within(bobRow).getByRole("combobox", { name: "Role of bob" });
+    expect(roleSelect.textContent).toContain("Viewer");
+    await expectNoA11yViolations();
+
+    fireEvent.click(roleSelect);
+    await act(async () => {
+      await expectNoA11yViolations();
     });
+    pickOption("Editor");
     await waitFor(() =>
       expect(mocks.updateMember).toHaveBeenCalledWith({
         projectId: "proj-1",
@@ -152,6 +168,13 @@ describe("Settings project members avatars", () => {
         username: "bob",
       }),
     );
+  });
+
+  it("disables member role selects while a role change is pending", async () => {
+    mocks.updatePending = true;
+    const table = await renderProjectTab();
+
+    expect(within(table).getByRole("combobox", { name: "Role of bob" })).toBeDisabled();
   });
 
   it("shows avatars to members without owner controls", async () => {
@@ -170,9 +193,8 @@ describe("Settings project members avatars", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Username" }), {
       target: { value: " carol " },
     });
-    fireEvent.change(screen.getByRole("combobox", { name: "Role" }), {
-      target: { value: "editor" },
-    });
+    fireEvent.click(screen.getByRole("combobox", { name: "Role" }));
+    pickOption("Editor");
     fireEvent.click(screen.getByRole("button", { name: "Add Member" }));
 
     await waitFor(() =>

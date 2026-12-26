@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ProfileSettingsPanel } from "@/features/settings/ProfileSettingsPanel";
 import { glyphAvatarDataUri } from "@/lib/avatar/glyphAvatar";
+import { expectNoA11yViolations } from "@/test/a11y";
 
 const CUSTOM_SPEC = "v1:k3x9q2a-1.-2:p0w7zz:stripes:c";
 
@@ -113,6 +114,7 @@ describe("ProfileSettingsPanel", () => {
     expect(input.getAttribute("aria-invalid")).toBe("true");
     expect(input.getAttribute("aria-describedby")).toBe("profile-display-name-error");
     expect(mocks.updateProfile).not.toHaveBeenCalled();
+    await expectNoA11yViolations();
   });
 
   it("saves only the display name and leaves the legacy avatar key untouched", async () => {

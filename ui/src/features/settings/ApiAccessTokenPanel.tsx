@@ -55,6 +55,7 @@ function formatResponseBody(responseText: string, contentType: string) {
   }
 }
 
+/** API token panel that shows the access token, a curl example and a request test. */
 export function ApiAccessTokenPanel() {
   const { accessToken } = useAuth();
   const { projectId } = useProject();
@@ -226,16 +227,16 @@ export function ApiAccessTokenPanel() {
           <div className="flex flex-col gap-3">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <label className="text-sm font-medium">Example Usage (curl)</label>
-              <div className="tabs tabs-boxed w-fit">
+              <div className="tabs tabs-box tabs-sm w-fit">
                 <button
-                  className={`tab tab-sm ${curlMode === "standard" ? "tab-active" : ""}`}
+                  className={`tab ${curlMode === "standard" ? "tab-active" : ""}`}
                   onClick={() => setCurlMode("standard")}
                   type="button"
                 >
                   Standard
                 </button>
                 <button
-                  className={`tab tab-sm ${curlMode === "cloudflare" ? "tab-active" : ""}`}
+                  className={`tab ${curlMode === "cloudflare" ? "tab-active" : ""}`}
                   onClick={() => setCurlMode("cloudflare")}
                   type="button"
                 >
@@ -247,7 +248,7 @@ export function ApiAccessTokenPanel() {
             <label className="flex flex-col gap-1 text-sm font-medium">
               Project ID
               <input
-                className="input input-bordered font-mono text-sm"
+                className="input font-mono text-sm"
                 onChange={(event) => setRequestProjectId(event.target.value)}
                 placeholder="project-id"
                 type="text"
@@ -261,7 +262,7 @@ export function ApiAccessTokenPanel() {
                   Client ID
                   <input
                     autoComplete="off"
-                    className="input input-bordered font-mono text-sm"
+                    className="input font-mono text-sm"
                     name="qdash-cloudflare-access-client-id"
                     onChange={(event) => setCfAccessClientId(event.target.value)}
                     placeholder="cloudflare-client-id"

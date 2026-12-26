@@ -31,14 +31,15 @@ interface PasswordInputProps {
   error?: string;
 }
 
+/** One labeled password field of the change form, with its validation error. */
 function PasswordInput({ field, label, placeholder, register, error }: PasswordInputProps) {
   const errorId = `${field}-error`;
 
   return (
-    <div className="form-control w-full">
-      <label className="label" htmlFor={field}>
-        <span className="label-text">{label}</span>
-      </label>
+    <fieldset className="fieldset w-full">
+      <legend className="fieldset-legend">
+        <label htmlFor={field}>{label}</label>
+      </legend>
       <PasswordField
         id={field}
         placeholder={placeholder}
@@ -49,11 +50,11 @@ function PasswordInput({ field, label, placeholder, register, error }: PasswordI
         {...register(field)}
       />
       {error && (
-        <p id={errorId} className="mt-1 text-sm text-error">
+        <p id={errorId} className="text-sm text-error">
           {error}
         </p>
       )}
-    </div>
+    </fieldset>
   );
 }
 

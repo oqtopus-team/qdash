@@ -27,6 +27,7 @@ interface SelectProps {
   id?: string;
   "aria-label"?: string;
   "aria-labelledby"?: string;
+  "aria-describedby"?: string;
   /** Classes for the trigger; merged over the DaisyUI field styles. */
   className?: string;
   emptyMessage?: string;
@@ -58,6 +59,7 @@ export function Select({
   id,
   "aria-label": ariaLabel,
   "aria-labelledby": ariaLabelledBy,
+  "aria-describedby": ariaDescribedBy,
   className,
   emptyMessage = "No options",
 }: SelectProps) {
@@ -80,9 +82,10 @@ export function Select({
         id={id}
         aria-label={ariaLabel}
         aria-labelledby={ariaLabelledBy}
+        aria-describedby={ariaDescribedBy}
         className={twMerge(
           CONTROL_CLASS,
-          "cursor-pointer justify-between gap-2 text-left data-[disabled]:cursor-not-allowed",
+          "cursor-pointer justify-between gap-2 text-left data-[disabled]:cursor-not-allowed data-[disabled]:text-base-content/40",
           className,
         )}
       >

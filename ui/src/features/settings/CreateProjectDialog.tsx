@@ -58,7 +58,7 @@ export function CreateProjectDialog({
             </label>
             <input
               id="create-project-name"
-              className={`input input-bordered w-full ${errors.name ? "input-error" : ""}`}
+              className={`input w-full ${errors.name ? "input-error" : ""}`}
               autoComplete="off"
               aria-invalid={Boolean(errors.name)}
               aria-describedby={errors.name ? nameErrorId : undefined}
@@ -77,9 +77,7 @@ export function CreateProjectDialog({
             </label>
             <textarea
               id="create-project-description"
-              className={`textarea textarea-bordered w-full ${
-                errors.description ? "textarea-error" : ""
-              }`}
+              className={`textarea w-full ${errors.description ? "textarea-error" : ""}`}
               rows={3}
               aria-invalid={Boolean(errors.description)}
               aria-describedby={errors.description ? descriptionErrorId : undefined}
