@@ -229,6 +229,7 @@ def caddy_service(
     mcp_port: int | None = None,
     ready: Callable[[str], Callable[[], bool]],
     port_lock: PortLock | None = None,
+    watch: bool = False,
 ) -> ServiceSpec:
     """The supervised Caddy; ``ready(url)`` builds the check that ``url`` answers.
 
@@ -264,7 +265,7 @@ def caddy_service(
 
     return ServiceSpec(
         name=CADDY_SERVICE,
-        argv=caddy_argv(plan),
+        argv=[*caddy_argv(plan), "--watch"] if watch else caddy_argv(plan),
         env=env,
         log_name="caddy.log",
         before_start=before_start,

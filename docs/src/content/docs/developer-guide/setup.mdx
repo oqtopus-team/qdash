@@ -228,7 +228,22 @@ Without `--ephemeral`, as in
 `uv run qdash server start --dev --demo`, it is `http://127.0.0.1:5714` by default; `mise run dev`
 passes `--ephemeral`, which picks a free port. Caddy serves that address with
 `config/caddy/Caddyfile.dev`, as in `task dev-local`: Vite with its HMR websocket at `/`, the API
-at `/api`, and Prefect at `/prefect`. Restart the instance after you change a Caddyfile.
+at `/api`, and Prefect at `/prefect`.
+
+With `mise run dev`, you can keep the same database, Prefect server, and login while editing.
+
+| Change | What reloads |
+| --- | --- |
+| YAML under `config/app`, `config/domain`, or their site overrides | The API restarts and the worker restarts when idle. |
+| YAML under `config/agent` | The API restarts. |
+| `src/qdash/runtime/worker.py`, top-level `src/qdash/workflow/*.py` scripts, or Python settings under `src/qdash/common/config` and `src/qdash/config.py` | The API restarts and the worker restarts when idle. |
+| The active Caddyfile or its imported routes | Caddy reloads the routes in place. |
+
+The worker groups consecutive saves and waits while Prefect reports pending, running,
+paused, or cancelling flows. It retries if Prefect cannot confirm that it is idle.
+If the worker fails to start after an edit, fix the error and save a watched file to retry.
+Create custom configuration directories before starting the server. Restart the instance
+after changing environment variables, dependencies, or startup options.
 
 Vite itself listens on loopback, on port 5713 by default. When 5713 is busy, the default moves to
 the next free port; a port set with `--ui-dev-port` or `UI_DEV_PORT` is never moved, and the start

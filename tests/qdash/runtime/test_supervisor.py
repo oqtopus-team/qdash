@@ -293,6 +293,40 @@ def test_wait_reports_an_exited_service_and_a_stop_request(
     supervisor.shutdown()
 
 
+def test_dev_reload_replaces_only_the_worker_and_updates_state(
+    layout: InstanceLayout, child: Path
+) -> None:
+    event = threading.Event()
+    changes: list[list[int]] = []
+
+    def record(records: list[procs.ProcessRecord]) -> None:
+        changes.append([record.pid for record in records])
+        if len(changes) == 4:
+            event.set()
+
+    steps = [
+        _service(child, layout, "mongo"),
+        _service(child, layout, "prefect"),
+        _service(child, layout, "worker", reload_requested=lambda _notify: True),
+    ]
+    supervisor = Supervisor(layout, steps, Recorder(), event, on_change=record)
+    supervisor.start()
+    timeout = threading.Timer(10, event.set)
+    timeout.start()
+    try:
+        assert supervisor.wait() is None
+        assert len(changes) == 4
+        before, after = changes[-2:]
+        assert before[:2] == after[:2]
+        assert before[2] != after[2]
+        assert not procs.pid_alive(before[2])
+        assert [record.pid for record in supervisor.records()] == after
+        assert all(procs.pid_alive(pid) for pid in after)
+    finally:
+        timeout.cancel()
+        supervisor.shutdown()
+
+
 def test_children_run_in_their_own_session(layout: InstanceLayout, child: Path) -> None:
     supervisor = _supervisor(layout, [_service(child, layout, "api")])
     supervisor.start()

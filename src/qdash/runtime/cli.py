@@ -779,8 +779,8 @@ def _parser() -> argparse.ArgumentParser:
         "--dev",
         action="store_true",
         help=(
-            "development mode: one API process that reloads when QDash or editable plugin "
-            "sources change and, in a source checkout, the web UI's Vite dev server with hot "
+            "development mode: reload the API on source and YAML edits, restart the local worker "
+            "when idle after worker changes, and run the checkout's Vite dev server with hot "
             "reload (needs Bun; --no-ui skips it)"
         ),
     )
