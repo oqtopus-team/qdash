@@ -10,9 +10,23 @@ from typing import TYPE_CHECKING
 import httpx
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from qdash.agent.config import AgentConfig
 
-RUNTIME_URL = os.environ.get("PI_AGENT_RUNTIME_URL", "http://agent-runtime:8002")
+DEFAULT_RUNTIME_URL = "http://agent-runtime:8002"
+
+
+def resolve_runtime_url(environ: Mapping[str, str] | None = None) -> str:
+    """``PI_AGENT_RUNTIME_URL`` without a trailing ``/``, so ``f"{url}/chat"`` has one slash.
+
+    A blank value counts as unset, as in ``qdash.common.capabilities``.
+    """
+    env = os.environ if environ is None else environ
+    return (env.get("PI_AGENT_RUNTIME_URL", "").strip() or DEFAULT_RUNTIME_URL).rstrip("/")
+
+
+RUNTIME_URL = resolve_runtime_url()
 
 # No read timeout: a turn runs until it answers or the user stops it, and a
 # tool waiting on a calibration can be quiet for a long time. The runtime pings
@@ -62,8 +76,8 @@ def runtime_headers() -> dict[str, str]:
     token = os.environ.get("AGENT_RUNTIME_TOKEN", "")
     if not token.strip():
         token = ""
-    if not token and (token_file := os.environ.get("AGENT_RUNTIME_TOKEN_FILE", "")):
-        token = Path(token_file).read_text().strip()
+    if not token and (token_file := os.environ.get("AGENT_RUNTIME_TOKEN_FILE", "").strip()):
+        token = Path(token_file).expanduser().read_text().strip()
     if not token:
         msg = "Pi Agent Runtime credential is unavailable"
         raise RuntimeError(msg)

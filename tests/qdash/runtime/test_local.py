@@ -805,23 +805,24 @@ def test_the_services_table_lists_what_the_instance_does_not_serve(
     def not_available(plan: Plan, options: LocalOptions) -> str | None:
         return local._state(plan, "persistent", options, [], "id").paths.get("Not available")
 
-    compose_only = (
-        "Agent Runtime, remote MCP endpoint (/mcp), isolated metric script runner "
-        "(Docker Compose only)"
+    missing = (
+        "Agent Runtime, remote MCP endpoint (/mcp) (needs an Agent Runtime: "
+        "PI_AGENT_RUNTIME_URL); isolated metric script runner (Docker Compose only)"
     )
-    assert not_available(proxied, LocalOptions()) == compose_only
+    assert not_available(proxied, LocalOptions()) == missing
     assert not_available(direct, LocalOptions(proxy=False)) == (
-        f"{compose_only}; Prefect UI at /prefect (needs the proxy)"
+        f"{missing}; Prefect UI at /prefect (needs the proxy)"
     )
 
     monkeypatch.setenv("METRIC_RUNNER_MODE", "local")
     monkeypatch.setenv("PI_AGENT_RUNTIME_URL", "http://127.0.0.1:8002")
     monkeypatch.setenv("AGENT_RUNTIME_TOKEN", "secret")
-    assert not_available(proxied, LocalOptions()) == (
-        "remote MCP endpoint (/mcp) (Docker Compose only)"
+    assert not_available(proxied, LocalOptions()) is None
+    assert not_available(direct, LocalOptions(proxy=False)) == (
+        "remote MCP endpoint (/mcp), Prefect UI at /prefect (needs the proxy)"
     )
     # An ephemeral demo reaches neither the host's Agent Runtime nor its script runner.
-    assert not_available(proxied, LocalOptions(ephemeral=True, demo=True)) == compose_only
+    assert not_available(proxied, LocalOptions(ephemeral=True, demo=True)) == missing
 
 
 def test_an_isolated_demo_drops_the_hosts_metric_script_runner(tmp_path: Path) -> None:

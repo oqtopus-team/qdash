@@ -10,6 +10,8 @@
   (``qdash.runtime.bootstrap``); ``--demo`` adds a chip on the ``qubex_emulator`` simulator, and
   ``--dev`` reloads on source changes and, in a source checkout, runs the Vite dev server of
   the web UI.
+- ``qdash server init`` scaffolds the home and settings file of a managed instance, without
+  starting anything (``qdash.runtime.init_cli``).
 - ``qdash server status`` and ``qdash server stop`` show and stop the managed instance.
 - ``qdash server config view`` and ``qdash server config validate`` show and check the
   configuration a server would run with, without starting anything
@@ -349,6 +351,67 @@ def _server_config_validate(args: argparse.Namespace) -> int:
     return run_validate(_config_options(args), as_json=args.json)
 
 
+def _server_init(args: argparse.Namespace) -> int:
+    from qdash.runtime.init_cli import InitOptions, run_init
+
+    interactive = not args.non_interactive and sys.stdin.isatty()
+    return run_init(
+        InitOptions(
+            home=args.home,
+            env_file=args.env_file,
+            port=args.port,
+            backend=args.backend,
+            env=args.env,
+            client_url=args.client_url,
+            force=args.force,
+            interactive=interactive,
+        )
+    )
+
+
+def _add_init_parser(server_actions: argparse._SubParsersAction[Any]) -> None:
+    summary = "create the home and settings file of a local instance, without starting it"
+    init = server_actions.add_parser(
+        "init",
+        help=summary,
+        description=(
+            f"{summary[0].upper()}{summary[1:]}: <home>/config.d/, <home>/config.d/plugins/, "
+            "and a qdash.env for `qdash server start --env-file`. Existing files are kept "
+            "unless --force. On a terminal it asks for the values not given as options."
+        ),
+    )
+    init.add_argument(
+        "--home",
+        metavar="DIR",
+        help="instance home to create (default: $QDASH_HOME or $XDG_DATA_HOME/qdash)",
+    )
+    init.add_argument(
+        "--env-file", metavar="PATH", help="settings file to write (default: <home>/qdash.env)"
+    )
+    init.add_argument("--port", help="port browsers open; sets QDASH_PORT (default: 5715)")
+    init.add_argument(
+        "--backend",
+        help=(
+            "default backend; sets DEFAULT_BACKEND (default: qubex_emulator). qubex also "
+            "writes a commented config.d/plugins/qubex.yaml"
+        ),
+    )
+    init.add_argument("--env", help="environment badge; sets ENV (default: local)")
+    init.add_argument(
+        "--client-url",
+        metavar="URL",
+        help="browser-facing URL behind a proxy or tunnel; sets CLIENT_URL (default: unset)",
+    )
+    init.add_argument("--force", action="store_true", help="replace files that already exist")
+    init.add_argument(
+        "--non-interactive",
+        "-y",
+        action="store_true",
+        help="never ask; use the defaults for values not given (always so without a terminal)",
+    )
+    init.set_defaults(handler=_server_init)
+
+
 def _worker_start(args: argparse.Namespace) -> int:
     from qdash.runtime.worker import WorkerOptions, start_worker
 
@@ -618,6 +681,8 @@ def _parser() -> argparse.ArgumentParser:
     )
     _add_path_options(server_start)
     server_start.set_defaults(handler=_server_start)
+
+    _add_init_parser(server_actions)
 
     for action, handler, summary in (
         ("status", _server_status, "show the services, ports, and paths of the local instance"),

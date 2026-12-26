@@ -206,6 +206,55 @@ The Prefect server has no sign-in of its own. With `--no-proxy`, anyone who reac
 change its data. It listens on `127.0.0.1` only; do not publish it without access control.
 </Aside>
 
+## Create an Instance Home
+
+`qdash server init` creates the files a persistent instance reads, before its first start. It
+starts nothing and writes no password; the first `qdash server start` generates the
+credentials:
+
+```bash
+qdash server init
+```
+
+On a terminal, it asks for the home, the default backend, the port, and an optional public URL
+(`CLIENT_URL`), each with its default. Options skip the questions, and `--non-interactive` (`-y`),
+or input that is not a terminal, takes the defaults for the rest:
+
+| Option | Default |
+| --- | --- |
+| `--home` | `QDASH_HOME`, else `~/.local/share/qdash` |
+| `--env-file` | `qdash.env` in the home |
+| `--backend` | `qubex_emulator`; `qubex` also writes a commented `config.d/plugins/qubex.yaml` |
+| `--port` | `5715` |
+| `--env` | `local` |
+| `--client-url` | Unset |
+
+The settings file, readable only by you, sets `QDASH_HOME`, `ENV`, `DEFAULT_BACKEND`,
+`QDASH_PORT`, and `CLIENT_URL` when given, with commented examples for `QUBEX_CONFIG_PATH` and an
+[external Agent Runtime](#connect-an-external-agent-runtime-container). The home then holds:
+
+<FileTree>
+- ~/.local/share/qdash/
+  - qdash.env settings for `--env-file`
+  - config.d/ overrides merged over the bundled configuration
+    - plugins/ one `<plugin id>.yaml` per plugin
+</FileTree>
+
+The first start adds `data/`, `logs/`, `run/`, and `config/`. The same settings and override
+files serve Docker Compose; the
+[configuration layout](/user-guide/setup/#configuration-layout) compares the two deployments.
+
+Running the command again keeps every existing file and lists it as `kept`; `--force` replaces
+the files it writes. It refuses a home or settings file inside `~/.config/qdash` and a port
+outside `1` to `65535`. It ends with the commands to run next:
+
+```bash
+qdash server config validate --home ~/.local/share/qdash --env-file ~/.local/share/qdash/qdash.env
+qdash server start --home ~/.local/share/qdash --env-file ~/.local/share/qdash/qdash.env
+```
+
+The validation of a new home reports no errors and no warnings.
+
 ## Configure the Instance
 
 `qdash server start` and `qdash worker start` read their settings from environment variables,
@@ -510,22 +559,106 @@ running calibrations. Let only one instance use a physical quantum device or a g
 another device.
 </Aside>
 
+## Connect an External Agent Runtime Container
+
+The [AI Agent](/user-guide/setup/ai/) and its remote MCP endpoint (`/mcp`) run in the Agent
+Runtime, which `qdash server start` does not start. Run its container next to the instance, and
+the managed Caddy routes `/mcp` to it. Without it, `/mcp` answers 404 from the instance's own API.
+
+<Steps>
+
+1. Create the credential the API and the runtime share, readable only by you:
+
+   ```bash
+   cd ~/.local/share/qdash
+   (umask 077 && openssl rand -hex 32 > agent-runtime-token)
+   (umask 077 && printf 'AGENT_RUNTIME_TOKEN=%s\n' "$(cat agent-runtime-token)" > agent-runtime.env)
+   ```
+
+   Add the model keys of [Connect Model Endpoints](/user-guide/setup/ai/#connect-model-endpoints),
+   such as `OPENAI_API_KEY`, to `agent-runtime.env`.
+
+2. Start the runtime from the image of your QDash release. It calls the instance back at
+   `QDASH_BASE_URL`, the instance's address plus `/api`:
+
+   <Tabs syncKey="docker-host">
+   <TabItem label="Linux">
+
+   ```bash
+   docker run -d --name qdash-agent-runtime --network host \
+     --env-file ~/.local/share/qdash/agent-runtime.env \
+     -e PORT=8002 -e AGENT_SANDBOX_SOCKET= \
+     -e QDASH_BASE_URL=http://127.0.0.1:5715/api \
+     -e QDASH_WEB_URL=http://127.0.0.1:5715 \
+     ghcr.io/oqtopus-team/qdash-agent-runtime:X.Y.Z
+   ```
+
+   With `--network host`, the runtime listens on port `8002` of every interface; block it in
+   the host firewall when the host is reachable from other machines.
+
+   </TabItem>
+   <TabItem label="macOS (Docker Desktop)">
+
+   ```bash
+   docker run -d --name qdash-agent-runtime -p 127.0.0.1:8002:8002 \
+     --env-file ~/.local/share/qdash/agent-runtime.env \
+     -e PORT=8002 -e AGENT_SANDBOX_SOCKET= \
+     -e QDASH_BASE_URL=http://host.docker.internal:5715/api \
+     -e QDASH_WEB_URL=http://127.0.0.1:5715 \
+     ghcr.io/oqtopus-team/qdash-agent-runtime:X.Y.Z
+   ```
+
+   </TabItem>
+   </Tabs>
+
+   An empty `AGENT_SANDBOX_SOCKET` runs the Agent without workspace tools, since no
+   `agent-sandbox` container runs next to it.
+
+3. Add the runtime's address and the credential file to the instance's settings file:
+
+   ```bash title="qdash.env"
+   PI_AGENT_RUNTIME_URL=http://127.0.0.1:8002
+   AGENT_RUNTIME_TOKEN_FILE=/home/you/.local/share/qdash/agent-runtime-token
+   ```
+
+4. Check the configuration. `capabilities` must report `agent_runtime` and `mcp` as available:
+
+   ```bash
+   qdash server config validate --env-file ~/.local/share/qdash/qdash.env
+   qdash server config view --env-file ~/.local/share/qdash/qdash.env --json | jq .capabilities
+   ```
+
+   `validate` exits with status 1 when `PI_AGENT_RUNTIME_URL` is not an `http://` or `https://`
+   address of the runtime's root, without a path or credentials, or when
+   `AGENT_RUNTIME_TOKEN_FILE` names no file. It warns when only one of the address and the
+   credential is set.
+
+5. Restart the instance. Agent chat opens in the web UI, and MCP clients connect to
+   `http://127.0.0.1:5715/mcp` with their QDash token.
+
+</Steps>
+
+QDash does not check that the runtime is running: a stopped runtime still counts as available,
+and Agent requests then fail. With `--no-proxy`, the Agent works but `/mcp` is not served, because
+no Caddy runs.
+
 ## Features Not Available Without Docker
 
 The services table lists these under **Not available**:
 
-- The [AI Agent](/user-guide/setup/ai/) and its remote MCP endpoint (`/mcp`) run in the Agent
-  Runtime container.
+- The [AI Agent](/user-guide/setup/ai/) and its remote MCP endpoint (`/mcp`), until you
+  [connect an Agent Runtime](#connect-an-external-agent-runtime-container).
 - Metric scripts run only in the isolated metric runner container. You can open and copy a
   script and change its name, description, and visibility, but not run it or save changed code.
 
-With `--no-proxy`, the table also lists the Prefect UI at `/prefect`.
+With `--no-proxy`, the table also lists the Prefect UI at `/prefect` and, with an Agent Runtime,
+`/mcp`.
 
 The web UI turns off the controls that need a missing feature and shows the reason. For scripts,
 `capabilities` in the output of `qdash server config view --json` has `available` and `reason`
 for each feature. The Agent counts as available when the API has both its address
 (`PI_AGENT_RUNTIME_URL`) and its credential (`AGENT_RUNTIME_TOKEN` or `AGENT_RUNTIME_TOKEN_FILE`);
-QDash does not check that it is running.
+`/mcp` counts as available when the Agent does and a proxy serves the instance.
 
 ## Upgrade and Roll Back
 

@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import os
 import socket
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -78,8 +79,8 @@ def test_managed_instance_behind_caddy_serves_only_prefect(tmp_path: Path) -> No
         "prefect_proxy": True,
     }
     assert format_unavailable_features(resolved) == (
-        "Agent Runtime, remote MCP endpoint (/mcp), isolated metric script runner "
-        "(Docker Compose only)"
+        "Agent Runtime, remote MCP endpoint (/mcp) (needs an Agent Runtime: "
+        "PI_AGENT_RUNTIME_URL); isolated metric script runner (Docker Compose only)"
     )
 
 
@@ -93,13 +94,79 @@ def test_managed_instance_without_proxy_serves_none(tmp_path: Path) -> None:
     assert summary.endswith("; Prefect UI at /prefect (needs the proxy)")
 
 
-def test_managed_caddy_never_serves_mcp(tmp_path: Path) -> None:
-    """Its ``/mcp`` route ends at the API, whatever ``PI_AGENT_RUNTIME_URL`` names."""
+def test_managed_caddy_serves_mcp_of_an_external_agent_runtime(tmp_path: Path) -> None:
+    """Its ``/mcp`` route goes to the Agent Runtime ``PI_AGENT_RUNTIME_URL`` names."""
     resolved = resolve_runtime_capabilities(_managed_env(tmp_path, proxy=True, **AGENT))
+
+    assert resolved.agent_runtime.available
+    assert resolved.mcp.available
+    assert resolved.mcp.reason is None
+
+
+def test_managed_instance_without_proxy_never_serves_mcp(tmp_path: Path) -> None:
+    resolved = resolve_runtime_capabilities(_managed_env(tmp_path, proxy=False, **AGENT))
 
     assert resolved.agent_runtime.available
     assert not resolved.mcp.available
     assert resolved.mcp.reason == capabilities.MCP_PROXY_REASON
+    summary = format_unavailable_features(resolved)
+    assert summary is not None
+    assert summary.endswith("remote MCP endpoint (/mcp), Prefect UI at /prefect (needs the proxy)")
+
+
+def test_managed_caddy_cannot_route_mcp_to_an_unusable_url(tmp_path: Path) -> None:
+    env = _managed_env(tmp_path, proxy=True, **{**AGENT, "PI_AGENT_RUNTIME_URL": "http://h/x"})
+    assert not resolve_runtime_capabilities(env).mcp.available
+
+
+def test_compose_proxy_serves_mcp_whatever_the_url() -> None:
+    """Only the managed Caddy derives its upstream from the URL; Compose names its own."""
+    environ = {**AGENT, "PI_AGENT_RUNTIME_URL": "http://agent-runtime:8002/base"}
+    assert resolve_runtime_capabilities(environ).mcp.available
+
+
+@pytest.mark.parametrize(
+    ("url", "upstream"),
+    [
+        ("http://127.0.0.1:8002", "http://127.0.0.1:8002"),
+        ("http://agent-runtime:8002/", "http://agent-runtime:8002"),
+        (" HTTPS://Runtime.Example.com ", "https://runtime.example.com:443"),
+        ("http://runtime.example.com", "http://runtime.example.com:80"),
+        ("http://[::1]:8002", "http://[::1]:8002"),
+    ],
+)
+def test_the_agent_runtime_upstream_follows_the_url(url: str, upstream: str) -> None:
+    assert capabilities.agent_runtime_url_problem(url) is None
+    assert capabilities.agent_runtime_upstream(url) == upstream
+
+
+@pytest.mark.parametrize(
+    ("url", "problem"),
+    [
+        ("agent-runtime:8002", "http:// or https://"),
+        ("ftp://host:21", "http:// or https://"),
+        ("http://", "no host"),
+        ("http://:8002", "no host"),
+        ("http://host:99999", "not a valid URL"),
+        ("http://host:port", "not a valid URL"),
+        ("http://user:secret@host:8002", "credentials"),
+        ("http://host:8002/runtime", "without a path"),
+        ("http://host:8002/?a=1", "without a path"),
+        ("http://ho{st}:8002", "invalid host"),
+        ("http://[::zz]:8002", "not a valid URL"),
+        ("http://host:0", "port 0"),
+    ],
+)
+def test_an_unusable_agent_runtime_url_has_a_problem(url: str, problem: str) -> None:
+    found = capabilities.agent_runtime_url_problem(url)
+    assert found is not None
+    assert problem in found
+    assert "secret" not in found
+    assert capabilities.agent_runtime_upstream(url) is None
+
+
+def test_a_blank_url_has_no_upstream() -> None:
+    assert capabilities.agent_runtime_upstream("  ") is None
 
 
 def test_the_managed_instance_overrides_an_inherited_proxy_setting(tmp_path: Path) -> None:
@@ -295,3 +362,105 @@ def test_the_module_imports_no_server_code() -> None:
         [sys.executable, "-c", probe], capture_output=True, text=True, check=True
     )
     assert result.stdout.strip() == "[]"
+
+
+def test_the_token_file_is_read_like_the_api_reads_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from qdash.api.services.agent.pi_chat import runtime_headers
+
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "token").write_text("secret\n", encoding="utf-8")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("AGENT_RUNTIME_TOKEN", raising=False)
+    monkeypatch.setenv("AGENT_RUNTIME_TOKEN_FILE", " ~/token ")
+    environ = {**ADDRESS, "AGENT_RUNTIME_TOKEN_FILE": " ~/token "}
+    assert resolve_runtime_capabilities(environ).agent_runtime.available
+    assert runtime_headers() == {"Authorization": "Bearer secret"}
+
+    # A relative path is read against the current directory, by both.
+    monkeypatch.chdir(home)
+    monkeypatch.setenv("AGENT_RUNTIME_TOKEN_FILE", "token")
+    relative = {**ADDRESS, "AGENT_RUNTIME_TOKEN_FILE": "token"}
+    assert resolve_runtime_capabilities(relative).agent_runtime.available
+    assert runtime_headers() == {"Authorization": "Bearer secret"}
+
+
+@pytest.mark.parametrize(
+    ("make", "kind", "reason"),
+    [
+        (lambda path: None, capabilities.CREDENTIAL_FILE_MISSING, "names no file"),
+        (lambda path: path.mkdir(), capabilities.CREDENTIAL_FILE_UNUSABLE, "not a regular file"),
+        (lambda path: path.write_text(" \n\t"), capabilities.CREDENTIAL_FILE_UNUSABLE, "is empty"),
+        (
+            lambda path: path.write_bytes(b"\xff\xfe"),
+            capabilities.CREDENTIAL_FILE_UNUSABLE,
+            "as text",
+        ),
+    ],
+)
+def test_token_file_problems_are_named_without_raising(
+    tmp_path: Path, make: Any, kind: str, reason: str
+) -> None:
+    path = tmp_path / "token"
+    make(path)
+    problem = capabilities.agent_token_file_problem(str(path))
+    assert problem is not None
+    assert problem[0] == kind
+    assert reason in problem[1]
+    environ = {**ADDRESS, "AGENT_RUNTIME_TOKEN_FILE": str(path)}
+    assert not resolve_runtime_capabilities(environ).agent_runtime.available
+
+
+def test_a_token_file_of_an_unknown_user_is_unusable() -> None:
+    value = "~qdash-no-such-user-xyz/token"
+    assert capabilities.agent_token_file_problem(value) == (
+        capabilities.CREDENTIAL_FILE_UNUSABLE,
+        "names the home directory of an unknown user",
+    )
+    environ = {**ADDRESS, "AGENT_RUNTIME_TOKEN_FILE": value}
+    assert not resolve_runtime_capabilities(environ).agent_runtime.available
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="root reads anything")
+def test_an_unreadable_token_file_is_unusable(tmp_path: Path) -> None:
+    path = tmp_path / "token"
+    path.write_text("secret", encoding="utf-8")
+    path.chmod(0)
+    try:
+        problem = capabilities.agent_token_file_problem(str(path))
+    finally:
+        path.chmod(0o600)
+    assert problem == (capabilities.CREDENTIAL_FILE_UNUSABLE, "cannot be read")
+
+
+def _loop(path: Path) -> None:
+    path.symlink_to(path)
+
+
+def _under_a_file(path: Path) -> Path:
+    path.write_text("secret", encoding="utf-8")
+    return path / "token"
+
+
+def test_a_link_loop_or_a_file_parent_is_unusable_not_missing(tmp_path: Path) -> None:
+    """``Path.exists()`` is False for both, which a container would accept as not yet created."""
+    loop = tmp_path / "loop"
+    _loop(loop)
+    nested = _under_a_file(tmp_path / "file")
+    for value, reason in ((loop, "cannot be examined"), (nested, "not a directory")):
+        problem = capabilities.agent_token_file_problem(str(value))
+        assert problem is not None
+        assert problem[0] == capabilities.CREDENTIAL_FILE_UNUSABLE
+        assert reason in problem[1]
+
+
+def test_a_link_to_a_file_not_created_yet_is_missing(tmp_path: Path) -> None:
+    link = tmp_path / "token"
+    link.symlink_to(tmp_path / "later")
+    problem = capabilities.agent_token_file_problem(str(link))
+    assert problem is not None
+    assert problem[0] == capabilities.CREDENTIAL_FILE_MISSING
+    (tmp_path / "later").write_text("secret", encoding="utf-8")
+    assert capabilities.agent_token_file_problem(str(link)) is None

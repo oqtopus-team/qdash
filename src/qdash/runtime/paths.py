@@ -7,7 +7,8 @@ merged over it), ``QDASH_LOG_DIR`` (log files), ``CALIB_DATA_PATH`` (calibration
 repository), and ``CALIB_TASKS_EXTRA_PATHS``
 (custom task directories, separated by ``os.pathsep``). The command-line options of
 ``qdash server start`` and ``qdash worker start`` set some of those variables, and every
-value, set by an option or inherited, is exported as an absolute path. A relative value is therefore read against the
+value, set by an option or inherited, is exported as an absolute path, as is the file
+``AGENT_RUNTIME_TOKEN_FILE`` names. A relative value is therefore read against the
 directory the command was started from, not against the working directory of a setup script
 or a reloaded server process, and nothing assumes the repository or ``/app`` layout.
 
@@ -53,6 +54,15 @@ PATH_ENVS = (
 
 PATH_LIST_ENVS = (CALIB_TASKS_EXTRA_PATHS_ENV,)
 """The ``os.pathsep``-separated lists whose every entry is exported as an absolute path."""
+
+# As in qdash.common.capabilities and qdash.api.services.agent.pi_chat.config.
+AGENT_RUNTIME_TOKEN_FILE_ENV = "AGENT_RUNTIME_TOKEN_FILE"  # noqa: S105 - the name of a variable
+PATH_FILE_ENVS = (AGENT_RUNTIME_TOKEN_FILE_ENV,)
+"""Files exported as absolute paths, so the API reads the file the command was given.
+
+A value whose ``~user`` names no user is left as it is: ``qdash server config validate``
+reports it, and the API finds no file there.
+"""
 
 
 @dataclass(frozen=True)
@@ -124,6 +134,14 @@ def apply_path_overrides(
         entries = [entry.strip() for entry in env.get(name, "").split(os.pathsep)]
         if any(entries):
             env[name] = os.pathsep.join(str(_absolute(entry, base)) for entry in entries if entry)
+    for name in PATH_FILE_ENVS:
+        value = env.get(name, "").strip()
+        if not value:
+            continue
+        try:
+            env[name] = str(_absolute(value, base))
+        except RuntimeError:  # an unknown ~user, or no home directory to expand ~ against
+            continue
     return resolved
 
 

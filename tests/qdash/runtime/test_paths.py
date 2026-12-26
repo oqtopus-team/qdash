@@ -136,3 +136,25 @@ def test_server_files_elsewhere_are_not_reported(tmp_path: Path) -> None:
     }
     assert sdk_config_conflicts(tmp_path / "home", env) == []
     assert sdk_config_conflicts(None, {"XDG_CONFIG_HOME": str(tmp_path / "xdg")}) == []
+
+
+def test_the_agent_token_file_is_exported_as_an_absolute_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The API, started from another directory, must read the file the command was given."""
+    env = {"AGENT_RUNTIME_TOKEN_FILE": "secrets/token"}
+    resolved = apply_path_overrides(PathOverrides(), env, cwd=tmp_path)
+    assert env == {"AGENT_RUNTIME_TOKEN_FILE": str((tmp_path / "secrets" / "token").resolve())}
+    assert "AGENT_RUNTIME_TOKEN_FILE" not in resolved, "only directories are returned"
+
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    env = {"AGENT_RUNTIME_TOKEN_FILE": " ~/token "}
+    apply_path_overrides(PathOverrides(), env, cwd=tmp_path)
+    assert env["AGENT_RUNTIME_TOKEN_FILE"] == str((tmp_path / "home" / "token").resolve())
+
+
+def test_an_agent_token_file_of_an_unknown_user_is_kept_for_validate(tmp_path: Path) -> None:
+    unknown = "~qdash-no-such-user-xyz/token"
+    env = {"AGENT_RUNTIME_TOKEN_FILE": unknown, "AGENT_RUNTIME_TOKEN": ""}
+    apply_path_overrides(PathOverrides(), env, cwd=tmp_path)
+    assert env["AGENT_RUNTIME_TOKEN_FILE"] == unknown
