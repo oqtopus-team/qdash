@@ -18,7 +18,7 @@ wheel, else, in an editable install from a source checkout, the checkout's built
 ``--no-ui`` serves the API alone, and ``--ui`` makes a missing UI an error.
 
 ``--dev`` is ``--reload`` for development: a single process that restarts when the QDash
-sources or the sources of an editable-installed ``qdash.plugins`` plugin change, and that lets
+sources, editable-installed ``qdash.plugins`` sources, or YAML configuration change, and that lets
 the Vite dev server's origin call the API.
 """
 
@@ -165,6 +165,11 @@ def uvicorn_options(options: ServerOptions) -> dict[str, Any]:
     if options.reload or options.dev:
         kwargs["reload"] = True
         watched = [_QDASH_PACKAGE_DIR, *(editable_plugin_dirs() if options.dev else [])]
+        if options.dev:
+            from qdash.runtime.dev_reload import YAML_PATTERNS, config_dirs
+
+            watched.extend(path for path in config_dirs(os.environ) if path.is_dir())
+            kwargs["reload_includes"] = list(YAML_PATTERNS)
         kwargs["reload_dirs"] = [str(path) for path in _outermost(watched)]
     else:
         kwargs["workers"] = worker_count(options)

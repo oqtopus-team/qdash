@@ -293,6 +293,9 @@ def test_dev_proxies_the_managed_vite(plan: Plan, tmp_path: Path) -> None:
     assert runner.env["API_URL"] == "/api", "the UI calls the API on its own origin"
     assert runner.address == "http://127.0.0.1:15713"
     assert steps[CADDY_SERVICE].env["QDASH_UI_UPSTREAM"] == "127.0.0.1:15713"
+    assert "--watch" in steps[CADDY_SERVICE].argv
+    assert steps["QDash worker"].reload_requested is not None
+    assert _steps(plan)["QDash worker"].reload_requested is None
     assert list(steps).index(CADDY_SERVICE) > list(steps).index("Vite dev server")
     api = steps[PROXIED_API_SERVICE]
     assert "--dev" in api.argv

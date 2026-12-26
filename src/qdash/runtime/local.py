@@ -50,6 +50,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from qdash.runtime import console as ui
+from qdash.runtime.dev_reload import WorkerReload
 from qdash.runtime.instance import (
     InstanceLayout,
     InstanceState,
@@ -660,12 +661,14 @@ def build_steps(plan: Plan, server: ServerOptions, local: LocalOptions) -> list[
                 mcp_port=ports.mcp_internal if plan.mcp is not None else None,
                 ready=http_ready,
                 port_lock=plan.port_lock,
+                watch=server.dev,
             )
         )
     if local.worker:
         steps.append(
             ServiceSpec(
                 name="QDash worker",
+                reload_requested=WorkerReload(db_env) if server.dev else None,
                 argv=[sys.executable, "-m", "qdash.runtime", "worker", "start"],
                 env=db_env,
                 # The worker writes its own worker.log there (RotatingFileHandler).
@@ -769,6 +772,9 @@ def prepare(
     from qdash.runtime.server import resolve_ui_dir, validate_options
 
     validate_options(server)
+    if server.dev and not local.isolated_demo:
+        # Uvicorn can only watch directories that exist when the API starts.
+        layout.config_override_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     ui_checkout = managed_ui_checkout(server) if ports.ui_dev is not None else None
     # The managed Vite dev server serves the UI, so no built UI is looked for.
     ui_dir = None if ui_checkout is not None else resolve_ui_dir(server)
@@ -1019,7 +1025,7 @@ def dev_hints(
         return []
     from qdash.runtime.server import UI_DEV_PORT, hmr_command
 
-    hints = ["The API restarts when QDash or editable plugin sources change."]
+    hints = ["The API reloads QDash and editable plugin sources and YAML configuration."]
     if vite_url is not None:
         hints.append(
             f"Web UI with hot reload: open {vite_url} (it calls the API at {api_url}/api)."

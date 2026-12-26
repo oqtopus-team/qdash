@@ -17,7 +17,7 @@ import os
 import signal
 import subprocess
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from typing import IO, TYPE_CHECKING, Protocol
 
@@ -100,6 +100,8 @@ class ServiceSpec:
     address: str = ""
     starting_message: str = ""
     ready_message: str = ""
+    reload_requested: Callable[[Callable[[str], None]], bool] | None = None
+    """For the dev worker only: ask to replace the process when it is idle."""
 
 
 @dataclass(frozen=True)
@@ -143,6 +145,8 @@ class _Running:
     popen: subprocess.Popen[bytes]
     record: ProcessRecord
     log: IO[bytes]
+    draining: bool = False
+    exit_reported: bool = False
 
 
 class Supervisor:
@@ -306,9 +310,39 @@ class Supervisor:
         """Block until a stop is requested (None) or a service exits (its name)."""
         while not self.stop_event.wait(POLL_SECONDS):
             for running in self.running:
-                if running.popen.poll() is not None:
+                if running.spec.reload_requested is not None:
+                    self._poll_worker(running, running.spec.reload_requested)
+                elif running.popen.poll() is not None:
                     return running.spec.name
         return None
+
+    def _poll_worker(
+        self, worker: _Running, requested: Callable[[Callable[[str], None]], bool]
+    ) -> None:
+        """Interrupt only the Prefect leader once. Its flow processes must finish on their own."""
+        exited = worker.popen.poll() is not None
+        if not worker.draining:
+            if exited and not worker.exit_reported:
+                self.reporter.warn(
+                    f"{worker.spec.name} stopped; edit a watched file to retry. See {worker.record.log}"
+                )
+                worker.exit_reported = True
+            if not requested(self.reporter.step) or self.stop_event.is_set():
+                return
+            worker.draining = True
+            if not exited:
+                self.reporter.step(f"Reloading {worker.spec.name}")
+                worker.popen.send_signal(signal.SIGINT)
+                return
+        if not exited or group_alive(worker.popen.pid) or self.stop_event.is_set():
+            return
+        worker.popen = self._spawn(worker.spec.argv, worker.spec.env, worker.log)
+        pid = worker.popen.pid
+        worker.record = replace(worker.record, pid=pid, started=process_started(pid))
+        worker.draining = False
+        worker.exit_reported = False
+        self._changed()
+        self.reporter.ok(f"{worker.spec.name} restarted", f"PID {pid}")
 
     def shutdown(self, *, rollback: bool = False) -> None:
         """Stop every service in reverse start order and close its log; idempotent.
