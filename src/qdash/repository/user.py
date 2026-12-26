@@ -9,6 +9,8 @@ from collections.abc import Sequence
 from typing import Any, TypeAlias, TypedDict
 from uuid import uuid4
 
+from pymongo.errors import DuplicateKeyError
+
 from qdash.common.utils.datetime import now
 from qdash.datamodel.user import SystemRole
 from qdash.dbmodel.lookups import invalidate_user_lookup, user_id_for_username
@@ -109,6 +111,37 @@ class MongoUserRepository:
         """
         user.insert()
         invalidate_user_lookup(user.username)
+
+    def insert_if_absent(self, user: UserDocument) -> bool:
+        """Insert a new user document unless a user with its username exists.
+
+        Returns False, leaving the stored user as it is, when another process inserted the
+        user first.
+
+        Raises
+        ------
+        DuplicateKeyError
+            If another unique value, the user ID or the access token, is already taken.
+
+        """
+        try:
+            self.insert(user)
+        except DuplicateKeyError as exc:
+            if not self._is_username_clash(exc, user.username):
+                raise
+            return False
+        return True
+
+    def _is_username_clash(self, exc: DuplicateKeyError, username: str) -> bool:
+        """Whether the write broke the unique username index, not another unique key.
+
+        MongoDB names the violated index keys in ``keyPattern``; when a server or test double
+        leaves it out, the stored user decides.
+        """
+        key_pattern = (exc.details or {}).get("keyPattern")
+        if isinstance(key_pattern, dict):
+            return "username" in key_pattern
+        return self.find_by_username(username) is not None
 
     def save(self, user: UserDocument) -> None:
         """Save (update) an existing user document.

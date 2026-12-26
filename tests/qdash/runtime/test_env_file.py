@@ -123,3 +123,65 @@ def test_an_unparsable_statement_is_skipped(tmp_path: Path) -> None:
     load_env_file(str(env_file), env)
 
     assert env == {"GOOD": "1", "ALSO_GOOD": "2"}
+
+
+@pytest.mark.parametrize(
+    ("shell", "file", "expected"),
+    [
+        ({"api_port": "6001"}, "API_PORT=7000\n", ("6001", [])),
+        ({"API_PORT": "6001"}, "api_port=7000\n", ("6001", [])),
+        ({"API_PORT": ""}, "api_port=7000\n", ("", [])),
+        ({}, "api_port=7000\n", ("7000", ["API_PORT"])),
+        ({}, "API_PORT=7000\napi_port=7001\n", ("7000", ["API_PORT"])),
+    ],
+)
+def test_every_spelling_of_api_port_is_one_variable(
+    tmp_path: Path, shell: dict[str, str], file: str, expected: tuple[str, list[str]]
+) -> None:
+    env_file = tmp_path / "qdash.env"
+    env_file.write_text(file)
+    env = dict(shell)
+
+    added = load_env_file(str(env_file), env)
+
+    assert (env, added) == ({"API_PORT": expected[0]}, expected[1])
+
+
+@pytest.mark.parametrize("reference", ["API_PORT", "api_port"])
+@pytest.mark.parametrize(
+    ("shell", "file", "port"),
+    [
+        ({"api_port": "6001"}, "API_PORT=7000\n", "6001"),
+        ({"API_PORT": "6001"}, "api_port=7000\n", "6001"),
+        ({"api_port": "6001"}, "", "6001"),
+        ({}, "API_PORT=7000\n", "7000"),
+        ({}, "api_port=7000\n", "7000"),
+        ({}, "API_PORT=7000\napi_port=7001\n", "7000"),
+        ({}, "API_PORT=\napi_port=7001\n", "7001"),
+        # Set but empty in the environment: kept, as for any other variable.
+        ({"API_PORT": ""}, "api_port=7000\n", ""),
+    ],
+)
+def test_references_to_api_port_see_the_value_that_is_kept(
+    tmp_path: Path, shell: dict[str, str], file: str, port: str, reference: str
+) -> None:
+    env_file = tmp_path / "qdash.env"
+    env_file.write_text(f"{file}CLIENT_URL=http://localhost:${{{reference}}}\n")
+    env = dict(shell)
+
+    load_env_file(str(env_file), env)
+
+    assert env == {"API_PORT": port, "CLIENT_URL": f"http://localhost:{port}"}
+
+
+def test_a_default_applies_only_without_any_spelling_of_api_port(tmp_path: Path) -> None:
+    env_file = tmp_path / "qdash.env"
+    env_file.write_text("CLIENT_URL=http://localhost:${API_PORT:-5715}\n")
+    unset: dict[str, str] = {}
+    lower = {"api_port": "6001"}
+
+    load_env_file(str(env_file), unset)
+    load_env_file(str(env_file), lower)
+
+    assert unset == {"CLIENT_URL": "http://localhost:5715"}
+    assert lower == {"API_PORT": "6001", "CLIENT_URL": "http://localhost:6001"}

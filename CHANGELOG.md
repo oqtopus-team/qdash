@@ -144,8 +144,10 @@ project is the server's only project, and `uv sync --package qdash-workflow` no 
 - `compose.yaml` builds `api` and `user-flow-worker` from the root `Dockerfile` and mounts no
   `src/qdash`, SDK, or plugin source, so a source change needs `docker compose up -d --build`
   (`task restart-api` for the API). Use `task dev-local` for hot reload. The API runs
-  `gunicorn qdash.api.main:app` and the worker `qdash worker start`; update a
-  `compose.override.yaml` that sets `command: python start_worker.py` or `gunicorn main:app`.
+  `qdash server start --external --no-ui --server gunicorn`, which applies the migrations and then
+  runs gunicorn, and the worker `qdash worker start`; update a `compose.override.yaml` that sets
+  `command: python start_worker.py` or `gunicorn main:app`. `API_WORKERS` and `API_PORT` keep
+  their meaning.
 - A `compose.override.yaml` that builds from either removed Dockerfile builds from
   `./Dockerfile` with `target: api` or `target: worker`; `WORKFLOW_UV_EXTRAS=""` is no longer
   needed for `worker-base`.

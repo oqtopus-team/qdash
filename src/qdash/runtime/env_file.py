@@ -23,9 +23,35 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+API_PORT_ENV = "API_PORT"
+
 
 class EnvFileError(ValueError):
     """The file ``--env-file`` names does not exist or cannot be read."""
+
+
+def _fold_api_port(env: MutableMapping[str, str]) -> None:
+    """Leave ``API_PORT`` as the only spelling; it wins over the others unless it is blank."""
+    names = sorted(name for name in env if name.upper() == API_PORT_ENV)
+    if names in ([], [API_PORT_ENV]):
+        return
+    # Upper case sorts first.
+    value = next((env[name] for name in names if env[name].strip()), "")
+    for name in names:
+        del env[name]
+    env[API_PORT_ENV] = value
+
+
+def normalize_api_port(env: MutableMapping[str, str]) -> None:
+    """Rewrite ``env`` so that every reader finds the same API port under ``API_PORT``.
+
+    :class:`qdash.config.Settings` matches names in any case, takes the last of several
+    spellings, and rejects a blank value, while the runtime and Compose read ``API_PORT`` and
+    take a blank one as unset. This leaves one non-blank ``API_PORT``, or none.
+    """
+    _fold_api_port(env)
+    if not env.get(API_PORT_ENV, "unset").strip():
+        del env[API_PORT_ENV]
 
 
 def load_env_file(path: str, environ: MutableMapping[str, str] | None = None) -> list[str]:
@@ -46,9 +72,15 @@ def load_env_file(path: str, environ: MutableMapping[str, str] | None = None) ->
         # RuntimeError: expanduser() without a resolvable home directory.
         msg = f"--env-file {path}: cannot be read: {exc}"
         raise EnvFileError(msg) from exc
+    # First, so that no spelling of API_PORT in the file wins over the environment's, neither
+    # as a variable nor in a reference.
+    _fold_api_port(env)
+    resolved = _interpolate(_bindings(text, path), env)
+    values = {name: value for name, value in resolved.items() if value is not None}
+    _fold_api_port(values)
     added: list[str] = []
-    for name, value in _interpolate(_bindings(text, path), env).items():
-        if value is None or name in env:
+    for name, value in values.items():
+        if name in env:
             continue
         env[name] = value
         added.append(name)
@@ -84,9 +116,10 @@ def _interpolate(
     ``python-dotenv`` lets earlier file values win over the environment when it expands
     references, which would let a file value leak through a variable the environment sets.
     A later assignment of a name replaces the earlier one after its own references are
-    expanded, so it can build on that earlier value.
+    expanded, so it can build on that earlier value. A reference to ``API_PORT`` in any case
+    gives the one value :func:`load_env_file` keeps; ``environ`` holds only that spelling.
     """
-    from dotenv.variables import parse_variables
+    from dotenv.variables import Variable, parse_variables
 
     resolved: dict[str, str | None] = {}
     for name, value in bindings:
@@ -94,5 +127,19 @@ def _interpolate(
             resolved[name] = None
             continue
         scope: dict[str, str | None] = {**resolved, **environ}
-        resolved[name] = "".join(atom.resolve(scope) for atom in parse_variables(value))
+        ports = {
+            key: port
+            for key, port in scope.items()
+            if port is not None and key.upper() == API_PORT_ENV
+        }
+        _fold_api_port(ports)
+        port = environ.get(API_PORT_ENV, ports.get(API_PORT_ENV))
+        atoms = list(parse_variables(value))
+        if port is not None:
+            scope |= {
+                atom.name: port
+                for atom in atoms
+                if isinstance(atom, Variable) and atom.name.upper() == API_PORT_ENV
+            }
+        resolved[name] = "".join(atom.resolve(scope) for atom in atoms)
     return resolved

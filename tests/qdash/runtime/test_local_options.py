@@ -7,6 +7,7 @@ import io
 import subprocess
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -56,6 +57,16 @@ def test_a_blank_api_port_is_unset(value: str) -> None:
     assert local.api_port_from_env({"API_PORT": value}) is None
     assert local.resolve_ports(ServerOptions(), LocalOptions(), {"API_PORT": value}).api == 5715
     assert local.explicit_ports(ServerOptions(), LocalOptions(), {"API_PORT": value}) == set()
+
+
+def test_a_managed_instance_reads_api_port_in_any_case(tmp_path: Path) -> None:
+    env = {"api_port": "6001"}
+    ports = local.resolve_ports(ServerOptions(), LocalOptions(), env)
+    assert ports.api == 6001
+    assert "api" in local.explicit_ports(ServerOptions(), LocalOptions(), env)
+    # The children get one spelling, or their settings could read the inherited value.
+    child = local.service_env(inst.InstanceLayout(tmp_path), replace(ports, api=6002), None, env)
+    assert {k: v for k, v in child.items() if k.upper() == "API_PORT"} == {"API_PORT": "6002"}
 
 
 @pytest.mark.parametrize("value", ["-1", "invalid", "70000", "0", "5715.0", "0x10"])

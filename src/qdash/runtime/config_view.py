@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from qdash.runtime.env_file import normalize_api_port
 from qdash.runtime.paths import HOME_ENV, PathOverrides, apply_path_overrides, qdash_home
 
 if TYPE_CHECKING:
@@ -109,6 +110,7 @@ def load_inputs(
         from qdash.runtime.env_file import load_env_file
 
         added = load_env_file(options.env_file, env)
+    normalize_api_port(env)
     overrides = options.path_overrides()
     apply_path_overrides(overrides, env, cwd=cwd)
     cli_names = frozenset(name for name, value in overrides.by_env().items() if value is not None)

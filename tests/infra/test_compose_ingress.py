@@ -251,9 +251,8 @@ def test_api_applies_migrations_before_the_worker_starts(tmp_path: Path) -> None
     services = render(tmp_path)["services"]
     assert "calibration-migration" not in services
     api = services["api"]
-    migrate, _, serve = api["command"][-1].partition(" && ")
-    assert migrate == "python -m qdash.dbmodel.migration run --execute"
-    assert serve.startswith("exec gunicorn qdash.api.main:app ")
+    assert api["command"][:4] == ["qdash", "server", "start", "--external"]
+    assert "--skip-migrations" not in api["command"]
     probe = api["healthcheck"]["test"][-1]
     assert "http://127.0.0.1:5715/health" in probe
     # A proxy from .env must not intercept the loopback probe.
@@ -852,7 +851,7 @@ def test_custom_ports_follow_env(tmp_path: Path) -> None:
         "ENV": "dev-fake",
         "DEFAULT_THEME": "light",
     }
-    assert "--bind :5730" in " ".join(services["api"]["command"])
+    assert "--port 5730" in " ".join(services["api"]["command"])
 
 
 # The API mounts the tasks only for the Agent's source search and, when CALIB_TASKS_PATH
@@ -1069,7 +1068,8 @@ def test_caddy_gets_client_url_and_the_api_trusts_its_scheme(tmp_path: Path) -> 
     services = render(tmp_path, env)["services"]
 
     assert environment(services["caddy"])["CLIENT_URL"] == "https://qdash.example.com"
-    assert "--forwarded-allow-ips=*" in services["api"]["command"][-1].split()
+    command = services["api"]["command"]
+    assert command[command.index("--forwarded-allow-ips") + 1] == "*"
 
     without_client_url = LEGACY_ENV.replace("CLIENT_URL=http://localhost:${UI_PORT}\n", "")
     caddy = render(tmp_path, without_client_url)["services"]["caddy"]

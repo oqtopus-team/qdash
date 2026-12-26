@@ -419,7 +419,7 @@ def api_argv(server: ServerOptions, ui_dir: Path | None, port: int) -> list[str]
     argv = [
         sys.executable, "-m", "qdash.runtime", "server", "start", "--external",
         "--skip-migrations", "--no-banner", "--host", server.host, "--port", str(port),
-        "--workers", str(server.workers),
+        "--workers", str(server.workers or 1),
     ]  # fmt: skip
     if server.dev:
         argv.append("--dev")
@@ -799,7 +799,9 @@ def run_local_server(
     startup failure is reported, rolled back, and returned as status 1.
     """
     from qdash.runtime.mongod import MongodError
+    from qdash.runtime.server import validate_managed_options
 
+    validate_managed_options(server)
     event = stop_event or threading.Event()
     mode = ui.MODE_EPHEMERAL if local.ephemeral else ui.MODE_PERSISTENT
     if local.ephemeral:

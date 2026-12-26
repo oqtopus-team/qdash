@@ -74,8 +74,8 @@ services:
       - prefect-server
 
   api:
-    # The image's default command applies pending database migrations, then runs
-    # gunicorn with API_WORKERS workers on API_PORT.
+    # The image's default command (`qdash server start --external --server gunicorn`) applies
+    # pending database migrations, then runs gunicorn with API_WORKERS workers on API_PORT.
     <<: *qdash-service
     image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-api:${QDASH_VERSION:-latest}
     environment:

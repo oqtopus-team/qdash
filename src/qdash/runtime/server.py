@@ -3,8 +3,13 @@
 The API is the FastAPI application ``qdash.api.main:app``, served by uvicorn. It is loaded
 by its import string, so it runs from any working directory once ``qdash`` is installed, and
 ``--reload`` and ``--workers`` start their processes the same way. Migrations run once, in
-this process, before uvicorn starts, as the API image runs
-``python -m qdash.dbmodel.migration run --execute`` before gunicorn.
+this process, before the server starts.
+
+``--server gunicorn`` is how the API image serves: after the migrations this process is replaced
+(``exec``) by gunicorn with uvicorn workers, so in a container gunicorn is PID 1 and receives the
+stop signal itself. It serves the API alone, because Caddy serves the UI there, and only with
+``--external``. ``--workers`` then defaults to ``API_WORKERS``, else 4; uvicorn ignores that
+variable and keeps one process.
 
 When a built web UI is available, the server also serves it from the same origin through
 ``qdash.runtime.web`` (the UI at ``/``, the API at ``/api``), as Caddy does in the Docker
@@ -22,11 +27,15 @@ from __future__ import annotations
 import json
 import logging
 import os
+import shutil
+import sys
 from dataclasses import dataclass
 from importlib.metadata import distributions
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal, NoReturn
 from urllib.parse import unquote, urlparse
+
+from qdash.runtime.env_file import normalize_api_port
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -53,6 +62,11 @@ UI_DEV_PORT = 5713
 ``UI_DEV_PORT`` overrides it, there and here."""
 CORS_ORIGINS_ENV = "API_CORS_ORIGINS"
 
+ServerName = Literal["uvicorn", "gunicorn"]
+GUNICORN_WORKER_CLASS = "uvicorn.workers.UvicornWorker"
+API_WORKERS_ENV = "API_WORKERS"
+DEFAULT_GUNICORN_WORKERS = 4
+
 logger = logging.getLogger(__name__)
 
 
@@ -66,7 +80,8 @@ class ServerOptions:
 
     host: str = DEFAULT_HOST
     port: int | None = None
-    workers: int = 1
+    workers: int | None = None
+    """None is 1 with uvicorn, and ``API_WORKERS`` (default 4) with gunicorn."""
     reload: bool = False
     skip_migrations: bool = False
     ui: bool | None = None
@@ -75,13 +90,61 @@ class ServerOptions:
     """A built UI directory, such as a checkout's ``ui/dist``, instead of the bundled one."""
     dev: bool = False
     """Development mode: auto-reload on QDash and editable plugin source changes."""
+    server: ServerName = "uvicorn"
+    forwarded_allow_ips: str | None = None
+    """Peers whose X-Forwarded headers are trusted; None leaves ``FORWARDED_ALLOW_IPS``."""
+    log_level: str | None = None
+    """The ``--log-level`` of gunicorn; None leaves gunicorn's own default."""
 
 
-def default_port() -> int:
-    """The API port of the QDash settings: ``API_PORT``, else 5715."""
+def is_decimal(text: str) -> bool:
+    """Whether ``text`` is only ASCII digits; ``int`` also takes ``1_0``, ``+1``, and ``\u0661``."""
+    return text.isascii() and text.isdecimal()
+
+
+def parse_port(name: str, value: str) -> int:
+    """``value``, given as the option or variable ``name``, as a port.
+
+    Raises:
+        ServerOptionsError: It is not a port between 1 and 65535.
+    """
+    text = value.strip()
+    if not is_decimal(text) or not 0 < int(text) < 65536:
+        msg = f"{name} must be a port between 1 and 65535, not {text!r}"
+        raise ServerOptionsError(msg)
+    return int(text)
+
+
+def parse_workers(name: str, value: str) -> int:
+    """``value``, given as the option or variable ``name``, as a number of processes.
+
+    Raises:
+        ServerOptionsError: It is not an integer of at least 1.
+    """
+    text = value.strip()
+    if not is_decimal(text) or int(text) < 1:
+        msg = f"{name} must be an integer of at least 1, not {text!r}"
+        raise ServerOptionsError(msg)
+    return int(text)
+
+
+def server_port(options: ServerOptions) -> int:
+    """The port to bind: ``--port``, else ``API_PORT``, else the default of the settings.
+
+    ``API_PORT`` is checked even when ``--port`` wins, because the settings of the API read it
+    too and would stop it after the migrations.
+
+    Raises:
+        ServerOptionsError: ``API_PORT`` is not a port.
+    """
     from qdash.config import Settings
+    from qdash.runtime.local_env import api_port_from_env
 
-    return Settings().api_port
+    from_env = api_port_from_env()
+    if options.port is not None:
+        return options.port
+    # model_construct gives the default without reading the environment.
+    return Settings.model_construct().api_port if from_env is None else from_env
 
 
 def run_migrations() -> dict[str, Any]:
@@ -97,15 +160,74 @@ def uvicorn_options(options: ServerOptions) -> dict[str, Any]:
     """The keyword arguments for ``uvicorn.run``."""
     kwargs: dict[str, Any] = {
         "host": options.host,
-        "port": options.port if options.port is not None else default_port(),
+        "port": server_port(options),
     }
     if options.reload or options.dev:
         kwargs["reload"] = True
         watched = [_QDASH_PACKAGE_DIR, *(editable_plugin_dirs() if options.dev else [])]
         kwargs["reload_dirs"] = [str(path) for path in _outermost(watched)]
     else:
-        kwargs["workers"] = options.workers
+        kwargs["workers"] = worker_count(options)
+    if options.forwarded_allow_ips is not None:
+        kwargs["forwarded_allow_ips"] = options.forwarded_allow_ips
     return kwargs
+
+
+def worker_count(options: ServerOptions, environ: Mapping[str, str] | None = None) -> int:
+    """The number of server processes: ``--workers``, else the default of ``options.server``.
+
+    Raises:
+        ServerOptionsError: gunicorn takes the number from ``API_WORKERS``, which is not an
+            integer of at least 1.
+    """
+    if options.workers is not None:
+        return options.workers
+    if options.server != "gunicorn":
+        return 1
+    env = os.environ if environ is None else environ
+    value = env.get(API_WORKERS_ENV, "")
+    return parse_workers(API_WORKERS_ENV, value) if value.strip() else DEFAULT_GUNICORN_WORKERS
+
+
+def gunicorn_argv(options: ServerOptions) -> list[str]:
+    """The gunicorn command line that serves the API with ``options``."""
+    host = options.host
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    argv = [
+        "gunicorn", APP_IMPORT_STRING, "--workers", str(worker_count(options)),
+        "--worker-class", GUNICORN_WORKER_CLASS, "--bind", f"{host}:{server_port(options)}",
+    ]  # fmt: skip
+    if options.forwarded_allow_ips is not None:
+        argv.append(f"--forwarded-allow-ips={options.forwarded_allow_ips}")
+    if options.log_level is not None:
+        argv += ["--log-level", options.log_level]
+    return argv
+
+
+def gunicorn_executable() -> str:
+    """The gunicorn command next to the running interpreter, else the one on ``PATH``.
+
+    Raises:
+        ServerOptionsError: There is no executable gunicorn command.
+    """
+    script = Path(sys.executable).with_name("gunicorn")
+    found = shutil.which(str(script)) or shutil.which("gunicorn")
+    if found is None:
+        msg = (
+            "--server gunicorn needs the gunicorn command, but there is no executable one in "
+            f"{script.parent} or on PATH; install the gunicorn package in this environment"
+        )
+        raise ServerOptionsError(msg)
+    return found
+
+
+def _exec(executable: str, argv: list[str]) -> NoReturn:
+    """Replace this process with ``executable``."""
+    # exec discards what Python has buffered.
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os.execv(executable, argv)  # noqa: S606 - no shell wanted
 
 
 def _outermost(paths: list[Path]) -> list[Path]:
@@ -155,18 +277,55 @@ def editable_plugin_dirs() -> list[Path]:
 
 
 def validate_options(options: ServerOptions) -> None:
-    """Raise :class:`ServerOptionsError` for options uvicorn would reject or ignore."""
-    if options.workers < 1:
+    """Raise :class:`ServerOptionsError` for options the server would reject or ignore."""
+    if options.workers is not None and options.workers < 1:
         msg = "--workers must be at least 1"
         raise ServerOptionsError(msg)
-    if options.reload and options.workers != 1:
+    if options.reload and options.workers not in {None, 1}:
         msg = "--reload runs a single process; it cannot be combined with --workers"
         raise ServerOptionsError(msg)
-    if options.dev and options.workers != 1:
+    if options.dev and options.workers not in {None, 1}:
         msg = "--dev runs a single auto-reloading process; it cannot be combined with --workers"
         raise ServerOptionsError(msg)
     if options.port is not None and not 0 < options.port < 65536:
         msg = "--port must be between 1 and 65535"
+        raise ServerOptionsError(msg)
+    if options.server == "gunicorn":
+        given = [
+            flag
+            for flag, value in (
+                ("--reload", options.reload),
+                ("--dev", options.dev),
+                ("--ui", options.ui is True),
+                ("--ui-dir", options.ui_dir is not None),
+            )
+            if value
+        ]
+        if given:
+            msg = f"{', '.join(given)} cannot be combined with --server gunicorn"
+            raise ServerOptionsError(msg)
+    elif options.log_level is not None:
+        msg = "--log-level needs --server gunicorn; LOG_LEVEL sets the level of the QDash logs"
+        raise ServerOptionsError(msg)
+
+
+def validate_managed_options(options: ServerOptions) -> None:
+    """Raise :class:`ServerOptionsError` for options only ``--external`` honors.
+
+    A managed instance always runs uvicorn and trusts only its own Caddy, so these would be
+    silently ignored.
+    """
+    given = [
+        flag
+        for flag, value in (
+            ("--server gunicorn", options.server == "gunicorn"),
+            ("--forwarded-allow-ips", options.forwarded_allow_ips is not None),
+            ("--log-level", options.log_level is not None),
+        )
+        if value
+    ]
+    if given:
+        msg = f"{', '.join(given)} can only be used with --external"
         raise ServerOptionsError(msg)
 
 
@@ -311,19 +470,30 @@ def resolve_ui_dir(options: ServerOptions) -> Path | None:
     return None
 
 
-def start_server(options: ServerOptions) -> None:
-    """Run the migrations unless skipped, then serve the API until uvicorn stops.
-
-    uvicorn handles SIGINT and SIGTERM and shuts down gracefully. A failed migration raises
-    before the server starts, so the API never serves a database it has not migrated.
-    """
-    validate_options(options)
-    ui_dir = resolve_ui_dir(options)
-    kwargs = uvicorn_options(options)
+def _migrate(options: ServerOptions) -> None:
     if options.skip_migrations:
         logger.info("Skipping database migrations")
     else:
         run_migrations()
+
+
+def start_server(options: ServerOptions) -> None:
+    """Run the migrations unless skipped, then serve the API until the server stops.
+
+    uvicorn handles SIGINT and SIGTERM and shuts down gracefully; gunicorn replaces this
+    process, so this function does not return. A failed migration raises before the server
+    starts, so the API never serves a database it has not migrated.
+    """
+    validate_options(options)
+    # The API and its server processes inherit this, so their settings agree with the port.
+    normalize_api_port(os.environ)
+    if options.server == "gunicorn":
+        argv, executable = gunicorn_argv(options), gunicorn_executable()
+        _migrate(options)
+        _exec(executable, argv)
+    ui_dir = resolve_ui_dir(options)
+    kwargs = uvicorn_options(options)
+    _migrate(options)
 
     import uvicorn
 
