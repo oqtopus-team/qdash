@@ -8,7 +8,7 @@ set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 mise_toml="$script_dir/../mise.toml"
-fix_hint="Run checks and commits with the pinned toolchain: after mise install --locked, use
+fix_hint="Run checks and commits with the pinned toolchain: after ./scripts/bootstrap.sh, use
 mise run check or mise exec -- git commit. The DevContainer also provides the pinned release."
 
 fail() {

@@ -75,7 +75,7 @@ SDK-only regeneration uses `task generate-python-sdk` or `task generate-typescri
 Run commands from the repository root unless a directory is specified.
 
 On the host, run the full check with the pinned mise toolchain, `mise run check` (after
-`mise install --locked` and `mise run setup-plugins`), and create commits the same way
+`./scripts/bootstrap.sh`), and create commits the same way
 (`mise exec -- git commit`) so the leak scans and pre-commit hook use the Betterleaks release
 pinned in `mise.toml` (mirrored by `.devcontainer/Dockerfile`). Inside the DevContainer, run the
 commands directly.
@@ -90,7 +90,7 @@ lock shared by the repository's linked worktrees, so full checks take turns; a d
 `task check` bypasses it. `mise run check-core` takes no lock.
 
 - Show available tasks: `task -l`
-- Install the locked toolchain with mise: `mise install --locked`
+- Install the locked toolchain, workspace dependencies, and Git hooks after cloning or pulling: `./scripts/bootstrap.sh`
 - Core-only setup without plugins or Docker: `mise run setup`; add every plugin and extra: `mise run setup-plugins`
 - Isolated per-worktree instance with API reload and Vite HMR, no Docker or `.env`: `mise run dev` (extra flags after `--`, such as `mise run dev -- --no-ui`; the emulator demo, `mise run dev -- --demo`, needs `mise run setup-plugins` first)
 - Docker-free Core check without the Qubex plugins: `mise run check-core` (does not replace `task check`)
