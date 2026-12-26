@@ -91,8 +91,13 @@ cd qdash
 mise run dev
 ```
 
-Open the URL printed in the terminal. After each `git pull`, rerun `./scripts/bootstrap.sh`
-to sync the pinned tools, Python and Bun dependencies, and Git hooks.
+Open the printed URL and sign in with the temporary credentials. The **Local** project
+includes `demo-16q`, a simulated 16-qubit chip on `qubex_emulator`. Open **Workflow** and run
+`qubex_emulator_calibration` to calibrate all 16 qubits in parallel across MUXes 0–3.
+Ctrl-C stops the instance and deletes its data.
+
+Use `mise run dev-core` for a blank project without the demo chip. After each `git pull`,
+rerun `./scripts/bootstrap.sh` to sync the pinned tools, Python and Bun dependencies, and Git hooks.
 
 See [Developer Setup](https://oqtopus-team.github.io/qdash/developer-guide/setup/) for
 Core-only and DevContainer workflows.

@@ -11,8 +11,8 @@ without Docker or a `.env` file.
 | Work | Environment |
 | --- | --- |
 | Core, UI, or SDK changes, and parallel worktrees | mise with `mise run dev` (recommended; no Docker or `.env`) |
-| Qubex emulator demo | `mise run dev -- --demo` after bootstrap |
-| Agent Runtime or remote MCP | `mise run dev` with the corresponding native binary |
+| Core-only development without emulator dependencies | `mise run setup` then `mise run dev-core` |
+| Agent Runtime with model credentials or site configuration | `mise run dev-core` with the required settings |
 | The isolated metric runner | The full Docker Compose stack, `task deploy-local` (`compose.yaml`), with `.env` |
 | A containerized editor | [DevContainer](#devcontainer) |
 
@@ -40,9 +40,9 @@ For day-to-day Core and UI work, run these from the repository root with mise:
 
    It shows the temporary admin login in your terminal. When sharing your screen, use
    `mise run dev -- --no-show-login`. The task accepts extra arguments, such as
-   `mise run dev -- --no-ui`. For the demo chip on the `qubex_emulator` simulator, run
-   `mise run dev -- --demo`. Each worktree gets its own
-   instance; see [Run Natively Without Docker](#run-natively-without-docker).
+   `mise run dev -- --no-ui`. In the **Local** project, open **Workflow** and run
+   `qubex_emulator_calibration` on the preconfigured `demo-16q` chip.
+   Each worktree gets its own [temporary instance](#run-natively-without-docker).
 
 3. While editing, run `mise run check-core` or `task check-fast`. Both run in parallel across
    worktrees; see [Check Core Without Docker](#check-core-without-docker).
@@ -129,7 +129,7 @@ The checkout is shared; Python dependencies, caches, and UI build output use sep
 volumes. Recreate the container after mount changes. Run development and Git commands as `vscode`;
 set Git identity and authenticate inside the container because host credentials are not copied.
 
-Inside the container, run `uv run qdash server start --dev --ephemeral --show-login`
+Inside the container, run `uv run qdash server start --dev --ephemeral --demo --show-login`
 for the same development server as `mise run dev` on the host. Forward the printed browser
 port in your editor. For Docker Compose deployments, first run `cd "$QDASH_HOST_WORKSPACE"`
 because the Docker daemon resolves bind mounts on the host.
@@ -193,13 +193,23 @@ A successful build ends with `[build] Complete!`.
 `mise run dev` starts an isolated instance with it:
 
 ```bash
-mise run dev                     # uv run qdash server start --dev --ephemeral --show-login
+mise run dev                     # demo-16q on qubex_emulator, with a temporary login
 mise run dev -- --no-ui          # extra arguments are appended
-mise run dev -- --demo           # the emulator demo; needs mise run setup-plugins
+mise run dev-core                # no demo chip, also works after mise run setup
 mise run dev -- --no-show-login  # hide the login when sharing your screen
 ```
 
-`mise run dev` leaves the generated username and password in your terminal scrollback.
+`mise run dev` includes the emulator worker dependencies even after `mise run check-core`.
+With the worker enabled, startup saves an editable `qubex_emulator_calibration` workflow
+without running it. The workflow runs the emulator template's full calibration sequence
+on all 16 qubits, including pulse creation and coherence measurements.
+MUXes 0, 1, 2, and 3 run in parallel (`parallel_by_mux`), with the qubits
+in each MUX processed in sequence.
+
+The isolated demo ignores host configuration directories, hardware settings, external services and
+model credentials. Use `mise run dev-core` to test site overrides or model credentials.
+
+Both commands leave the generated username and password in your terminal scrollback.
 QDash skips the login display for redirected output, CI, and hosts other
 than `127.0.0.1`, `::1`, or `localhost`. It never prints credentials from your environment.
 
@@ -255,17 +265,11 @@ summary names.
 For an unreleased checkout, build only the optional binary you need. For remote MCP, run
 `task build-mcp-binary` and pass its output path to `mise run dev -- --mcp-path <path>`.
 For the Agent Runtime, run `task build-agent-runtime-binary` and use
-`mise run dev -- --agent-path <path>`. Configure a model credential for chat.
+`mise run dev-core -- --agent-path <path>`. Configure a model credential for chat.
 The isolated metric runner requires the full Compose stack (`task deploy-local`).
 
-For an isolated demo per worktree, run `mise run dev -- --demo` in each, after
-`mise run setup-plugins`: every instance gets its own temporary data and free ports, including
-Vite's, and
-`qdash server stop --home <Home>` or Ctrl-C stops one without touching the others. An ephemeral
-demo ignores configuration directories, hardware settings, and service credentials from the
-environment, such as `QDASH_CONFIG_DIR`, `QUBEX_*`, `CONFIG_PATH`, `AWS_*`, and Slack or model
-API tokens; keeps logs and calibration data in its temporary home; and always uses
-`qubex_emulator`, with its configuration files in that home as well.
+Ctrl-C or `uv run qdash server stop --home <Home>` stops one instance and removes its
+temporary data, including calibration results. Other worktrees keep running.
 
 ## Check Core Without Docker
 

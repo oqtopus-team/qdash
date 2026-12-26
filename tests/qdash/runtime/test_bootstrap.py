@@ -16,6 +16,7 @@ import importlib.util
 import json
 import logging
 from typing import TYPE_CHECKING, Any
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -359,6 +360,36 @@ def test_demo_adds_the_chip_backend_and_tasks_to_the_local_project(
     assert (chip_dir / "params" / "readout_frequency.yaml").is_file()
     assert f"wrote configuration {DEMO_CHIP_ID}/ (qubex_emulator preset)" in report.demo
     assert any("qubex_emulator simulator, no hardware" in line for line in report.lines())
+
+
+@needs_emulator
+@pytest.mark.asyncio
+async def test_dev_workflow_is_saved_once_for_all_four_muxes(
+    credentials_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from qdash.api.adapters.prefect.deployment import PrefectDeploymentClient
+    from qdash.dbmodel.flow import FlowDocument
+
+    register = AsyncMock(return_value="test-deployment")
+    monkeypatch.setattr(PrefectDeploymentClient, "register", register)
+    report = run_bootstrap(credentials_file, demo=True, environ={})
+    assert not FlowDocument.find({}).run()
+    await bootstrap._save_demo_workflow(report)
+    await bootstrap._save_demo_workflow(report)
+
+    register.assert_awaited_once()
+    [flow] = FlowDocument.find({}).run()
+    assert flow.project_id == report.project_id
+    assert flow.name == "qubex_emulator_calibration"
+    assert flow.deployment_id == "test-deployment"
+    assert flow.backend == DEMO_BACKEND
+    assert flow.chip_id == DEMO_CHIP_ID
+    assert flow.default_parameters == {
+        "chip_id": DEMO_CHIP_ID,
+        "backend_name": DEMO_BACKEND,
+        "mux_ids": [0, 1, 2, 3],
+        "execution_mode": "parallel_by_mux",
+    }
 
 
 @needs_emulator

@@ -383,6 +383,43 @@ def ensure_demo(credentials_file: Path, report: BootstrapReport) -> None:
     report.demo.append(f"project {project_id}: {DEMO_BACKEND} simulator, no hardware")
 
 
+async def _save_demo_workflow(report: BootstrapReport) -> None:
+    """Deploy the emulator template only for a newly created dev project."""
+    from qdash.api.dependencies import get_flow_service
+    from qdash.api.lib.errors import AppError, ConflictError
+    from qdash.api.schemas.flow import SaveFlowRequest
+    from qdash.api.services.chip.config_setup import ChipConfigSetup
+
+    if report.owner is None or report.project_id is None:
+        return
+    preset = ChipConfigSetup().for_backend(DEMO_BACKEND).resolve_preset(DEMO_PRESET)
+    service = get_flow_service()
+    try:
+        template = service.get_template(preset.workflow_template_id)
+        request = SaveFlowRequest(
+            name=template.id,
+            description=template.description,
+            code=template.code,
+            flow_function_name=template.function_name,
+            chip_id=DEMO_CHIP_ID,
+            backend=DEMO_BACKEND,
+            default_parameters={
+                "chip_id": DEMO_CHIP_ID,
+                "backend_name": DEMO_BACKEND,
+                "mux_ids": [0, 1, 2, 3],
+                "execution_mode": "parallel_by_mux",
+            },
+            create_only=True,
+        )
+        await service.save_flow(request, username=report.owner, project_id=report.project_id)
+    except ConflictError:
+        return
+    except AppError as exc:
+        msg = f"cannot deploy the demo workflow: {exc}"
+        raise BootstrapError(msg) from exc
+    report.demo.append(f"registered workflow {template.id}")
+
+
 def run_bootstrap(
     credentials_file: Path, *, demo: bool = False, environ: Mapping[str, str] | None = None
 ) -> BootstrapReport:
@@ -411,6 +448,9 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help=f"add the {DEMO_CHIP_ID} chip and task definitions on {DEMO_BACKEND}",
     )
+    parser.add_argument(
+        "--demo-workflow", action="store_true", help="deploy a starter workflow for the dev demo"
+    )
     return parser
 
 
@@ -423,6 +463,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     init_db()
     try:
         report = run_bootstrap(args.credentials_file.expanduser().resolve(), demo=args.demo)
+        if args.demo and args.demo_workflow:
+            import asyncio
+
+            asyncio.run(_save_demo_workflow(report))
     except BootstrapError as exc:
         logger.error("First-run setup failed: %s", exc)  # noqa: TRY400 - message only
         return 1
