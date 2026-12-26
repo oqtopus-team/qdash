@@ -90,14 +90,15 @@ same checkout still reload each other's source edits.
 5. Stop your own instance with Ctrl-C in its terminal or `uv run qdash server stop --home <Home>`
    using its printed path. Stopping deletes its temporary data.
 
-Run `mise run check-core` or `task check-fast` in parallel while editing. Full pre-push
-checks with `mise run check` take turns across linked worktrees.
+Run `mise run check-core` or `task check-fast` in parallel while editing. Before pushing,
+run `mise run check` in that worktree. It selects affected suites and scans for leaks.
+Only full checks take turns across linked worktrees.
 
 ## Common Commands
 
 Run commands from the repository root unless a directory is specified.
 
-On the host, run the full check with the pinned mise toolchain, `mise run check` (after
+On the host, run the pre-push check with the pinned mise toolchain, `mise run check` (after
 `./scripts/bootstrap.sh`), and create commits the same way
 (`mise exec -- git commit`) so the leak scans and pre-commit hook use the Betterleaks release
 pinned in `mise.toml` (mirrored by `.devcontainer/Dockerfile`). Inside the DevContainer, run the
@@ -108,7 +109,7 @@ allowlists to silence findings from another release.
 
 `mise.toml` and `mise.lock` are the source of truth for tool versions; when you change a pin,
 update the matching `.devcontainer/Dockerfile` ARG (enforced by
-`tests/scripts/test_tool_versions.py`) and run `mise lock`. `mise run check` holds a mise task
+`tests/scripts/test_tool_versions.py`) and run `mise lock`. `mise run check-full` holds a mise task
 lock shared by the repository's linked worktrees, so full checks take turns; a direct
 `task check` bypasses it. `mise run check-core` takes no lock.
 
@@ -116,8 +117,8 @@ lock shared by the repository's linked worktrees, so full checks take turns; a d
 - Install the locked toolchain, workspace dependencies, and Git hooks after cloning or pulling: `./scripts/bootstrap.sh`
 - Core-only setup without plugins or Docker: `mise run setup`; add every plugin and extra: `mise run setup-plugins`
 - Isolated per-worktree instance with API reload and Vite HMR, no Docker or `.env`: `mise run dev` (extra flags after `--`, such as `mise run dev -- --no-ui`; use `mise run dev-core` for a blank project without the emulator)
-- Docker-free Core check without the Qubex plugins: `mise run check-core` (does not replace `task check`)
-- Full pre-push check, serialized across worktrees: `mise run check`
+- Docker-free Core check without the Qubex plugins: `mise run check-core`
+- Force all checks, serialized across worktrees: `mise run check-full`
 - Start the full Docker Compose deployment: `task deploy-local`
 - Start API only: `uvicorn src.qdash.api.main:app --reload`
 - Start UI dev server: `task dev-ui` or `bun run dev` in `ui/`
@@ -132,8 +133,8 @@ lock shared by the repository's linked worktrees, so full checks take turns; a d
 - Pi package tests and typecheck: `task ci-pi-packages`
 - Agent runtime tests and typecheck: `task ci-agent-runtime`
 - Python CI checks: `task ci`
-- Fast changed-files check during development: `task check-fast` (does not replace `task check`)
-- Required before every push: `task check` (`task check-all` is an alias; `mise run check` wraps it)
+- Fast changed-files check during development: `task check-fast`
+- Preview the pre-push checks: `mise run check -- --dry-run`
 - Python lint/format with fixes: `task lint-python`
 - UI lint/format with fixes: `task lint-ui`
 - TypeScript package (outside `ui/`) lint/format with fixes: `task lint-ts`; check only: `task ci-ts-lint`
@@ -142,9 +143,6 @@ lock shared by the repository's linked worktrees, so full checks take turns; a d
 - Docs build: `task build-docs` (Nimbus on Astro; needs Node.js 22.23.4 or later, provided by mise)
 - Docs checks: `task check-docs` (Nimbus check, lint, and type check after a build), `task check-docs-links`, `task check-docs-mermaid`
 - Optional local CodeQL (GitHub Code Quality) check, when the `codeql` CLI bundle is on `PATH`: `task code-quality-local`
-
-Use `task check-fast` or focused tests during development. Before every push, run the full `task check`
-regardless of change size, including documentation-only changes.
 
 ## Plugin Compatibility Guardrails
 
@@ -235,13 +233,14 @@ procedures are in `docs/src/content/docs/developer-guide/workflow/plugins/compat
 - Keep commit titles short, specific, English, no emoji, and no trailing period.
 - For PR text, follow `.github/pull_request_template.md` and `.github/instructions/pull-request-description-instructions.md`.
 - Branches usually start from `develop`; common prefixes are `feature/`, `bugfix/`, and `hotfix/`.
-- Before every push, including updates to an existing PR, run `task check` from the
-  repository root (`mise run check` on the host) and require exit status 0.
+- Before every push, including updates to an existing PR, run `mise run check` from the
+  repository root (`task check-affected` in the DevContainer) and require exit status 0.
+  Use `mise run check-full` (`task check` in the container) for risks beyond the selected suites.
   Focused tests, pre-commit hooks, and CI do not replace this gate. Follow the [pre-push procedure](docs/src/content/docs/developer-guide/development-flow.mdx#before-pushing).
 - Stage intended new files before checking so the leak scan includes them. Fetch the
   PR target and use `LEAKS_BASE=origin/<target>` when it is not `develop`.
 - Review any auto-fix changes from `task check` and include intended fixes in the
-  commit. If you edit files afterward, rerun `task check` before pushing.
+  commit. If you edit files afterward, rerun the pre-push check.
 - If the check fails or cannot run, resolve the failure before pushing. If blocked,
   report the failed command and reason; do not push or claim validation succeeded.
 - Record the command and result in the PR description and final handoff.

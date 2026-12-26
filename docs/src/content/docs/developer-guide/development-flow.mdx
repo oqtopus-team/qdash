@@ -44,14 +44,32 @@ check command and result in the PR description.
 
 ### Before Pushing
 
-Every push requires a successful full `task check` with exit status 0, including docs-only changes
-and PR updates. Focused tests, `mise run check-core`, and CI do not replace this gate.
+Run `mise run check` before every push, including PR updates. Require exit status 0.
+Preview the plan with `mise run check -- --dry-run`. The plan combines committed changes since
+the merge base with staged and unstaged tracked changes. Stage new files first. Renames count
+as both a deletion and an addition. A missing base stops the check.
 
-With mise, run the full check as `mise run check` after `mise run setup-plugins`. It runs
-`task check` with a mise task lock: linked worktrees of one repository share the lock, so full
-checks in several worktrees take turns instead of competing for CPU and RAM. A second
-`mise run check` waits for the first one to finish. Calling `task check` directly bypasses the
-lock. `mise run check-core` takes no lock, so focused Core checks still run in parallel.
+Every plan includes a secret scan. The following changes can run in parallel across worktrees
+without a previous test run. The planner combines the suites for mixed changes.
+
+| Change | Additional checks |
+| --- | --- |
+| Root README, AGENTS, CHANGELOG or CONTRIBUTING Markdown files | None |
+| Markdown and MDX pages in `docs/src/content/docs/` | Docs build, checks and links. Run `task check-docs-mermaid` for diagram changes. |
+| UI sources outside the generated client and schemas | `task ci-ui` |
+| Python runtime, API services, workflow engine or tests in those suites | Ruff, ty, the affected Python suites and matching infrastructure checks. Workflow also checks the plugin SDK API and compatibility. |
+| Other Core Python code outside the API, plugin registry and backend adapters | Ruff, ty, the plugin SDK API check and all suites under `tests/` |
+| Qubex or Qubex Emulator sources or tests | Both suites and the task catalog. The emulator imports Qubex and Qubex tests use the emulator. |
+| Other known plugin sources or tests | The changed plugins' own suites. Plugins outside the workspace run separately with real backend tests excluded. |
+
+Plugin checks include Ruff, ty and the Core import boundary checks.
+Core changes alone skip the test suites under `plugins/`. Core tests can still load installed plugins.
+Changes to plugin packaging, the plugin SDK, `common/plugins/`, `workflow/backends/`,
+dependency locks, API routers, schemas, `conftest.py` or unclassified paths
+select the full check. Use `mise run check-full` when a change affects more than its directory
+suggests. Only full checks share a mise lock across linked worktrees. Affected checks default
+to the `low` resource profile. In a DevContainer use `task check-affected` or `task check`
+for the full suite. Direct Task commands bypass the mise lock.
 
 `task check` applies auto-fixes, runs independent checks in parallel, and then runs the leak scan.
 Output is grouped by task, so long-running tests stay quiet until they finish. Use
@@ -62,8 +80,8 @@ If a check fails because installed Bun packages differ from `bun.lock`, run the 
 
 While developing, run the app with `mise run dev` and check with `mise run check-core` or
 `task check-fast`; these run in parallel across worktrees (see the
-[Recommended Workflow](/developer-guide/setup/#recommended-workflow)). Switch to the full gate,
-`mise run setup-plugins` and then `mise run check`, before you push. `task check-fast` checks only
+[Recommended Workflow](/developer-guide/setup/#recommended-workflow)). After a Core-only setup,
+run `mise run setup-plugins` before pushing. `task check-fast` checks only
 changed files (staged, unstaged, and untracked) in seconds. Pass `-- --dry-run` to preview checks or `-- --base origin/main` to compare
 against another branch.
 
@@ -94,8 +112,8 @@ To force cached SDK generation or build checks to rerun, pass `--force` (for exa
 `task --force check-python-sdk-generated`).
 
 1. Stage intended new files so the leak scan includes them.
-2. Fetch the PR target and run the full check from the repository root with mise (run
-   `task check` directly inside the DevContainer):
+2. Fetch the PR target and run the pre-push check from the repository root with mise (run
+   `task check-affected` directly inside the DevContainer):
 
    ```bash
    git fetch origin develop
@@ -109,7 +127,7 @@ To force cached SDK generation or build checks to rerun, pass `--force` (for exa
    LEAKS_BASE=origin/main mise run check
    ```
 
-3. Review auto-fixes and include intended changes. If you edit files afterward, rerun `task check`.
+3. Review auto-fixes and include intended changes. If you edit files afterward, rerun the pre-push check.
 4. Commit with mise (`mise exec -- git commit`) or in the DevContainer, require exit status 0
    before pushing, and record the command and result in the PR and handoff.
 

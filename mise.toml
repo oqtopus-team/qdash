@@ -53,6 +53,10 @@ description = "Run the Docker-free Core checks in a Core-only environment"
 run = "task check-core"
 
 [tasks.check]
+description = "Check affected areas before push, falling back to check-full"
+run = "python3 scripts/check_fast.py --push host"
+
+[tasks.check-full]
 description = "Run the full pre-push check (task check), one worktree at a time"
 # Worktrees of one repository share this lock, so full checks take turns instead of
 # competing for CPU and RAM. Calling task check directly bypasses it.

@@ -47,14 +47,14 @@ For day-to-day Core and UI work, run these from the repository root with mise:
 3. While editing, run `mise run check-core` or `task check-fast`. Both run in parallel across
    worktrees; see [Check Core Without Docker](#check-core-without-docker).
 
-4. Before pushing, run the full check and commit with the pinned scanners:
+4. Before pushing, run the pre-push check and commit with the pinned scanners:
 
    ```bash
    mise run check
    mise exec -- git commit
    ```
 
-   `mise run check` runs one worktree at a time; see
+   Only full checks take turns across worktrees. See
    [Before Pushing](/developer-guide/development-flow/#before-pushing).
 
 </Steps>
@@ -282,9 +282,9 @@ mise run check-core
 It first syncs the environment back to Core only, then runs
 `scripts/verify_core_without_qubex.py`, Ruff, the SDK codegen and plugin SDK API checks, `ty` on
 the Core sources, and the Python tests that need no Qubex plugin. The API and workflow test
-suites exercise the Qubex plugins, so they run only in the full check. `check-core` needs no
+suites exercise the Qubex plugins, so they require the plugin setup. `check-core` needs no
 Docker and does not run the UI or TypeScript checks. It is a development check; it does not replace
-the [full pre-push check](/developer-guide/development-flow/#before-pushing).
+the [pre-push check](/developer-guide/development-flow/#before-pushing).
 
 ## Secret Scanning Tools
 
