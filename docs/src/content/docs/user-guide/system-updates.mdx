@@ -27,8 +27,8 @@ Then remove the old `agent-exec-workspace` and
 
 An installation created from `deploy/compose.yaml` updates in its own directory:
 
-1. Stop the stack with `docker compose down`, and copy the database directory (`mongo_data/` by
-   default) to a backup location.
+1. Stop the stack with `docker compose down`, and copy the database directory (`data/mongo/` by
+   default, `mongo_data/` before the `data/` layout) to a backup location.
 2. Keep a copy of the installed `compose.yaml`, download the target release's
    `deploy/compose.yaml` over it, and list the settings in that release's `deploy/.env.example`
    that `.env` does not mention yet, set or commented out. The comparison prints variable names
@@ -45,7 +45,13 @@ An installation created from `deploy/compose.yaml` updates in its own directory:
    ```
 
 3. Set `QDASH_VERSION` in `.env` to the release, such as `1.12.0`. Leave `MONGO_VERSION` as it is.
-4. Pull the images and restart:
+4. If the directory still has the data directories of the layout before `data/` (`mongo_data/`,
+   `postgres_data/`, `calib_data/`, `qubex-config/`, or `config.local/`), move them as in
+   [Move Data to the `data/` Layout](#move-data-to-the-data-layout).
+5. If the installation keeps site overrides in `./config`, the default of `deploy/compose.yaml`
+   before `./config.d`, move those files to `./config.d`, or set `QDASH_CONFIG_OVERRIDE_DIR=./config`
+   in `.env`. The release no longer mounts `./config`, and `migrate-layout.sh` does not move it.
+6. Pull the images and restart:
 
    ```bash
    docker compose pull
@@ -59,6 +65,66 @@ database.
 
 The next sections cover a source checkout instead.
 
+## Move Data to the `data/` Layout
+
+Docker Compose keeps host data under `./data` and site overrides in `./config.d`, in both
+`compose.yaml` and `deploy/compose.yaml`. Earlier releases used other default directories:
+
+| Earlier default | New default | Variable |
+| --- | --- | --- |
+| `./config.local` | `./config.d` | `QDASH_CONFIG_OVERRIDE_DIR` (legacy `QDASH_CONFIG_OVERRIDE_PATH`) |
+| `./calib_data` | `./data/calib` | `CALIB_DATA_PATH` |
+| `./mongo_data/data/db` | `./data/mongo` | `MONGO_DATA_PATH` |
+| `./postgres_data` | `./data/postgres` | `POSTGRES_DATA_PATH` |
+| `./config/qubex-config` (checkout), `./qubex-config` (prebuilt) | `./data/plugins/qubex` | `QUBEX_CONFIG_PATH` (legacy `CONFIG_PATH`) |
+
+A variable set in `.env` or the shell keeps its directory, even when it names the earlier
+default. Without it, Compose mounts the new, empty directory, and QDash starts without the
+data. `task deploy`, `task deploy-local`, and `task deploy-image` stop before starting anything
+while an earlier directory holds files, its variable is unset, and the new directory is absent
+or empty.
+
+`scripts/migrate-layout.sh` moves the directories and rewrites earlier default paths in `.env`,
+after saving it as `.env.bak`. It needs only bash, so a prebuilt installation downloads it next to
+`compose.yaml`. It never overwrites or deletes a destination that holds files. Before it changes
+anything, it refuses when the stack's containers are running or Docker cannot tell, when a legacy
+path is a symlink or a file, when the shell exports a legacy path, or when `.env` uses syntax it
+cannot rewrite safely, such as a variable reference in a path:
+
+<Steps>
+
+1. Stop the stack:
+
+   ```bash
+   docker compose down
+   ```
+
+2. In a prebuilt installation, download the script from the release you update to:
+
+   ```bash
+   curl -fsSLO "https://raw.githubusercontent.com/oqtopus-team/qdash/vX.Y.Z/scripts/migrate-layout.sh"
+   ```
+
+3. Review the plan, which changes nothing. In a prebuilt installation, run
+   `bash migrate-layout.sh` instead of `bash scripts/migrate-layout.sh` here and in the next step:
+
+   ```bash
+   bash scripts/migrate-layout.sh --dry-run
+   ```
+
+4. Run the migration; in a checkout, `task migrate-layout -- --execute` does the same:
+
+   ```bash
+   bash scripts/migrate-layout.sh --execute
+   ```
+
+</Steps>
+
+The database directories are often owned by the containers' user. When the script cannot move
+one, it moves nothing and prints the `sudo mv` commands to run; run the script again afterwards
+to finish and rewrite `.env`. To keep a directory where it is instead, set its variable in `.env`,
+such as `MONGO_DATA_PATH=./mongo_data/data/db`.
+
 ## Check a Source Checkout
 
 Before deploying a newer release with `task deploy` or `task deploy-local`, check these settings.
@@ -67,6 +133,8 @@ names `./src/qdash/workflow/calibtasks`, or when only `config/app/backend.yaml` 
 stop when `CALIB_TASKS_PATH` names a path that is missing, such as the pre-rename
 `./src/qdash/workflow/caltasks`, is not a directory, or holds neither a `task_catalog.json` nor a
 backend directory; Docker Compose would mount such a path in place of the built-in tasks.
+They stop as well while a data directory of the layout before `data/` would be hidden; see
+[Move Data to the `data/` Layout](#move-data-to-the-data-layout).
 
 | Setting | Change |
 | --- | --- |

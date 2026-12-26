@@ -228,7 +228,7 @@ drains for a shutdown). `qdash server start` runs it behind its Caddy, from the 
 of the QDash release; `--mcp-path` names another binary and `--no-mcp` leaves it out.
 
 ```text
-QDASH_BASE_URL=http://127.0.0.1:5715/api qdash-mcp serve [--host 127.0.0.1] [--port 8003]
+QDASH_BASE_URL=http://127.0.0.1:5714/api qdash-mcp serve [--host 127.0.0.1] [--port 8003]
 ```
 
 `QDASH_MCP_HOST` and `QDASH_MCP_PORT` replace the defaults, `QDASH_WEB_URL` is the web UI address

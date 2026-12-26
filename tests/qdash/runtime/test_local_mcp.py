@@ -164,7 +164,7 @@ def test_external_mcp_upstream(url: str, expected: str) -> None:
 )
 @pytest.mark.parametrize("name", ["QDASH_MCP_URL", "PI_AGENT_RUNTIME_URL"])
 def test_an_address_caddy_cannot_use_is_refused_without_repeating_it(name: str, url: str) -> None:
-    with pytest.raises(InvalidMcpUrlError, match=f"^{name} must be") as exc:
+    with pytest.raises(InvalidMcpUrlError, match=f"^{name} ") as exc:
         local_mcp.external_mcp_upstream({name: url})
     assert "s3cret" not in str(exc.value)
 
@@ -194,7 +194,7 @@ def test_picked_ports_of_a_persistent_instance_never_collide() -> None:
     def resolve(options: LocalOptions, picks: list[int]) -> Ports:
         return local.resolve_ports(ServerOptions(), options, {}, pick=iter(picks).__next__)
 
-    picks = [5715, 4200, 27018, 6000, 6000, 7000]
+    picks = [5714, 4200, 27018, 6000, 6000, 7000]
     ports = resolve(LocalOptions(), picks)
     assert (ports.api_internal, ports.mcp_internal) == (6000, 7000)
     explicit = resolve(LocalOptions(mcp_port=6000), picks)

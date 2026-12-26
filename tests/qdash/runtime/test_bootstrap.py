@@ -43,7 +43,7 @@ DEMO_CASES = [False, pytest.param(True, marks=needs_emulator)]
 @pytest.fixture
 def config_tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """The configuration tree ``qdash server start`` names in ``CONFIG_PATH``."""
-    tree = tmp_path / "home" / "data" / "config-tree"
+    tree = tmp_path / "home" / "data" / "plugins" / "qubex"
     tree.mkdir(parents=True)
     monkeypatch.setenv("CONFIG_PATH", str(tree))
     return tree

@@ -116,10 +116,61 @@ def test_the_caddyfile_variables_point_at_this_instance(plan: Plan) -> None:
 
 
 def test_mcp_requests_never_leave_the_instance(plan: Plan, monkeypatch: pytest.MonkeyPatch) -> None:
-    """They carry bearer tokens, and this plan has no MCP server."""
+    """They carry bearer tokens; without an MCP server, the instance's own API answers 404."""
+    monkeypatch.delenv("PI_AGENT_RUNTIME_URL", raising=False)
     monkeypatch.setenv("QDASH_AGENT_RUNTIME_UPSTREAM", "agent-runtime:8002")
     env = _steps(plan)[CADDY_SERVICE].env
     assert env["QDASH_AGENT_RUNTIME_UPSTREAM"] == env["QDASH_API_UPSTREAM"]
+
+
+@pytest.mark.parametrize(
+    ("url", "upstream"),
+    [
+        ("http://127.0.0.1:8002", "http://127.0.0.1:8002"),
+        ("https://runtime.example.com/", "https://runtime.example.com:443"),
+        ("http://[::1]:9000", "http://[::1]:9000"),
+    ],
+)
+def test_mcp_goes_to_the_external_agent_runtime(
+    plan: Plan, monkeypatch: pytest.MonkeyPatch, url: str, upstream: str
+) -> None:
+    monkeypatch.setenv("PI_AGENT_RUNTIME_URL", url)
+    monkeypatch.setenv("QDASH_AGENT_RUNTIME_UPSTREAM", "agent-runtime:8002")
+    assert _steps(plan)[CADDY_SERVICE].env["QDASH_AGENT_RUNTIME_UPSTREAM"] == upstream
+
+
+def test_a_blank_agent_runtime_url_keeps_mcp_on_the_api(
+    plan: Plan, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PI_AGENT_RUNTIME_URL", "  ")
+    env = _steps(plan)[CADDY_SERVICE].env
+    assert env["QDASH_AGENT_RUNTIME_UPSTREAM"] == env["QDASH_API_UPSTREAM"]
+
+
+@pytest.mark.parametrize(
+    "url", ["agent-runtime:8002", "http://user:secret@h:1", "http://h:1/path", "http://h:99999"]
+)
+def test_an_unusable_agent_runtime_url_stops_the_start(
+    plan: Plan, monkeypatch: pytest.MonkeyPatch, url: str
+) -> None:
+    monkeypatch.setenv("PI_AGENT_RUNTIME_URL", url)
+    with pytest.raises(CaddyError, match="PI_AGENT_RUNTIME_URL") as raised:
+        _steps(plan)
+    assert "secret" not in str(raised.value)
+    assert url not in str(raised.value)
+
+
+def test_mcp_upstream_without_the_variable_is_the_api() -> None:
+    assert local_caddy.mcp_upstream({}, "127.0.0.1:1") == "127.0.0.1:1"
+
+
+def test_mcp_upstream_prefers_external_servers_to_the_managed_one() -> None:
+    api = "127.0.0.1:1"
+    assert local_caddy.mcp_upstream({}, api, 8003) == "127.0.0.1:8003"
+    agent = {"PI_AGENT_RUNTIME_URL": "http://agent:8002"}
+    assert local_caddy.mcp_upstream(agent, api, 8003) == "http://agent:8002"
+    both = {**agent, "QDASH_MCP_URL": "http://mcp:9000/mcp"}
+    assert local_caddy.mcp_upstream(both, api, 8003) == "http://mcp:9000"
 
 
 @pytest.mark.parametrize(

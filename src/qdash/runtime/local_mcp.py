@@ -14,14 +14,18 @@ host's other services (:data:`qdash.runtime.local_env.DEMO_DROPPED_NAMES`).
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
-from urllib.parse import urlsplit
 
-from qdash.common.capabilities import AGENT_RUNTIME_URL_ENV, MCP_URL_ENV
+from qdash.common.capabilities import (
+    AGENT_RUNTIME_URL_ENV,
+    MCP_URL_ENV,
+    agent_runtime_upstream,
+    agent_runtime_url_problem,
+    mcp_server_upstream,
+)
+from qdash.runtime.caddy import CaddyError
 from qdash.runtime.local_env import LOOPBACK
-from qdash.runtime.mcp import McpError
 from qdash.runtime.supervisor import ServiceSpec
 
 if TYPE_CHECKING:
@@ -36,11 +40,8 @@ MCP_PATH = "/mcp"
 BASE_URL_ENV = "QDASH_BASE_URL"
 WEB_URL_ENV = "QDASH_WEB_URL"
 
-_HOST = re.compile(r"[A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\]")
-"""A host name, or an IPv6 literal in brackets: nothing a Caddyfile would interpret."""
 
-
-class InvalidMcpUrlError(McpError):
+class InvalidMcpUrlError(CaddyError):
     """``QDASH_MCP_URL`` or ``PI_AGENT_RUNTIME_URL`` names no upstream Caddy can proxy to."""
 
 
@@ -65,35 +66,25 @@ def external_mcp_env(environ: Mapping[str, str], *, isolated_demo: bool = False)
 def external_mcp_upstream(environ: Mapping[str, str], *, isolated_demo: bool = False) -> str | None:
     """The Caddy upstream of :func:`external_mcp_env`, such as ``http://127.0.0.1:8002``.
 
-    Caddy forwards the path ``/mcp`` as it is and takes no path in an upstream, so the URL may
-    end in ``/mcp`` but have no other path. Raises :class:`InvalidMcpUrlError` for a URL Caddy
-    cannot use, without repeating it.
+    Raises :class:`InvalidMcpUrlError` for a URL Caddy cannot proxy to, without repeating it.
     """
     name = external_mcp_env(environ, isolated_demo=isolated_demo)
     if name is None:
         return None
-    msg = (
-        f"{name} must be an http:// or https:// address without credentials, a query, or a path "
-        f"other than {MCP_PATH}, for Caddy to send {MCP_PATH} to it"
-    )
-    try:
-        url = urlsplit(environ[name].strip())
-        port = url.port
-    except ValueError as exc:
-        raise InvalidMcpUrlError(msg) from exc
-    host = url.netloc if port is None else url.netloc.rpartition(":")[0]
-    if (
-        url.scheme not in {"http", "https"}
-        or _HOST.fullmatch(host) is None
-        or url.path.rstrip("/") not in {"", MCP_PATH}
-        or url.query
-        or url.fragment
-        or port == 0
-    ):
+    url = environ[name]
+    if name == MCP_URL_ENV:
+        upstream = mcp_server_upstream(url)
+        problem = (
+            "must be an http:// or https:// address without credentials, a query, or a path "
+            f"other than {MCP_PATH}"
+        )
+    else:
+        upstream = agent_runtime_upstream(url)
+        problem = agent_runtime_url_problem(url) or ""
+    if upstream is None:
+        msg = f"{name} {problem}; fix it, unset it, or check it with `qdash server config validate`"
         raise InvalidMcpUrlError(msg)
-    if port is None:
-        port = 443 if url.scheme == "https" else 80
-    return f"{url.scheme}://{host}:{port}"
+    return upstream
 
 
 def runs_managed_mcp(

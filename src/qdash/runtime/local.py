@@ -113,7 +113,10 @@ if TYPE_CHECKING:
     from qdash.runtime.local_mongo import MongoCredentials
     from qdash.runtime.server import ServerOptions
 
-DEFAULT_API_PORT = 5715
+DEFAULT_API_PORT = 5714
+"""The public port of a managed instance, as Docker Compose publishes Caddy (``QDASH_PORT``).
+
+``--external`` and the API container bind ``API_PORT``, 5715 by default, instead."""
 DEFAULT_PREFECT_PORT = 4200
 DEFAULT_MONGO_PORT = 27018
 """Not 27017, so the local runtime never collides with a system or Compose MongoDB."""
@@ -628,13 +631,10 @@ def build_steps(plan: Plan, server: ServerOptions, local: LocalOptions) -> list[
             )
         )
     if plan.proxy is not None:
-        # An isolated demo's environment no longer holds the variables of an external server.
-        mcp_upstream = external_mcp_upstream(plain_env)
         if plan.mcp is not None:
             if ports.mcp_internal is None:
                 msg = "the managed qdash-mcp needs a port of its own"
                 raise SupervisorError(msg)
-            mcp_upstream = f"{LOOPBACK}:{ports.mcp_internal}"
             steps.append(
                 mcp_service(
                     plan.mcp,
@@ -657,7 +657,7 @@ def build_steps(plan: Plan, server: ServerOptions, local: LocalOptions) -> list[
                 prefect_port=ports.prefect,
                 ui_dir=plan.ui_dir,
                 vite_port=vite_port,
-                mcp_upstream=mcp_upstream,
+                mcp_port=ports.mcp_internal if plan.mcp is not None else None,
                 ready=http_ready,
                 port_lock=plan.port_lock,
             )

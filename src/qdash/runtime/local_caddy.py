@@ -10,6 +10,11 @@ Caddyfiles where this instance's upstreams and files are, so instances share not
 
 With ``--dev`` and a managed Vite dev server, ``Caddyfile.dev`` takes the place of
 ``Caddyfile``: the UI is that Vite instead of a build.
+
+``/mcp`` goes to the server that ``QDASH_MCP_URL`` names, else to the external Agent Runtime
+that ``PI_AGENT_RUNTIME_URL`` names, such as the Agent Runtime container, else to the managed
+``qdash-mcp`` (:func:`mcp_upstream`). Without any of them, it goes to this instance's own API,
+which answers 404, so the bearer tokens it carries never leave the instance.
 """
 
 from __future__ import annotations
@@ -22,7 +27,7 @@ from typing import TYPE_CHECKING
 from qdash.runtime import console as ui
 from qdash.runtime.caddy import CaddyError
 from qdash.runtime.local_env import LOOPBACK, PREFECT_SERVE_BASE
-from qdash.runtime.local_mcp import MCP_PATH, MCP_SERVICE
+from qdash.runtime.local_mcp import MCP_PATH, MCP_SERVICE, external_mcp_upstream
 from qdash.runtime.port_lock import PortLock
 from qdash.runtime.supervisor import ServiceSpec, StartupError, check_ports
 from qdash.runtime.vite import VITE_SERVICE, WILDCARD_HOSTS
@@ -103,6 +108,17 @@ def _caddyfile_path(path: Path) -> str:
     return text
 
 
+def mcp_upstream(base: Mapping[str, str], api: str, mcp_port: int | None = None) -> str:
+    """Where Caddy sends ``/mcp``.
+
+    The server of ``QDASH_MCP_URL``, else the Agent Runtime of ``PI_AGENT_RUNTIME_URL``, else the
+    managed ``qdash-mcp`` on ``mcp_port``, else ``api``. Raises :class:`CaddyError` for a URL
+    Caddy cannot proxy to; the message never repeats it.
+    """
+    managed = None if mcp_port is None else f"{LOOPBACK}:{mcp_port}"
+    return external_mcp_upstream(base) or managed or api
+
+
 def caddy_env(
     base: Mapping[str, str],
     layout: InstanceLayout,
@@ -113,11 +129,11 @@ def caddy_env(
     prefect_port: int,
     ui_dir: Path | None,
     vite_port: int | None,
-    mcp_upstream: str | None = None,
+    mcp_port: int | None = None,
 ) -> dict[str, str]:
     """The variables the Caddyfiles read, on top of the children's environment ``base``.
 
-    ``mcp_upstream`` is the server that answers ``/mcp``; None when there is none.
+    ``mcp_port`` is the port of the managed ``qdash-mcp``; None when it does not run.
     """
     api = f"{LOOPBACK}:{api_port}"
     vite = {} if vite_port is None else {"QDASH_UI_UPSTREAM": f"{LOOPBACK}:{vite_port}"}
@@ -132,10 +148,9 @@ def caddy_env(
         "QDASH_API_UPSTREAM": api,
         "QDASH_PREFECT_UPSTREAM": f"{LOOPBACK}:{prefect_port}",
         **vite,
-        # The Caddyfile's default, the Compose Agent Runtime, could resolve to a foreign host
-        # on the local network and receive bearer tokens, so without an MCP server this
-        # instance's API answers /mcp: 404.
-        "QDASH_AGENT_RUNTIME_UPSTREAM": mcp_upstream or api,
+        # Never the Compose default name: it could resolve to a foreign host on the local
+        # network and receive bearer tokens.
+        "QDASH_AGENT_RUNTIME_UPSTREAM": mcp_upstream(base, api, mcp_port),
         "XDG_CONFIG_HOME": str(layout.caddy_dir / "config"),
         "XDG_DATA_HOME": str(layout.caddy_dir / "data"),
     }
@@ -211,7 +226,7 @@ def caddy_service(
     prefect_port: int,
     ui_dir: Path | None,
     vite_port: int | None,
-    mcp_upstream: str | None = None,
+    mcp_port: int | None = None,
     ready: Callable[[str], Callable[[], bool]],
     port_lock: PortLock | None = None,
 ) -> ServiceSpec:
@@ -229,7 +244,7 @@ def caddy_service(
         prefect_port=prefect_port,
         ui_dir=ui_dir,
         vite_port=vite_port,
-        mcp_upstream=mcp_upstream,
+        mcp_port=mcp_port,
     )
 
     reservation = port_lock or PortLock(port)

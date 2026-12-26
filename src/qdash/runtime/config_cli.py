@@ -9,17 +9,25 @@ configuration and exits 1 on an error, 0 otherwise:
   holding a ``config.toml``, an invalid port or count, a value :class:`qdash.config.Settings`
   rejects, a ``QDASH_CADDY_PATH`` that is not an executable file (unless ``--no-proxy`` or
   ``--external``), a ``QDASH_MCP_PATH`` or ``QDASH_MCP_VERSION`` the managed ``qdash-mcp``
-  could not use (unless it would not run), a ``QDASH_MCP_URL`` or ``PI_AGENT_RUNTIME_URL`` that
-  the managed Caddy could not proxy ``/mcp`` to, an override YAML file that does not parse, and a plugin configuration that cannot
-  be loaded: an ``app/plugins.yaml`` or ``plugins/<plugin id>.yaml`` that holds an unknown or
+  could not use (unless it would not run), a ``QDASH_MCP_URL`` that the managed Caddy could not
+  proxy ``/mcp`` to, an override YAML file that does not parse, and a plugin configuration that
+  cannot be loaded: an ``app/plugins.yaml`` or ``plugins/<plugin id>.yaml`` that holds an unknown or
   invalid setting, a ``config`` that an enabled, installed plugin's ``config_schema``
   rejects, or a plugin file with an invalid name or a link out of the override directory. A
   ``plugins/*.yml`` file, which is never read, and a plugin or schema that cannot be loaded
   to check its ``config`` are warnings.
+- Errors: a ``PI_AGENT_RUNTIME_URL`` that is not an ``http``/``https`` URL Caddy can proxy to
+  (no host, a path, or credentials), and, without ``AGENT_RUNTIME_TOKEN``, an
+  ``AGENT_RUNTIME_TOKEN_FILE`` that is not a readable, non-empty regular file. In a container a
+  missing file is accepted: the Agent Runtime creates it on its first start.
+- Warnings: an Agent Runtime address without a credential, or a credential without an address
+  (:func:`_agent_runtime_findings`).
 - Warnings: a legacy variable the user sets (``UI_PORT``, ``QDASH_CONFIG_OVERRIDE_PATH``,
   ``CONFIG_PATH``), which still works, with the name that replaces it (:data:`DEPRECATED_ENVS`),
   and a legacy ``app/workflow.yaml`` in the override directory, whose settings belong in
-  ``plugins/qubex.yaml`` (:data:`LEGACY_WORKFLOW_OVERRIDE`).
+  ``plugins/qubex.yaml`` (:data:`LEGACY_WORKFLOW_OVERRIDE`), and, for a managed instance
+  without ``QUBEX_CONFIG_PATH`` or ``CONFIG_PATH``, a non-empty legacy ``<home>/data/config-tree``
+  that is still used instead of ``<home>/data/plugins/qubex`` (:func:`_legacy_config_tree_findings`).
 - Warnings, outside a container only: values that belong to Docker Compose, such as
   ``MONGO_HOST=mongo``, a ``prefect-server`` URL, or ``/app/...`` paths that do not exist, and,
   for a managed instance, links that would point at another port than the one serving the UI.
@@ -139,6 +147,70 @@ def _legacy_workflow_findings(effective: Mapping[str, str]) -> Iterator[Finding]
         f"move its {keys} settings under config: in "
         f"{override_dir / 'plugins' / f'{WORKFLOW_PLUGIN_ID}.yaml'}, which takes precedence",
     )
+
+
+def _legacy_config_tree_findings(inputs: ConfigInputs) -> Iterator[Finding]:
+    """A warning when a managed instance still uses its legacy ``data/config-tree``."""
+    from qdash.runtime.instance import InstanceLayout
+    from qdash.runtime.paths import QUBEX_CONFIG_PATH_ENV, select_config_tree
+
+    if inputs.mode != MODE_MANAGED or inputs.home is None:
+        return
+    if select_config_tree(inputs.environ) is not None:
+        return
+    layout = InstanceLayout(inputs.home)
+    if not layout.uses_legacy_config_tree():
+        return
+    yield Finding(
+        "warning",
+        "deprecated-config-dir",
+        f"{layout.legacy_config_tree_dir} is a legacy configuration tree that is still used "
+        f"because it holds files; move them to {layout.qubex_config_dir}, the default, or set "
+        f"{QUBEX_CONFIG_PATH_ENV} to keep the directory",
+    )
+
+
+def _agent_runtime_findings(effective: Mapping[str, str], *, container: bool) -> Iterator[Finding]:
+    """An Agent Runtime the API could not use; never the URL or the token itself."""
+    from qdash.common.capabilities import (
+        AGENT_RUNTIME_TOKEN_ENV,
+        AGENT_RUNTIME_TOKEN_FILE_ENV,
+        AGENT_RUNTIME_URL_ENV,
+        CREDENTIAL_FILE_MISSING,
+        agent_runtime_url_problem,
+        agent_token_file_problem,
+    )
+
+    url = effective.get(AGENT_RUNTIME_URL_ENV, "").strip()
+    token = effective.get(AGENT_RUNTIME_TOKEN_ENV, "").strip()
+    token_file = effective.get(AGENT_RUNTIME_TOKEN_FILE_ENV, "").strip()
+    if url and (problem := agent_runtime_url_problem(url)) is not None:
+        yield Finding("error", "agent-runtime-url", f"{AGENT_RUNTIME_URL_ENV} {problem}")
+    problem = agent_token_file_problem(token_file) if token_file and not token else None
+    # In a container, the Agent Runtime creates a missing file on its first start.
+    if problem is not None and not (container and problem[0] == CREDENTIAL_FILE_MISSING):
+        yield Finding(
+            "error",
+            "agent-runtime-token-file",
+            f"{AGENT_RUNTIME_TOKEN_FILE_ENV} {token_file} {problem[1]}; write the Agent "
+            "Runtime's credential to it, or unset the variable",
+        )
+    if url and not (token or token_file):
+        yield Finding(
+            "warning",
+            "agent-runtime-credential",
+            f"{AGENT_RUNTIME_URL_ENV} is set without {AGENT_RUNTIME_TOKEN_ENV} or "
+            f"{AGENT_RUNTIME_TOKEN_FILE_ENV}, so the AI features stay off; set one to the "
+            "Agent Runtime's credential",
+        )
+    elif not url and (token or token_file):
+        name = AGENT_RUNTIME_TOKEN_ENV if token else AGENT_RUNTIME_TOKEN_FILE_ENV
+        yield Finding(
+            "warning",
+            "agent-runtime-credential",
+            f"{name} is set without {AGENT_RUNTIME_URL_ENV}, so no Agent Runtime is used; set "
+            f"{AGENT_RUNTIME_URL_ENV} to its address",
+        )
 
 
 def _number_problem(kind: str, raw: str) -> str | None:
@@ -477,8 +549,10 @@ def _caddy_findings(inputs: ConfigInputs) -> Iterator[Finding]:
 
 def _mcp_findings(inputs: ConfigInputs) -> Iterator[Finding]:
     """The ``/mcp`` settings ``qdash server start`` would refuse; nothing is downloaded."""
+    from qdash.common.capabilities import MCP_URL_ENV
     from qdash.runtime.local_mcp import (
         InvalidMcpUrlError,
+        external_mcp_env,
         external_mcp_upstream,
         runs_managed_mcp,
     )
@@ -493,10 +567,12 @@ def _mcp_findings(inputs: ConfigInputs) -> Iterator[Finding]:
 
     if inputs.mode != MODE_MANAGED or not inputs.proxy:
         return
-    try:
-        external_mcp_upstream(inputs.environ)
-    except InvalidMcpUrlError as exc:
-        yield Finding("error", "mcp-url", str(exc))
+    # _agent_runtime_findings reports an unusable PI_AGENT_RUNTIME_URL.
+    if external_mcp_env(inputs.environ) == MCP_URL_ENV:
+        try:
+            external_mcp_upstream(inputs.environ)
+        except InvalidMcpUrlError as exc:
+            yield Finding("error", "mcp-url", str(exc))
     if not runs_managed_mcp(inputs.environ, proxy=inputs.proxy, mcp=inputs.mcp):
         return
     path = inputs.environ.get(MCP_PATH_ENV, "").strip()
@@ -531,10 +607,12 @@ def validate_config(
         *_number_findings(inputs, effective, view),
         *_caddy_findings(inputs),
         *_mcp_findings(inputs),
+        *_agent_runtime_findings(effective, container=container),
         *_yaml_findings(yaml_problems),
         *_plugin_findings(effective, {path for path, _problem in yaml_problems}),
         *_deprecated_findings(inputs),
         *_legacy_workflow_findings(effective),
+        *_legacy_config_tree_findings(inputs),
     ]
     if container:
         findings.append(

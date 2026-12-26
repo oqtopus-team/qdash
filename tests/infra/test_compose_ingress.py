@@ -660,10 +660,10 @@ def test_check_calib_tasks_path_resolves_against_the_env_files_directory(
     """A .env linked to another directory still resolves paths against the project."""
     project = tmp_path / "project"
     _make_custom_task_dirs(project)
-    (project / "config" / "qdash.env").write_text(
+    (project / "config" / "site.env").write_text(
         f"CALIB_TASKS_PATH={value.format(project=project)}\n"
     )
-    (project / ".env").symlink_to(Path("config") / "qdash.env")
+    (project / ".env").symlink_to(Path("config") / "site.env")
 
     result = _run_task_script("check-env-config", project, {})
 
@@ -1280,8 +1280,8 @@ def _without_tree_vars(example: str) -> str:
 @pytest.mark.parametrize(
     ("example", "compose_file", "default"),
     [
-        (".env.example", "compose.yaml", "config/qubex-config"),
-        ("deploy/.env.example", "deploy/compose.yaml", "deploy/qubex-config"),
+        (".env.example", "compose.yaml", "data/plugins/qubex"),
+        ("deploy/.env.example", "deploy/compose.yaml", "deploy/data/plugins/qubex"),
     ],
     ids=["repository", "deploy"],
 )
@@ -1310,6 +1310,45 @@ def test_the_qubex_tree_mount_prefers_qubex_config_path(
         volumes = {volume["target"]: volume["source"] for volume in services[name]["volumes"]}
         expected = source if source is not None else str(REPO_ROOT / default)
         assert volumes["/app/config/qubex-config"] == expected, name
+
+
+DATA_LAYOUT_VARIABLES = (
+    "CALIB_DATA_PATH=",
+    "MONGO_DATA_PATH=",
+    "POSTGRES_DATA_PATH=",
+    "QUBEX_CONFIG_PATH=",
+    "CONFIG_PATH=",
+    "QDASH_CONFIG_OVERRIDE_DIR=",
+    "QDASH_CONFIG_OVERRIDE_PATH=",
+)
+
+
+@pytest.mark.parametrize(
+    ("example", "compose_file", "project"),
+    [
+        (".env.example", "compose.yaml", REPO_ROOT),
+        ("deploy/.env.example", "deploy/compose.yaml", REPO_ROOT / "deploy"),
+    ],
+    ids=["repository", "deploy"],
+)
+def test_host_data_defaults_to_the_data_layout(
+    tmp_path: Path, example: str, compose_file: str, project: Path
+) -> None:
+    """Both stacks keep their host data under ./data and overrides in ./config.d by default."""
+    lines = (REPO_ROOT / example).read_text().splitlines(keepends=True)
+    env = "".join(line for line in lines if not line.startswith(DATA_LAYOUT_VARIABLES))
+    services = render(tmp_path, env, "agent", files=(REPO_ROOT / compose_file,))["services"]
+
+    def sources(name: str) -> dict[str, str]:
+        return {volume["target"]: volume["source"] for volume in services[name]["volumes"]}
+
+    assert sources("mongo")["/data/db"] == str(project / "data/mongo")
+    assert sources("postgres")["/var/lib/postgresql/data"] == str(project / "data/postgres")
+    for name in ("api", "user-flow-worker"):
+        volumes = sources(name)
+        assert volumes["/app/calib_data"] == str(project / "data/calib"), name
+        assert volumes["/app/config/qubex-config"] == str(project / "data/plugins/qubex"), name
+        assert volumes["/app/config.d"] == str(project / "config.d"), name
 
 
 @pytest.mark.parametrize(

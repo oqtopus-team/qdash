@@ -35,7 +35,7 @@ Serve QDash's MCP tools and skills over Streamable HTTP at /mcp, with a health c
   --help         Show this help
 
 Environment:
-  QDASH_BASE_URL       The QDash API, such as http://127.0.0.1:5715/api (required)
+  QDASH_BASE_URL       The QDash API, such as http://127.0.0.1:5714/api (required)
   QDASH_WEB_URL        The QDash web UI, for links in tool results
   QDASH_MCP_READ_ONLY  1 or true offers the read-only tools only
   QDASH_MCP_CODE_MODE  0 or false leaves out qdash_search and qdash_execute

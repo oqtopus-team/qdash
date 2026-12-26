@@ -694,10 +694,10 @@ def test_an_env_file_in_an_unsearchable_directory_is_a_usage_error(
     monkeypatch.setattr("qdash.runtime.worker.start_worker", never)
     locked = tmp_path / "locked"
     locked.mkdir()
-    (locked / "qdash.env").write_text("QDASH_ENV_FILE_PROBE=from-file\n")
+    (locked / "site.env").write_text("QDASH_ENV_FILE_PROBE=from-file\n")
     locked.chmod(0)
     try:
-        status = cli.main([*command, "--env-file", str(locked / "qdash.env")])
+        status = cli.main([*command, "--env-file", str(locked / "site.env")])
     finally:
         locked.chmod(0o700)
 

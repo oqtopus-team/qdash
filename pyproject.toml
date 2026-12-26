@@ -164,7 +164,7 @@ only-include = [
 [tool.ruff]
 line-length = 100
 # The SDK's generated package is checked by scripts/generate_python_sdk.py --check, not linted.
-exclude = ["tools", "scripts", "postgres_data", "sdks/python/src/qdash/sdk/_generated"]
+exclude = ["tools", "scripts", "postgres_data", "data/postgres", "data/mongo", "sdks/python/src/qdash/sdk/_generated"]
 src = [
     "src",
     "clients/python/src",

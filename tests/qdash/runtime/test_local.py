@@ -64,10 +64,10 @@ def _plan(tmp_path: Path, ui_dir: Path | None = None) -> Plan:
 
 def test_persistent_ports_use_defaults_and_api_port() -> None:
     direct = LocalOptions(proxy=False)
-    assert local.resolve_ports(ServerOptions(), direct, {}) == Ports(5715, 4200, 27018)
+    assert local.resolve_ports(ServerOptions(), direct, {}) == Ports(5714, 4200, 27018)
     pick = iter([6715, 8003]).__next__
     proxied = local.resolve_ports(ServerOptions(), LocalOptions(), {}, pick=pick)
-    assert proxied == Ports(5715, 4200, 27018, api_internal=6715, mcp_internal=8003)
+    assert proxied == Ports(5714, 4200, 27018, api_internal=6715, mcp_internal=8003)
     assert local.resolve_ports(ServerOptions(), LocalOptions(), {"API_PORT": "6000"}).api == 6000
     assert local.resolve_ports(
         ServerOptions(port=1),
@@ -810,24 +810,29 @@ def test_the_services_table_lists_what_the_instance_does_not_serve(
         return local._state(plan, "persistent", options, [], "id").paths.get("Not available")
 
     monkeypatch.delenv("QDASH_MCP_URL", raising=False)
-    compose_only = "Agent Runtime, isolated metric script runner (Docker Compose only)"
-    no_mcp = "remote MCP endpoint at /mcp (managed qdash-mcp is off)"
+    missing = (
+        "Agent Runtime (needs PI_AGENT_RUNTIME_URL); "
+        "isolated metric script runner (Docker Compose only)"
+    )
+    no_mcp = "remote MCP endpoint (/mcp) (managed qdash-mcp is off)"
     with_mcp = replace(proxied, mcp=McpPlan(Path("/m/qdash-mcp"), "1.12.0"))
-    assert not_available(with_mcp, LocalOptions()) == compose_only
-    assert not_available(proxied, LocalOptions(mcp=False)) == f"{compose_only}; {no_mcp}"
+    assert not_available(with_mcp, LocalOptions()) == missing
+    assert not_available(proxied, LocalOptions(mcp=False)) == f"{missing}; {no_mcp}"
     assert not_available(direct, LocalOptions(proxy=False)) == (
-        f"{compose_only}; remote MCP endpoint at /mcp (needs the proxy); "
-        "Prefect UI at /prefect (needs the proxy)"
+        f"{missing}; remote MCP endpoint (/mcp), Prefect UI at /prefect (needs the proxy)"
     )
 
     monkeypatch.setenv("METRIC_RUNNER_MODE", "local")
     monkeypatch.setenv("PI_AGENT_RUNTIME_URL", "http://127.0.0.1:8002")
     monkeypatch.setenv("AGENT_RUNTIME_TOKEN", "secret")
     assert not_available(proxied, LocalOptions()) is None
+    assert not_available(direct, LocalOptions(proxy=False)) == (
+        "remote MCP endpoint (/mcp), Prefect UI at /prefect (needs the proxy)"
+    )
     # An ephemeral demo reaches neither the host's Agent Runtime nor its script runner.
     demo = LocalOptions(ephemeral=True, demo=True)
-    assert not_available(proxied, demo) == f"{compose_only}; {no_mcp}"
-    assert not_available(with_mcp, demo) == compose_only
+    assert not_available(proxied, demo) == f"{missing}; {no_mcp}"
+    assert not_available(with_mcp, demo) == missing
 
 
 def test_an_isolated_demo_drops_the_hosts_metric_script_runner(tmp_path: Path) -> None:

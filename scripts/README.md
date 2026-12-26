@@ -10,6 +10,8 @@ utilities that talk to a deployment or a chip belong in [`src/tools/`](../src/to
 | `check_fast.py`, `check_resources.py`, `check_bun_deps.py` | `task check-fast`, `task check`, CI |
 | `check_betterleaks_version.sh`, `scan_local_leaks.sh`, `scan_staged_leaks.sh` | `task check`, pre-commit |
 | `code_quality_local.py` | `task code-quality-local`, weekly Code Quality workflow |
+| `check_deploy_config.py` | `task deploy`, `task deploy-local`, `task deploy-image` (stdlib only, before anything starts) |
+| `migrate-layout.sh` | `task migrate-layout`, or by hand in a checkout or a prebuilt `deploy/` directory (bash only) |
 | `dist_manifest.py` | Taskfile build `status:` checks, CI |
 | `pytest_shard.py` | Backend CI test shards |
 | `generate_task_catalog.py`, `generate_triage_report_contract.py`, `generate_python_client_models.py`, `generate_python_sdk.py` | `task generate` |

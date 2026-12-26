@@ -1,8 +1,11 @@
-"""``--env-file`` of ``qdash server start`` and ``qdash worker start``.
+"""``--env-file`` of ``qdash server start`` and ``qdash worker start``, and ``<home>/.env``.
 
-The ``qdash`` command never reads a ``.env`` file on its own: one in the current directory
-may belong to a Docker Compose deployment (host mount paths, ``MONGO_HOST=mongo``) or to an
-unrelated project. ``--env-file`` names the file to read instead. Its variables have the
+The ``qdash`` command never reads the ``.env`` of the current directory: it may belong to a
+Docker Compose deployment (host mount paths, ``MONGO_HOST=mongo``) or to an unrelated project.
+``--env-file`` names the file to read instead. Without it, a managed persistent instance reads
+the settings file ``qdash server init`` writes into its home, ``<home>/.env``, when that file
+exists (:func:`load_instance_env_file`); ``--no-env-file`` turns that off. The current
+directory counts only when ``--home`` or ``QDASH_HOME`` names it as the home. Its variables have the
 lowest precedence: a variable already in the environment, even an empty one, keeps its
 value, as with Docker Compose. ``${NAME}`` and ``${NAME:-default}`` references are expanded
 with the same precedence: a value from the environment wins over one the file sets earlier,
@@ -28,6 +31,14 @@ PUBLIC_PORT_ENV = "QDASH_PORT"
 """The port browsers open, shared by Docker Compose (Caddy) and a managed local instance.
 
 It wins over the legacy ``UI_PORT`` (Compose) and ``API_PORT`` (``qdash server start``)."""
+
+
+INSTANCE_ENV_FILE_NAME = ".env"
+"""The settings file of a managed instance in its home, as ``qdash server init`` writes it.
+
+The same name as the ``.env`` of a Docker Compose project, which keeps ``.env`` and ``config.d/``
+in the same places. Only the one in the home is read, by this process: the services run in
+``<home>/run`` (:mod:`qdash.runtime.supervisor`), so none of them finds it on its own."""
 
 
 class EnvFileError(ValueError):
@@ -58,28 +69,37 @@ def normalize_api_port(env: MutableMapping[str, str]) -> None:
         del env[API_PORT_ENV]
 
 
-def load_env_file(path: str, environ: MutableMapping[str, str] | None = None) -> list[str]:
+def load_env_file(
+    path: str,
+    environ: MutableMapping[str, str] | None = None,
+    *,
+    strict: bool = False,
+    label: str = "--env-file",
+) -> list[str]:
     """Add the variables of the dotenv file ``path`` that ``environ`` does not set yet.
 
     Returns the names that were added, in file order. A variable without a value
     (``NAME`` alone on a line) is skipped. Raises :class:`EnvFileError` when the file does
-    not exist or cannot be read, including when a parent directory cannot be searched.
+    not exist or cannot be read, including when a parent directory cannot be searched, and,
+    with ``strict``, when a statement cannot be parsed; otherwise that statement is skipped
+    with a warning. ``label`` names the file in the messages.
     """
     env = os.environ if environ is None else environ
     try:
         file = Path(path).expanduser()
         if not file.is_file():
-            msg = f"--env-file {path}: no such file"
+            kind = "is a directory" if file.is_dir() else "no such file"
+            msg = f"{label} {path}: {kind}"
             raise EnvFileError(msg)
         text = file.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError, RuntimeError) as exc:
         # RuntimeError: expanduser() without a resolvable home directory.
-        msg = f"--env-file {path}: cannot be read: {exc}"
+        msg = f"{label} {path}: cannot be read: {exc}"
         raise EnvFileError(msg) from exc
     # First, so that no spelling of API_PORT in the file wins over the environment's, neither
     # as a variable nor in a reference.
     _fold_api_port(env)
-    resolved = _interpolate(_bindings(text, path), env)
+    resolved = _interpolate(_bindings(text, path, strict=strict, label=label), env)
     values = {name: value for name, value in resolved.items() if value is not None}
     _fold_api_port(values)
     added: list[str] = []
@@ -91,25 +111,68 @@ def load_env_file(path: str, environ: MutableMapping[str, str] | None = None) ->
     return added
 
 
-def _bindings(text: str, path: str) -> list[tuple[str, str | None]]:
+def _bindings(
+    text: str, path: str, *, strict: bool = False, label: str = "--env-file"
+) -> list[tuple[str, str | None]]:
     """Every assignment of the file, in order, repeated names included.
 
     Uses ``dotenv.parser`` rather than ``dotenv_values``, whose dictionary keeps only the last
-    assignment of a name before references could be expanded against the earlier ones.
+    assignment of a name before references could be expanded against the earlier ones. A
+    statement that cannot be parsed, or that no environment can hold (a name with ``=`` or a NUL
+    character, or a value with a NUL character), raises :class:`EnvFileError` with ``strict``;
+    otherwise it is skipped with a warning.
     """
     from dotenv.parser import parse_stream
 
     bindings: list[tuple[str, str | None]] = []
     for binding in parse_stream(io.StringIO(text)):
+        line = binding.original.line
+        problem: str | None = None
         if binding.error:
-            logger.warning(
-                "--env-file %s: skipped a statement it cannot parse at line %s",
-                path,
-                binding.original.line,
-            )
-        elif binding.key is not None:
-            bindings.append((binding.key, binding.value))
+            problem = "cannot parse the statement"
+        elif binding.key is not None and ("=" in binding.key or "\0" in binding.key):
+            problem = "the variable name holds '=' or a NUL character"
+        elif binding.value is not None and "\0" in binding.value:
+            problem = "the value holds a NUL character"
+        if problem is None:
+            if binding.key is not None:
+                bindings.append((binding.key, binding.value))
+            continue
+        if strict:
+            msg = f"{label} {path}: {problem} at line {line}"
+            raise EnvFileError(msg)
+        logger.warning("%s %s: skipped a statement at line %s: %s", label, path, line, problem)
     return bindings
+
+
+def instance_env_file(home: Path) -> Path:
+    """``<home>/.env``, the settings file a managed persistent instance reads by default."""
+    return home / INSTANCE_ENV_FILE_NAME
+
+
+def load_instance_env_file(
+    home: Path, environ: MutableMapping[str, str] | None = None
+) -> tuple[Path, list[str]] | None:
+    """Load ``<home>/.env`` as ``--env-file`` would, when it exists; None when it does not.
+
+    Returns the file and the names it added. Only the instance home is looked at, never the
+    current directory. A missing file is skipped, so an instance needs no settings file, but one
+    that exists and cannot be used (a directory, unreadable, or with a statement that does not
+    parse) raises :class:`EnvFileError` instead of being ignored.
+    """
+    path = instance_env_file(home)
+    try:
+        present = os.path.lexists(path)
+    except (OSError, ValueError):
+        present = False
+    if not present:
+        return None
+    try:
+        added = load_env_file(str(path), environ, strict=True, label="settings file")
+    except EnvFileError as exc:
+        msg = f"{exc}; fix it, or pass --no-env-file to skip it"
+        raise EnvFileError(msg) from exc
+    return path, added
 
 
 def _interpolate(

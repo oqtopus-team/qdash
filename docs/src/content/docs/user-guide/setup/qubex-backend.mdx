@@ -14,7 +14,7 @@ In v1.12, deploy a hardware installation from a
 <Steps>
 
 1. Set `DEFAULT_BACKEND="qubex"` in `.env`.
-2. Put the [configuration tree](#place-the-qubex-configuration) in `config/qubex-config/`, or set
+2. Put the [configuration tree](#place-the-qubex-configuration) in `data/plugins/qubex/`, or set
    `QUBEX_CONFIG_PATH` in `.env` to its directory.
 3. Optional: set `QUBEX_CONFIGURATION_MODE` in `.env`, such as `ge-ef-cr`; unset, Qubex uses its
    default mode.
@@ -36,7 +36,7 @@ production and laboratory hardware installations. Create the installation with
 
 <Steps>
 
-1. Put the [configuration tree](#place-the-qubex-configuration) in `~/qdash/qubex-config/`, or set
+1. Put the [configuration tree](#place-the-qubex-configuration) in `~/qdash/data/plugins/qubex/`, or set
    `QUBEX_CONFIG_PATH` in `.env` to its directory.
 2. Optional: set `QUBEX_CONFIGURATION_MODE` in `.env`, such as `ge-ef-cr`; unset, Qubex uses its
    default mode.
@@ -64,7 +64,7 @@ production and laboratory hardware installations. Create the installation with
 Use one directory and one Qubex system per chip. Its system ID must equal the chip ID:
 
 ```text
-config/qubex-config/
+data/plugins/qubex/
   <chip_id>/
     config/
       chip.yaml

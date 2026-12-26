@@ -56,7 +56,7 @@ def test_the_port_option_wins_over_api_port() -> None:
 def test_a_blank_api_port_is_unset(value: str) -> None:
     assert local_env.api_port_from_env({"API_PORT": value}) is None
     assert local_env.public_port_from_env({"QDASH_PORT": value, "API_PORT": value}) is None
-    assert local.resolve_ports(ServerOptions(), LocalOptions(), {"API_PORT": value}).api == 5715
+    assert local.resolve_ports(ServerOptions(), LocalOptions(), {"API_PORT": value}).api == 5714
     assert local.explicit_ports(ServerOptions(), LocalOptions(), {"API_PORT": value}) == set()
 
 
@@ -67,14 +67,14 @@ def test_a_blank_api_port_is_unset(value: str) -> None:
         ({"QDASH_PORT": "6100", "API_PORT": "6000"}, 6100),
         ({"QDASH_PORT": " ", "API_PORT": "6000"}, 6000),
         ({"API_PORT": "6000"}, 6000),
-        ({}, 5715),
+        ({}, 5714),
     ],
 )
 def test_qdash_port_wins_over_api_port(environ: dict[str, str], expected: int) -> None:
     ports = local.resolve_ports(ServerOptions(), LocalOptions(), environ)
     assert ports.api == expected
     assert ("api" in local.explicit_ports(ServerOptions(), LocalOptions(), environ)) is (
-        expected != 5715
+        expected != 5714
     )
 
 
