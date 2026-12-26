@@ -14,8 +14,7 @@ Settings (environment variables read per run, with defaults):
 
 ``METRIC_RUNNER_MODE`` (``socket``)
     ``socket`` sends jobs to the metric runner; ``local`` runs the worker inside the API
-    process's container (development only, for example the host-side ``dev-api-local``,
-    which has no metric runner socket).
+    process's container (development only).
 ``METRIC_RUNNER_SOCKET`` (``/run/metric-runner/metric.sock``)
     The metric runner's socket. When it is missing or refuses the connection, or the runner
     stops before a job ends, runs fail with :class:`RunnerUnavailableError` (HTTP 503).

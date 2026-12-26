@@ -23,7 +23,6 @@ import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DEV_OVERLAY = REPO_ROOT / "compose.dev-local.yaml"
 UI_DOCKERFILE = REPO_ROOT / "ui/Dockerfile"
 
 # URL and port settings of the .env.example shipped before Caddy, which existing
@@ -264,73 +263,6 @@ def test_stacks_differing_only_in_env_and_ui_port_do_not_share_host_ports(
     assert first["services"]["mongo"]["volumes"] == second["services"]["mongo"]["volumes"]
 
 
-def test_dev_overlay_publishes_only_host_development_dependencies(tmp_path: Path) -> None:
-    """compose.dev-local.yaml adds loopback ports for the host API and nothing else."""
-    compose = render(tmp_path, files=(REPO_ROOT / "compose.yaml", DEV_OVERLAY))
-
-    # Browsers still use only Caddy on UI_PORT; the rest is loopback for the host API.
-    assert published(compose) == {
-        "caddy": {("", "5714", 80)},
-        "mongo": {("127.0.0.1", "27017", 27017)},
-        "prefect-server": {("127.0.0.1", "4200", 4200)},
-        "agent-runtime": {("127.0.0.1", "8002", 8002)},
-    }
-
-    custom = (
-        LEGACY_ENV.replace("MONGO_PORT=27017", "MONGO_PORT=27018").replace(
-            "PREFECT_PORT=4200", "PREFECT_PORT=4201"
-        )
-        + "AGENT_RUNTIME_PORT=8003\n"
-    )
-    ports = published(render(tmp_path, custom, files=(REPO_ROOT / "compose.yaml", DEV_OVERLAY)))
-    assert ports["mongo"] == {("127.0.0.1", "27018", 27017)}
-    assert ports["prefect-server"] == {("127.0.0.1", "4201", 4200)}
-    assert ports["agent-runtime"] == {("127.0.0.1", "8003", 8003)}
-
-
-@pytest.mark.parametrize(
-    ("extra_env", "dev_host", "ui_dev_port"),
-    [
-        # macOS and Linux hosts: Caddy reaches host processes at host.docker.internal.
-        ("", "host.docker.internal", "5713"),
-        # The DevContainer sets QDASH_DEV_HOST; Caddy reaches it on custom_net.
-        ("QDASH_DEV_HOST=devcontainer\nUI_DEV_PORT=3000\n", "devcontainer", "3000"),
-    ],
-)
-def test_dev_overlay_points_caddy_at_the_development_servers(
-    tmp_path: Path, extra_env: str, dev_host: str, ui_dev_port: str
-) -> None:
-    """The shared routes proxy to the hot-reloading API and UI, not their images."""
-    env = LEGACY_ENV.replace("API_PORT=5715", "API_PORT=5730") + extra_env
-    services = render(tmp_path, env, files=(REPO_ROOT / "compose.yaml", DEV_OVERLAY))["services"]
-
-    caddy = services["caddy"]
-    assert environment(caddy) == {
-        "QDASH_API_UPSTREAM": f"{dev_host}:5730",
-        "QDASH_UI_UPSTREAM": f"{dev_host}:{ui_dev_port}",
-        "QDASH_AGENT_RUNTIME_UPSTREAM": "agent-runtime:8002",
-        "CLIENT_URL": "http://localhost:5714",
-    }
-    # Linux Docker Engine resolves host.docker.internal only with this entry.
-    assert caddy["extra_hosts"] == ["host.docker.internal=host-gateway"]
-    # Starting caddy or agent-runtime must not build and start the api and UI images.
-    assert set(caddy["depends_on"]) == {"prefect-server"}
-    assert "build" not in caddy
-    assert caddy["pull_policy"] == "missing"
-    assert set(services["agent-runtime"]["depends_on"]) == {"agent-sandbox"}
-    # The runtime calls the development API back; the browser never reaches it.
-    runtime = environment(services["agent-runtime"])
-    assert runtime["QDASH_BASE_URL"] == f"http://{dev_host}:5730"
-    # Plain Caddy of the release the UI image runs, with the shared routes and a Vite proxy.
-    assert caddy["image"] == ui_image_base()
-    mounts = {volume["target"]: volume["source"] for volume in caddy["volumes"]}
-    assert mounts == {
-        "/etc/caddy/Caddyfile": str(REPO_ROOT / "config/caddy/Caddyfile.dev"),
-        "/etc/caddy/Caddyfile.common": str(REPO_ROOT / "config/caddy/Caddyfile.common"),
-    }
-    assert all(volume.get("read_only") is True for volume in caddy["volumes"])
-
-
 def _runtime_auth_mounts(services: dict[str, Any]) -> dict[str, bool]:
     """Whether each service mounts the runtime credential volume read-only."""
     return {
@@ -354,22 +286,15 @@ def test_api_applies_migrations_before_the_worker_starts(tmp_path: Path) -> None
     assert "ProxyHandler({})" in probe
     assert services["user-flow-worker"]["depends_on"]["api"]["condition"] == "service_healthy"
 
-    # The development API runs outside Compose; dev-services must not start the api image.
-    dev = render(tmp_path, files=(REPO_ROOT / "compose.yaml", DEV_OVERLAY))["services"]
-    assert "calibration-migration" not in dev
-    assert set(dev["user-flow-worker"]["depends_on"]) == {"prefect-server", "mongo"}
-    assert dev["user-flow-worker"]["depends_on"]["mongo"]["condition"] == "service_healthy"
-
 
 def test_agent_runtime_writes_its_own_credential(tmp_path: Path) -> None:
     """No init container: the runtime creates the secret, and the API only reads it."""
-    for files in ((REPO_ROOT / "compose.yaml",), (REPO_ROOT / "compose.yaml", DEV_OVERLAY)):
-        services = render(tmp_path, files=files)["services"]
-        assert "agent-runtime-auth" not in services
-        assert not any(
-            "agent-runtime-auth" in service.get("depends_on", {}) for service in services.values()
-        )
-    assert _runtime_auth_mounts(render(tmp_path)["services"]) == {
+    services = render(tmp_path)["services"]
+    assert "agent-runtime-auth" not in services
+    assert not any(
+        "agent-runtime-auth" in service.get("depends_on", {}) for service in services.values()
+    )
+    assert _runtime_auth_mounts(services) == {
         "api": True,
         "agent-runtime": False,
     }
@@ -405,42 +330,14 @@ def test_agent_sandbox_settings_still_read_their_agent_exec_names(
     assert _sandbox_settings(tmp_path, path, legacy.replace("=3", "=4") + current) == renamed
 
 
-def test_devcontainer_marks_itself_as_the_development_host(tmp_path: Path) -> None:
-    """compose.devcontainer.yaml names itself for Caddy and shares custom_net."""
+def test_devcontainer_marks_its_toolchain_and_shares_the_network(tmp_path: Path) -> None:
+    """compose.devcontainer.yaml identifies the DevContainer to dependency checks and shares custom_net."""
     compose = render(tmp_path, files=(REPO_ROOT / "compose.devcontainer.yaml",))
     devcontainer = compose["services"]["devcontainer"]
 
     assert environment(devcontainer)["QDASH_DEV_HOST"] == "devcontainer"
     assert "custom_net" in devcontainer["networks"]
     assert compose["networks"]["custom_net"]["name"] == "dev-fake_custom_net"
-
-
-def test_only_host_development_tasks_load_the_dev_overlay() -> None:
-    """dev-services and dev-local-down add the overlay; deployment tasks do not."""
-    tasks = yaml.safe_load((REPO_ROOT / "Taskfile.yaml").read_text())["tasks"]
-
-    def commands(name: str) -> list[str]:
-        return [command for command in tasks[name]["cmds"] if isinstance(command, str)]
-
-    overlay = "docker compose -f compose.yaml -f compose.dev-local.yaml"
-    wait_for_mongo, migrate, start = commands("dev-services")
-    # Migrations run in a one-off api container once MongoDB is healthy, before the
-    # worker starts; never on the host, whose CALIB_DATA_PATH differs from the worker's.
-    assert wait_for_mongo == f"{overlay} up -d --wait mongo"
-    # The images mount no source, so --build keeps the migrations and the worker at the
-    # checkout's code.
-    assert migrate == (
-        f"{overlay} run --build --rm --no-deps api python -m qdash.dbmodel.migration run --execute"
-    )
-    # Caddy and the Pi Agent Runtime start with the other development services; the
-    # API image does not, and the overlay runs caddy without building the UI image.
-    assert start.startswith(f"{overlay} up -d --build ")
-    started = set(start.removeprefix(f"{overlay} up -d --build ").split())
-    assert {"caddy", "agent-runtime", "prefect-server", "mongo"} <= started
-    assert "api" not in started
-    assert commands("dev-local-down")[-1] == f"{overlay} down"
-    for name in ("deploy", "deploy-local", "deploy-local-emulator"):
-        assert all("compose.dev-local.yaml" not in command for command in commands(name))
 
 
 def _task_script(name: str) -> str:
@@ -862,21 +759,6 @@ def test_source_deploys_remove_orphaned_containers() -> None:
     assert "--remove-orphans" not in image_up
 
 
-def test_dev_processes_leave_the_ingress_port_to_caddy() -> None:
-    """Vite listens on UI_DEV_PORT, and dev-local-down never stops UI_PORT's listener."""
-    tasks = yaml.safe_load((REPO_ROOT / "Taskfile.yaml").read_text())["tasks"]
-    ui = "\n".join(tasks["dev-ui-local"]["cmds"])
-    down = "\n".join(c for c in tasks["dev-local-down"]["cmds"] if isinstance(c, str))
-
-    assert 'bun run dev --host "$bind" --port "${UI_DEV_PORT:-5713}"' in ui
-    assert "UI_PORT" not in ui
-    assert 'stop_port "${UI_DEV_PORT:-5713}" "UI"' in down
-    assert 'stop_port "${UI_PORT' not in down
-    # The Next.js rewrites these variables once configured are gone.
-    for name in ("dev-api-local", "dev-ui-local"):
-        assert "INTERNAL_" not in "\n".join(tasks[name]["cmds"])
-
-
 def test_prefect_ui_moves_under_prefect_while_services_keep_its_api(tmp_path: Path) -> None:
     """The browser uses /prefect and /prefect/api; services keep Prefect's /api."""
     services = render(tmp_path)["services"]
@@ -1194,21 +1076,14 @@ def without_mongo_version(env: str) -> str:
 
 
 @pytest.mark.parametrize("value", [None, ""], ids=["missing", "empty"])
-@pytest.mark.parametrize(
-    "files",
-    [(REPO_ROOT / "compose.yaml",), (REPO_ROOT / "compose.yaml", DEV_OVERLAY)],
-    ids=["compose", "dev-overlay"],
-)
-def test_compose_refuses_an_env_without_mongo_version(
-    tmp_path: Path, value: str | None, files: tuple[Path, ...]
-) -> None:
+def test_compose_refuses_an_env_without_mongo_version(tmp_path: Path, value: str | None) -> None:
     """Without a release in .env, Compose fails before it creates any container."""
     env = without_mongo_version(LEGACY_ENV)
     assert "MONGO_VERSION" not in env
     if value is not None:
         env += f"MONGO_VERSION={value}\n"
 
-    result = run_config(tmp_path, env, files=files)
+    result = run_config(tmp_path, env)
 
     assert result.returncode != 0
     assert "Set MONGO_VERSION in .env" in result.stderr
@@ -1393,8 +1268,6 @@ def test_mongo_version_in_env_selects_the_image(tmp_path: Path, version: str) ->
     env = without_mongo_version(LEGACY_ENV) + f"MONGO_VERSION={version}\n"
 
     assert mongo_image(tmp_path, env) == f"mongo:{version}"
-    overlay = render(tmp_path, env, files=(REPO_ROOT / "compose.yaml", DEV_OVERLAY))
-    assert overlay["services"]["mongo"]["image"] == f"mongo:{version}"
 
 
 def test_shell_mongo_version_overrides_env(tmp_path: Path) -> None:
@@ -1432,8 +1305,8 @@ def smoke_stacks(tmp_path: Path) -> Iterator[list[tuple[str, int]]]:
     """Start Caddy and MongoDB of two stacks from the repository compose.yaml.
 
     Both stacks keep every internal port setting of LEGACY_ENV and differ only in
-    ENV, UI_PORT and data paths. So that nothing is built, an override runs caddy as
-    the development overlay does, proxying the UI to an upstream that is not started:
+    ENV, UI_PORT and data paths. So that nothing is built, an override runs the plain Caddy
+    image, proxying the UI to an upstream that is not started:
     Caddy answers 502; the test checks host bindings, not the application.
     """
     if os.environ.get("QDASH_COMPOSE_SMOKE") != "1":

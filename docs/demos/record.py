@@ -12,9 +12,8 @@ Run it through uv so Playwright is available without touching the project env:
     uv run --with playwright python3 docs/demos/record.py \
         --scenario docs/demos/scenarios/login.yaml
 
-The first run downloads Chromium into ~/.cache/ms-playwright. The local QDash
-stack must be running (e.g. ``task dev-local``) and reachable at ``UI_PORT``
-from ``.env``.
+The first run downloads Chromium into ~/.cache/ms-playwright. Start QDash with
+``mise run dev`` and set ``UI_PORT`` to the printed browser port.
 
 This script is self-contained: it has no dependency outside Playwright + ffmpeg.
 """

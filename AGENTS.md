@@ -117,9 +117,7 @@ lock shared by the repository's linked worktrees, so full checks take turns; a d
 - Isolated per-worktree instance with API reload and Vite HMR, no Docker or `.env`: `mise run dev` (extra flags after `--`, such as `mise run dev -- --no-ui`; the emulator demo, `mise run dev -- --demo`, needs `mise run setup-plugins` first)
 - Docker-free Core check without the Qubex plugins: `mise run check-core` (does not replace `task check`)
 - Full pre-push check, serialized across worktrees: `mise run check`
-- Install host-side local dependencies: `task dev-local-setup`
-- Start lightweight host-side stack: `task dev-local`
-- Start full Docker Compose stack: `task deploy-local`
+- Start the full Docker Compose deployment: `task deploy-local`
 - Start API only: `uvicorn src.qdash.api.main:app --reload`
 - Start UI dev server: `task dev-ui` or `bun run dev` in `ui/`
 - Generate API client: `task generate`

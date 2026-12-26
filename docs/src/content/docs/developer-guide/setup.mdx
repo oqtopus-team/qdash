@@ -3,15 +3,16 @@ title: "Developer Setup"
 description: "How to set up the QDash toolchain on the host with mise, or in the DevContainer."
 ---
 
-Use mise on the host, or the DevContainer, to get QDash's toolchain. Both use Docker for the
-Compose services; mise also covers Docker-free Core development.
+Use `mise run dev` for local development. It starts an isolated instance with hot reload
+without Docker or a `.env` file.
 
 ## Choose a Workflow
 
 | Work | Environment |
 | --- | --- |
 | Core, UI, or SDK changes, and parallel worktrees | mise with `mise run dev` (recommended; no Docker or `.env`) |
-| Agent Runtime (`/mcp`) or the Qubex Compose stack | `task dev-local` with Docker Compose and `.env` |
+| Qubex emulator demo | `mise run dev -- --demo` after bootstrap |
+| Agent Runtime or remote MCP | `mise run dev` with the corresponding native binary |
 | The isolated metric runner | The full Docker Compose stack, `task deploy-local` (`compose.yaml`), with `.env` |
 | A containerized editor | [DevContainer](#devcontainer) |
 
@@ -60,8 +61,7 @@ For day-to-day Core and UI work, run these from the repository root with mise:
 
 ## Prerequisites
 
-For the Docker development stack, install Docker with Compose v2.24.4 or later and start the
-Docker engine. Docker-free Core development with mise needs only mise. Then clone the repository:
+Install Git and mise, then clone the repository:
 
 ```bash
 git clone --branch develop https://github.com/oqtopus-team/qdash.git
@@ -70,18 +70,14 @@ cd qdash
 
 For a deployed system rather than a development environment, follow [Setup](/user-guide/setup/).
 
-## Prepare the Environment
+<a id="prepare-the-environment"></a>
 
-The Docker Compose stack and the DevContainer need `.env`; `mise run setup`, `mise run dev`,
-and `mise run check-core` do not. Before starting a DevContainer or the Docker Compose stack,
-create `.env` in the checkout with `cp .env.example .env` and set the administrator password;
-[Configure Shared Deployment Settings](/user-guide/setup/#configure-shared-deployment-settings)
-lists the other settings. The example selects the Qubex emulator for a first local start. Start
-the development stack below instead of the operator guide's commands.
-For existing data, keep the MongoDB version that wrote it; follow
-[System Updates](/user-guide/system-updates/) before changing it.
+## Optional Docker Setup
 
-Create `.env` on the host before starting the DevContainer so both share the same `ENV` network.
+Docker with Compose v2.24.4 or later is needed for the DevContainer or a full
+[Compose deployment](/user-guide/setup/). For a deployment, follow the
+[shared settings instructions](/user-guide/setup/#configure-shared-deployment-settings)
+before running `task deploy-local`. The DevContainer can start without `.env`.
 
 ## Choose an Environment
 
@@ -133,9 +129,10 @@ The checkout is shared; Python dependencies, caches, and UI build output use sep
 volumes. Recreate the container after mount changes. Run development and Git commands as `vscode`;
 set Git identity and authenticate inside the container because host credentials are not copied.
 
-Inside the container, run `cd "$QDASH_HOST_WORKSPACE"` before Docker Compose commands or
-Compose-backed tasks such as `task dev-local`, `task dev-services`, and `task dev-local-down`.
-The Docker daemon resolves their bind mounts on the host.
+Inside the container, run `uv run qdash server start --dev --ephemeral --show-login`
+for the same development server as `mise run dev` on the host. Forward the printed browser
+port in your editor. For Docker Compose deployments, first run `cd "$QDASH_HOST_WORKSPACE"`
+because the Docker daemon resolves bind mounts on the host.
 
 </TabItem>
 </Tabs>
@@ -167,14 +164,12 @@ mise run setup-plugins
 </TabItem>
 <TabItem label="DevContainer">
 
-```bash
-task dev-local-setup
-lefthook install
-```
+VS Code installs the workspace dependencies and Git hooks when it creates the container.
+After manual container startup, run the following inside the container:
 
-The first command installs every Python workspace package and extra, the root Bun workspace,
-and Lychee in `~/.local/bin` when needed; keep it on `PATH`. VS Code's DevContainer setup installs
-both automatically, but manual Compose startup does not.
+```bash
+task setup-plugins
+```
 
 </TabItem>
 </Tabs>
@@ -188,6 +183,8 @@ For documentation work, also run `bun install --cwd docs --frozen-lockfile`, the
 `task build-docs`. The docs site needs Node.js 22.23.4 or later, which mise and the DevContainer
 provide.
 A successful build ends with `[build] Complete!`.
+
+<a id="run-the-development-stack"></a>
 
 ## Run Natively Without Docker
 
@@ -227,7 +224,7 @@ run `uv run qdash server status --home <Home>` with the **Home** path from the s
 Without `--ephemeral`, as in
 `uv run qdash server start --dev --demo`, it is `http://127.0.0.1:5714` by default; `mise run dev`
 passes `--ephemeral`, which picks a free port. Caddy serves that address with
-`config/caddy/Caddyfile.dev`, as in `task dev-local`: Vite with its HMR websocket at `/`, the API
+`config/caddy/Caddyfile.dev`. It routes to Vite with its HMR websocket at `/`, the API
 at `/api`, and Prefect at `/prefect`.
 
 With `mise run dev`, you can keep the same database, Prefect server, and login while editing.
@@ -253,10 +250,13 @@ fails if it is busy. With `--no-proxy`, browsers open Vite directly, so `--dev` 
 `API_CORS_ORIGINS` or `CLIENT_URL` already sets.
 
 The first start creates the `admin` user; its password is in the **Admin login** file the
-summary names. The Agent Runtime (`/mcp`) and the isolated metric runner stay unavailable
-natively. Use `task dev-local` for the Agent Runtime; for the isolated metric runner, use the
-full Docker Compose stack with `task deploy-local`, because `task dev-local` runs metric scripts
-as local subprocesses.
+summary names.
+
+For an unreleased checkout, build only the optional binary you need. For remote MCP, run
+`task build-mcp-binary` and pass its output path to `mise run dev -- --mcp-path <path>`.
+For the Agent Runtime, run `task build-agent-runtime-binary` and use
+`mise run dev -- --agent-path <path>`. Configure a model credential for chat.
+The isolated metric runner requires the full Compose stack (`task deploy-local`).
 
 For an isolated demo per worktree, run `mise run dev -- --demo` in each, after
 `mise run setup-plugins`: every instance gets its own temporary data and free ports, including
@@ -266,38 +266,6 @@ demo ignores configuration directories, hardware settings, and service credentia
 environment, such as `QDASH_CONFIG_DIR`, `QUBEX_*`, `CONFIG_PATH`, `AWS_*`, and Slack or model
 API tokens; keeps logs and calibration data in its temporary home; and always uses
 `qubex_emulator`, with its configuration files in that home as well.
-
-## Run the Development Stack
-
-From the host checkout, or `$QDASH_HOST_WORKSPACE` inside the DevContainer:
-
-```bash
-task dev-local
-```
-
-This starts Docker services and hot-reload API/UI processes. Default browser addresses:
-
-| Service | Address |
-| --- | --- |
-| QDash | `http://localhost:5714` |
-| API docs | `http://localhost:5714/api/docs` |
-| Prefect, after sign-in | `http://localhost:5714/prefect/` |
-
-When the login page loads, sign in with the administrator credentials from `.env`; API docs should
-also load. If either fails, inspect the terminal running `task dev-local` and use
-[Operations](/user-guide/operations/#resolve-common-failures). Keep that terminal running and
-make changes in a second terminal with the same mise or DevContainer environment.
-
-`QDASH_PORT` (legacy name `UI_PORT`) changes the browser port. `task dev-local-down` stops the stack.
-`task deploy-local` runs the API and worker from images built from the checkout, without source
-mounts; see [Container Images](/developer-guide/wheel-images/).
-To start components separately, use `task dev-services`, `task dev-api-local`, and `task dev-ui-local`.
-The local API runs metric scripts as local subprocesses.
-
-For two stacks, give each a distinct `ENV`, `QDASH_PORT`, `API_PORT`, and `UI_DEV_PORT`, and distinct
-loopback ports: `MONGO_PORT`, `PREFECT_PORT`, and `AGENT_RUNTIME_PORT`. See
-[development routing](/developer-guide/architecture/#development-routing) for bind-address settings
-and Caddy 502 troubleshooting.
 
 ## Check Core Without Docker
 

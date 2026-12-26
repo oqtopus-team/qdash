@@ -83,9 +83,8 @@ docker build --target worker-base --build-arg QDASH_VERSION=1.12.3 -t qdash-work
 
 `compose.yaml` mounts no source into the `api` and `user-flow-worker` containers, so they run
 the installed wheels, and a source change needs a rebuild: `docker compose up -d --build`, or
-`task restart-api` for the API alone. `task dev-services` builds the images it runs, so the
-migrations and the worker follow the checkout. For hot reload, run the API on the host with
-`task dev-local`, or [run QDash natively](/developer-guide/setup/#run-natively-without-docker).
+`task restart-api` for the API alone. For hot reload,
+[run QDash natively](/developer-guide/setup/#run-natively-without-docker) with `mise run dev`.
 
 The worker imports the built-in calibration tasks from its installed packages. Custom tasks load
 through `CALIB_TASKS_EXTRA_PATHS` and a mount, as `compose.yaml` describes; `CALIB_TASKS_PATH`
