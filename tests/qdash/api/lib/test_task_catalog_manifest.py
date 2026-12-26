@@ -377,9 +377,9 @@ def test_parse_task_catalog_rejects_other_shapes(document: object) -> None:
 def test_lab_rebuilds_catalog_once_per_api_process(
     monkeypatch: pytest.MonkeyPatch, live_catalog: TaskCatalog
 ) -> None:
-    monkeypatch.setenv("QDASH_LAB_TASK_CATALOG", "1")
+    monkeypatch.setenv("QDASH_LAB_MODE", "1")
     first = active_task_catalog()
     assert first == live_catalog
     assert active_task_catalog() is first
-    monkeypatch.delenv("QDASH_LAB_TASK_CATALOG")
+    monkeypatch.delenv("QDASH_LAB_MODE")
     assert active_task_catalog() is not first

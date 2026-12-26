@@ -184,7 +184,7 @@ def _check_run_parameter_defaults(discovered: dict[str, dict[str, TaskInfo]]) ->
 
 def active_task_catalog() -> TaskCatalog:
     """Serve shipped metadata except in a lab API that reloads on editable source changes."""
-    if os.environ.get("QDASH_LAB_TASK_CATALOG") == "1":
+    if os.environ.get("QDASH_LAB_MODE") == "1":
         return _lab_task_catalog()
     return load_bundled_task_catalog()
 

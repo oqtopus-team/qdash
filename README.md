@@ -102,7 +102,8 @@ Use `mise run dev-core` for a blank project without the demo chip. After each `g
 rerun `./scripts/bootstrap.sh` to sync the pinned tools, Python and Bun dependencies, and Git hooks.
 
 For persistent task development, run [`mise run lab`](https://oqtopus-team.github.io/qdash/developer-guide/setup/#persistent-lab).
-Choose a backend on first launch. The default, Qubex, targets real hardware.
+Choose an existing instance or create one. The default Lab backend, Qubex, targets real hardware.
+Use `mise run lab -- --name lab` to reopen a named instance or `qdash server list` to see them all.
 
 See [Developer Setup](https://oqtopus-team.github.io/qdash/developer-guide/setup/) for
 Core-only and DevContainer workflows.

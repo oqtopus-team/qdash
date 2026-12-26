@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from qdash.common.plugins.catalog import PluginRecord, load_catalog
+from qdash.runtime import console as ui
 
 if TYPE_CHECKING:
     from prompt_toolkit.formatted_text import StyleAndTextTuples
@@ -31,6 +32,17 @@ def backends() -> dict[str, PluginRecord]:
 
 
 def choose_backend(choices: dict[str, PluginRecord]) -> str:
+    """Pick an installed or installable backend."""
+    labels = {}
+    for name, record in choices.items():
+        label = "  experimental" if record.experimental else ""
+        if name == "qubex":
+            label = "  hardware"
+        labels[name] = f"{name:<20} Python {record.worker_python}{label}"
+    return choose("Choose a backend", labels)
+
+
+def choose(title: str, choices: dict[str, str]) -> str:
     """Filter on every keypress, with a visible selection before Enter."""
     from prompt_toolkit.application import Application
     from prompt_toolkit.key_binding import KeyBindings
@@ -44,7 +56,7 @@ def choose_backend(choices: dict[str, PluginRecord]) -> str:
 
     def matches() -> list[str]:
         query = search.text.strip().lower().replace("-", "_")
-        return [name for name in choices if query in name]
+        return [key for key, label in choices.items() if query in label.lower().replace("-", "_")]
 
     def reset_selection() -> None:
         nonlocal index
@@ -55,15 +67,11 @@ def choose_backend(choices: dict[str, PluginRecord]) -> str:
     def menu() -> StyleAndTextTuples:
         lines: StyleAndTextTuples = []
         for pos, name in enumerate(matches()):
-            record = choices[name]
-            label = "  experimental" if record.experimental else ""
-            if name == "qubex":
-                label = "  hardware"
             marker = ">" if pos == index else " "
             lines.append(
                 (
                     "bold ansicyan" if pos == index else "",
-                    f"{marker} {name:<20} Python {record.worker_python}{label}\n",
+                    f"{marker} {choices[name]}\n",
                 )
             )
         return lines or [("", "No matches. Edit the filter.")]
@@ -85,7 +93,7 @@ def choose_backend(choices: dict[str, PluginRecord]) -> str:
     def cancel(event: KeyPressEvent) -> None:
         event.app.exit(exception=EOFError)
 
-    sys.stdout.write("Choose a backend   ↑/↓ navigate   Enter select   Ctrl-C cancel\n")
+    sys.stdout.write(f"{title}   ↑/↓ navigate   Enter select   Ctrl-C cancel\n")
     sys.stdout.flush()
     layout = Layout(HSplit([search, Window(FormattedTextControl(menu), height=len(choices))]))
     return Application[str](layout=layout, key_bindings=bindings, erase_when_done=True).run()
@@ -107,8 +115,24 @@ def install(home: Path, record: PluginRecord) -> Path:
     ready = env_dir / ".lab-ready"
     if python.is_file() and ready.is_file():
         return python
-    sys.stdout.write(f"Installing {record.package}[worker] with Python {record.worker_python}…\n")
-    sys.stdout.flush()
+    console = ui.make_console()
+    message = f"Installing {record.package}[worker] with Python {record.worker_python}"
+    progress = ui.startup_progress(console, message)
+    if progress is None:
+        ui.step(console, message)
+    try:
+        _sync(uv, env_dir, python, record, source, record.source in workspace["members"])
+    finally:
+        if progress is not None:
+            progress.stop()
+    ready.touch()
+    ui.ok(console, "Lab environment ready")
+    return python
+
+
+def _sync(
+    uv: str, env_dir: Path, python: Path, record: PluginRecord, source: Path, member: bool
+) -> None:
     env = {**os.environ, "UV_PROJECT_ENVIRONMENT": str(env_dir)}
     env.pop("VIRTUAL_ENV", None)
     sync = [
@@ -118,11 +142,10 @@ def install(home: Path, record: PluginRecord) -> Path:
         "--locked",
         "--no-dev",
         "--python",
-        record.worker_python,
+        str(record.worker_python),
         "--package",
         "qdash-app",
     ]
-    member = record.source in workspace["members"]
     if member:
         sync.extend(["--package", record.package, "--extra", "worker"])
     subprocess.run(sync, check=True, cwd=ROOT, env=env)  # noqa: S603 - fixed uv sync arguments
@@ -142,5 +165,3 @@ def install(home: Path, record: PluginRecord) -> Path:
             constraints.write_text("setuptools<75\n", encoding="utf-8")
             command.extend(["--build-constraints", str(constraints)])
         subprocess.run(command, check=True, cwd=ROOT, env=env)  # noqa: S603 - trusted checkout paths
-    ready.touch()
-    return python

@@ -92,7 +92,9 @@ same checkout still reload each other's source edits.
 
 For a developer's persistent hardware lab, see [Lab setup](docs/src/content/docs/developer-guide/setup.mdx#persistent-lab).
 `mise run lab` defaults to Qubex on first setup. Use `--init-only` to install without starting
-services. Confirm the home, backend, chip, and target with the operator before hardware runs.
+services. Use `mise run lab -- --list` and `--name NAME` to select the same persistent
+instance as `qdash server status --name NAME`. Confirm the home, backend, chip, and target
+with the operator before hardware runs.
 Lab data survives shutdown. Keep parallel agent tests on `mise run dev`.
 
 Run `mise run check-core` or `task check-fast` in parallel while editing. Before pushing,

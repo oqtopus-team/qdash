@@ -296,3 +296,20 @@ def test_dev_banner_handles_missing_git_metadata(
         actor = Actor("Test", "test@example.com")
         head = repo.index.commit("base", author=actor, committer=actor, skip_hooks=True)
         assert ui._checkout_revision() == f"HEAD {head.hexsha[:9]}"
+
+
+def test_lab_summary_keeps_the_data_and_highlights_the_ui() -> None:
+    stream = io.StringIO()
+    ui.print_dev_summary(
+        ui.make_console(stream, colour=False),
+        _summary(),
+        home="/home/lab",
+        login="config/admin-credentials.json",
+        demo=None,
+        persistent=True,
+    )
+    output = stream.getvalue()
+    assert "Open QDash in your browser  http://127.0.0.1:5715" in output
+    assert "data stays" in output
+    assert "delete" not in output
+    assert "config/admin-credentials.json" in output

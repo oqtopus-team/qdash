@@ -466,6 +466,20 @@ def _server_init(args: argparse.Namespace) -> int:
     )
 
 
+def _add_home(parser: argparse.ArgumentParser) -> None:
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument(
+        "--home", metavar="DIR", help="instance home (default: $QDASH_HOME or $XDG_DATA_HOME/qdash)"
+    )
+    group.add_argument("--name", help="select a persistent instance by name")
+
+
+def _server_list(_args: argparse.Namespace) -> int:
+    from qdash.runtime.named_instances import list_instances
+
+    return list_instances()
+
+
 def _add_init_parser(server_actions: argparse._SubParsersAction[Any]) -> None:
     summary = "create the home and settings file of a local instance, without starting it"
     init = server_actions.add_parser(
@@ -477,11 +491,7 @@ def _add_init_parser(server_actions: argparse._SubParsersAction[Any]) -> None:
             "unless --force. On a terminal it asks for the values not given as options."
         ),
     )
-    init.add_argument(
-        "--home",
-        metavar="DIR",
-        help="instance home to create (default: $QDASH_HOME or $XDG_DATA_HOME/qdash)",
-    )
+    _add_home(init)
     init.add_argument(
         "--env-file", metavar="PATH", help="settings file to write (default: <home>/.env)"
     )
@@ -592,11 +602,7 @@ def _add_config_parser(server_actions: argparse._SubParsersAction[Any]) -> None:
         ),
     ):
         parser_ = config_actions.add_parser(action, help=help_text, description=help_text)
-        parser_.add_argument(
-            "--home",
-            metavar="DIR",
-            help="instance home to evaluate (default: $QDASH_HOME or $XDG_DATA_HOME/qdash)",
-        )
+        _add_home(parser_)
         parser_.add_argument(
             "--external",
             action="store_true",
@@ -698,12 +704,7 @@ def _parser() -> argparse.ArgumentParser:
             "results are kept"
         ),
     )
-    server_start.add_argument(
-        "--home",
-        metavar="DIR",
-        help="instance home for data, logs, and run state (default: $QDASH_HOME or "
-        "$XDG_DATA_HOME/qdash)",
-    )
+    _add_home(server_start)
     server_start.add_argument(
         "--mongod-path",
         metavar="PATH",
@@ -854,17 +855,16 @@ def _parser() -> argparse.ArgumentParser:
     server_start.set_defaults(handler=_server_start)
 
     _add_init_parser(server_actions)
+    server_actions.add_parser(
+        "list", help="list named instances and their saved ports"
+    ).set_defaults(handler=_server_list)
 
     for action, handler, summary in (
         ("status", _server_status, "show the services, ports, and paths of the local instance"),
         ("stop", _server_stop, "stop the local instance in reverse order"),
     ):
         parser_ = server_actions.add_parser(action, help=summary, description=summary)
-        parser_.add_argument(
-            "--home",
-            metavar="DIR",
-            help="instance home (default: $QDASH_HOME or $XDG_DATA_HOME/qdash)",
-        )
+        _add_home(parser_)
         if action == "stop":
             parser_.add_argument(
                 "--timeout",
@@ -931,6 +931,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     if arguments[:1] == ["config"]:
         return _sdk_main(arguments)
     args = _parser().parse_args(arguments)
+    if "name" in args and args.name is not None:
+        from qdash.runtime.named_instances import named_home, suggest_port
+
+        try:
+            home = named_home(args.name)
+            args.home = str(home)
+            if args.action == "init" and args.port is None and not (home / ".env").exists():
+                args.port = str(suggest_port())
+        except (OSError, ValueError, RuntimeError) as exc:
+            _error(str(exc))
+            return EXIT_USAGE
     handler = cast("Callable[[argparse.Namespace], int]", args.handler)
     return handler(args)
 

@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from qdash.runtime import init_cli, lab_setup
 from qdash.runtime.env_file import load_env_file
 from qdash.runtime.instance import InstanceLayout
+from qdash.runtime.named_instances import list_instances, named_home, saved_instances, suggest_port
 from qdash.runtime.paths import select_config_tree
 
 if TYPE_CHECKING:
@@ -53,10 +54,35 @@ def _prompt(label: str, default: str = "") -> str:
     return answer.strip() or default
 
 
+def _select_home(args: argparse.Namespace, interactive: bool) -> str:
+    if args.home is not None:
+        return str(args.home)
+    if args.name is not None or not interactive:
+        return str(named_home(args.name or "lab"))
+    saved = saved_instances()
+    if saved:
+        labels = {name: item.label() for name, item in saved.items()}
+        labels[""] = "+ Create a new instance"
+        selected = lab_setup.choose("Open an instance in Lab mode", labels)
+        if selected:
+            return str(named_home(selected))
+    default = "lab"
+    number = 2
+    while named_home(default).exists():
+        default = f"lab-{number}"
+        number += 1
+    name = _prompt("New instance name", default)
+    home = named_home(name)
+    if home.exists():
+        raise ValueError(f"{home} already exists. Use --name {name} to open it.")
+    return str(home)
+
+
 def _setup(args: argparse.Namespace, choices: dict[str, PluginRecord]) -> init_cli.InitSettings:
-    options = init_cli.InitOptions(home=args.home, backend="qubex", env="lab", port=args.port)
-    settings = init_cli.resolve_settings(options, os.environ, Path.cwd())
     interactive = sys.stdin.isatty() and not args.non_interactive
+    home = _select_home(args, interactive)
+    options = init_cli.InitOptions(home=home, backend="qubex", env="lab", port=args.port)
+    settings = init_cli.resolve_settings(options, os.environ, Path.cwd())
     existing = settings.env_file.exists()
     saved: dict[str, str] = {}
     if existing:
@@ -78,7 +104,9 @@ def _setup(args: argparse.Namespace, choices: dict[str, PluginRecord]) -> init_c
     directory = None
     if backend == "qubex":
         raw = saved.get("QUBEX_CONFIG_PATH") if existing else args.qubex_config
-        if existing and not Path(raw or "").is_absolute():
+        if existing and raw is None:
+            directory = InstanceLayout(settings.home).config_tree_dir
+        elif existing and not Path(raw or "").is_absolute():
             raise ValueError(f"Set an absolute QUBEX_CONFIG_PATH in {settings.env_file}.")
         if interactive and not existing and raw is None:
             suggested = _suggest_config(settings.home)
@@ -106,8 +134,10 @@ def _setup(args: argparse.Namespace, choices: dict[str, PluginRecord]) -> init_c
         raise ValueError("--qubex-config only applies to the qubex backend.")
     settings = replace(settings, backend=backend, qubex_config_path=directory)
     if not existing:
-        if interactive and args.port is None:
-            port = init_cli.parse_port(_prompt("Browser port", str(settings.port)))
+        if args.port is None:
+            port = suggest_port()
+            if interactive:
+                port = init_cli.parse_port(_prompt("Browser port", str(port)))
             settings = replace(settings, port=port)
         sys.stdout.write(
             f"Backend: {backend}\nPort: {settings.port}\nSettings: {settings.env_file}\n"
@@ -125,9 +155,12 @@ def _setup(args: argparse.Namespace, choices: dict[str, PluginRecord]) -> init_c
 def main(argv: Sequence[str] | None = None) -> int:
     """Configure the lab once, then use the native server's normal lifecycle."""
     parser = argparse.ArgumentParser(prog="mise run lab --", description=__doc__)
-    parser.add_argument(
-        "--home", default="~/.qdash/lab", help="persistent home (default: ~/.qdash/lab)"
+    homes = parser.add_mutually_exclusive_group()
+    homes.add_argument(
+        "--list", action="store_true", help="list named instances without starting services"
     )
+    homes.add_argument("--home", help="custom persistent home outside the named lab picker")
+    homes.add_argument("--name", help="open or create a named lab (default: lab)")
     parser.add_argument(
         "--backend",
         type=lambda value: value.removeprefix("qdash-").replace("-", "_"),
@@ -150,6 +183,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--mcp-path", help="local qdash-mcp executable")
     args = parser.parse_args(argv)
     try:
+        if args.list:
+            return list_instances()
         choices = lab_setup.backends()
         settings = _setup(args, choices)
         python = lab_setup.install(settings.home, choices[settings.backend])
@@ -185,7 +220,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         command.extend(["--port", args.port])
     if args.mcp_path:
         command.extend(["--mcp-path", args.mcp_path])
-    env = {**os.environ, "QDASH_LAB_TASK_CATALOG": "1", "VIRTUAL_ENV": str(python.parent.parent)}
+    env = {**os.environ, "QDASH_LAB_MODE": "1", "VIRTUAL_ENV": str(python.parent.parent)}
     return os.execve(python, command, env)  # noqa: S606 - replace the launcher with the lab interpreter
 
 
