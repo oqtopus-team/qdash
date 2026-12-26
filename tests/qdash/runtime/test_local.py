@@ -356,13 +356,14 @@ def test_status_shows_states_without_credentials(
     assert "not shown" in out
 
 
+@pytest.mark.parametrize("ephemeral", [False, True])
 def test_a_failed_start_returns_1_and_leaves_no_state(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_stack: list[Plan]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_stack: list[Plan], ephemeral: bool
 ) -> None:
     def failing_steps(plan: Plan, server: ServerOptions, options: LocalOptions) -> list[Step]:
         crash = ServiceSpec(
             name="QDash API/UI",
-            argv=[sys.executable, "-c", "raise SystemExit(5)"],
+            argv=[sys.executable, "-c", "print('missing dependency'); raise SystemExit(5)"],
             env=dict(os.environ),
             log_name="server.log",
             ready=lambda: False,
@@ -371,12 +372,23 @@ def test_a_failed_start_returns_1_and_leaves_no_state(
 
     monkeypatch.setattr(local, "build_steps", failing_steps)
     home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setattr(local.tempfile, "mkdtemp", lambda prefix: str(home))
     stream = io.StringIO()
     status = local.run_local_server(
-        ServerOptions(), LocalOptions(home=home), ui.make_console(stream, colour=False)
+        ServerOptions(),
+        LocalOptions(home=home, ephemeral=ephemeral),
+        ui.make_console(stream, colour=False),
     )
     assert status == 1
-    assert "exited with status 5" in stream.getvalue()
+    output = stream.getvalue()
+    assert "exited with status 5" in output
+    if ephemeral:
+        assert output.index("missing dependency") < output.index("Rolling back")
+        assert not home.exists()
+    else:
+        assert "missing dependency" not in output
+        assert (home / "logs/server.log").read_text().strip() == "missing dependency"
     assert not (home / "run" / "server.json").exists()
 
 

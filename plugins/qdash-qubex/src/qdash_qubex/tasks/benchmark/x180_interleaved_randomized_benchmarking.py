@@ -10,6 +10,7 @@ from qdash.plugin_sdk import (
     PostProcessResult,
     RunParameterSpec,
     RunResult,
+    TaskDocumentation,
     Unit,
     inputs,
     outputs,
@@ -28,6 +29,25 @@ class X180InterleavedRandomizedBenchmarking(InterleavedRBTask):
 
     name: str = "X180InterleavedRandomizedBenchmarking"
     task_type: str = "qubit"
+    documentation: ClassVar[TaskDocumentation] = TaskDocumentation(
+        description=(
+            "Interleaves the DRAG X180 gate between random single-qubit Cliffords. Reports "
+            "x180_gate_fidelity from the reference and interleaved decays and "
+            "x180_depolarizing_rate from the reference RB fit."
+        ),
+        when_to_use="Run it after RandomizedBenchmarking to isolate the error of the X180 gate.",
+        prerequisites=(
+            (
+                "DRAG half-pi and pi pulse parameters (drag_hpi_*, drag_pi_*) stored by "
+                "CreateDRAGHPIPulse and CreateDRAGPIPulse."
+            ),
+            "Rabi parameters stored for the qubit at the benchmark's readout_duration.",
+            (
+                "control_frequency (or qubit_frequency), readout_frequency (or "
+                "resonator_frequency), and readout_amplitude are stored for the qubit."
+            ),
+        ),
+    )
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
         params.control_frequency.required(fallback_parameter_names=("qubit_frequency",)),
         params.drag_hpi_amplitude,

@@ -28,6 +28,7 @@ from qdash.runtime.local_mcp import MCP_SERVICE, McpPlan
 from qdash.runtime.local_mongo import MongoCredentials
 from qdash.runtime.processes import ProcessRecord
 from qdash.runtime.server import ServerOptions
+from qdash.runtime.supervisor import ServiceSpec
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -455,6 +456,69 @@ def test_a_source_checkout_starts_without_the_runtime(
         prepare(LocalOptions(mcp=False))
 
 
+def test_an_ephemeral_source_checkout_only_notes_the_missing_runtime(
+    prepare: Callable[..., tuple[Plan, str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli, "qdash_version", lambda: "0.0.0")
+    options = LocalOptions(ephemeral=True, mcp=False)
+    note = "[..] Optional Agent Runtime is off for this build (use --agent-path to enable it)"
+    assert "Agent Runtime" not in prepare(options)[1], "nothing asks for one"
+    monkeypatch.setenv("OPENAI_API_KEY", "fake-model-key")
+    plan, output = prepare(options)
+    assert plan.agent is None
+    assert note in output
+    assert "[!!]" not in output
+    assert "fake-model-key" not in output
+    assert "Agent Runtime" not in prepare(replace(options, demo=True))[1], "a demo has no key"
+    with pytest.raises(agent_runtime.UnreleasedVersionError):
+        prepare(replace(options, agent_port=18002))
+    assert note not in prepare(replace(options, ephemeral=False))[1]
+
+
+def test_dev_reloads_the_caddy_routes_and_keeps_mcp_with_the_runtime(plan: Plan) -> None:
+    steps = {
+        step.name: step
+        for step in local.build_steps(plan, ServerOptions(dev=True), LocalOptions(ephemeral=True))
+    }
+    caddy = steps[CADDY_SERVICE]
+    assert isinstance(caddy, ServiceSpec)
+    assert caddy.argv[-1] == "--watch"
+    assert "127.0.0.1:18002" in caddy.env.values()
+    runtime = steps[AGENT_RUNTIME_SERVICE]
+    assert isinstance(runtime, ServiceSpec)
+    assert runtime.reload_requested is None, "a restart would cut running chats"
+
+
+def test_a_download_shows_progress_and_leaves_none_running(
+    binary: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shown: list[str] = []
+    running: list[str] = []
+
+    class Progress:
+        def __init__(self, message: str) -> None:
+            self.message = message
+            shown.append(message)
+            running.append(message)
+
+        def stop(self) -> None:
+            running.remove(self.message)
+
+    def resolve(*_args: object, on_download: Callable[[object], None], **_kwargs: object) -> object:
+        on_download(agent_runtime.Release("qdash-agent-runtime", "1.12.0", "linux-amd64"))
+        assert len(running) == 1
+        return agent_runtime.ResolvedAgentRuntime(Path(binary), "download")
+
+    monkeypatch.setattr(console, "startup_progress", lambda _console, message: Progress(message))
+    monkeypatch.setattr(agent_runtime, "resolve_agent_runtime", resolve)
+    reporter = local.ConsoleReporter(
+        console.make_console(io.StringIO(), colour=False), starting=True
+    )
+    local_agent_runtime.prepare_agent_runtime(None, reporter, cancelled=lambda: False)
+    assert [message.split()[0] for message in shown] == ["Resolving", "Downloading"]
+    assert running == []
+
+
 def test_an_isolated_demo_resolves_only_the_binary_of_the_option(
     prepare: Callable[..., tuple[Plan, str]], binary: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -491,6 +555,16 @@ def test_the_summary_shows_the_runtime_and_the_mcp_address_it_serves(agent_mcp: 
     rows = [(e.service, e.address, e.pid) for e in local.summary_from_state(state).endpoints]
     assert ("Agent Runtime", AGENT_URL, 6) in rows
     assert (("Remote MCP", "http://127.0.0.1:15715/mcp", 6) in rows) is agent_mcp
+    stream = io.StringIO()
+    console.print_dev_summary(
+        console.make_console(stream, colour=False),
+        local.summary_from_state(state),
+        home="/q",
+        login="config/login",
+        demo=None,
+    )
+    assert ("http://127.0.0.1:15715/mcp" in stream.getvalue()) is agent_mcp
+    assert AGENT_URL not in stream.getvalue(), "only public addresses"
 
 
 def test_the_service_name_is_the_one_of_the_port_checks() -> None:

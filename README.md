@@ -75,6 +75,29 @@ the Qubex emulator without building from source; see the
 - [Developer Guide](https://oqtopus-team.github.io/qdash/developer-guide/)
 - [System Updates](https://oqtopus-team.github.io/qdash/user-guide/system-updates/)
 
+## Local Development
+
+Install [mise](https://mise.jdx.dev/) to run QDash locally without Docker or a `.env` file.
+Review [mise.toml](./mise.toml) before running the bootstrap script, which trusts this file.
+
+```sh
+git clone --branch develop https://github.com/oqtopus-team/qdash.git
+cd qdash
+./scripts/bootstrap.sh
+mise run dev
+```
+
+Open the URL printed in the terminal. After each `git pull`, rerun `./scripts/bootstrap.sh`
+to sync the pinned tools, Python and Bun dependencies, and Git hooks.
+
+See [Developer Setup](https://oqtopus-team.github.io/qdash/developer-guide/setup/) for
+Core-only and DevContainer workflows.
+
+## Contributing
+
+We welcome bug reports, feature requests, and pull requests. See the
+[contributing guide](./docs/CONTRIBUTING.md) for issue templates and pre-push checks.
+
 ## Citation
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.14277282.svg)](https://doi.org/10.5281/zenodo.14277282)

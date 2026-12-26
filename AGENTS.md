@@ -37,6 +37,7 @@ add rules to this file; they do not replace it.
 | Any file under `src/qdash/workflow/` | `src/qdash/workflow/AGENTS.md` |
 | Task parameters, specs, or parameter overrides | `docs/src/content/docs/developer-guide/workflow/parameter-resolution.mdx` |
 | `sdks/plugin-python/`, `src/qdash/common/plugins/`, or a core-to-plugin boundary | `docs/src/content/docs/developer-guide/workflow/plugins/compatibility.mdx` |
+| Tasks or flow templates in `plugins/qdash-qubex/` | `.agents/skills/qubex-tasks/SKILL.md`, `docs/src/content/docs/developer-guide/workflow/plugins/backends-and-tasks.mdx` |
 | Physical quantities, unit fields, unit conversion | `docs/src/content/docs/developer-guide/conventions/units.mdx` |
 | Any file under `agent-runtime/` | `agent-runtime/AGENTS.md` |
 | Any file under `packages/pi-qdash/` | `packages/pi-qdash/AGENTS.md` |
@@ -75,7 +76,7 @@ SDK-only regeneration uses `task generate-python-sdk` or `task generate-typescri
 Run commands from the repository root unless a directory is specified.
 
 On the host, run the full check with the pinned mise toolchain, `mise run check` (after
-`mise install --locked` and `mise run setup-plugins`), and create commits the same way
+`./scripts/bootstrap.sh`), and create commits the same way
 (`mise exec -- git commit`) so the leak scans and pre-commit hook use the Betterleaks release
 pinned in `mise.toml` (mirrored by `.devcontainer/Dockerfile`). Inside the DevContainer, run the
 commands directly.
@@ -90,7 +91,7 @@ lock shared by the repository's linked worktrees, so full checks take turns; a d
 `task check` bypasses it. `mise run check-core` takes no lock.
 
 - Show available tasks: `task -l`
-- Install the locked toolchain with mise: `mise install --locked`
+- Install the locked toolchain, workspace dependencies, and Git hooks after cloning or pulling: `./scripts/bootstrap.sh`
 - Core-only setup without plugins or Docker: `mise run setup`; add every plugin and extra: `mise run setup-plugins`
 - Isolated per-worktree instance with API reload and Vite HMR, no Docker or `.env`: `mise run dev` (extra flags after `--`, such as `mise run dev -- --no-ui`; the emulator demo, `mise run dev -- --demo`, needs `mise run setup-plugins` first)
 - Docker-free Core check without the Qubex plugins: `mise run check-core` (does not replace `task check`)

@@ -14,13 +14,15 @@ time still matches, so a PID the system has since reused is never signalled.
 from __future__ import annotations
 
 import os
+import re
 import signal
 import subprocess
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from typing import IO, TYPE_CHECKING, Protocol
 
+from qdash.common.env_registry import is_secret_env
 from qdash.runtime.instance import (
     InstanceLayout,
     InstanceState,
@@ -53,6 +55,7 @@ from qdash.runtime.processes import (
 if TYPE_CHECKING:
     import threading
     from collections.abc import Callable, Mapping, Sequence
+    from pathlib import Path
 
 POLL_SECONDS = 0.25
 DEFAULT_STOP_TIMEOUT = 15.0
@@ -100,6 +103,8 @@ class ServiceSpec:
     address: str = ""
     starting_message: str = ""
     ready_message: str = ""
+    reload_requested: Callable[[Callable[[str], None]], bool] | None = None
+    """For the dev worker only: ask to replace the process when it is idle."""
 
 
 @dataclass(frozen=True)
@@ -116,6 +121,38 @@ class TaskSpec:
 
 
 Step = ServiceSpec | TaskSpec
+
+_TAIL_BYTES = 8192
+_TAIL_LINES = 20
+_ANSI_CSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+_SENSITIVE = re.compile(
+    r"password|passwd|secret|(?<!unexpected )token|api[_-]?key|authorization|bearer |cookie|private[_ ]key"
+    r"|://[^\s/]*@|://\S*\?",
+    re.IGNORECASE,
+)
+
+
+def _startup_tail(path: Path, env: Mapping[str, str]) -> str:
+    """Read only complete log lines from a bounded suffix before ephemeral cleanup."""
+    try:
+        with path.open("rb") as log:
+            size = log.seek(0, os.SEEK_END)
+            log.seek(max(0, size - _TAIL_BYTES))
+            data = log.read(_TAIL_BYTES)
+    except OSError:
+        return ""
+    if size > _TAIL_BYTES:
+        # The missing prefix could contain a credential label.
+        data = data.partition(b"\n")[2]
+    secrets = [value for key, value in env.items() if value and is_secret_env(key)]
+    lines = []
+    for line in data.decode(errors="replace").splitlines()[-_TAIL_LINES:]:
+        # Child output may include terminal control sequences or credentials.
+        clean = "".join(c for c in _ANSI_CSI.sub("", line) if c.isprintable())
+        if _SENSITIVE.search(clean) or any(value in clean for value in secrets):
+            clean = "<redacted>"
+        lines.append(clean)
+    return "\n".join(lines).strip()
 
 
 def check_ports(ports: Mapping[str, int], host: str = "127.0.0.1") -> None:
@@ -143,6 +180,8 @@ class _Running:
     popen: subprocess.Popen[bytes]
     record: ProcessRecord
     log: IO[bytes]
+    draining: bool = False
+    exit_reported: bool = False
 
 
 class Supervisor:
@@ -155,8 +194,11 @@ class Supervisor:
         reporter: Reporter,
         stop_event: threading.Event,
         on_change: Callable[[list[ProcessRecord]], None] | None = None,
+        *,
+        ephemeral: bool = False,
     ) -> None:
         self.layout = layout
+        self.ephemeral = ephemeral
         self.on_change = on_change
         self.steps = list(steps)
         self.reporter = reporter
@@ -201,6 +243,15 @@ class Supervisor:
             msg = "interrupted during startup"
             raise StartupAborted(msg)
 
+    def _startup_error(self, spec: Step, message: str) -> StartupError:
+        path = self.layout.logs_dir / spec.log_name
+        if not self.ephemeral:
+            return StartupError(f"{message}; see {path}")
+        tail = _startup_tail(path, spec.env)
+        if tail:
+            return StartupError(f"{message}\nLast lines of {spec.log_name}:\n{tail}")
+        return StartupError(message)
+
     def _start_service(self, spec: ServiceSpec) -> None:
         self.reporter.step(spec.starting_message or f"Starting {spec.name}")
         if spec.before_start is not None:
@@ -220,19 +271,18 @@ class Supervisor:
         )
         self.running.append(_Running(spec, popen, record, log))
         self._changed()
-        log_path = self.layout.logs_dir / spec.log_name
         started = time.monotonic()
         deadline = started + spec.ready_timeout
         while True:
             self._check_abort()
             if popen.poll() is not None:
-                msg = f"{spec.name} exited with status {popen.returncode}; see {log_path}"
-                raise StartupError(msg)
+                msg = f"{spec.name} exited with status {popen.returncode}"
+                raise self._startup_error(spec, msg)
             if spec.ready():
                 break
             if time.monotonic() >= deadline:
-                msg = f"{spec.name} was not ready within {spec.ready_timeout:.0f} s; see {log_path}"
-                raise StartupError(msg)
+                msg = f"{spec.name} was not ready within {spec.ready_timeout:.0f} s"
+                raise self._startup_error(spec, msg)
             self.stop_event.wait(POLL_SECONDS)
         if spec.after_ready is not None:
             spec.after_ready()
@@ -264,7 +314,7 @@ class Supervisor:
                         terminate(popen.pid, DEFAULT_STOP_TIMEOUT, popen=popen)
                         self._check_abort()
                         msg = f"{spec.name} did not finish within {spec.timeout:.0f} s"
-                        raise StartupError(msg)
+                        raise self._startup_error(spec, msg)
                     self.stop_event.wait(POLL_SECONDS)
             finally:
                 outcome = STOPPED
@@ -274,8 +324,8 @@ class Supervisor:
                     self.task = None
                     self._changed()
         if popen.returncode != 0:
-            msg = f"{spec.name} failed with status {popen.returncode}; see {log_path}"
-            raise StartupError(msg)
+            msg = f"{spec.name} failed with status {popen.returncode}"
+            raise self._startup_error(spec, msg)
         self.reporter.ok(
             spec.done_message or f"{spec.name} complete", f"{time.monotonic() - started:.1f}s"
         )
@@ -306,9 +356,39 @@ class Supervisor:
         """Block until a stop is requested (None) or a service exits (its name)."""
         while not self.stop_event.wait(POLL_SECONDS):
             for running in self.running:
-                if running.popen.poll() is not None:
+                if running.spec.reload_requested is not None:
+                    self._poll_worker(running, running.spec.reload_requested)
+                elif running.popen.poll() is not None:
                     return running.spec.name
         return None
+
+    def _poll_worker(
+        self, worker: _Running, requested: Callable[[Callable[[str], None]], bool]
+    ) -> None:
+        """Interrupt only the Prefect leader once. Its flow processes must finish on their own."""
+        exited = worker.popen.poll() is not None
+        if not worker.draining:
+            if exited and not worker.exit_reported:
+                self.reporter.warn(
+                    f"{worker.spec.name} stopped; edit a watched file to retry. See {worker.record.log}"
+                )
+                worker.exit_reported = True
+            if not requested(self.reporter.step) or self.stop_event.is_set():
+                return
+            worker.draining = True
+            if not exited:
+                self.reporter.step(f"Reloading {worker.spec.name}")
+                worker.popen.send_signal(signal.SIGINT)
+                return
+        if not exited or group_alive(worker.popen.pid) or self.stop_event.is_set():
+            return
+        worker.popen = self._spawn(worker.spec.argv, worker.spec.env, worker.log)
+        pid = worker.popen.pid
+        worker.record = replace(worker.record, pid=pid, started=process_started(pid))
+        worker.draining = False
+        worker.exit_reported = False
+        self._changed()
+        self.reporter.ok(f"{worker.spec.name} restarted", f"PID {pid}")
 
     def shutdown(self, *, rollback: bool = False) -> None:
         """Stop every service in reverse start order and close its log; idempotent.

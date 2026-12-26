@@ -21,36 +21,34 @@ For day-to-day Core and UI work, run these from the repository root with mise:
 
 <Steps>
 
-1. Install the pinned toolchain once per checkout (see [mise host toolchain](#mise-host-toolchain)):
+1. After cloning or pulling, review the checkout's `mise.toml` and run:
 
    ```bash
-   mise trust && mise install --locked
+   ./scripts/bootstrap.sh
    ```
 
-2. Install the Core dependencies (see [Install Dependencies](#install-dependencies)):
+   The script trusts `mise.toml`, installs the [pinned tools](#mise-host-toolchain), syncs
+   Python and Bun [dependencies](#install-dependencies) including workspace plugins, and
+   installs the Git hooks. You can run it again after every pull.
 
-   ```bash
-   mise run setup
-   ```
-
-3. Start an isolated instance with API reload and Vite hot reload, without `.env` or Docker:
+2. Start an isolated instance with API reload and Vite hot reload, without `.env` or Docker:
 
    ```bash
    mise run dev
    ```
 
-   It runs `uv run qdash server start --dev --ephemeral` and appends extra arguments, such as
+   It shows the temporary admin login in your terminal. When sharing your screen, use
+   `mise run dev -- --no-show-login`. The task accepts extra arguments, such as
    `mise run dev -- --no-ui`. For the demo chip on the `qubex_emulator` simulator, run
-   `mise run setup-plugins` and then `mise run dev -- --demo`. Each worktree gets its own
+   `mise run dev -- --demo`. Each worktree gets its own
    instance; see [Run Natively Without Docker](#run-natively-without-docker).
 
-4. While editing, run `mise run check-core` or `task check-fast`. Both run in parallel across
+3. While editing, run `mise run check-core` or `task check-fast`. Both run in parallel across
    worktrees; see [Check Core Without Docker](#check-core-without-docker).
 
-5. Before pushing, install every plugin, run the full check, and commit with the pinned scanners:
+4. Before pushing, run the full check and commit with the pinned scanners:
 
    ```bash
-   mise run setup-plugins
    mise run check
    mise exec -- git commit
    ```
@@ -95,12 +93,16 @@ Every environment continues with [Install Dependencies](#install-dependencies).
 <Tabs syncKey="dev-env">
 <TabItem label="mise host toolchain">
 
-Install [mise](https://mise.jdx.dev/), trust the checkout's `mise.toml`, and install the exact
-releases recorded in `mise.lock`:
+Install [mise](https://mise.jdx.dev/) and run `./scripts/bootstrap.sh` from the repository root.
+The script skips the user mise configuration so personal tools don't need entries in `mise.lock`.
+This setting applies only while the script runs.
+
+For a Core-only environment, install the tools and Core dependencies separately instead:
 
 ```bash
 mise trust
-mise install --locked
+MISE_IGNORED_CONFIG_PATHS="$HOME/.config/mise" mise install --locked
+mise run setup
 ```
 
 `mise.toml` pins Python, uv, Node.js, Bun, Task, Betterleaks, Trufflehog, Lefthook, Hadolint,
@@ -108,10 +110,6 @@ and Lychee, and `mise.lock` records their download URLs and checksums for Linux 
 Inside the checkout, mise puts these tools on `PATH` when its shell activation is set up; otherwise
 prefix commands with `mise exec --`. The DevContainer pins the same releases, except that it
 follows Node.js by major version.
-
-If your global mise configuration declares tools that are not in this lockfile,
-`mise install --locked` fails on them. Run it as
-`MISE_IGNORED_CONFIG_PATHS=~/.config/mise mise install --locked` to install only the project's tools.
 
 </TabItem>
 <TabItem label="DevContainer">
@@ -151,6 +149,8 @@ Run these from the repository root inside the chosen environment, before checks 
 <Tabs syncKey="dev-env">
 <TabItem label="mise host toolchain">
 
+Bootstrap already runs `mise run setup-plugins`. To switch to Core only, run:
+
 ```bash
 mise run setup
 ```
@@ -163,8 +163,6 @@ package and extra:
 ```bash
 mise run setup-plugins
 ```
-
-Running `mise run setup` again returns the environment to Core only.
 
 </TabItem>
 <TabItem label="DevContainer">
@@ -198,12 +196,25 @@ A successful build ends with `[build] Complete!`.
 `mise run dev` starts an isolated instance with it:
 
 ```bash
-mise run dev                     # uv run qdash server start --dev --ephemeral
+mise run dev                     # uv run qdash server start --dev --ephemeral --show-login
 mise run dev -- --no-ui          # extra arguments are appended
 mise run dev -- --demo           # the emulator demo; needs mise run setup-plugins
+mise run dev -- --no-show-login  # hide the login when sharing your screen
 ```
 
+`mise run dev` leaves the generated username and password in your terminal scrollback.
+QDash skips the login display for redirected output, CI, and hosts other
+than `127.0.0.1`, `::1`, or `localhost`. It never prints credentials from your environment.
+
 To keep data between starts, run `uv run qdash server start --dev --demo` instead.
+
+You can run `mise run dev` more than once in the same checkout. Each instance has its own
+ports, database, and Vite cache. Both servers reload edits to the same source files.
+Use separate Git worktrees when agents need to edit code independently.
+
+If a service or task exits with an error or times out during startup, `mise run dev` prints
+up to 20 lines from the end of its log before deleting the temporary instance. Review the
+output for sensitive details before sharing it.
 
 The API runs as one process that restarts when a file changes under `src/` or under the source
 directory of any editable-installed distribution that publishes a `qdash.plugins` entry point,
@@ -211,11 +222,28 @@ such as `plugins/qdash-qubex/src`; `--dev` refuses `--workers`. Each flow run st
 process, so workflow and task changes apply to the next run. In the checkout, `--dev` also runs
 the web UI's Vite dev server with hot reload, which needs Bun and `bun install` at the
 repository root; `--no-ui` skips it, and `--ui-dir` serves that built UI instead. Open the
-**Web UI (Vite, hot reload)** address the summary prints. Without `--ephemeral`, as in
+URL next to **Open QDash in your browser**. For service PIDs, full paths, and optional features,
+run `uv run qdash server status --home <Home>` with the **Home** path from the summary.
+Without `--ephemeral`, as in
 `uv run qdash server start --dev --demo`, it is `http://127.0.0.1:5714` by default; `mise run dev`
 passes `--ephemeral`, which picks a free port. Caddy serves that address with
 `config/caddy/Caddyfile.dev`, as in `task dev-local`: Vite with its HMR websocket at `/`, the API
-at `/api`, and Prefect at `/prefect`. Restart the instance after you change a Caddyfile.
+at `/api`, and Prefect at `/prefect`.
+
+With `mise run dev`, you can keep the same database, Prefect server, and login while editing.
+
+| Change | What reloads |
+| --- | --- |
+| YAML under `config/app`, `config/domain`, or their site overrides | The API restarts and the worker restarts when idle. |
+| YAML under `config/agent` | The API restarts; restart the instance for a running Agent Runtime to pick up the change. |
+| `src/qdash/runtime/worker.py`, top-level `src/qdash/workflow/*.py` scripts, or Python settings under `src/qdash/common/config` and `src/qdash/config.py` | The API restarts and the worker restarts when idle. |
+| The active Caddyfile or its imported routes | Caddy reloads the routes in place. |
+
+The worker groups consecutive saves and waits while Prefect reports pending, running,
+paused, or cancelling flows. It retries if Prefect cannot confirm that it is idle.
+If the worker fails to start after an edit, fix the error and save a watched file to retry.
+Create custom configuration directories before starting the server. Restart the instance
+after changing environment variables, dependencies, or startup options.
 
 Vite itself listens on loopback, on port 5713 by default. When 5713 is busy, the default moves to
 the next free port; a port set with `--ui-dev-port` or `UI_DEV_PORT` is never moved, and the start
