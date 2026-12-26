@@ -12,6 +12,7 @@ from qdash.plugin_sdk import (
     PostProcessResult,
     RunParameterSpec,
     RunResult,
+    TaskDocumentation,
     Unit,
     inputs,
     outputs,
@@ -33,6 +34,25 @@ class CheckJAZZ(QubexTask):
 
     name: str = "CheckJAZZ"
     task_type: str = "coupling"
+    documentation: ClassVar[TaskDocumentation] = TaskDocumentation(
+        description=(
+            "Measures the static ZZ interaction with a JAZZ echo sequence (Ramsey on the "
+            "measured qubit with simultaneous pi pulses on both qubits) and writes the signed "
+            "static_zz_interaction in kHz."
+        ),
+        when_to_use=(
+            "Run it to quantify residual ZZ crosstalk on a coupling. Use CheckCouplingStrength "
+            "instead to also estimate the qubit-qubit coupling strength."
+        ),
+        prerequisites=(
+            "The first qid is the measured qubit and the second the spectator.",
+            (
+                "Both qubits have Rabi parameters, control_frequency (or qubit_frequency), "
+                "hpi_amplitude, hpi_duration, readout_frequency (or resonator_frequency), and "
+                "readout_amplitude stored."
+            ),
+        ),
+    )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "interval": RunParameterSpec(

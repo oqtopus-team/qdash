@@ -3925,8 +3925,16 @@
       },
       {
         "class_name": "CheckJAZZ",
-        "description": "Measure ZZ for a coupling; the first qid is measured, the second is the spectator.",
-        "documentation": null,
+        "description": "Measures the static ZZ interaction with a JAZZ echo sequence (Ramsey on the measured qubit with simultaneous pi pulses on both qubits) and writes the signed static_zz_interaction in kHz.",
+        "documentation": {
+          "description": "Measures the static ZZ interaction with a JAZZ echo sequence (Ramsey on the measured qubit with simultaneous pi pulses on both qubits) and writes the signed static_zz_interaction in kHz.",
+          "evaluation_guidance": "",
+          "prerequisites": [
+            "The first qid is the measured qubit and the second the spectator.",
+            "Both qubits have Rabi parameters, control_frequency (or qubit_frequency), hpi_amplitude, hpi_duration, readout_frequency (or resonator_frequency), and readout_amplitude stored."
+          ],
+          "when_to_use": "Run it to quantify residual ZZ crosstalk on a coupling. Use CheckCouplingStrength instead to also estimate the qubit-qubit coupling strength."
+        },
         "file_path": "two_qubit/check_jazz.py",
         "input_parameters": {
           "control_control_amplitude": {
@@ -4270,8 +4278,15 @@
       },
       {
         "class_name": "CheckNoise",
-        "description": "Task to check the noise.",
-        "documentation": null,
+        "description": "Captures the readout signal of every qubit in the session with the Qubex noise check, without a drive or readout tone. It writes no calibration values and attaches no figure to the task result.",
+        "documentation": {
+          "description": "Captures the readout signal of every qubit in the session with the Qubex noise check, without a drive or readout tone. It writes no calibration values and attaches no figure to the task result.",
+          "evaluation_guidance": "",
+          "prerequisites": [
+            "The boxes are connected and configured, for example by ConfigureAll."
+          ],
+          "when_to_use": "Run it during box setup to confirm that the readout capture path of the selected qubits works before spectroscopy."
+        },
         "file_path": "box_setup/check_noise.py",
         "input_parameters": {},
         "name": "CheckNoise",
@@ -5818,8 +5833,15 @@
       },
       {
         "class_name": "CheckStatus",
-        "description": "Task to check the status of the experiment.",
-        "documentation": null,
+        "description": "Logs the link, clock, and configuration status of the session's boxes. It writes no calibration values, and an NG status is only logged; it does not fail the task.",
+        "documentation": {
+          "description": "Logs the link, clock, and configuration status of the session's boxes. It writes no calibration values, and an NG status is only logged; it does not fail the task.",
+          "evaluation_guidance": "",
+          "prerequisites": [
+            "The session is connected to its boxes; otherwise only a warning is logged."
+          ],
+          "when_to_use": "Run it when measurements fail or look wrong, to check in the execution logs whether a box lost its link, clock synchronization, or pushed settings."
+        },
         "file_path": "box_setup/check_status.py",
         "input_parameters": {},
         "name": "CheckStatus",
@@ -9032,8 +9054,15 @@
       },
       {
         "class_name": "DumpBox",
-        "description": "DumpBox class to dump the box information.",
-        "documentation": null,
+        "description": "Reads the current hardware configuration of each box in the session through the Qubex box dump. It writes no calibration values and attaches no dump to the task result.",
+        "documentation": {
+          "description": "Reads the current hardware configuration of each box in the session through the Qubex box dump. It writes no calibration values and attaches no dump to the task result.",
+          "evaluation_guidance": "",
+          "prerequisites": [
+            "The session's boxes are reachable and their Qubex backend supports box dumps."
+          ],
+          "when_to_use": "Run it when debugging box setup, to check that every box answers a dump."
+        },
         "file_path": "box_setup/dump_box.py",
         "input_parameters": {},
         "name": "DumpBox",
@@ -9155,8 +9184,15 @@
       },
       {
         "class_name": "LinkUp",
-        "description": "Task to link up the box.",
-        "documentation": null,
+        "description": "Links up every box in the session and synchronizes their clocks. It measures nothing and writes no calibration values.",
+        "documentation": {
+          "description": "Links up every box in the session and synchronizes their clocks. It measures nothing and writes no calibration values.",
+          "evaluation_guidance": "",
+          "prerequisites": [
+            "The session's boxes are powered on, reachable, and use a backend with link-up."
+          ],
+          "when_to_use": "Run it at the start of box setup to check box links and synchronize clocks before Configure or ConfigureAll. On QuEL-1, recover a dropped link with relinkup first."
+        },
         "file_path": "box_setup/link_up.py",
         "input_parameters": {},
         "name": "LinkUp",
@@ -9459,15 +9495,23 @@
       },
       {
         "class_name": "ReadoutConfigure",
-        "description": "Task to configure the box.",
-        "documentation": null,
+        "description": "Reloads the chip's experiment system from the Qubex config files, leaves out the readout frequencies of all qubits not listed in the qubits run parameter, and pushes the settings to the session's boxes. It measures nothing and writes no calibration values.",
+        "documentation": {
+          "description": "Reloads the chip's experiment system from the Qubex config files, leaves out the readout frequencies of all qubits not listed in the qubits run parameter, and pushes the settings to the session's boxes. It measures nothing and writes no calibration values.",
+          "evaluation_guidance": "",
+          "prerequisites": [
+            "The chip's Qubex config and params files exist.",
+            "The qubits run parameter lists qubit IDs; with an empty list the task pushes no settings."
+          ],
+          "when_to_use": "Run it to apply changed readout settings to selected qubits. Control settings are pushed from the config files too; use Configure to push a single qubit."
+        },
         "file_path": "box_setup/readout_configure.py",
         "input_parameters": {},
         "name": "ReadoutConfigure",
         "output_parameters": [],
         "run_parameters": {
           "qubits": {
-            "description": "List of muxes to update readout settings",
+            "description": "List of qubit IDs to update readout settings",
             "unit": "a.u.",
             "value": [],
             "value_type": "list"
@@ -9477,8 +9521,17 @@
       },
       {
         "class_name": "X180InterleavedRandomizedBenchmarking",
-        "description": "Task to perform X180 interleaved randomized benchmarking.",
-        "documentation": null,
+        "description": "Interleaves the DRAG X180 gate between random single-qubit Cliffords. Reports x180_gate_fidelity from the reference and interleaved decays and x180_depolarizing_rate from the reference RB fit.",
+        "documentation": {
+          "description": "Interleaves the DRAG X180 gate between random single-qubit Cliffords. Reports x180_gate_fidelity from the reference and interleaved decays and x180_depolarizing_rate from the reference RB fit.",
+          "evaluation_guidance": "",
+          "prerequisites": [
+            "DRAG half-pi and pi pulse parameters (drag_hpi_*, drag_pi_*) stored by CreateDRAGHPIPulse and CreateDRAGPIPulse.",
+            "Rabi parameters stored for the qubit at the benchmark's readout_duration.",
+            "control_frequency (or qubit_frequency), readout_frequency (or resonator_frequency), and readout_amplitude are stored for the qubit."
+          ],
+          "when_to_use": "Run it after RandomizedBenchmarking to isolate the error of the X180 gate."
+        },
         "file_path": "benchmark/x180_interleaved_randomized_benchmarking.py",
         "input_parameters": {
           "control_amplitude": {
