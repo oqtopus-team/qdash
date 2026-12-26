@@ -1,0 +1,7 @@
+# Resolve qdash.* from src and tests.* from the repository root.
+source_roots = ["src", "."]
+exclude = [
+    ".*/**", "node_modules/**", "ui/**", "packages/**", "agent-runtime/**",
+    "clients/**", "sdks/**", "plugins/**", "scripts/**", "docs/**", "examples/**",
+    "data/**", "calib_data/**", "mongo_data/**", "postgres_data/**", "tmp/**", "logs/**",
+]
