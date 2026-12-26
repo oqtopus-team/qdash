@@ -17,6 +17,8 @@ def test_emulator_explicit_lifetimes_are_preserved() -> None:
 
 def test_emulator_zx90_accepts_explicit_cr_parameters_and_x180(monkeypatch) -> None:
     exp = QubexEmulatorExperiment()
+    # Seed the defaults so zx90 exercises the overrides without running CR tomography.
+    exp._lightweight_cr_params("Q00", "Q01")
     x180 = object()
     monkeypatch.setattr(
         "qdash_qubex_emulator.backend.simulator.two_qubit._simulation_dependencies",

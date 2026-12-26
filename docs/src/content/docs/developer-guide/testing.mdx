@@ -22,3 +22,15 @@ Mermaid changes require `task check-docs-mermaid`.
 
 Before pushing, follow [Development Flow](/developer-guide/development-flow/#before-pushing):
 run `mise run check` on the host, or `task check-affected` in the DevContainer.
+
+## Checks on pull requests to develop
+
+Backend CI uses the [local selection rules](/developer-guide/development-flow/#before-pushing)
+for pull requests to `develop`. It compares the tested merge with the base commit and runs
+the selected suites across both shards on each supported Python version. Offline plugins
+run separately. Lint, type checks and the Core startup check without Qubex still run.
+UI source changes alone skip the agent runtime and pi package checks.
+
+If the merge parents cannot be verified or any changed path is unknown, CI runs the full
+suite. Pushes to `develop` and `main` and pull requests to `main` keep the full checks for
+each triggered workflow. Only full backend runs upload coverage.
