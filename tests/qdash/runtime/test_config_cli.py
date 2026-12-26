@@ -20,6 +20,12 @@ from qdash.runtime.instance import InstanceLayout
 SECRETS = ("hunter2-secret", "prefect-secret", "client-secret", "stored-secret", "gh-secret")
 
 
+@pytest.fixture(autouse=True)
+def _released(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The features of an instance depend on whether its QDash is a release."""
+    monkeypatch.setattr(cli, "qdash_version", lambda: "1.12.0")
+
+
 def _env(tmp_path: Path, **extra: str) -> dict[str, str]:
     return {
         "XDG_CONFIG_HOME": str(tmp_path / "xdg-config"),
@@ -116,10 +122,23 @@ def test_view_shows_the_features_the_api_would_report(
         return {name for name, feature in section.items() if feature["available"]}
 
     proxied = capabilities(ConfigOptions(home="home"))
-    assert names(proxied) == {"prefect_proxy"}
+    assert names(proxied) == {"mcp", "prefect_proxy"}
+    assert proxied["mcp"] == {"available": True, "reason": None}
     assert proxied["prefect_proxy"] == {"available": True, "reason": None}
     assert "Docker Compose" in proxied["agent_runtime"]["reason"]
-    assert names(capabilities(ConfigOptions(home="home", proxy=False))) == set()
+    direct = capabilities(ConfigOptions(home="home", proxy=False))
+    assert names(direct) == set()
+    assert "without its proxy" in direct["mcp"]["reason"]
+    no_mcp = ConfigOptions(home="home", mcp=False)
+    without = capabilities(no_mcp)
+    assert names(without) == {"prefect_proxy"}
+    assert "--no-mcp" in without["mcp"]["reason"]
+    for name in ("QDASH_MCP_URL", "PI_AGENT_RUNTIME_URL"):
+        external = {name: "http://127.0.0.1:8003"}
+        assert capabilities(no_mcp, **external)["mcp"]["available"], name
+        assert not capabilities(ConfigOptions(home="home", proxy=False), **external)["mcp"][
+            "available"
+        ], name
 
     agent = {
         "PI_AGENT_RUNTIME_URL": "http://agent-runtime:8002",
@@ -271,6 +290,103 @@ def test_validate_accepts_an_executable_caddy_path(
     for value in (str(binary), ""):
         environ = _env(tmp_path, QDASH_CADDY_PATH=value)
         assert _validate(capsys, tmp_path, environ, ConfigOptions(home="h"))[0] == 0
+
+
+@pytest.mark.parametrize(
+    ("installed", "extra", "available"),
+    [
+        ("1.12.0", {}, True),
+        ("1.0.13.post1.dev1892", {}, False),
+        ("unknown", {"QDASH_MCP_PATH": " ", "QDASH_MCP_VERSION": ""}, False),
+        ("1.0.13.post1.dev1892", {"QDASH_MCP_PATH": "/m/qdash-mcp"}, True),
+        ("1.0.13.post1.dev1892", {"QDASH_MCP_VERSION": "1.12.0"}, True),
+        ("1.0.13.post1.dev1892", {"QDASH_MCP_URL": "http://127.0.0.1:8003"}, True),
+        ("1.0.13.post1.dev1892", {"PI_AGENT_RUNTIME_URL": "http://127.0.0.1:8002"}, True),
+    ],
+)
+def test_view_reports_mcp_as_the_start_would_serve_it(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    installed: str,
+    extra: dict[str, str],
+    available: bool,
+) -> None:
+    from qdash.common.capabilities import MCP_DISABLED_REASON
+    from qdash.runtime import mcp
+
+    monkeypatch.setattr(cli, "qdash_version", lambda: installed)
+    monkeypatch.setattr(mcp, "resolve_mcp", lambda *_a, **_k: pytest.fail("view resolves nothing"))
+    view = _view(capsys, tmp_path, _env(tmp_path, **extra), ConfigOptions(home="home"))
+    reason = None if available else MCP_DISABLED_REASON
+    assert view["capabilities"]["mcp"] == {"available": available, "reason": reason}
+
+
+def test_validate_refuses_an_mcp_path_the_start_refuses(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    environ = _env(tmp_path, QDASH_MCP_PATH="/missing/s3cret/qdash-mcp")
+    status, report = _validate(capsys, tmp_path, environ, ConfigOptions(home="h"))
+    assert status == 1
+    assert _codes(report, "errors") == ["mcp-path"]
+    message = report["errors"][0]["message"]
+    assert message.startswith("QDASH_MCP_PATH does not exist")
+    assert "--no-mcp" in message
+    assert "s3cret" not in message
+
+    for options in (
+        ConfigOptions(home="h", mcp=False),
+        ConfigOptions(home="h", proxy=False),
+        ConfigOptions(external=True),
+    ):
+        _status, report = _validate(capsys, tmp_path, environ, options)
+        assert "mcp-path" not in _codes(report, "errors"), "no qdash-mcp runs"
+    environ["QDASH_MCP_URL"] = "http://127.0.0.1:8003/mcp"
+    assert _validate(capsys, tmp_path, environ, ConfigOptions(home="h"))[0] == 0
+
+    binary = tmp_path / "qdash-mcp"
+    binary.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    binary.chmod(0o755)
+    usable = _env(tmp_path, QDASH_MCP_PATH=str(binary))
+    assert _validate(capsys, tmp_path, usable, ConfigOptions(home="h"))[0] == 0
+
+
+@pytest.mark.parametrize(
+    ("name", "code"),
+    [
+        ("QDASH_MCP_URL", "mcp-url"),
+        ("QDASH_MCP_VERSION", "mcp-version"),
+    ],
+)
+def test_validate_refuses_mcp_settings_the_start_refuses(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, name: str, code: str
+) -> None:
+    environ = _env(tmp_path, **{name: "s3cret"})
+    status, report = _validate(capsys, tmp_path, environ, ConfigOptions(home="h"))
+    assert status == 1
+    assert _codes(report, "errors") == [code]
+    assert report["errors"][0]["message"].startswith(f"{name} must be")
+    assert "s3cret" not in report["errors"][0]["message"]
+    _status, report = _validate(capsys, tmp_path, environ, ConfigOptions(home="h", proxy=False))
+    assert code not in _codes(report, "errors")
+
+
+@pytest.mark.parametrize("action", ["view", "validate"])
+def test_no_mcp_is_an_option_of_the_command_but_not_with_external(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    seen: list[ConfigOptions] = []
+
+    def record(options: ConfigOptions, **_kwargs: object) -> int:
+        seen.append(options)
+        return 0
+
+    monkeypatch.setattr(f"qdash.runtime.config_cli.run_{action}", record)
+    assert cli.main(["server", "config", action, "--no-mcp"]) == 0
+    assert seen == [ConfigOptions(mcp=False)]
+    argv = ["server", "config", action, "--no-mcp", "--external"]
+    assert cli.main(argv) == cli.EXIT_USAGE
+    assert "--no-mcp cannot be combined with --external" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("action", ["view", "validate"])

@@ -8,8 +8,10 @@ configuration and exits 1 on an error, 0 otherwise:
 - Errors: the home or override directory inside the SDK's ``$XDG_CONFIG_HOME/qdash`` or
   holding a ``config.toml``, an invalid port or count, a value :class:`qdash.config.Settings`
   rejects, a ``QDASH_CADDY_PATH`` that is not an executable file (unless ``--no-proxy`` or
-  ``--external``), an override YAML file that does not parse, and a plugin configuration that cannot
-  be loaded: an ``app/plugins.yaml`` or ``plugins/<plugin id>.yaml`` that holds an unknown or
+  ``--external``), a ``QDASH_MCP_PATH`` or ``QDASH_MCP_VERSION`` the managed ``qdash-mcp``
+  could not use (unless it would not run), a ``QDASH_MCP_URL`` that the managed Caddy could not
+  proxy ``/mcp`` to, an override YAML file that does not parse, and a plugin configuration that
+  cannot be loaded: an ``app/plugins.yaml`` or ``plugins/<plugin id>.yaml`` that holds an unknown or
   invalid setting, a ``config`` that an enabled, installed plugin's ``config_schema``
   rejects, or a plugin file with an invalid name or a link out of the override directory. A
   ``plugins/*.yml`` file, which is never read, and a plugin or schema that cannot be loaded
@@ -545,6 +547,52 @@ def _caddy_findings(inputs: ConfigInputs) -> Iterator[Finding]:
         )
 
 
+def _mcp_findings(inputs: ConfigInputs) -> Iterator[Finding]:
+    """The ``/mcp`` settings ``qdash server start`` would refuse; nothing is downloaded."""
+    from qdash.common.capabilities import MCP_URL_ENV
+    from qdash.runtime.local_mcp import (
+        InvalidMcpUrlError,
+        external_mcp_env,
+        external_mcp_upstream,
+        runs_managed_mcp,
+    )
+    from qdash.runtime.mcp import (
+        MCP_PATH_ENV,
+        MCP_VERSION_ENV,
+        InvalidMcpPathError,
+        McpError,
+        check_executable,
+        release_version,
+    )
+
+    if inputs.mode != MODE_MANAGED or not inputs.proxy:
+        return
+    # _agent_runtime_findings reports an unusable PI_AGENT_RUNTIME_URL.
+    if external_mcp_env(inputs.environ) == MCP_URL_ENV:
+        try:
+            external_mcp_upstream(inputs.environ)
+        except InvalidMcpUrlError as exc:
+            yield Finding("error", "mcp-url", str(exc))
+    if not runs_managed_mcp(inputs.environ, proxy=inputs.proxy, mcp=inputs.mcp):
+        return
+    path = inputs.environ.get(MCP_PATH_ENV, "").strip()
+    if path:
+        try:
+            check_executable(path, MCP_PATH_ENV)
+        except InvalidMcpPathError as exc:
+            yield Finding(
+                "error",
+                "mcp-path",
+                f"{MCP_PATH_ENV} {exc.reason}; name an executable qdash-mcp, unset it to use the "
+                "binary of this QDash release, or start with --no-mcp",
+            )
+    elif inputs.environ.get(MCP_VERSION_ENV, "").strip():
+        try:
+            release_version(inputs.environ)
+        except McpError as exc:
+            yield Finding("error", "mcp-version", str(exc))
+
+
 def validate_config(
     inputs: ConfigInputs,
     effective: Mapping[str, str],
@@ -558,6 +606,7 @@ def validate_config(
         *_sdk_findings(inputs, effective),
         *_number_findings(inputs, effective, view),
         *_caddy_findings(inputs),
+        *_mcp_findings(inputs),
         *_agent_runtime_findings(effective, container=container),
         *_yaml_findings(yaml_problems),
         *_plugin_findings(effective, {path for path, _problem in yaml_problems}),

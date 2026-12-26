@@ -407,7 +407,8 @@ def test_external_keeps_the_api_port_5715(
     ],
 )
 def test_managed_port_precedence(port: int | None, environ: dict[str, str], expected: int) -> None:
-    ports = local.resolve_ports(ServerOptions(port=port), LocalOptions(), environ, pick=lambda: 1)
+    pick = iter([1, 2]).__next__
+    ports = local.resolve_ports(ServerOptions(port=port), LocalOptions(), environ, pick=pick)
     assert ports.api == expected
 
 

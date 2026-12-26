@@ -27,7 +27,7 @@ import { callerConnection, verifyCaller, type QDashUpstream } from "./connection
 import { admittedWhileDraining, readJsonBody } from "./draining.ts";
 import type { CodeModeOptions } from "./code-mode.ts";
 import { createQDashMcpServer } from "./mcp-server.ts";
-import { loadSkillResources } from "./resources.ts";
+import { loadSkillResources, type SkillResources } from "./resources.ts";
 import { McpSessionStore, type McpSession } from "./sessions.ts";
 import { remoteToolCatalog } from "./tools.ts";
 
@@ -37,6 +37,8 @@ const DEFAULT_MAX_BODY_BYTES = 4 * 1024 * 1024;
 export interface QDashMcpOptions extends QDashUpstream {
   /** Skill documents to offer as resources (default: pi-qdash's skills directory). */
   readonly skillsDir?: string;
+  /** Skills already indexed, such as those a compiled binary embeds; wins over `skillsDir`. */
+  readonly skills?: SkillResources;
   /**
    * Browser origins allowed to call the endpoint. A request with any other `Origin` header is
    * refused (DNS rebinding protection); requests without one, as MCP clients send, pass.
@@ -157,7 +159,7 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
     enableCodeMode: options.enableCodeMode !== false,
     ...(options.codeMode ? { codeMode: options.codeMode } : {}),
   });
-  const skills = loadSkillResources(options.skillsDir);
+  const skills = options.skills ?? loadSkillResources(options.skillsDir);
   const allowedOrigins = new Set(options.allowedOrigins ?? []);
   const verify = options.verifyCaller ?? true;
   const webUrl = options.webUrl?.trim() || undefined;

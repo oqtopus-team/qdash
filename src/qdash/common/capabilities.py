@@ -1,10 +1,11 @@
 """Which optional features this deployment serves, and why one is not available.
 
-Docker Compose runs services that ``qdash server start`` does not: the Agent Runtime with its
-remote MCP endpoint, and the isolated metric script runner. A managed instance can use an Agent
-Runtime that runs elsewhere, such as its container: ``PI_AGENT_RUNTIME_URL`` names it, and the
-managed Caddy then routes ``/mcp`` to it (:func:`agent_runtime_upstream`).
-:func:`resolve_runtime_capabilities`
+Docker Compose runs services that ``qdash server start`` does not: the Agent Runtime and the
+isolated metric script runner. A managed instance can use an Agent Runtime that runs elsewhere,
+such as its container, which ``PI_AGENT_RUNTIME_URL`` names. The remote MCP endpoint is there with
+either: the Agent Runtime serves it in Docker Compose, and the managed Caddy routes ``/mcp`` to
+the server ``QDASH_MCP_URL`` names, that Agent Runtime, or a managed ``qdash-mcp``
+(:mod:`qdash.runtime.local_mcp`). :func:`resolve_runtime_capabilities`
 is the one place that decides, from the environment of the API, which of them are there. The
 API publishes the result with ``GET /config/all`` so the web UI can explain a missing feature
 instead of offering a control that fails, ``qdash server config view`` shows it, and
@@ -38,6 +39,10 @@ METRIC_RUNNER_SOCKET_ENV = "METRIC_RUNNER_SOCKET"
 MANAGED_PROXY_ENV = "QDASH_MANAGED_PROXY"
 """Set by ``qdash server start`` for its services: ``true`` behind its Caddy, ``false`` with
 ``--no-proxy``. Unset in every other deployment, such as Docker Compose."""
+MANAGED_MCP_ENV = "QDASH_MANAGED_MCP"
+"""Set by ``qdash server start`` for its services: whether it runs its own ``qdash-mcp``."""
+MCP_URL_ENV = "QDASH_MCP_URL"
+"""An MCP server the user runs, which the managed Caddy serves at ``/mcp``."""
 UI_DIR_ENV = "QDASH_UI_DIR"
 """As in ``qdash.runtime.web``: set while the API process serves the web UI without a proxy."""
 
@@ -77,8 +82,12 @@ AGENT_CREDENTIAL_REASON = (
 )
 MCP_AGENT_REASON = "The remote MCP endpoint needs the Agent Runtime, which is not set up."
 MCP_PROXY_REASON = (
-    "The remote MCP endpoint is not served here: it needs the proxy in front of QDash, which "
-    "routes /mcp to the Agent Runtime."
+    "The remote MCP endpoint is not served here: this server runs without its proxy, which "
+    "routes /mcp."
+)
+MCP_DISABLED_REASON = (
+    "The remote MCP endpoint is off: this server runs without its managed qdash-mcp, because it "
+    "was started with --no-mcp or no qdash-mcp binary is released for its QDash version."
 )
 METRIC_SCRIPT_RUNNER_REASON = (
     "The isolated metric script runner is not available on this server. It is part of the "
@@ -153,6 +162,23 @@ def agent_runtime_upstream(url: str) -> str | None:
     return f"{scheme}://{host}:{parts.port or _DEFAULT_PORTS[scheme]}"
 
 
+def mcp_server_upstream(url: str) -> str | None:
+    """The Caddy upstream of ``QDASH_MCP_URL``, or None when it is blank or Caddy cannot use it.
+
+    The rules are those of :func:`agent_runtime_upstream`, except that the URL may end in
+    ``/mcp``, as MCP clients write it: Caddy forwards that path as it is.
+    """
+    from urllib.parse import urlsplit, urlunsplit
+
+    try:
+        parts = urlsplit(url.strip())
+    except ValueError:
+        return None
+    if parts.path.rstrip("/") == "/mcp":
+        url = urlunsplit(parts._replace(path=""))
+    return agent_runtime_upstream(url)
+
+
 def _value(environ: Mapping[str, str], name: str) -> str:
     return environ.get(name, "").strip()
 
@@ -167,6 +193,26 @@ def _behind_proxy(environ: Mapping[str, str]) -> bool:
     if managed:
         return managed == "true"
     return not _value(environ, UI_DIR_ENV)
+
+
+def _mcp_feature(environ: Mapping[str, str], *, proxied: bool, agent: bool) -> FeatureAvailability:
+    """Whether a proxy routes ``/mcp`` to a server; ``agent`` is the Agent Runtime's own state.
+
+    The managed Caddy prefers ``QDASH_MCP_URL``, then ``PI_AGENT_RUNTIME_URL``, to its own
+    ``qdash-mcp`` (:mod:`qdash.runtime.local_mcp`). The credential of the Agent Runtime does
+    not matter there: MCP clients send their own QDash tokens.
+    """
+    if not proxied:
+        return _feature(False, MCP_PROXY_REASON)
+    if (
+        _value(environ, MANAGED_MCP_ENV).lower() == "true"
+        or mcp_server_upstream(_value(environ, MCP_URL_ENV)) is not None
+    ):
+        return _feature(True, "")
+    if _value(environ, MANAGED_PROXY_ENV).lower() == "true":
+        upstream = agent_runtime_upstream(_value(environ, AGENT_RUNTIME_URL_ENV))
+        return _feature(upstream is not None, MCP_DISABLED_REASON)
+    return _feature(agent, MCP_AGENT_REASON)
 
 
 CREDENTIAL_FILE_MISSING = "missing"
@@ -248,47 +294,53 @@ def resolve_runtime_capabilities(
 ) -> RuntimeCapabilities:
     """The features available to an API running with ``environ`` (default: ``os.environ``).
 
-    ``proxy_enabled`` says whether a proxy routes ``/prefect``; None reads it from ``environ``.
-    The proxy of Docker Compose routes ``/mcp`` to its Agent Runtime. The managed Caddy of
-    ``qdash server start`` routes it to the Agent Runtime ``PI_AGENT_RUNTIME_URL`` names, when
-    that URL is one Caddy can proxy to (:func:`agent_runtime_upstream`).
+    ``proxy_enabled`` says whether a proxy routes ``/prefect`` and ``/mcp``; None reads it from
+    ``environ``. The proxy of Docker Compose routes ``/mcp`` to its Agent Runtime;
+    :func:`_mcp_feature` says where the managed Caddy of ``qdash server start`` routes it.
     """
     env = os.environ if environ is None else environ
     proxied = _behind_proxy(env) if proxy_enabled is None else proxy_enabled
     url = _value(env, AGENT_RUNTIME_URL_ENV)
     addressed = bool(url)
     agent = addressed and _has_agent_credential(env)
-    managed = bool(_value(env, MANAGED_PROXY_ENV))
-    routes_mcp = proxied and (not managed or agent_runtime_upstream(url) is not None)
     return RuntimeCapabilities(
         agent_runtime=_feature(
             agent, AGENT_CREDENTIAL_REASON if addressed else AGENT_RUNTIME_REASON
         ),
-        mcp=_feature(agent and routes_mcp, MCP_PROXY_REASON if agent else MCP_AGENT_REASON),
+        mcp=_mcp_feature(env, proxied=proxied, agent=agent),
         metric_script_runner=_feature(_metric_runner_available(env), METRIC_SCRIPT_RUNNER_REASON),
         prefect_proxy=_feature(proxied, PREFECT_PROXY_REASON),
     )
+
+
+_MCP_LABEL = "remote MCP endpoint (/mcp)"
 
 
 def format_unavailable_features(capabilities: RuntimeCapabilities) -> str | None:
     """The missing features on one line for a CLI summary, or None when nothing is missing."""
     parts: list[str] = []
     if not capabilities.agent_runtime.available:
-        parts.append(
-            "Agent Runtime, remote MCP endpoint (/mcp) (needs an Agent Runtime: "
-            "PI_AGENT_RUNTIME_URL)"
+        why = (
+            "AGENT_RUNTIME_TOKEN or AGENT_RUNTIME_TOKEN_FILE"
+            if capabilities.agent_runtime.reason == AGENT_CREDENTIAL_REASON
+            else AGENT_RUNTIME_URL_ENV
         )
+        parts.append(f"Agent Runtime (needs {why})")
     if not capabilities.metric_script_runner.available:
         parts.append("isolated metric script runner (Docker Compose only)")
-    needs_proxy = [
-        label
-        for missing, label in (
-            (capabilities.agent_runtime.available and not capabilities.mcp.available,
-             "remote MCP endpoint (/mcp)"),
-            (not capabilities.prefect_proxy.available, "Prefect UI at /prefect"),
-        )
-        if missing
-    ]  # fmt: skip
+    needs_proxy = []
+    if not capabilities.mcp.available:
+        if capabilities.mcp.reason == MCP_PROXY_REASON:
+            needs_proxy.append(_MCP_LABEL)
+        else:
+            why = (
+                "needs an Agent Runtime"
+                if capabilities.mcp.reason == MCP_AGENT_REASON
+                else "managed qdash-mcp is off"
+            )
+            parts.append(f"{_MCP_LABEL} ({why})")
+    if not capabilities.prefect_proxy.available:
+        needs_proxy.append("Prefect UI at /prefect")
     if needs_proxy:
         parts.append(f"{', '.join(needs_proxy)} (needs the proxy)")
     return "; ".join(parts) or None

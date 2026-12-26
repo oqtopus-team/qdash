@@ -1,8 +1,9 @@
 """The ``qdash`` command: run the QDash server and worker from an installed package.
 
 - ``qdash server start`` runs a managed local instance: the official ``mongod``, a Prefect
-  server on SQLite, the database migrations, the API, Caddy in front of the web UI, the API,
-  and Prefect (``--no-proxy`` leaves it out), and the worker, stopped in reverse order on
+  server on SQLite, the database migrations, the API, the remote MCP server (``--no-mcp``
+  leaves it out), Caddy in front of the web UI, the API, Prefect, and ``/mcp`` (``--no-proxy``
+  leaves it out), and the worker, stopped in reverse order on
   Ctrl-C (``qdash.runtime.local``). ``--ephemeral`` runs it in a temporary home deleted on
   exit; ``--external`` serves only the API and UI against the MongoDB and Prefect the
   environment names, and starts or stops neither; the API image runs it with
@@ -190,6 +191,9 @@ _LOCAL_ONLY_OPTIONS = (
     ("mongod_path", "--mongod-path"),
     ("caddy_path", "--caddy-path"),
     ("no_proxy", "--no-proxy"),
+    ("no_mcp", "--no-mcp"),
+    ("mcp_path", "--mcp-path"),
+    ("mcp_port", "--mcp-port"),
     ("mongo_port", "--mongo-port"),
     ("prefect_port", "--prefect-port"),
     ("ui_dev_port", "--ui-dev-port"),
@@ -238,10 +242,17 @@ def _server_start(args: argparse.Namespace) -> int:
     elif args.no_proxy and args.caddy_path:
         _error("--no-proxy starts no Caddy; it cannot be combined with --caddy-path")
         return EXIT_USAGE
+    elif (args.no_mcp or args.no_proxy) and (
+        args.mcp_path is not None or args.mcp_port is not None
+    ):
+        flag = "--no-mcp" if args.no_mcp else "--no-proxy"
+        _error(f"{flag} starts no qdash-mcp; it cannot be combined with --mcp-path or --mcp-port")
+        return EXIT_USAGE
     for flag, port in (
         ("--mongo-port", args.mongo_port),
         ("--prefect-port", args.prefect_port),
         ("--ui-dev-port", args.ui_dev_port),
+        ("--mcp-port", args.mcp_port),
     ):
         if port is not None and not 0 < port < 65536:
             _error(f"{flag} must be between 1 and 65535")
@@ -303,6 +314,9 @@ def _server_start_local(args: argparse.Namespace, options: ServerOptions) -> int
         ui_dev_port=args.ui_dev_port,
         proxy=not args.no_proxy,
         caddy_path=args.caddy_path,
+        mcp=not args.no_mcp,
+        mcp_path=args.mcp_path,
+        mcp_port=args.mcp_port,
     )
     try:
         return run_local_server(options, local, make_console(), version=qdash_version())
@@ -373,6 +387,7 @@ def _config_options(args: argparse.Namespace) -> ConfigOptions:
         calib_data_dir=args.calib_data_dir,
         external=args.external,
         proxy=not args.no_proxy,
+        mcp=not args.no_mcp,
         ui=args.ui,
         ui_dir=args.ui_dir,
     )
@@ -383,6 +398,9 @@ def _config_usage_error(args: argparse.Namespace) -> bool:
         return True
     if args.external and args.no_proxy:
         _error("--no-proxy cannot be combined with --external")
+        return True
+    if args.external and args.no_mcp:
+        _error("--no-mcp cannot be combined with --external")
         return True
     if not args.external and (args.ui is not None or args.ui_dir is not None):
         _error("--ui, --no-ui, and --ui-dir need --external")
@@ -566,7 +584,12 @@ def _add_config_parser(server_actions: argparse._SubParsersAction[Any]) -> None:
         parser_.add_argument(
             "--no-proxy",
             action="store_true",
-            help="evaluate as `qdash server start --no-proxy`: no Caddy, so no /prefect",
+            help="evaluate as `qdash server start --no-proxy`: no Caddy, so no /prefect or /mcp",
+        )
+        parser_.add_argument(
+            "--no-mcp",
+            action="store_true",
+            help="evaluate as `qdash server start --no-mcp`: no managed remote MCP server",
         )
         parser_.add_argument(
             "--ui",
@@ -605,8 +628,9 @@ def _parser() -> argparse.ArgumentParser:
         help="run QDash locally: MongoDB, Prefect, migrations, API/UI, Caddy, and the worker",
         description=(
             "Run a managed local QDash instance: the official mongod, a Prefect server on "
-            "SQLite, the database migrations, the API, the worker, and Caddy, which serves the "
-            "web UI at /, the API at /api, and Prefect at /prefect on one port. Ctrl-C "
+            "SQLite, the database migrations, the API, the remote MCP server, the worker, and "
+            "Caddy, which serves the web UI at /, the API at /api, Prefect at /prefect, and the "
+            "remote MCP endpoint at /mcp on one port. Ctrl-C "
             "stops them in reverse order. --external instead serves only the API and UI "
             "against an existing MongoDB and Prefect. Relative directories are resolved "
             "against the current directory."
@@ -658,9 +682,28 @@ def _parser() -> argparse.ArgumentParser:
         "--no-proxy",
         action="store_true",
         help=(
-            "start no Caddy: the API serves the web UI itself, and Prefect is reachable only "
-            "on its own loopback port, without a sign-in"
+            "start no Caddy: the API serves the web UI itself, Prefect is reachable only on "
+            "its own loopback port, without a sign-in, and /mcp is not served"
         ),
+    )
+    server_start.add_argument(
+        "--mcp-path",
+        metavar="PATH",
+        help=(
+            "qdash-mcp to run for /mcp instead of the binary of this QDash release (default: "
+            "$QDASH_MCP_PATH)"
+        ),
+    )
+    server_start.add_argument(
+        "--no-mcp",
+        action="store_true",
+        help=(
+            "start no qdash-mcp; /mcp is then served only by the server $QDASH_MCP_URL or "
+            "$PI_AGENT_RUNTIME_URL names"
+        ),
+    )
+    server_start.add_argument(
+        "--mcp-port", type=int, help="loopback port of qdash-mcp (default: a free port)"
     )
     server_start.add_argument(
         "--mongo-port", type=int, help="local MongoDB port (default: 27018; free with --ephemeral)"
@@ -685,7 +728,7 @@ def _parser() -> argparse.ArgumentParser:
     server_start.add_argument(
         "--port",
         help=(
-            "port browsers open: the web UI, /api, and /prefect (default: $QDASH_PORT, else "
+            "port browsers open: the web UI, /api, /prefect, and /mcp (default: $QDASH_PORT, else "
             "the legacy $API_PORT, else 5714; free with --ephemeral; with --external, the "
             "port the API binds, $API_PORT or 5715)"
         ),

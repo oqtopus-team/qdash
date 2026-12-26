@@ -14,12 +14,15 @@ Without Docker, the command runs every dependency itself, as children of one sup
 5. ``qdash server start --external`` for the API, on a free loopback port.
 6. With ``--dev`` in a source checkout, unless ``--no-ui`` or ``--ui-dir``: the Vite dev server
    (``bun run --cwd ui dev``) with hot reload, on a loopback port.
-7. Caddy (:mod:`qdash.runtime.local_caddy`), the public port: the web UI at ``/``, the API at
-   ``/api``, and Prefect at ``/prefect``, with the routes of the Docker Compose stack.
-8. ``qdash worker start``, unless ``--no-worker``.
+7. ``qdash-mcp`` (:mod:`qdash.runtime.local_mcp`), the remote MCP server, on a free loopback
+   port, unless ``--no-mcp`` or an external MCP server or Agent Runtime is configured.
+8. Caddy (:mod:`qdash.runtime.local_caddy`), the public port: the web UI at ``/``, the API at
+   ``/api``, Prefect at ``/prefect``, and the remote MCP endpoint at ``/mcp``, with the routes
+   of the Docker Compose stack.
+9. ``qdash worker start``, unless ``--no-worker``.
 
 ``--no-proxy`` starts no Caddy: the API listens on the public port and serves the built web UI
-itself, ``/prefect`` is not served, and the managed Vite is a second public port whose origin
+itself, ``/prefect`` and ``/mcp`` are not served, and the managed Vite is a second public port whose origin
 the API allows (CORS).
 
 Ctrl-C or SIGTERM stops them in reverse order. ``--ephemeral`` runs the same stack in a new
@@ -72,6 +75,15 @@ from qdash.runtime.local_env import (
     public_port_from_env,
     service_env,
     ui_dev_port_from_env,
+)
+from qdash.runtime.local_mcp import (
+    MCP_SERVICE,
+    McpPlan,
+    external_mcp_env,
+    external_mcp_upstream,
+    mcp_service,
+    prepare_mcp,
+    runs_managed_mcp,
 )
 from qdash.runtime.port_lock import PortLock, PortReservedError, port_reserved
 from qdash.runtime.processes import ProcessRecord, free_port, port_in_use, process_started
@@ -130,6 +142,7 @@ PORT_NAMES = {
     "prefect": "Prefect server",
     "mongo": "MongoDB",
     "ui_dev": VITE_SERVICE,
+    "mcp_internal": MCP_SERVICE,
 }
 
 
@@ -150,6 +163,15 @@ class LocalOptions:
     proxy: bool = True
     """Serve the web UI, the API, and Prefect behind the managed Caddy."""
     caddy_path: str | None = None
+    mcp: bool = True
+    """Run ``qdash-mcp`` for ``/mcp``, unless an external server is configured."""
+    mcp_path: str | None = None
+    mcp_port: int | None = None
+
+    @property
+    def isolated_demo(self) -> bool:
+        """``--ephemeral --demo``, which keeps the host's services and credentials out."""
+        return self.demo and self.ephemeral
 
 
 @dataclass(frozen=True)
@@ -163,6 +185,8 @@ class Ports:
     ui_dev: int | None = None
     api_internal: int | None = None
     """The loopback port of the API behind Caddy; None with ``--no-proxy``."""
+    mcp_internal: int | None = None
+    """The loopback port of the managed ``qdash-mcp``; None when it does not run."""
 
     def by_name(self) -> dict[str, int]:
         ports = {"api": self.api, "prefect": self.prefect, "mongo": self.mongo}
@@ -170,6 +194,8 @@ class Ports:
             ports["ui_dev"] = self.ui_dev
         if self.api_internal is not None:
             ports["api_internal"] = self.api_internal
+        if self.mcp_internal is not None:
+            ports["mcp_internal"] = self.mcp_internal
         return ports
 
 
@@ -206,7 +232,8 @@ def resolve_ports(
     ``API_PORT``, in both modes; ``MONGO_PORT`` is not read,
     because in an existing ``.env`` it names the Compose MongoDB. ``ui_dev`` adds the port of
     the managed Vite dev server, which also follows ``UI_DEV_PORT``. With the proxy, the API
-    port is Caddy's, and the API itself always gets a free loopback port.
+    port is Caddy's, and the API itself always gets a free loopback port, as does the managed
+    ``qdash-mcp`` unless ``--mcp-port`` names one.
     """
     from qdash.runtime.server import UI_DEV_PORT
 
@@ -214,35 +241,42 @@ def resolve_ports(
     ui_dev_port = None
     if ui_dev:
         ui_dev_port = local.ui_dev_port or ui_dev_port_from_env(environ)
-    if local.ephemeral:
-        taken = {
-            port
-            for port in (api_port, local.prefect_port, local.mongo_port, ui_dev_port)
-            if port is not None
-        }
+    managed_mcp = runs_managed_mcp(
+        os.environ if environ is None else environ,
+        proxy=local.proxy,
+        mcp=local.mcp,
+        isolated_demo=local.isolated_demo,
+    )
+    prefect_port, mongo_port = local.prefect_port, local.mongo_port
+    if not local.ephemeral:
+        api_port = api_port or DEFAULT_API_PORT
+        prefect_port = prefect_port or DEFAULT_PREFECT_PORT
+        mongo_port = mongo_port or DEFAULT_MONGO_PORT
+        if ui_dev:
+            ui_dev_port = ui_dev_port or UI_DEV_PORT
+    taken = {
+        port
+        for port in (api_port, prefect_port, mongo_port, ui_dev_port, local.mcp_port)
+        if port is not None
+    }
 
-        def unique() -> int:
-            for _attempt in range(50):
-                port = pick()
-                if port not in taken:
-                    taken.add(port)
-                    return port
-            msg = "could not find a free loopback port"
-            raise SupervisorError(msg)
+    def unique() -> int:
+        """A free port that no other service of this instance has."""
+        for _attempt in range(50):
+            port = pick()
+            if port not in taken:
+                taken.add(port)
+                return port
+        msg = "could not find a free loopback port"
+        raise SupervisorError(msg)
 
-        return Ports(
-            api=api_port or unique(),
-            prefect=local.prefect_port or unique(),
-            mongo=local.mongo_port or unique(),
-            ui_dev=(ui_dev_port or unique()) if ui_dev else None,
-            api_internal=unique() if local.proxy else None,
-        )
     return Ports(
-        api=api_port or DEFAULT_API_PORT,
-        prefect=local.prefect_port or DEFAULT_PREFECT_PORT,
-        mongo=local.mongo_port or DEFAULT_MONGO_PORT,
-        ui_dev=(ui_dev_port or UI_DEV_PORT) if ui_dev else None,
-        api_internal=pick() if local.proxy else None,
+        api=api_port or unique(),
+        prefect=prefect_port or unique(),
+        mongo=mongo_port or unique(),
+        ui_dev=(ui_dev_port or unique()) if ui_dev else None,
+        api_internal=unique() if local.proxy else None,
+        mcp_internal=(local.mcp_port or unique()) if managed_mcp else None,
     )
 
 
@@ -468,6 +502,8 @@ class Plan:
     """The ``DEFAULT_BACKEND`` of the children, when :func:`demo_default_backend` chose one."""
     proxy: ProxyPlan | None = None
     """The managed Caddy, with ``ports.api_internal``; None with ``--no-proxy``."""
+    mcp: McpPlan | None = None
+    """The managed ``qdash-mcp``, with ``ports.mcp_internal``; None when it does not run."""
     port_lock: PortLock | None = None
     """The reservation of ``ports.api`` that :func:`run_local_server` holds for Caddy."""
 
@@ -479,7 +515,6 @@ def build_steps(plan: Plan, server: ServerOptions, local: LocalOptions) -> list[
 
     layout, ports = plan.layout, plan.ports
     vite_port = ports.ui_dev if plan.ui_checkout is not None else None
-    isolated = local.demo and local.ephemeral
     host = url_host(server.host)
     plain_env, db_env = (
         service_env(
@@ -488,8 +523,9 @@ def build_steps(plan: Plan, server: ServerOptions, local: LocalOptions) -> list[
             credentials,
             dev=server.dev,
             ui_port=vite_port,
-            isolated_demo=isolated,
+            isolated_demo=local.isolated_demo,
             proxy=plan.proxy is not None,
+            managed_mcp=plan.mcp is not None,
             public_host=host,
         )
         for credentials in (None, plan.credentials)
@@ -595,6 +631,20 @@ def build_steps(plan: Plan, server: ServerOptions, local: LocalOptions) -> list[
             )
         )
     if plan.proxy is not None:
+        if plan.mcp is not None:
+            if ports.mcp_internal is None:
+                msg = "the managed qdash-mcp needs a port of its own"
+                raise SupervisorError(msg)
+            steps.append(
+                mcp_service(
+                    plan.mcp,
+                    base_env=plain_env,
+                    api_port=api_port,
+                    public_url=public_url,
+                    mcp_port=ports.mcp_internal,
+                    ready=http_ready,
+                )
+            )
         steps.append(
             caddy_service(
                 plan.proxy,
@@ -607,6 +657,7 @@ def build_steps(plan: Plan, server: ServerOptions, local: LocalOptions) -> list[
                 prefect_port=ports.prefect,
                 ui_dir=plan.ui_dir,
                 vite_port=vite_port,
+                mcp_port=ports.mcp_internal if plan.mcp is not None else None,
                 ready=http_ready,
                 port_lock=plan.port_lock,
             )
@@ -673,6 +724,25 @@ def stop_on_signals(event: threading.Event) -> Generator[None]:
             signal.signal(signum, handler)
 
 
+def _prepare_managed_mcp(
+    local: LocalOptions, reporter: ConsoleReporter, cancelled: Callable[[], bool]
+) -> McpPlan | None:
+    """The ``qdash-mcp`` to run, or None, with a warning, for a QDash build without a release.
+
+    A source checkout or a beta has no binary to download. Only ``/mcp`` is missing then, so the
+    start goes on, unless ``--mcp-port`` asked for the server.
+    """
+    from qdash.runtime.mcp import unreleased_problem
+
+    problem = unreleased_problem(local.mcp_path, os.environ)
+    if problem is None:
+        return prepare_mcp(local.mcp_path, reporter, cancelled=cancelled)
+    if local.mcp_port is not None:
+        raise problem
+    reporter.warn(f"Starting without the remote MCP endpoint (/mcp): {problem}")
+    return None
+
+
 def prepare(
     server: ServerOptions,
     local: LocalOptions,
@@ -681,7 +751,7 @@ def prepare(
     reporter: ConsoleReporter,
     cancelled: Callable[[], bool] = lambda: False,
 ) -> Plan:
-    """Check the options and ports, resolve ``mongod`` and ``caddy``, check the data directory.
+    """Check the options and ports, resolve the binaries, check the data directory.
 
     ``cancelled`` is the stop request (Ctrl-C): a download stops at the next chunk.
     """
@@ -704,6 +774,12 @@ def prepare(
     ui_dir = None if ui_checkout is not None else resolve_ui_dir(server)
     bun = check_vite_tools(ui_checkout) if ui_checkout is not None else "bun"
     check_ports({PORT_NAMES[name]: port for name, port in ports.by_name().items()})
+    if local.proxy:
+        external = external_mcp_env(os.environ, isolated_demo=local.isolated_demo)
+        # Refuses an unusable address before anything is downloaded.
+        external_mcp_upstream(os.environ, isolated_demo=local.isolated_demo)
+        if external is not None and (local.mcp_path is not None or local.mcp_port is not None):
+            reporter.warn(f"{external} serves /mcp; --mcp-path and --mcp-port are not used")
 
     reporter.step("Resolving mongod")
     resolved = resolve_mongod(
@@ -718,6 +794,11 @@ def prepare(
         proxy = prepare_proxy(
             local.caddy_path, reporter, dev=ui_checkout is not None, cancelled=cancelled
         )
+    mcp = None
+    if ports.mcp_internal is not None:
+        mcp = _prepare_managed_mcp(local, reporter, cancelled)
+        if mcp is None:
+            ports = replace(ports, mcp_internal=None)
 
     layout.create()
     marker_path = layout.mongo_dir / DATA_MARKER_NAME
@@ -736,6 +817,7 @@ def prepare(
         ui_checkout=ui_checkout,
         bun=bun,
         proxy=proxy,
+        mcp=mcp,
     )
 
 
@@ -747,8 +829,9 @@ def unavailable_features(plan: Plan, local: LocalOptions) -> str | None:
         plan.layout,
         plan.ports,
         None,
-        isolated_demo=local.demo and local.ephemeral,
+        isolated_demo=local.isolated_demo,
         proxy=plan.proxy is not None,
+        managed_mcp=plan.mcp is not None,
     )
     return format_unavailable_features(resolve_runtime_capabilities(env))
 
@@ -855,8 +938,9 @@ def run_local_server(
             if event.is_set():
                 reporter.fail("interrupted before the services started")
                 return 1
-            isolated = local.demo and local.ephemeral
-            child_env = service_env(plan.layout, plan.ports, None, isolated_demo=isolated)
+            child_env = service_env(
+                plan.layout, plan.ports, None, isolated_demo=local.isolated_demo
+            )
             backend, backend_notice = demo_default_backend(local, child_env)
             if backend_notice is not None:
                 reporter.warn(backend_notice)

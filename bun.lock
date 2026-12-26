@@ -103,6 +103,7 @@
         "@modelcontextprotocol/sdk": "1.32.3",
         "@oqtopus-team/pi-qdash": "workspace:*",
         "@oqtopus-team/qdash-sdk": "workspace:*",
+        "quickjs-wasi": "3.6.2",
       },
       "devDependencies": {
         "@earendil-works/pi-coding-agent": "1.11.0",

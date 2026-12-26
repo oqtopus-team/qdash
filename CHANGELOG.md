@@ -264,22 +264,25 @@ Database migrations of 1.12.0, including the saved-flow import, are not reversed
   Reanalysis, manual correction, and the agent now open only figures inside the calibration data
   directory, as downloads already did; a symlink there that leads outside is refused.
 - Run QDash and its plugins on Python 3.13.
-- Try QDash without Docker, as a preview: `pip install qdash-app` and `qdash server start`, or
-  `uvx qdash-app server start --ephemeral`, create a local admin with a generated password.
-  `qdash server start --demo` adds the `demo-16q` chip on the `qubex_emulator` backend, which
-  runs the Qubex calibration tasks on a simulator; it needs the `qdash-app[emulator]` extra and
-  the `qubex` library, so until `qubex` is on PyPI it runs from a QDash checkout, and without the
-  plugin it exits before starting any service. `--dev` reloads the API on source changes in a
-  checkout and runs the web UI's Vite dev server with hot reload; `--demo --dev --ephemeral`
-  gives each worktree an isolated demo on its own ports. A managed Caddy 2.11.9 serves the web
-  UI, the API, and the Prefect UI at `/prefect`, for signed-in users, from one port with the
-  Docker Compose Caddyfiles; `--caddy-path` (`QDASH_CADDY_PATH`) names an installed one and
-  `--no-proxy` starts none. The web UI turns off the controls that need a service the server
-  lacks, such as the Agent or the metric script runner, and shows the reason; with Docker Compose
-  it does so for the Agent until the `agent` profile has started once. The server is
-  published on PyPI as `qdash-app` until the `qdash` name is available; it installs the `qdash`
-  Python package and the `qdash` command, plus a `qdash-app` alias. Docker Compose remains the
-  production path.
+- Try QDash without Docker, as a preview: `pip install qdash-app` and `qdash server start`, or `uvx
+  qdash-app server start --ephemeral`, create a local admin with a generated password. `qdash server
+  start --demo` adds the `demo-16q` chip on the `qubex_emulator` backend, which runs the Qubex
+  calibration tasks on a simulator; it needs the `qdash-app[emulator]` extra and the `qubex`
+  library, so until `qubex` is on PyPI it runs from a QDash checkout, and without the plugin it
+  exits before starting any service. `--dev` reloads the API on source changes in a checkout and
+  runs the web UI's Vite dev server with hot reload; `--demo --dev --ephemeral` gives each worktree
+  an isolated demo on its own ports. A managed Caddy 2.11.9 serves the web UI, the API, and the
+  Prefect UI at `/prefect`, for signed-in users, from one port with the Docker Compose Caddyfiles;
+  `--caddy-path` (`QDASH_CADDY_PATH`) names an installed one and `--no-proxy` starts none. It also
+  serves the remote MCP endpoint at `/mcp` with the standalone `qdash-mcp` binary of the same QDash
+  release, downloaded and checked at the first start; `--mcp-path` (`QDASH_MCP_PATH`) names another
+  binary, `--mcp-port` sets its port, `--no-mcp` starts none, and `QDASH_MCP_URL` or
+  `PI_AGENT_RUNTIME_URL` names a server to use instead. The web UI turns off the controls that need
+  a service the server lacks, such as the Agent or the metric script runner, and shows the reason;
+  with Docker Compose it does so for the Agent until the `agent` profile has started once. The
+  server is published on PyPI as `qdash-app` until the `qdash` name is available; it installs the
+  `qdash` Python package and the `qdash` command, plus a `qdash-app` alias. Docker Compose remains
+  the production path.
 - `qdash server init` creates the home of a local instance without starting it: `config.d/`,
   `config.d/plugins/`, and a `.env` (mode `0600`) with `ENV`, `DEFAULT_BACKEND`, `QDASH_PORT`,
   and an optional `CLIENT_URL`; `--backend qubex` adds a commented `config.d/plugins/qubex.yaml`.
@@ -293,8 +296,8 @@ Database migrations of 1.12.0, including the saved-flow import, are not reversed
   that directory is the home.
 - A local instance can use an Agent Runtime container: with `PI_AGENT_RUNTIME_URL` and
   `AGENT_RUNTIME_TOKEN_FILE` (or `AGENT_RUNTIME_TOKEN`) set, the AI features turn on and the
-  managed Caddy routes `/mcp` to that runtime; without them `/mcp` still ends at the instance's
-  own API. `qdash server config validate` rejects a `PI_AGENT_RUNTIME_URL` that is not an
+  managed Caddy routes `/mcp` to that runtime; without them `/mcp` stays with the managed
+  `qdash-mcp`. `qdash server config validate` rejects a `PI_AGENT_RUNTIME_URL` that is not an
   `http://` or `https://` root address and a missing token file, and warns about an address
   without a credential or a credential without an address.
 - The API and worker images install same-commit wheels of QDash, built by the root

@@ -18,7 +18,9 @@ Use the [Qubex emulator](/user-guide/setup/qubex-emulator/) to try QDash without
 [Qubex](/user-guide/setup/qubex-backend/) for a supported lab setup. To build the images from
 source, use a [source checkout](#run-from-a-source-checkout); for host-side code development, use
 [developer setup](/developer-guide/setup/). To evaluate QDash on synthetic data without Docker,
-[run it with `qdash server start`](/user-guide/setup/native/).
+[run it with `qdash server start`](/user-guide/setup/native/); native instances include the remote
+MCP endpoint (`/mcp`), while the in-app AI Agent (`agent-runtime` / `agent-sandbox`) and isolated
+metric script runner (`metric-runner`) remain Docker Compose features.
 
 ## Prepare the Host
 
@@ -114,7 +116,8 @@ override files; only their locations and the services differ:
 | Plugin settings | `config.d/plugins/<plugin id>.yaml` | `config.d/plugins/<plugin id>.yaml` |
 | Qubex configuration tree | `QUBEX_CONFIG_PATH`, default `./data/plugins/qubex` | `QUBEX_CONFIG_PATH`, default `data/plugins/qubex/` in the home |
 | Calibration data | `CALIB_DATA_PATH`, default `./data/calib` | `CALIB_DATA_PATH`, default `data/calib/` in the home |
-| Agent Runtime and `/mcp` | The `agent` profile | An [external container](/user-guide/setup/native/#connect-an-external-agent-runtime-container) named by `PI_AGENT_RUNTIME_URL` |
+| Remote MCP endpoint (`/mcp`) | The Agent Runtime of the `agent` profile | The managed `qdash-mcp`, or the server `QDASH_MCP_URL` or `PI_AGENT_RUNTIME_URL` names |
+| Agent Runtime | The `agent` profile | An [external container](/user-guide/setup/native/#connect-an-external-agent-runtime-container) named by `PI_AGENT_RUNTIME_URL` |
 
 <Aside type="caution" title="Existing MongoDB data">
 [Pin the release that last wrote the data](/user-guide/mongodb-upgrade/) before starting.

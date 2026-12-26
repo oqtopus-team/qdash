@@ -90,6 +90,9 @@ workflows:
         - 'pullfrog/pullfrog@9eb4e93d38160a21b0e85b759ab8ea9fecaf5e58'
     '.github/workflows/release.yaml':
         - 'actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803'
+        - 'actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53'
+        - 'actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f'
+        - 'oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6'
     '.github/workflows/renovate.yml':
         - 'actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803'
         - 'renovatebot/github-action@693b9ef15eec82123529a37c782242f091365961'

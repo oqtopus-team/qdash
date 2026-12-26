@@ -4,7 +4,9 @@ export {
   loadSkillResources,
   markdownDescription,
   piQdashSkillsDir,
+  readSkillFiles,
   SKILL_URI_PREFIX,
+  skillResources,
 } from "./resources.ts";
 export { TOOL_ROUTING_GUIDE_URI, toolRoutingGuide, withToolRoutingGuide } from "./guide.ts";
 export { getQDashPrompt, promptTexts, QDASH_PROMPTS } from "./prompts.ts";
@@ -43,6 +45,7 @@ export {
   type StdioArgs,
   type StdioIo,
 } from "./stdio.ts";
+export { parseServeArgs, runServe, SERVE_USAGE, startServer } from "./serve.ts";
 export {
   environmentSecrets,
   redirectConsole,

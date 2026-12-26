@@ -49,8 +49,7 @@ NO_STORE = "no-store"
 UNAVAILABLE_SERVICES = {
     "/prefect": "The Prefect UI is not available from `qdash server start` without its proxy; "
     "open the Prefect server's own address instead.",
-    "/mcp": "The remote MCP endpoint is not available from `qdash server start`; it is served "
-    "by the Agent Runtime behind the Docker Compose proxy.",
+    "/mcp": "The remote MCP endpoint is not available from `qdash server start` without its proxy.",
 }
 """Paths Caddy sends to other services, with the reason each one is missing."""
 

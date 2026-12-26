@@ -56,9 +56,13 @@ def runner_socket() -> Iterator[Path]:
         yield path
 
 
-def _managed_env(tmp_path: Path, *, proxy: bool, **inherited: str) -> dict[str, str]:
+def _managed_env(
+    tmp_path: Path, *, proxy: bool, managed_mcp: bool = False, **inherited: str
+) -> dict[str, str]:
     ports = Ports(api=5715, prefect=4200, mongo=27018)
-    return local_env.service_env(InstanceLayout(tmp_path), ports, None, inherited, proxy=proxy)
+    return local_env.service_env(
+        InstanceLayout(tmp_path), ports, None, inherited, proxy=proxy, managed_mcp=managed_mcp
+    )
 
 
 def test_docker_compose_serves_everything(runner_socket: Path) -> None:
@@ -69,18 +73,18 @@ def test_docker_compose_serves_everything(runner_socket: Path) -> None:
     assert format_unavailable_features(resolved) is None
 
 
-def test_managed_instance_behind_caddy_serves_only_prefect(tmp_path: Path) -> None:
-    resolved = resolve_runtime_capabilities(_managed_env(tmp_path, proxy=True))
+def test_managed_instance_behind_caddy_serves_prefect_and_mcp(tmp_path: Path) -> None:
+    resolved = resolve_runtime_capabilities(_managed_env(tmp_path, proxy=True, managed_mcp=True))
 
     assert _available(resolved) == {
         "agent_runtime": False,
-        "mcp": False,
+        "mcp": True,
         "metric_script_runner": False,
         "prefect_proxy": True,
     }
     assert format_unavailable_features(resolved) == (
-        "Agent Runtime, remote MCP endpoint (/mcp) (needs an Agent Runtime: "
-        "PI_AGENT_RUNTIME_URL); isolated metric script runner (Docker Compose only)"
+        "Agent Runtime (needs PI_AGENT_RUNTIME_URL); "
+        "isolated metric script runner (Docker Compose only)"
     )
 
 
@@ -91,12 +95,14 @@ def test_managed_instance_without_proxy_serves_none(tmp_path: Path) -> None:
     assert all(feature["reason"] for feature in resolved.model_dump().values())
     summary = format_unavailable_features(resolved)
     assert summary is not None
-    assert summary.endswith("; Prefect UI at /prefect (needs the proxy)")
+    assert summary.endswith(
+        "; remote MCP endpoint (/mcp), Prefect UI at /prefect (needs the proxy)"
+    )
 
 
 def test_managed_caddy_serves_mcp_of_an_external_agent_runtime(tmp_path: Path) -> None:
     """Its ``/mcp`` route goes to the Agent Runtime ``PI_AGENT_RUNTIME_URL`` names."""
-    resolved = resolve_runtime_capabilities(_managed_env(tmp_path, proxy=True, **AGENT))
+    resolved = resolve_runtime_capabilities(_managed_env(tmp_path, proxy=True) | AGENT)
 
     assert resolved.agent_runtime.available
     assert resolved.mcp.available
@@ -104,7 +110,7 @@ def test_managed_caddy_serves_mcp_of_an_external_agent_runtime(tmp_path: Path) -
 
 
 def test_managed_instance_without_proxy_never_serves_mcp(tmp_path: Path) -> None:
-    resolved = resolve_runtime_capabilities(_managed_env(tmp_path, proxy=False, **AGENT))
+    resolved = resolve_runtime_capabilities(_managed_env(tmp_path, proxy=False) | AGENT)
 
     assert resolved.agent_runtime.available
     assert not resolved.mcp.available
@@ -115,7 +121,9 @@ def test_managed_instance_without_proxy_never_serves_mcp(tmp_path: Path) -> None
 
 
 def test_managed_caddy_cannot_route_mcp_to_an_unusable_url(tmp_path: Path) -> None:
-    env = _managed_env(tmp_path, proxy=True, **{**AGENT, "PI_AGENT_RUNTIME_URL": "http://h/x"})
+    env = _managed_env(tmp_path, proxy=True) | AGENT | {"PI_AGENT_RUNTIME_URL": "http://h/x"}
+    assert not resolve_runtime_capabilities(env).mcp.available
+    env = _managed_env(tmp_path, proxy=True, QDASH_MCP_URL="http://h/x")
     assert not resolve_runtime_capabilities(env).mcp.available
 
 
@@ -167,6 +175,35 @@ def test_an_unusable_agent_runtime_url_has_a_problem(url: str, problem: str) -> 
 
 def test_a_blank_url_has_no_upstream() -> None:
     assert capabilities.agent_runtime_upstream("  ") is None
+
+
+def test_a_managed_instance_without_its_mcp_says_why(tmp_path: Path) -> None:
+    resolved = resolve_runtime_capabilities(_managed_env(tmp_path, proxy=True))
+
+    assert not resolved.mcp.available
+    assert resolved.mcp.reason == capabilities.MCP_DISABLED_REASON
+    assert "--no-mcp" in capabilities.MCP_DISABLED_REASON
+    summary = format_unavailable_features(resolved)
+    assert summary is not None
+    assert summary.endswith("; remote MCP endpoint (/mcp) (managed qdash-mcp is off)")
+
+
+@pytest.mark.parametrize(
+    "external", [ADDRESS, {"QDASH_MCP_URL": "http://127.0.0.1:8003/mcp"}], ids=["agent", "mcp"]
+)
+def test_the_managed_caddy_serves_an_external_mcp(tmp_path: Path, external: dict[str, str]) -> None:
+    """MCP clients send their own tokens, so the Agent Runtime's credential does not matter."""
+    resolved = resolve_runtime_capabilities(_managed_env(tmp_path, proxy=True) | external)
+    assert resolved.mcp.available
+    assert not resolved.agent_runtime.available
+
+    direct = resolve_runtime_capabilities(_managed_env(tmp_path, proxy=False) | external)
+    assert direct.mcp.reason == capabilities.MCP_PROXY_REASON
+
+
+def test_the_managed_instance_overrides_an_inherited_mcp_setting(tmp_path: Path) -> None:
+    env = _managed_env(tmp_path, proxy=True, QDASH_MANAGED_MCP="true")
+    assert not resolve_runtime_capabilities(env).mcp.available
 
 
 def test_the_managed_instance_overrides_an_inherited_proxy_setting(tmp_path: Path) -> None:
@@ -312,6 +349,15 @@ def test_the_process_environment_is_the_default(monkeypatch: pytest.MonkeyPatch)
     assert not resolve_runtime_capabilities().agent_runtime.available
 
 
+def test_the_summary_names_the_credential_when_only_that_is_missing() -> None:
+    summary = format_unavailable_features(resolve_runtime_capabilities(ADDRESS))
+    assert summary is not None
+    assert summary.startswith(
+        "Agent Runtime (needs AGENT_RUNTIME_TOKEN or AGENT_RUNTIME_TOKEN_FILE); "
+    )
+    assert summary.endswith("; remote MCP endpoint (/mcp) (needs an Agent Runtime)")
+
+
 def test_only_the_missing_features_are_listed() -> None:
     present = FeatureAvailability(available=True)
     missing = FeatureAvailability(available=False, reason="why")
@@ -338,11 +384,14 @@ def test_copied_names_match_their_source(monkeypatch: pytest.MonkeyPatch) -> Non
     assert capabilities.DEFAULT_METRIC_RUNNER_SOCKET == metric_settings.DEFAULT_SOCKET_PATH
     assert capabilities.UI_DIR_ENV == web.UI_DIR_ENV
     assert capabilities.MANAGED_PROXY_ENV == local_env.MANAGED_PROXY_ENV
+    assert capabilities.MANAGED_MCP_ENV == local_env.MANAGED_MCP_ENV
     for name in (
         capabilities.AGENT_RUNTIME_URL_ENV,
         capabilities.AGENT_RUNTIME_TOKEN_ENV,
         capabilities.AGENT_RUNTIME_TOKEN_FILE_ENV,
+        capabilities.MANAGED_MCP_ENV,
         capabilities.MANAGED_PROXY_ENV,
+        capabilities.MCP_URL_ENV,
         capabilities.METRIC_RUNNER_MODE_ENV,
         capabilities.METRIC_RUNNER_SOCKET_ENV,
         capabilities.UI_DIR_ENV,

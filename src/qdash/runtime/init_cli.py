@@ -295,7 +295,7 @@ def render_env_file(settings: InitSettings, environ: Mapping[str, str]) -> str:
 QDASH_HOME="{settings.home}"
 ENV="{settings.env}"
 DEFAULT_BACKEND="{settings.backend}"
-# The one port browsers open: the web UI, /api, and /prefect.
+# The one port browsers open: the web UI, /api, /prefect, and /mcp.
 QDASH_PORT={settings.port}
 # Browser-facing URL, when a reverse proxy or tunnel serves QDash at another address.
 {client_url}
@@ -304,7 +304,7 @@ QDASH_PORT={settings.port}
 # QUBEX_CONFIG_PATH=/path/to/qubex-config
 
 # External Agent Runtime, such as the agent-runtime container: the AI features, and /mcp
-# through the managed Caddy. Set both; the token file holds the runtime's credential.
+# instead of the managed qdash-mcp. Set both; the token file holds the runtime's credential.
 # PI_AGENT_RUNTIME_URL=http://127.0.0.1:8002
 # AGENT_RUNTIME_TOKEN_FILE=/path/to/agent-runtime-token
 """

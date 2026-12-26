@@ -429,6 +429,12 @@ tasks:
       - bun run build:sdk
       - python3 scripts/dist_manifest.py write sdks/typescript/dist .task/dist/qdash-sdk.json
 
+  build-mcp-binary:
+    desc: Compile the standalone qdash-mcp to packages/qdash-mcp/dist (--version, --target, --outfile after --)
+    deps: [build-client-ts]
+    cmds:
+      - bun packages/qdash-mcp/scripts/build-binary.ts {{range .CLI_ARGS_LIST}}{{shellQuote .}} {{end}}
+
   pi-local:
     desc: Run the pi CLI with pi-qdash and the Agent chat models from .env (args after --)
     deps: [build-client-ts]

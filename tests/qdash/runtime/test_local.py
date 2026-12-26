@@ -19,6 +19,7 @@ from qdash.runtime import local, local_mongo
 from qdash.runtime.instance import InstanceLayout, read_state
 from qdash.runtime.local import LocalOptions, Plan, Ports
 from qdash.runtime.local_caddy import ProxyPlan
+from qdash.runtime.local_mcp import McpPlan
 from qdash.runtime.local_mongo import MongoCredentials
 from qdash.runtime.processes import pid_alive
 from qdash.runtime.server import ServerOptions
@@ -64,8 +65,9 @@ def _plan(tmp_path: Path, ui_dir: Path | None = None) -> Plan:
 def test_persistent_ports_use_defaults_and_api_port() -> None:
     direct = LocalOptions(proxy=False)
     assert local.resolve_ports(ServerOptions(), direct, {}) == Ports(5714, 4200, 27018)
-    proxied = local.resolve_ports(ServerOptions(), LocalOptions(), {}, pick=lambda: 6715)
-    assert proxied == Ports(5714, 4200, 27018, api_internal=6715), "only the API moves"
+    pick = iter([6715, 8003]).__next__
+    proxied = local.resolve_ports(ServerOptions(), LocalOptions(), {}, pick=pick)
+    assert proxied == Ports(5714, 4200, 27018, api_internal=6715, mcp_internal=8003)
     assert local.resolve_ports(ServerOptions(), LocalOptions(), {"API_PORT": "6000"}).api == 6000
     assert local.resolve_ports(
         ServerOptions(port=1),
@@ -75,11 +77,11 @@ def test_persistent_ports_use_defaults_and_api_port() -> None:
 
 
 def test_ephemeral_ports_are_free_and_distinct() -> None:
-    picks = iter([5000, 5000, 5000, 6000, 7000, 6000, 8000])
+    picks = iter([5000, 5000, 5000, 6000, 7000, 6000, 8000, 5000, 9000])
     ports = local.resolve_ports(
         ServerOptions(), LocalOptions(ephemeral=True), {}, pick=lambda: next(picks)
     )
-    assert ports == Ports(api=5000, prefect=6000, mongo=7000, api_internal=8000)
+    assert ports == Ports(api=5000, prefect=6000, mongo=7000, api_internal=8000, mcp_internal=9000)
     explicit = local.resolve_ports(
         ServerOptions(port=8000),
         LocalOptions(ephemeral=True, proxy=False),
@@ -567,7 +569,7 @@ def test_an_explicit_busy_port_still_fails(tmp_path: Path, option: str) -> None:
 
 
 def test_ephemeral_dev_picks_a_distinct_free_vite_port() -> None:
-    picks = iter([5000, 6000, 5000, 7000, 6000, 8000, 8000, 9000])
+    picks = iter([5000, 6000, 5000, 7000, 6000, 8000, 8000, 9000, 9500])
     ports = local.resolve_ports(
         ServerOptions(dev=True),
         LocalOptions(ephemeral=True, demo=True),
@@ -575,14 +577,16 @@ def test_ephemeral_dev_picks_a_distinct_free_vite_port() -> None:
         pick=lambda: next(picks),
         ui_dev=True,
     )
-    assert ports == Ports(api=5000, prefect=6000, mongo=7000, ui_dev=8000, api_internal=9000)
-    assert len(set(ports.by_name().values())) == 5
+    assert ports == Ports(
+        api=5000, prefect=6000, mongo=7000, ui_dev=8000, api_internal=9000, mcp_internal=9500
+    )
+    assert len(set(ports.by_name().values())) == 6
 
 
 def test_the_vite_port_follows_the_option_then_ui_dev_port() -> None:
     def resolve(options: LocalOptions, env: dict[str, str]) -> int | None:
         return local.resolve_ports(
-            ServerOptions(dev=True), options, env, pick=iter([1, 2, 3, 4]).__next__, ui_dev=True
+            ServerOptions(dev=True), options, env, pick=iter([1, 2, 3, 4, 5]).__next__, ui_dev=True
         ).ui_dev
 
     assert resolve(LocalOptions(), {}) == 5713
@@ -713,7 +717,7 @@ def test_an_ephemeral_dev_demo_records_distinct_ports(
     assert status == 0
     ports = seen[0].ports
     assert set(ports) == {"api", "prefect", "mongo", "ui_dev"} | (
-        {"api_internal"} if proxy else set()
+        {"api_internal", "mcp_internal"} if proxy else set()
     )
     assert len(set(ports.values())) == len(ports)
     assert ports["ui_dev"] == fake_stack[0].ports.ui_dev
@@ -805,13 +809,17 @@ def test_the_services_table_lists_what_the_instance_does_not_serve(
     def not_available(plan: Plan, options: LocalOptions) -> str | None:
         return local._state(plan, "persistent", options, [], "id").paths.get("Not available")
 
+    monkeypatch.delenv("QDASH_MCP_URL", raising=False)
     missing = (
-        "Agent Runtime, remote MCP endpoint (/mcp) (needs an Agent Runtime: "
-        "PI_AGENT_RUNTIME_URL); isolated metric script runner (Docker Compose only)"
+        "Agent Runtime (needs PI_AGENT_RUNTIME_URL); "
+        "isolated metric script runner (Docker Compose only)"
     )
-    assert not_available(proxied, LocalOptions()) == missing
+    no_mcp = "remote MCP endpoint (/mcp) (managed qdash-mcp is off)"
+    with_mcp = replace(proxied, mcp=McpPlan(Path("/m/qdash-mcp"), "1.12.0"))
+    assert not_available(with_mcp, LocalOptions()) == missing
+    assert not_available(proxied, LocalOptions(mcp=False)) == f"{missing}; {no_mcp}"
     assert not_available(direct, LocalOptions(proxy=False)) == (
-        f"{missing}; Prefect UI at /prefect (needs the proxy)"
+        f"{missing}; remote MCP endpoint (/mcp), Prefect UI at /prefect (needs the proxy)"
     )
 
     monkeypatch.setenv("METRIC_RUNNER_MODE", "local")
@@ -822,7 +830,9 @@ def test_the_services_table_lists_what_the_instance_does_not_serve(
         "remote MCP endpoint (/mcp), Prefect UI at /prefect (needs the proxy)"
     )
     # An ephemeral demo reaches neither the host's Agent Runtime nor its script runner.
-    assert not_available(proxied, LocalOptions(ephemeral=True, demo=True)) == missing
+    demo = LocalOptions(ephemeral=True, demo=True)
+    assert not_available(proxied, demo) == f"{missing}; {no_mcp}"
+    assert not_available(with_mcp, demo) == missing
 
 
 def test_an_isolated_demo_drops_the_hosts_metric_script_runner(tmp_path: Path) -> None:
