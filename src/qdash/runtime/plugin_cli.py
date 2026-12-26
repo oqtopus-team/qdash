@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 from packaging.version import InvalidVersion, Version
 
 from qdash.common.plugins.__main__ import add_diagnostics, run_diagnostics
-from qdash.runtime.plugin_catalog import catalog, read_project
+from qdash.common.plugins.catalog import load_catalog, read_project
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -57,7 +57,7 @@ def _list(args: argparse.Namespace) -> int:
     root = _checkout(args.source)
     rows: dict[str, dict[str, str]] = {}
     try:
-        records = catalog(root).plugins
+        records = load_catalog(root).plugins
     except (OSError, ValueError) as exc:
         sys.stderr.write(f"qdash plugin: {exc}\n")
         return 1
@@ -131,7 +131,7 @@ def _install_args(args: argparse.Namespace) -> list[str]:
         version = args.from_index
         if version is None or version == "registered":
             version = next(
-                (item.published_version for item in catalog(None).plugins if item.id == plugin_id),
+                (item.published_version for item in load_catalog().plugins if item.id == plugin_id),
                 None,
             )
             if version is None:

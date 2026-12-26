@@ -5,6 +5,7 @@ on:
     branches: [main, develop]
     paths:
       - "src/qdash/**"
+      - "scripts/generate_plugin_catalog.py"
       - "scripts/generate_task_catalog.py"
       - "scripts/generate_python_client_models.py"
       - "scripts/generate_python_sdk.py"
@@ -44,6 +45,7 @@ on:
     branches: [main, develop]
     paths:
       - "src/qdash/**"
+      - "scripts/generate_plugin_catalog.py"
       - "scripts/generate_task_catalog.py"
       - "scripts/generate_python_client_models.py"
       - "scripts/generate_python_sdk.py"

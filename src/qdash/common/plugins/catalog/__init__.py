@@ -1,18 +1,13 @@
-"""Build and read the offline plugin catalog shipped with QDash."""
+"""Read and validate the offline plugin catalog shipped with QDash."""
 
 from __future__ import annotations
 
-import argparse
-import json
-import sys
 import tomllib
 from pathlib import Path
 from typing import Self
 
 from packaging.version import Version
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-
-REGISTRY = Path(__file__).with_name("registry")
 
 
 class PluginRecord(BaseModel):
@@ -81,41 +76,11 @@ def read_project(manifest: Path) -> PluginRecord:
     )
 
 
-def catalog(root: Path | None) -> Catalog:
+def load_catalog(root: Path | None = None) -> Catalog:
     """Use checkout manifests when available, or the packaged snapshot in a wheel."""
     if root is None:
-        return Catalog.model_validate_json((REGISTRY / "plugins.json").read_bytes())
+        return Catalog.model_validate_json(Path(__file__).with_name("plugins.json").read_bytes())
     paths = sorted((root / "plugins").glob("qdash-*/pyproject.toml"))
     if not paths:
         raise ValueError(f"no plugin projects found in {root / 'plugins'}")
     return Catalog(plugins=[read_project(path) for path in paths])
-
-
-def main() -> int:
-    """Regenerate the bundled JSON and its schema, or check both without writing."""
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true")
-    args = parser.parse_args()
-    snapshot = catalog(Path.cwd())
-    outputs = {
-        "plugins.json": snapshot.model_dump(mode="json"),
-        "schema.json": Catalog.model_json_schema(),
-    }
-    if not args.check:
-        REGISTRY.mkdir(exist_ok=True)
-    for name, data in outputs.items():
-        path = REGISTRY / name
-        content = json.dumps(data, indent=2, sort_keys=True) + "\n"
-        if args.check:
-            if not path.is_file() or path.read_text(encoding="utf-8") != content:
-                sys.stderr.write(
-                    f"{name} is stale. Run uv run python -m qdash.runtime.plugin_catalog\\n"
-                )
-                return 1
-        else:
-            path.write_text(content, encoding="utf-8")
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

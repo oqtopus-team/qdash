@@ -28,6 +28,7 @@ tasks:
   generate:
     dotenv: [.env]
     cmds:
+      - task: generate-plugin-catalog
       - uv run --all-packages scripts/generate_task_catalog.py
       - task: generate-triage-report-contract
       - |
@@ -53,6 +54,11 @@ tasks:
     desc: Generate pi-qdash's triage report contract from the Python triage report datamodel
     cmds:
       - uv run python scripts/generate_triage_report_contract.py
+
+  generate-plugin-catalog:
+    desc: Generate the offline plugin catalog and its JSON Schema
+    cmds:
+      - uv run scripts/generate_plugin_catalog.py
 
   generate-task-catalog:
     desc: Generate the API's built-in task catalog manifest from the built-in task sources
@@ -657,7 +663,7 @@ tasks:
     internal: true
     cmds:
       # ci-lint without the Fern SDK check, which check-sdks-generated runs.
-      - uv run python -m qdash.runtime.plugin_catalog --check
+      - uv run scripts/generate_plugin_catalog.py --check
       - uv run --all-packages scripts/generate_task_catalog.py --check
       - uv run python scripts/generate_python_client_models.py --check
       - task: check-sdk-codegen-quality
@@ -710,7 +716,7 @@ tasks:
   ci-lint:
     desc: Check Python linting (no auto-fix)
     cmds:
-      - uv run python -m qdash.runtime.plugin_catalog --check
+      - uv run scripts/generate_plugin_catalog.py --check
       - uv run --all-packages scripts/generate_task_catalog.py --check
       - uv run python scripts/generate_python_client_models.py --check
       - task: check-sdk-codegen-quality

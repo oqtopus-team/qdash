@@ -304,11 +304,11 @@ on the trusted index. The CLI does not poll an external registry.
 From the repository root, regenerate the catalog and JSON Schema after changing metadata:
 
 ```bash
-uv run python -m qdash.runtime.plugin_catalog
-uv run python -m qdash.runtime.plugin_catalog --check
+task generate-plugin-catalog
+uv run scripts/generate_plugin_catalog.py --check
 ```
 
-Commit both files under `src/qdash/runtime/registry/`. Backend CI checks that the generated
+Commit `plugins.json` and `schema.json` under `src/qdash/common/plugins/catalog/`. Backend CI checks that the generated
 files match the plugin manifests.
 
 ## Check the installed plugins

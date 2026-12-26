@@ -10,7 +10,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from qdash.runtime import cli, plugin_catalog, plugin_cli
+from qdash.common.plugins import catalog as plugin_catalog
+from qdash.runtime import cli, plugin_cli
 
 
 @pytest.fixture
@@ -112,7 +113,7 @@ def test_index_requires_explicit_version(run_uv: Mock) -> None:
 
 
 def test_wheel_catalog_matches_checkout(monkeypatch: pytest.MonkeyPatch, run_uv: Mock) -> None:
-    assert plugin_catalog.catalog(None) == plugin_catalog.catalog(
+    assert plugin_catalog.load_catalog(None) == plugin_catalog.load_catalog(
         Path(__file__).resolve().parents[3]
     )
     monkeypatch.setattr(plugin_cli, "_checkout", lambda _: None)
@@ -135,7 +136,9 @@ def test_update_uses_registered_version(
         published_version="0.10",
         source="plugins/qdash-slack",
     )
-    monkeypatch.setattr(plugin_cli, "catalog", lambda _: plugin_catalog.Catalog(plugins=[record]))
+    monkeypatch.setattr(
+        plugin_cli, "load_catalog", lambda root=None: plugin_catalog.Catalog(plugins=[record])
+    )
     assert cli.main(["plugin", "list", "--outdated", "--json"]) == 0
     row = json.loads(capsys.readouterr().out)["slack"]
     assert row["published_update"] == "0.10"
