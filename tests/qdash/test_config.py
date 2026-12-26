@@ -102,9 +102,9 @@ def test_settings_need_no_environment_for_the_compose_defaults(
 
     assert settings.env == "dev"
     assert settings.prefect_api_url == "http://prefect-server:4200/api"
-    assert settings.postgres_data_path == "./postgres_data"
-    assert settings.mongo_data_path == "./mongo_data/data/db"
-    assert settings.calib_data_path == "./calib_data"
+    assert settings.postgres_data_path == "./data/postgres"
+    assert settings.mongo_data_path == "./data/mongo"
+    assert settings.calib_data_path == "./data/calib"
 
 
 @pytest.mark.parametrize(

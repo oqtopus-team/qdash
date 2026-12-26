@@ -125,6 +125,12 @@ celerybeat.pid
 
 # Environments
 *.env
+# .env backups and temporary files of scripts/migrate-layout.sh, in any directory.
+.env.bak
+.env.bak.*
+.env.migrate-layout.tmp.*
+deploy/.env.bak
+deploy/.env.bak.*
 .venv
 env/
 venv/
@@ -201,6 +207,11 @@ prefect.db-wal
 # Build output of the former Next.js UI, still present in older checkouts.
 .next
 # tailwind.config.js
+# Host data of the Docker stack (data/calib, data/mongo, data/postgres, data/plugins/qubex),
+# in the repository root and in deploy/ of a checkout.
+/data/
+/deploy/data/
+# Legacy data directories of releases before the data/ layout (scripts/migrate-layout.sh).
 postgres_data/
 mongo_data/*
 !mongo_data/.gitkeep
@@ -216,6 +227,7 @@ calib_data/*
 /deploy/mongo_data/
 /deploy/calib_data/
 /deploy/qubex-config/
+/qubex-config/
 /deploy/config/
 # Saved-flow files of releases before flow sources moved to MongoDB.
 src/qdash/workflow/user_flows/
@@ -253,6 +265,7 @@ config/qubex-config
 /config.d/
 /deploy/config.d/
 /config.local/
+/deploy/config.local/
 # Leftover checkouts of the retired agent-runtime/extensions/ mount; the Agent
 # Runtime loads only the packages bundled into its image.
 agent-runtime/extensions/

@@ -139,6 +139,27 @@ files to `./config.d` or set `QDASH_CONFIG_OVERRIDE_DIR` to the old directory.
 `qdash server config validate` warns (`deprecated-env-var`) about `UI_PORT` and
 `QDASH_CONFIG_OVERRIDE_PATH`.
 
+#### Docker host data moves under `./data`
+
+`compose.yaml` and `deploy/compose.yaml` now default to the same host layout as a
+`qdash server start` home: `CALIB_DATA_PATH` to `./data/calib` (was `./calib_data`),
+`MONGO_DATA_PATH` to `./data/mongo` (was `./mongo_data/data/db`), `POSTGRES_DATA_PATH` to
+`./data/postgres` (was `./postgres_data`), and `QUBEX_CONFIG_PATH` to `./data/plugins/qubex` (was
+`./config/qubex-config` in a checkout and `./qubex-config` in `deploy/`). A variable set in `.env`
+or the shell keeps its directory, even the earlier default. `task deploy`, `task deploy-local`,
+and `task deploy-image` stop before starting anything while an earlier directory, or
+`./config.local`, holds files, its variable is unset, and the new directory is absent or empty.
+With the stack stopped, `bash scripts/migrate-layout.sh --dry-run` shows the moves and
+`--execute` (or `task migrate-layout -- --execute`) moves the directories and rewrites the old
+default paths in `.env`, saving it as `.env.bak`; it never overwrites a non-empty directory, and
+it changes nothing while the stack runs (or Docker cannot tell), a legacy path is a symlink or
+exported by the shell, or `.env` uses syntax it cannot rewrite safely. The deploy tasks also stop
+when `.env` sets one of these variables with a byte order mark, the `NAME: value` form, or a
+quoted value spanning lines. A prebuilt installation that kept overrides in `./config` moves them
+to `./config.d` by hand. The script needs only bash, so a prebuilt installation downloads it next to `compose.yaml`;
+`--native-home <home>` also moves a `qdash server start` home's `data/config-tree`. The checkout
+no longer tracks `calib_data/.gitkeep` and `mongo_data/**/.gitkeep`.
+
 #### `QUBEX_CONFIG_PATH` and `config.d/plugins/qubex.yaml`
 
 `QUBEX_CONFIG_PATH` names the Qubex configuration tree in `.env`, for Docker Compose, and for
