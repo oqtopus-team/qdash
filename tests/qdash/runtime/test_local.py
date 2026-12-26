@@ -144,6 +144,24 @@ def test_steps_run_in_dependency_order(tmp_path: Path) -> None:
     assert PASSWORD not in " ".join(arg for step in steps for arg in step.argv)
 
 
+@pytest.mark.parametrize(
+    ("dev", "options", "expected"),
+    [
+        (True, LocalOptions(ephemeral=True, demo=True), True),
+        (True, LocalOptions(ephemeral=True, demo=True, worker=False), False),
+        (True, LocalOptions(ephemeral=True), False),
+        (True, LocalOptions(demo=True), False),
+        (False, LocalOptions(ephemeral=True, demo=True), False),
+    ],
+)
+def test_only_ephemeral_dev_demos_with_a_worker_deploy_a_workflow(
+    tmp_path: Path, dev: bool, options: LocalOptions, expected: bool
+) -> None:
+    steps = local.build_steps(_plan(tmp_path), ServerOptions(dev=dev), options)
+    setup = next(step for step in steps if step.name == "First-run setup")
+    assert ("--demo-workflow" in setup.argv) is expected
+
+
 def test_steps_without_worker_or_migrations(tmp_path: Path) -> None:
     steps = local.build_steps(
         _plan(tmp_path), ServerOptions(skip_migrations=True), LocalOptions(worker=False)

@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, get_args
@@ -330,6 +332,23 @@ def test_no_mcp_leaves_qdash_mcp_out(monkeypatch: pytest.MonkeyPatch) -> None:
     assert calls == [
         (ServerOptions(), LocalOptions(mcp=False)),
         (ServerOptions(), LocalOptions(mcp=False, proxy=False)),
+    ]
+
+
+@pytest.mark.parametrize(("task", "demo"), [("dev", True), ("dev-core", False)])
+def test_mise_dev_defaults(monkeypatch: pytest.MonkeyPatch, task: str, demo: bool) -> None:
+    config = tomllib.loads((Path(__file__).resolve().parents[3] / "mise.toml").read_text())
+    command = shlex.split(config["tasks"][task]["run"])
+    entry = command.index("qdash")
+    if demo:
+        assert {"--all-packages", "--all-extras"} <= set(command[:entry])
+    else:
+        assert "--all-extras" not in command[:entry]
+    calls = _record_local(monkeypatch)
+    monkeypatch.setattr("qdash.runtime.bootstrap.demo_backend_problem", lambda: None)
+    assert cli.main(command[entry + 1 :]) == 0
+    assert calls == [
+        (ServerOptions(dev=True), LocalOptions(ephemeral=True, demo=demo, show_login=True))
     ]
 
 

@@ -521,7 +521,7 @@ def api_argv(server: ServerOptions, ui_dir: Path | None, port: int) -> list[str]
     return argv
 
 
-def bootstrap_argv(layout: InstanceLayout, *, demo: bool) -> list[str]:
+def bootstrap_argv(layout: InstanceLayout, *, demo: bool, workflow: bool = False) -> list[str]:
     """``python -m qdash.runtime.bootstrap`` for the instance in ``layout``."""
     argv = [
         sys.executable, "-m", "qdash.runtime.bootstrap",
@@ -529,6 +529,8 @@ def bootstrap_argv(layout: InstanceLayout, *, demo: bool) -> list[str]:
     ]  # fmt: skip
     if demo:
         argv.append("--demo")
+        if workflow:
+            argv.append("--demo-workflow")
     return argv
 
 
@@ -660,14 +662,18 @@ def build_steps(plan: Plan, server: ServerOptions, local: LocalOptions) -> list[
                 done_message="Database migrations applied",
             )
         )
+    demo_workflow = server.dev and local.isolated_demo and local.worker
+    setup = "Local admin"
+    if local.demo:
+        setup += ", demo chip and workflow" if demo_workflow else " and demo chip"
     steps.append(
         TaskSpec(
             name="First-run setup",
-            argv=bootstrap_argv(layout, demo=local.demo),
+            argv=bootstrap_argv(layout, demo=local.demo, workflow=demo_workflow),
             env=db_env,
             log_name="bootstrap.log",
-            starting_message="Checking the local admin" + (" and demo chip" if local.demo else ""),
-            done_message="Local admin" + (" and demo chip" if local.demo else "") + " ready",
+            starting_message=f"Checking the {setup.lower()}",
+            done_message=f"{setup} ready",
         )
     )
     steps.append(

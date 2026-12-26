@@ -14,8 +14,8 @@ Run the full `task check` and require exit status 0, even for documentation-only
 
 ```bash
 ./scripts/bootstrap.sh   # after cloning or pulling on the host
-mise run dev             # isolated instance with hot reload, no Docker or .env
-mise run dev -- --demo   # include the Qubex emulator demo
+mise run dev             # hot reload and the Qubex emulator, no Docker or .env
+mise run dev-core        # start without the demo chip or emulator dependencies
 task -l                  # list tasks
 ```
 

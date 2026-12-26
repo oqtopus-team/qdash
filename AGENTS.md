@@ -78,8 +78,9 @@ instance gets its own free ports, temporary database, and Vite cache. Instances 
 same checkout still reload each other's source edits.
 
 1. Run `./scripts/bootstrap.sh` from each new worktree's root and after pulling updates.
-2. Start `mise run dev` in that worktree and leave it running for hot reload. Use
-   `mise run dev -- --no-show-login` to hide the login when sharing or recording output.
+2. Start `mise run dev` in that worktree for hot reload and the simulated `demo-16q` chip.
+   The saved `qubex_emulator_calibration` workflow runs on MUXes 0–3 in parallel when launched.
+   Use `mise run dev -- --no-show-login` to hide the login when sharing or recording output.
 3. Use the URL next to **Open QDash in your browser** for that instance. Keep its **Home**
    path with the URL so you can identify it later.
 4. For browser checks with Computer Use, sign in at that URL with the temporary **User ID**
@@ -114,7 +115,7 @@ lock shared by the repository's linked worktrees, so full checks take turns; a d
 - Show available tasks: `task -l`
 - Install the locked toolchain, workspace dependencies, and Git hooks after cloning or pulling: `./scripts/bootstrap.sh`
 - Core-only setup without plugins or Docker: `mise run setup`; add every plugin and extra: `mise run setup-plugins`
-- Isolated per-worktree instance with API reload and Vite HMR, no Docker or `.env`: `mise run dev` (extra flags after `--`, such as `mise run dev -- --no-ui`; the emulator demo, `mise run dev -- --demo`, needs `mise run setup-plugins` first)
+- Isolated per-worktree instance with API reload and Vite HMR, no Docker or `.env`: `mise run dev` (extra flags after `--`, such as `mise run dev -- --no-ui`; use `mise run dev-core` for a blank project without the emulator)
 - Docker-free Core check without the Qubex plugins: `mise run check-core` (does not replace `task check`)
 - Full pre-push check, serialized across worktrees: `mise run check`
 - Start the full Docker Compose deployment: `task deploy-local`
