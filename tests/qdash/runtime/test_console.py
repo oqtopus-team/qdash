@@ -110,10 +110,27 @@ def _render(*, colour: bool, states: bool = False) -> str:
     return stream.getvalue()
 
 
+@pytest.mark.parametrize(("width", "art"), [(80, True), (48, False)])
+def test_banner_fits_terminal(width: int, art: bool) -> None:
+    from rich.text import Text
+
+    stream = io.StringIO()
+    console = ui.make_console(stream, colour=True)
+    console.width = width
+    ui.print_banner(console, "1.2.3", ui.MODE_EPHEMERAL)
+    output = Text.from_ansi(stream.getvalue()).plain
+    assert ("█" in output) is art
+    assert ("qubit calibration platform" if art else "QDash") in output
+    assert "v1.2.3" in output
+    assert ui.MODE_EPHEMERAL in output
+    assert all(len(line) <= width and line == line.rstrip() for line in output.splitlines())
+
+
 def test_plain_output_has_no_escape_codes_and_keeps_every_value() -> None:
     out = _render(colour=False)
     assert "\x1b[" not in out
-    assert ui.BANNER[0] in out
+    assert "QDash  v1.2.3" in out
+    assert "█" not in out
     assert "v1.2.3" in out
     for marker in ("[..] Starting MongoDB 9.0.8", "[ok] MongoDB ready", "[!!] slow"):
         assert marker in out
