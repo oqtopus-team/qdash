@@ -29,7 +29,18 @@ Backend CI uses the [local selection rules](/developer-guide/development-flow/#b
 for pull requests to `develop`. It compares the tested merge with the base commit and runs
 the selected suites across both shards on each supported Python version. Offline plugins
 run separately. Lint, type checks and the Core startup check without Qubex still run.
-UI source changes alone skip the agent runtime and pi package checks.
+
+### Frontend test selection
+
+For TypeScript changes under `ui/src/features/<feature>/`, `mise run check` and pull requests
+to `develop` run all tests in each changed feature and Vitest tests that import the changed
+files. Vitest traces static imports. Use `mise run check-full` for changes that affect other
+features through dynamic loading. A deleted file, a feature without tests, or a change to
+shared UI code selects the full UI suite. The UI static checks still run.
+
+Agent Runtime changes alone skip UI tests and the UI build. Changes to `agent-ui-spec` check
+both consumers. Changes to the TypeScript SDK also check the pi packages, MCP and Agent
+Runtime. Changes to package manifests or generated code select the full checks.
 
 If the merge parents cannot be verified or any changed path is unknown, CI runs the full
 suite. Pushes to `develop` and `main` and pull requests to `main` keep the full checks for
