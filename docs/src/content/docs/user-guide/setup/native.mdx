@@ -101,12 +101,13 @@ The `qubex_emulator` backend runs the production Qubex calibration tasks on a si
    The first start downloads MongoDB and Caddy and can take a few minutes. The services table lists the
    web UI address, `http://127.0.0.1:5714` by default.
 
-3. Open the **Admin login** file the table names, `~/.local/share/qdash/config/admin-credentials.json`
-   by default. It holds the username `admin` and a generated password, readable only by you;
-   the password stays out of the terminal for this command. The development shortcut
-   `mise run dev` displays its temporary login locally unless you pass `-- --no-show-login`.
+3. Copy the username `admin` and the generated password from the terminal. Only the start that
+   creates the admin prints them, and only on an interactive terminal; pass `--no-show-login` to
+   hide them, for example when you share your screen. The **Admin login** file the table names,
+   `~/.local/share/qdash/config/admin-credentials.json` by default, also holds them, readable
+   only by you.
 
-4. Open the web UI and sign in as `admin`. The **Local** project holds the chip `demo-16q`
+4. Open the web UI, sign in as `admin`, and change the password in **Settings**. The **Local** project holds the chip `demo-16q`
    on the `qubex_emulator` backend.
 
 5. Run the `qubex_emulator_calibration` workflow template on `demo-16q`, or run its tasks one

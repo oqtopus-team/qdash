@@ -755,8 +755,12 @@ def _parser() -> argparse.ArgumentParser:
     server_start.add_argument(
         "--show-login",
         action=argparse.BooleanOptionalAction,
-        default=False,
-        help="show the generated admin login on a terminal for a loopback --dev --ephemeral server",
+        default=None,
+        help=(
+            "show the generated admin login on a terminal for a loopback --dev --ephemeral server; "
+            "by default a terminal shows it once, on the start that creates it, and "
+            "--no-show-login hides it"
+        ),
     )
     mode = server_start.add_mutually_exclusive_group()
     mode.add_argument(

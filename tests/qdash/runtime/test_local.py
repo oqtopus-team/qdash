@@ -13,9 +13,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from typing_extensions import override
 
 from qdash.runtime import console as ui
 from qdash.runtime import local, local_mongo
+from qdash.runtime.bootstrap import AdminCredentials, write_admin_credentials
 from qdash.runtime.instance import InstanceLayout, read_state
 from qdash.runtime.local import LocalOptions, Plan, Ports
 from qdash.runtime.local_caddy import ProxyPlan
@@ -41,6 +43,7 @@ _ENV_NAMES = (
     "QDASH_PREFECT_PUBLIC_URL",
     "QDASH_CONFIG_OVERRIDE_DIR",
     "DEFAULT_BACKEND",
+    "CI",
 )
 
 
@@ -226,12 +229,27 @@ def fake_stack(monkeypatch: pytest.MonkeyPatch) -> list[Plan]:
     return plans
 
 
+class _Stream(io.StringIO):
+    """An output stream that is a terminal or not, whatever the console's colour setting."""
+
+    def __init__(self, *, tty: bool) -> None:
+        super().__init__()
+        self._tty = tty
+
+    @override
+    def isatty(self) -> bool:
+        return self._tty
+
+
 def _run_until_ready(
     monkeypatch: pytest.MonkeyPatch,
     home: Path,
     server: ServerOptions,
     options: LocalOptions,
     stop: Any,
+    *,
+    terminal: bool = False,
+    colour: bool | None = False,
 ) -> tuple[int, str, list[Any]]:
     """Run the foreground server; ``stop(event)`` is called once it has entered ``wait()``.
 
@@ -239,7 +257,7 @@ def _run_until_ready(
     watching the file could stop a startup still in progress. Entering
     :meth:`Supervisor.wait` is the moment every step has succeeded.
     """
-    stream = io.StringIO()
+    stream = _Stream(tty=terminal)
     seen: list[Any] = []
     event = threading.Event()
     waiting = threading.Event()
@@ -265,7 +283,7 @@ def _run_until_ready(
     watcher.start()
     try:
         status = local.run_local_server(
-            server, options, ui.make_console(stream, colour=False), stop_event=event
+            server, options, ui.make_console(stream, colour=colour), stop_event=event
         )
     finally:
         done.set()
@@ -328,6 +346,157 @@ def test_persistent_run_keeps_data_and_hides_credentials(
     assert password not in seen[0].to_json()
     assert not (home / "run" / "server.json").exists(), "the state is removed after a stop"
     assert local.server_status(home, ui.make_console(io.StringIO(), colour=False)) == 3
+
+
+ADMIN_PASSWORD = "adm1n-[bold]generated"  # noqa: S105 - a test value; markup must stay literal
+
+
+@pytest.fixture
+def bootstrap_login(monkeypatch: pytest.MonkeyPatch, fake_stack: list[Plan]) -> None:
+    """Write the admin login while the services start, as the bootstrap step does."""
+    original_start = local.Supervisor.start
+
+    def start(self: local.Supervisor) -> None:
+        original_start(self)
+        path = self.layout.admin_credentials_file
+        if not path.exists():
+            write_admin_credentials(path, AdminCredentials("admin", ADMIN_PASSWORD))
+
+    monkeypatch.setattr(local.Supervisor, "start", start)
+
+
+@pytest.mark.usefixtures("bootstrap_login")
+def test_a_terminal_shows_the_generated_login_only_on_the_first_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    status_output = _Stream(tty=True)
+
+    def status_then_stop(event: threading.Event) -> None:
+        local.server_status(home, ui.make_console(status_output))
+        event.set()
+
+    def run() -> tuple[int, str, list[Any]]:
+        return _run_until_ready(
+            monkeypatch,
+            home,
+            ServerOptions(),
+            LocalOptions(home=home),
+            status_then_stop,
+            terminal=True,
+            colour=None,
+        )
+
+    status, first, seen = run()
+    assert status == 0
+    assert "User ID      admin" in first
+    assert first.count(ADMIN_PASSWORD) == 1
+    assert "Change the password in Settings" in first
+    assert seen[0].paths["Admin login"].endswith("admin-credentials.json (0600, not shown)")
+    assert ADMIN_PASSWORD not in seen[0].to_json()
+    for log in (home / "logs").rglob("*"):
+        assert log.is_dir() or ADMIN_PASSWORD not in log.read_text()
+
+    status, second, _seen = run()
+    assert status == 0
+    assert ADMIN_PASSWORD not in second
+    assert "not shown" in second
+    assert ADMIN_PASSWORD not in status_output.getvalue()
+
+
+@pytest.mark.usefixtures("bootstrap_login")
+def test_no_color_on_a_terminal_still_shows_the_generated_login(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("NO_COLOR", "1")
+    home = tmp_path / "home"
+    status, out, _seen = _run_until_ready(
+        monkeypatch,
+        home,
+        ServerOptions(),
+        LocalOptions(home=home),
+        _set,
+        terminal=True,
+        colour=None,
+    )
+    assert status == 0
+    assert "\x1b[" not in out
+    assert out.count(ADMIN_PASSWORD) == 1
+
+
+@pytest.mark.usefixtures("bootstrap_login")
+@pytest.mark.parametrize(
+    ("terminal", "colour", "show_login", "ci"),
+    [
+        (False, False, None, None),
+        (False, True, None, None),
+        (True, True, False, None),
+        (True, True, None, "true"),
+        (True, True, None, ""),
+    ],
+    ids=["not-a-terminal", "colour-without-a-terminal", "no-show-login", "ci", "empty-ci"],
+)
+def test_the_generated_login_stays_hidden(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    terminal: bool,
+    colour: bool,
+    show_login: bool | None,
+    ci: str | None,
+) -> None:
+    if ci is not None:
+        monkeypatch.setenv("CI", ci)
+    home = tmp_path / "home"
+    status, out, _seen = _run_until_ready(
+        monkeypatch,
+        home,
+        ServerOptions(),
+        LocalOptions(home=home, show_login=show_login),
+        _set,
+        terminal=terminal,
+        colour=colour,
+    )
+    assert status == 0
+    assert (home / "config/admin-credentials.json").exists()
+    assert ADMIN_PASSWORD not in out
+    assert "not shown" in out
+
+
+def test_no_login_is_shown_when_none_was_generated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_stack: list[Plan]
+) -> None:
+    """With ``QDASH_ADMIN_USERNAME`` or existing users the bootstrap writes no login."""
+    home = tmp_path / "home"
+    status, out, _seen = _run_until_ready(
+        monkeypatch, home, ServerOptions(), LocalOptions(home=home), _set, terminal=True
+    )
+    assert status == 0
+    assert "Initial admin login" not in out
+
+
+@pytest.mark.parametrize("problem", ["malformed", "unreadable"])
+def test_an_unusable_login_file_does_not_stop_the_server(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_stack: list[Plan], problem: str
+) -> None:
+    original_start = local.Supervisor.start
+
+    def start(self: local.Supervisor) -> None:
+        original_start(self)
+        path = self.layout.admin_credentials_file
+        if problem == "malformed":
+            path.write_text(f'{{"password": "{ADMIN_PASSWORD}"', encoding="utf-8")
+        else:
+            # Reading a directory raises OSError, also when the tests run as root.
+            path.mkdir()
+
+    monkeypatch.setattr(local.Supervisor, "start", start)
+    home = tmp_path / "home"
+    status, out, _seen = _run_until_ready(
+        monkeypatch, home, ServerOptions(), LocalOptions(home=home), _set, terminal=True
+    )
+    assert status == 0
+    assert "Could not read the admin login" in out
+    assert ADMIN_PASSWORD not in out
 
 
 def test_a_running_instance_rejects_a_second_start(
