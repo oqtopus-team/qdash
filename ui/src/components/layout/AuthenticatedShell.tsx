@@ -1,6 +1,6 @@
 import { AppLink } from "@/components/ui/AppLink";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { FolderLock, FolderPlus, Settings, ShieldCheck } from "lucide-react";
 
 import { GlobalKeyboardShortcuts } from "./GlobalKeyboardShortcuts";
@@ -14,6 +14,7 @@ import { ChatNotifier } from "@/features/chat/ChatNotifier";
 
 import { FirstCalibrationBanner } from "@/features/first-calibration/FirstCalibrationBanner";
 import { LazyFirstCalibrationCoachmarks } from "@/features/first-calibration/LazyFirstCalibrationCoachmarks";
+import { useToast } from "@/components/ui/Toast";
 import { SidebarProvider } from "@/contexts/SidebarContext";
 import { ChatDockProvider } from "@/contexts/ChatDockContext";
 import { AgentChatSessionProvider } from "@/contexts/AgentChatSessionContext";
@@ -99,6 +100,7 @@ function AppMain({ children }: { children: React.ReactNode }) {
 export function AuthenticatedShell({ children }: AuthenticatedShellProps) {
   const pathname = useLocation({ select: (location) => location.pathname });
   const navigate = useNavigate();
+  const toast = useToast();
   const { user, username } = useAuth();
   const { currentProject, projectId, loading: projectLoading, projects } = useProject();
   const isProjectOptionalPage = PROJECT_OPTIONAL_PATH_PREFIXES.some((prefix) =>
@@ -107,11 +109,21 @@ export function AuthenticatedShell({ children }: AuthenticatedShellProps) {
   const hasProjectAccess = projects.length > 0 && currentProject !== null;
   const showProjectAccessState = !isProjectOptionalPage && !projectLoading && !hasProjectAccess;
 
+  // The path whose redirect was already announced, so an effect that runs again before the
+  // navigation lands (StrictMode, a re-render) does not repeat the toast.
+  const notifiedPathRef = useRef<string | null>(null);
+
   useEffect(() => {
-    if (user?.must_change_password && pathname !== "/settings") {
-      void navigate({ href: "/settings", replace: true });
+    if (!user?.must_change_password || pathname === "/settings") {
+      notifiedPathRef.current = null;
+      return;
     }
-  }, [pathname, navigate, user?.must_change_password]);
+    if (notifiedPathRef.current !== pathname) {
+      notifiedPathRef.current = pathname;
+      toast.warning("Please change your password before navigating to other pages.");
+    }
+    void navigate({ href: "/settings", replace: true });
+  }, [pathname, navigate, toast, user?.must_change_password]);
 
   return (
     <SidebarProvider>

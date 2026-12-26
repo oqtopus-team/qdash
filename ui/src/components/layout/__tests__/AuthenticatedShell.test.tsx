@@ -16,6 +16,9 @@ const session = vi.hoisted(() => ({
   projects: [] as Array<{ project_id: string; name: string }>,
 }));
 
+const toast = vi.hoisted(() => ({ warning: vi.fn() }));
+vi.mock("@/components/ui/Toast", () => ({ useToast: () => toast }));
+
 vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({
     user: {
@@ -82,6 +85,7 @@ beforeEach(() => {
   session.systemRole = "user";
   session.mustChangePassword = false;
   session.projects = [LAB];
+  toast.warning.mockClear();
 });
 
 afterEach(() => {
@@ -301,13 +305,42 @@ describe("AuthenticatedShell project access", () => {
 });
 
 describe("AuthenticatedShell forced password change", () => {
-  it("sends a user who must change the password to the settings page", () => {
+  const notice = "Please change your password before navigating to other pages.";
+
+  it("sends a user who must change the password to the settings page and says why", () => {
     session.mustChangePassword = true;
     const { navigate } = renderLayout();
 
     expect(navigate).toHaveBeenCalledWith(
       expect.objectContaining({ href: "/settings", replace: true }),
     );
+    expect(toast.warning).toHaveBeenCalledExactlyOnceWith(notice);
+  });
+
+  it("shows one notice when StrictMode runs the redirect effect twice", () => {
+    session.mustChangePassword = true;
+    const { navigate } = renderWithRouter(
+      <AuthenticatedShell>
+        <div>Page</div>
+      </AuthenticatedShell>,
+      { url: currentUrl, reactStrictMode: true },
+    );
+
+    // Two redirects prove that the effect was replayed.
+    expect(navigate).toHaveBeenCalledTimes(2);
+    expect(toast.warning).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the notice again when the user leaves the settings page for the same path", async () => {
+    session.mustChangePassword = true;
+    const { setUrl } = renderLayout();
+    expect(toast.warning).toHaveBeenCalledTimes(1);
+
+    await setUrl("/settings");
+    expect(toast.warning).toHaveBeenCalledTimes(1);
+
+    await setUrl("/workflow/new");
+    expect(toast.warning).toHaveBeenCalledTimes(2);
   });
 
   it("leaves the user on the settings page while the change is pending", () => {
@@ -316,11 +349,13 @@ describe("AuthenticatedShell forced password change", () => {
     const { navigate } = renderLayout();
 
     expect(navigate).not.toHaveBeenCalled();
+    expect(toast.warning).not.toHaveBeenCalled();
   });
 
   it("leaves a user with a current password where they are", () => {
     const { navigate } = renderLayout();
 
     expect(navigate).not.toHaveBeenCalled();
+    expect(toast.warning).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Cpu } from "lucide-react";
+import { Cpu, TriangleAlert } from "lucide-react";
 
 import { ProjectImportPanel } from "@/features/project-import/ProjectImportPanel";
 import { ApiAccessTokenPanel } from "@/features/settings/ApiAccessTokenPanel";
@@ -125,6 +125,19 @@ export function SettingsPageContent() {
         title="Settings"
         description="Appearance, project, Agent, account and API tokens"
       />
+      {mustChangePassword && (
+        <div role="alert" className="alert alert-warning sm:alert-horizontal mb-4 sm:mb-6 text-sm">
+          <TriangleAlert className="size-5 shrink-0" aria-hidden="true" />
+          <span>
+            You are signed in with a temporary password. Change it before using other pages.
+          </span>
+          {activeTab !== "account" && (
+            <button type="button" className="btn btn-sm" onClick={() => setActiveTab("account")}>
+              Go to Account
+            </button>
+          )}
+        </div>
+      )}
       <div className="w-full gap-8">
         <div className="tabs tabs-boxed mb-4 sm:mb-6 w-full sm:w-fit overflow-x-auto flex-nowrap">
           <a
@@ -170,15 +183,11 @@ export function SettingsPageContent() {
             <AgentSettingsPanel />
           ) : activeTab === "account" ? (
             <div className="space-y-4" key="account">
-              {user?.must_change_password && (
-                <div className="alert alert-warning">
-                  <span>
-                    You are using a temporary password. Change it before continuing regular work.
-                  </span>
-                </div>
-              )}
-              <ProfileSettingsPanel />
-              <PasswordChangeCard />
+              {/* Keyed siblings, so the reorder after a password change moves the cards instead
+                  of remounting them and losing unsaved profile edits. */}
+              {mustChangePassword
+                ? [<PasswordChangeCard key="password" />, <ProfileSettingsPanel key="profile" />]
+                : [<ProfileSettingsPanel key="profile" />, <PasswordChangeCard key="password" />]}
             </div>
           ) : (
             <ApiAccessTokenPanel />
