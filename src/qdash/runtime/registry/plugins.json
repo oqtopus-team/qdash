@@ -1,0 +1,76 @@
+{
+  "plugins": [
+    {
+      "experimental": true,
+      "id": "laboneq",
+      "package": "qdash-laboneq",
+      "published_version": null,
+      "source": "plugins/qdash-laboneq",
+      "version": "0.0.1",
+      "worker_python": "3.12"
+    },
+    {
+      "experimental": true,
+      "id": "qblox",
+      "package": "qdash-qblox",
+      "published_version": null,
+      "source": "plugins/qdash-qblox",
+      "version": "0.0.1",
+      "worker_python": "3.12"
+    },
+    {
+      "experimental": false,
+      "id": "qibocal_emulator",
+      "package": "qdash-qibocal-emulator",
+      "published_version": null,
+      "source": "plugins/qdash-qibocal-emulator",
+      "version": "0.0.1",
+      "worker_python": "3.12"
+    },
+    {
+      "experimental": true,
+      "id": "qm",
+      "package": "qdash-qm",
+      "published_version": null,
+      "source": "plugins/qdash-qm",
+      "version": "0.0.1",
+      "worker_python": "3.12"
+    },
+    {
+      "experimental": false,
+      "id": "qubex",
+      "package": "qdash-qubex",
+      "published_version": null,
+      "source": "plugins/qdash-qubex",
+      "version": "0.1.0",
+      "worker_python": "3.11"
+    },
+    {
+      "experimental": false,
+      "id": "qubex_emulator",
+      "package": "qdash-qubex-emulator",
+      "published_version": null,
+      "source": "plugins/qdash-qubex-emulator",
+      "version": "0.1.0",
+      "worker_python": "3.11"
+    },
+    {
+      "experimental": false,
+      "id": "slack",
+      "package": "qdash-slack",
+      "published_version": null,
+      "source": "plugins/qdash-slack",
+      "version": "0.1.0",
+      "worker_python": null
+    },
+    {
+      "experimental": false,
+      "id": "tergite_emulator",
+      "package": "qdash-tergite-emulator",
+      "published_version": null,
+      "source": "plugins/qdash-tergite-emulator",
+      "version": "0.0.1",
+      "worker_python": "3.13"
+    }
+  ]
+}

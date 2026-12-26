@@ -502,6 +502,8 @@ def _check_consistency(
 
     for name, definition in definitions.items():
         if definition.adapter is None and name not in backends:
+            if definition.plugin_only and name != requested:
+                continue
             message = (
                 f"Backend {name!r} is configured in config/app/plugins.yaml without an adapter, "
                 "and no qdash.plugins plugin provides it"

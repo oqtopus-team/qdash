@@ -25,6 +25,7 @@ dependencies = [
     "netcdf4>=1.7.4",
     "networkx>=3.4.2",
     "numpy>=1.26.0,<2.5.0",
+    "packaging>=23",
     "pendulum>=3.1.0",
     # Not imported directly; keeps the security floor on matplotlib's Pillow dependency.
     "pillow>=12.2.0",

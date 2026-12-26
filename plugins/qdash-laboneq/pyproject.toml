@@ -33,6 +33,10 @@ worker = [
 [project.entry-points."qdash.plugins"]
 laboneq = "qdash_laboneq.plugin:PLUGIN"
 
+[tool.qdash.registry]
+worker-python = "3.12"
+experimental = true
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

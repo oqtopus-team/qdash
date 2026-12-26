@@ -172,6 +172,7 @@ backends:
   # Provided by the workspace plugin qdash-qubex-emulator through its qdash.plugins entry point,
   # so it needs no `adapter`.
   qubex_emulator:
+    plugin_only: true
     description: "Testing backend that runs the qubex task implementations on a simulator"
 
     # QubexEmulatorBringUp is the only task the qdash-qubex-emulator plugin implements: it

@@ -375,7 +375,11 @@ def _run_task_script(name: str, cwd: Path, env: dict[str, str]) -> subprocess.Co
 def test_deploy_tasks_check_the_config_first() -> None:
     """Every deploy refuses retired settings before it builds or starts anything."""
     tasks = yaml.safe_load((REPO_ROOT / "Taskfile.yaml").read_text())["tasks"]
-    for name in ("deploy", "deploy-local", "deploy-image"):
+    assert tasks["deploy-image"]["cmds"][:2] == [
+        {"task": "check-plugins-config"},
+        'python3 "{{.ROOT_DIR}}/scripts/check_deploy_config.py" --prebuilt',
+    ]
+    for name in ("deploy", "deploy-local"):
         assert tasks[name]["cmds"][0] == {"task": "check-deploy-config"}, name
     # The emulator task sets DEFAULT_BACKEND itself, so it checks everything else.
     assert tasks["deploy-local-emulator"]["cmds"][:2] == [
@@ -938,7 +942,10 @@ def test_services_run_the_installed_wheels_of_the_root_dockerfile(
 
     assert rendered["build"]["dockerfile"] == "./Dockerfile"
     assert rendered["build"]["target"] == target
-    assert rendered["build"]["args"] == {"QDASH_VERSION": ""}
+    assert rendered["build"]["args"] == {
+        "QDASH_VERSION": "",
+        "QDASH_DEFAULT_BACKEND": "qubex_emulator",
+    }
     assert not [t for t in targets if t.startswith(SOURCE_MOUNT_PREFIXES)], service
     assert {"/app/config", "/app/config.d", "/app/calib_data", "/app/logs"} <= targets
 
@@ -1090,10 +1097,10 @@ def test_compose_refuses_an_env_without_mongo_version(tmp_path: Path, value: str
 
 
 @pytest.mark.parametrize("example", [".env.example", "deploy/.env.example"])
-def test_env_examples_start_the_emulator_without_hardware(example: str) -> None:
-    """A .env copied unchanged runs the Qubex emulator, which needs no qubex configuration."""
+def test_env_examples_select_the_production_backend(example: str) -> None:
+    """Both examples select the backend provided by the standard images."""
     lines = (REPO_ROOT / example).read_text().splitlines()
-    assert 'DEFAULT_BACKEND="qubex_emulator"' in lines
+    assert 'DEFAULT_BACKEND="qubex"' in lines
 
 
 @pytest.mark.parametrize(
@@ -1245,13 +1252,16 @@ def test_containers_never_see_a_host_qubex_tree(
         assert env_vars["CONFIG_PATH"] == "", name
 
 
-def test_repository_env_example_selects_the_dev_stack_and_the_emulator(tmp_path: Path) -> None:
-    """A .env copied from .env.example names the stack dev and runs the Qubex emulator."""
+def test_repository_env_example_builds_the_standard_images(tmp_path: Path) -> None:
+    """Both services build and run with the same backend selection."""
     compose = render(tmp_path, (REPO_ROOT / ".env.example").read_text())
 
     assert compose["name"] == "dev"
     assert environment(compose["services"]["caddy"])["ENV"] == "dev"
-    assert environment(compose["services"]["api"])["DEFAULT_BACKEND"] == "qubex_emulator"
+    for name in ("api", "user-flow-worker"):
+        service = compose["services"][name]
+        assert environment(service)["DEFAULT_BACKEND"] == "qubex"
+        assert service["build"]["args"]["QDASH_DEFAULT_BACKEND"] == "qubex"
 
 
 def test_caddy_env_defaults_to_dev(tmp_path: Path) -> None:

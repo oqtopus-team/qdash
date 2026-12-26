@@ -6,8 +6,8 @@ description: "How to install QDash with Docker Compose from a source checkout or
 Install QDash with Docker Compose from a [source checkout](#run-from-a-source-checkout) or from
 prebuilt container images. In v1.12, deploy production and laboratory hardware installations
 from a source checkout with `task deploy-local` or `task deploy`. Prebuilt images, started from a
-release's `deploy/compose.yaml`, are a preview: use them for a quick evaluation with the Qubex
-emulator or for staged testing until prebuilt image deployment stabilizes. The procedure below
+release's `deploy/compose.yaml`, are a preview for staged testing.
+The standard images omit the Qubex emulator. The procedure below
 creates a prebuilt installation; the checkout shares its
 [deployment settings](#configure-shared-deployment-settings) and
 [verification](#verify-the-installation).
@@ -70,10 +70,9 @@ Edit `.env`:
    develop build.
 2. Replace every `change-me` value with a unique password, for example from
    `openssl rand -hex 24`.
-3. Keep `DEFAULT_BACKEND="qubex_emulator"`, the example's value, to try QDash without hardware.
-   For real hardware, set it to `qubex` and complete the
+3. The example selects `DEFAULT_BACKEND="qubex"` for real hardware. Complete the
    [prebuilt Qubex installation steps](/user-guide/setup/qubex-backend/#prepare-a-prebuilt-installation)
-   before starting.
+   before starting. For the Qubex emulator, [build from source](#run-from-a-source-checkout).
 
 To enable optional services, set `COMPOSE_PROFILES` in `.env`: `agent` for the
 [AI Agent](/user-guide/setup/ai/), and `tunnel` for [remote access](#enable-remote-access).
@@ -88,7 +87,7 @@ Change these settings in `.env` when needed:
 | `ENV` | Deployment and Compose project name |
 | `QDASH_PORT` | Published port; default `5714`. The legacy `UI_PORT` still works; when you rename it in an older `.env`, also remove or update its `CLIENT_URL=http://localhost:${UI_PORT}` |
 | `QDASH_VERSION` | Image tag of the `qdash-*` images; pin a release such as `1.12.0` |
-| `DEFAULT_BACKEND` | Calibration backend: `qubex` or `qubex_emulator` |
+| `DEFAULT_BACKEND` | Defaults to `qubex` for hardware. Select `qubex_emulator` for a source build with simulation. |
 | `MONGO_VERSION` | MongoDB image release; example `9.0.8` is for empty data only |
 | `MONGO_DATA_PATH`, `POSTGRES_DATA_PATH` | Optional: database directories; default `./data/mongo` and `./data/postgres` |
 | `CALIB_DATA_PATH` | Optional: figures, raw data, and artifacts; default `./data/calib` |
@@ -199,9 +198,12 @@ cd qdash
 cp .env.example .env
 ```
 
-The example selects the Qubex emulator. Set a unique administrator password and the
-[shared settings](#configure-shared-deployment-settings) in `.env`; for real hardware, set
-`DEFAULT_BACKEND="qubex"` and [prepare the configuration tree](/user-guide/setup/qubex-backend/).
+Set a unique administrator password and the [shared settings](#configure-shared-deployment-settings)
+in `.env`. The example targets real hardware with `DEFAULT_BACKEND="qubex"`.
+[Prepare the configuration tree](/user-guide/setup/qubex-backend/) before using hardware.
+For simulation, set `DEFAULT_BACKEND="qubex_emulator"` before building. Compose includes
+the emulator plugin in both the API and worker images only when selected.
+
 Then start the stack, or run `task deploy-local`, which also pulls the configured knowledge
 repository:
 

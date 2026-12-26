@@ -518,3 +518,16 @@ def test_registered_backends_are_read_only_when_the_registry_is_imported(
 
     assert plugins_config._registered_backend_names() == frozenset()
     assert "qdash.workflow.backends.registry" not in sys.modules
+
+
+def test_plugin_only_backend_requires_a_provider_and_never_falls_back_to_hardware(
+    write_plugins_yaml: WritePluginsYaml, installed: Callable[..., None]
+) -> None:
+    write_plugins_yaml(
+        "default_backend: simulator\nbackends:\n  hardware: {}\n  simulator:\n    plugin_only: true\n"
+    )
+    installed("hardware")
+    assert plugins_config.get_available_backends() == ["hardware"]
+    assert plugins_config.get_default_backend() == "simulator"
+    installed("hardware", "simulator")
+    assert plugins_config.get_available_backends() == ["hardware", "simulator"]

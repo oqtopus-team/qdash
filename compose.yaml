@@ -136,6 +136,7 @@ services:
       target: worker
       args:
         QDASH_VERSION: ${QDASH_VERSION:-}
+        QDASH_DEFAULT_BACKEND: ${DEFAULT_BACKEND:-}
     depends_on:
       prefect-server:
         condition: service_started
@@ -182,6 +183,7 @@ services:
       target: api
       args:
         QDASH_VERSION: ${QDASH_VERSION:-}
+        QDASH_DEFAULT_BACKEND: ${DEFAULT_BACKEND:-}
     volumes:
       - ./config:/app/config # QDash app/domain/agent config files
       - ${QDASH_CONFIG_OVERRIDE_DIR:-${QDASH_CONFIG_OVERRIDE_PATH:-./config.d}}:/app/config.d:ro # Site config overrides

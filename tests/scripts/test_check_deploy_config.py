@@ -260,3 +260,17 @@ def test_an_assignment_after_a_multiline_value_still_counts(tmp_path: Path) -> N
     _fill(tmp_path / "calib_data")
 
     assert _errors(tmp_path, 'CERT="a\nb"\nCALIB_DATA_PATH=./calib_data\n') == []
+
+
+def test_prebuilt_rejects_emulator_without_switching_to_hardware(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text("DEFAULT_BACKEND=qubex_emulator\n")
+    result = subprocess.run(  # noqa: S603 - repository deployment check
+        [sys.executable, str(SCRIPT), "--env-file", str(env_file), "--prebuilt"],
+        env={},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 1
+    assert "task deploy-local" in result.stderr

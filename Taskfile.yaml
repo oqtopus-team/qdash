@@ -657,6 +657,7 @@ tasks:
     internal: true
     cmds:
       # ci-lint without the Fern SDK check, which check-sdks-generated runs.
+      - uv run python -m qdash.runtime.plugin_catalog --check
       - uv run --all-packages scripts/generate_task_catalog.py --check
       - uv run python scripts/generate_python_client_models.py --check
       - task: check-sdk-codegen-quality
@@ -709,6 +710,7 @@ tasks:
   ci-lint:
     desc: Check Python linting (no auto-fix)
     cmds:
+      - uv run python -m qdash.runtime.plugin_catalog --check
       - uv run --all-packages scripts/generate_task_catalog.py --check
       - uv run python scripts/generate_python_client_models.py --check
       - task: check-sdk-codegen-quality
@@ -915,7 +917,8 @@ tasks:
 
   deploy-image:
     cmds:
-      - task: check-deploy-config
+      - task: check-plugins-config
+      - python3 "{{.ROOT_DIR}}/scripts/check_deploy_config.py" --prebuilt
       # The repository root is the project directory, so this stack reads the same .env and
       # host data directories as deploy-local; with ENV set in .env both share one project.
       - docker compose --project-directory . -f deploy/compose.yaml up -d

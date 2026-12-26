@@ -246,6 +246,8 @@ def test_wheel_keeps_runtime_data_files(wheel_entries: list[str]) -> None:
 def test_wheel_exposes_the_qdash_command(
     built_distributions: tuple[Path, Path], wheel_entries: list[str]
 ) -> None:
+    assert "qdash/runtime/registry/plugins.json" in wheel_entries
+    assert "qdash/runtime/registry/schema.json" in wheel_entries
     assert "qdash/runtime/cli.py" in wheel_entries
     assert "qdash/runtime/__main__.py" in wheel_entries
     (entry_points_file,) = [

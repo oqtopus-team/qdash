@@ -254,6 +254,63 @@ returns HTTP 400. A named backend with no configuration tree never falls back to
 files: the file workspace serves a missing path (reported as missing on **Config**), and chip
 setup responds with `available: false` and creates the chip without files.
 
+## Compare and install plugins
+
+Run `qdash plugin list --available` in the virtual environment you want to inspect. It
+compares the checkout's plugin manifests with installed entry points without loading the
+plugins or querying a package index. A QDash wheel includes an offline catalog of the
+source versions at build time. Pass `--source /path/to/qdash` to compare against a trusted
+checkout instead. Add `--json` for scripts. **Published** shows the last release recorded
+by the project. A dash means no release is recorded.
+
+The **Source** column reports an editable install, a local directory, a version control
+checkout, or an archive when the installed distribution records that information.
+`unknown` means the source cannot be established. It does not prove a PyPI install.
+
+To install from the checkout, put `uv` on your path and run these commands in the API
+environment:
+
+```bash
+qdash plugin install qibocal_emulator
+qdash plugin list --available
+```
+
+Use `--source /path/to/qdash` to select another checkout. In a separate QDash worker
+environment, add `--worker` to include the backend dependencies. Configure the work pool
+and backend separately. To remove the plugin from either environment, run
+`qdash plugin uninstall qibocal_emulator` there. Restart the affected processes after a
+change. An exact `uv sync` can undo changes outside the lockfile.
+
+If a trusted package index provides the plugin, `qdash plugin install NAME --from-index VERSION`
+requests that exact version of `qdash-NAME` through uv. Verify the package and publisher
+first. A published container image does not imply that a Python distribution exists.
+A missing checkout package never triggers an automatic index search for the plugin.
+Use `--replace` to explicitly change an installed plugin's version or source.
+
+Run `qdash plugin list --outdated` to see newer checkout or registered versions. Select the
+source explicitly when updating. For example, `qdash plugin update qibocal_emulator --source .`
+uses the current checkout. For a plugin with a registered release, use
+`qdash plugin update NAME --from-index registered`. Both commands skip versions at or below
+the installed version. For editable installs, update the source checkout directly.
+
+### Refresh the bundled catalog
+
+The catalog reads the project name, version, and entry point from each
+`plugins/qdash-*/pyproject.toml`. In `[tool.qdash.registry]`, set `worker-python` to the
+worker image's Python version for packages with a worker extra. Set `experimental = true`
+for experimental plugins. Record `published-version` only after verifying the Python release
+on the trusted index. The CLI does not poll an external registry.
+
+From the repository root, regenerate the catalog and JSON Schema after changing metadata:
+
+```bash
+uv run python -m qdash.runtime.plugin_catalog
+uv run python -m qdash.runtime.plugin_catalog --check
+```
+
+Commit both files under `src/qdash/runtime/registry/`. Backend CI checks that the generated
+files match the plugin manifests.
+
 ## Check the installed plugins
 
 Run the plugin diagnostics in the environment of the API or the worker, from the repository root
@@ -264,7 +321,7 @@ knowledge sets, topology IDs, backend capabilities, missing dependencies, and wa
 QDash does not use is marked with its status:
 
 ```bash
-uv run python -m qdash.common.plugins list
+qdash plugin list
 ```
 
 | Status | Meaning |
@@ -290,7 +347,7 @@ agent tool, exporter, knowledge root, catalog, and config schema module an enabl
 `plugins.yaml` names is well formed and can be found. Both commands accept `--json`.
 
 ```bash
-uv run python -m qdash.common.plugins doctor --check-modules
+qdash plugin doctor --check-modules
 ```
 
 | Code | Severity | Meaning |
