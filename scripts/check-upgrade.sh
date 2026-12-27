@@ -1,0 +1,732 @@
+#!/usr/bin/env bash
+# First of all, stop any tracing inherited through SHELLOPTS or bash -x: it would print .env values.
+{ set +xv; } 2>/dev/null
+# Report what an existing QDash Docker deployment must change before it runs this release.
+#
+# Inspects the env files, the host data directories, config/ and the override directory, and
+# compose.override.yaml. Each finding carries the release that introduced the requirement, so one
+# run covers an upgrade across several releases; a new release appends its checks to the sections
+# at the end.
+#
+# Read-only and self-contained: it needs only bash and POSIX tools (no python3, uv, or Docker) and
+# keeps to the bash 3.2 that macOS ships. It never prints the value of a variable, only its name:
+# .env holds credentials, and a value may be in the wrong place.
+set -euo pipefail
+# Bytes, so that a byte order mark or a non-UTF-8 line in .env cannot upset pattern matching.
+export LC_ALL=C
+
+usage() {
+  cat <<'USAGE'
+Usage: check-upgrade.sh [--env-file PATH]
+
+Check a QDash Docker deployment before an upgrade, without changing anything. Run it from the
+Docker Compose project directory (the repository root), where the data directories live.
+
+Options:
+  --env-file PATH  Env file to inspect, instead of those Docker Compose selects: the files
+                   COMPOSE_ENV_FILES lists, or .env unless COMPOSE_DISABLE_ENV_FILE is true.
+  -h, --help       Show this help.
+
+Findings:
+  [ERROR]  Fix it before task deploy.
+  [WARN]   It does not stop the deployment, but needs attention or cleanup.
+The second tag is the QDash release that introduced the requirement, or [general] for a
+prerequisite of every release, such as a readable env file and MONGO_VERSION. A variable set in
+the shell wins over the env files, as in Docker Compose. Values are never printed.
+
+Exit status: 0 without an [ERROR] finding, 1 with one or on an invalid option.
+USAGE
+}
+
+die_usage() {
+  printf 'check-upgrade.sh: %s\n' "$1" >&2
+  usage >&2
+  exit 1
+}
+
+env_file=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+  --env-file)
+    [ $# -ge 2 ] && [ -n "$2" ] || die_usage "--env-file needs a path"
+    env_file="$2"
+    shift
+    ;;
+  --env-file=*)
+    env_file="${1#--env-file=}"
+    [ -n "$env_file" ] || die_usage "--env-file needs a path"
+    ;;
+  -h | --help)
+    usage
+    exit 0
+    ;;
+  *) die_usage "unknown argument: $1" ;;
+  esac
+  shift
+done
+
+abs_dir="$(pwd -P)"
+nl=$'\n'
+
+# Findings: error|warn RELEASE PROBLEM REMEDY.
+error_count=0
+warn_count=0
+error_text=""
+warn_text=""
+error() {
+  error_count=$((error_count + 1))
+  error_text="${error_text}[ERROR] [$1] $2${nl}        Fix: $3${nl}"
+}
+warn() {
+  warn_count=$((warn_count + 1))
+  warn_text="${warn_text}[WARN] [$1] $2${nl}       Fix: $3${nl}"
+}
+
+finish() {
+  printf '%s%s' "$error_text" "$warn_text"
+  if [ "$error_count" -eq 0 ]; then
+    printf 'Summary: 0 error(s), %d warning(s) — ready to deploy.\n' "$warn_count"
+    exit 0
+  fi
+  printf 'Summary: %d error(s), %d warning(s).\n' "$error_count" "$warn_count"
+  exit 1
+}
+
+# The assignments of the env files, in parallel arrays: bash 3.2 has no associative arrays.
+env_count=0
+env_names=()
+env_values=()
+env_files=()
+env_lines=()
+env_literal=() # 1 for a single-quoted value, in which Compose expands no $
+
+# Compose accepts NAME=value and NAME: value, with an optional export.
+assignment_re='^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_.-]*)[[:space:]]*[=:][[:space:]]*(.*)$'
+double_quoted_re='^"(([^"\\]|\\.)*)"'
+single_quoted_re="^'(([^'\\\\]|\\\\.)*)'"
+# The end of a quoted value on a later line. A backslash escapes either quote, as in Compose.
+double_closing_re='^([^"\\]|\\.)*"'
+single_closing_re="^([^'\\\\]|\\\\.)*'"
+
+# read_env_file FILE LABEL: append its assignments. Messages name the file by LABEL.
+read_env_file() {
+  local file="$1" label="$2" line number=0 name="" raw value literal open_quote="" open_line=0 closing_re bom=$'\xef\xbb\xbf'
+  while IFS= read -r line || [ -n "$line" ]; do
+    number=$((number + 1))
+    line="${line%$'\r'}"
+    [ "$number" -gt 1 ] || line="${line#"$bom"}"
+    if [ -n "$open_quote" ]; then
+      # Inside a quoted value that spans lines, nothing is an assignment.
+      closing_re="$double_closing_re"
+      [ "$open_quote" = '"' ] || closing_re="$single_closing_re"
+      if [[ $line =~ $closing_re ]]; then
+        open_quote=""
+      fi
+      continue
+    fi
+    [[ $line =~ ^[[:space:]]*(#|$) ]] && continue
+    [[ $line =~ $assignment_re ]] || continue
+    name="${BASH_REMATCH[2]}"
+    raw="${BASH_REMATCH[3]}"
+    literal=0
+    case "$raw" in
+    \"*)
+      if [[ $raw =~ $double_quoted_re ]]; then
+        value="${BASH_REMATCH[1]}"
+      else
+        value="${raw#\"}"
+        open_quote='"'
+        open_line="$number"
+      fi
+      ;;
+    \'*)
+      literal=1
+      if [[ $raw =~ $single_quoted_re ]]; then
+        value="${BASH_REMATCH[1]}"
+      else
+        value="${raw#\'}"
+        open_quote="'"
+        open_line="$number"
+      fi
+      ;;
+    # Compose reads NAME= # comment as the comment text; an operator means it as unset.
+    \#*) value="" ;;
+    *)
+      # An unquoted value ends at a # that follows whitespace.
+      value="${raw%%[[:space:]]#*}"
+      value="${value%"${value##*[![:space:]]}"}"
+      ;;
+    esac
+    env_names[env_count]="$name"
+    env_values[env_count]="$value"
+    env_files[env_count]="$label"
+    env_lines[env_count]="$number"
+    env_literal[env_count]="$literal"
+    env_count=$((env_count + 1))
+  done <"$file"
+  if [ -n "$open_quote" ]; then
+    error general "$label line $open_line: the quoted value of $name never closes, so Docker Compose refuses the file." \
+      "Close the quote, then run this check again."
+  fi
+}
+
+# load_env_file FILE LABEL REMEDY: read FILE, or report why it cannot be read and finish: without it, the other
+# checks would judge settings that Compose never sees.
+load_env_file() {
+  if [ ! -e "$1" ] || [ -d "$1" ]; then
+    error general "$2 is not a file; the remaining checks were skipped." "$3"
+    finish
+  fi
+  if [ ! -r "$1" ]; then
+    error general "$2 cannot be read; the remaining checks were skipped." "Make it readable by this user."
+    finish
+  fi
+  read_env_file "$1" "$2"
+}
+
+# Read the env files Compose would read, as scripts/check_deploy_config.py selects them. Both
+# variables count only in the shell. A file of COMPOSE_ENV_FILES is named by its position, since the
+# value of a variable is never printed. env_target names the place for a new setting, and
+# migrate_note qualifies advice to run migrate-layout.sh, which reads and rewrites only .env.
+env_target=".env"
+migrate_note=""
+load_env() {
+  local rest="${COMPOSE_ENV_FILES:-}," file last=".env" count=0
+  if [ -n "$env_file" ]; then
+    load_env_file "$env_file" "$env_file" "Pass an existing file to --env-file."
+    env_target="$env_file"
+    last="$env_file"
+    count=1
+  else
+    while [ -n "$rest" ]; do
+      file="${rest%%,*}"
+      rest="${rest#*,}"
+      [ -n "$file" ] || continue
+      count=$((count + 1))
+      load_env_file "$file" "COMPOSE_ENV_FILES entry $count" \
+        "Create it, or remove it from COMPOSE_ENV_FILES, whose names are separated by commas without spaces."
+      last="$file"
+      # A later file wins, so a new setting belongs in the last one.
+      env_target="the last file in COMPOSE_ENV_FILES"
+    done
+  fi
+  if [ "$count" -eq 0 ]; then
+    case "${COMPOSE_DISABLE_ENV_FILE:-}" in
+    1 | t | T | true | TRUE | True)
+      env_target="the shell environment"
+      migrate_note=" COMPOSE_DISABLE_ENV_FILE is set, but migrate-layout.sh reads and updates .env: check its plan against the shell environment."
+      return 0
+      ;;
+    "" | 0 | f | F | false | FALSE | False) ;;
+    *)
+      error general "COMPOSE_DISABLE_ENV_FILE is not a boolean Docker Compose accepts." \
+        "Set it to true or false, or unset it."
+      ;;
+    esac
+    load_env_file .env .env \
+      "Run this from the Docker Compose project directory, name the file with --env-file, or create it from .env.example."
+  elif [ "$count" -gt 1 ] || ! [ "$last" -ef .env ]; then
+    migrate_note=" migrate-layout.sh reads and updates only .env: check its plan, and change the paths in the other env files by hand."
+  fi
+}
+
+# lookup NAME: set value, where (for messages), and literal as Compose resolves NAME: the shell
+# first, even when empty there, then the last assignment in the env files. Returns 1 when the
+# value is unset or empty.
+lookup() {
+  local name="$1" index
+  value=""
+  where=""
+  literal=1
+  # Every name looked up is upper case and the script's own variables are lower case, so a
+  # variable that is set here came from the shell.
+  if [ -n "${!name+set}" ]; then
+    value="${!name}"
+    where="in the shell"
+  else
+    index=$env_count
+    while [ "$index" -gt 0 ]; do
+      index=$((index - 1))
+      if [ "${env_names[index]}" = "$name" ]; then
+        value="${env_values[index]}"
+        where="${env_files[index]} line ${env_lines[index]}"
+        literal="${env_literal[index]}"
+        break
+      fi
+    done
+  fi
+  [ -n "$value" ]
+}
+
+# lookup_first NAME...: lookup of the first non-empty variable of a ${A:-${B}} chain, whose name
+# is left in found.
+lookup_first() {
+  for found in "$@"; do
+    if lookup "$found"; then
+      return 0
+    fi
+  done
+  found=""
+  return 1
+}
+
+# expand_value NAME: expand $HOME in the looked-up value; for any other reference, which this
+# script does not resolve, add a warning and return 1.
+expand_value() {
+  local home="${HOME:-}"
+  [ "$literal" = 0 ] || return 0
+  value="${value//\$\{HOME\}/$home}"
+  case "$value" in
+  '$HOME' | '$HOME/'*) value="$home${value#\$HOME}" ;;
+  esac
+  case "$value" in
+  *'$'*)
+    warn general "$1 ($where) refers to another variable, so its checks were skipped." \
+      "Write the value out, then run this check again, or verify it by hand."
+    return 1
+    ;;
+  esac
+}
+
+# absolute PATH: PATH resolved against the project directory, through links when it exists.
+absolute() {
+  local path="$1"
+  case "$path" in
+  '~') path="${HOME:-}" ;;
+  '~/'*) path="${HOME:-}/${path#'~/'}" ;;
+  esac
+  case "$path" in
+  /*) ;;
+  *) path="$abs_dir/$path" ;;
+  esac
+  if [ -d "$path" ]; then
+    # A directory this user cannot enter keeps its unresolved path.
+    (CDPATH='' cd -- "$path" 2>/dev/null && pwd -P) || printf '%s' "$path"
+    return 0
+  fi
+  while [ "${#path}" -gt 1 ] && [ "${path%/}" != "$path" ]; do
+    path="${path%/}"
+  done
+  printf '%s' "${path//\/.\///}"
+}
+
+# occupied PATH: whether the directory PATH holds anything besides .gitkeep placeholders and empty
+# directories. One that cannot be read counts: it may hold data, as a database directory owned by
+# the container's user does.
+occupied() {
+  local first status=0
+  [ -d "$1" ] || return 1
+  first="$(find "$1/" -mindepth 1 ! -type d ! -name .gitkeep -print -quit 2>/dev/null)" || status=$?
+  [ -n "$first" ] || [ "$status" -ne 0 ]
+}
+
+# renamed RELEASE OLD NEW / removed RELEASE NAME REMEDY: warn when the old variable is set.
+renamed() {
+  lookup "$2" || return 0
+  local old_where="$where"
+  if lookup "$3"; then
+    warn "$1" "$2 ($old_where) is the earlier name of $3, which is set too." "Keep $3 and remove $2."
+  else
+    warn "$1" "$2 ($old_where) is the earlier name of $3." "Rename it to $3."
+  fi
+}
+removed() {
+  if lookup "$2"; then
+    warn "$1" "$2 ($where) is no longer read." "$3"
+  fi
+}
+
+# unused RELEASE REASON NAME...: one warning for all the set variables of a group.
+unused() {
+  local release="$1" reason="$2" name names=""
+  shift 2
+  for name in "$@"; do
+    if lookup "$name"; then
+      names="${names}${names:+, }$name"
+    fi
+  done
+  if [ -n "$names" ]; then
+    warn "$release" "Docker Compose no longer uses $names: $reason" "Remove them."
+  fi
+}
+
+check_mongo_version() {
+  if ! lookup MONGO_VERSION; then
+    error general "MONGO_VERSION is not set, and Docker Compose requires it." \
+      "Set it in $env_target to the MongoDB release that wrote your data; 9.0.8 is only for a new installation, never for existing data."
+  elif [ "$literal" = 0 ] && [[ $value == *'$'* ]]; then
+    # Compose refuses to start when the reference is empty, and this script does not resolve it.
+    error general "MONGO_VERSION ($where) refers to another variable, so this check cannot tell which release would run." \
+      "Write out the MongoDB release that wrote your data, such as MONGO_VERSION=8.0.4."
+  fi
+}
+
+# --- v1.12 ---
+
+check_default_backend() {
+  lookup DEFAULT_BACKEND && expand_value DEFAULT_BACKEND || return 0
+  if [ "$value" = "fake" ]; then
+    error v1.12 "DEFAULT_BACKEND=fake ($where) is no longer supported: the simulator backend was renamed." \
+      "For the simulator, set DEFAULT_BACKEND=qubex_emulator; real hardware uses qubex. Keep ENV unchanged, so Compose keeps its volumes."
+  fi
+}
+
+# holds_tasks DIR: whether DIR has a task_catalog.json or a backend directory such as qubex/.
+holds_tasks() {
+  local child name
+  [ ! -f "$1/task_catalog.json" ] || return 0
+  for child in "$1"/*/; do
+    name="${child%/}"
+    name="${name##*/}"
+    if [ -d "$child" ] && [[ $name =~ ^[A-Za-z][A-Za-z0-9_]*$ ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+check_tasks_path() {
+  local path problem=""
+  lookup_first CALIB_TASKS_PATH CALIBTASKS_PATH && expand_value "$found" || return 0
+  path="$(absolute "$value")"
+  case "$path" in
+  "$abs_dir/src/qdash/workflow/calibtasks" | "$abs_dir/src/qdash/workflow/caltasks")
+    problem="names the earlier built-in task directory, which would hide the built-in tasks" ;;
+  *)
+    if [ ! -d "$path" ]; then
+      problem="does not name an existing directory"
+    elif [ ! -r "$path" ] || [ ! -x "$path" ]; then
+      problem="names a directory this user cannot read"
+    elif ! holds_tasks "$path"; then
+      problem="names a directory with neither a task_catalog.json nor a backend directory"
+    fi
+    ;;
+  esac
+  if [ -n "$problem" ]; then
+    error v1.12 "$found ($where) $problem." \
+      "Remove $found: the built-in tasks ship in plugins. Add custom tasks with CALIB_TASKS_EXTRA_PATHS."
+  elif [ "$found" = CALIBTASKS_PATH ]; then
+    renamed v1.12 CALIBTASKS_PATH CALIB_TASKS_PATH
+  fi
+}
+
+# check_backend_yaml DIR LABEL
+check_backend_yaml() {
+  [ -n "$1" ] && [ -f "$1/app/backend.yaml" ] || return 0
+  if [ ! -f "$1/app/plugins.yaml" ]; then
+    error v1.12 "$2/app/backend.yaml is no longer loaded, and there is no plugins.yaml beside it." \
+      "Rename it to $2/app/plugins.yaml. Keep site changes to its qubex entry in config.d/plugins/qubex.yaml."
+  else
+    warn v1.12 "$2/app/backend.yaml is ignored: plugins.yaml beside it replaced it." \
+      "Carry site changes to its qubex entry over to config.d/plugins/qubex.yaml, then remove it."
+  fi
+}
+
+# --- v1.13 ---
+
+# Compose roots data/ and config.d/ at ${QDASH_HOME:-.}. home_dir is empty when QDASH_HOME refers
+# to a variable this script does not resolve.
+home_dir="$abs_dir"
+find_home() {
+  lookup QDASH_HOME || return 0
+  if expand_value QDASH_HOME; then
+    home_dir="$(absolute "$value")"
+  else
+    home_dir=""
+  fi
+}
+
+# The override directory Compose mounts. While ./config.local still waits for its move to
+# ./config.d, its files are the ones to check. The label never shows a configured path.
+override_dir=""
+override_label="./config.d"
+find_override_dir() {
+  if lookup_first QDASH_CONFIG_OVERRIDE_DIR QDASH_CONFIG_OVERRIDE_PATH; then
+    override_label="\$$found"
+    if expand_value "$found"; then
+      override_dir="$(absolute "$value")"
+    fi
+  elif [ "$home_dir" != "$abs_dir" ]; then
+    override_label="\$QDASH_HOME/config.d"
+    override_dir="${home_dir:+$home_dir/config.d}"
+  elif ! occupied config.d && occupied config.local; then
+    override_label="./config.local"
+    override_dir="config.local"
+  else
+    override_dir="config.d"
+  fi
+}
+
+# check_legacy_dir WHAT TARGET VARIABLES LEGACY...: an earlier default directory that still holds
+# files while its variables are unset and the new default is absent or empty.
+check_legacy_dir() {
+  local what="$1" target="$2" variables="$3" variable="${3%% *}" legacy
+  shift 3
+  [ -n "$home_dir" ] || return 0
+  # shellcheck disable=SC2086 # a list of variable names
+  ! lookup_first $variables || return 0
+  ! occupied "$home_dir/$target" || return 0
+  for legacy in "$@"; do
+    occupied "$legacy" || continue
+    if [ "$home_dir" = "$abs_dir" ]; then
+      error v1.13 "./$legacy still holds the $what, but the default is now ./$target, which is absent or empty ($variable is not set)." \
+        "Stop the stack and run bash scripts/migrate-layout.sh --dry-run to preview the move, then --execute to make it. To keep the directory instead, set $variable=./$legacy in $env_target.$migrate_note"
+    else
+      # Not an error: a home elsewhere is a deliberate choice, and this directory may be a leftover.
+      warn v1.13 "./$legacy holds the earlier $what, while QDASH_HOME places the default elsewhere, where $target is absent or empty." \
+        "If this deployment still needs it, move it to $target under QDASH_HOME, or set $variable=./$legacy in $env_target."
+    fi
+    return 0
+  done
+}
+
+# uses_qubex: whether the deployment runs the qubex backend: DEFAULT_BACKEND, else default_backend
+# of plugins.yaml, where the override directory wins, else qubex, the shipped default.
+uses_qubex() {
+  local file backend
+  if lookup DEFAULT_BACKEND; then
+    [ "$value" = qubex ]
+    return
+  fi
+  for file in "${override_dir:+$override_dir/app/plugins.yaml}" config/app/plugins.yaml; do
+    [ -n "$file" ] && [ -r "$file" ] || continue
+    backend="$(sed -n "s/^default_backend:[[:space:]]*[\"']\{0,1\}\([A-Za-z0-9_-]\{1,\}\).*/\1/p" "$file")"
+    if [ -n "$backend" ]; then
+      [ "$backend" = qubex ]
+      return
+    fi
+  done
+}
+
+# On hardware, an empty Qubex directory starts QDash without the chip configuration.
+check_qubex_tree() {
+  local legacy tree="" problem fix="Put the qubex-config tree (the chip directories) there, or set QUBEX_CONFIG_PATH to where it is."
+  uses_qubex || return 0
+  for legacy in config/qubex-config qubex-config; do
+    if occupied "$legacy"; then
+      tree="$legacy"
+      break
+    fi
+  done
+  if lookup_first QUBEX_CONFIG_PATH CONFIG_PATH; then
+    # expand_value warns about a reference it cannot resolve.
+    expand_value "$found" || return 0
+    ! occupied "$(absolute "$value")" || return 0
+    problem="$found ($where) names a directory that is absent or empty"
+    if [ -n "$tree" ]; then
+      fix="The tree is still in ./$tree: set QUBEX_CONFIG_PATH=./$tree to keep it there, or run bash scripts/migrate-layout.sh --dry-run to preview its move to ./data/plugins/qubex, then --execute to make it.$migrate_note"
+    fi
+  else
+    # check_legacy_dir already reported a tree that has not moved.
+    [ -n "$home_dir" ] && [ -z "$tree" ] || return 0
+    ! occupied "$home_dir/data/plugins/qubex" || return 0
+    problem="./data/plugins/qubex"
+    [ "$home_dir" = "$abs_dir" ] || problem="\$QDASH_HOME/data/plugins/qubex"
+    problem="$problem, the default of QUBEX_CONFIG_PATH, is absent or empty"
+  fi
+  warn v1.13 "$problem, so the qubex backend would start without its chip configuration." "$fix"
+}
+
+check_qubex_config_path() {
+  lookup CONFIG_PATH || return 0
+  local old_where="$where"
+  if lookup QUBEX_CONFIG_PATH; then
+    warn v1.13 "CONFIG_PATH ($old_where) is the earlier name of QUBEX_CONFIG_PATH, which is set too and wins." \
+      "Keep QUBEX_CONFIG_PATH and remove CONFIG_PATH."
+  else
+    warn v1.13 "CONFIG_PATH ($old_where) is the earlier name of QUBEX_CONFIG_PATH, the Qubex configuration tree (chip directories)." \
+      "Rename it and keep its path. For ./config/qubex-config, you can instead move the tree to ./data/plugins/qubex: bash scripts/migrate-layout.sh --dry-run previews the move, and --execute makes it and updates .env.$migrate_note"
+  fi
+}
+
+# Edits to the tracked files of config/ can stop git pull, and belong in the override directory.
+check_config_edits() {
+  local file files root names=""
+  command -v git >/dev/null 2>&1 || return 0
+  # A git hook exports the repository it runs for; this check is about the current directory.
+  root="$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git rev-parse --show-toplevel 2>/dev/null)" || return 0
+  [ "$root" -ef . ] || return 0
+  # No optional locks: git must not refresh the index either.
+  files="$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git --no-optional-locks diff --no-ext-diff \
+    --name-only --diff-filter=M HEAD -- config/app config/agent config/domain 2>/dev/null)" || return 0
+  while IFS= read -r file; do
+    [ -n "$file" ] || continue
+    names="${names}${names:+, }$file"
+  done <<<"$files"
+  if [ -n "$names" ]; then
+    warn v1.13 "Tracked configuration files have local edits: $names." \
+      "Move the edits to the override directory: Qubex settings of app/workflow.yaml and the qubex entry of app/plugins.yaml to config.d/plugins/qubex.yaml, any other file to the same path under config.d. Then restore the tracked files."
+  fi
+}
+
+check_native_home() {
+  if lookup QDASH_HOME && [ -n "$home_dir" ] && [ -d "$home_dir/data/mongo/db" ]; then
+    error v1.13 "QDASH_HOME ($where) names a directory with data/mongo/db, the MongoDB data of a native qdash server start instance." \
+      "Do not share that home with Docker Compose, which stores MongoDB in data/mongo itself: unset QDASH_HOME, or point it at a directory of its own."
+  fi
+}
+
+check_client_url() {
+  local reference='\$\{?UI_PORT([^A-Za-z0-9_]|$)'
+  lookup CLIENT_URL && [ "$literal" = 0 ] || return 0
+  if [[ $value =~ $reference ]]; then
+    warn v1.13 "CLIENT_URL ($where) refers to UI_PORT, which QDASH_PORT replaces." \
+      "Remove CLIENT_URL when it is only the localhost address, its default, or refer to QDASH_PORT."
+  fi
+}
+
+check_compose_file() {
+  local separator=":" entry path has_root=0 has_build=0 files
+  [ -f deploy/compose.build.yaml ] || return 0
+  if lookup COMPOSE_PATH_SEPARATOR; then
+    separator="$value"
+  fi
+  lookup COMPOSE_FILE && expand_value COMPOSE_FILE || return 0
+  files="${value//"$separator"/$nl}"
+  while IFS= read -r entry; do
+    [ -n "$entry" ] || continue
+    path="$(absolute "$entry")"
+    case "$path" in
+    "$abs_dir/compose.yaml") has_root=1 ;;
+    "$abs_dir/deploy/compose.build.yaml") has_build=1 ;;
+    esac
+  done <<<"$files"
+  if [ "$has_root" = 1 ] && [ "$has_build" = 0 ]; then
+    warn v1.13 "COMPOSE_FILE ($where) lists compose.yaml without deploy/compose.build.yaml, so Docker Compose runs the published images instead of building this checkout." \
+      "Add deploy/compose.build.yaml right after compose.yaml."
+  fi
+}
+
+# scan_override FILE: KIND LINE NAME for each outdated part of a Compose override file. Services
+# count only as direct children of services:, since a volume may still use such a name.
+scan_override() {
+  awk '
+    { sub(/\r$/, "") }
+    /^[ \t]*#/ { next }
+    { sub(/[ \t]#.*$/, "") }
+    /^[ \t]*$/ { next }
+    {
+      match($0, /^ */)
+      indent = RLENGTH
+      text = $0
+      gsub(/["\047,\[\]]/, " ", text)
+      key = text
+      sub(/^ +/, "", key)
+      if (indent == 0) {
+        in_services = (key ~ /^services *:/)
+        child = 0
+      } else if (in_services) {
+        if (child == 0) child = indent
+        if (indent == child && key ~ /^(ui|deployment-service|calibration-migration|mongo-express|agent-runtime-auth|agent-exec) *:/) {
+          sub(/ *:.*$/, "", key)
+          print "service", NR, key
+        }
+      }
+      if (match(text, /src\/qdash\/(api|workflow)\/Dockerfile/))
+        print "dockerfile", NR, substr(text, RSTART, RLENGTH)
+      if (text ~ /(^|[ \/])start_worker\.py( |$)/) print "command", NR, "start_worker.py"
+      if (text ~ /(^| )main:app( |$)/) print "command", NR, "main:app"
+    }
+  ' "$1"
+}
+
+check_compose_override() {
+  local file kind line name findings
+  for file in compose.override.yaml compose.override.yml; do
+    [ -f "$file" ] || continue
+    if [ ! -r "$file" ]; then
+      warn general "$file cannot be read, so it was not checked." "Make it readable, then run this check again."
+      continue
+    fi
+    findings="$(scan_override "$file")"
+    while read -r kind line name; do
+      case "$kind" in
+      service)
+        if [ "$name" = agent-exec ]; then
+          warn v1.12 "$file line $line overrides the agent-exec service, which was renamed." \
+            "Rename it to agent-sandbox, or remove it."
+        else
+          warn v1.12 "$file line $line overrides the $name service, which was removed." \
+            "Remove that service from $file."
+        fi
+        ;;
+      dockerfile)
+        warn v1.13 "$file line $line names $name, which was removed." \
+          "Build from ./Dockerfile with target: api or target: worker."
+        ;;
+      command)
+        warn v1.13 "$file line $line runs $name, which the images no longer contain." \
+          "Remove the command override, or use qdash worker start (worker) or qdash server start --external --no-ui --server gunicorn (API)."
+        ;;
+      esac
+    done <<<"$findings"
+  done
+}
+
+check_workflow_yaml() {
+  if [ -n "$override_dir" ] && [ -f "$override_dir/app/workflow.yaml" ]; then
+    warn v1.13 "$override_label/app/workflow.yaml still works, but the Qubex settings (seed_import, params_updater, github) moved to the qubex plugin." \
+      "Move them under config: in plugins/qubex.yaml of the override directory (config.d/plugins/qubex.yaml by default), which wins over app/workflow.yaml."
+  fi
+}
+
+load_env
+find_home
+find_override_dir
+
+check_mongo_version
+
+removed v1.5 CALTASKS_PATH "Remove it. Add custom tasks with CALIB_TASKS_EXTRA_PATHS."
+
+for name in OLLAMA_BASE_URL OLLAMA_API_KEY VLLM_BASE_URL VLLM_API_KEY; do
+  removed v1.10 "$name" \
+    "Configure the endpoint with the OPENAI_COMPATIBLE_BASE_URL_* and OPENAI_COMPATIBLE_API_KEY_* pairs (base URLs include /v1), then remove it."
+done
+unused v1.10 "these services publish no host port. Use /api and /prefect on the QDash port." \
+  MONGO_PORT MONGO_EXPRESS_PORT POSTGRES_PORT PREFECT_PORT DEPLOYMENT_SERVICE_PORT
+# compose.yaml of v1.10.0 fixed the first one to /api and dropped the others.
+unused v1.10 "the browser reaches the API and Prefect through Caddy, on the QDash port." \
+  NEXT_PUBLIC_API_URL NEXT_PUBLIC_PREFECT_URL NEXT_PUBLIC_COPILOT_ENABLED INTERNAL_API_URL
+
+for pair in QDASH_COPILOT_PROFILE:QDASH_AGENT_PROFILE COPILOT_CONFIG_PATH:AGENT_CONFIG_PATH; do
+  renamed v1.11 "${pair%%:*}" "${pair#*:}"
+done
+
+check_default_backend
+check_tasks_path
+check_backend_yaml config ./config
+check_backend_yaml "$override_dir" "$override_label"
+for name in SLACK_BOT_TOKEN SLACK_CHANNEL_ID SLACK_AGENT_CHANNEL_ID SLACK_WEBHOOK_URL; do
+  removed v1.12 "$name" "Rename it to QDASH_$name, or remove it to keep Slack silent."
+done
+removed v1.12 SLACK_FORUM_CHANNEL_ID \
+  "Remove it: Forum events post to QDASH_SLACK_CHANNEL_ID; select events with QDASH_SLACK_EVENTS."
+for name in SLACK_FORUM_NOTIFICATION SLACK_AGENT_NOTIFICATION; do
+  removed v1.12 "$name" "Remove it, and list the events to post in QDASH_SLACK_EVENTS."
+done
+removed v1.12 SLACK_APP_TOKEN "Remove it: the qdash-slack plugin needs no app token."
+renamed v1.12 NEXT_PUBLIC_DEFAULT_THEME DEFAULT_THEME
+for name in SOCKET MEMORY_LIMIT CPU_LIMIT; do
+  renamed v1.12 "AGENT_EXEC_$name" "AGENT_SANDBOX_$name"
+done
+removed v1.12 NEXT_ALLOWED_DEV_ORIGINS "Remove it: the UI no longer runs on Next.js."
+
+check_legacy_dir "MongoDB data" data/mongo MONGO_DATA_PATH mongo_data/data/db mongo_data
+check_legacy_dir "PostgreSQL data" data/postgres POSTGRES_DATA_PATH postgres_data
+check_legacy_dir "calibration data" data/calib CALIB_DATA_PATH calib_data
+check_legacy_dir "configuration overrides" config.d \
+  "QDASH_CONFIG_OVERRIDE_DIR QDASH_CONFIG_OVERRIDE_PATH" config.local
+check_legacy_dir "Qubex configuration tree" data/plugins/qubex \
+  "QUBEX_CONFIG_PATH CONFIG_PATH" config/qubex-config qubex-config
+check_qubex_tree
+check_qubex_config_path
+check_native_home
+renamed v1.13 UI_PORT QDASH_PORT
+renamed v1.13 QDASH_CONFIG_OVERRIDE_PATH QDASH_CONFIG_OVERRIDE_DIR
+check_client_url
+check_compose_file
+check_compose_override
+check_workflow_yaml
+check_config_edits
+
+finish

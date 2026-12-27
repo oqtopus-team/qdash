@@ -859,6 +859,13 @@ tasks:
     cmds:
       - bash "{{.ROOT_DIR}}/scripts/migrate-layout.sh" {{.CLI_ARGS}}
 
+  check-upgrade:
+    desc: >-
+      Check .env, data directories, config/, and compose.override.yaml for changes an upgrade
+      needs; read-only
+    cmds:
+      - bash "{{.ROOT_DIR}}/scripts/check-upgrade.sh" {{.CLI_ARGS}}
+
   check-deploy-config:
     internal: true
     cmds:

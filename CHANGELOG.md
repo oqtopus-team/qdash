@@ -43,6 +43,8 @@ v1.12.x `task deploy` deployment in this order:
    ```
 
 4. **Check `.env` and `compose.override.yaml`:**
+   - Run `bash scripts/check-upgrade.sh` (or `task check-upgrade`) for a read-only report on
+     `.env`, data directories, and `compose.override.yaml`.
    - Keep `ENV` unchanged so Compose keeps using existing named volumes (such as
      `agent-runtime-state`).
    - Keep `MONGO_VERSION` at the running MongoDB release.
