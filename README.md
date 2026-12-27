@@ -5,13 +5,14 @@
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg?style=flat)](https://opensource.org/licenses/Apache-2.0)
 [![Slack](https://img.shields.io/badge/Slack-OQTOPUS-pink.svg?logo=slack&style=flat)](https://join.slack.com/t/oqtopus/shared_invite/zt-3bpjb7yc3-Vg8IYSMY1m5wV3DR~TMSnw)
 [![Documentation](docs/public/images/qdash-docs-badge.svg)](https://oqtopus-team.github.io/qdash/)
+[![Live Demo](docs/public/images/qdash-demo-badge.svg)](https://oqtopus-team.github.io/qdash/demo/)
 
 QDash is an open-source platform for automating and managing qubit calibration. It brings
 calibration workflows, measurement results, and parameter provenance together in one place.
 
 <img src="docs/public/images/qdash-demo.gif" alt="QDash calibration demo" width="100%" />
 
-[Watch the demo with sound](https://oqtopus-team.github.io/qdash/user-guide/what-is-qdash/#demo)
+[Try the live demo](https://oqtopus-team.github.io/qdash/demo/) (read-only, no setup required) · [Watch the demo with sound](https://oqtopus-team.github.io/qdash/user-guide/what-is-qdash/#demo)
 
 ## Features
 
@@ -34,7 +35,10 @@ built on `qdash-plugin-sdk`.
 
 ## Getting Started
 
-For development, follow [Local Development](#local-development). It requires only Git and mise.
+To explore the interface before installing, open the
+[live demo](https://oqtopus-team.github.io/qdash/demo/) (read-only snapshot from the 16-qubit Qubex
+emulator). For development, follow [Local Development](#local-development). It requires only Git and
+mise.
 
 ### Deploy with Docker Compose
 
