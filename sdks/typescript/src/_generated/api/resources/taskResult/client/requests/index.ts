@@ -6,6 +6,7 @@ export type { GetHistoricalQubitTaskResultsRequest } from "./GetHistoricalQubitT
 export type { GetLatestCouplingTaskResultsRequest } from "./GetLatestCouplingTaskResultsRequest.js";
 export type { GetLatestQubitTaskResultsRequest } from "./GetLatestQubitTaskResultsRequest.js";
 export type { GetQubitTaskHistoryRequest } from "./GetQubitTaskHistoryRequest.js";
+export type { GetTaskResultFigureRequest } from "./GetTaskResultFigureRequest.js";
 export type { GetTimeseriesTaskResultsRequest } from "./GetTimeseriesTaskResultsRequest.js";
 export type { ListTaskResultsRequest } from "./ListTaskResultsRequest.js";
 export type { TaskResultExcludeRequest } from "./TaskResultExcludeRequest.js";

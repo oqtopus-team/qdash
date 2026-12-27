@@ -1,7 +1,7 @@
 """Schema definitions for task_result router."""
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -72,6 +72,13 @@ class TaskResultListItem(BaseModel):
     username: str = ""
     message: str = ""
     has_stack_trace: bool = False
+    figure_count: int = Field(
+        default=0,
+        description=(
+            "Number of figures; each index below it names one under "
+            "/task-results/{task_id}/figures/{figure_index}"
+        ),
+    )
     source_task_id: str | None = None
     invocation: TaskInvocation | None = Field(default=None, description=_INVOCATION)
     warnings: list[TaskWarning] = Field(default_factory=list, description=_WARNINGS)
@@ -84,10 +91,23 @@ class TaskResultListResponse(BaseModel):
     """Paginated task result list response."""
 
     items: list[TaskResultListItem]
-    total: int
+    total: int = Field(
+        description=(
+            "Number of matching results; the number of returned items when include_counts is false"
+        )
+    )
     skip: int
     limit: int
-    status_counts: dict[str, int]
+    status_counts: dict[str, int] = Field(
+        description="Matching results by status; empty when include_counts is false"
+    )
+    next_cursor: str | None = Field(
+        default=None,
+        description=(
+            "Cursor of the page that follows this one; absent when the page is not full or "
+            "ends with a result that has no start time"
+        ),
+    )
 
 
 class TimeSeriesProjection(BaseModel):
@@ -159,7 +179,24 @@ class TaskResultPaginationParams(BaseModel):
     """Page of the cross-task result list."""
 
     skip: int = Field(default=0, ge=0, description="Number of rows to skip")
-    limit: int = Field(default=50, ge=1, le=100, description="Maximum rows to return")
+    limit: int = Field(default=50, ge=1, le=500, description="Maximum rows to return")
+    include_counts: bool = Field(
+        default=True,
+        description=(
+            "Include status counts and total count. When false, they are not computed: "
+            "status_counts is empty and total is the number of returned items."
+        ),
+    )
+    sort_order: Literal["desc", "asc"] = Field(
+        default="desc", description="Sort direction by start_at"
+    )
+    cursor: str | None = Field(
+        default=None,
+        description=(
+            "Opaque pagination cursor from a previous response with the same filters and "
+            "sort_order. The page starts after that response, and skip is ignored."
+        ),
+    )
 
 
 class TimeSeriesTaskResultParams(BaseModel):

@@ -67,6 +67,7 @@ export * from "./taskFile/client/requests/index.js";
 export * as taskFile from "./taskFile/index.js";
 export * from "./taskResult/client/requests/index.js";
 export * as taskResult from "./taskResult/index.js";
+export * from "./taskResult/types/index.js";
 export * from "./topology/client/requests/index.js";
 export * as topology from "./topology/index.js";
 export * from "./userAvatar/client/requests/index.js";

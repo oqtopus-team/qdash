@@ -69,12 +69,21 @@ def _call_route(client: TestClient, path: str, **kwargs: Any) -> None:
 
 
 def test_task_result_models_default_and_bound_like_the_old_parameters() -> None:
-    assert TaskResultPaginationParams().model_dump() == {"skip": 0, "limit": 50}
+    assert TaskResultPaginationParams().model_dump() == {
+        "skip": 0,
+        "limit": 50,
+        "include_counts": True,
+        "sort_order": "desc",
+        "cursor": None,
+    }
     assert all(value is None for value in TaskResultFilterParams().model_dump().values())
+    assert TaskResultPaginationParams(limit=500).limit == 500
     with pytest.raises(ValidationError):
-        TaskResultPaginationParams(limit=101)
+        TaskResultPaginationParams(limit=501)
     with pytest.raises(ValidationError):
         TaskResultPaginationParams(skip=-1)
+    with pytest.raises(ValidationError):
+        TaskResultPaginationParams.model_validate({"sort_order": "oldest"})
 
 
 def test_forum_models_keep_the_open_status_default_and_patterns() -> None:
@@ -94,7 +103,15 @@ def test_task_result_list_combines_filter_and_pagination_params(
     _call_route(
         test_client,
         "/task-results",
-        params={"status": "failed", "step_id": "s1", "skip": 2, "limit": 5, "unknown": "x"},
+        params={
+            "status": "failed",
+            "step_id": "s1",
+            "skip": 2,
+            "limit": 5,
+            "sort_order": "asc",
+            "cursor": "abc",
+            "unknown": "x",
+        },
     )
 
     [(name, _, kwargs)] = service.calls
@@ -104,6 +121,18 @@ def test_task_result_list_combines_filter_and_pagination_params(
     assert kwargs["step_id"] == "s1"
     assert kwargs["chip_id"] is None
     assert (kwargs["skip"], kwargs["limit"]) == (2, 5)
+    assert kwargs["include_counts"] is True
+    assert kwargs["sort_order"] == "asc"
+    assert kwargs["cursor"] == "abc"
+
+
+def test_task_result_list_answers_400_to_an_invalid_cursor(
+    app: FastAPI, test_client: TestClient
+) -> None:
+    response = test_client.get("/task-results", params={"cursor": "not a cursor"})
+
+    assert response.status_code == 400, response.text
+    assert response.json() == {"detail": "Invalid cursor"}
 
 
 @pytest.mark.parametrize(

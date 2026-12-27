@@ -1,10 +1,17 @@
 """Tests for the repository of API reads and edits of stored task results."""
 
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
+
+import mongomock
+import pytest
 
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
-from qdash.repository.task_result_record import MongoTaskResultRecordRepository
+from qdash.repository.task_result_record import (
+    MongoTaskResultRecordRepository,
+    TaskResultPosition,
+)
 
 PROJECT_ID = "proj-1"
 DAY = datetime(2026, 5, 5, tzinfo=UTC)
@@ -60,6 +67,155 @@ def test_list_rows_pages_newest_first_and_breaks_ties_by_task_id(init_db: Any) -
     assert [row.task_id for row in rest] == ["old"]
 
 
+def test_list_rows_pages_oldest_first_and_breaks_ties_in_reverse(init_db: Any) -> None:
+    _insert("new", start_at=DAY.replace(hour=8))
+    _insert("tie-b", start_at=DAY.replace(hour=5))
+    _insert("tie-a", start_at=DAY.replace(hour=5))
+    _insert("other-project", project_id="proj-2", start_at=DAY.replace(hour=1))
+    repo = MongoTaskResultRecordRepository()
+
+    first = repo.list_rows({"project_id": PROJECT_ID}, skip=0, limit=2, sort_order="asc")
+    rest = repo.list_rows({"project_id": PROJECT_ID}, skip=2, limit=2, sort_order="asc")
+
+    assert [row.task_id for row in first] == ["tie-b", "tie-a"]
+    assert [row.task_id for row in rest] == ["new"]
+
+
+def _list_pipeline(
+    monkeypatch: pytest.MonkeyPatch,
+    query: dict[str, Any],
+    *,
+    skip: int = 0,
+    sort_order: Literal["desc", "asc"] = "desc",
+    after: TaskResultPosition | None = None,
+) -> list[dict[str, Any]]:
+    """The stages ``list_rows`` sends to MongoDB."""
+    sent: list[list[dict[str, Any]]] = []
+
+    def record(self: Any, pipeline: list[dict[str, Any]], **_: Any) -> Iterator[dict[str, Any]]:
+        sent.append(pipeline)
+        return iter(())
+
+    monkeypatch.setattr(mongomock.Collection, "aggregate", record)
+    MongoTaskResultRecordRepository().list_rows(
+        query, skip=skip, limit=2, sort_order=sort_order, after=after
+    )
+    [pipeline] = sent
+    return pipeline
+
+
+@pytest.mark.parametrize(
+    ("sort_order", "sort"),
+    [
+        ("desc", [("start_at", -1), ("task_id", 1)]),
+        ("asc", [("start_at", 1), ("task_id", -1)]),
+    ],
+)
+def test_list_rows_sorts_along_the_index_in_both_directions(
+    init_db: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    sort_order: Literal["desc", "asc"],
+    sort: list[tuple[str, int]],
+) -> None:
+    pipeline = _list_pipeline(
+        monkeypatch, {"project_id": PROJECT_ID}, skip=4, sort_order=sort_order
+    )
+
+    assert [next(iter(stage)) for stage in pipeline] == [
+        "$match",
+        "$sort",
+        "$skip",
+        "$limit",
+        "$project",
+    ]
+    assert list(pipeline[1]["$sort"].items()) == sort
+
+
+def test_list_rows_seeks_to_the_position_it_continues_from(
+    init_db: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    query = {"project_id": PROJECT_ID, "start_at": {"$gte": DAY}}
+    after = TaskResultPosition(start_at=DAY, task_id="t")
+
+    newest_first = _list_pipeline(monkeypatch, query, after=after)
+    oldest_first = _list_pipeline(monkeypatch, query, after=after, sort_order="asc")
+
+    assert newest_first[0]["$match"] == {
+        "$and": [
+            query,
+            {"start_at": {"$not": {"$gt": DAY}}},
+            {
+                "$or": [
+                    {"start_at": {"$lt": DAY}},
+                    {"start_at": DAY, "task_id": {"$gt": "t"}},
+                    {"start_at": None},
+                ]
+            },
+        ]
+    }
+    assert oldest_first[0]["$match"] == {
+        "$and": [
+            query,
+            {"start_at": {"$gte": DAY}},
+            {
+                "$or": [
+                    {"start_at": {"$gt": DAY}},
+                    {"start_at": DAY, "task_id": {"$lt": "t"}},
+                ]
+            },
+        ]
+    }
+    assert all("$skip" not in stage for stage in newest_first)
+
+
+@pytest.mark.parametrize(
+    ("sort_order", "expected"),
+    [("desc", ["tie-b", "tie-c", "old", "undated"]), ("asc", ["new"])],
+)
+def test_list_rows_continues_behind_a_position_within_a_tie(
+    init_db: Any, sort_order: Literal["desc", "asc"], expected: list[str]
+) -> None:
+    tie = DAY.replace(hour=5)
+    _insert("new", start_at=DAY.replace(hour=8))
+    for task_id in ("tie-a", "tie-b", "tie-c"):
+        _insert(task_id, start_at=tie)
+    _insert("old", start_at=DAY.replace(hour=1))
+    _insert("undated")
+    TaskResultHistoryDocument.get_collection().update_one(
+        {"task_id": "undated"}, {"$set": {"start_at": None}}
+    )
+    _insert("elsewhere", project_id="proj-2", start_at=tie)
+
+    rows = MongoTaskResultRecordRepository().list_rows(
+        {"project_id": PROJECT_ID},
+        skip=0,
+        limit=10,
+        sort_order=sort_order,
+        after=TaskResultPosition(start_at=tie, task_id="tie-a"),
+    )
+
+    assert [row.task_id for row in rows] == expected
+
+
+def test_list_rows_reduces_the_stack_trace_and_figures_inside_mongodb(init_db: Any) -> None:
+    _insert("failed", stack_trace="Traceback", figure_path=["a.png", "", "  ", None, "b.png"])
+    _insert("legacy", stack_trace=None, figure_path=None)
+    _insert("plain")
+    TaskResultHistoryDocument.get_collection().update_one(
+        {"task_id": "plain"}, {"$unset": {"stack_trace": "", "figure_path": ""}}
+    )
+
+    rows = MongoTaskResultRecordRepository().list_rows({"project_id": PROJECT_ID}, skip=0, limit=10)
+
+    assert [(row.task_id, row.has_stack_trace, row.figure_count) for row in rows] == [
+        ("failed", True, 2),
+        ("legacy", False, 0),
+        ("plain", False, 0),
+    ]
+    # Neither the text nor the paths leave MongoDB.
+    assert all((row.stack_trace, row.figure_path) == ("", []) for row in rows)
+
+
 def test_count_by_status_groups_every_match(init_db: Any) -> None:
     _insert("ok-1")
     _insert("ok-2")
@@ -69,6 +225,18 @@ def test_count_by_status_groups_every_match(init_db: Any) -> None:
     counts = MongoTaskResultRecordRepository().count_by_status({"project_id": PROJECT_ID})
 
     assert counts == {"completed": 2, "failed": 1}
+
+
+def test_get_figure_paths_is_scoped_to_the_project(init_db: Any) -> None:
+    _insert("two", figure_path=["a.png", "b.png"])
+    _insert("null", figure_path=None)
+    _insert("elsewhere", project_id="proj-2", figure_path=["c.png"])
+    repo = MongoTaskResultRecordRepository()
+
+    assert repo.get_figure_paths(project_id=PROJECT_ID, task_id="two") == ["a.png", "b.png"]
+    assert repo.get_figure_paths(project_id=PROJECT_ID, task_id="null") == []
+    assert repo.get_figure_paths(project_id=PROJECT_ID, task_id="elsewhere") is None
+    assert repo.get_figure_paths(project_id=PROJECT_ID, task_id="missing") is None
 
 
 def test_list_re_executions_returns_children_of_the_source_in_the_project(
