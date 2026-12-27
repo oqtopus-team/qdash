@@ -823,7 +823,7 @@ def test_representative_without_stored_readout_uses_other_candidates(monkeypatch
     for name in ("readout_frequency", "readout_amplitude"):
         spec = CheckResonatorQubitMapping.input_spec[name]
         assert spec.resolution == "database_optional"
-        spec.validate_effective_value(name, None)  # the executor accepts no value
+        spec.validate_effective_value(name, None)  # the task runner accepts no value
         assert task.input_parameters[name].value is None
 
     run_result = task.run(backend, "0")

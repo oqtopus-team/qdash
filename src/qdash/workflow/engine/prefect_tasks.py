@@ -34,9 +34,9 @@ initialize_repository()
 
 
 def _require_execution_record(returned: ExecutionRecord | None) -> ExecutionRecord:
-    """Return the executor's ExecutionRecord, which it always returns when given one."""
+    """Return the task runner's ExecutionRecord, which it always returns when given one."""
     if returned is None:
-        raise RuntimeError("Executor returned no ExecutionRecord")
+        raise RuntimeError("Task runner returned no ExecutionRecord")
     return returned
 
 
@@ -48,15 +48,15 @@ def run_task_for_qid(
     task_instance: BaseTask,
     qid: str,
 ) -> tuple[ExecutionRecord, TaskRunContext]:
-    """Run one calibration task for ``qid`` through the TaskRunContext's executor."""
+    """Run one calibration task for ``qid`` through the TaskRunContext's task runner."""
     logger = get_run_logger()
     logger.debug("Starting task execution: session_id=%s", task_context.id)
 
     task_name = task_instance.get_name()
 
     try:
-        # Execute via TaskRunContext's executor
-        returned, _result = task_context.executor.execute(
+        # Execute via TaskRunContext's task runner
+        returned, _result = task_context.runner.execute(
             task=task_instance,
             backend=backend,
             execution_record=execution_record,
@@ -83,10 +83,10 @@ def run_task_batch(
     qids: list[str],
     mux_fanout: dict[str, list[str]] | None = None,
 ) -> tuple[ExecutionRecord, TaskRunContext]:
-    """Run one calibration task once for all ``qids`` through the TaskRunContext's executor.
+    """Run one calibration task once for all ``qids`` through the TaskRunContext's task runner.
 
     ``mux_fanout`` opts the batch into MUX-level fan-out; see
-    ``TaskExecutor.execute_batch``.
+    ``TaskRunner.execute_batch``.
     """
     logger = get_run_logger()
     logger.debug("Starting batch task execution: session_id=%s", task_context.id)
@@ -96,7 +96,7 @@ def run_task_batch(
     try:
         # Execute once via its batch runner so the backend can build one hardware-aware
         # experiment for the whole qid group.
-        returned, _results = task_context.executor.execute_batch(
+        returned, _results = task_context.runner.execute_batch(
             task=task_instance,
             backend=backend,
             execution_record=execution_record,

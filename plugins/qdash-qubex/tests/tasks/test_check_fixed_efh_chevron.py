@@ -21,8 +21,8 @@ from qubex.experiment.models.result import Result
 from qdash.datamodel.task import TaskStatusModel
 from qdash.plugin_sdk import RunResult
 from qdash.workflow.calibtasks.instances import generate_task_instances
-from qdash.workflow.engine.task.executor import TaskExecutor
 from qdash.workflow.engine.task.result_saver import ResultSaver
+from qdash.workflow.engine.task.runner import TaskRunner
 from qdash_qubex.tasks.one_qubit_fine import check_ef_chevron, check_fh_chevron
 
 if TYPE_CHECKING:
@@ -167,9 +167,9 @@ def test_cannot_replay_a_snapshot_without_fixed_drive_parameters(
     task.run_overrides = overrides
     snapshot_loader = MagicMock()
     snapshot_loader.get_snapshot.return_value = ({}, {"shots": {"value": 256}})
-    state_manager = MagicMock()
-    executor = TaskExecutor(
-        state_manager=state_manager,
+    state = MagicMock()
+    task_runner = TaskRunner(
+        state=state,
         calib_dir="/tmp/calib",
         execution_id="exec-1",
         task_manager_id="tm-1",
@@ -177,9 +177,9 @@ def test_cannot_replay_a_snapshot_without_fixed_drive_parameters(
     )
 
     with pytest.raises(ValueError, match="needs a fixed-chevron snapshot"):
-        executor.execute_task(task, backend, "0")
+        task_runner.execute_task(task, backend, "0")
 
-    state_manager.put_run_parameters.assert_not_called()
+    state.put_run_parameters.assert_not_called()
     experiment.modified_frequencies.assert_not_called()
 
 
@@ -268,13 +268,13 @@ def test_accepted_results_support_optional_calibration_writeback(
     else:
         assert result.output_parameters["charging_energy"].value == pytest.approx(0.24, abs=1e-5)
 
-    state_manager = MagicMock()
-    state_manager.get_task.return_value = SimpleNamespace(
+    state = MagicMock()
+    state.get_task.return_value = SimpleNamespace(
         output_parameters=result.output_parameters, status=TaskStatusModel.RUNNING
     )
     execution: Any = SimpleNamespace(execution_id="exec-1", chip_id="chip-1", project_id="p1")
     saver = ResultSaver(
-        state_manager, "alice", "/tmp/calib", "tm-1", update_calibration_parameters=writeback
+        state, "alice", "/tmp/calib", "tm-1", update_calibration_parameters=writeback
     )
     with (
         patch("qdash.repository.MongoQubitCalibrationRepository") as repository,

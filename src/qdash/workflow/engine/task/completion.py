@@ -1,6 +1,6 @@
 """Complete each measured qid of a run: postprocess, accept, record, and fan out.
 
-``TaskExecutor`` measures a single qid or a batch, then hands each measured qid to
+``TaskRunner`` measures a single qid or a batch, then hands each measured qid to
 :class:`TargetCompleter`, so a single run's qid and every batch qid complete the same way.
 """
 

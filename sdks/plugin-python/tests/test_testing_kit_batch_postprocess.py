@@ -1,4 +1,4 @@
-"""The conformance kit postprocesses a batch result as the executor does: by the runner's
+"""The conformance kit postprocesses a batch result as the task runner does: by the runner's
 ``postprocess``, or by the task's when the runner returns ``None``."""
 
 from __future__ import annotations

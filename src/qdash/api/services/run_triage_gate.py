@@ -204,7 +204,7 @@ def _flags_of(result: GateTaskResult) -> list[TriageFlag]:
 def is_validation_failure(result: GateTaskResult) -> bool:
     """Whether a failed task was rejected by its postprocess rather than by a code error.
 
-    The executor records the traceback of the error, which names
+    The task runner records the traceback of the error, which names
     ``PostprocessValidationError`` for a rejected result; the message alone is the rejection
     text and does not say so.
     """

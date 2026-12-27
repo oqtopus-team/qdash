@@ -14,7 +14,7 @@ import pytest
 from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.task import QubitTaskModel, TaskStatusModel
 from qdash.plugin_sdk import RunParameterModel
-from qdash.workflow.engine.task.executor import TaskExecutor
+from qdash.workflow.engine.task.runner import TaskRunner
 from qdash_qubex.tasks._runtime import batch_inputs
 from qdash_qubex.tasks.cw import check_qubit_spectroscopy
 from qdash_qubex.tasks.cw._qubit_spectroscopy import (
@@ -110,7 +110,7 @@ def _fake_shim(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 
 
 def _run(task: CheckQubitSpectroscopy, backend: Any, qids: list[str]) -> Any:
-    """Resolve each qid's inputs and run parameters, then run the batch, as the executor does."""
+    """Resolve each qid's inputs and run parameters, then run the batch, as the task runner does."""
     for qid in qids:
         task.batch_runner.resolve_inputs(cast("QubexBackend", backend), qid)
         task.resolve_run_parameters(cast("QubexBackend", backend), qid)
@@ -290,7 +290,7 @@ def test_batch_without_multiplexing_measures_each_qubit_with_its_own_inputs(monk
     assert set(result.raw_result) == {"Q00", "Q01"}
 
 
-def test_executor_records_each_qubits_own_window_sweep(monkeypatch) -> None:
+def test_task_runner_records_each_qubits_own_window_sweep(monkeypatch) -> None:
     """The run parameters recorded per qid are the window sweeps the batch measures."""
     task, _ = _task(monkeypatch)
     calls = _fake_shim(monkeypatch)
@@ -304,16 +304,16 @@ def test_executor_records_each_qubits_own_window_sweep(monkeypatch) -> None:
         "create_qubit_marked_figure",
         lambda *_args, **_kwargs: go.Figure(),
     )
-    state_manager = MagicMock()
-    state_manager.get_task.return_value = QubitTaskModel(
+    state = MagicMock()
+    state.get_task.return_value = QubitTaskModel(
         name="CheckQubitSpectroscopy", qid="0", task_id="task-001", status=TaskStatusModel.RUNNING
     )
     result_processor = MagicMock()
     result_processor.attach_metadata.return_value = {}
     data_saver = MagicMock()
     data_saver.save_figures.return_value = ([], [])
-    executor = TaskExecutor(
-        state_manager=state_manager,
+    task_runner = TaskRunner(
+        state=state,
         calib_dir="/tmp/calib",
         execution_id="exec-001",
         task_manager_id="tm-001",
@@ -321,14 +321,14 @@ def test_executor_records_each_qubits_own_window_sweep(monkeypatch) -> None:
         data_saver=data_saver,
     )
 
-    _, results = executor.execute_batch(
+    _, results = task_runner.execute_batch(
         task, cast("Any", FakeBackend(FakeExperiment())), ["0", "1"]
     )
 
     assert all(result.success for result in results.values())
     recorded = {
         call.args[3]: tuple(call.args[1]["frequency_range"]["value"])
-        for call in state_manager.put_run_parameters.call_args_list
+        for call in state.put_run_parameters.call_args_list
     }
     # Q00's window is [4.0, 4.4] GHz and Q01's [4.1, 4.5] GHz.
     assert recorded == {
@@ -352,13 +352,13 @@ def test_batch_inputs_hook_narrows_the_sweep_without_multiplexing(monkeypatch) -
     assert set(task._batch_qubit_inputs) == {"3"}
 
 
-def _executor(state_manager: MagicMock) -> TaskExecutor:
+def _task_runner(state: MagicMock) -> TaskRunner:
     result_processor = MagicMock()
     result_processor.attach_metadata.return_value = {}
     data_saver = MagicMock()
     data_saver.save_figures.return_value = ([], [])
-    return TaskExecutor(
-        state_manager=state_manager,
+    return TaskRunner(
+        state=state,
         calib_dir="/tmp/calib",
         execution_id="exec-001",
         task_manager_id="tm-001",
@@ -368,7 +368,7 @@ def _executor(state_manager: MagicMock) -> TaskExecutor:
 
 
 @pytest.mark.parametrize("missing_for_q04", [False, True])
-def test_executor_runs_a_sequential_batch_across_muxes_from_stored_inputs(
+def test_task_runner_runs_a_sequential_batch_across_muxes_from_stored_inputs(
     monkeypatch, missing_for_q04: bool
 ) -> None:
     """Regression: without multiplexing the batch never reads the shared input parameters."""
@@ -386,15 +386,13 @@ def test_executor_runs_a_sequential_batch_across_muxes_from_stored_inputs(
         "create_qubit_marked_figure",
         lambda *_args, **_kwargs: go.Figure(),
     )
-    state_manager = MagicMock()
-    state_manager.get_task.return_value = QubitTaskModel(
+    state = MagicMock()
+    state.get_task.return_value = QubitTaskModel(
         name="CheckQubitSpectroscopy", qid="0", task_id="task-001", status=TaskStatusModel.RUNNING
     )
     exp = FakeExperiment()
 
-    _, results = _executor(state_manager).execute_batch(
-        task, cast("Any", FakeBackend(exp)), ["0", "4"]
-    )
+    _, results = _task_runner(state).execute_batch(task, cast("Any", FakeBackend(exp)), ["0", "4"])
 
     assert shim_calls == []
     assert task.input_parameters["readout_amplitude"].value is None
@@ -417,7 +415,7 @@ def test_executor_runs_a_sequential_batch_across_muxes_from_stored_inputs(
         assert set(results) == {"0", "4"}
     recorded = {
         call.args[3]: tuple(call.args[1]["frequency_range"]["value"])
-        for call in state_manager.put_run_parameters.call_args_list
+        for call in state.put_run_parameters.call_args_list
     }
     assert recorded["0"] == pytest.approx((4.0, 4.4, 0.005))
 

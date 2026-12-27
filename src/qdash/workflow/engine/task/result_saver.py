@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from qdash.datamodel.task import BaseTaskResultModel
     from qdash.plugin_sdk import BaseBackend
     from qdash.workflow.engine.execution.record import ExecutionRecord
-    from qdash.workflow.engine.task.state_manager import TaskStateManager
+    from qdash.workflow.engine.task.state import TaskState
     from qdash.workflow.engine.task.types import TaskProtocol
 
 logger = logging.getLogger(__name__)
@@ -79,7 +79,7 @@ class PersistencePlan:
 def _is_publishable_task(task_model: BaseTaskResultModel) -> bool:
     """Whether a task result may write calibration values; a failed one never does.
 
-    The executor rolls back a failed task's outputs, so this only guards a caller
+    The task runner rolls back a failed task's outputs, so this only guards a caller
     that saves a failed result anyway.
     """
     if task_model.status == TaskStatusModel.FAILED:
@@ -122,8 +122,8 @@ class ResultSaver:
 
     Parameters
     ----------
-    state_manager : TaskStateManager
-        Manager for task state (used to retrieve output parameters)
+    state : TaskState
+        Task state the output parameters are read from
     username : str
         Current username
     calib_dir : str
@@ -137,13 +137,13 @@ class ResultSaver:
 
     def __init__(
         self,
-        state_manager: TaskStateManager,
+        state: TaskState,
         username: str,
         calib_dir: str,
         task_manager_id: str,
         update_calibration_parameters: bool = True,
     ) -> None:
-        self._state_manager = state_manager
+        self._state = state
         self._username = username
         self._calib_dir = calib_dir
         self._task_manager_id = task_manager_id
@@ -164,7 +164,7 @@ class ResultSaver:
         if not backend.accepts_task(task):
             return
         task_name = task.get_name()
-        task_model = self._state_manager.get_task(task_name, task.get_task_type(), qid)
+        task_model = self._state.get_task(task_name, task.get_task_type(), qid)
         plan = self._build_persistence_plan(task, task_model.output_parameters)
 
         self._maybe_update_calibration_note(task, execution_record, qid, backend)
@@ -364,7 +364,7 @@ class ResultSaver:
         self, task: TaskProtocol, backend_name: str, qid: str, error: Exception
     ) -> None:
         """Append a ``backend_params_export_failed`` warning to the qid's task result."""
-        task_model = self._state_manager.get_task(task.get_name(), task.get_task_type(), qid)
+        task_model = self._state.get_task(task.get_name(), task.get_task_type(), qid)
         task_model.warnings = [
             *task_model.warnings,
             TaskWarning(

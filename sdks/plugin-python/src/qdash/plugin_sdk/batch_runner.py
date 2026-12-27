@@ -56,7 +56,7 @@ class BatchRunner(ABC):
     typically with ``functools.cached_property``.
 
     Batch execution runs neither the task's ``resolve_inputs`` nor its ``prepare_run``. For
-    each qid, after applying the qid's re-execution snapshot, the executor calls
+    each qid, after applying the qid's re-execution snapshot, the task runner calls
     :meth:`resolve_inputs`, records :meth:`input_parameters`, calls the task's
     ``resolve_run_parameters`` and records the run parameters, and then calls
     :meth:`record_run_parameters`. It then calls :meth:`prepare_mux_participants` and
@@ -82,12 +82,12 @@ class BatchRunner(ABC):
     def resolve_inputs(self, backend: Any, qid: str) -> None:
         """Resolve ``qid``'s own calibration inputs before its run parameters are recorded.
 
-        The executor calls this right after it applies ``qid``'s snapshot, so a
+        The task runner calls this right after it applies ``qid``'s snapshot, so a
         re-execution resolves the snapshot's inputs. The default does nothing.
         """
 
     def input_parameters(self, qid: str) -> Mapping[str, InputParameterModel] | None:
-        """The inputs resolved for ``qid``, which the executor records on its result.
+        """The inputs resolved for ``qid``, which the task runner records on its result.
 
         Return ``None`` when the runner resolved no inputs for ``qid``; the default.
         """
@@ -96,7 +96,7 @@ class BatchRunner(ABC):
     def record_run_parameters(self, qid: str) -> None:
         """Keep the run parameters the task just resolved and recorded for ``qid``.
 
-        The executor calls this after the task's ``resolve_run_parameters`` for ``qid``,
+        The task runner calls this after the task's ``resolve_run_parameters`` for ``qid``,
         while the task's ``run_parameters`` hold ``qid``'s values, so a runner whose
         qids may have different run parameters (each replaying its own snapshot) can
         measure each with its own. The default does nothing.
@@ -121,7 +121,7 @@ class BatchRunner(ABC):
     def post_run_parameters(self, qid: str) -> Mapping[str, RunParameterModel] | None:
         """``qid``'s run parameters when :meth:`run` changed them, else ``None``.
 
-        The executor re-records them on ``qid``'s result after :meth:`run`, also when
+        The task runner re-records them on ``qid``'s result after :meth:`run`, also when
         :meth:`run` raised, so a qid whose measurement differed from what was recorded
         before the run (such as a retry with a wider sweep) names what ran. The default
         returns ``None``.
@@ -145,7 +145,7 @@ class BatchRunner(ABC):
     ) -> PostProcessResult | None:
         """Postprocess ``qid`` from a batch ``run_result``, or return ``None`` to use ``task.postprocess``.
 
-        The executor calls this once for each qid of the batch, after
+        The task runner calls this once for each qid of the batch, after
         :meth:`extract_raw_data`. A runner overrides it when the batch result needs
         unwrapping before the task's single-qid ``postprocess`` can read it, such as
         a result that holds each qid's part separately or a qid the batch skipped.

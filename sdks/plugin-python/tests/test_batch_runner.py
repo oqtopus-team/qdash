@@ -296,7 +296,7 @@ def _check(task_cls: type[BaseTask], **kwargs: Any) -> PostProcessResult | None:
     return assert_task_conforms(task_cls, backend=backend, qid="3", **kwargs)
 
 
-def test_conformance_kit_runs_the_runner_lifecycle_as_the_executor_does(
+def test_conformance_kit_runs_the_runner_lifecycle_as_the_task_runner_does(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     created: list[RecordingRunner] = []

@@ -12,15 +12,15 @@ The engine is organized into layers:
      management, Prefect task execution and result merging
 
 2. **Task Execution** (task/)
-   - TaskRunContext: State container and executor of task runs
-   - TaskExecutor: Task lifecycle (resolve_inputs → run → postprocess)
-   - TaskStateManager: State transitions and parameter storage
+   - TaskRunContext: The task state and the TaskRunner of a set of targets
+   - TaskRunner: Task lifecycle (resolve_inputs → run → postprocess)
+   - TaskState: State transitions and parameter storage
    - TaskResultProcessor: R² and fidelity validation
    - TaskHistoryRecorder: History recording to MongoDB
 
 3. **Execution Management** (execution/)
    - ExecutionRecord: One Execution's state transitions and MongoDB persistence
-   - ExecutionStateManager: Execution state transitions
+   - ExecutionState: Execution state transitions
 
 4. **Scheduling** (scheduler/)
    - CRScheduler: 2-qubit (Cross-Resonance) scheduling with graph coloring
@@ -55,12 +55,12 @@ TaskRun  Exec   Backend
 Context  Record
            │
            ▼
-    TaskExecutor
+    TaskRunner
            │
     ┌──────┼──────┬──────┐
     ▼      ▼      ▼      ▼
-  State  Result History Data
-  Manager Processor Recorder Saver
+  Task   Result History Data
+  State  Processor Recorder Saver
 
 Usage Example
 -------------
@@ -89,7 +89,7 @@ from qdash.workflow.engine.config import CalibConfig
 
 # Execution components
 from qdash.workflow.engine.execution.record import ExecutionRecord
-from qdash.workflow.engine.execution.state_manager import ExecutionStateManager
+from qdash.workflow.engine.execution.state import ExecutionState
 from qdash.workflow.engine.runner import ExecutionRunner
 
 # Scheduler components
@@ -116,14 +116,14 @@ from qdash.workflow.engine.scheduler.one_qubit_types import (
 
 # Task components
 from qdash.workflow.engine.task.context import TaskRunContext
-from qdash.workflow.engine.task.executor import TaskExecutor
 from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
 from qdash.workflow.engine.task.result_processor import (
     FidelityValidationError,
     R2ValidationError,
     TaskResultProcessor,
 )
-from qdash.workflow.engine.task.state_manager import TaskStateManager
+from qdash.workflow.engine.task.runner import TaskRunner
+from qdash.workflow.engine.task.state import TaskState
 from qdash.workflow.engine.task.types import TaskExecutionError
 
 __all__ = [
@@ -138,7 +138,7 @@ __all__ = [
     "DefaultOrderingStrategy",
     "ExecutionRecord",
     "ExecutionRunner",
-    "ExecutionStateManager",
+    "ExecutionState",
     "FidelityValidationError",
     "MuxBatchScheduleResult",
     "MuxBatchStepInfo",
@@ -151,9 +151,9 @@ __all__ = [
     "OrderingContext",
     "R2ValidationError",
     "TaskExecutionError",
-    "TaskExecutor",
     "TaskHistoryRecorder",
     "TaskResultProcessor",
     "TaskRunContext",
-    "TaskStateManager",
+    "TaskRunner",
+    "TaskState",
 ]

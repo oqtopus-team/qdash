@@ -78,7 +78,7 @@ Qubex's `readout_duration` is session-scoped: set it in shared defaults (1024 ns
 A per-call value must agree. Spectroscopy uses its own pulse durations and does not expose this
 shared setting.
 
-Preprocessing resolves declared inputs from the database or allowed defaults, then the executor
+Preprocessing resolves declared inputs from the database or allowed defaults, then `TaskRunner`
 applies permitted explicit overrides. A required database input must exist even when an override
 is supplied. Forbidden overrides and batch input overrides are rejected.
 
@@ -125,7 +125,7 @@ fields are explicit overrides.
 step ID, and call ID. Ambiguous legacy results fail instead of selecting arbitrarily.
 Snapshots and their exemptions propagate to every step and isolated worker.
 
-The executor restores recorded input and run collections, merges explicit overrides, and marks
+`TaskRunner` restores recorded input and run collections, merges explicit overrides, and marks
 inputs resolved so preprocessing cannot reload current calibration. Missing required snapshot
 inputs fail; there is no silent fallback to today's database or YAML.
 

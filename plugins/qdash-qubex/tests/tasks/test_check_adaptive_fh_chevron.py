@@ -309,14 +309,14 @@ def test_registered_task_publishes_fh_and_fitted_energies(from_snapshot: bool) -
     result = task.postprocess(_backend(), "0", _result(fh_frequency))
     assert result.validation_error is None
     output = result.output_parameters
-    state_manager = MagicMock()
-    state_manager.get_task.return_value = SimpleNamespace(
+    state = MagicMock()
+    state.get_task.return_value = SimpleNamespace(
         output_parameters=output, status=TaskStatusModel.RUNNING
     )
     execution = SimpleNamespace(execution_id="exec-1", chip_id="chip-1", project_id="proj-1")
     backend = MagicMock()
     backend.name = "qubex"
-    saver = ResultSaver(state_manager, "alice", "/tmp/calib", "tm-1")
+    saver = ResultSaver(state, "alice", "/tmp/calib", "tm-1")
     with patch("qdash.repository.MongoQubitCalibrationRepository") as repository:
         repository.return_value.get_calibration_data_for_update.return_value = {}
         saver.save(task, cast("Any", execution), "0", backend)

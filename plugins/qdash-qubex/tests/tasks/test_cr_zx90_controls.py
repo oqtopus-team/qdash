@@ -175,7 +175,7 @@ def _run_task(
     exp: SimpleNamespace,
     monkeypatch: pytest.MonkeyPatch,
 ) -> tuple[PostProcessResult, MagicMock]:
-    """Run ``run`` and ``postprocess`` as TaskExecutor does after ``prepare_run``."""
+    """Run ``run`` and ``postprocess`` as TaskRunner does after ``prepare_run``."""
     save = MagicMock()
     monkeypatch.setattr(task, "save_calibration", save)
     backend = _backend(exp)

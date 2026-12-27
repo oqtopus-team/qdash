@@ -23,7 +23,7 @@ the same for a single run and a batch.
 Batch execution skips the task's ``resolve_inputs`` and ``prepare_run``, so each qubit's inputs
 are resolved from its own stored calibration (or its re-execution snapshot),
 exactly as the task's ``resolve_inputs`` resolves them, in the runner's ``resolve_inputs``; the
-executor records them on the qubit's result. Every qubit's calibration context is restored
+task runner records them on the qubit's result. Every qubit's calibration context is restored
 and checked before the first group is measured. A qubit whose inputs or context
 cannot be resolved, whose result Qubex left out (a failed fit), or whose group's
 call failed on its data fails alone or with its group; the other qubits keep their
@@ -213,7 +213,7 @@ class OneQubitBatchRunner(BatchRunner):
 
     The task keeps its own base class and returns one runner per task instance as its
     ``batch_runner`` (a ``functools.cached_property``, since the runner holds the
-    batch's per-qid inputs and run parameters). The executor drives every batch hook
+    batch's per-qid inputs and run parameters). The task runner drives every batch hook
     of the runner, including :meth:`postprocess`, so the task overrides none of them
     and its ``postprocess`` serves single runs and batches alike.
 
@@ -385,7 +385,7 @@ class OneQubitBatchRunner(BatchRunner):
     def record_run_parameters(self, qid: str) -> None:
         """Keep ``qid``'s run parameters, which the task just resolved, as recorded for it.
 
-        The executor calls this after the task's ``resolve_run_parameters`` for ``qid``.
+        The task runner calls this after the task's ``resolve_run_parameters`` for ``qid``.
         """
         self._prepared_runs[qid] = {
             name: model.model_copy(deep=True) for name, model in self.task.run_parameters.items()
@@ -395,7 +395,7 @@ class OneQubitBatchRunner(BatchRunner):
     def resolve_inputs(self, backend: QubexBackend, qid: str) -> None:
         """Resolve ``qid``'s inputs before its run parameters are recorded.
 
-        The executor calls this right after it applies ``qid``'s snapshot, so a
+        The task runner calls this right after it applies ``qid``'s snapshot, so a
         re-execution resolves the qid's own snapshot inputs, never current values.
         A qid whose inputs cannot be resolved fails in :meth:`run`.
         """
@@ -469,7 +469,7 @@ class OneQubitBatchRunner(BatchRunner):
 
         A qid :meth:`resolve_inputs` did not see, as when :meth:`run` is called
         directly, is resolved here, unless its inputs come from a snapshot, which
-        only the executor applies per qid.
+        only the task runner applies per qid.
         """
         prepared, input_errors = self._prepared_inputs, self._input_errors
         self._batch_inputs = {}

@@ -1,4 +1,4 @@
-"""Raw data a plugin task returns reaches NetCDF files through the core TaskExecutor.
+"""Raw data a plugin task returns reaches NetCDF files through the core TaskRunner.
 
 Raw data is saved before ``postprocess`` runs, so it survives a failed or rejected fit. The
 frozen ``sdk_v1_0`` plugins, which return no raw data, must keep running unchanged.
@@ -25,8 +25,8 @@ from qdash.plugin_sdk import (
 )
 from qdash.plugin_sdk.testing import isolated_task_registry
 from qdash.repository import FilesystemCalibDataSaver
-from qdash.workflow.engine.task.executor import TaskExecutor
-from qdash.workflow.engine.task.state_manager.manager import TaskStateManager
+from qdash.workflow.engine.task.runner import TaskRunner
+from qdash.workflow.engine.task.state.state import TaskState
 from qdash.workflow.engine.task.types import PostprocessValidationError, TaskExecutionError
 from tests.compatibility.conftest import HEALTHY, FrozenEnv
 from tests.compatibility.test_plugin_compatibility import (
@@ -154,9 +154,9 @@ def tasks() -> Iterator[dict[str, type[RawLabTask]]]:
         }
 
 
-def make_executor(calib_dir: Path) -> TaskExecutor:
-    return TaskExecutor(
-        state_manager=TaskStateManager(qids=QIDS),
+def make_task_runner(calib_dir: Path) -> TaskRunner:
+    return TaskRunner(
+        state=TaskState(qids=QIDS),
         calib_dir=str(calib_dir),
         execution_id="20261217-001",
         task_manager_id="tm-raw",
@@ -170,8 +170,8 @@ def connected() -> RawLabBackend:
     return backend
 
 
-def saved_paths(run: TaskExecutor, task_name: str, qid: str) -> list[str]:
-    return run.state_manager.get_task(task_name, "qubit", qid).raw_data_path
+def saved_paths(run: TaskRunner, task_name: str, qid: str) -> list[str]:
+    return run.state.get_task(task_name, "qubit", qid).raw_data_path
 
 
 def assert_saved_sweep(paths: list[str], qid: str) -> None:
@@ -185,10 +185,10 @@ def assert_saved_sweep(paths: list[str], qid: str) -> None:
 
 
 @pytest.mark.usefixtures("init_db")
-def test_executor_saves_raw_data_as_netcdf_and_records_its_path(
+def test_task_runner_saves_raw_data_as_netcdf_and_records_its_path(
     tasks: dict[str, type[RawLabTask]], tmp_path: Path
 ) -> None:
-    run = make_executor(tmp_path)
+    run = make_task_runner(tmp_path)
 
     _, result = run.execute(tasks["CheckSweep"](), connected(), "0")
 
@@ -207,7 +207,7 @@ def test_executor_saves_raw_data_as_netcdf_and_records_its_path(
 def test_raw_data_survives_a_failed_postprocess(
     tasks: dict[str, type[RawLabTask]], tmp_path: Path, task_name: str, error: type[Exception]
 ) -> None:
-    run = make_executor(tmp_path)
+    run = make_task_runner(tmp_path)
 
     with pytest.raises(error):
         run.execute(tasks[task_name](), connected(), "0")
@@ -219,7 +219,7 @@ def test_raw_data_survives_a_failed_postprocess(
 def test_batch_raw_data_is_saved_per_qid(
     tasks: dict[str, type[RawLabTask]], tmp_path: Path
 ) -> None:
-    run = make_executor(tmp_path)
+    run = make_task_runner(tmp_path)
 
     _, results = run.execute_batch(tasks["CheckSweep"](), connected(), QIDS)
 
@@ -232,7 +232,7 @@ def test_batch_raw_data_is_saved_per_qid(
 def test_batch_raw_data_survives_a_postprocess_that_raises(
     tasks: dict[str, type[RawLabTask]], tmp_path: Path
 ) -> None:
-    run = make_executor(tmp_path)
+    run = make_task_runner(tmp_path)
 
     # The batch already measured every qid, so a raising postprocess fails each qid
     # on its own instead of aborting the batch.
@@ -248,7 +248,7 @@ def test_batch_raw_data_survives_a_postprocess_that_raises(
 def test_batch_raw_data_survives_a_rejected_postprocess(
     tasks: dict[str, type[RawLabTask]], tmp_path: Path
 ) -> None:
-    run = make_executor(tmp_path)
+    run = make_task_runner(tmp_path)
 
     # A validation_error fails each qid on its own instead of aborting the batch.
     _, results = run.execute_batch(tasks["CheckSweepRejected"](), connected(), QIDS)
@@ -262,7 +262,7 @@ def test_batch_raw_data_survives_a_rejected_postprocess(
 def test_a_task_without_raw_data_saves_nothing(
     tasks: dict[str, type[RawLabTask]], tmp_path: Path
 ) -> None:
-    run = make_executor(tmp_path)
+    run = make_task_runner(tmp_path)
 
     _, result = run.execute(tasks["CheckSweepWithoutRawData"](), connected(), "0")
     _, batch = run.execute_batch(tasks["CheckSweepWithoutRawData"](), connected(), ["1"])
@@ -276,7 +276,7 @@ def test_a_task_without_raw_data_saves_nothing(
 @pytest.mark.usefixtures("init_db")
 def test_frozen_v1_0_tasks_run_unchanged_without_raw_data(frozen_env: FrozenEnv) -> None:
     frozen_env.install(HEALTHY)
-    run = make_executor(frozen_env.calib_dir)
+    run = make_task_runner(frozen_env.calib_dir)
     task = frozen_task("CheckFrozenT1")
 
     _, result = run.execute(task, connected_backend(STORED), "0")

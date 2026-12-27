@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 from qdash.common.mux_mapping import canonical_qid
 from qdash.plugin_sdk import TaskTypes
-from qdash.workflow.engine.task.state_manager.lookup import CallKey, call_key
+from qdash.workflow.engine.task.state.lookup import CallKey, call_key
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, MutableMapping

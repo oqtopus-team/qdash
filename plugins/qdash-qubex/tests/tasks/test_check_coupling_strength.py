@@ -163,14 +163,14 @@ def test_registered_task_saves_both_coupling_metrics() -> None:
         "0-1",
         RunResult(raw_result=SimpleNamespace(data={"r2": 0.96, "zeta": -0.00002})),
     ).output_parameters
-    state_manager = MagicMock()
-    state_manager.get_task.return_value = SimpleNamespace(
+    state = MagicMock()
+    state.get_task.return_value = SimpleNamespace(
         output_parameters=output, status=TaskStatusModel.RUNNING
     )
     execution = SimpleNamespace(execution_id="exec-1", chip_id="chip-1", project_id="proj-1")
     backend = MagicMock(name="backend")
     backend.name = "qubex"
-    saver = ResultSaver(state_manager, "alice", "/tmp/calib", "tm-1")
+    saver = ResultSaver(state, "alice", "/tmp/calib", "tm-1")
 
     with patch("qdash.repository.MongoCouplingCalibrationRepository") as repository:
         repository.return_value.get_calibration_data_for_update.return_value = {}
@@ -204,14 +204,14 @@ def test_registered_task_saves_only_static_zz_without_anharmonicities() -> None:
         "0-1",
         RunResult(raw_result=SimpleNamespace(data={"r2": 0.96, "zeta": -0.00002})),
     ).output_parameters
-    state_manager = MagicMock()
-    state_manager.get_task.return_value = SimpleNamespace(
+    state = MagicMock()
+    state.get_task.return_value = SimpleNamespace(
         output_parameters=output, status=TaskStatusModel.RUNNING
     )
     execution = SimpleNamespace(execution_id="exec-1", chip_id="chip-1", project_id="proj-1")
     backend = MagicMock(name="backend")
     backend.name = "qubex"
-    saver = ResultSaver(state_manager, "alice", "/tmp/calib", "tm-1")
+    saver = ResultSaver(state, "alice", "/tmp/calib", "tm-1")
 
     with patch("qdash.repository.MongoCouplingCalibrationRepository") as repository:
         repository.return_value.get_calibration_data_for_update.return_value = {

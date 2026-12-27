@@ -102,8 +102,8 @@ def test_batch_progress_is_one_write_for_all_qids() -> None:
 
     backend = SimpleNamespace(capture_progress=capture_progress)
     models = {qid: SimpleNamespace(task_id=f"task-{qid}", note={}) for qid in ("0", "1", "2")}
-    state_manager = MagicMock()
-    state_manager.get_task.side_effect = lambda _name, _type, qid: models[qid]
+    state = MagicMock()
+    state.get_task.side_effect = lambda _name, _type, qid: models[qid]
     history_recorder = MagicMock()
     task = _task("CheckRabi", get_task_type=lambda: "qubit")
     progress = TaskProgress(
@@ -119,7 +119,7 @@ def test_batch_progress_is_one_write_for_all_qids() -> None:
         backend=cast("Any", backend),
         task=cast("Any", task),
         qids=["0", "1", "2"],
-        state_manager=state_manager,
+        state=state,
         history_recorder=history_recorder,
         project_id="p1",
     ):

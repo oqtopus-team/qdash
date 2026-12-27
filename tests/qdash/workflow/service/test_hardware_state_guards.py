@@ -297,7 +297,7 @@ def test_a_batch_whose_results_cannot_be_saved_is_never_measured_again() -> None
         raise OSError("database unavailable")
 
     context = SimpleNamespace(
-        id="ctx", executor=SimpleNamespace(execute_batch=execute_batch), save=save
+        id="ctx", runner=SimpleNamespace(execute_batch=execute_batch), save=save
     )
     task = SimpleNamespace(get_name=lambda: "CheckResonatorSpectroscopy")
 
@@ -319,46 +319,46 @@ def test_a_batch_whose_results_cannot_be_saved_is_never_measured_again() -> None
     assert aborts_batch_retry(wrapped)
 
 
-def _history_failing_executor(saved: list[str], fail_on: str) -> Any:
-    """A ``TaskExecutor`` whose terminal history write fails for ``fail_on``."""
+def _history_failing_task_runner(saved: list[str], fail_on: str) -> Any:
+    """A ``TaskRunner`` whose terminal history write fails for ``fail_on``."""
     from contextlib import nullcontext
     from types import SimpleNamespace
     from unittest.mock import MagicMock
 
     from pymongo.errors import AutoReconnect
 
-    from qdash.workflow.engine.task.executor import TaskExecutor
     from qdash.workflow.engine.task.outcomes import TaskOutcomeRecorder
+    from qdash.workflow.engine.task.runner import TaskRunner
 
     def save(task: Any, _model: Any) -> None:
         saved.append(task.qid)
         if task.qid == fail_on:
             raise AutoReconnect("transient disconnect on the terminal history write")
 
-    state_manager = MagicMock()
-    state_manager.get_task.side_effect = lambda _name, _kind, qid: SimpleNamespace(
+    state = MagicMock()
+    state.get_task.side_effect = lambda _name, _kind, qid: SimpleNamespace(
         qid=qid, quality_metrics={}
     )
     events = MagicMock()
     events.require_task_allowed.return_value = SimpleNamespace(overrides={})
-    executor: Any = object.__new__(TaskExecutor)
-    executor.state_manager = state_manager
-    executor._events = events
-    executor._outcomes = TaskOutcomeRecorder(
-        state_manager, cast("Any", SimpleNamespace(record_task_result=save)), events
+    task_runner: Any = object.__new__(TaskRunner)
+    task_runner.state = state
+    task_runner._events = events
+    task_runner._outcomes = TaskOutcomeRecorder(
+        state, cast("Any", SimpleNamespace(record_task_result=save)), events
     )
-    executor._outcomes.record_failure = MagicMock()
-    executor._reject_batch_input_overrides = MagicMock()
-    executor._start_task = MagicMock()
-    executor._require_mux_mapping = MagicMock()
-    executor._prepare_batch_inputs = MagicMock()
-    executor._prepare_batch_mux_participants = MagicMock()
-    executor._progress_context = lambda *_args: nullcontext()
-    executor._parameter_resolver = MagicMock()
-    executor._save_run_raw_data = MagicMock()
-    executor._completer = MagicMock()
-    executor._update_execution = lambda record: record
-    return executor
+    task_runner._outcomes.record_failure = MagicMock()
+    task_runner._reject_batch_input_overrides = MagicMock()
+    task_runner._start_task = MagicMock()
+    task_runner._require_mux_mapping = MagicMock()
+    task_runner._prepare_batch_inputs = MagicMock()
+    task_runner._prepare_batch_mux_participants = MagicMock()
+    task_runner._progress_context = lambda *_args: nullcontext()
+    task_runner._parameter_resolver = MagicMock()
+    task_runner._save_run_raw_data = MagicMock()
+    task_runner._completer = MagicMock()
+    task_runner._update_execution = lambda record: record
+    return task_runner
 
 
 def test_a_terminal_history_failure_after_the_batch_measured_is_not_retried() -> None:
@@ -379,7 +379,7 @@ def test_a_terminal_history_failure_after_the_batch_measured_is_not_retried() ->
             measured.append(list(qids))
             return RunResult(raw_result=None)
 
-    executor = _history_failing_executor(saved, fail_on="36")
+    task_runner = _history_failing_task_runner(saved, fail_on="36")
     task = SimpleNamespace(
         get_name=lambda: "CheckResonatorSpectroscopy",
         get_task_type=lambda: "qubit",
@@ -387,7 +387,7 @@ def test_a_terminal_history_failure_after_the_batch_measured_is_not_retried() ->
     )
 
     with pytest.raises(TaskPersistenceError, match="recording its results failed") as raised:
-        executor.execute_batch(task, MagicMock(), ["36", "40"], execution_record=MagicMock())
+        task_runner.execute_batch(task, MagicMock(), ["36", "40"], execution_record=MagicMock())
 
     assert measured == [["36", "40"]]
     # The other qid's history is still written.

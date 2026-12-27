@@ -1,4 +1,4 @@
-"""Calibration data operations for the task state manager."""
+"""Calibration data operations for the task state."""
 
 from collections.abc import Mapping, Sequence
 from typing import Any

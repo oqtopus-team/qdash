@@ -1,8 +1,8 @@
-"""Characterize the task lifecycle contract ``TaskExecutor`` keeps today.
+"""Characterize the task lifecycle contract ``TaskRunner`` keeps today.
 
 These tests pin the observable order and outcomes of single and batch execution so a
 lifecycle refactor (issue #2576) can be checked against them. They run the real
-``TaskExecutor``, ``TaskStateManager``, ``ExecutionRecord``, ``TaskResultProcessor`` and
+``TaskRunner``, ``TaskState``, ``ExecutionRecord``, ``TaskResultProcessor`` and
 ``ResultSaver``, replacing only storage (calibration database, history, figures and raw
 data) with in-memory fakes.
 """
@@ -42,11 +42,11 @@ from qdash.plugin_sdk import (
 from qdash.repository.inmemory import InMemoryExecutionRepository
 from qdash.workflow.engine.execution.record import ExecutionRecord
 from qdash.workflow.engine.task.errors import aborts_batch_retry
-from qdash.workflow.engine.task.executor import TaskExecutor
 from qdash.workflow.engine.task.parameter_resolver import TaskParameterResolver
 from qdash.workflow.engine.task.result_processor import TaskResultProcessor
 from qdash.workflow.engine.task.result_saver import ResultSaver
-from qdash.workflow.engine.task.state_manager import TaskStateManager
+from qdash.workflow.engine.task.runner import TaskRunner
+from qdash.workflow.engine.task.state import TaskState
 from qdash.workflow.engine.task.types import (
     PostprocessValidationError,
     TaskExecutionError,
@@ -279,7 +279,7 @@ def _result(value: float = 5.3, **kwargs: Any) -> PostProcessResult:
 
 
 class _Run:
-    """A TaskExecutor over real state, with in-memory storage, for one execution."""
+    """A TaskRunner over real state, with in-memory storage, for one execution."""
 
     def __init__(
         self,
@@ -292,7 +292,7 @@ class _Run:
         self.db = _CalibrationDb()
         monkeypatch.setattr("qdash.repository.MongoQubitCalibrationRepository", lambda: self.db)
         self.backend = _Backend(self.events)
-        self.state = TaskStateManager(qids=qids)
+        self.state = TaskState(qids=qids)
         self.record = ExecutionRecord.create(
             username="alice",
             execution_id=EXECUTION_ID,
@@ -324,8 +324,8 @@ class _Run:
 
         monkeypatch.setattr(ResultSaver, "save", recording_save)
         monkeypatch.setattr(ResultSaver, "record_rejected_note", recording_note)
-        self.executor = TaskExecutor(
-            state_manager=self.state,
+        self.runner = TaskRunner(
+            state=self.state,
             calib_dir="/tmp/calib",
             execution_id=EXECUTION_ID,
             task_manager_id="tm-1",
@@ -336,10 +336,10 @@ class _Run:
         )
 
     def execute(self, task: _Task, qid: str = "0") -> None:
-        self.executor.execute(cast("Any", task), self.backend, qid, execution_record=self.record)
+        self.runner.execute(cast("Any", task), self.backend, qid, execution_record=self.record)
 
     def execute_batch(self, task: _Task, qids: list[str]) -> dict[str, Any]:
-        _, results = self.executor.execute_batch(
+        _, results = self.runner.execute_batch(
             cast("Any", task), self.backend, qids, execution_record=self.record
         )
         return results
@@ -685,7 +685,7 @@ def test_execution_without_a_record_skips_the_backend_save(
 ) -> None:
     run = _Run(monkeypatch, ["0"])
 
-    run.executor.execute(cast("Any", _Task(run.events, r2={"0": 0.99})), run.backend, "0")
+    run.runner.execute(cast("Any", _Task(run.events, r2={"0": 0.99})), run.backend, "0")
 
     assert run.saves == []
     assert run.db.data == {}

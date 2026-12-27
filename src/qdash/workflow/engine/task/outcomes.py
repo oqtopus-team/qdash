@@ -1,6 +1,6 @@
-"""Record each qid's terminal outcome and its task history for ``TaskExecutor``.
+"""Record each qid's terminal outcome and its task history for ``TaskRunner``.
 
-The executor decides when a qid completes or fails; this recorder applies that outcome to
+The task runner decides when a qid completes or fails; this recorder applies that outcome to
 task state, the qid's ``TaskExecutionResult``, the plugin events, and task history.
 """
 
@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from qdash.workflow.engine.execution.record import ExecutionRecord
     from qdash.workflow.engine.task.events import TaskEventEmitter
     from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
-    from qdash.workflow.engine.task.state_manager import TaskStateManager
+    from qdash.workflow.engine.task.state import TaskState
     from qdash.workflow.engine.task.types import TaskExecutionResult, TaskProtocol
 
 logger = logging.getLogger(__name__)
@@ -33,12 +33,12 @@ class TaskOutcomeRecorder:
 
     def __init__(
         self,
-        state_manager: TaskStateManager,
+        state: TaskState,
         history_recorder: TaskHistoryRecorder,
         events: TaskEventEmitter,
         source_task_id: str | None = None,
     ) -> None:
-        self._state_manager = state_manager
+        self._state = state
         self.history_recorder = history_recorder
         self._events = events
         self.source_task_id = source_task_id
@@ -47,7 +47,7 @@ class TaskOutcomeRecorder:
         self, result: TaskExecutionResult, status_message: str, result_message: str
     ) -> None:
         """Mark one qid's task as completed and reflect it in its result."""
-        self._state_manager.update_task_status_to_completed(
+        self._state.update_task_status_to_completed(
             result.task_name, status_message, result.task_type, result.qid
         )
         result.success = True
@@ -74,8 +74,8 @@ class TaskOutcomeRecorder:
         result.message = str(error)
         result.stack_trace = stack_trace
         result.output_parameters = {}
-        self._state_manager.clear_output_parameters(result.task_name, result.task_type, result.qid)
-        self._state_manager.update_task_status_to_failed(
+        self._state.clear_output_parameters(result.task_name, result.task_type, result.qid)
+        self._state.update_task_status_to_failed(
             result.task_name,
             result.message,
             result.task_type,
@@ -88,7 +88,7 @@ class TaskOutcomeRecorder:
         self, task: TaskProtocol, qid: str, execution_record: ExecutionRecord
     ) -> None:
         """Record the RUNNING task in history, linked to its re-execution source."""
-        executed_task = self._state_manager.get_task(task.get_name(), task.get_task_type(), qid)
+        executed_task = self._state.get_task(task.get_name(), task.get_task_type(), qid)
         self.history_recorder.record_task_result(executed_task, execution_record.to_datamodel())
         if self.source_task_id is not None and self.source_task_id != "":
             self.history_recorder.set_source_task_id(
@@ -102,7 +102,7 @@ class TaskOutcomeRecorder:
     ) -> None:
         """Record the task's current state in history."""
         self.history_recorder.record_task_result(
-            self._state_manager.get_task(task_name, task_type, qid),
+            self._state.get_task(task_name, task_type, qid),
             execution_record.to_datamodel(),
         )
 
@@ -122,7 +122,7 @@ class TaskOutcomeRecorder:
         errors: list[Exception] = []
         for qid in qids:
             try:
-                self._state_manager.end_task(task_name, task_type, qid)
+                self._state.end_task(task_name, task_type, qid)
                 if execution_record is not None:
                     self.record_task_history(task_name, task_type, qid, execution_record)
             except Exception as error:

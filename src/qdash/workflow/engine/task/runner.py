@@ -1,4 +1,4 @@
-"""TaskExecutor runs one calibration task through its full lifecycle.
+"""TaskRunner runs one calibration task through its full lifecycle.
 
 It owns the order of the lifecycle (start, resolve_inputs, run, postprocess, end) and delegates
 input and run-parameter resolution to ``TaskParameterResolver``, plugin events to
@@ -46,7 +46,7 @@ from qdash.workflow.engine.task.result_processor import (
 )
 from qdash.workflow.engine.task.result_saver import ResultSaver
 from qdash.workflow.engine.task.snapshot_loader import SnapshotParameterLoader
-from qdash.workflow.engine.task.state_manager import TaskStateManager
+from qdash.workflow.engine.task.state import TaskState
 from qdash.workflow.engine.task.types import (
     BackendProtocol,
     TaskExecutionError,
@@ -80,17 +80,17 @@ class _Attempt:
     terminal_qids: set[str] = field(default_factory=set)
 
 
-class TaskExecutor:
-    """Executor for calibration tasks.
+class TaskRunner:
+    """Runs calibration tasks and records their state, results and artifacts.
 
-    ``state_manager`` holds task state, ``result_processor`` validates results,
+    ``state`` holds task state, ``result_processor`` validates results,
     ``history_recorder`` records task history, and ``data_saver`` saves figures and raw
     data, for the run ``execution_id`` of ``username`` under ``calib_dir``.
     """
 
     def __init__(
         self,
-        state_manager: TaskStateManager,
+        state: TaskState,
         calib_dir: str,
         execution_id: str,
         task_manager_id: str,
@@ -103,16 +103,16 @@ class TaskExecutor:
         update_calibration_parameters: bool = True,
         mux_mapping: "MuxMapping | None" = None,
     ) -> None:
-        self.state_manager = state_manager
+        self.state = state
         self.execution_id = execution_id
         self.task_manager_id = task_manager_id
         self.username = username
         self.calib_dir = calib_dir
         self.result_processor = result_processor or TaskResultProcessor()
         self.data_saver = data_saver or FilesystemCalibDataSaver(calib_dir)
-        self._parameter_resolver = TaskParameterResolver(state_manager, snapshot_loader)
+        self._parameter_resolver = TaskParameterResolver(state, snapshot_loader)
         self._result_saver = ResultSaver(
-            state_manager=state_manager,
+            state=state,
             username=username,
             calib_dir=calib_dir,
             task_manager_id=task_manager_id,
@@ -120,14 +120,14 @@ class TaskExecutor:
         )
         self._events = TaskEventEmitter(execution_id)
         self._outcomes = TaskOutcomeRecorder(
-            state_manager,
+            state,
             history_recorder or TaskHistoryRecorder(),
             self._events,
             source_task_id,
         )
-        self._artifacts = TaskArtifactSaver(state_manager, self.data_saver)
+        self._artifacts = TaskArtifactSaver(state, self.data_saver)
         self._mux_distributor = MuxDistributor(
-            state_manager=state_manager,
+            state=state,
             execution_id=execution_id,
             history_recorder=self.history_recorder,
             mux_mapping=mux_mapping,
@@ -136,7 +136,7 @@ class TaskExecutor:
             source_task_id=source_task_id,
         )
         self._postprocess = PostprocessApplier(
-            state_manager=state_manager,
+            state=state,
             result_processor=self.result_processor,
             execution_id=execution_id,
             artifacts=self._artifacts,
@@ -240,7 +240,7 @@ class TaskExecutor:
             )
             self._update_attempt_execution(attempt)
 
-        result.calib_data_delta = self.state_manager.calib_data
+        result.calib_data_delta = self.state.calib_data
         return attempt.execution_record, result
 
     def execute_batch(
@@ -334,7 +334,7 @@ class TaskExecutor:
             self._update_attempt_execution(attempt)
 
         for result in attempt.results.values():
-            result.calib_data_delta = self.state_manager.calib_data
+            result.calib_data_delta = self.state.calib_data
         return attempt.execution_record, attempt.results
 
     def fail_running_tasks(
@@ -376,7 +376,7 @@ class TaskExecutor:
             try:
                 result = TaskExecutionResult(task_name=task_name, task_type=task_type, qid=qid)
                 self._outcomes.record_failure(result, error)
-                self.state_manager.end_task(task_name, task_type, qid)
+                self.state.end_task(task_name, task_type, qid)
                 if execution_record is not None:
                     self._outcomes.record_task_history(task_name, task_type, qid, execution_record)
             except Exception:
@@ -388,7 +388,7 @@ class TaskExecutor:
     def _find_task(self, task_name: str, task_type: str, qid: str) -> BaseTaskResultModel | None:
         """Return the qid's task, or None when it was never created."""
         try:
-            return self.state_manager.get_task(task_name, task_type, qid)
+            return self.state.get_task(task_name, task_type, qid)
         except ValueError:
             return None
 
@@ -497,9 +497,7 @@ class TaskExecutor:
             self._update_attempt_execution(attempt)
 
         if resolver.run_resolve_inputs(task, backend, qid):
-            self.state_manager.put_input_parameters(
-                task_name, task.input_parameters, task_type, qid
-            )
+            self.state.put_input_parameters(task_name, task.input_parameters, task_type, qid)
             self._update_attempt_execution(attempt)
 
         # resolve_inputs may have read database values or computed new ones
@@ -618,7 +616,7 @@ class TaskExecutor:
         for qid, raw_data in raw_data_by_qid.items():
             saved = self._artifacts.save_raw_data(raw_data, task_name, task_type, qid)
             if saved and attempt.execution_record is not None:
-                task_model = self.state_manager.get_task(task_name, task_type, qid)
+                task_model = self.state.get_task(task_name, task_type, qid)
                 self.history_recorder.update_raw_data_path(
                     project_id=attempt.execution_record.project_id,
                     task_id=task_model.task_id,
@@ -627,8 +625,8 @@ class TaskExecutor:
 
     def _start_task(self, task_name: str, task_type: str, qid: str) -> None:
         """Create the task record if needed and mark it as running."""
-        self.state_manager.ensure_task_exists(task_name, task_type, qid)
-        self.state_manager.start_task(task_name, task_type, qid)
+        self.state.ensure_task_exists(task_name, task_type, qid)
+        self.state.start_task(task_name, task_type, qid)
 
     def _require_mux_mapping(
         self, task: TaskProtocol, execution_record: "ExecutionRecord | None"
@@ -665,7 +663,7 @@ class TaskExecutor:
             backend=backend,
             task=task,
             qids=qids,
-            state_manager=self.state_manager,
+            state=self.state,
             history_recorder=self.history_recorder,
             project_id=execution_record.project_id,
         )
@@ -715,5 +713,5 @@ class TaskExecutor:
     def _update_execution(self, execution_record: "ExecutionRecord") -> "ExecutionRecord":
         """Update the execution record with current calibration data."""
         return execution_record.merge_calib_data(
-            calib_data=self.state_manager.calib_data,
+            calib_data=self.state.calib_data,
         )

@@ -280,22 +280,22 @@ class TestTaskResultValidation:
 
 class TestStoringOutputs:
     def _store(self, outputs: dict[str, OutputParameterModel]) -> MagicMock:
-        state_manager = MagicMock()
-        state_manager.get_task.return_value.task_id = "task-42"
+        state = MagicMock()
+        state.get_task.return_value.task_id = "task-42"
         store_output_parameters(
-            state_manager=state_manager,
+            state=state,
             result_processor=TaskResultProcessor(),
             execution_id="exec-7",
             task=_probe_task(),
             output_parameters=outputs,
             qid="0",
         )
-        return state_manager
+        return state
 
     def test_measured_zero_is_stored_under_every_publish_target(self) -> None:
-        state_manager = self._store({"frequency": _output(0.0, error=0.0), "t1": _output(None)})
+        state = self._store({"frequency": _output(0.0, error=0.0), "t1": _output(None)})
 
-        [call] = state_manager.put_output_parameters.call_args_list
+        [call] = state.put_output_parameters.call_args_list
         name, stored, task_type, qid = call.args
         assert (name, task_type, qid) == ("CheckProbe", "qubit", "0")
         assert stored["frequency"].value == 0.0
@@ -309,33 +309,33 @@ class TestStoringOutputs:
 
     @pytest.mark.parametrize("number", INVALID)
     def test_invalid_output_stores_nothing(self, number: object) -> None:
-        state_manager = MagicMock()
+        state = MagicMock()
 
         with pytest.raises(ValueError, match=r"not a finite number for CheckProbe\.t1"):
             store_output_parameters(
-                state_manager=state_manager,
+                state=state,
                 result_processor=TaskResultProcessor(),
                 execution_id="exec-7",
                 task=_probe_task(),
                 output_parameters={"frequency": _output(5.0), "t1": _output(number, unit="μs")},
                 qid="0",
             )
-        state_manager.get_task.assert_not_called()
-        state_manager.put_output_parameters.assert_not_called()
+        state.get_task.assert_not_called()
+        state.put_output_parameters.assert_not_called()
 
     def test_out_of_range_fidelity_stores_nothing(self) -> None:
-        state_manager = MagicMock()
+        state = MagicMock()
 
         with pytest.raises(ValueError, match="Fidelity exceeds 100%"):
             store_output_parameters(
-                state_manager=state_manager,
+                state=state,
                 result_processor=TaskResultProcessor(),
                 execution_id="exec-7",
                 task=_probe_task(),
                 output_parameters={"x90_gate_fidelity": _output(1.2, unit="")},
                 qid="0",
             )
-        state_manager.put_output_parameters.assert_not_called()
+        state.put_output_parameters.assert_not_called()
 
 
 class TestMetricUnits:

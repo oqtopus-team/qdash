@@ -1,8 +1,4 @@
-"""ExecutionStateManager for pure state management without DB dependencies.
-
-This module provides the ExecutionStateManager class that handles execution state
-transitions without any database or I/O operations.
-"""
+"""ExecutionState: one Execution's in-memory state and transitions, without any I/O."""
 
 from datetime import datetime, timedelta
 from typing import Any, cast
@@ -19,8 +15,8 @@ from qdash.datamodel.task import CalibDataModel
 from qdash.workflow.engine.execution.models import ExecutionNote
 
 
-class ExecutionStateManager(BaseModel):
-    """Manager for execution state transitions (pure logic, no DB dependencies).
+class ExecutionState(BaseModel):
+    """One Execution's state and its transitions (pure logic, no DB dependencies).
 
     This class handles:
     - Execution lifecycle (start, complete, fail)
@@ -62,12 +58,12 @@ class ExecutionStateManager(BaseModel):
             return ExecutionNote.from_dict(v)
         return cast("ExecutionNote", v)
 
-    def start(self) -> "ExecutionStateManager":
+    def start(self) -> "ExecutionState":
         """Set execution to started state.
 
         Returns
         -------
-        ExecutionStateManager
+        ExecutionState
             Self for method chaining
 
         """
@@ -76,7 +72,7 @@ class ExecutionStateManager(BaseModel):
         self.system_info.update_time()
         return self
 
-    def _finish(self, status: ExecutionStatusModel) -> "ExecutionStateManager":
+    def _finish(self, status: ExecutionStatusModel) -> "ExecutionState":
         """Record the end time and elapsed time, and set a terminal status."""
         end_at = now()
         self.end_at = end_at
@@ -86,40 +82,40 @@ class ExecutionStateManager(BaseModel):
         self.system_info.update_time()
         return self
 
-    def complete(self) -> "ExecutionStateManager":
+    def complete(self) -> "ExecutionState":
         """Set execution to completed state.
 
         Returns
         -------
-        ExecutionStateManager
+        ExecutionState
             Self for method chaining
 
         """
         return self._finish(ExecutionStatusModel.COMPLETED)
 
-    def fail(self) -> "ExecutionStateManager":
+    def fail(self) -> "ExecutionState":
         """Set execution to failed state.
 
         Returns
         -------
-        ExecutionStateManager
+        ExecutionState
             Self for method chaining
 
         """
         return self._finish(ExecutionStatusModel.FAILED)
 
-    def cancel(self) -> "ExecutionStateManager":
+    def cancel(self) -> "ExecutionState":
         """Set execution to cancelled state.
 
         Returns
         -------
-        ExecutionStateManager
+        ExecutionState
             Self for method chaining
 
         """
         return self._finish(ExecutionStatusModel.CANCELLED)
 
-    def update_status(self, new_status: ExecutionStatusModel) -> "ExecutionStateManager":
+    def update_status(self, new_status: ExecutionStatusModel) -> "ExecutionState":
         """Update execution status.
 
         Parameters
@@ -129,7 +125,7 @@ class ExecutionStateManager(BaseModel):
 
         Returns
         -------
-        ExecutionStateManager
+        ExecutionState
             Self for method chaining
 
         """
@@ -234,7 +230,7 @@ class ExecutionStateManager(BaseModel):
         )
 
     @classmethod
-    def from_datamodel(cls, model: ExecutionModel) -> "ExecutionStateManager":
+    def from_datamodel(cls, model: ExecutionModel) -> "ExecutionState":
         """Create from ExecutionModel.
 
         Parameters
@@ -244,7 +240,7 @@ class ExecutionStateManager(BaseModel):
 
         Returns
         -------
-        ExecutionStateManager
+        ExecutionState
             New instance from the model
 
         """

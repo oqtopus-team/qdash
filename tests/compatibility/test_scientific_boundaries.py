@@ -326,15 +326,15 @@ class TestResolvedInputs:
     def test_a_batch_runner_input_changed_after_validation_is_not_recorded(
         self, item: object
     ) -> None:
-        state_manager = MagicMock()
-        resolver = TaskParameterResolver(state_manager)
+        state = MagicMock()
+        resolver = TaskParameterResolver(state)
 
         with pytest.raises(ValueError, match="'qubit_frequency' is invalid"):
             resolver.resolve_and_record_batch_run_parameters(
                 _InputProbeTask(item), _MutatedInputsRunner(item), MagicMock(), "0"
             )
 
-        state_manager.put_input_parameters.assert_not_called()
+        state.put_input_parameters.assert_not_called()
 
     def test_an_undeclared_input_with_a_changed_error_is_rejected(self) -> None:
         task = _InputProbeTask(5.0)
@@ -431,11 +431,11 @@ class TestStoreOutputParameters:
     @pytest.mark.parametrize("field", FIELDS)
     @pytest.mark.parametrize("item", UNVALIDATED_INVALID, ids=_stable_id)
     def test_a_changed_value_stores_nothing(self, how: str, field: str, item: object) -> None:
-        state_manager = MagicMock()
+        state = MagicMock()
 
         with pytest.raises(ValueError, match=r"not a finite number for CheckProbe\.t1"):
             store_output_parameters(
-                state_manager=state_manager,
+                state=state,
                 result_processor=TaskResultProcessor(),
                 execution_id="exec-7",
                 task=_probe_task(),
@@ -445,15 +445,15 @@ class TestStoreOutputParameters:
                 },
                 qid="0",
             )
-        state_manager.get_task.assert_not_called()
-        state_manager.put_output_parameters.assert_not_called()
+        state.get_task.assert_not_called()
+        state.put_output_parameters.assert_not_called()
 
 
 class TestResultSaverPublication:
     @staticmethod
     def _save(output_parameters: dict[str, Any]) -> SimpleNamespace:
-        state_manager = MagicMock()
-        state_manager.get_task.return_value = SimpleNamespace(
+        state = MagicMock()
+        state.get_task.return_value = SimpleNamespace(
             output_parameters=output_parameters, status=TaskStatusModel.RUNNING
         )
         execution_record = cast(
@@ -464,7 +464,7 @@ class TestResultSaverPublication:
         # The mock serves as each of its own capabilities, so it records the note update.
         backend.get_capability.side_effect = lambda _capability_type: backend
         saver = ResultSaver(
-            state_manager=state_manager,
+            state=state,
             username="alice",
             calib_dir="/tmp/calib",
             task_manager_id="tm-1",

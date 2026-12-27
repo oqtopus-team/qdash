@@ -136,12 +136,12 @@ class BaseTask(ABC):
             name: declaration.create_model()
             for name, declaration in self.__class__.run_spec.items()
         }
-        # Set by TaskExecutor after a complete re-execution snapshot is applied.
+        # Set by TaskRunner after a complete re-execution snapshot is applied.
         self.input_parameters_from_snapshot = False
-        # Explicit calibration input overrides; TaskExecutor applies them after
+        # Explicit calibration input overrides; TaskRunner applies them after
         # resolve_inputs so they replace the database or snapshot baseline.
         self.input_overrides: dict[str, Any] = {}
-        # Explicit run parameter values; TaskExecutor applies them on top of a
+        # Explicit run parameter values; TaskRunner applies them on top of a
         # re-execution snapshot, which otherwise replaces every run parameter.
         self.run_overrides: dict[str, Any] = {}
 
@@ -174,13 +174,13 @@ class BaseTask(ABC):
     def extract_raw_data(self, backend: BaseBackend, qid: str, run_result: RunResult) -> list[Any]:
         """Return ``qid``'s raw artifacts to persist before postprocessing.
 
-        The executor calls this right after ``run()`` and saves each item as one NetCDF
+        The task runner calls this right after ``run()`` and saves each item as one NetCDF
         file before ``postprocess()`` runs, so the data is kept even when the fit fails or
         ``postprocess()`` raises. Return :class:`~qdash.plugin_sdk.NetCDFArtifact` objects,
         such as :class:`~qdash.plugin_sdk.PreFitRawData`, or plain numeric arrays, which
         QDash wraps in :class:`~qdash.plugin_sdk.ArrayRawData`. In a batch whose
         :attr:`batch_runner` extracts nothing (its ``extract_raw_data`` returns ``None``),
-        the executor calls this once per qid with the batch ``run_result``.
+        the task runner calls this once per qid with the batch ``run_result``.
         """
         return []
 
@@ -195,9 +195,9 @@ class BaseTask(ABC):
     ) -> dict[str, InputParameterModel]:
         """Return one MUX member's own stored calibration inputs for its result record.
 
-        A MUX-level task runs once for the representative qubit, and the executor
+        A MUX-level task runs once for the representative qubit, and the task runner
         records each other member's result without running :meth:`resolve_inputs` for it.
-        The executor calls this for each such member so its record and provenance
+        The task runner calls this for each such member so its record and provenance
         name the calibration values stored for that member. It must not change
         the task's own ``input_parameters``, which belong to the representative.
         Inputs that are not stored are left out. The default returns no inputs.
@@ -207,7 +207,7 @@ class BaseTask(ABC):
     def resolve_run_parameters(self, backend: BaseBackend, qid: str) -> None:
         """Resolve backend- or input-dependent run parameters before they are recorded.
 
-        In ``TaskExecutor.execute()`` this runs after :meth:`resolve_inputs`, explicit
+        In ``TaskRunner.execute()`` this runs after :meth:`resolve_inputs`, explicit
         input overrides, and effective-input validation, so ``input_parameters`` hold
         their final values; it runs before ``prepare_run()`` and ``run()``.
         Batch execution calls the :attr:`batch_runner`'s ``resolve_inputs`` instead,
@@ -219,7 +219,7 @@ class BaseTask(ABC):
         """Return the bounds on the backend progress phases this task emits, or ``None``.
 
         A task whose backend reports several sequential measurement phases overrides
-        this to declare their minimum and maximum count. The executor calls it after
+        this to declare their minimum and maximum count. The task runner calls it after
         inputs, overrides, and run parameters are resolved, so the plan may depend on
         them. The default declares no plan.
         """
@@ -375,7 +375,7 @@ class BaseTask(ABC):
 
         Values are validated against ``input_spec`` here, so an undeclared name or a
         forbidden override fails when the task is created rather than being dropped.
-        TaskExecutor applies the recorded values after :meth:`resolve_inputs`.
+        TaskRunner applies the recorded values after :meth:`resolve_inputs`.
 
         Args:
         ----

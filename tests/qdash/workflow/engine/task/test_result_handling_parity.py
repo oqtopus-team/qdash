@@ -119,7 +119,7 @@ def test_batch_representative_failure_still_fans_out(
     harness = _mux_harness(monkeypatch)
     task = _mux_task(representative, {**r2, "1": 0.99, "2": 0.99})
 
-    _, results = harness.executor.execute_batch(
+    _, results = harness.runner.execute_batch(
         cast("Any", task),
         cast("Any", harness.backend),
         ["0"],
@@ -187,8 +187,8 @@ def test_mux_members_record_the_runs_parameters_and_source_task(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     harness = _mux_harness(monkeypatch)
-    harness.executor._outcomes.source_task_id = "task-source"
-    harness.executor._mux_distributor._source_task_id = "task-source"
+    harness.runner._outcomes.source_task_id = "task-source"
+    harness.runner._mux_distributor._source_task_id = "task-source"
     sources: dict[str, str] = {}
     harness.history.set_source_task_id = lambda *, project_id, task_id, source_task_id: (
         sources.__setitem__(task_id, source_task_id)
@@ -343,12 +343,12 @@ class _CleanupSpy:
 
     def __init__(self, harness: _Harness) -> None:
         self.chip_history = MagicMock()
-        harness.executor.history_recorder.chip_history_repo = self.chip_history
+        harness.runner.history_recorder.chip_history_repo = self.chip_history
         self.history_failed = False
         self.updates_after_failure: list[bool] = []
-        recorder = harness.executor.history_recorder
+        recorder = harness.runner.history_recorder
         record = recorder.record_task_result
-        update = harness.executor._update_execution
+        update = harness.runner._update_execution
 
         def recording_record(task: Any, execution_model: Any) -> None:
             try:
@@ -362,7 +362,7 @@ class _CleanupSpy:
             return update(execution_record)
 
         recorder.record_task_result = recording_record
-        harness.executor._update_execution = recording_update
+        harness.runner._update_execution = recording_update
 
     def assert_updated_after_history_failure(self) -> None:
         assert self.updates_after_failure[-1:] == [True]
@@ -582,7 +582,7 @@ def test_active_error_after_the_measurement_forbids_a_retry_only_when_cleanup_fa
 
     # Raised after the batch run returned, so the batch counts as measured.
     monkeypatch.setattr(
-        harness.executor._parameter_resolver,
+        harness.runner._parameter_resolver,
         "record_post_batch_run_parameters",
         record_post_batch_run_parameters,
     )
@@ -735,7 +735,7 @@ def test_batch_mux_member_persistence_failure_still_postprocesses_later_muxes(
     )
 
     with pytest.raises(TaskPersistenceError) as raised:
-        harness.executor.execute_batch(
+        harness.runner.execute_batch(
             cast("Any", task),
             cast("Any", harness.backend),
             ["0", "4"],

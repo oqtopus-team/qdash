@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1050 470" role="img" aria-label="TaskExecutor.execute() runs seven phases for one target. TaskStateManager holds task state in memory throughout; TaskHistoryRecorder writes the initial and final history records; FilesystemCalibDataSaver writes raw data before postprocessing and figures afterwards; ResultSaver promotes outputs only in phase six and is skipped when update_calibration_parameters is False. Execution state is persisted separately through ExecutionRecord.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1050 470" role="img" aria-label="TaskRunner.execute() runs seven phases for one target: start and snapshot, resolve and validate inputs, run task, save raw data, validate outputs, save results, and complete or fail. TaskState holds task state in memory throughout, marking running in phase one; TaskHistoryRecorder writes the initial record in phase one, refreshes it after inputs resolve in phase two, and writes the final record in phase seven; FilesystemCalibDataSaver writes raw data before postprocessing and figures afterwards; ResultSaver promotes outputs only in phase six and is skipped when update_calibration_parameters is False. Execution state is persisted separately through ExecutionRecord.">
   <style>
     .qd-root { font-family: var(--vp-font-family-base, -apple-system, "Segoe UI", Roboto, sans-serif); }
     .qd-title { fill: var(--vp-c-text-1, #1f2328); font-size: 14px; font-weight: 600; text-anchor: middle; }
@@ -29,7 +29,7 @@
     </marker>
   </defs>
   <g class="qd-root">
-    <text x="20" y="18" class="qd-tl-section">TASKEXECUTOR.EXECUTE() — ONE TARGET</text>
+    <text x="20" y="18" class="qd-tl-section">TASKRUNNER.EXECUTE() — ONE TARGET</text>
     <line x1="293" y1="86" x2="293" y2="332" class="qd-tl-guide"/>
     <line x1="407" y1="86" x2="407" y2="332" class="qd-tl-guide"/>
     <line x1="521" y1="86" x2="521" y2="332" class="qd-tl-guide"/>
@@ -40,12 +40,12 @@
     <text x="20" y="54" class="qd-tl-name">Phase</text>
     <text x="20" y="71" class="qd-tl-sink">writers below, aligned by phase</text>
     <rect x="244" y="30" width="98" height="56" rx="8" class="qd-wf"/>
-    <text x="293" y="54" class="qd-tl-phase">1 Resolve</text>
-    <text x="293" y="71" class="qd-tl-phase">inputs</text>
+    <text x="293" y="54" class="qd-tl-phase">1 Start,</text>
+    <text x="293" y="71" class="qd-tl-phase">snapshot</text>
     <line x1="342" y1="58" x2="357" y2="58" class="qd-edge" marker-end="url(#qd-tl-arrow)"/>
     <rect x="358" y="30" width="98" height="56" rx="8" class="qd-wf"/>
-    <text x="407" y="54" class="qd-tl-phase">2 Validate,</text>
-    <text x="407" y="71" class="qd-tl-phase">start</text>
+    <text x="407" y="54" class="qd-tl-phase">2 Resolve,</text>
+    <text x="407" y="71" class="qd-tl-phase">validate</text>
     <line x1="456" y1="58" x2="471" y2="58" class="qd-edge" marker-end="url(#qd-tl-arrow)"/>
     <rect x="472" y="30" width="98" height="56" rx="8" class="qd-wf"/>
     <text x="521" y="54" class="qd-tl-phase">3 Run</text>
@@ -67,10 +67,10 @@
     <text x="977" y="54" class="qd-tl-phase">7 Complete</text>
     <text x="977" y="71" class="qd-tl-phase">or fail</text>
     <rect x="20" y="120" width="1016" height="44" rx="6" class="qd-tl-mem"/>
-    <text x="32" y="139" class="qd-tl-name">TaskStateManager</text>
+    <text x="32" y="139" class="qd-tl-name">TaskState</text>
     <text x="32" y="155" class="qd-tl-sink">in memory · source of truth</text>
-    <circle cx="407" cy="135" r="5" class="qd-tl-dot-mem"/>
-    <text x="407" y="156" class="qd-tl-mark">running</text>
+    <circle cx="293" cy="135" r="5" class="qd-tl-dot-mem"/>
+    <text x="293" y="156" class="qd-tl-mark">running</text>
     <circle cx="749" cy="135" r="5" class="qd-tl-dot-mem"/>
     <text x="749" y="156" class="qd-tl-mark">outputs</text>
     <circle cx="977" cy="135" r="5" class="qd-tl-dot-mem"/>
@@ -78,8 +78,10 @@
     <rect x="20" y="176" width="1016" height="44" rx="6" class="qd-tl-store"/>
     <text x="32" y="195" class="qd-tl-name">TaskHistoryRecorder</text>
     <text x="32" y="211" class="qd-tl-sink">task_result_history · provenance</text>
+    <circle cx="293" cy="191" r="5" class="qd-tl-dot-store"/>
+    <text x="293" y="212" class="qd-tl-mark">initial record</text>
     <circle cx="407" cy="191" r="5" class="qd-tl-dot-store"/>
-    <text x="407" y="212" class="qd-tl-mark">initial record</text>
+    <text x="407" y="212" class="qd-tl-mark">refresh</text>
     <circle cx="977" cy="191" r="5" class="qd-tl-dot-store"/>
     <text x="977" y="212" class="qd-tl-mark">final record</text>
     <rect x="20" y="232" width="1016" height="44" rx="6" class="qd-tl-store"/>
@@ -97,7 +99,7 @@
     <text x="801" y="314" class="qd-tl-mark" text-anchor="end" style="text-anchor: end">skipped when update_calibration_parameters=False</text>
     <text x="20" y="372" class="qd-tl-section">EXECUTION STATE — PERSISTED SEPARATELY</text>
     <rect x="20" y="384" width="230" height="56" rx="8" class="qd-tl-mem"/>
-    <text x="135" y="408" class="qd-title">ExecutionStateManager</text>
+    <text x="135" y="408" class="qd-title">ExecutionState</text>
     <text x="135" y="426" class="qd-sub">status · timing · calib_data</text>
     <rect x="330" y="384" width="200" height="56" rx="8" class="qd-wf"/>
     <text x="430" y="408" class="qd-title">ExecutionRecord</text>

@@ -152,8 +152,8 @@ def test_revisions_are_disclosed_without_claiming_a_match():
 def test_source_section_names_the_source_tool_and_not_the_config_file_api():
     message = _build(_execution())[0].opening_message
     section = message[message.index("## Source you can read") :]
-    assert '`qdash_read_source {"path": "qdash/workflow/engine/task/executor.py"}`' in section
-    assert '`{"root": "qdash", "path": "workflow/engine/task/executor.py"}`' in section
+    assert '`qdash_read_source {"path": "qdash/workflow/engine/task/runner.py"}`' in section
+    assert '`{"root": "qdash", "path": "workflow/engine/task/runner.py"}`' in section
     # The config file actions are named as off limits for source code.
     assert "`files_tree` and `file_content` cover only the calibration config" in section
     assert "never use them for source" in section

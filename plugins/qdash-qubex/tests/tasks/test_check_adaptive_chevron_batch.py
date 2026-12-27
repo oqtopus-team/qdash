@@ -249,7 +249,7 @@ def test_postprocess_builds_separate_outputs_for_each_batch_qid(monkeypatch) -> 
     first = task.postprocess(backend, "0", run_result)
     second = task.postprocess(backend, "1", run_result)
 
-    # The executor may keep qid 0's result while qid 1 is postprocessed.
+    # The task runner may keep qid 0's result while qid 1 is postprocessed.
     assert first.output_parameters["qubit_frequency"].value == pytest.approx(4.001)
     assert second.output_parameters["qubit_frequency"].value == pytest.approx(4.101)
     assert (

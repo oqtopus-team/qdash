@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
     from qdash.plugin_sdk import ProgressPlan, ProgressReporter, TaskProgress
     from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
-    from qdash.workflow.engine.task.state_manager import TaskStateManager
+    from qdash.workflow.engine.task.state import TaskState
     from qdash.workflow.engine.task.types import BackendProtocol, TaskProtocol
 
 __all__ = [
@@ -65,16 +65,14 @@ def capture_task_progress(
     backend: BackendProtocol,
     task: TaskProtocol,
     qids: list[str],
-    state_manager: TaskStateManager,
+    state: TaskState,
     history_recorder: TaskHistoryRecorder,
     project_id: str | None,
 ) -> AbstractContextManager[None]:
     """Copy each backend progress update into the qids' task notes and history."""
 
     def create_reporter() -> ProgressReporter:
-        task_models = [
-            state_manager.get_task(task.get_name(), task.get_task_type(), qid) for qid in qids
-        ]
+        task_models = [state.get_task(task.get_name(), task.get_task_type(), qid) for qid in qids]
 
         def report(progress: TaskProgress) -> None:
             progress_data = progress.to_dict()

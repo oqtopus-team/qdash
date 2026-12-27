@@ -7,7 +7,7 @@ legacy or fallback input names, checking compatibility with the current task
 definition, and reconstructing parameter models.
 
 ``SnapshotParameterLoader`` loads the snapshot and ``TaskParameterResolver`` applies it to
-the task and records state; nothing here touches the task instance or the state manager.
+the task and records state; nothing here touches the task instance or ``TaskState``.
 """
 
 import logging

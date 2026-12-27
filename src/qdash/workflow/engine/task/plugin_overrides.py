@@ -1,7 +1,7 @@
 """Apply the ``overrides`` a plugin before-hook returned for a task.
 
 A before-hook that allows a task may return ``InterceptDecision(overrides=...)``. The
-executor passes the merged overrides here before it resolves the task's inputs, so they take
+task runner passes the merged overrides here before it resolves the task's inputs, so they take
 effect exactly like the run and input overrides a workflow sets on the task:
 
 - ``"run"`` (alias ``"run_parameters"``): run parameter names mapped to a value or to

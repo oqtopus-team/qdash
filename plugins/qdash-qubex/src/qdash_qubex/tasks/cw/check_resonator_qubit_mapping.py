@@ -390,14 +390,14 @@ class CheckResonatorQubitMapping(QubexTask):
         # the previous qid auto-resolved, and each qid's resolved per-MUX values.
         self._auto_run_values: dict[str, Any] = {}
         self._batch_run_parameters: dict[str, dict[str, RunParameterModel]] = {}
-        # The MUX members still running per representative, set by the executor
+        # The MUX members still running per representative, set by the task runner
         # before a chunked batch; absent means every loaded member runs.
         self._batch_mux_participants: dict[str, list[str]] = {}
 
     def _prepare_batch_mux_participants(self, participants_by_rep: Mapping[str, list[str]]) -> None:
         """Record, per representative, the MUX members the next batch may drive.
 
-        QDash's executor calls this before the batch run when a
+        QDash's task runner calls this before the batch run when a
         chunked batch fans results out; a member left out stopped after an earlier
         failure, so it is neither driven nor published. It still holds its stored
         resonator, which ``_prepare_mux`` keeps withheld from the other qubits.
@@ -796,7 +796,7 @@ class CheckResonatorQubitMapping(QubexTask):
                 f"unused candidate at the higher {powers[index]:g} dB drive power"
             )
         # Window estimation analyses the measured traces; its failure must not discard
-        # the measurement before the executor saves it, and a qubit without a window
+        # the measurement before the task runner saves it, and a qubit without a window
         # still publishes its mapping.
         try:
             windows = estimate_mapped_windows(
@@ -885,7 +885,7 @@ class CheckResonatorQubitMapping(QubexTask):
         """
         raw = self._qid_raw(backend, run_result.raw_result, qid)
         mapping = cast("ResonatorQubitMappingResult", raw["mapping"])
-        # Saved here, after the executor saved the raw data, rather than in run().
+        # Saved here, after the task runner saved the raw data, rather than in run().
         self.save_calibration(backend)
         figures, figure_warnings = self._mapping_figures(raw, qid)
         member = canonical_qid(qid)
