@@ -2,6 +2,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import {
+  getGetCouplingMetricSeriesQueryKey,
+  getGetQubitMetricHistoryQueryKey,
+  getGetQubitMetricSeriesQueryKey,
+} from "@/client/metrics/metrics";
 import { TaskResultExcludeButton } from "@/features/metrics/TaskResultExcludeButton";
 import { expectNoA11yViolations } from "@/test/a11y";
 
@@ -17,13 +22,14 @@ vi.mock("@/client/task-result/task-result", async () => {
   };
 });
 
-function renderButton() {
+function renderButton(excluded = false) {
   const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
   render(
     <QueryClientProvider client={queryClient}>
-      <TaskResultExcludeButton taskId="task-1" excluded={false} />
+      <TaskResultExcludeButton taskId="task-1" excluded={excluded} />
     </QueryClientProvider>,
   );
+  return queryClient;
 }
 
 function openDialog() {
@@ -56,6 +62,35 @@ describe("TaskResultExcludeButton", () => {
       taskId: "task-1",
       data: { excluded: true, reason: "Bad fit" },
     });
+  });
+
+  it.each([
+    ["excluding", false],
+    ["restoring", true],
+  ])("refreshes the metric series and history after %s", async (_label, excluded) => {
+    mocks.setExcluded.mockResolvedValue({});
+    const queryClient = renderButton(excluded);
+    const metricKeys = [
+      getGetQubitMetricSeriesQueryKey("64Q", "3", { metric: "t1" }),
+      getGetCouplingMetricSeriesQueryKey("64Q", "0-1", { metric: "zx90_gate_fidelity" }),
+      getGetQubitMetricHistoryQueryKey("64Q", "3", { metric: "t1" }),
+    ];
+    const unrelatedKey = ["/users/me"];
+    for (const queryKey of [...metricKeys, unrelatedKey]) queryClient.setQueryData(queryKey, {});
+
+    if (excluded) {
+      fireEvent.click(screen.getByRole("button", { name: "Restore" }));
+    } else {
+      fireEvent.click(within(openDialog()).getByRole("button", { name: "Exclude" }));
+    }
+
+    await waitFor(() => {
+      for (const queryKey of metricKeys) {
+        expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(true);
+      }
+    });
+    expect(queryClient.getQueryState(unrelatedKey)?.isInvalidated).toBe(false);
+    if (!excluded) await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
   it("closes on Escape without excluding", async () => {

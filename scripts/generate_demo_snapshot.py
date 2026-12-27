@@ -536,7 +536,7 @@ def record_chip(rec: Recorder, chip_id: str) -> tuple[list[str], list[str]]:
         for metric, values in (metrics.get(group) or {}).items():
             for target in values or {}:
                 rec.try_get(
-                    f"{metrics_path}/{kind}/{target}/history",
+                    f"{metrics_path}/{kind}/{target}/series",
                     {"metric": metric, "limit": 100, "within_days": 365},
                 )
     return qids, dates
