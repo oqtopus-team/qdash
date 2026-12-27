@@ -108,7 +108,7 @@ test("a diagnosis search ranks the evidence tool first and diagnosis reads befor
 test("a measurement preparation search loads planning reads, and no write, first", async () => {
   const loaded = await search("measurement preparation plan remeasure");
   assert.ok(
-    ["qdash_plan_calibration", "qdash_plan_pipeline"].includes(loaded[0]),
+    ["qdash_plan_calibration", "qdash_validate_calibration_spec"].includes(loaded[0]),
     loaded.join(", "),
   );
   assert.equal(readsBeforeWrite(loaded), loaded.length, loaded.join(", "));
@@ -117,17 +117,17 @@ test("a measurement preparation search loads planning reads, and no write, first
 });
 
 test("a write search finds writes, and a mixed request still finds both kinds", async () => {
-  const writes = await search("write run execute pipeline");
-  assert.ok(writes.includes("qdash_run_pipeline"), writes.join(", "));
-  const mixed = await search("diagnosis evidence then plan pipeline", 12);
+  const writes = await search("write run execute calibration");
+  assert.ok(writes.includes("qdash_run_calibration"), writes.join(", "));
+  const mixed = await search("diagnosis evidence then validate spec", 12);
   assert.ok(mixed.includes("qdash_get_task_result_evidence"), mixed.join(", "));
-  assert.ok(mixed.includes("qdash_plan_pipeline"), mixed.join(", "));
+  assert.ok(mixed.includes("qdash_validate_calibration_spec"), mixed.join(", "));
 });
 
 test("a tool stays loadable by its exact name whatever its request type", async () => {
   for (const name of [
     "qdash_list_forum_posts",
-    "qdash_run_pipeline",
+    "qdash_run_calibration",
     "qdash_get_task_result_evidence",
   ]) {
     assert.equal((await search(name))[0], name);

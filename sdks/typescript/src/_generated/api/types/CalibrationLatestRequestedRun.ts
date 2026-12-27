@@ -3,7 +3,7 @@
 import type * as QDashApi from "../index.js";
 
 /**
- * The session's most recently requested pipeline run and its recorded execution outcome.
+ * The session's most recently requested run and its recorded execution outcome.
  *
  * "Latest" is the order QDash recorded the requests in (``requested_at``), not the order runs
  * finished or wrote: a run requested earlier may complete later. QDash keeps no authoritative
@@ -18,9 +18,9 @@ import type * as QDashApi from "../index.js";
  * session are not considered.
  */
 export interface CalibrationLatestRequestedRun {
-    pipeline_run_id: string;
+    calibration_run_id: string;
     requested_at: string;
-    dispatch_status: QDashApi.CalibrationPipelineRunStatus;
+    dispatch_status: QDashApi.CalibrationRunStatus;
     execution_outcome: QDashApi.CalibrationLatestRequestedRunExecutionOutcome;
     /** The decision the request named; never inferred */
     decision_id?: (string | null) | undefined;

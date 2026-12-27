@@ -11,14 +11,14 @@ import pytest
 from qdash.client import QDashClient, QDashConfig, QDashNotFoundError
 
 PARENT = {"calibration_session_id": "cs-1", "chip_id": "chip-1", "status": "open"}
-PIPELINE = {
+CALIBRATION = {
     "execution_id": "e1",
     "flow_run_id": "f1",
     "flow_run_url": "http://prefect/f1",
     "qdash_ui_url": "http://qdash/e1",
     "message": "started",
     "calibration_session_id": "cs-1",
-    "pipeline_run_id": "r1",
+    "calibration_run_id": "r1",
 }
 AGENT: dict[str, Any] = {
     "session_id": "a1",
@@ -65,8 +65,8 @@ def make_client(
 
 def run(client: QDashClient, kind: str, associated: bool = True) -> Any:
     session_id = "cs-1" if associated else None
-    if kind == "pipeline":
-        return client.execute_calibration_pipeline(
+    if kind == "calibration":
+        return client.execute_calibration_spec(
             chip_id="chip-1",
             spec={},
             idempotency_key="key-1" if associated else None,
@@ -77,7 +77,7 @@ def run(client: QDashClient, kind: str, associated: bool = True) -> Any:
     )
 
 
-@pytest.mark.parametrize("kind", ["pipeline", "agent"])
+@pytest.mark.parametrize("kind", ["calibration", "agent"])
 def test_old_api_missing_parent_route_never_dispatches(kind: str) -> None:
     client, methods = make_client({}, {}, 404)
     with closing(client), pytest.raises(QDashNotFoundError):
@@ -85,7 +85,7 @@ def test_old_api_missing_parent_route_never_dispatches(kind: str) -> None:
     assert methods == ["GET"]
 
 
-@pytest.mark.parametrize("kind", ["pipeline", "agent"])
+@pytest.mark.parametrize("kind", ["calibration", "agent"])
 @pytest.mark.parametrize(
     "parent", [{}, {**PARENT, "chip_id": "wrong"}, {**PARENT, "calibration_session_id": "wrong"}]
 )
@@ -96,19 +96,19 @@ def test_malformed_parent_never_dispatches(kind: str, parent: dict[str, Any]) ->
     assert methods == ["GET"]
 
 
-@pytest.mark.parametrize("kind", ["pipeline", "agent"])
+@pytest.mark.parametrize("kind", ["calibration", "agent"])
 @pytest.mark.parametrize(
     "result",
     [
         {},
         {
             "calibration_session_id": "other",
-            "pipeline_run_id": "r1",
+            "calibration_run_id": "r1",
             "calibration_admission": "admitted",
         },
         {
             "calibration_session_id": "cs-1",
-            "pipeline_run_id": "",
+            "calibration_run_id": "",
             "calibration_admission": "pending",
         },
     ],
@@ -124,13 +124,13 @@ def test_lost_association_is_unknown_and_not_retried(kind: str, result: dict[str
 
 
 def test_closed_parent_still_allows_server_idempotent_replay() -> None:
-    client, methods = make_client({**PARENT, "status": "closed"}, {**PIPELINE, "replayed": True})
+    client, methods = make_client({**PARENT, "status": "closed"}, {**CALIBRATION, "replayed": True})
     with closing(client):
-        assert run(client, "pipeline").replayed
+        assert run(client, "calibration").replayed
     assert methods == ["GET", "POST"]
 
 
-@pytest.mark.parametrize(("kind", "reply"), [("pipeline", PIPELINE), ("agent", AGENT)])
+@pytest.mark.parametrize(("kind", "reply"), [("calibration", CALIBRATION), ("agent", AGENT)])
 def test_valid_association_and_unassociated_legacy_path(kind: str, reply: dict[str, Any]) -> None:
     client, methods = make_client(result=reply)
     with closing(client):
@@ -145,7 +145,7 @@ def test_invalid_pipeline_recording_fails_without_requests(
 ) -> None:
     client, methods = make_client()
     with closing(client), pytest.raises(ValueError, match="must be non-empty"):
-        client.execute_calibration_pipeline(
+        client.execute_calibration_spec(
             chip_id="chip-1", spec={}, calibration_session_id=session_id, idempotency_key=key
         )
     assert methods == []

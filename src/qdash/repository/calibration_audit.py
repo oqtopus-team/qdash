@@ -2,7 +2,7 @@
 
 The audit reads every record of one session in a fixed number of batched queries: its runs,
 decisions and agent sessions, the step executions of each run, and their task results. It
-also reads the task results and the decision a new decision or pipeline request cites, and
+also reads the task results and the decision a new decision or run request cites, and
 counts the session's children for the audit header. Nothing here writes.
 """
 
@@ -13,12 +13,10 @@ from typing import TYPE_CHECKING, Any, NotRequired, TypedDict, cast
 
 from qdash.datamodel.calibration_session import CalibrationRunKind
 from qdash.dbmodel.agent_session import AgentSessionDocument
-from qdash.dbmodel.calibration_session import (
-    CalibrationDecisionDocument,
-    CalibrationPipelineRunDocument,
-)
+from qdash.dbmodel.calibration_session import CalibrationDecisionDocument
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 from qdash.dbmodel.odm import SortDirection
+from qdash.dbmodel.run import RunDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 from qdash.repository.calibration_session_children import run_execution_clauses
 
@@ -79,7 +77,7 @@ class AuditTaskProjection(TypedDict):
 class AuditChildCounts(TypedDict):
     """How many audited runs, agent sessions, and decisions one session has."""
 
-    pipeline_runs: int
+    runs: int
     agent_sessions: int
     decisions: int
 
@@ -92,11 +90,9 @@ def _scope(project_id: str, calibration_session_id: str) -> dict[str, Any]:
 _AUDITED_RUNS = {"run_kind": {"$ne": CalibrationRunKind.AGENT_ACTION.value}}
 
 
-def list_audited_runs(
-    project_id: str, calibration_session_id: str
-) -> list[CalibrationPipelineRunDocument]:
+def list_audited_runs(project_id: str, calibration_session_id: str) -> list[RunDocument]:
     """The session's runs other than agent actions, by request time and ID."""
-    return CalibrationPipelineRunDocument.find(
+    return RunDocument.find(
         {**_scope(project_id, calibration_session_id), **_AUDITED_RUNS},
         sort=[
             ("requested_at", SortDirection.ASCENDING),
@@ -210,7 +206,7 @@ def count_children(project_id: str, calibration_session_id: str) -> AuditChildCo
     """How many audited runs, agent sessions, and decisions the session has."""
     scope = _scope(project_id, calibration_session_id)
     return {
-        "pipeline_runs": CalibrationPipelineRunDocument.find({**scope, **_AUDITED_RUNS}).count(),
+        "runs": RunDocument.find({**scope, **_AUDITED_RUNS}).count(),
         "agent_sessions": AgentSessionDocument.find(scope).count(),
         "decisions": CalibrationDecisionDocument.find(scope).count(),
     }

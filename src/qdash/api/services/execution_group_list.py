@@ -2,7 +2,7 @@
 
 Rows are grouped before the page is cut. Membership comes from the resolvers the rest of QDash
 uses — ``agent_execution_links`` for the executions an agent session's actions hold, and
-``calibration_session_groups`` for a calibration session's pipeline runs and admitted agent
+``calibration_session_groups`` for a calibration session's runs and admitted agent
 sessions — so an execution is in at most one row. The rows of the cut page are assembled in
 ``execution_group_rows``. Nothing here writes.
 """
@@ -40,7 +40,7 @@ def list_execution_groups(
     """A page of rows, newest first: calibration sessions, agent sessions, and executions.
 
     Rows are grouped before the page is cut, so a session is one row with all of its
-    executions. A calibration session row holds the step executions of its pipeline runs
+    executions. A calibration session row holds the step executions of its runs
     and its admitted agent sessions (each nested with its own executions); an agent session
     outside one is its own row; every other execution is its own row, ordered by its start
     as in the ungrouped list. A session row is ordered by its latest activity: its latest

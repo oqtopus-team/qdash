@@ -148,15 +148,15 @@ class CalibrationSessionRef(BaseModel):
 class ExecutionCalibrationSessionLink(CalibrationSessionRef):
     """The calibration session an execution belongs to, and the server record that says so.
 
-    ``via`` names the record: ``pipeline_run`` when the execution is a step of a pipeline run
+    ``via`` names the record: ``calibration_run`` when the execution is a step of a run
     recorded in the session (matched by project, chip, and flow run), ``agent_session`` when an
     action of an admitted agent session of the session dispatched it. Membership says what the
     work was for; it never says that an agent ran it.
     """
 
-    via: Literal["pipeline_run", "agent_session"]
-    pipeline_run_id: str | None = Field(
-        default=None, description="The pipeline run, when via is pipeline_run"
+    via: Literal["calibration_run", "agent_session"]
+    calibration_run_id: str | None = Field(
+        default=None, description="The run, when via is calibration_run"
     )
     agent_session_id: str | None = Field(
         default=None, description="The agent session, when via is agent_session"
@@ -164,12 +164,12 @@ class ExecutionCalibrationSessionLink(CalibrationSessionRef):
 
 
 _CALIBRATION_SESSION_DESCRIPTION = (
-    "The calibration session this execution belongs to, from QDash's own records: a pipeline "
+    "The calibration session this execution belongs to, from QDash's own records: a "
     "run recorded in it, or an action of an agent session admitted to it. Null when no record "
     "relates it, or when records disagree on the session"
 )
 _REPORTED_ORIGIN_DESCRIPTION = (
-    "How the caller that launched this execution's pipeline said it was started, such as an "
+    "How the caller that launched this execution's run said it was started, such as an "
     "agent tool. Client reported, not verified by QDash; null when nothing was reported. The "
     "recorded user is still the one whose sign-in started it"
 )
@@ -219,13 +219,13 @@ class ExecutionResponseSummary(BaseModel):
     )
 
 
-class PipelineStepProgress(BaseModel):
-    """One planned step of a pipeline run and how far its execution got.
+class RunStepProgress(BaseModel):
+    """One planned step of a run and how far its execution got.
 
     Every step the run reaches, calibration or transform, has its own execution.
     """
 
-    index: int = Field(description="1-based position in the pipeline spec")
+    index: int = Field(description="1-based position in the calibration spec")
     name: str
     step_id: str | None = Field(
         default=None, description="Plan-scoped step id; null for transforms and older runs"
@@ -264,8 +264,8 @@ class PipelineStepProgress(BaseModel):
     )
 
 
-class PipelineProgress(BaseModel):
-    """A pipeline run as a whole: one execution per step it reached, same flow run.
+class RunProgress(BaseModel):
+    """A run as a whole: one execution per step it reached, same flow run.
 
     ``status`` is the whole run's: running while any step runs or the run holds
     the project lock between steps, otherwise the outcome of the last step.
@@ -277,7 +277,7 @@ class PipelineProgress(BaseModel):
         description="The first step's execution, as returned at dispatch"
     )
     status: str
-    steps: list[PipelineStepProgress]
+    steps: list[RunStepProgress]
 
 
 class ExecutionResponseDetail(BaseModel):
@@ -312,9 +312,9 @@ class ExecutionResponseDetail(BaseModel):
     note: dict[str, Any]
     tags: list[str] = []
     chip_id: str = ""
-    pipeline: PipelineProgress | None = Field(
+    run_progress: RunProgress | None = Field(
         default=None,
-        description="Set when this execution belongs to a pipeline run; covers every step of it",
+        description="Set when this execution is a step of a calibration run; covers every step of it",
     )
     agent_session: ExecutionAgentSessionLink | None = Field(
         default=None,

@@ -1,7 +1,7 @@
 """Calibration definitions for the SDK: the shared :mod:`qdash.calibration` classes.
 
 The same targets, steps, :class:`TaskCall` and :mod:`sweep` describe a calibration here and in
-a saved workflow (``qdash.workflow.CalibrationSession``), and serialize to the pipeline spec
+a saved workflow (``qdash.workflow.CalibrationSession``), and serialize to the calibration spec
 the server validates and the worker runs. Building them sends no request and needs no worker
 packages:
 
@@ -17,8 +17,8 @@ packages:
         steps=[OneQubit(step_id="t1", tasks=[TaskCall(name="CheckT1")])],
     )
 
-:class:`Pipeline` (from :mod:`qdash.sdk.pipeline`) holds a whole spec for the legacy
-``Chip.calibrate(pipeline)``; it accepts these definitions too.
+:class:`CalibrationSpec` (from :mod:`qdash.sdk.calibration_spec`) holds a whole spec for the legacy
+``Chip.calibrate(spec)``; it accepts these definitions too.
 """
 
 from typing import TYPE_CHECKING, Any
@@ -48,12 +48,13 @@ from qdash.calibration import (
     sweep,
 )
 from qdash.calibration.steps import removed_step_getattr
-from qdash.sdk.pipeline import Pipeline
+from qdash.sdk.calibration_spec import CalibrationSpec
 
 __all__ = [
     "BringUp",
     "CalibrationResult",
     "CalibrationRunError",
+    "CalibrationSpec",
     "CalibrationStepDefinition",
     "CalibrationTargets",
     "CalibrationValidation",
@@ -68,7 +69,6 @@ __all__ = [
     "OneQubit",
     "OneQubitExecutionMode",
     "OneQubitStepExecutionMode",
-    "Pipeline",
     "QubitTargets",
     "TaskCall",
     "TwoQubit",

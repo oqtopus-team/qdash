@@ -382,7 +382,7 @@ def test_internal_runs_keep_an_explicit_operational_policy(
 
     monkeypatch.setattr(internal_runs, "CalibrationRuntime", RecordingRuntime)
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.execution.pipeline_runner.run_pipeline",
+        "qdash.workflow.service._internal.execution.steps_runner.run_steps",
         lambda runtime, targets, steps: {},
     )
     settings = internal_runs.workflow_settings(

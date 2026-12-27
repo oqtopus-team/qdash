@@ -37,8 +37,8 @@ credentials from reports. It does not cancel unrelated sessions.
 
 Follow [Qubex emulator setup](/user-guide/setup/qubex-emulator/) for a local deployment of this
 revision and [AI Setup](/user-guide/setup/ai/) for the chat model. Install workspace
-dependencies with `bun install --frozen-lockfile` from the repository root. The pipeline scenarios
-need the worker's `calibration-pipeline` deployment. The fault scenario needs
+dependencies with `bun install --frozen-lockfile` from the repository root. The calibration run scenarios
+need the worker's `calibration-run` deployment. The fault scenario needs
 `QDASH_EMULATOR_FAULT_INJECTION=1` on the worker and no Slack destination configured for the
 `qdash-slack` plugin.
 The harness arms a fault by writing `validation/emulator-fault.json` in the chip directory under

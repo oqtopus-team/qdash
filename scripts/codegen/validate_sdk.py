@@ -38,7 +38,7 @@ TYPESCRIPT_GENERATED = Path("sdks/typescript/src/_generated")
 AUTHORING_MODULE = "_authoring.py"
 PUBLIC_EXPORT_MODULES = (
     Path("sdks/python/src/qdash/sdk/__init__.py"),
-    Path("sdks/python/src/qdash/sdk/pipeline.py"),
+    Path("sdks/python/src/qdash/sdk/calibration_spec.py"),
     Path("sdks/python/src/qdash/sdk/dashboard.py"),
     Path("sdks/python/src/qdash/sdk/types.py"),
     Path("sdks/python/src/qdash/sdk/calibration.py"),

@@ -13,7 +13,7 @@
  * Which tools a script may call is decided three times. Every tool states its
  * `callers` (see `buildQDashExtension` and `modelOnly`); a script is shown
  * and given only the audited read-only tools and the audited proposal tool
- * `qdash_create_pipeline_plan` (which stores an expiring plan and runs or
+ * `qdash_create_calibration_plan` (which stores an expiring plan and runs or
  * approves nothing); and a hook blocks every nested
  * call outside that set, so a tool added later without a decision cannot run
  * from a script. Write tools in particular stay model-only: their approval

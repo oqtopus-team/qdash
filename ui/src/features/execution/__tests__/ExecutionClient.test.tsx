@@ -209,8 +209,8 @@ describe("ExecutionDetailClient calibration session", () => {
     chip_id: "64Q",
     objective: "Bring up qubits",
     status: "closed",
-    via: "pipeline_run",
-    pipeline_run_id: "cpr-1",
+    via: "calibration_run",
+    calibration_run_id: "cpr-1",
   };
 
   const crumbs = () =>
@@ -219,9 +219,9 @@ describe("ExecutionDetailClient calibration session", () => {
       (link) => [link.textContent, link.getAttribute("href")],
     );
 
-  it("places a pipeline step under Execution, its session's objective, and its run", async () => {
+  it("places a calibration step under Execution, its session's objective, and its run", async () => {
     execution = {
-      name: "Pipeline step",
+      name: "Calibration step",
       status: "completed",
       chip_id: "64Q",
       task: [],
@@ -237,7 +237,7 @@ describe("ExecutionDetailClient calibration session", () => {
 
   it("returns to the Executions view it was opened from, through its session too", async () => {
     execution = {
-      name: "Pipeline step",
+      name: "Calibration step",
       status: "completed",
       chip_id: "64Q",
       task: [],
@@ -274,7 +274,7 @@ describe("ExecutionDetailClient calibration session", () => {
       calibration_session: {
         ...member,
         via: "agent_session",
-        pipeline_run_id: undefined,
+        calibration_run_id: undefined,
         agent_session_id: "as-1",
       },
     };
@@ -288,9 +288,9 @@ describe("ExecutionDetailClient calibration session", () => {
     expect(crumbs()).toEqual([["Execution", "/execution?chip=64Q&project=lab-a"]]);
   });
 
-  it("links a manual pipeline step back to its calibration session, without an agent label", async () => {
+  it("links a manual calibration step back to its calibration session, without an agent label", async () => {
     execution = {
-      name: "Pipeline step",
+      name: "Calibration step",
       status: "completed",
       chip_id: "64Q",
       username: "carol",
@@ -309,12 +309,12 @@ describe("ExecutionDetailClient calibration session", () => {
 
   it("keeps the recorded user and marks a reported agent tool origin as reported", async () => {
     execution = {
-      name: "Pipeline step",
+      name: "Calibration step",
       status: "completed",
       chip_id: "64Q",
       username: "carol",
       task: [],
-      reported_origin: { source: "agent_tool", tool: "qdash_run_pipeline", client: "pi-qdash" },
+      reported_origin: { source: "agent_tool", tool: "qdash_run_calibration", client: "pi-qdash" },
     };
     await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
     expect(screen.getByText("@carol")).toBeTruthy();

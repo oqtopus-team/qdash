@@ -309,7 +309,7 @@ const nimbusConfig = defineNimbusConfig({
               },
               { label: "Services", link: "/developer-guide/workflow/services/" },
               { label: "Task Calls", link: "/developer-guide/workflow/task-calls/" },
-              { label: "Pipeline Specs", link: "/developer-guide/workflow/calibration-pipeline/" },
+              { label: "Calibration Specs", link: "/developer-guide/workflow/calibration-pipeline/" },
               {
                 label: "Calibration Data Lifecycle",
                 link: "/developer-guide/workflow/calibration-data-lifecycle/",

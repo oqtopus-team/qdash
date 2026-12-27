@@ -10,6 +10,6 @@ export type ExecutionCalibrationSessionLinkVia = typeof ExecutionCalibrationSess
 
 
 export const ExecutionCalibrationSessionLinkVia = {
-  pipeline_run: 'pipeline_run',
+  calibration_run: 'calibration_run',
   agent_session: 'agent_session',
 } as const;

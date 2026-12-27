@@ -17,7 +17,7 @@ import {
 import { QDashConfig, type QDashConfigOptions } from "./config.js";
 import { Dashboards, Scripts } from "./dashboards.js";
 import { QDashConfigError } from "./errors.js";
-import { Chip, Pipelines, preflightCalibrationSession } from "./pipelines.js";
+import { Chip, CalibrationRuns, preflightCalibrationSession } from "./calibration-runs.js";
 import { TaskResults } from "./results.js";
 import { Executions, Run } from "./runs.js";
 import { Workflows } from "./workflows.js";
@@ -85,7 +85,7 @@ const SHARED = Symbol("qdash.shared");
  * exactly what its requests send, and changing the options it was built from changes nothing.
  * `withProject` returns a session for another project; this one is unchanged.
  *
- * The helpers (`pipelines`, `workflows`, `scripts`, `dashboards`, `taskResults`, `chip`,
+ * The helpers (`calibrationRuns`, `workflows`, `scripts`, `dashboards`, `taskResults`, `chip`,
  * `run`) throw the SDK's errors, send every write once and send reads again after a transient
  * failure, up to `config.readAttempts` in total. `api` sends every call once unless the call
  * asks for retries with `{ maxRetries }`, and throws the generated `ApiError` types.
@@ -102,7 +102,7 @@ export class QDash {
    * snake_case keys.
    */
   readonly api: QDashApiClient;
-  readonly pipelines: Pipelines;
+  readonly calibrationRuns: CalibrationRuns;
   readonly workflows: Workflows;
   readonly scripts: Scripts;
   readonly dashboards: Dashboards;
@@ -146,7 +146,7 @@ export class QDash {
     };
     this.context = context;
     this.executions = new Executions(context);
-    this.pipelines = new Pipelines(context, this.executions);
+    this.calibrationRuns = new CalibrationRuns(context, this.executions);
     this.workflows = new Workflows(context, this.executions);
     this.scripts = new Scripts(context);
     this.dashboards = new Dashboards(context);
@@ -258,7 +258,7 @@ export class QDash {
 
   /** Calibration on `chipId` through this session; sends no request. */
   chip(chipId: string): Chip {
-    return new Chip(this.pipelines, chipId);
+    return new Chip(this.calibrationRuns, chipId);
   }
 
   /** A handle to follow an execution already dispatched; sends no request. */

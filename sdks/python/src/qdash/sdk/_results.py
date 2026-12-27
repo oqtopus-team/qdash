@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     import os
 
     from qdash.sdk._generated.types.execution_response_detail import ExecutionResponseDetail
-    from qdash.sdk._generated.types.pipeline_step_progress import PipelineStepProgress
+    from qdash.sdk._generated.types.run_step_progress import RunStepProgress
     from qdash.sdk._generated.types.task import Task
     from qdash.sdk._generated.types.task_invocation import TaskInvocation
     from qdash.sdk._generated.types.task_result_response import TaskResultResponse
@@ -275,8 +275,8 @@ class TaskResult:
 class ExecutionResult:
     """One execution as it was read: its own status and its task results.
 
-    ``status`` is this execution's own ``detail.status``, not the status of the pipeline run
-    it may belong to (see :class:`~qdash.sdk.RunResult` for that). ``step`` is the pipeline
+    ``status`` is this execution's own ``detail.status``, not the status of the calibration run
+    it may belong to (see :class:`~qdash.sdk.RunResult` for that). ``step`` is the calibration
     step the execution ran, when it was read through :meth:`Run.executions`. ``detail`` is
     the execution detail as the API returned it.
     """
@@ -287,7 +287,7 @@ class ExecutionResult:
         execution_id: str,
         detail: ExecutionResponseDetail,
         *,
-        step: PipelineStepProgress | None = None,
+        step: RunStepProgress | None = None,
     ) -> None:
         self.execution_id = execution_id
         self.detail = detail
@@ -345,7 +345,7 @@ class ExecutionResult:
 class Execution:
     """One execution, by ID; ``QDash.execution(id)`` creates it without a request.
 
-    Unlike :class:`~qdash.sdk.Run`, which follows a whole pipeline run from its first
+    Unlike :class:`~qdash.sdk.Run`, which follows a whole calibration run from its first
     execution, this reads only the named execution.
     """
 
@@ -371,16 +371,16 @@ class Execution:
 def collect_executions(executions: Executions, execution_id: str) -> list[ExecutionResult]:
     """Every started execution of the run ``execution_id`` starts, in step order.
 
-    Reads the root execution once, then each pipeline step's own execution. Steps that have
+    Reads the root execution once, then each calibration step's own execution. Steps that have
     not started or run no execution (transforms) are skipped, and an execution listed by
-    several steps is read once. A run without pipeline progress returns its root execution.
+    several steps is read once. A run without run progress returns its root execution.
     """
     root = executions.get(execution_id)
-    pipeline = root.pipeline
-    step_ids: list[tuple[str, PipelineStepProgress]] = []
-    if pipeline is not None:
+    run_progress = root.run_progress
+    step_ids: list[tuple[str, RunStepProgress]] = []
+    if run_progress is not None:
         seen: set[str] = set()
-        for step in sorted(pipeline.steps, key=lambda item: item.index):
+        for step in sorted(run_progress.steps, key=lambda item: item.index):
             step_execution = step.execution_id
             if step_execution is None or step_execution == "" or step_execution in seen:
                 continue

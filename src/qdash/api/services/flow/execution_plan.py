@@ -45,7 +45,7 @@ from qdash.api.services.flow.target_defaults import (
     _Unknown,
     flow_parameter_names,
 )
-from qdash.datamodel.calibration_pipeline import STEP_CATALOG
+from qdash.datamodel.calibration_spec import STEP_CATALOG
 from qdash.datamodel.flow_targets import FlowTargetOverride
 
 ONE_QUBIT_MODE_STEPS = frozenset({"OneQubit"})
@@ -67,7 +67,7 @@ _DEFAULT_MODES = {
     "BringUp": "parallel_by_mux",
 }
 
-# Calls that cannot run a pipeline; any other call makes the plan unresolved.
+# Calls that cannot run a calibration; any other call makes the plan unresolved.
 _KNOWN_FUNCTIONS = frozenset(
     {
         *STEP_TYPES,

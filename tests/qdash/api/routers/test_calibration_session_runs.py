@@ -226,7 +226,7 @@ class TestLookup:
                 requested_at=base + timedelta(seconds=index),
             ).insert()
         detail = test_client.get(f"/calibration-sessions/{session_id}", headers=_headers())
-        listed = {run["run_id"] for run in detail.json()["pipeline_runs"]}
+        listed = {run["run_id"] for run in detail.json()["runs"]}
         assert oldest.run_id not in listed
         flows.states["fr-old"] = "RUNNING"
 
@@ -291,7 +291,7 @@ class TestTriageReport:
         one = _get(test_client, session_id, run.run_id)
 
         assert detail.status_code == 200, detail.text
-        [listed] = [r for r in detail.json()["pipeline_runs"] if r["run_id"] == run.run_id]
+        [listed] = [r for r in detail.json()["runs"] if r["run_id"] == run.run_id]
         assert listed["triage"]["summary"] == "S"
         assert "report" not in listed["triage"]
         assert one.status_code == 200, one.text

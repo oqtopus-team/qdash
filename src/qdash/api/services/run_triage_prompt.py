@@ -136,7 +136,7 @@ _TASK_GUIDANCE_POINTER = (
 )
 
 _RETRY_TRIAGE_ONLY = (
-    "**No retries**: this triage is read-only. Do not run tasks, pipelines, or flows on "
+    "**No retries**: this triage is read-only. Do not run tasks, calibration specs, or flows on "
     "hardware; propose the retry you would run instead."
 )
 

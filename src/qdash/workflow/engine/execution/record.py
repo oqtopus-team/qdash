@@ -72,7 +72,7 @@ LIFECYCLE_NOTE_KEYS: Final = frozenset(
     }
 )
 """Note keys the run lifecycle writes and API readers rely on to link executions to their
-flow run, calibration session, reservation, and pipeline step. Before-hooks cannot replace
+flow run, calibration session, reservation, and step. Before-hooks cannot replace
 them."""
 
 PROTECTED_NOTE_KEYS: Final = KNOWN_NOTE_FIELDS | LIFECYCLE_NOTE_KEYS

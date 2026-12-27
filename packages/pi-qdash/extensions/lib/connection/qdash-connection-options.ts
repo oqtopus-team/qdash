@@ -184,10 +184,10 @@ export interface PollOptions {
   timeoutSeconds?: number;
   pollIntervalSeconds?: number;
   /**
-   * For an execution that is one step of a pipeline run, wait for the whole run rather than
+   * For an execution that is one step of a calibration run, wait for the whole run rather than
    * that step (default true).
    */
-  wholePipeline?: boolean;
+  wholeRun?: boolean;
   /** Poll again while the execution is not listed yet (404) instead of throwing (default false). */
   notFoundAsPending?: boolean;
   /** Stops the wait between polls and cancels a read in flight; rejects with the signal's reason. */

@@ -104,7 +104,7 @@ test(
       assert.equal(listed.status, 200);
       const names = JSON.parse(listed.text).result.tools.map((tool) => tool.name);
       assert.ok(names.includes("qdash_list_chips"));
-      assert.equal(names.includes("qdash_run_pipeline"), !readOnly);
+      assert.equal(names.includes("qdash_run_calibration"), !readOnly);
       assert.ok(!names.includes("qdash_raw_get"));
       assert.equal(names.includes("qdash_search"), codeMode);
       assert.equal(names.includes("qdash_execute"), codeMode);
@@ -127,7 +127,7 @@ test(
       assert.deepEqual(upstreamCalls.at(-1), ["/chips", "Bearer qdash-user-token", "p1"]);
       // Read-only refuses it; with writes, this client declared no elicitation, so it fails closed.
       const before = upstreamCalls.length;
-      const refused = await mcp({ ...USER, ...PROJECT }, rpc(4, "tools/call", { name: "qdash_run_pipeline", arguments: { chipId: "C64", planId: "plan-1" } }));
+      const refused = await mcp({ ...USER, ...PROJECT }, rpc(4, "tools/call", { name: "qdash_run_calibration", arguments: { chipId: "C64", planId: "plan-1" } }));
       assert.equal(JSON.parse(refused.text).result.isError, true);
       assert.match(JSON.parse(refused.text).result.content[0].text, readOnly ? /started read-only/ : /does not support form elicitation/);
       // Only the token check reached QDash: no plan read, no write.

@@ -44,8 +44,8 @@ export interface ExecutionResponseSummary {
   note: ExecutionResponseSummaryNote;
   /** Set only when an action of an agent session dispatched this execution; a tag alone never sets it */
   agent_session?: ExecutionResponseSummaryAgentSession;
-  /** The calibration session this execution belongs to, from QDash's own records: a pipeline run recorded in it, or an action of an agent session admitted to it. Null when no record relates it, or when records disagree on the session */
+  /** The calibration session this execution belongs to, from QDash's own records: a run recorded in it, or an action of an agent session admitted to it. Null when no record relates it, or when records disagree on the session */
   calibration_session?: ExecutionResponseSummaryCalibrationSession;
-  /** How the caller that launched this execution's pipeline said it was started, such as an agent tool. Client reported, not verified by QDash; null when nothing was reported. The recorded user is still the one whose sign-in started it */
+  /** How the caller that launched this execution's run said it was started, such as an agent tool. Client reported, not verified by QDash; null when nothing was reported. The recorded user is still the one whose sign-in started it */
   reported_origin?: ExecutionResponseSummaryReportedOrigin;
 }

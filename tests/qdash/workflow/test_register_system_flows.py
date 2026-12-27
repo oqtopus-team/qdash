@@ -1,14 +1,18 @@
 """Tests for registering the built-in Prefect deployments on worker startup."""
 
+import ast
 import importlib
 import logging
 import uuid
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
 
+from qdash.api.services.flow.dispatch import CALIBRATION_RUN_DEPLOYMENT, SINGLE_TASK_DEPLOYMENT
+from qdash.repository.run_ledger import SYSTEM_FLOW_KINDS
 from qdash.workflow import register_system_flows as register_module
 from qdash.workflow.register_system_flows import SystemFlow, get_system_flows
 
@@ -68,7 +72,7 @@ def test_system_flow_registration_includes_legacy_and_agent_deployments() -> Non
 
     assert by_name == {
         "system-single-task": "service/_internal/flows/single_task_flow.py:single_task_executor",
-        "system-calibration-pipeline": "service/_internal/flows/pipeline_flow.py:calibration_pipeline",
+        "system-calibration-run": "service/_internal/flows/calibration_run_flow.py:calibration_run",
         "system-candidate-apply": "service/_internal/flows/agent_candidate_apply_flow.py:agent_candidate_apply",
     }
 
@@ -79,6 +83,32 @@ def test_built_in_system_flows_import(system_flow: SystemFlow) -> None:
     module = importlib.import_module(system_flow.module)
 
     assert callable(getattr(module, system_flow.flow_function_name))
+
+
+def _declared_flow_name(system_flow: SystemFlow) -> str:
+    """The ``name`` of the flow's ``@flow`` decorator, read from source (Prefect is stubbed)."""
+    source = importlib.import_module(system_flow.module).__file__
+    assert source is not None
+    for node in ast.parse(Path(source).read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.FunctionDef) and node.name == system_flow.flow_function_name:
+            for decorator in node.decorator_list:
+                if isinstance(decorator, ast.Call):
+                    for keyword in decorator.keywords:
+                        if keyword.arg == "name":
+                            return str(ast.literal_eval(keyword.value))
+    raise AssertionError(f"{system_flow.module} declares no named flow")
+
+
+def test_the_api_dispatches_runs_to_the_deployments_the_worker_registers() -> None:
+    """The API's deployment names and the run ledger's flow names match the worker's."""
+    names = {item.deployment_name: _declared_flow_name(item) for item in get_system_flows()}
+
+    assert {
+        f"{flow}/{deployment}"
+        for deployment, flow in names.items()
+        if deployment != "system-candidate-apply"
+    } == {SINGLE_TASK_DEPLOYMENT, CALIBRATION_RUN_DEPLOYMENT}
+    assert set(SYSTEM_FLOW_KINDS) <= set(names.values())
 
 
 @pytest.mark.asyncio
@@ -184,7 +214,7 @@ async def test_register_system_flows_logs_and_raises_a_rejection(
 def test_backend_only_leaves_out_the_agent_flows() -> None:
     names = [flow.deployment_name for flow in get_system_flows(backend_only=True)]
 
-    assert names == ["system-single-task", "system-calibration-pipeline"]
+    assert names == ["system-single-task", "system-calibration-run"]
 
 
 @pytest.mark.asyncio
@@ -222,7 +252,7 @@ async def test_register_system_flows_backend_only_on_a_backend_pool(
     calls = client.create_deployment.await_args_list
     assert [(call.kwargs["name"], call.kwargs["work_pool_name"]) for call in calls] == [
         ("system-single-task--lab-pool", "lab-pool"),
-        ("system-calibration-pipeline--lab-pool", "lab-pool"),
+        ("system-calibration-run--lab-pool", "lab-pool"),
     ]
 
 

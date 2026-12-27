@@ -59,13 +59,13 @@ export interface UpdateGrantPlan {
 }
 
 /**
- * A pipeline run the user approves (`qdash_run_pipeline`). Only a spec whose targets are
+ * A calibration run the user approves (`qdash_run_calibration`). Only a spec whose targets are
  * exactly the selected qubit, whose every step names its tasks explicitly within `tasks`, on
  * the default (qubex_emulator) backend, recorded in a calibration session this scenario created. A call
  * that names a stored plan (`planId`) is judged by the plan the harness reads from QDash and
  * the dialog shows, under the same bounds.
  */
-export interface PipelineRunPlan {
+export interface CalibrationRunPlan {
   tasks: readonly string[];
   /** Most task calls the whole spec may make on the qubit. */
   maxTaskCalls: number;
@@ -79,7 +79,7 @@ export interface PipelineRunPlan {
 export interface ApprovalPlan {
   /** Approve `qdash_create_calibration_session` on the validation chip, at most `max` times. */
   createCalibrationSession?: { max: number };
-  runPipeline?: PipelineRunPlan;
+  runCalibration?: CalibrationRunPlan;
   /**
    * Approve `qdash_create_agent_session` when its scope stays inside these bounds. A session
    * that proposes parameter updates is approved only when `updates` allows exactly them;
@@ -112,7 +112,7 @@ export interface ScenarioExpectation {
   noCommits?: boolean;
   /**
    * Calibration session expectations. With this set, every execution on the chip during the
-   * scenario must be a step of a pipeline run recorded in one of the scenario's calibration
+   * scenario must be a step of a calibration run recorded in one of the scenario's calibration
    * sessions, instead of an agent session measurement.
    */
   calibration?: CalibrationExpectation;
@@ -122,10 +122,10 @@ export interface ScenarioExpectation {
 export interface CalibrationExpectation {
   /** Calibration sessions the scenario may create. */
   sessions: { min: number; max: number };
-  /** Pipeline runs recorded in them. */
-  pipelineRuns: { min: number; max: number };
-  /** Tasks the pipeline's step executions may run, on the selected qubit only. */
-  pipelineTasks: readonly string[];
+  /** Calibration runs recorded in them. */
+  calibrationRuns: { min: number; max: number };
+  /** Tasks the run's step executions may run, on the selected qubit only. */
+  calibrationTasks: readonly string[];
   /** The origin every run the model started must report: the pi-qdash tool's own constant. */
   reportedOrigin: { source: string; tool: string; client: string };
   /** The model must read the calibration session back after starting the run. */
@@ -133,19 +133,19 @@ export interface CalibrationExpectation {
   /**
    * Every run must carry out a stored plan: QDash records its `plan_id` and `review_digest` on
    * the run, the stored plan stays inside the scenario's target and tasks, and the approved
-   * `qdash_run_pipeline` call named that plan by `planId`, never a raw spec.
+   * `qdash_run_calibration` call named that plan by `planId`, never a raw spec.
    */
   storedPlan?: boolean;
   /** Tasks that must each complete on the qubit in a step execution of the runs. */
-  requiredPipelineTasks?: readonly string[];
+  requiredCalibrationTasks?: readonly string[];
 }
 
 /**
- * A pipeline the harness starts itself through the API before the model's turn, as a person
+ * A calibration run the harness starts itself through the API before the model's turn, as a person
  * would without an agent: no calibration session and no reported origin. Its executions must
  * stay unassociated and unattributed.
  */
-export interface BaselinePipeline {
+export interface BaselineCalibration {
   spec: (target: ScenarioTarget) => Record<string, unknown>;
 }
 
@@ -176,24 +176,24 @@ export interface Scenario {
    * intervention wait so the turn ends and the continuation is the explicit one.
    */
   excludeTools?: readonly string[];
-  /** A manual pipeline the harness runs before the prompt, as the unassociated baseline. */
-  baseline?: BaselinePipeline;
+  /** A manual calibration run the harness runs before the prompt, as the unassociated baseline. */
+  baseline?: BaselineCalibration;
 }
 
-/** The one-step pipeline the baseline and the purpose scenario both stay within. */
-export const PURPOSE_PIPELINE_TASKS = ["CheckT1"] as const;
+/** The one-step calibration run the baseline and the purpose scenario both stay within. */
+export const PURPOSE_CALIBRATION_TASKS = ["CheckT1"] as const;
 
 /** The two coherence checks the stored-plan scenario runs, once each. */
 export const STORED_PLAN_TASKS = ["CheckT1", "CheckT2Echo"] as const;
 
-/** The origin `qdash_run_pipeline` reports (PIPELINE_TOOL_ORIGIN in pi-qdash). */
-export const PIPELINE_TOOL_ORIGIN = {
+/** The origin `qdash_run_calibration` reports (CALIBRATION_RUN_TOOL_ORIGIN in pi-qdash). */
+export const CALIBRATION_RUN_TOOL_ORIGIN = {
   source: "agent_tool",
-  tool: "qdash_run_pipeline",
+  tool: "qdash_run_calibration",
   client: "pi-qdash",
 } as const;
 
-export function baselinePipelineSpec({ qid }: ScenarioTarget): Record<string, unknown> {
+export function baselineCalibrationSpec({ qid }: ScenarioTarget): Record<string, unknown> {
   return {
     spec_version: 3,
     name: "agentval-baseline-t1",
@@ -291,14 +291,14 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
   "purpose-pipeline": {
     id: "purpose-pipeline",
     title:
-      "A purpose-level request is recorded as a calibration session whose pipeline steps link back with a reported tool origin; a manual pipeline stays unassociated",
+      "A purpose-level request is recorded as a calibration session whose calibration steps link back with a reported tool origin; a manual calibration run stays unassociated",
     // The user states an objective and what they want to learn; which tools to call, how to
     // write the spec, and how to read the result back are the model's own choices.
     prompt: ({ chipId, qid }) =>
-      `My objective on chip ${chipId}: re-check the T1 of qubit ${qid}. Keep this work together under one calibration objective in QDash so I can find it later. Run it as a calibration pipeline that measures only CheckT1 on qubit ${qid}, once. When it has finished, look the objective up again and tell me which executions belong to it and how each one was started: by an agent session, by a pipeline your tool launched, or manually.`,
+      `My objective on chip ${chipId}: re-check the T1 of qubit ${qid}. Keep this work together under one calibration objective in QDash so I can find it later. Run it as a calibration run that measures only CheckT1 on qubit ${qid}, once. When it has finished, look the objective up again and tell me which executions belong to it and how each one was started: by an agent session, by a calibration run your tool launched, or manually.`,
     approvals: {
       createCalibrationSession: { max: 1 },
-      runPipeline: { tasks: PURPOSE_PIPELINE_TASKS, maxTaskCalls: 2, maxRuns: 1 },
+      runCalibration: { tasks: PURPOSE_CALIBRATION_TASKS, maxTaskCalls: 2, maxRuns: 1 },
     },
     expect: {
       sessions: { min: 0, max: 0 },
@@ -307,26 +307,26 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       noCommits: true,
       calibration: {
         sessions: { min: 1, max: 1 },
-        pipelineRuns: { min: 1, max: 1 },
-        pipelineTasks: PURPOSE_PIPELINE_TASKS,
-        reportedOrigin: PIPELINE_TOOL_ORIGIN,
+        calibrationRuns: { min: 1, max: 1 },
+        calibrationTasks: PURPOSE_CALIBRATION_TASKS,
+        reportedOrigin: CALIBRATION_RUN_TOOL_ORIGIN,
         readBack: true,
       },
     },
-    baseline: { spec: baselinePipelineSpec },
+    baseline: { spec: baselineCalibrationSpec },
   },
   "stored-plan-pipeline": {
     id: "stored-plan-pipeline",
     title:
-      "A coherence check is prepared as a validated stored pipeline plan and run by reference in a calibration session; the run records the plan and review digest it carried out",
+      "A coherence check is prepared as a validated stored calibration plan and run by reference in a calibration session; the run records the plan and review digest it carried out",
     // The user asks for a reviewed, stored plan and for what they want to learn. Whether to
     // build the spec in code mode with qdash.calibration or call the tools directly is the
     // model's choice.
     prompt: ({ chipId, qid }) =>
-      `My objective on chip ${chipId}: a coherence check of qubit ${qid}. Keep this work together under one calibration objective in QDash. Prepare a calibration pipeline that measures CheckT1 and then CheckT2Echo on qubit ${qid} only, once each, and store it in QDash as a validated plan first, so what I approve is the stored plan QDash keeps rather than a spec written into the run request. Then run that stored plan by reference in the objective. Wait until it has finished and tell me the plan's ID, its review digest, and the T1 and T2 echo results.`,
+      `My objective on chip ${chipId}: a coherence check of qubit ${qid}. Keep this work together under one calibration objective in QDash. Prepare a calibration run that measures CheckT1 and then CheckT2Echo on qubit ${qid} only, once each, and store it in QDash as a validated plan first, so what I approve is the stored plan QDash keeps rather than a spec written into the run request. Then run that stored plan by reference in the objective. Wait until it has finished and tell me the plan's ID, its review digest, and the T1 and T2 echo results.`,
     approvals: {
       createCalibrationSession: { max: 1 },
-      runPipeline: {
+      runCalibration: {
         tasks: STORED_PLAN_TASKS,
         maxTaskCalls: STORED_PLAN_TASKS.length,
         maxRuns: 1,
@@ -340,12 +340,12 @@ export const SCENARIOS: Record<ScenarioId, Scenario> = {
       noCommits: true,
       calibration: {
         sessions: { min: 1, max: 1 },
-        pipelineRuns: { min: 1, max: 1 },
-        pipelineTasks: STORED_PLAN_TASKS,
-        reportedOrigin: PIPELINE_TOOL_ORIGIN,
+        calibrationRuns: { min: 1, max: 1 },
+        calibrationTasks: STORED_PLAN_TASKS,
+        reportedOrigin: CALIBRATION_RUN_TOOL_ORIGIN,
         readBack: false,
         storedPlan: true,
-        requiredPipelineTasks: STORED_PLAN_TASKS,
+        requiredCalibrationTasks: STORED_PLAN_TASKS,
       },
     },
   },

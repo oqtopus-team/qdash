@@ -168,7 +168,7 @@ def _template_task_names(source: str) -> set[str]:
 
 
 def _used_task_names() -> set[str]:
-    from qdash.datamodel.calibration_pipeline import BRINGUP_TASKS, CONFIGURE_ALL_CALL
+    from qdash.datamodel.calibration_spec import BRINGUP_TASKS, CONFIGURE_ALL_CALL
 
     # Configure is a TaskCall a step lists, and ConfigureAll the call of its own step.
     names = {call.name for call in BRINGUP_TASKS} | {"Configure", CONFIGURE_ALL_CALL.name}

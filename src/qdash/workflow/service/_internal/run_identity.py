@@ -34,7 +34,7 @@ from qdash.datamodel.run import RUN_CONTEXT_KEY
 logger = logging.getLogger(__name__)
 
 # Identity of each flow run this process resolved, with the project, chip and owner it was resolved
-# for: every step of a pipeline, and every CalibrationSession.run of one flow, shares it. ``None``
+# for: every step of a run, and every CalibrationSession.run of one flow, shares it. ``None``
 # marks a launch QDash records no run for (``UNGROUPED_MARKER``).
 _resolved: dict[str, tuple[str, str, str, dict[str, str] | None]] = {}
 

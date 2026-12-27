@@ -15,7 +15,7 @@ from typing import Any, cast
 import pytest
 from pydantic import BaseModel, ValidationError
 
-from qdash.datamodel import calibration_pipeline as server
+from qdash.datamodel import calibration_spec as server
 from qdash.datamodel.task_call import TaskCall as WorkerTaskCall
 
 CASES: dict[str, Any] = json.loads(
@@ -59,12 +59,12 @@ def server_validate(kind: str, data: dict[str, Any], step_type: str | None = Non
     if kind == "task_call":
         WorkerTaskCall.model_validate(data)
     elif kind == "targets":
-        server.PipelineTargets.model_validate(data)
+        server.CalibrationSpecTargets.model_validate(data)
     elif kind == "step":
         assert step_type is not None
         SERVER_STEPS[step_type].model_validate({**data, "type": step_type})
     else:
-        server.CalibrationPipelineSpec.model_validate(data)
+        server.CalibrationSpec.model_validate(data)
 
 
 def ids(case: dict[str, Any]) -> str:

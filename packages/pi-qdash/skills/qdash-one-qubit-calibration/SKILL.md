@@ -56,7 +56,7 @@ Every template except the full calibrations accepts `mux_ids` (with optional `ex
 
 List templates with `qdash_query` action `flow_templates` and read one with action
 `flow_template`. Check `qdash_list_flows` for a flow the user saved from the template. Before
-editing a task list or recovering a failure, read the tasks with `qdash_get_pipeline_catalog` and
+editing a task list or recovering a failure, read the tasks with `qdash_get_calibration_catalog` and
 `taskNames` for their purpose and prerequisites, and with `qdash_get_task_knowledge` for expected
 results and failure modes. When an edited task list or a recovery runs `Configure` or
 `ConfigureAll` before a task that reads the Rabi normalization (such as `CheckT1`), check its
@@ -87,14 +87,14 @@ key outputs (for example `x90_gate_fidelity`) and execution links.
 ## Running
 
 Saved flows run with `qdash_execute_flow`; a template the user has not saved can be saved with
-`qdash_save_flow` or reproduced as a pipeline with the template's step and task lists, as the
+`qdash_save_flow` or reproduced as a calibration run with the template's step and task lists, as the
 `qdash` skill describes. Both paths are confirmation-gated and write the results of completed
 tasks to QDash directly. To calibrate or recover one or a few named qubits step by step, with
 results staged as candidates and an expert asked when the next step is unclear, run this skill's
 tasks through an agent session with the `qdash-agent-calibration` skill instead. Do not use a
-flow or pipeline to repeat what an agent session refused, rejected, or stopped on.
+flow or calibration run to repeat what an agent session refused, rejected, or stopped on.
 
-Use a pipeline in place of a template only after checking that it preserves the template's
+Use a calibration run in place of a template only after checking that it preserves the template's
 configuration, session boundaries, target selection, failure filtering, and coupling schedule
-semantics. Validate the resulting spec with `qdash_plan_pipeline` before execution. If those
+semantics. Validate the resulting spec with `qdash_validate_calibration_spec` before execution. If those
 semantics cannot be represented, use the saved template flow.

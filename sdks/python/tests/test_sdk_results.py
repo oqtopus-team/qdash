@@ -20,7 +20,7 @@ from qdash.sdk import (
     QDashTransportError,
     TaskResult,
 )
-from qdash.sdk.pipeline import OneQubit, Pipeline, Qubits, TaskCall
+from qdash.sdk.calibration_spec import CalibrationSpec, OneQubit, Qubits, TaskCall
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -58,7 +58,7 @@ def execution_body(
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {"name": "coherence", "status": status, "task": tasks, "note": {}}
     if pipeline is not None:
-        payload["pipeline"] = pipeline
+        payload["run_progress"] = pipeline
     return payload
 
 
@@ -450,8 +450,8 @@ def test_root_not_named_by_steps_is_kept_first() -> None:
     assert [e.execution_id for e in executions] == ["exec-1", "exec-2"]
 
 
-def pipeline() -> Pipeline:
-    return Pipeline(
+def example_spec() -> CalibrationSpec:
+    return CalibrationSpec(
         name="coherence",
         targets=Qubits(["0"]),
         steps=[OneQubit(step_id="coherence", tasks=[TaskCall(name="CheckT1")])],
@@ -466,17 +466,17 @@ def test_calibration_and_pipeline_runs_inspect_their_executions() -> None:
     )
     server = Server(
         {
-            ("POST", "/calibration-pipelines/execute"): [httpx.Response(202, json=execute_body())],
+            ("POST", "/calibration-runs/execute"): [httpx.Response(202, json=execute_body())],
             ("GET", "/executions/exec-1"): [httpx.Response(200, json=body)],
         }
     )
     with server.session() as qdash:
-        run = qdash.chip(CHIP).calibrate(pipeline())
+        run = qdash.chip(CHIP).calibrate(example_spec())
         assert [e.tasks[0].task_id for e in run.executions()] == ["t-1"]
-        pipeline_run = qdash.pipelines.execute(pipeline(), chip_id=CHIP)
-        assert [e.execution_id for e in pipeline_run.executions()] == ["exec-1"]
+        spec_run = qdash.calibration_runs.execute(example_spec(), chip_id=CHIP)
+        assert [e.execution_id for e in spec_run.executions()] == ["exec-1"]
         # The existing return contracts are unchanged.
-        assert pipeline_run.get().pipeline is not None
+        assert spec_run.get().run_progress is not None
         assert run.get().status == "completed"
 
 

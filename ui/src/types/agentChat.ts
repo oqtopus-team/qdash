@@ -87,14 +87,14 @@ export interface ApprovalRequest {
   label: string;
   args: Record<string, unknown>;
   /**
-   * For a run of a stored pipeline plan: the plan the runtime fetched before asking, frozen
+   * For a run of a stored calibration plan: the plan the runtime fetched before asking, frozen
    * with the request. The card shows it as stored and never asks QDash again.
    */
-  preview?: PipelinePlanApprovalPreview;
+  preview?: CalibrationPlanApprovalPreview;
 }
 
 /** The stored plan an approval covers, as the agent runtime fetched it. */
-export interface PipelinePlanApprovalPreview {
+export interface CalibrationPlanApprovalPreview {
   kind: "calibration_pipeline_plan";
   planId: string;
   reviewDigest: string;
@@ -102,7 +102,7 @@ export interface PipelinePlanApprovalPreview {
   backendName: string;
   expiresAt: string;
   targetQids: string[];
-  /** The plan as QDash returned it (`PipelinePlanResponse`). */
+  /** The plan as QDash returned it (`CalibrationPlanResponse`). */
   plan: Record<string, unknown>;
 }
 

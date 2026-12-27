@@ -2,7 +2,7 @@
 
 Write calibrations with the step definitions of :mod:`qdash.calibration`; the
 worker converts each definition into the runtime step here, through the same
-pipeline spec the SDK sends, so both run alike.
+calibration spec the SDK sends, so both run alike.
 
 This module is the advanced, worker-only layer. A custom step subclasses
 :class:`CalibrationStep` or :class:`TransformStep`, declares the context keys
@@ -56,7 +56,7 @@ from qdash.workflow.service.steps.filters import (
 from qdash.workflow.service.steps.one_qubit import OneQubit
 
 # Context and the internal step sequence validator
-from qdash.workflow.service.steps.pipeline import (
+from qdash.workflow.service.steps.sequence import (
     StepContext,
     StepSequence,
 )

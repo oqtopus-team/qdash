@@ -7,7 +7,7 @@ Unlike user flows, this flow does not require a FlowDocument to exist.
 It is always available as a system deployment.
 
 This top-level flow owns its hardware reservation and its Execution through the
-same session lifecycle as a pipeline step, Configure included: success, failure
+same session lifecycle as a step of a run, Configure included: success, failure
 and cancellation close the Execution and release the reservation in process.
 Its terminal hooks release the reservation when the process is terminated
 before that cleanup runs. The shared finalizer preserves reservations belonging

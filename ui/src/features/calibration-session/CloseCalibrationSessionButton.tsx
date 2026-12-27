@@ -8,11 +8,11 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { getApiErrorMessage } from "@/lib/utils/apiError";
 
 /**
- * Close a calibration session: no new pipeline run or agent session can start in it. Closing
+ * Close a calibration session: no new calibration run or agent session can start in it. Closing
  * stops nothing and records no verdict on the objective, and QDash refuses it while a run or
- * agent session in it still runs, waits, or is being started. A pipeline run, or an agent session
+ * agent session in it still runs, waits, or is being started. A calibration run, or an agent session
  * start, whose outcome is unknown is closed over only after the person confirms they checked it.
- * Such a pipeline run was already admitted: it may be running or may still start after the close,
+ * Such a calibration run was already admitted: it may be running or may still start after the close,
  * which does not cancel it. Such an agent session was never admitted and can never operate.
  */
 export function CloseCalibrationSessionButton({
@@ -69,7 +69,7 @@ export function CloseCalibrationSessionButton({
         <DialogContent>
           <DialogTitle className="mb-2">Close this calibration session?</DialogTitle>
           <DialogDescription className="mb-3 text-sm text-base-content/70">
-            It accepts no new pipeline run or agent session. Closing cancels nothing already
+            It accepts no new calibration run or agent session. Closing cancels nothing already
             admitted and does not record whether the objective was met.
           </DialogDescription>
           {blocked ? (
@@ -94,7 +94,7 @@ export function CloseCalibrationSessionButton({
               />
               <span>
                 {unknownRuns.length > 0
-                  ? `I checked the Execution list: pipeline runs ${unknownRuns.join(", ")} were admitted and QDash cannot tell whether they started. They may be running, or may still start after I close; closing does not cancel them. `
+                  ? `I checked the Execution list: calibration runs ${unknownRuns.join(", ")} were admitted and QDash cannot tell whether they started. They may be running, or may still start after I close; closing does not cancel them. `
                   : ""}
                 {unknownAgentStarts.length > 0
                   ? `I checked the agent sessions: agent sessions ${unknownAgentStarts.join(", ")} were being started when their request stopped. They were never admitted: if one is recorded later, QDash rejects it and it never operates.`

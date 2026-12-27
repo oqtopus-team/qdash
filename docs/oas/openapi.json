@@ -5328,14 +5328,14 @@
         }
       }
     },
-    "/calibration-pipelines/catalog": {
+    "/calibration-runs/catalog": {
       "get": {
         "tags": [
-          "calibration-pipeline"
+          "calibration-run"
         ],
-        "summary": "Step types, tasks, and spec schema for writing a calibration pipeline",
+        "summary": "Step types, tasks, and spec schema for writing a calibration spec",
         "description": "Everything an agent needs to compose a spec: step types with their\ndependencies and default tasks, the backend's tasks by type, and the JSON\nschema of the spec.",
-        "operationId": "getCalibrationPipelineCatalog",
+        "operationId": "getCalibrationCatalog",
         "security": [
           {
             "BearerAuth": []
@@ -5381,7 +5381,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PipelineCatalogResponse"
+                  "$ref": "#/components/schemas/CalibrationCatalogResponse"
                 }
               }
             }
@@ -5399,14 +5399,14 @@
         }
       }
     },
-    "/calibration-pipelines/validate": {
+    "/calibration-runs/validate": {
       "post": {
         "tags": [
-          "calibration-pipeline"
+          "calibration-run"
         ],
-        "summary": "Check a calibration pipeline spec without running it",
+        "summary": "Check a calibration spec without running it",
         "description": "Dry run: reports every problem with a path into the spec, and the\nresolved steps and tasks when it would run.",
-        "operationId": "validateCalibrationPipeline",
+        "operationId": "validateCalibrationSpec",
         "security": [
           {
             "BearerAuth": []
@@ -5435,7 +5435,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ValidatePipelineRequest"
+                "$ref": "#/components/schemas/ValidateCalibrationSpecRequest"
               }
             }
           }
@@ -5446,7 +5446,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ValidatePipelineResponse"
+                  "$ref": "#/components/schemas/ValidateCalibrationSpecResponse"
                 }
               }
             }
@@ -5464,14 +5464,14 @@
         }
       }
     },
-    "/calibration-pipelines/execute": {
+    "/calibration-runs/execute": {
       "post": {
         "tags": [
-          "calibration-pipeline"
+          "calibration-run"
         ],
-        "summary": "Validate and run a calibration pipeline spec",
-        "description": "Dispatch one pipeline run. Each step the worker reaches creates an execution.\n\nAn invalid spec returns 422 with the same problems as /validate.\n\nThe run is recorded before it is launched. It joins ``calibration_session_id``\nwhen given; otherwise QDash creates an automatic calibration session.\n``idempotency_key`` makes a retry return the\nrecorded run instead of starting another.",
-        "operationId": "executeCalibrationPipeline",
+        "summary": "Validate and run a calibration spec",
+        "description": "Dispatch one calibration run. Each step the worker reaches creates an execution.\n\nAn invalid spec returns 422 with the same problems as /validate.\n\nThe run is recorded before it is launched. It joins ``calibration_session_id``\nwhen given; otherwise QDash creates an automatic calibration session.\n``idempotency_key`` makes a retry return the\nrecorded run instead of starting another.",
+        "operationId": "executeCalibrationSpec",
         "security": [
           {
             "BearerAuth": []
@@ -5500,7 +5500,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ExecutePipelineRequest"
+                "$ref": "#/components/schemas/ExecuteCalibrationSpecRequest"
               }
             }
           }
@@ -5511,7 +5511,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ExecutePipelineResponse"
+                  "$ref": "#/components/schemas/ExecuteCalibrationRunResponse"
                 }
               }
             }
@@ -5529,14 +5529,14 @@
         }
       }
     },
-    "/calibration-pipelines/plans": {
+    "/calibration-runs/plans": {
       "post": {
         "tags": [
-          "calibration-pipeline"
+          "calibration-run"
         ],
-        "summary": "Store a validated calibration pipeline spec as a plan to approve by reference",
+        "summary": "Store a validated calibration spec as a plan to approve by reference",
         "description": "Validate the spec and store it, with its review content and review digest.\n\nA plan is a proposal: it starts no run, reserves no hardware, joins no calibration\nsession, and grants nothing. Default task lists are written into the stored spec and\nMUX targets are expanded, so what is reviewed is what runs. The spec is then validated as\n/validate does, so an invalid spec returns 422 with ``detail.problems`` and stores\nnothing; because the written-out default tasks are checked too (for example that the\nbackend provides each one), a spec that omits ``tasks`` can be refused here although\n/validate accepts it. Targets that cannot be expanded, or a MUX of the chip topology\nwithout wiring, are refused too. The plan expires after 24 hours and is never renewed.\n``idempotency_key`` names this creation while the plan is stored (until seven days after\nit expires): repeating it returns the same plan (409 for another request, 410 once it\nexpired). Once the plan is deleted, the same key creates a new plan with a new ID that\nneeds its own approval; the old plan is never revived.",
-        "operationId": "createCalibrationPipelinePlan",
+        "operationId": "createCalibrationPlan",
         "security": [
           {
             "BearerAuth": []
@@ -5565,7 +5565,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CreatePipelinePlanRequest"
+                "$ref": "#/components/schemas/CreateCalibrationPlanRequest"
               }
             }
           }
@@ -5576,7 +5576,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PipelinePlanResponse"
+                  "$ref": "#/components/schemas/CalibrationPlanResponse"
                 }
               }
             }
@@ -5586,7 +5586,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PipelinePlanUnprocessableResponse"
+                  "$ref": "#/components/schemas/CalibrationPlanUnprocessableResponse"
                 }
               }
             }
@@ -5594,14 +5594,14 @@
         }
       }
     },
-    "/calibration-pipelines/plans/{plan_id}": {
+    "/calibration-runs/plans/{plan_id}": {
       "get": {
         "tags": [
-          "calibration-pipeline"
+          "calibration-run"
         ],
-        "summary": "Read a stored calibration pipeline plan",
+        "summary": "Read a stored calibration plan",
         "description": "The plan with its review content; ``expired`` says whether it can still run. Only\nits creator reads it: another user's plan, or one of another project, is not found.",
-        "operationId": "getCalibrationPipelinePlan",
+        "operationId": "getCalibrationPlan",
         "security": [
           {
             "BearerAuth": []
@@ -5640,7 +5640,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PipelinePlanResponse"
+                  "$ref": "#/components/schemas/CalibrationPlanResponse"
                 }
               }
             }
@@ -5658,14 +5658,14 @@
         }
       }
     },
-    "/calibration-pipelines/plans/{plan_id}/execute": {
+    "/calibration-runs/plans/{plan_id}/execute": {
       "post": {
         "tags": [
-          "calibration-pipeline"
+          "calibration-run"
         ],
-        "summary": "Run a stored calibration pipeline plan exactly as it was approved",
-        "description": "Dispatch the plan's spec as one pipeline run, recorded like /execute.\n\nA retry with the same ``idempotency_key`` and request returns the recorded run first,\neven after the plan expired or was deleted. Otherwise the plan is read again and must be\nthe user's, unexpired, for ``chip_id`` (and ``backend_name`` when given), and have\n``expected_review_digest``; its spec is validated again, and its review content resolved\nnow must still have that digest. Then the hardware, session, and decision checks of\n/execute apply. The worker receives the approved review content and refuses to measure\nwhen what it would run differs.",
-        "operationId": "executeCalibrationPipelinePlan",
+        "summary": "Run a stored calibration plan exactly as it was approved",
+        "description": "Dispatch the plan's spec as one calibration run, recorded like /execute.\n\nA retry with the same ``idempotency_key`` and request returns the recorded run first,\neven after the plan expired or was deleted. Otherwise the plan is read again and must be\nthe user's, unexpired, for ``chip_id`` (and ``backend_name`` when given), and have\n``expected_review_digest``; its spec is validated again, and its review content resolved\nnow must still have that digest. Then the hardware, session, and decision checks of\n/execute apply. The worker receives the approved review content and refuses to measure\nwhen what it would run differs.",
+        "operationId": "executeCalibrationPlan",
         "security": [
           {
             "BearerAuth": []
@@ -5703,7 +5703,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ExecutePipelinePlanRequest"
+                "$ref": "#/components/schemas/ExecuteCalibrationPlanRequest"
               }
             }
           }
@@ -5714,7 +5714,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ExecutePipelineResponse"
+                  "$ref": "#/components/schemas/ExecuteCalibrationRunResponse"
                 }
               }
             }
@@ -5724,7 +5724,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PipelinePlanUnprocessableResponse"
+                  "$ref": "#/components/schemas/CalibrationPlanUnprocessableResponse"
                 }
               }
             }
@@ -5738,7 +5738,7 @@
           "calibration-session"
         ],
         "summary": "Create a calibration session",
-        "description": "Record one calibration objective on a chip.\n\nRuns (saved workflows, pipelines, tasks) and agent sessions started with its ID are grouped\nunder it. A run started without one gets an automatic session instead. It grants no\noperation: each run is still approved, gated, and locked on its own.",
+        "description": "Record one calibration objective on a chip.\n\nRuns (saved workflows, calibration runs, tasks) and agent sessions started with its ID are grouped\nunder it. A run started without one gets an automatic session instead. It grants no\noperation: each run is still approved, gated, and locked on its own.",
         "operationId": "createCalibrationSession",
         "security": [
           {
@@ -5937,7 +5937,7 @@
           "calibration-session"
         ],
         "summary": "Get a calibration session with its runs",
-        "description": "The session, its pipeline runs with every step execution, and its agent sessions with\nthe executions their actions dispatched.",
+        "description": "The session, its runs with every step execution, and its agent sessions with\nthe executions their actions dispatched.",
         "operationId": "getCalibrationSession",
         "security": [
           {
@@ -6194,7 +6194,7 @@
           "calibration-session"
         ],
         "summary": "Close a calibration session",
-        "description": "End work on the objective; no new run can start in it.\n\nRefused (409) while a pipeline run or agent session in it still runs or waits. Closing\nstops nothing and records no verdict on the objective.",
+        "description": "End work on the objective; no new run can start in it.\n\nRefused (409) while a run or agent session in it still runs or waits. Closing\nstops nothing and records no verdict on the objective.",
         "operationId": "closeCalibrationSession",
         "security": [
           {
@@ -6268,7 +6268,7 @@
           "calibration-session"
         ],
         "summary": "Record a decision in a calibration session's audit",
-        "description": "Append a decision, as an agent session decision is appended to its audit.\n\nOnly the session's creator records, in any status. Every cited pipeline run and decision\nmust belong to the session and every cited task result must be on its chip (409 otherwise);\nQDash freezes what its records say about them. ``experiment`` proposes a run, which is then\nstarted with this decision's ID; ``conclusion`` states a recommendation that must rest on\nthe cited evidence of its candidate (422 otherwise). A decision changes no calibration and\nstarts nothing. A retry with the same key and request returns the same record.",
+        "description": "Append a decision, as an agent session decision is appended to its audit.\n\nOnly the session's creator records, in any status. Every cited run and decision\nmust belong to the session and every cited task result must be on its chip (409 otherwise);\nQDash freezes what its records say about them. ``experiment`` proposes a run, which is then\nstarted with this decision's ID; ``conclusion`` states a recommendation that must rest on\nthe cited evidence of its candidate (422 otherwise). A decision changes no calibration and\nstarts nothing. A retry with the same key and request returns the same record.",
         "operationId": "recordCalibrationDecision",
         "security": [
           {
@@ -24173,7 +24173,7 @@
           "kind": {
             "type": "string",
             "title": "Kind",
-            "description": "session_created, action_proposed, measurement, evaluation, decision, candidate_commit, candidate_set_commit, backend_apply, intervention_opened, intervention_response, intervention_resumed, resume_outcome, or session_stopped; a calibration session's audit adds pipeline_requested, pipeline_dispatch, agent_session_linked, and session_closed"
+            "description": "session_created, action_proposed, measurement, evaluation, decision, candidate_commit, candidate_set_commit, backend_apply, intervention_opened, intervention_response, intervention_resumed, resume_outcome, or session_stopped; a calibration session's audit adds run_requested, run_dispatch, agent_session_linked, and session_closed"
           },
           "summary": {
             "type": "string",
@@ -24334,7 +24334,7 @@
             ],
             "title": "Decision Id"
           },
-          "pipeline_run_id": {
+          "calibration_run_id": {
             "anyOf": [
               {
                 "type": "string"
@@ -24343,8 +24343,8 @@
                 "type": "null"
               }
             ],
-            "title": "Pipeline Run Id",
-            "description": "The calibration session pipeline run the event belongs to, if any"
+            "title": "Calibration Run Id",
+            "description": "The run of the calibration session the event belongs to, if any"
           },
           "agent_session_id": {
             "anyOf": [
@@ -29539,9 +29539,9 @@
           "status": {
             "$ref": "#/components/schemas/CalibrationSessionStatus"
           },
-          "pipeline_run_total": {
+          "run_total": {
             "type": "integer",
-            "title": "Pipeline Run Total"
+            "title": "Run Total"
           },
           "agent_session_total": {
             "type": "integer",
@@ -29561,17 +29561,95 @@
           "created_by",
           "created_at",
           "status",
-          "pipeline_run_total",
+          "run_total",
           "agent_session_total",
           "decision_total"
         ],
         "title": "CalibrationAuditSessionHeader",
         "description": "Who and what a calibration session's audit belongs to."
       },
+      "CalibrationCatalogResponse": {
+        "properties": {
+          "backend_name": {
+            "type": "string",
+            "title": "Backend Name"
+          },
+          "step_types": {
+            "items": {
+              "$ref": "#/components/schemas/CalibrationStepTypeInfo"
+            },
+            "type": "array",
+            "title": "Step Types"
+          },
+          "one_qubit_execution_modes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "One Qubit Execution Modes",
+            "description": "Values OneQubit accepts for execution_mode; manual requires rounds."
+          },
+          "two_qubit_execution_modes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Two Qubit Execution Modes",
+            "description": "Values TwoQubit accepts for execution_mode; manual requires rounds."
+          },
+          "tasks": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Tasks",
+            "description": "Available task names by task_type (\"qubit\", \"coupling\", ...)."
+          },
+          "task_documentation": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TaskDocumentation"
+            },
+            "type": "object",
+            "title": "Task Documentation",
+            "description": "Guidance declared by available tasks, keyed by task name. Tasks that declare no documentation are omitted."
+          },
+          "spec_version": {
+            "type": "integer",
+            "title": "Spec Version",
+            "description": "The spec version this QDash accepts."
+          },
+          "spec_schema": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Spec Schema",
+            "description": "JSON schema of CalibrationSpec."
+          },
+          "example": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Example"
+          }
+        },
+        "type": "object",
+        "required": [
+          "backend_name",
+          "step_types",
+          "one_qubit_execution_modes",
+          "two_qubit_execution_modes",
+          "tasks",
+          "spec_version",
+          "spec_schema"
+        ],
+        "title": "CalibrationCatalogResponse",
+        "description": "Everything needed to write a spec for this project."
+      },
       "CalibrationChildKind": {
         "type": "string",
         "enum": [
-          "pipeline_run",
+          "run",
           "agent_session"
         ],
         "title": "CalibrationChildKind",
@@ -29609,7 +29687,7 @@
           "reserved_at"
         ],
         "title": "CalibrationChildReservation",
-        "description": "A child counted in a calibration session before its own record is written.\n\nThe reservation is pushed into the session by the same conditional update that checks the\nsession is open, with the ID the child will have. The request that made it removes it\n(``finalize``) once the child's record exists, and only then may a pipeline run be\nlaunched. Closing the session clears every reservation it accepts; a request whose\nreservation was cleared undoes its child instead of starting it."
+        "description": "A child counted in a calibration session before its own record is written.\n\nThe reservation is pushed into the session by the same conditional update that checks the\nsession is open, with the ID the child will have. The request that made it removes it\n(``finalize``) once the child's record exists, and only then may a run be\nlaunched. Closing the session clears every reservation it accepts; a request whose\nreservation was cleared undoes its child instead of starting it."
       },
       "CalibrationConclusionModel": {
         "properties": {
@@ -29777,7 +29855,7 @@
             },
             "type": "array",
             "title": "Carried Out By Run Ids",
-            "description": "Pipeline runs that named this decision when they were started"
+            "description": "Runs that named this decision when they were started"
           },
           "superseded_by_decision_id": {
             "anyOf": [
@@ -29821,10 +29899,10 @@
             ],
             "title": "Evidence Status"
           },
-          "pipeline_dispatch_status": {
+          "run_dispatch_status": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/CalibrationPipelineRunStatus"
+                "$ref": "#/components/schemas/CalibrationRunStatus"
               },
               {
                 "type": "null"
@@ -29969,7 +30047,7 @@
             "format": "date-time",
             "title": "Recorded At"
           },
-          "pipeline_run_id": {
+          "calibration_run_id": {
             "anyOf": [
               {
                 "type": "string"
@@ -29978,7 +30056,7 @@
                 "type": "null"
               }
             ],
-            "title": "Pipeline Run Id"
+            "title": "Calibration Run Id"
           },
           "parameter_checks": {
             "items": {
@@ -30085,10 +30163,10 @@
       },
       "CalibrationGroupCounts": {
         "properties": {
-          "pipeline_runs": {
+          "runs": {
             "type": "integer",
-            "title": "Pipeline Runs",
-            "description": "Pipeline runs recorded in the session"
+            "title": "Runs",
+            "description": "Runs recorded in the session"
           },
           "agent_sessions": {
             "type": "integer",
@@ -30130,7 +30208,7 @@
         },
         "type": "object",
         "required": [
-          "pipeline_runs",
+          "runs",
           "agent_sessions",
           "executions",
           "executions_in_filter",
@@ -30140,7 +30218,7 @@
         "title": "CalibrationGroupCounts",
         "description": "What a calibration session row holds, counted from its explicit records."
       },
-      "CalibrationGroupPipelineRun": {
+      "CalibrationGroupRun": {
         "properties": {
           "run_id": {
             "type": "string",
@@ -30148,22 +30226,17 @@
           },
           "run_kind": {
             "$ref": "#/components/schemas/CalibrationRunKind",
-            "default": "pipeline"
+            "default": "spec"
           },
           "run_name": {
             "type": "string",
             "title": "Run Name",
-            "description": "The workflow, pipeline, or task it launched",
+            "description": "The workflow, spec, or task it launched",
             "default": ""
           },
           "trigger": {
             "$ref": "#/components/schemas/CalibrationRunTrigger",
             "default": "api"
-          },
-          "pipeline_name": {
-            "type": "string",
-            "title": "Pipeline Name",
-            "default": ""
           },
           "dispatch_status": {
             "type": "string",
@@ -30222,14 +30295,14 @@
           "requested_by",
           "requested_at"
         ],
-        "title": "CalibrationGroupPipelineRun",
+        "title": "CalibrationGroupRun",
         "description": "One run of a calibration session row, whatever it launched, with its step executions."
       },
       "CalibrationLatestRequestedRun": {
         "properties": {
-          "pipeline_run_id": {
+          "calibration_run_id": {
             "type": "string",
-            "title": "Pipeline Run Id"
+            "title": "Calibration Run Id"
           },
           "requested_at": {
             "type": "string",
@@ -30237,7 +30310,7 @@
             "title": "Requested At"
           },
           "dispatch_status": {
-            "$ref": "#/components/schemas/CalibrationPipelineRunStatus"
+            "$ref": "#/components/schemas/CalibrationRunStatus"
           },
           "execution_outcome": {
             "type": "string",
@@ -30319,13 +30392,13 @@
         },
         "type": "object",
         "required": [
-          "pipeline_run_id",
+          "calibration_run_id",
           "requested_at",
           "dispatch_status",
           "execution_outcome"
         ],
         "title": "CalibrationLatestRequestedRun",
-        "description": "The session's most recently requested pipeline run and its recorded execution outcome.\n\n\"Latest\" is the order QDash recorded the requests in (``requested_at``), not the order runs\nfinished or wrote: a run requested earlier may complete later. QDash keeps no authoritative\nrecord of hardware writes, so this never states the current or last written hardware state.\n\n``execution_outcome``, from QDash's dispatch and execution records only: ``refused``: QDash\nrefused the launch and created no flow run. ``unknown``: the launch is still being reported\nor its outcome is unknown. ``no_execution``: the flow run was created and QDash holds no\nexecution record for it. ``running``: an execution is still open. ``failed``: every\nexecution ended and none completed. ``partial``: some executions completed and others\nfailed or were cancelled. ``completed``: every execution completed. Runs outside the\nsession are not considered."
+        "description": "The session's most recently requested run and its recorded execution outcome.\n\n\"Latest\" is the order QDash recorded the requests in (``requested_at``), not the order runs\nfinished or wrote: a run requested earlier may complete later. QDash keeps no authoritative\nrecord of hardware writes, so this never states the current or last written hardware state.\n\n``execution_outcome``, from QDash's dispatch and execution records only: ``refused``: QDash\nrefused the launch and created no flow run. ``unknown``: the launch is still being reported\nor its outcome is unknown. ``no_execution``: the flow run was created and QDash holds no\nexecution record for it. ``running``: an execution is still open. ``failed``: every\nexecution ended and none completed. ``partial``: some executions completed and others\nfailed or were cancelled. ``completed``: every execution completed. Runs outside the\nsession are not considered."
       },
       "CalibrationMeasuredTask": {
         "properties": {
@@ -30616,147 +30689,56 @@
         "title": "CalibrationParameterDeleteResponse",
         "description": "Response from deleting one current calibration parameter value."
       },
-      "CalibrationPipelineRunResponse": {
+      "CalibrationPlanResponse": {
         "properties": {
-          "run_id": {
+          "plan_id": {
             "type": "string",
-            "title": "Run Id"
-          },
-          "calibration_session_id": {
-            "type": "string",
-            "title": "Calibration Session Id"
+            "title": "Plan Id",
+            "description": "Opaque ID of the plan."
           },
           "chip_id": {
             "type": "string",
             "title": "Chip Id"
           },
-          "run_kind": {
-            "$ref": "#/components/schemas/CalibrationRunKind",
-            "description": "What the run launched: a pipeline, a saved workflow, a task, or an agent action",
-            "default": "pipeline"
-          },
-          "trigger": {
-            "$ref": "#/components/schemas/CalibrationRunTrigger",
-            "description": "api when a signed-in request recorded it before launch; schedule or worker when the worker recorded a flow run QDash had not launched (a schedule) as it started",
-            "default": "api"
-          },
-          "run_name": {
-            "type": "string",
-            "title": "Run Name",
-            "description": "The workflow or pipeline name, or the task the run launched",
-            "default": ""
-          },
-          "agent_session_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Agent Session Id",
-            "description": "For an agent action's run, the agent session that ran it"
-          },
-          "action_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Action Id",
-            "description": "For an agent action's run, the action that dispatched it"
-          },
-          "idempotency_key": {
-            "type": "string",
-            "title": "Idempotency Key"
-          },
-          "requested_by": {
-            "type": "string",
-            "title": "Requested By"
-          },
-          "reported_origin": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ReportedLaunchOrigin"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "How the caller said it started the run (client reported, not verified); null when nothing was reported, as for a run requested directly"
-          },
-          "dispatch_status": {
-            "$ref": "#/components/schemas/CalibrationPipelineRunStatus",
-            "description": "Whether QDash launched the run: dispatching, dispatched, rejected (nothing was started), or unknown (it may have started; check the Execution list)"
-          },
-          "attempts": {
-            "type": "integer",
-            "title": "Attempts"
-          },
-          "pipeline_name": {
-            "type": "string",
-            "title": "Pipeline Name"
-          },
           "backend_name": {
             "type": "string",
             "title": "Backend Name"
           },
-          "flow_run_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Flow Run Id"
-          },
-          "flow_end_state": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/RunFlowEndState"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "How the run's whole flow run ended, as Prefect reported it once it was terminal (completed, failed, cancelled, or crashed); null while it may still run or was not observed"
-          },
-          "execution_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Execution Id",
-            "description": "The first step's execution, as returned at dispatch"
-          },
-          "error": {
+          "created_by": {
             "type": "string",
-            "title": "Error",
-            "default": ""
+            "title": "Created By"
           },
-          "plan_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Plan Id",
-            "description": "For a run of a stored calibration pipeline plan: the plan it carries out; null for a run requested with a spec"
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At",
+            "description": "After this the plan cannot be executed; create a new plan instead."
+          },
+          "expired": {
+            "type": "boolean",
+            "title": "Expired"
+          },
+          "review_version": {
+            "type": "integer",
+            "title": "Review Version"
           },
           "review_digest": {
+            "type": "string",
+            "title": "Review Digest",
+            "description": "sha256:v<version>:<hex> of the review content; pass it as expected_review_digest. Not the spec's plan_digest."
+          },
+          "spec": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Spec",
+            "description": "The normalized spec with default task lists."
+          },
+          "spec_digest": {
             "anyOf": [
               {
                 "type": "string"
@@ -30765,77 +30747,106 @@
                 "type": "null"
               }
             ],
-            "title": "Review Digest",
-            "description": "For a run of a stored plan: the review digest the request approved and the run carries out; null for a run requested with a spec"
+            "title": "Spec Digest",
+            "description": "The short spec digest /validate reports as plan_digest, for history."
           },
-          "requested_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Requested At"
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Updated At"
-          },
-          "pipeline": {
+          "targets": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/PipelineProgress"
+                "$ref": "#/components/schemas/ResolvedCalibrationTargets"
               },
               {
                 "type": "null"
               }
-            ],
-            "description": "The run as a whole, from its step executions; null until its first execution exists"
+            ]
           },
-          "executions": {
+          "target_qids": {
             "items": {
-              "$ref": "#/components/schemas/ExecutionResponseSummary"
+              "type": "string"
             },
             "type": "array",
-            "title": "Executions",
-            "description": "Every step execution of the run on the chip, oldest first: those the worker stamped with the run, or, for older runs, those of its flow run"
+            "title": "Target Qids",
+            "description": "The qubits the targets resolve to when the run starts (MUXes expanded)."
           },
-          "triage": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/RunTriageListItem"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The run's post-run Agent triage: its configuration, status, flagged tasks, Agent chat, and summary; null for a run without one. Its structured report is left out here; read the run for it"
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/ResolvedCalibrationStep"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/CalibrationSpecProblem"
+            },
+            "type": "array",
+            "title": "Warnings"
+          },
+          "task_run_count": {
+            "type": "integer",
+            "title": "Task Run Count",
+            "default": 0
+          },
+          "default_run_parameters": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Default Run Parameters"
+          },
+          "task_parameters": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Task Parameters"
+          },
+          "replayed": {
+            "type": "boolean",
+            "title": "Replayed",
+            "description": "True when a repeated creation returned the plan it stored before.",
+            "default": false
           }
         },
         "type": "object",
         "required": [
-          "run_id",
-          "calibration_session_id",
+          "plan_id",
           "chip_id",
-          "idempotency_key",
-          "requested_by",
-          "dispatch_status",
-          "attempts",
-          "pipeline_name",
           "backend_name",
-          "requested_at",
-          "updated_at"
+          "created_by",
+          "created_at",
+          "expires_at",
+          "expired",
+          "review_version",
+          "review_digest",
+          "spec",
+          "target_qids"
         ],
-        "title": "CalibrationPipelineRunResponse",
-        "description": "One run requested in a calibration session, with its step executions."
+        "title": "CalibrationPlanResponse",
+        "description": "A stored plan and everything an approval of it covers.\n\nA plan starts nothing and grants nothing. ``review_digest`` is a full, versioned SHA-256\nof the review content: the normalized spec with every default task list written out,\nthe qubits its targets resolve to when the run starts, the resolved calls of every step,\nand the run defaults. Running the plan names that digest, so the run is the plan that\nwas reviewed. Filters and CR schedules still select from results while the run goes;\ncalibration values, task code and hardware state are read when it runs."
       },
-      "CalibrationPipelineRunStatus": {
-        "type": "string",
-        "enum": [
-          "dispatching",
-          "dispatched",
-          "rejected",
-          "unknown"
+      "CalibrationPlanUnprocessableResponse": {
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RequestFieldError"
+                },
+                "type": "array"
+              },
+              {
+                "$ref": "#/components/schemas/CalibrationSpecProblemsDetail"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
         ],
-        "title": "CalibrationPipelineRunStatus",
-        "description": "Dispatch state of one run, whatever its kind.\n\n``dispatching``: the request was recorded and its launch has not reported back.\n``dispatched``: QDash created the run's flow run; its executions carry its ``run_id``.\n``rejected``: QDash refused the launch before any flow run was created (the hardware was\nbusy, the worker deployment was missing, or the attempt was never admitted); a retry with\nthe same key may launch it.\n``unknown``: the launch failed in a way that may have created a flow run anyway, or it\nstayed ``dispatching`` past the time a launch takes. A retry with the same key never\nlaunches it again."
+        "title": "CalibrationPlanUnprocessableResponse",
+        "description": "The 422 body of the stored-plan endpoints.\n\n``detail`` is a list when the request body does not match its schema, an object with\n``problems`` when the spec is not valid or its targets cannot be resolved, and a message\nwhen the request does not match the plan (another chip or backend) or its calibration\nsession is on another chip."
       },
       "CalibrationRecommendationRef": {
         "properties": {
@@ -30876,15 +30887,15 @@
       "CalibrationRunKind": {
         "type": "string",
         "enum": [
-          "pipeline",
+          "spec",
           "workflow",
           "task",
           "agent_action"
         ],
         "title": "CalibrationRunKind",
-        "description": "What one run launched.\n\n``pipeline``: a calibration pipeline spec (every run recorded before other kinds existed).\n``workflow``: a saved workflow (flow). ``task``: one catalog task, from the Task Workbench\nor a re-execution. ``agent_action``: the task an agent session's action ran."
+        "description": "What one run launched.\n\n``spec``: a calibration spec (every run recorded before other kinds existed).\n``workflow``: a saved workflow (flow). ``task``: one catalog task, from the Task Workbench\nor a re-execution. ``agent_action``: the task an agent session's action ran."
       },
-      "CalibrationRunStateResponse": {
+      "CalibrationRunResponse": {
         "properties": {
           "run_id": {
             "type": "string",
@@ -30900,8 +30911,8 @@
           },
           "run_kind": {
             "$ref": "#/components/schemas/CalibrationRunKind",
-            "description": "What the run launched: a pipeline, a saved workflow, a task, or an agent action",
-            "default": "pipeline"
+            "description": "What the run launched: a calibration spec, a saved workflow, a task, or an agent action",
+            "default": "spec"
           },
           "trigger": {
             "$ref": "#/components/schemas/CalibrationRunTrigger",
@@ -30911,7 +30922,7 @@
           "run_name": {
             "type": "string",
             "title": "Run Name",
-            "description": "The workflow or pipeline name, or the task the run launched",
+            "description": "The workflow or spec name, or the task the run launched",
             "default": ""
           },
           "agent_session_id": {
@@ -30958,16 +30969,12 @@
             "description": "How the caller said it started the run (client reported, not verified); null when nothing was reported, as for a run requested directly"
           },
           "dispatch_status": {
-            "$ref": "#/components/schemas/CalibrationPipelineRunStatus",
+            "$ref": "#/components/schemas/CalibrationRunStatus",
             "description": "Whether QDash launched the run: dispatching, dispatched, rejected (nothing was started), or unknown (it may have started; check the Execution list)"
           },
           "attempts": {
             "type": "integer",
             "title": "Attempts"
-          },
-          "pipeline_name": {
-            "type": "string",
-            "title": "Pipeline Name"
           },
           "backend_name": {
             "type": "string",
@@ -31022,7 +31029,7 @@
               }
             ],
             "title": "Plan Id",
-            "description": "For a run of a stored calibration pipeline plan: the plan it carries out; null for a run requested with a spec"
+            "description": "For a run of a stored calibration plan: the plan it carries out; null for a run requested with a spec"
           },
           "review_digest": {
             "anyOf": [
@@ -31046,10 +31053,215 @@
             "format": "date-time",
             "title": "Updated At"
           },
-          "pipeline": {
+          "run_progress": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/PipelineProgress"
+                "$ref": "#/components/schemas/RunProgress"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run as a whole, from its step executions; null until its first execution exists"
+          },
+          "executions": {
+            "items": {
+              "$ref": "#/components/schemas/ExecutionResponseSummary"
+            },
+            "type": "array",
+            "title": "Executions",
+            "description": "Every step execution of the run on the chip, oldest first: those the worker stamped with the run, or, for older runs, those of its flow run"
+          },
+          "triage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunTriageListItem"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run's post-run Agent triage: its configuration, status, flagged tasks, Agent chat, and summary; null for a run without one. Its structured report is left out here; read the run for it"
+          }
+        },
+        "type": "object",
+        "required": [
+          "run_id",
+          "calibration_session_id",
+          "chip_id",
+          "idempotency_key",
+          "requested_by",
+          "dispatch_status",
+          "attempts",
+          "backend_name",
+          "requested_at",
+          "updated_at"
+        ],
+        "title": "CalibrationRunResponse",
+        "description": "One run requested in a calibration session, with its step executions."
+      },
+      "CalibrationRunStateResponse": {
+        "properties": {
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "calibration_session_id": {
+            "type": "string",
+            "title": "Calibration Session Id"
+          },
+          "chip_id": {
+            "type": "string",
+            "title": "Chip Id"
+          },
+          "run_kind": {
+            "$ref": "#/components/schemas/CalibrationRunKind",
+            "description": "What the run launched: a calibration spec, a saved workflow, a task, or an agent action",
+            "default": "spec"
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/CalibrationRunTrigger",
+            "description": "api when a signed-in request recorded it before launch; schedule or worker when the worker recorded a flow run QDash had not launched (a schedule) as it started",
+            "default": "api"
+          },
+          "run_name": {
+            "type": "string",
+            "title": "Run Name",
+            "description": "The workflow or spec name, or the task the run launched",
+            "default": ""
+          },
+          "agent_session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Session Id",
+            "description": "For an agent action's run, the agent session that ran it"
+          },
+          "action_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Action Id",
+            "description": "For an agent action's run, the action that dispatched it"
+          },
+          "idempotency_key": {
+            "type": "string",
+            "title": "Idempotency Key"
+          },
+          "requested_by": {
+            "type": "string",
+            "title": "Requested By"
+          },
+          "reported_origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportedLaunchOrigin"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the caller said it started the run (client reported, not verified); null when nothing was reported, as for a run requested directly"
+          },
+          "dispatch_status": {
+            "$ref": "#/components/schemas/CalibrationRunStatus",
+            "description": "Whether QDash launched the run: dispatching, dispatched, rejected (nothing was started), or unknown (it may have started; check the Execution list)"
+          },
+          "attempts": {
+            "type": "integer",
+            "title": "Attempts"
+          },
+          "backend_name": {
+            "type": "string",
+            "title": "Backend Name"
+          },
+          "flow_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flow Run Id"
+          },
+          "flow_end_state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunFlowEndState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the run's whole flow run ended, as Prefect reported it once it was terminal (completed, failed, cancelled, or crashed); null while it may still run or was not observed"
+          },
+          "execution_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Id",
+            "description": "The first step's execution, as returned at dispatch"
+          },
+          "error": {
+            "type": "string",
+            "title": "Error",
+            "default": ""
+          },
+          "plan_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Id",
+            "description": "For a run of a stored calibration plan: the plan it carries out; null for a run requested with a spec"
+          },
+          "review_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Digest",
+            "description": "For a run of a stored plan: the review digest the request approved and the run carries out; null for a run requested with a spec"
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Requested At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "run_progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunProgress"
               },
               {
                 "type": "null"
@@ -31114,7 +31326,6 @@
           "requested_by",
           "dispatch_status",
           "attempts",
-          "pipeline_name",
           "backend_name",
           "requested_at",
           "updated_at",
@@ -31123,6 +31334,17 @@
         ],
         "title": "CalibrationRunStateResponse",
         "description": "One run of a calibration session, with its whole flow run's state read now.\n\n``flow_end_state`` is the terminal state Prefect reports in this read, and null otherwise,\nwhatever an earlier read recorded."
+      },
+      "CalibrationRunStatus": {
+        "type": "string",
+        "enum": [
+          "dispatching",
+          "dispatched",
+          "rejected",
+          "unknown"
+        ],
+        "title": "CalibrationRunStatus",
+        "description": "Dispatch state of one run, whatever its kind.\n\n``dispatching``: the request was recorded and its launch has not reported back.\n``dispatched``: QDash created the run's flow run; its executions carry its ``run_id``.\n``rejected``: QDash refused the launch before any flow run was created (the hardware was\nbusy, the worker deployment was missing, or the attempt was never admitted); a retry with\nthe same key may launch it.\n``unknown``: the launch failed in a way that may have created a flow run anyway, or it\nstayed ``dispatching`` past the time a launch takes. A retry with the same key never\nlaunches it again."
       },
       "CalibrationRunTrigger": {
         "type": "string",
@@ -31305,7 +31527,7 @@
             },
             "type": "array",
             "title": "Closed With Unknown Runs",
-            "description": "Pipeline runs whose dispatch outcome was unknown when it was closed"
+            "description": "Runs whose dispatch outcome was unknown when it was closed"
           },
           "closed_with_unknown_starts": {
             "items": {
@@ -31315,18 +31537,18 @@
             "title": "Closed With Unknown Starts",
             "description": "Agent session starts reserved long ago and never recorded when it was closed. One recorded later is rejected (calibration_admission: rejected) and never operates."
           },
-          "pipeline_runs": {
+          "runs": {
             "items": {
-              "$ref": "#/components/schemas/CalibrationPipelineRunResponse"
+              "$ref": "#/components/schemas/CalibrationRunResponse"
             },
             "type": "array",
-            "title": "Pipeline Runs",
-            "description": "The most recent pipeline runs (at most 100), oldest first"
+            "title": "Runs",
+            "description": "The most recent runs (at most 100), oldest first"
           },
-          "pipeline_run_total": {
+          "run_total": {
             "type": "integer",
-            "title": "Pipeline Run Total",
-            "description": "Every pipeline run requested in it; more than listed when the list is cut",
+            "title": "Run Total",
+            "description": "Every run requested in it; more than listed when the list is cut",
             "default": 0
           },
           "agent_sessions": {
@@ -31357,7 +31579,7 @@
             },
             "type": "array",
             "title": "Unknown Runs",
-            "description": "Pipeline runs whose dispatch outcome is unknown. Each was admitted, so it may be running or may still start, even after the session is closed"
+            "description": "Runs whose dispatch outcome is unknown. Each was admitted, so it may be running or may still start, even after the session is closed"
           },
           "unknown_starts": {
             "items": {
@@ -31409,7 +31631,7 @@
                 "type": "null"
               }
             ],
-            "description": "The most recently requested pipeline run and its recorded execution outcome; null without a run. Not the current or last written hardware state"
+            "description": "The most recently requested run and its recorded execution outcome; null without a run. Not the current or last written hardware state"
           }
         },
         "type": "object",
@@ -31479,7 +31701,7 @@
             },
             "type": "array",
             "title": "Targets",
-            "description": "Qubits the session's records name: resolved pipeline targets, agent session policies, and experiment targets of its decisions; empty when none is recorded"
+            "description": "Qubits the session's records name: resolved run targets, agent session policies, and experiment targets of its decisions; empty when none is recorded"
           },
           "counts": {
             "$ref": "#/components/schemas/CalibrationGroupCounts"
@@ -31655,7 +31877,7 @@
             },
             "type": "array",
             "title": "Closed With Unknown Runs",
-            "description": "Pipeline runs whose dispatch outcome was unknown when it was closed"
+            "description": "Runs whose dispatch outcome was unknown when it was closed"
           },
           "closed_with_unknown_starts": {
             "items": {
@@ -31688,6 +31910,134 @@
         ],
         "title": "CalibrationSessionStatus",
         "description": "Whether a calibration session accepts new runs.\n\n``closed`` says that work on the objective has ended: a person's statement, or, for an\nautomatic session, QDash's record that everything started in it ended (see\n``CalibrationSessionCloseOrigin``). It says nothing about whether the objective was met or\nhow the runs ended, and is refused while a child still runs or waits."
+      },
+      "CalibrationSpecProblem": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path",
+            "description": "Where in the spec, e.g. \"steps[2].tasks[0]\" or \"targets.qids\"."
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "path",
+          "message"
+        ],
+        "title": "CalibrationSpecProblem",
+        "description": "One reason a spec cannot run as written."
+      },
+      "CalibrationSpecProblemsDetail": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/CalibrationSpecProblem"
+            },
+            "type": "array",
+            "title": "Problems"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "title": "CalibrationSpecProblemsDetail",
+        "description": "Why a calibration spec was refused, with every problem found."
+      },
+      "CalibrationStepTypeInfo": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "calibration",
+              "transform"
+            ],
+            "title": "Kind"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "requires": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Requires",
+            "description": "Context keys earlier steps must provide."
+          },
+          "provides": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Provides"
+          },
+          "task_scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Scope",
+            "description": "\"qubit\" or \"coupling\" for steps that run tasks."
+          },
+          "default_step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Step Id",
+            "description": "step_id of a calibration step that sets none."
+          },
+          "default_tasks": {
+            "items": {
+              "$ref": "#/components/schemas/TaskCall"
+            },
+            "type": "array",
+            "title": "Default Tasks",
+            "description": "Calls the step runs without tasks; empty for steps that require tasks."
+          },
+          "step_metrics": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Step Metrics",
+            "description": "Metrics FilterByMetric can read from the step itself."
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "kind",
+          "description",
+          "requires",
+          "provides",
+          "task_scope",
+          "default_tasks"
+        ],
+        "title": "CalibrationStepTypeInfo",
+        "description": "One step type an agent may use."
       },
       "CancelExecutionResponse": {
         "properties": {
@@ -32406,7 +32756,7 @@
           "acknowledge_unknown_runs": {
             "type": "boolean",
             "title": "Acknowledge Unknown Runs",
-            "description": "Close although some pipeline runs have an unknown dispatch outcome, or some agent session starts were reserved long ago and never recorded, after checking the Execution list and the agent sessions for them. They are recorded with the closure. Such a pipeline run was admitted: it may be running or may still start after the close, which does not cancel it. Such an agent session was never admitted: if it is recorded later it is rejected and never operates.",
+            "description": "Close although some runs have an unknown dispatch outcome, or some agent session starts were reserved long ago and never recorded, after checking the Execution list and the agent sessions for them. They are recorded with the closure. Such a run was admitted: it may be running or may still start after the close, which does not cancel it. Such an agent session was never admitted: if it is recorded later it is rejected and never operates.",
             "default": false
           }
         },
@@ -33288,6 +33638,130 @@
         "title": "CreateAgentSessionRequest",
         "description": "Create a bounded authorization session for a local agent."
       },
+      "CreateCalibrationPlanRequest": {
+        "properties": {
+          "chip_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Chip Id"
+          },
+          "spec": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Spec",
+            "description": "CalibrationSpec as JSON; see GET /calibration-runs/catalog."
+          },
+          "backend_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backend Name",
+            "description": "Defaults to the configured backend."
+          },
+          "idempotency_key": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Idempotency Key",
+            "description": "Identity of this creation, such as the tool call that asks for it. While the plan it created is stored (until seven days after the plan expires), repeating it with the same request returns that plan, or reports it expired, and repeating it with another request is a conflict; it never changes or renews that plan. After the plan is deleted the key is free again: the same key then creates a new plan with a new plan_id and review_digest that needs its own approval."
+          }
+        },
+        "type": "object",
+        "required": [
+          "chip_id",
+          "spec",
+          "idempotency_key"
+        ],
+        "title": "CreateCalibrationPlanRequest",
+        "description": "Store a validated spec as a plan that can be approved and run by reference.",
+        "examples": [
+          {
+            "chip_id": "64Qv3",
+            "idempotency_key": "plan-request-1",
+            "spec": {
+              "default_run_parameters": {
+                "interval": 153600
+              },
+              "name": "coarse-then-two-pass-ramsey",
+              "spec_version": 3,
+              "steps": [
+                {
+                  "execution_mode": "parallel_by_mux",
+                  "step_id": "coarse",
+                  "tasks": [
+                    {
+                      "name": "CheckRabi"
+                    },
+                    {
+                      "name": "CreateHPIPulse"
+                    },
+                    {
+                      "name": "CreatePIPulse"
+                    }
+                  ],
+                  "type": "OneQubit"
+                },
+                {
+                  "type": "FilterByStatus"
+                },
+                {
+                  "continue_on_failure": true,
+                  "execution_mode": "parallel_by_mux",
+                  "step_id": "coherence",
+                  "tasks": [
+                    {
+                      "name": "CheckT1"
+                    },
+                    {
+                      "call_id": "ramsey_coarse",
+                      "name": "CheckRamsey",
+                      "run": {
+                        "detuning": 0.001,
+                        "shots": 1024
+                      }
+                    },
+                    {
+                      "call_id": "ramsey_fine",
+                      "name": "CheckRamsey",
+                      "run": {
+                        "detuning": 0.0002,
+                        "shots": 1024,
+                        "time_range": {
+                          "value": [
+                            0,
+                            50001,
+                            500
+                          ],
+                          "value_type": "np.arange"
+                        }
+                      }
+                    }
+                  ],
+                  "type": "OneQubit"
+                },
+                {
+                  "call_id": "ramsey_fine",
+                  "metric": "t2_star",
+                  "step": "coherence",
+                  "threshold": 10.0,
+                  "type": "FilterByMetric"
+                }
+              ],
+              "targets": {
+                "qids": [
+                  "0",
+                  "1"
+                ]
+              }
+            }
+          }
+        ]
+      },
       "CreateCalibrationSessionRequest": {
         "properties": {
           "chip_id": {
@@ -33597,130 +34071,6 @@
         ],
         "title": "CreateEvaluationRunResponse",
         "description": "The run that was started and what it covers."
-      },
-      "CreatePipelinePlanRequest": {
-        "properties": {
-          "chip_id": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Chip Id"
-          },
-          "spec": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Spec",
-            "description": "CalibrationPipelineSpec as JSON; see GET /calibration-pipelines/catalog."
-          },
-          "backend_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Backend Name",
-            "description": "Defaults to the configured backend."
-          },
-          "idempotency_key": {
-            "type": "string",
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Idempotency Key",
-            "description": "Identity of this creation, such as the tool call that asks for it. While the plan it created is stored (until seven days after the plan expires), repeating it with the same request returns that plan, or reports it expired, and repeating it with another request is a conflict; it never changes or renews that plan. After the plan is deleted the key is free again: the same key then creates a new plan with a new plan_id and review_digest that needs its own approval."
-          }
-        },
-        "type": "object",
-        "required": [
-          "chip_id",
-          "spec",
-          "idempotency_key"
-        ],
-        "title": "CreatePipelinePlanRequest",
-        "description": "Store a validated spec as a plan that can be approved and run by reference.",
-        "examples": [
-          {
-            "chip_id": "64Qv3",
-            "idempotency_key": "plan-request-1",
-            "spec": {
-              "default_run_parameters": {
-                "interval": 153600
-              },
-              "name": "coarse-then-two-pass-ramsey",
-              "spec_version": 3,
-              "steps": [
-                {
-                  "execution_mode": "parallel_by_mux",
-                  "step_id": "coarse",
-                  "tasks": [
-                    {
-                      "name": "CheckRabi"
-                    },
-                    {
-                      "name": "CreateHPIPulse"
-                    },
-                    {
-                      "name": "CreatePIPulse"
-                    }
-                  ],
-                  "type": "OneQubit"
-                },
-                {
-                  "type": "FilterByStatus"
-                },
-                {
-                  "continue_on_failure": true,
-                  "execution_mode": "parallel_by_mux",
-                  "step_id": "coherence",
-                  "tasks": [
-                    {
-                      "name": "CheckT1"
-                    },
-                    {
-                      "call_id": "ramsey_coarse",
-                      "name": "CheckRamsey",
-                      "run": {
-                        "detuning": 0.001,
-                        "shots": 1024
-                      }
-                    },
-                    {
-                      "call_id": "ramsey_fine",
-                      "name": "CheckRamsey",
-                      "run": {
-                        "detuning": 0.0002,
-                        "shots": 1024,
-                        "time_range": {
-                          "value": [
-                            0,
-                            50001,
-                            500
-                          ],
-                          "value_type": "np.arange"
-                        }
-                      }
-                    }
-                  ],
-                  "type": "OneQubit"
-                },
-                {
-                  "call_id": "ramsey_fine",
-                  "metric": "t2_star",
-                  "step": "coherence",
-                  "threshold": 10.0,
-                  "type": "FilterByMetric"
-                }
-              ],
-              "targets": {
-                "qids": [
-                  "0",
-                  "1"
-                ]
-              }
-            }
-          }
-        ]
       },
       "CryostatCreateRequest": {
         "properties": {
@@ -36379,6 +36729,384 @@
         "title": "ExecuteAgentActionRequest",
         "description": "Dispatch one authorized run-task action as a staged measurement."
       },
+      "ExecuteCalibrationPlanRequest": {
+        "properties": {
+          "chip_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Chip Id",
+            "description": "Must be the plan's chip."
+          },
+          "expected_review_digest": {
+            "type": "string",
+            "pattern": "^sha256:v[0-9]+:[0-9a-f]{64}$",
+            "title": "Expected Review Digest",
+            "description": "The review digest the person approved. A plan with another digest, or one whose revalidated content no longer has it, is refused."
+          },
+          "backend_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backend Name",
+            "description": "Must be the plan's backend when given."
+          },
+          "calibration_session_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calibration Session Id",
+            "description": "Add the run to this calibration session, which must exist, be open, be on the run's chip, and be created by the signed-in user; otherwise the request is refused before anything starts. It groups the run with the session's other work and grants nothing. Without it, the run joins an automatic session created for it."
+          },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idempotency Key",
+            "description": "A retry with the same key and request returns the recorded run instead of starting another, and a run whose launch outcome is unknown is never launched again with it. Without a key, every request starts a new run."
+          },
+          "decision_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Id",
+            "description": "With calibration_session_id: the decision of that session this run carries out, recorded before dispatch with an experiment. QDash checks it belongs to the session and records the link on the run; it grants nothing."
+          },
+          "reported_origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportedLaunchOrigin"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "As for POST /calibration-runs/execute: stored as reported."
+          }
+        },
+        "type": "object",
+        "required": [
+          "chip_id",
+          "expected_review_digest"
+        ],
+        "title": "ExecuteCalibrationPlanRequest",
+        "description": "Run a stored plan exactly as it was reviewed."
+      },
+      "ExecuteCalibrationRunResponse": {
+        "properties": {
+          "execution_id": {
+            "type": "string",
+            "title": "Execution Id",
+            "description": "QDash execution ID (falls back to the Prefect flow run ID when no execution row could be pre-created)"
+          },
+          "flow_run_id": {
+            "type": "string",
+            "title": "Flow Run Id",
+            "description": "Prefect flow run ID"
+          },
+          "flow_run_url": {
+            "type": "string",
+            "title": "Flow Run Url",
+            "description": "Prefect flow run URL"
+          },
+          "qdash_ui_url": {
+            "type": "string",
+            "title": "Qdash Ui Url",
+            "description": "QDash UI URL for execution"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "description": "Success message"
+          },
+          "calibration_session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calibration Session Id",
+            "description": "The calibration session the run joined: the one the request named, or an automatic one; null when the run joined none"
+          },
+          "calibration_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calibration Run Id",
+            "description": "The run QDash recorded for the launch; every step execution carries it. Null only for a run the worker records when it starts (a saved flow with no chip)"
+          },
+          "replayed": {
+            "type": "boolean",
+            "title": "Replayed",
+            "description": "True when a retry returned the run an earlier request with its key started",
+            "default": false
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/ResolvedCalibrationStep"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "targets": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResolvedCalibrationTargets"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decision_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Id",
+            "description": "The decision the recorded run carries out, as QDash linked it; null when the request named none. A client that sent a decision checks it is echoed here"
+          },
+          "plan_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Id",
+            "description": "For a run of a stored plan: the plan it carries out. A client that ran a plan checks it and review_digest are echoed here"
+          },
+          "review_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Digest",
+            "description": "For a run of a stored plan: the review digest it ran."
+          }
+        },
+        "type": "object",
+        "required": [
+          "execution_id",
+          "flow_run_id",
+          "flow_run_url",
+          "qdash_ui_url",
+          "message"
+        ],
+        "title": "ExecuteCalibrationRunResponse",
+        "description": "Dispatch result plus the resolved plan that was started."
+      },
+      "ExecuteCalibrationSpecRequest": {
+        "properties": {
+          "chip_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Chip Id"
+          },
+          "spec": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Spec",
+            "description": "CalibrationSpec as JSON; see GET /calibration-runs/catalog."
+          },
+          "backend_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backend Name",
+            "description": "Defaults to the configured backend."
+          },
+          "calibration_session_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calibration Session Id",
+            "description": "Add the run to this calibration session, which must exist, be open, be on the run's chip, and be created by the signed-in user; otherwise the request is refused before anything starts. It groups the run with the session's other work and grants nothing. Without it, the run joins an automatic session created for it."
+          },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Idempotency Key",
+            "description": "A retry with the same key and request returns the recorded run instead of starting another, and a run whose launch outcome is unknown is never launched again with it. Without a key, every request starts a new run."
+          },
+          "decision_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Id",
+            "description": "With calibration_session_id: the decision of that session this run carries out, recorded before dispatch with an experiment. QDash checks it belongs to the session and records the link on the run; it grants nothing."
+          },
+          "reported_origin": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportedLaunchOrigin"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the caller says it started the run, such as an agent tool. QDash stores it as given and shows it as reported: it is not verified, does not link the run to an agent session, and grants nothing. The signed-in user stays responsible for the run."
+          }
+        },
+        "type": "object",
+        "required": [
+          "chip_id",
+          "spec"
+        ],
+        "title": "ExecuteCalibrationSpecRequest",
+        "description": "Run a calibration spec, with a separate execution for each step reached.",
+        "examples": [
+          {
+            "chip_id": "64Qv3",
+            "spec": {
+              "default_run_parameters": {
+                "interval": 153600
+              },
+              "name": "coarse-then-two-pass-ramsey",
+              "spec_version": 3,
+              "steps": [
+                {
+                  "execution_mode": "parallel_by_mux",
+                  "step_id": "coarse",
+                  "tasks": [
+                    {
+                      "name": "CheckRabi"
+                    },
+                    {
+                      "name": "CreateHPIPulse"
+                    },
+                    {
+                      "name": "CreatePIPulse"
+                    }
+                  ],
+                  "type": "OneQubit"
+                },
+                {
+                  "type": "FilterByStatus"
+                },
+                {
+                  "continue_on_failure": true,
+                  "execution_mode": "parallel_by_mux",
+                  "step_id": "coherence",
+                  "tasks": [
+                    {
+                      "name": "CheckT1"
+                    },
+                    {
+                      "call_id": "ramsey_coarse",
+                      "name": "CheckRamsey",
+                      "run": {
+                        "detuning": 0.001,
+                        "shots": 1024
+                      }
+                    },
+                    {
+                      "call_id": "ramsey_fine",
+                      "name": "CheckRamsey",
+                      "run": {
+                        "detuning": 0.0002,
+                        "shots": 1024,
+                        "time_range": {
+                          "value": [
+                            0,
+                            50001,
+                            500
+                          ],
+                          "value_type": "np.arange"
+                        }
+                      }
+                    }
+                  ],
+                  "type": "OneQubit"
+                },
+                {
+                  "call_id": "ramsey_fine",
+                  "metric": "t2_star",
+                  "step": "coherence",
+                  "threshold": 10.0,
+                  "type": "FilterByMetric"
+                }
+              ],
+              "targets": {
+                "qids": [
+                  "0",
+                  "1"
+                ]
+              }
+            }
+          }
+        ]
+      },
       "ExecuteFlowRequest": {
         "properties": {
           "target_override": {
@@ -36390,7 +37118,7 @@
                 "type": "null"
               }
             ],
-            "description": "Targets for this run, overriding the initial targets of every CalibrationSession.run and pipeline"
+            "description": "Targets for this run, overriding the initial targets of every CalibrationSession.run"
           },
           "parameters": {
             "additionalProperties": true,
@@ -36521,396 +37249,6 @@
         ],
         "title": "ExecuteFlowResponse",
         "description": "Response after executing a flow."
-      },
-      "ExecutePipelinePlanRequest": {
-        "properties": {
-          "chip_id": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Chip Id",
-            "description": "Must be the plan's chip."
-          },
-          "expected_review_digest": {
-            "type": "string",
-            "pattern": "^sha256:v[0-9]+:[0-9a-f]{64}$",
-            "title": "Expected Review Digest",
-            "description": "The review digest the person approved. A plan with another digest, or one whose revalidated content no longer has it, is refused."
-          },
-          "backend_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Backend Name",
-            "description": "Must be the plan's backend when given."
-          },
-          "calibration_session_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 200,
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Calibration Session Id",
-            "description": "Add the run to this calibration session, which must exist, be open, be on the run's chip, and be created by the signed-in user; otherwise the request is refused before anything starts. It groups the run with the session's other work and grants nothing. Without it, the run joins an automatic session created for it."
-          },
-          "idempotency_key": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 128,
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Idempotency Key",
-            "description": "A retry with the same key and request returns the recorded run instead of starting another, and a run whose launch outcome is unknown is never launched again with it. Without a key, every request starts a new run."
-          },
-          "decision_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 200,
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Decision Id",
-            "description": "With calibration_session_id: the decision of that session this run carries out, recorded before dispatch with an experiment. QDash checks it belongs to the session and records the link on the run; it grants nothing."
-          },
-          "reported_origin": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ReportedLaunchOrigin"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "As for POST /calibration-pipelines/execute: stored as reported."
-          }
-        },
-        "type": "object",
-        "required": [
-          "chip_id",
-          "expected_review_digest"
-        ],
-        "title": "ExecutePipelinePlanRequest",
-        "description": "Run a stored plan exactly as it was reviewed."
-      },
-      "ExecutePipelineRequest": {
-        "properties": {
-          "chip_id": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Chip Id"
-          },
-          "spec": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Spec",
-            "description": "CalibrationPipelineSpec as JSON; see GET /calibration-pipelines/catalog."
-          },
-          "backend_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Backend Name",
-            "description": "Defaults to the configured backend."
-          },
-          "calibration_session_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 200,
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Calibration Session Id",
-            "description": "Add the run to this calibration session, which must exist, be open, be on the run's chip, and be created by the signed-in user; otherwise the request is refused before anything starts. It groups the run with the session's other work and grants nothing. Without it, the run joins an automatic session created for it."
-          },
-          "idempotency_key": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 128,
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Idempotency Key",
-            "description": "A retry with the same key and request returns the recorded run instead of starting another, and a run whose launch outcome is unknown is never launched again with it. Without a key, every request starts a new run."
-          },
-          "decision_id": {
-            "anyOf": [
-              {
-                "type": "string",
-                "maxLength": 200,
-                "minLength": 1
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Decision Id",
-            "description": "With calibration_session_id: the decision of that session this run carries out, recorded before dispatch with an experiment. QDash checks it belongs to the session and records the link on the run; it grants nothing."
-          },
-          "reported_origin": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ReportedLaunchOrigin"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "How the caller says it started the run, such as an agent tool. QDash stores it as given and shows it as reported: it is not verified, does not link the run to an agent session, and grants nothing. The signed-in user stays responsible for the run."
-          }
-        },
-        "type": "object",
-        "required": [
-          "chip_id",
-          "spec"
-        ],
-        "title": "ExecutePipelineRequest",
-        "description": "Dispatch one pipeline run with a separate execution for each step reached.",
-        "examples": [
-          {
-            "chip_id": "64Qv3",
-            "spec": {
-              "default_run_parameters": {
-                "interval": 153600
-              },
-              "name": "coarse-then-two-pass-ramsey",
-              "spec_version": 3,
-              "steps": [
-                {
-                  "execution_mode": "parallel_by_mux",
-                  "step_id": "coarse",
-                  "tasks": [
-                    {
-                      "name": "CheckRabi"
-                    },
-                    {
-                      "name": "CreateHPIPulse"
-                    },
-                    {
-                      "name": "CreatePIPulse"
-                    }
-                  ],
-                  "type": "OneQubit"
-                },
-                {
-                  "type": "FilterByStatus"
-                },
-                {
-                  "continue_on_failure": true,
-                  "execution_mode": "parallel_by_mux",
-                  "step_id": "coherence",
-                  "tasks": [
-                    {
-                      "name": "CheckT1"
-                    },
-                    {
-                      "call_id": "ramsey_coarse",
-                      "name": "CheckRamsey",
-                      "run": {
-                        "detuning": 0.001,
-                        "shots": 1024
-                      }
-                    },
-                    {
-                      "call_id": "ramsey_fine",
-                      "name": "CheckRamsey",
-                      "run": {
-                        "detuning": 0.0002,
-                        "shots": 1024,
-                        "time_range": {
-                          "value": [
-                            0,
-                            50001,
-                            500
-                          ],
-                          "value_type": "np.arange"
-                        }
-                      }
-                    }
-                  ],
-                  "type": "OneQubit"
-                },
-                {
-                  "call_id": "ramsey_fine",
-                  "metric": "t2_star",
-                  "step": "coherence",
-                  "threshold": 10.0,
-                  "type": "FilterByMetric"
-                }
-              ],
-              "targets": {
-                "qids": [
-                  "0",
-                  "1"
-                ]
-              }
-            }
-          }
-        ]
-      },
-      "ExecutePipelineResponse": {
-        "properties": {
-          "execution_id": {
-            "type": "string",
-            "title": "Execution Id",
-            "description": "QDash execution ID (falls back to the Prefect flow run ID when no execution row could be pre-created)"
-          },
-          "flow_run_id": {
-            "type": "string",
-            "title": "Flow Run Id",
-            "description": "Prefect flow run ID"
-          },
-          "flow_run_url": {
-            "type": "string",
-            "title": "Flow Run Url",
-            "description": "Prefect flow run URL"
-          },
-          "qdash_ui_url": {
-            "type": "string",
-            "title": "Qdash Ui Url",
-            "description": "QDash UI URL for execution"
-          },
-          "message": {
-            "type": "string",
-            "title": "Message",
-            "description": "Success message"
-          },
-          "calibration_session_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Calibration Session Id",
-            "description": "The calibration session the run joined: the one the request named, or an automatic one; null when the run joined none"
-          },
-          "calibration_run_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Calibration Run Id",
-            "description": "The run QDash recorded for the launch; every step execution carries it. Null only for a run the worker records when it starts (a saved flow with no chip)"
-          },
-          "replayed": {
-            "type": "boolean",
-            "title": "Replayed",
-            "description": "True when a retry returned the run an earlier request with its key started",
-            "default": false
-          },
-          "steps": {
-            "items": {
-              "$ref": "#/components/schemas/ResolvedPipelineStep"
-            },
-            "type": "array",
-            "title": "Steps"
-          },
-          "targets": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ResolvedPipelineTargets"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "pipeline_run_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pipeline Run Id",
-            "description": "The run QDash recorded for the launch (calibration_run_id)"
-          },
-          "decision_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Decision Id",
-            "description": "The decision the recorded run carries out, as QDash linked it; null when the request named none. A client that sent a decision checks it is echoed here"
-          },
-          "plan_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Plan Id",
-            "description": "For a run of a stored plan: the plan it carries out. A client that ran a plan checks it and review_digest are echoed here"
-          },
-          "review_digest": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Review Digest",
-            "description": "For a run of a stored plan: the review digest it ran."
-          }
-        },
-        "type": "object",
-        "required": [
-          "execution_id",
-          "flow_run_id",
-          "flow_run_url",
-          "qdash_ui_url",
-          "message"
-        ],
-        "title": "ExecutePipelineResponse",
-        "description": "Dispatch result plus the resolved plan that was started."
       },
       "ExecutionActivityDay": {
         "properties": {
@@ -37172,12 +37510,12 @@
           "via": {
             "type": "string",
             "enum": [
-              "pipeline_run",
+              "calibration_run",
               "agent_session"
             ],
             "title": "Via"
           },
-          "pipeline_run_id": {
+          "calibration_run_id": {
             "anyOf": [
               {
                 "type": "string"
@@ -37186,8 +37524,8 @@
                 "type": "null"
               }
             ],
-            "title": "Pipeline Run Id",
-            "description": "The pipeline run, when via is pipeline_run"
+            "title": "Calibration Run Id",
+            "description": "The run, when via is calibration_run"
           },
           "agent_session_id": {
             "anyOf": [
@@ -37211,7 +37549,7 @@
           "via"
         ],
         "title": "ExecutionCalibrationSessionLink",
-        "description": "The calibration session an execution belongs to, and the server record that says so.\n\n``via`` names the record: ``pipeline_run`` when the execution is a step of a pipeline run\nrecorded in the session (matched by project, chip, and flow run), ``agent_session`` when an\naction of an admitted agent session of the session dispatched it. Membership says what the\nwork was for; it never says that an agent ran it."
+        "description": "The calibration session an execution belongs to, and the server record that says so.\n\n``via`` names the record: ``calibration_run`` when the execution is a step of a run\nrecorded in the session (matched by project, chip, and flow run), ``agent_session`` when an\naction of an admitted agent session of the session dispatched it. Membership says what the\nwork was for; it never says that an agent ran it."
       },
       "ExecutionComparisonResponse": {
         "properties": {
@@ -37639,17 +37977,17 @@
             ],
             "description": "Set for a calibration session row"
           },
-          "pipeline_runs": {
+          "runs": {
             "items": {
-              "$ref": "#/components/schemas/CalibrationGroupPipelineRun"
+              "$ref": "#/components/schemas/CalibrationGroupRun"
             },
             "type": "array",
-            "title": "Pipeline Runs",
-            "description": "The row's latest pipeline runs (at most 20), oldest first"
+            "title": "Runs",
+            "description": "The row's latest runs (at most 20), oldest first"
           },
-          "pipeline_runs_omitted": {
+          "runs_omitted": {
             "type": "integer",
-            "title": "Pipeline Runs Omitted",
+            "title": "Runs Omitted",
             "description": "Earlier runs left out",
             "default": 0
           },
@@ -38046,16 +38384,16 @@
             "title": "Chip Id",
             "default": ""
           },
-          "pipeline": {
+          "run_progress": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/PipelineProgress"
+                "$ref": "#/components/schemas/RunProgress"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Set when this execution belongs to a pipeline run; covers every step of it"
+            "description": "Set when this execution is a step of a calibration run; covers every step of it"
           },
           "agent_session": {
             "anyOf": [
@@ -38077,7 +38415,7 @@
                 "type": "null"
               }
             ],
-            "description": "The calibration session this execution belongs to, from QDash's own records: a pipeline run recorded in it, or an action of an agent session admitted to it. Null when no record relates it, or when records disagree on the session"
+            "description": "The calibration session this execution belongs to, from QDash's own records: a run recorded in it, or an action of an agent session admitted to it. Null when no record relates it, or when records disagree on the session"
           },
           "reported_origin": {
             "anyOf": [
@@ -38088,7 +38426,7 @@
                 "type": "null"
               }
             ],
-            "description": "How the caller that launched this execution's pipeline said it was started, such as an agent tool. Client reported, not verified by QDash; null when nothing was reported. The recorded user is still the one whose sign-in started it"
+            "description": "How the caller that launched this execution's run said it was started, such as an agent tool. Client reported, not verified by QDash; null when nothing was reported. The recorded user is still the one whose sign-in started it"
           }
         },
         "type": "object",
@@ -38204,7 +38542,7 @@
                 "type": "null"
               }
             ],
-            "description": "The calibration session this execution belongs to, from QDash's own records: a pipeline run recorded in it, or an action of an agent session admitted to it. Null when no record relates it, or when records disagree on the session"
+            "description": "The calibration session this execution belongs to, from QDash's own records: a run recorded in it, or an action of an agent session admitted to it. Null when no record relates it, or when records disagree on the session"
           },
           "reported_origin": {
             "anyOf": [
@@ -38215,7 +38553,7 @@
                 "type": "null"
               }
             ],
-            "description": "How the caller that launched this execution's pipeline said it was started, such as an agent tool. Client reported, not verified by QDash; null when nothing was reported. The recorded user is still the one whose sign-in started it"
+            "description": "How the caller that launched this execution's run said it was started, such as an agent tool. Client reported, not verified by QDash; null when nothing was reported. The recorded user is still the one whose sign-in started it"
           }
         },
         "type": "object",
@@ -41488,7 +41826,7 @@
           "agent_tool"
         ],
         "title": "LaunchSource",
-        "description": "What a caller reports started a run.\n\n``agent_tool``: a tool of an agent host, such as pi-qdash's ``qdash_run_pipeline``, made\nthe request with the user's sign-in after the user approved it."
+        "description": "What a caller reports started a run.\n\n``agent_tool``: a tool of an agent host, such as pi-qdash's ``qdash_run_calibration``, made\nthe request with the user's sign-in after the user approved it."
       },
       "LegendItem": {
         "properties": {
@@ -46640,510 +46978,6 @@
         "title": "PasswordResetResponse",
         "description": "One-time response containing a generated temporary password."
       },
-      "PipelineCatalogResponse": {
-        "properties": {
-          "backend_name": {
-            "type": "string",
-            "title": "Backend Name"
-          },
-          "step_types": {
-            "items": {
-              "$ref": "#/components/schemas/PipelineStepTypeInfo"
-            },
-            "type": "array",
-            "title": "Step Types"
-          },
-          "one_qubit_execution_modes": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "One Qubit Execution Modes",
-            "description": "Values OneQubit accepts for execution_mode; manual requires rounds."
-          },
-          "two_qubit_execution_modes": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Two Qubit Execution Modes",
-            "description": "Values TwoQubit accepts for execution_mode; manual requires rounds."
-          },
-          "tasks": {
-            "additionalProperties": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            "type": "object",
-            "title": "Tasks",
-            "description": "Available task names by task_type (\"qubit\", \"coupling\", ...)."
-          },
-          "task_documentation": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/TaskDocumentation"
-            },
-            "type": "object",
-            "title": "Task Documentation",
-            "description": "Guidance declared by available tasks, keyed by task name. Tasks that declare no documentation are omitted."
-          },
-          "spec_version": {
-            "type": "integer",
-            "title": "Spec Version",
-            "description": "The spec version this QDash accepts."
-          },
-          "spec_schema": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Spec Schema",
-            "description": "JSON schema of CalibrationPipelineSpec."
-          },
-          "example": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Example"
-          }
-        },
-        "type": "object",
-        "required": [
-          "backend_name",
-          "step_types",
-          "one_qubit_execution_modes",
-          "two_qubit_execution_modes",
-          "tasks",
-          "spec_version",
-          "spec_schema"
-        ],
-        "title": "PipelineCatalogResponse",
-        "description": "Everything needed to write a spec for this project."
-      },
-      "PipelinePlanResponse": {
-        "properties": {
-          "plan_id": {
-            "type": "string",
-            "title": "Plan Id",
-            "description": "Opaque ID of the plan."
-          },
-          "chip_id": {
-            "type": "string",
-            "title": "Chip Id"
-          },
-          "backend_name": {
-            "type": "string",
-            "title": "Backend Name"
-          },
-          "created_by": {
-            "type": "string",
-            "title": "Created By"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Created At"
-          },
-          "expires_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Expires At",
-            "description": "After this the plan cannot be executed; create a new plan instead."
-          },
-          "expired": {
-            "type": "boolean",
-            "title": "Expired"
-          },
-          "review_version": {
-            "type": "integer",
-            "title": "Review Version"
-          },
-          "review_digest": {
-            "type": "string",
-            "title": "Review Digest",
-            "description": "sha256:v<version>:<hex> of the review content; pass it as expected_review_digest. Not the spec's plan_digest."
-          },
-          "spec": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Spec",
-            "description": "The normalized spec with default task lists."
-          },
-          "spec_digest": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Spec Digest",
-            "description": "The short spec digest /validate reports as plan_digest, for history."
-          },
-          "targets": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ResolvedPipelineTargets"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "target_qids": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Target Qids",
-            "description": "The qubits the targets resolve to when the run starts (MUXes expanded)."
-          },
-          "steps": {
-            "items": {
-              "$ref": "#/components/schemas/ResolvedPipelineStep"
-            },
-            "type": "array",
-            "title": "Steps"
-          },
-          "warnings": {
-            "items": {
-              "$ref": "#/components/schemas/PipelineProblem"
-            },
-            "type": "array",
-            "title": "Warnings"
-          },
-          "task_run_count": {
-            "type": "integer",
-            "title": "Task Run Count",
-            "default": 0
-          },
-          "default_run_parameters": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Default Run Parameters"
-          },
-          "task_parameters": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Task Parameters"
-          },
-          "replayed": {
-            "type": "boolean",
-            "title": "Replayed",
-            "description": "True when a repeated creation returned the plan it stored before.",
-            "default": false
-          }
-        },
-        "type": "object",
-        "required": [
-          "plan_id",
-          "chip_id",
-          "backend_name",
-          "created_by",
-          "created_at",
-          "expires_at",
-          "expired",
-          "review_version",
-          "review_digest",
-          "spec",
-          "target_qids"
-        ],
-        "title": "PipelinePlanResponse",
-        "description": "A stored plan and everything an approval of it covers.\n\nA plan starts nothing and grants nothing. ``review_digest`` is a full, versioned SHA-256\nof the review content: the normalized spec with every default task list written out,\nthe qubits its targets resolve to when the run starts, the resolved calls of every step,\nand the run defaults. Running the plan names that digest, so the run is the plan that\nwas reviewed. Filters and CR schedules still select from results while the run goes;\ncalibration values, task code and hardware state are read when it runs."
-      },
-      "PipelinePlanUnprocessableResponse": {
-        "properties": {
-          "detail": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/RequestFieldError"
-                },
-                "type": "array"
-              },
-              {
-                "$ref": "#/components/schemas/PipelineProblemsDetail"
-              },
-              {
-                "type": "string"
-              }
-            ],
-            "title": "Detail"
-          }
-        },
-        "type": "object",
-        "required": [
-          "detail"
-        ],
-        "title": "PipelinePlanUnprocessableResponse",
-        "description": "The 422 body of the stored-plan endpoints.\n\n``detail`` is a list when the request body does not match its schema, an object with\n``problems`` when the spec is not valid or its targets cannot be resolved, and a message\nwhen the request does not match the plan (another chip or backend) or its calibration\nsession is on another chip."
-      },
-      "PipelineProblem": {
-        "properties": {
-          "path": {
-            "type": "string",
-            "title": "Path",
-            "description": "Where in the spec, e.g. \"steps[2].tasks[0]\" or \"targets.qids\"."
-          },
-          "message": {
-            "type": "string",
-            "title": "Message"
-          }
-        },
-        "type": "object",
-        "required": [
-          "path",
-          "message"
-        ],
-        "title": "PipelineProblem",
-        "description": "One reason a spec cannot run as written."
-      },
-      "PipelineProblemsDetail": {
-        "properties": {
-          "message": {
-            "type": "string",
-            "title": "Message"
-          },
-          "problems": {
-            "items": {
-              "$ref": "#/components/schemas/PipelineProblem"
-            },
-            "type": "array",
-            "title": "Problems"
-          }
-        },
-        "type": "object",
-        "required": [
-          "message"
-        ],
-        "title": "PipelineProblemsDetail",
-        "description": "Why a calibration pipeline spec was refused, with every problem found."
-      },
-      "PipelineProgress": {
-        "properties": {
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "flow_run_id": {
-            "type": "string",
-            "title": "Flow Run Id"
-          },
-          "root_execution_id": {
-            "type": "string",
-            "title": "Root Execution Id",
-            "description": "The first step's execution, as returned at dispatch"
-          },
-          "status": {
-            "type": "string",
-            "title": "Status"
-          },
-          "steps": {
-            "items": {
-              "$ref": "#/components/schemas/PipelineStepProgress"
-            },
-            "type": "array",
-            "title": "Steps"
-          }
-        },
-        "type": "object",
-        "required": [
-          "name",
-          "flow_run_id",
-          "root_execution_id",
-          "status",
-          "steps"
-        ],
-        "title": "PipelineProgress",
-        "description": "A pipeline run as a whole: one execution per step it reached, same flow run.\n\n``status`` is the whole run's: running while any step runs or the run holds\nthe project lock between steps, otherwise the outcome of the last step."
-      },
-      "PipelineStepProgress": {
-        "properties": {
-          "index": {
-            "type": "integer",
-            "title": "Index",
-            "description": "1-based position in the pipeline spec"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "step_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Step Id",
-            "description": "Plan-scoped step id; null for transforms and older runs"
-          },
-          "key": {
-            "type": "string",
-            "title": "Key",
-            "description": "Identifier of this step occurrence in the plan: the step_id of a calibration step; a transform's name, suffixed with its index when the name repeats",
-            "default": ""
-          },
-          "type": {
-            "type": "string",
-            "title": "Type",
-            "default": ""
-          },
-          "kind": {
-            "type": "string",
-            "title": "Kind",
-            "description": "\"calibration\" or \"transform\"",
-            "default": "calibration"
-          },
-          "execution_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Execution Id",
-            "description": "The step's own execution, once it has started"
-          },
-          "status": {
-            "type": "string",
-            "title": "Status",
-            "description": "The execution status; \"pending\" before the step starts while the run may still reach it; \"skipped\" when the run ended without reaching it; \"not_recorded\" for a transform of a run recorded before transform steps had executions"
-          },
-          "transform": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/TransformStepRecord"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "A transform step's recorded outcome: candidates kept and excluded with reasons, or the CR groups planned; null for calibration steps and unfinished transforms"
-          },
-          "task_total": {
-            "type": "integer",
-            "title": "Task Total",
-            "default": 0
-          },
-          "task_finished": {
-            "type": "integer",
-            "title": "Task Finished",
-            "default": 0
-          },
-          "task_failed": {
-            "type": "integer",
-            "title": "Task Failed",
-            "default": 0
-          },
-          "figure_paths": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Figure Paths",
-            "description": "Figures of the step's finished tasks, in task order"
-          }
-        },
-        "type": "object",
-        "required": [
-          "index",
-          "name",
-          "status"
-        ],
-        "title": "PipelineStepProgress",
-        "description": "One planned step of a pipeline run and how far its execution got.\n\nEvery step the run reaches, calibration or transform, has its own execution."
-      },
-      "PipelineStepTypeInfo": {
-        "properties": {
-          "type": {
-            "type": "string",
-            "title": "Type"
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "calibration",
-              "transform"
-            ],
-            "title": "Kind"
-          },
-          "description": {
-            "type": "string",
-            "title": "Description"
-          },
-          "requires": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Requires",
-            "description": "Context keys earlier steps must provide."
-          },
-          "provides": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Provides"
-          },
-          "task_scope": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Task Scope",
-            "description": "\"qubit\" or \"coupling\" for steps that run tasks."
-          },
-          "default_step_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Default Step Id",
-            "description": "step_id of a calibration step that sets none."
-          },
-          "default_tasks": {
-            "items": {
-              "$ref": "#/components/schemas/TaskCall"
-            },
-            "type": "array",
-            "title": "Default Tasks",
-            "description": "Calls the step runs without tasks; empty for steps that require tasks."
-          },
-          "step_metrics": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Step Metrics",
-            "description": "Metrics FilterByMetric can read from the step itself."
-          }
-        },
-        "type": "object",
-        "required": [
-          "type",
-          "kind",
-          "description",
-          "requires",
-          "provides",
-          "task_scope",
-          "default_tasks"
-        ],
-        "title": "PipelineStepTypeInfo",
-        "description": "One step type an agent may use."
-      },
       "PluginAgentToolInfo": {
         "properties": {
           "plugin_id": {
@@ -49653,7 +49487,7 @@
             "type": "array",
             "maxItems": 20,
             "title": "Evidence Run Ids",
-            "description": "Pipeline runs of this session"
+            "description": "Runs of this session"
           },
           "evidence_task_ids": {
             "items": {
@@ -49729,7 +49563,7 @@
           "next_action"
         ],
         "title": "RecordCalibrationDecisionRequest",
-        "description": "Record a decision in a calibration session's audit, as an agent session decision is.\n\nThe text fields are the recorder's statements, recorded as given. QDash checks that every\ncited pipeline run and decision belongs to the session and every cited task result is on\nits chip (and on the experiment's target), and freezes what its records say about them.\nRecord ``experiment`` before dispatching the run it proposes, then start the run with this\ndecision's ID. ``conclusion`` needs next_action complete or stop."
+        "description": "Record a decision in a calibration session's audit, as an agent session decision is.\n\nThe text fields are the recorder's statements, recorded as given. QDash checks that every\ncited run and decision belongs to the session and every cited task result is on\nits chip (and on the experiment's target), and freezes what its records say about them.\nRecord ``experiment`` before dispatching the run it proposes, then start the run with this\ndecision's ID. ``conclusion`` needs next_action complete or stop."
       },
       "RelativePeriod": {
         "properties": {
@@ -49762,7 +49596,7 @@
             "minLength": 1,
             "pattern": "^[A-Za-z0-9_.:-]+$",
             "title": "Tool",
-            "description": "The tool that made the request, such as qdash_run_pipeline"
+            "description": "The tool that made the request, such as qdash_run_calibration"
           },
           "client": {
             "type": "string",
@@ -49897,12 +49731,12 @@
         "title": "RequestedParameterChangeModel",
         "description": "One run parameter a decision asks a task to use, as the recorder states it."
       },
-      "ResolvedPipelineStep": {
+      "ResolvedCalibrationStep": {
         "properties": {
           "index": {
             "type": "integer",
             "title": "Index",
-            "description": "1-based position in the pipeline."
+            "description": "1-based position in the spec."
           },
           "type": {
             "type": "string",
@@ -49970,10 +49804,10 @@
           "kind",
           "tasks"
         ],
-        "title": "ResolvedPipelineStep",
+        "title": "ResolvedCalibrationStep",
         "description": "A step as it will run: effective calls filled in from the catalog defaults."
       },
-      "ResolvedPipelineTargets": {
+      "ResolvedCalibrationTargets": {
         "properties": {
           "qids": {
             "items": {
@@ -50013,7 +49847,7 @@
         "required": [
           "qids"
         ],
-        "title": "ResolvedPipelineTargets",
+        "title": "ResolvedCalibrationTargets",
         "description": "The starting targets after chip lookup."
       },
       "ResolvedStepReference": {
@@ -50203,6 +50037,145 @@
         ],
         "title": "RunFlowStatus",
         "description": "The state of a run's whole flow run, as one read of the run found it.\n\nNever stored: each read decides it from the run's record and, for a launched run, from\nPrefect at that moment. ``dispatching``: the launch has not reported back.\n``not_launched``: QDash refused the launch; no flow run was created. ``running``: Prefect\nreports a state the flow run may still leave (scheduled, awaiting retry, late, pending,\nrunning, paused, or cancelling). ``completed``, ``failed``, ``cancelled``, and ``crashed``:\nPrefect reports that terminal state now. ``unknown``: the launch outcome is unknown, no flow\nrun was recorded, or Prefect does not report the flow run. ``unavailable``: Prefect could\nnot be read. A step execution's status never decides it."
+      },
+      "RunProgress": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "flow_run_id": {
+            "type": "string",
+            "title": "Flow Run Id"
+          },
+          "root_execution_id": {
+            "type": "string",
+            "title": "Root Execution Id",
+            "description": "The first step's execution, as returned at dispatch"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/RunStepProgress"
+            },
+            "type": "array",
+            "title": "Steps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "flow_run_id",
+          "root_execution_id",
+          "status",
+          "steps"
+        ],
+        "title": "RunProgress",
+        "description": "A run as a whole: one execution per step it reached, same flow run.\n\n``status`` is the whole run's: running while any step runs or the run holds\nthe project lock between steps, otherwise the outcome of the last step."
+      },
+      "RunStepProgress": {
+        "properties": {
+          "index": {
+            "type": "integer",
+            "title": "Index",
+            "description": "1-based position in the calibration spec"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Id",
+            "description": "Plan-scoped step id; null for transforms and older runs"
+          },
+          "key": {
+            "type": "string",
+            "title": "Key",
+            "description": "Identifier of this step occurrence in the plan: the step_id of a calibration step; a transform's name, suffixed with its index when the name repeats",
+            "default": ""
+          },
+          "type": {
+            "type": "string",
+            "title": "Type",
+            "default": ""
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind",
+            "description": "\"calibration\" or \"transform\"",
+            "default": "calibration"
+          },
+          "execution_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Id",
+            "description": "The step's own execution, once it has started"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "The execution status; \"pending\" before the step starts while the run may still reach it; \"skipped\" when the run ended without reaching it; \"not_recorded\" for a transform of a run recorded before transform steps had executions"
+          },
+          "transform": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TransformStepRecord"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A transform step's recorded outcome: candidates kept and excluded with reasons, or the CR groups planned; null for calibration steps and unfinished transforms"
+          },
+          "task_total": {
+            "type": "integer",
+            "title": "Task Total",
+            "default": 0
+          },
+          "task_finished": {
+            "type": "integer",
+            "title": "Task Finished",
+            "default": 0
+          },
+          "task_failed": {
+            "type": "integer",
+            "title": "Task Failed",
+            "default": 0
+          },
+          "figure_paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Figure Paths",
+            "description": "Figures of the step's finished tasks, in task order"
+          }
+        },
+        "type": "object",
+        "required": [
+          "index",
+          "name",
+          "status"
+        ],
+        "title": "RunStepProgress",
+        "description": "One planned step of a run and how far its execution got.\n\nEvery step the run reaches, calibration or transform, has its own execution."
       },
       "RunTriageConfig": {
         "properties": {
@@ -55931,56 +55904,7 @@
         "title": "UserWithToken",
         "description": "User model with access token for login/register responses."
       },
-      "ValidateFileRequest": {
-        "properties": {
-          "content": {
-            "type": "string",
-            "title": "Content"
-          },
-          "file_type": {
-            "type": "string",
-            "title": "File Type"
-          }
-        },
-        "type": "object",
-        "required": [
-          "content",
-          "file_type"
-        ],
-        "title": "ValidateFileRequest",
-        "description": "Request model for validating file content."
-      },
-      "ValidateFileResponse": {
-        "properties": {
-          "valid": {
-            "type": "boolean",
-            "title": "Valid"
-          },
-          "message": {
-            "type": "string",
-            "title": "Message"
-          },
-          "error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Error"
-          }
-        },
-        "type": "object",
-        "required": [
-          "valid",
-          "message"
-        ],
-        "title": "ValidateFileResponse",
-        "description": "Whether YAML or JSON content parses; ``error`` is present only when it does not."
-      },
-      "ValidatePipelineRequest": {
+      "ValidateCalibrationSpecRequest": {
         "properties": {
           "chip_id": {
             "type": "string",
@@ -55991,7 +55915,7 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Spec",
-            "description": "CalibrationPipelineSpec as JSON; see GET /calibration-pipelines/catalog."
+            "description": "CalibrationSpec as JSON; see GET /calibration-runs/catalog."
           },
           "backend_name": {
             "anyOf": [
@@ -56011,7 +55935,7 @@
           "chip_id",
           "spec"
         ],
-        "title": "ValidatePipelineRequest",
+        "title": "ValidateCalibrationSpecRequest",
         "description": "A spec to check against the project, chip, and backend.",
         "examples": [
           {
@@ -56095,7 +56019,7 @@
           }
         ]
       },
-      "ValidatePipelineResponse": {
+      "ValidateCalibrationSpecResponse": {
         "properties": {
           "valid": {
             "type": "boolean",
@@ -56103,14 +56027,14 @@
           },
           "problems": {
             "items": {
-              "$ref": "#/components/schemas/PipelineProblem"
+              "$ref": "#/components/schemas/CalibrationSpecProblem"
             },
             "type": "array",
             "title": "Problems"
           },
           "warnings": {
             "items": {
-              "$ref": "#/components/schemas/PipelineProblem"
+              "$ref": "#/components/schemas/CalibrationSpecProblem"
             },
             "type": "array",
             "title": "Warnings",
@@ -56160,7 +56084,7 @@
           "targets": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ResolvedPipelineTargets"
+                "$ref": "#/components/schemas/ResolvedCalibrationTargets"
               },
               {
                 "type": "null"
@@ -56169,7 +56093,7 @@
           },
           "steps": {
             "items": {
-              "$ref": "#/components/schemas/ResolvedPipelineStep"
+              "$ref": "#/components/schemas/ResolvedCalibrationStep"
             },
             "type": "array",
             "title": "Steps"
@@ -56186,8 +56110,57 @@
           "valid",
           "backend_name"
         ],
-        "title": "ValidatePipelineResponse",
+        "title": "ValidateCalibrationSpecResponse",
         "description": "Whether the spec can run, and what it would do.\n\n``valid`` is true exactly when ``problems`` is empty. ``warnings`` never make\na spec invalid; they point at choices that are allowed but probably unintended."
+      },
+      "ValidateFileRequest": {
+        "properties": {
+          "content": {
+            "type": "string",
+            "title": "Content"
+          },
+          "file_type": {
+            "type": "string",
+            "title": "File Type"
+          }
+        },
+        "type": "object",
+        "required": [
+          "content",
+          "file_type"
+        ],
+        "title": "ValidateFileRequest",
+        "description": "Request model for validating file content."
+      },
+      "ValidateFileResponse": {
+        "properties": {
+          "valid": {
+            "type": "boolean",
+            "title": "Valid"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "valid",
+          "message"
+        ],
+        "title": "ValidateFileResponse",
+        "description": "Whether YAML or JSON content parses; ``error`` is present only when it does not."
       },
       "ValidationError": {
         "properties": {
@@ -56353,7 +56326,7 @@
               }
             ],
             "title": "Step Id",
-            "description": "Identifier of this step, unique within the pipeline; filters reference it. Defaults to the step's name. Set it when a pipeline runs the same step type twice."
+            "description": "Identifier of this step, unique within the spec; filters reference it. Defaults to the step's name. Set it when a spec runs the same step type twice."
           },
           "tasks": {
             "anyOf": [
@@ -56411,7 +56384,7 @@
         "title": "BringUpStep",
         "description": "Initial characterization: resonator and qubit spectroscopy, chevron."
       },
-      "CalibrationPipelineSpec": {
+      "CalibrationSpec": {
         "properties": {
           "spec_version": {
             "type": "integer",
@@ -56426,7 +56399,7 @@
             "description": "Optional display name of the run. Each step's execution is named <name>_<step name> when given, and after the step alone when omitted."
           },
           "targets": {
-            "$ref": "#/components/schemas/PipelineTargets"
+            "$ref": "#/components/schemas/CalibrationSpecTargets"
           },
           "steps": {
             "items": {
@@ -56505,8 +56478,75 @@
           "targets",
           "steps"
         ],
-        "title": "CalibrationPipelineSpec",
-        "description": "A complete, runnable calibration pipeline."
+        "title": "CalibrationSpec",
+        "description": "A complete, runnable calibration: targets, ordered steps, and task settings."
+      },
+      "CalibrationSpecTargets": {
+        "properties": {
+          "qids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qids",
+            "description": "Qubit ids as QDash lists them, e.g. [\"0\", \"1\"]. Set exactly one of qids, mux_ids and pairs, as a nonempty list without duplicates."
+          },
+          "mux_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mux Ids",
+            "description": "MUX ids; every qubit of each MUX is a target. Set exactly one of qids, mux_ids and pairs, as a nonempty list without duplicates."
+          },
+          "pairs": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array",
+                  "maxItems": 2,
+                  "minItems": 2
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pairs",
+            "description": "Directed coupling pairs [control, target], e.g. [[\"0\", \"1\"], [\"4\", \"5\"]]; the candidate qubits are their qubits and the candidate couplings the pairs, in that direction. Set exactly one of qids, mux_ids and pairs."
+          },
+          "exclude_qids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Exclude Qids",
+            "description": "Qubits to leave out of the MUX targets. Must be empty with qids or pairs.",
+            "default": []
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "CalibrationSpecTargets",
+        "description": "Which qubits or couplings the spec starts from.\n\nSet exactly one of qids, mux_ids and pairs to a nonempty list without duplicates.\nexclude_qids may be nonempty only with mux_ids."
       },
       "ConfigureAllStep": {
         "properties": {
@@ -56815,7 +56855,7 @@
               }
             ],
             "title": "Step Id",
-            "description": "Identifier of this step, unique within the pipeline; filters reference it. Defaults to \"one_qubit\". Set it when a pipeline runs the same step type twice."
+            "description": "Identifier of this step, unique within the spec; filters reference it. Defaults to \"one_qubit\". Set it when a spec runs the same step type twice."
           },
           "tasks": {
             "items": {
@@ -56885,74 +56925,7 @@
           "tasks"
         ],
         "title": "OneQubitStep",
-        "description": "The listed qubit task calls, in order, on every candidate qubit.\n\nThe first one-qubit step runs on the pipeline targets. After a filter or an earlier\nOneQubit or BringUp step it runs on the current candidate qubits."
-      },
-      "PipelineTargets": {
-        "properties": {
-          "qids": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Qids",
-            "description": "Qubit ids as QDash lists them, e.g. [\"0\", \"1\"]. Set exactly one of qids, mux_ids and pairs, as a nonempty list without duplicates."
-          },
-          "mux_ids": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "integer"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mux Ids",
-            "description": "MUX ids; every qubit of each MUX is a target. Set exactly one of qids, mux_ids and pairs, as a nonempty list without duplicates."
-          },
-          "pairs": {
-            "anyOf": [
-              {
-                "items": {
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array",
-                  "maxItems": 2,
-                  "minItems": 2
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Pairs",
-            "description": "Directed coupling pairs [control, target], e.g. [[\"0\", \"1\"], [\"4\", \"5\"]]; the candidate qubits are their qubits and the candidate couplings the pairs, in that direction. Set exactly one of qids, mux_ids and pairs."
-          },
-          "exclude_qids": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Exclude Qids",
-            "description": "Qubits to leave out of the MUX targets. Must be empty with qids or pairs.",
-            "default": []
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "title": "PipelineTargets",
-        "description": "Which qubits or couplings the pipeline starts from.\n\nSet exactly one of qids, mux_ids and pairs to a nonempty list without duplicates.\nexclude_qids may be nonempty only with mux_ids."
+        "description": "The listed qubit task calls, in order, on every candidate qubit.\n\nThe first one-qubit step runs on the spec's targets. After a filter or an earlier\nOneQubit or BringUp step it runs on the current candidate qubits."
       },
       "TaskSettings": {
         "properties": {
@@ -57018,7 +56991,7 @@
               }
             ],
             "title": "Step Id",
-            "description": "Identifier of this step, unique within the pipeline; filters reference it. Defaults to \"two_qubit\". Set it when a pipeline runs the same step type twice."
+            "description": "Identifier of this step, unique within the spec; filters reference it. Defaults to \"two_qubit\". Set it when a spec runs the same step type twice."
           },
           "tasks": {
             "items": {

@@ -88,7 +88,7 @@ def state_body(
         "requested_by": "alice",
         "dispatch_status": "dispatched",
         "attempts": 1,
-        "pipeline_name": NAME,
+        "run_name": NAME,
         "backend_name": "qubex",
         "flow_run_id": "run-1",
         "requested_at": "2026-11-01T00:00:00Z",
@@ -102,7 +102,7 @@ def state_body(
         "observed_at": "2026-11-01T00:01:00Z",
     }
     if steps is not None and len(steps) > 0:
-        body["pipeline"] = {
+        body["run_progress"] = {
             "name": NAME,
             "flow_run_id": "run-1",
             "root_execution_id": "exec-1",
@@ -303,7 +303,7 @@ def test_run_by_name_without_parameters_runs_the_saved_defaults() -> None:
     result = run.wait()
     assert result.status == "cancelled"
     assert result.detail is not None
-    assert result.detail.pipeline is None
+    assert result.detail.run_progress is None
 
 
 def test_get_reads_the_current_state_without_waiting() -> None:
@@ -477,7 +477,7 @@ def test_workflows_share_the_session_client_and_its_lifecycle(
     qdash = QDash.from_env()
     http_client = qdash._http_client
     assert qdash.workflows._api is qdash.api
-    assert qdash.chip(FLOW_CHIP)._pipelines._api is qdash.api
+    assert qdash.chip(FLOW_CHIP)._calibration_runs._api is qdash.api
     qdash.close()
 
     assert http_client.is_closed

@@ -383,7 +383,7 @@ class FlowService:
 
         Checked before the launch records anything; the atomic claim at dispatch still
         decides. ``parameters`` are the run's flow parameters (only its targets matter), and
-        ``workflow`` claims the whole chip, as saved flows and pipelines do.
+        ``workflow`` claims the whole chip, as saved flows and calibration runs do.
         """
         self._coordinator.ensure_available(
             project_id=project_id,
@@ -436,7 +436,7 @@ class FlowService:
             ungrouped=ungrouped,
         )
 
-    async def execute_calibration_pipeline(
+    async def execute_calibration_spec(
         self,
         *,
         spec: dict[str, Any],
@@ -449,8 +449,8 @@ class FlowService:
         calibration_run: RunIdentity | None = None,
         approved_plan: ApprovedPlanContract | None = None,
     ) -> ExecuteFlowResponse:
-        """Run a validated pipeline spec through the system pipeline deployment."""
-        return await self._system_flows.execute_calibration_pipeline(
+        """Run a validated calibration spec through the system calibration run deployment."""
+        return await self._system_flows.execute_calibration_spec(
             spec=spec,
             chip_id=chip_id,
             username=username,
@@ -463,7 +463,7 @@ class FlowService:
         )
 
     async def approved_plan_deployment(self, backend_name: str | None = None) -> UUID:
-        """The pipeline deployment, refused with 503 unless it accepts an approved plan."""
+        """The calibration run deployment, refused with 503 unless it accepts an approved plan."""
         return await self._system_flows.approved_plan_deployment(backend_name)
 
     async def execute_agent_candidate_apply(

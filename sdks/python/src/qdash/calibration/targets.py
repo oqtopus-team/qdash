@@ -1,6 +1,6 @@
 """The qubits or couplings a calibration starts from.
 
-Each class serializes to the pipeline spec's ``targets`` object. The SDK sends that object;
+Each class serializes to the calibration spec's ``targets`` object. The SDK sends that object;
 the worker builds its runtime target from the same object, so a target means the same thing
 on both sides.
 """
@@ -27,7 +27,7 @@ class CalibrationTargets(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     def to_spec(self) -> dict[str, Any]:
-        """The targets as the pipeline spec's ``targets`` JSON object."""
+        """The targets as the calibration spec's ``targets`` JSON object."""
         return self.model_dump(mode="json", exclude_defaults=True)
 
 

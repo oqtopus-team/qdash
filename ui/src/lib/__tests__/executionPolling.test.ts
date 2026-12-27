@@ -70,9 +70,9 @@ describe("groupedExecutionStatuses", () => {
       },
       {
         kind: "calibration_session",
-        pipeline_runs: [
+        runs: [
           { executions: [execution("scheduled")] } as NonNullable<
-            ExecutionGroupItem["pipeline_runs"]
+            ExecutionGroupItem["runs"]
           >[number],
         ],
         nested_agent_sessions: [

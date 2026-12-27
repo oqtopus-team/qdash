@@ -11,9 +11,9 @@ class CalibrationGroupCounts(UniversalBaseModel):
     What a calibration session row holds, counted from its explicit records.
     """
 
-    pipeline_runs: int = pydantic.Field()
+    runs: int = pydantic.Field()
     """
-    Pipeline runs recorded in the session
+    Runs recorded in the session
     """
 
     agent_sessions: int = pydantic.Field()

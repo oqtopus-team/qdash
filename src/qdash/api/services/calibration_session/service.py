@@ -16,7 +16,7 @@ open, it is on the child's chip, and the signed-in user created it. Mongo runs s
 each state change is one conditional update of one document. A child is therefore started in
 three steps: a reservation pushed into the open session together with its count, the child's
 own record (carrying the reservation), and the removal of the reservation by the same request.
-A pipeline run is launched only after that removal succeeded. Closing reads every child (never
+A run is launched only after that removal succeeded. Closing reads every child (never
 the page a detail response shows), refuses while a recent reservation is pending, and clears
 the older ones in the same conditional update that closes; a request whose reservation was
 cleared undoes its child instead of starting it.
@@ -44,7 +44,7 @@ from fastapi import HTTPException, status
 
 from qdash.api.schemas.calibration_session import (
     CalibrationAgentSessionChild,
-    CalibrationPipelineRunResponse,
+    CalibrationRunResponse,
     CalibrationRunStateResponse,
     CalibrationSessionDetailResponse,
     CalibrationSessionResponse,
@@ -72,7 +72,7 @@ from qdash.api.services.calibration_session.reservations import (
     finalize_calibration_child,
     load_calibration_session,
     load_owned_calibration_session,
-    recover_stale_pipeline_reservations,
+    recover_stale_run_reservations,
     reject_unlaunched_run,
     release_calibration_child,
     reservation_is_stale,
@@ -80,15 +80,15 @@ from qdash.api.services.calibration_session.reservations import (
 )
 from qdash.api.services.execution import execution_summary
 from qdash.api.services.run_ledger.dispatch_state import DISPATCH_STALE_AFTER, dispatch_status
-from qdash.api.services.run_ledger.hashing import pipeline_request_hash, run_request_hash
-from qdash.api.services.run_ledger.types import PipelineDispatch, RunDispatch
+from qdash.api.services.run_ledger.hashing import run_request_hash, spec_request_hash
+from qdash.api.services.run_ledger.types import RunDispatch
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import AgentSessionStatus, model_label
 from qdash.datamodel.calibration_session import (
     CalibrationAdmission,
     CalibrationChildKind,
     CalibrationChildReservation,
-    CalibrationPipelineRunStatus,
+    CalibrationRunStatus,
     CalibrationSessionOrigin,
     CalibrationSessionStatus,
 )
@@ -116,18 +116,17 @@ __all__ = [
     "RESERVATION_STALE_AFTER",
     "CalibrationSessionService",
     "CloseBlockers",
-    "PipelineDispatch",
     "RunDispatch",
     "calibration_session_closed",
     "dispatch_status",
     "execution_scope_of_run",
-    "pipeline_request_hash",
     "run_request_hash",
+    "spec_request_hash",
 ]
 
 logger = logging.getLogger("uvicorn.app")
 
-# Pipeline runs and agent sessions one detail response lists: the most recent ones, oldest
+# Runs and agent sessions one detail response lists: the most recent ones, oldest
 # first. Close blockers never depend on this page; they are read from every child.
 MAX_DETAIL_CHILDREN = 100
 OPEN_AGENT_STATUSES = frozenset({AgentSessionStatus.ACTIVE, AgentSessionStatus.WAITING_FOR_HUMAN})
@@ -158,7 +157,7 @@ def _response(doc: CalibrationSessionRecord) -> CalibrationSessionResponse:
 
 
 def _child_label(reservation: CalibrationChildReservation) -> str:
-    if reservation.kind == CalibrationChildKind.PIPELINE_RUN:
+    if reservation.kind == CalibrationChildKind.RUN:
         return f"run {reservation.child_id}"
     return f"agent session {reservation.child_id}"
 
@@ -220,10 +219,10 @@ class CalibrationSessionService:
     def get(
         self, *, project_id: str, calibration_session_id: str
     ) -> CalibrationSessionDetailResponse:
-        """A calibration session with its most recent pipeline runs and agent sessions.
+        """A calibration session with its most recent runs and agent sessions.
 
         ``close_blockers`` and the unknown lists are read from every child, not only the ones
-        listed; ``pipeline_run_total`` and ``agent_session_total`` count every child. An open
+        listed; ``run_total`` and ``agent_session_total`` count every child. An open
         automatic session is first checked, and closed if everything started in it ended
         (``calibration_session_lifecycle``).
         """
@@ -234,7 +233,7 @@ class CalibrationSessionService:
         ):
             check_automatic_session(doc)
             doc = self._load(project_id, calibration_session_id)
-        doc = self._recover_pipeline_reservations(doc)
+        doc = self._recover_run_reservations(doc)
         return self._detail(doc, self._blockers(doc))
 
     def get_run(
@@ -278,12 +277,12 @@ class CalibrationSessionService:
 
         Closing stops nothing and judges nothing: it only refuses new children. It reads every
         child, and is refused while one runs or waits, while a child is being started, and,
-        unless the person acknowledges them, while a pipeline run's dispatch outcome or an
+        unless the person acknowledges them, while a calibration run's dispatch outcome or an
         agent session's start is unknown. The close itself is one conditional update on the
         child count and the pending reservations it read, so a child started or recorded
         between that check and the close makes the close fail.
 
-        An acknowledged pipeline run was admitted and may still start after the close; the
+        An acknowledged run was admitted and may still start after the close; the
         close does not cancel it. An acknowledged agent start was never admitted: if its
         session is written later it is rejected and never operates. An agent session whose
         older reservation is still pending is rejected by the close, without acknowledgment,
@@ -294,7 +293,7 @@ class CalibrationSessionService:
             return self.get(project_id=project_id, calibration_session_id=calibration_session_id)
         # The session is read before its children, so a child counted after this read changes
         # ``child_count`` and one recorded after it changes ``pending_children``.
-        doc = self._recover_pipeline_reservations(doc)
+        doc = self._recover_run_reservations(doc)
         seen_children = doc.child_count
         pending = list(doc.pending_children)
         blockers = self._blockers(doc)
@@ -312,7 +311,7 @@ class CalibrationSessionService:
             parts: list[str] = []
             if blockers.unknown_runs:
                 parts.append(
-                    ", ".join(f"pipeline run {run_id}" for run_id in blockers.unknown_runs)
+                    ", ".join(f"run {run_id}" for run_id in blockers.unknown_runs)
                     + ": admitted, and the launch outcome is unknown; they may be running, "
                     "or may still start after the close, which does not cancel them. Check "
                     "the Execution list."
@@ -351,7 +350,7 @@ class CalibrationSessionService:
                 )
         else:
             for reservation in pending:
-                if reservation.kind == CalibrationChildKind.PIPELINE_RUN:
+                if reservation.kind == CalibrationChildKind.RUN:
                     reject_unlaunched_run(reservation)
                 else:
                     _reject_unadmitted_agent(project_id, reservation, actor=username)
@@ -437,14 +436,14 @@ class CalibrationSessionService:
         """Reject runs whose request stopped before launching them; nothing if none is found."""
         doc = _SESSIONS.find(project_id, calibration_session_id)
         if doc is not None:
-            self._recover_pipeline_reservations(doc)
+            self._recover_run_reservations(doc)
 
     @staticmethod
     def recover_stale_reservations(
         doc: CalibrationSessionRecord,
     ) -> CalibrationSessionRecord:
-        """Reject pipeline runs whose request stopped before launching them; the session after."""
-        return CalibrationSessionService._recover_pipeline_reservations(doc)
+        """Reject runs whose request stopped before launching them; the session after."""
+        return CalibrationSessionService._recover_run_reservations(doc)
 
     @staticmethod
     def reject_unlaunched(reservation: CalibrationChildReservation) -> None:
@@ -478,8 +477,8 @@ class CalibrationSessionService:
             decision_total=search.decision_total,
             recommendation=search.recommendation,
             latest_requested_run=search.latest_requested_run,
-            pipeline_runs=[self._run_response(run) for run in self._recent_runs(doc)],
-            pipeline_run_total=session_children.count_listed_runs(
+            runs=[self._run_response(run) for run in self._recent_runs(doc)],
+            run_total=session_children.count_listed_runs(
                 doc.project_id, doc.calibration_session_id
             ),
             agent_sessions=self._agent_children(doc),
@@ -492,15 +491,15 @@ class CalibrationSessionService:
         )
 
     @staticmethod
-    def _recover_pipeline_reservations(
+    def _recover_run_reservations(
         doc: CalibrationSessionRecord,
     ) -> CalibrationSessionRecord:
-        """Reject pipeline runs whose request stopped before launching them.
+        """Reject runs whose request stopped before launching them.
 
         Each stale reservation is removed through ``finalize_child``, so a replaced removal
         applies here too (``calibration_session_reservations``).
         """
-        return recover_stale_pipeline_reservations(
+        return recover_stale_run_reservations(
             doc, finalize=CalibrationSessionService.finalize_child
         )
 
@@ -559,7 +558,7 @@ class CalibrationSessionService:
         )
         return list(reversed(runs))
 
-    def _run_response(self, run: RunRecord) -> CalibrationPipelineRunResponse:
+    def _run_response(self, run: RunRecord) -> CalibrationRunResponse:
         # Every step of the run on its chip: those stamped with the run, or, for a run recorded
         # before the stamp existed, those of its flow run.
         executions = MongoExecutionHistoryRepository().find(
@@ -569,10 +568,10 @@ class CalibrationSessionService:
                 ("execution_id", SortDirection.ASCENDING),
             ],
         )
-        pipeline = None
+        run_progress = None
         if executions and self._executions is not None:
-            pipeline = self._executions.pipeline_progress_of(run.project_id, executions)
-        return CalibrationPipelineRunResponse(
+            run_progress = self._executions.run_progress_of(run.project_id, executions)
+        return CalibrationRunResponse(
             run_id=run.run_id,
             # Only runs of a session are listed here, so every one has it.
             calibration_session_id=run.calibration_session_id or "",
@@ -587,7 +586,6 @@ class CalibrationSessionService:
             reported_origin=run.reported_origin,
             dispatch_status=dispatch_status(run),
             attempts=run.attempts,
-            pipeline_name=run.pipeline_name,
             backend_name=run.backend_name,
             flow_run_id=run.flow_run_id,
             flow_end_state=run.flow_end_state,
@@ -597,7 +595,7 @@ class CalibrationSessionService:
             review_digest=run.review_digest,
             requested_at=run.requested_at,
             updated_at=run.updated_at,
-            pipeline=pipeline,
+            run_progress=run_progress,
             executions=[execution_summary(execution) for execution in executions],
             # A list of runs leaves the structured report out; get_run adds it back.
             triage=(
@@ -689,17 +687,17 @@ def _reject_unadmitted_agent(
         logger.exception("Failed to reject agent session %s", reservation.child_id)
 
 
-def _run_blocker(run: CalibrationPipelineRunResponse) -> tuple[str | None, str | None]:
-    """Whether one pipeline run blocks a close, or has an unknown dispatch outcome."""
+def _run_blocker(run: CalibrationRunResponse) -> tuple[str | None, str | None]:
+    """Whether one run blocks a close, or has an unknown dispatch outcome."""
     state = run.dispatch_status
-    if state == CalibrationPipelineRunStatus.DISPATCHING:
-        return f"pipeline run {run.run_id} is being dispatched", None
-    if state == CalibrationPipelineRunStatus.UNKNOWN:
+    if state == CalibrationRunStatus.DISPATCHING:
+        return f"run {run.run_id} is being dispatched", None
+    if state == CalibrationRunStatus.UNKNOWN:
         return None, run.run_id
-    if state != CalibrationPipelineRunStatus.DISPATCHED:
+    if state != CalibrationRunStatus.DISPATCHED:
         return None, None
-    if run.pipeline is not None:
-        open_run = run.pipeline.status in OPEN_EXECUTION_STATUSES
+    if run.run_progress is not None:
+        open_run = run.run_progress.status in OPEN_EXECUTION_STATUSES
     elif run.executions:
         open_run = any(e.status in OPEN_EXECUTION_STATUSES for e in run.executions)
     elif now() - (utc(run.updated_at) or now()) > DISPATCH_STALE_AFTER:
@@ -709,4 +707,4 @@ def _run_blocker(run: CalibrationPipelineRunResponse) -> tuple[str | None, str |
     else:
         # Launched moments ago; its first execution is not recorded yet.
         open_run = True
-    return (f"pipeline run {run.run_id} is running" if open_run else None), None
+    return (f"run {run.run_id} is running" if open_run else None), None

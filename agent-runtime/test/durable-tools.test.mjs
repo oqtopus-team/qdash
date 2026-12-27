@@ -74,7 +74,7 @@ test("a read-only extension drops reviewed and session-granted writes, even from
   const pinned = {
     tools: new Map([
       ["qdash_get_default_chip", registered("qdash_get_default_chip")],
-      ["qdash_run_pipeline", registered("qdash_run_pipeline")],
+      ["qdash_run_calibration", registered("qdash_run_calibration")],
       ["qdash_run_agent_session_step", registered("qdash_run_agent_session_step")],
       ["qdash_commit_agent_session_update", registered("qdash_commit_agent_session_update")],
     ]),
@@ -103,7 +103,7 @@ test("a read-only extension drops reviewed and session-granted writes, even from
     "qdash_get_default_chip",
   ]);
   // Not even an approved call can run one of them.
-  for (const tool of ["qdash_run_pipeline", "qdash_execute_agent_action"]) {
+  for (const tool of ["qdash_run_calibration", "qdash_execute_agent_action"]) {
     await assert.rejects(
       writeTools.runApproved({ id: "call-1", tool, args: {} }),
       /is not enabled/,
@@ -123,8 +123,8 @@ test("a read-only extension drops trusted tools whose annotations declare writes
       ["qdash_get_default_chip", registered("qdash_get_default_chip")],
       // The proposal tool stores a plan: never a read.
       [
-        "qdash_create_pipeline_plan",
-        annotated("qdash_create_pipeline_plan", { readOnlyHint: false, idempotentHint: true }),
+        "qdash_create_calibration_plan",
+        annotated("qdash_create_calibration_plan", { readOnlyHint: false, idempotentHint: true }),
       ],
     ]),
   };
@@ -156,7 +156,7 @@ test("a read-only extension drops trusted tools whose annotations declare writes
     "qcal_lookup",
     "qcal_reset",
     "qcal_store_result",
-    "qdash_create_pipeline_plan",
+    "qdash_create_calibration_plan",
     "qdash_get_default_chip",
     "qdash_list_chips",
   ]);
@@ -503,9 +503,9 @@ for (const name of REVIEWED_WRITE_TOOL_NAMES) {
     const writeTool = extension.tools.find((tool) => tool.name === name);
     const context = { abortSignal: new AbortController().signal };
 
-    // Even a model that sets confirmWrite only gets an approval request. A pipeline run
+    // Even a model that sets confirmWrite only gets an approval request. A calibration run
     // names exactly one source, so it is given a spec.
-    const base = name === "qdash_run_pipeline" ? { spec: {} } : {};
+    const base = name === "qdash_run_calibration" ? { spec: {} } : {};
     const requested = await writeTool.execute(
       { ...base, title: "T1 drop", confirmWrite: true, profile: "default" },
       { callId: "call-1" },
@@ -814,8 +814,8 @@ test("a cancelled turn does not wait for a tool that ignores the signal", async 
   assert.equal(await untilAborted(Promise.resolve(3), new AbortController().signal, "x"), 3);
 });
 
-test("a pipeline run by plan shows the fetched plan on its card and runs with it, or gets no card", async () => {
-  const name = "qdash_run_pipeline";
+test("a calibration run by plan shows the fetched plan on its card and runs with it, or gets no card", async () => {
+  const name = "qdash_run_calibration";
   const write = registered(name);
   const preview = {
     kind: "calibration_pipeline_plan",

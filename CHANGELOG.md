@@ -235,8 +235,37 @@ Regenerate or update API clients:
 - `CalibrationExperimentMeasurement` replaces `gate_fidelity`, `gate_time_ns`,
   `cr_duration_ns`, and `cr_amplitude` with `measurements`, a map of output parameter names to
   values.
-- `SettingsResponse` drops `slack_channel_id`, and `ValidatePipelineResponse` drops
-  `migrated_spec`. `BackendConfigResponse.default_backend` is now always present.
+- `SettingsResponse` drops `slack_channel_id`, and `ValidateCalibrationSpecResponse` (formerly
+  `ValidatePipelineResponse`) drops `migrated_spec`. `BackendConfigResponse.default_backend` is
+  now always present.
+
+#### Calibration run terminology
+
+Calibration pipeline endpoints, response fields, SDK namespaces, and agent tools now use
+calibration-run and calibration-spec names; upgrade the API, workers, SDKs, and `pi-qdash`
+together:
+
+- **API routes and Prefect deployment**: `/calibration-pipelines/*` moves to `/calibration-runs/*`
+  (`GET /catalog`, `POST /validate`, `POST /execute`, `POST /plans`, `GET /plans/{plan_id}`, and
+  `POST /plans/{plan_id}/execute`), and the worker system deployment moves from
+  `calibration-pipeline/system-calibration-pipeline` to `calibration-run/system-calibration-run`.
+- **API response fields**: `pipeline` becomes `run_progress`; `pipeline_runs`,
+  `pipeline_run_total`, and `pipeline_runs_omitted` become `runs`, `run_total`, and
+  `runs_omitted`; `pipeline_run_id` becomes `calibration_run_id`; `pipeline_dispatch_status`
+  becomes `run_dispatch_status`; `pipeline_name` is removed in favor of `run_name`; and
+  `CalibrationRunKind` uses `"spec"` instead of `"pipeline"`.
+- **SDKs and `qdash-client`**: Python replaces `QDash.pipelines` with `QDash.calibration_runs`,
+  `qdash.sdk.pipeline.Pipeline` with `qdash.sdk.calibration_spec.CalibrationSpec`, and
+  `qdash.calibration.pipeline_spec` with `calibration_spec`. TypeScript replaces `qdash.pipelines`
+  with `qdash.calibrationRuns` and `PipelineRun` with `CalibrationSpecRun`.
+  `QDashClient.wait_for_execution` renames `whole_pipeline` to `whole_run`.
+- **`pi-qdash` and MCP tools**: `qdash_get_pipeline_catalog` becomes
+  `qdash_get_calibration_catalog`, `qdash_plan_pipeline` becomes
+  `qdash_validate_calibration_spec`, `qdash_create_pipeline_plan` becomes
+  `qdash_create_calibration_plan`, and `qdash_run_pipeline` becomes `qdash_run_calibration`.
+- **MongoDB collections**: Existing collection names (`calibration_pipeline_runs`,
+  `calibration_pipeline_plans`, and `pipeline_launches`) are unchanged; no database migration is
+  required.
 
 #### Rolling back
 

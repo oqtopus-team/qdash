@@ -21,9 +21,9 @@
  * (`approvalReviewText`) through write-review.ts, which scrolls in the pi
  * terminal UI and refuses approval until the user displayed the end.
  *
- * A call that names a stored pipeline plan (`qdash_run_pipeline` with
+ * A call that names a stored calibration plan (`qdash_run_calibration` with
  * `planId`) also needs the plan the user was shown: each of these fetches it
- * before asking (pipeline-plan-preview.ts), shows its resolved content, and
+ * before asking (calibration-plan-preview.ts), shows its resolved content, and
  * binds the approval to it. `requireWriteApproval` returns that preview; the
  * tool runs the plan with its review digest, never one from the arguments.
  *
@@ -33,7 +33,7 @@
  * this: the user approved their bounded session once, and QDash checks each call.
  */
 
-import { formatPlanApprovalPreview, needsApprovalPreview, type ApprovalPreview } from "./pipeline-plan-preview.js";
+import { formatPlanApprovalPreview, needsApprovalPreview, type ApprovalPreview } from "./calibration-plan-preview.js";
 import { reviewWrite, type WriteReviewUI } from "./write-review.js";
 
 /**

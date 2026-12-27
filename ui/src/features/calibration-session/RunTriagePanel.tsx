@@ -11,7 +11,7 @@ import { MarkdownContent } from "@/components/ui/MarkdownContent";
 import { useOptionalChatDock } from "@/contexts/ChatDockContext";
 import { useFeatureAvailability } from "@/contexts/RuntimeCapabilitiesContext";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
-import type { CalibrationPipelineRunResponse, RunTriageState, RunTriageStatus } from "@/schemas";
+import type { CalibrationRunResponse, RunTriageState, RunTriageStatus } from "@/schemas";
 
 const STATUS_STYLE: Record<RunTriageStatus, { label: string; badge: string }> = {
   pending: { label: "Waits for the run to end", badge: "badge-ghost" },
@@ -35,9 +35,9 @@ export function triageActive(triage: RunTriageState | null | undefined): boolean
 
 /**
  * Whether the whole flow run ended completed or failed, as Prefect reported it. A failed step
- * (`pipeline.status`) says nothing about the steps after it, so it never counts.
+ * (`run_progress.status`) says nothing about the steps after it, so it never counts.
  */
-function runEnded(run: CalibrationPipelineRunResponse): boolean {
+function runEnded(run: CalibrationRunResponse): boolean {
   if (run.dispatch_status !== "dispatched") return false;
   return ENDED_FLOW.has(run.flow_end_state ?? "");
 }
@@ -50,7 +50,7 @@ export function RunTriagePanel({
   agentEnabled,
   onChanged,
 }: {
-  run: CalibrationPipelineRunResponse;
+  run: CalibrationRunResponse;
   projectId: string | null;
   username: string | null | undefined;
   agentEnabled: boolean;

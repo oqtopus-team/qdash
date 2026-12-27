@@ -55,7 +55,7 @@ def finalize_executions_by_flow_run_id(
         close_tasks: Whether to also close open TaskResultHistoryDocument rows
         release_lock: Whether to release the project's ExecutionLockDocument. Only
             released when the lock is unowned or owned by an execution from
-            this flow, including an already completed first pipeline step.
+            this flow, including an already completed first step.
         context: Label used in log messages to identify the caller
         logger: Logger to use. Defaults to a module-level logger.
 
@@ -77,7 +77,7 @@ def finalize_executions_by_flow_run_id(
 
     if not executions:
         if release_lock:
-            # Cron pipelines reserve before their first transform, which may
+            # Cron runs reserve before their first transform, which may
             # fail before any step history exists.
             ExecutionLockDocument.unlock(project_id, execution_id=f"flow:{flow_run_id}")
         logger.info(

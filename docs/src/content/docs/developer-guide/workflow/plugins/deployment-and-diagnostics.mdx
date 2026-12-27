@@ -112,7 +112,7 @@ backends:
 ```
 
 A pool name is 1 to 63 lowercase letters, digits, hyphens, or underscores, starting with a letter
-or digit. Single-task and calibration pipeline runs of the backend go to that pool.
+or digit. Single-task and calibration runs of the backend go to that pool.
 
 A saved flow stores an optional target backend (`backend` in `SaveFlowRequest`). On every save,
 the API registers the flow's deployment on the stored backend's configured work pool (or the
@@ -122,8 +122,8 @@ identifier) returns HTTP 400. A changed `work_pool` applies to a saved flow only
 saved again. The worker polling a pool executes the flow source, so every package the flow imports
 must be installed in that worker's environment.
 
-System flows (`system-single-task` and `system-calibration-pipeline`) register copies on each
-non-default pool as `system-single-task--<pool>` and `system-calibration-pipeline--<pool>`. The
+System flows (`system-single-task` and `system-calibration-run`) register copies on each
+non-default pool as `system-single-task--<pool>` and `system-calibration-run--<pool>`. The
 API dispatches to the copy on the run's backend pool; until that pool's worker has started, it
 answers HTTP 503 and names the pool.
 

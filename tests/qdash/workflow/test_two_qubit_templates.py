@@ -126,7 +126,7 @@ def test_two_qubit_pairs_template_targets_exactly_the_directed_pairs(monkeypatch
 def test_two_qubit_pairs_template_accepts_a_pair_override(monkeypatch) -> None:
     """A pair override replaces the targets; the step stays and groups those pairs."""
     from qdash.datamodel.flow_targets import FlowTargetOverride
-    from qdash.workflow.service._internal.flow_targets import override_pipeline
+    from qdash.workflow.service._internal.flow_targets import override_run
 
     install_fake_session(monkeypatch, two_qubit_pairs_module, FakeSession)
     result = two_qubit_pairs_module.two_qubit_pairs(
@@ -134,7 +134,7 @@ def test_two_qubit_pairs_template_accepts_a_pair_override(monkeypatch) -> None:
     )
     override = FlowTargetOverride(coupling_pairs=[["63", "85"], ["85", "63"]])
 
-    targets, steps = override_pipeline(result["targets"], result["steps"], override)
+    targets, steps = override_run(result["targets"], result["steps"], override)
 
     assert targets.to_coupling_ids("64Q") == ["63-85", "85-63"]
     assert steps == result["steps"]
@@ -195,13 +195,13 @@ def test_two_qubit_manual_rounds_template_keeps_custom_tasks(monkeypatch) -> Non
 
 def test_two_qubit_manual_rounds_template_rejects_target_overrides(monkeypatch) -> None:
     from qdash.datamodel.flow_targets import FlowTargetOverride
-    from qdash.workflow.service._internal.flow_targets import override_pipeline
+    from qdash.workflow.service._internal.flow_targets import override_run
 
     install_fake_session(monkeypatch, two_qubit_manual_module, FakeSession)
     result = two_qubit_manual_module.two_qubit_manual_rounds(username="alice", chip_id="64Q")
 
     with pytest.raises(ValueError, match="Target overrides are not accepted"):
-        override_pipeline(
+        override_run(
             result["targets"],
             result["steps"],
             FlowTargetOverride(coupling_pairs=[["0", "1"]]),

@@ -6,8 +6,8 @@
  * 1. the validated arguments are snapshot as canonical JSON (`canonicalArgs`); arguments that
  *    are not plain JSON data are refused;
  * 2. `preApprovalProblems` refuses a call QDash would refuse, before anyone is asked;
- * 3. a call that names a stored pipeline plan (`needsApprovalPreview`) fetches that plan as the
- *    caller (`resolvePipelinePlanPreview`); a plan that cannot be shown is refused;
+ * 3. a call that names a stored calibration plan (`needsApprovalPreview`) fetches that plan as the
+ *    caller (`resolveCalibrationPlanPreview`); a plan that cannot be shown is refused;
  * 4. the user sees `gateDialogMessage` for exactly that snapshot and plan, and approves with an
  *    explicit `approve: true`. A client without form elicitation cannot ask, so the write is
  *    refused: no tool argument or model output ever approves one.
@@ -25,9 +25,9 @@ import {
 import { gateDialogMessage } from "@oqtopus-team/pi-qdash/extensions/lib/approval/write-gate.ts";
 import {
   needsApprovalPreview,
-  resolvePipelinePlanPreview,
+  resolveCalibrationPlanPreview,
   type ApprovalPreview,
-} from "@oqtopus-team/pi-qdash/extensions/lib/approval/pipeline-plan-preview.ts";
+} from "@oqtopus-team/pi-qdash/extensions/lib/approval/calibration-plan-preview.ts";
 import { errorText } from "@oqtopus-team/pi-qdash/extensions/lib/connection/errors.ts";
 import type { QDashConnection } from "@oqtopus-team/pi-qdash/extensions/lib/connection/qdash-connection.ts";
 import { preApprovalProblems } from "@oqtopus-team/pi-qdash/extensions/lib/policy/agent-session-policy.ts";
@@ -103,8 +103,8 @@ export async function approveReviewedWrite(
   if (needsApprovalPreview(toolName, JSON.parse(canonical))) {
     try {
       const connection = await options.connect();
-      const fetched = await resolvePipelinePlanPreview(
-        connection.qdash.pipelines,
+      const fetched = await resolveCalibrationPlanPreview(
+        connection.qdash.calibrationRuns,
         JSON.parse(canonical) as Record<string, unknown>,
       );
       preview = deepFrozen(structuredClone(fetched));

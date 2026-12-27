@@ -9,17 +9,17 @@ import pytest
 
 from qdash.common.manual_rounds import ManualRoundsError
 from qdash.common.mux_mapping import MuxMapping
-from qdash.datamodel.calibration_pipeline import CalibrationPipelineSpec
+from qdash.datamodel.calibration_spec import CalibrationSpec
 from qdash.datamodel.flow_targets import FlowTargetOverride
 from qdash.datamodel.task_call import TaskCall
 from qdash.workflow.service._internal.execution import manual_rounds as manual_module
 from qdash.workflow.service._internal.execution import one_qubit_strategy as strategy_module
 from qdash.workflow.service._internal.execution import parallel_tasks
-from qdash.workflow.service._internal.flow_targets import override_pipeline
-from qdash.workflow.service._internal.pipeline_resources import plan_pipeline_resources
+from qdash.workflow.service._internal.flow_targets import override_run
+from qdash.workflow.service._internal.run_resources import plan_run_resources
 from qdash.workflow.service._internal.spec_builder import build_steps
 from qdash.workflow.service.steps import FilterByStatus, OneQubit, TwoQubit
-from qdash.workflow.service.steps.pipeline import StepContext
+from qdash.workflow.service.steps.sequence import StepContext
 from qdash.workflow.service.targets import MuxTargets, QubitTargets
 
 if TYPE_CHECKING:
@@ -293,13 +293,13 @@ def test_target_overrides_never_replace_manual_rounds() -> None:
         FlowTargetOverride(coupling_pairs=[["0", "1"]]),
     ):
         with pytest.raises(ValueError, match=r"Target overrides are not accepted.*two_qubit"):
-            override_pipeline(QubitTargets(["0"]), steps, override)
+            override_run(QubitTargets(["0"]), steps, override)
     # Without an override the steps pass through untouched.
-    assert override_pipeline(QubitTargets(["0"]), steps, None)[1] == steps
+    assert override_run(QubitTargets(["0"]), steps, None)[1] == steps
 
 
 def test_pipeline_specs_build_manual_steps() -> None:
-    spec = CalibrationPipelineSpec.model_validate(
+    spec = CalibrationSpec.model_validate(
         {
             "spec_version": 3,
             "targets": {"qids": ["0", "1", "8", "9"]},
@@ -362,7 +362,7 @@ def test_manual_rounds_are_part_of_the_hardware_reservation(
         return ExecutionResourceScope(chip_id, tuple(f"q{q}" for q in parameters["qids"]))
 
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.pipeline_resources.resolve_execution_resource_scope",
+        "qdash.workflow.service._internal.run_resources.resolve_execution_resource_scope",
         scope,
     )
     steps = [
@@ -370,7 +370,7 @@ def test_manual_rounds_are_part_of_the_hardware_reservation(
         TwoQubit(tasks=CR, execution_mode="manual", rounds=PAIR_ROUNDS),
     ]
     mapping = MuxMapping.legacy()
-    result = plan_pipeline_resources("chip", QubitTargets(["0"]), steps, mux_mapping=mapping)
+    result = plan_run_resources("chip", QubitTargets(["0"]), steps, mux_mapping=mapping)
     assert requested == [["0"], ["0", "1", "4", "5", "8", "9"]]
     # The rounds reserve hardware with the run's pinned MUX mapping, as the targets do.
     assert mappings == [mapping, mapping]

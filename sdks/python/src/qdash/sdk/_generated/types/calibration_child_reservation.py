@@ -14,7 +14,7 @@ class CalibrationChildReservation(UniversalBaseModel):
 
     The reservation is pushed into the session by the same conditional update that checks the
     session is open, with the ID the child will have. The request that made it removes it
-    (``finalize``) once the child's record exists, and only then may a pipeline run be
+    (``finalize``) once the child's record exists, and only then may a run be
     launched. Closing the session clears every reservation it accepts; a request whose
     reservation was cleared undoes its child instead of starting it.
     """

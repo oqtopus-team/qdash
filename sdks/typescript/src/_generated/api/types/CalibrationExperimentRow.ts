@@ -20,7 +20,7 @@ export interface CalibrationExperimentRow {
     rationale: string;
     model?: (QDashApi.AgentModelIdentity | null) | undefined;
     recorded_at: string;
-    pipeline_run_id?: (string | null) | undefined;
+    calibration_run_id?: (string | null) | undefined;
     parameter_checks?: QDashApi.CalibrationParameterCheck[] | undefined;
     measured: QDashApi.CalibrationExperimentMeasurement;
 }

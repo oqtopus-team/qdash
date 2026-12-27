@@ -48,7 +48,7 @@ def create_calibration_session(
 ) -> CalibrationSessionResponse:
     """Record one calibration objective on a chip.
 
-    Runs (saved workflows, pipelines, tasks) and agent sessions started with its ID are grouped
+    Runs (saved workflows, calibration runs, tasks) and agent sessions started with its ID are grouped
     under it. A run started without one gets an automatic session instead. It grants no
     operation: each run is still approved, gated, and locked on its own.
     """
@@ -89,7 +89,7 @@ def get_calibration_session(
     ctx: ProjectContextDep,
     service: CalibrationSessionServiceDep,
 ) -> CalibrationSessionDetailResponse:
-    """The session, its pipeline runs with every step execution, and its agent sessions with
+    """The session, its runs with every step execution, and its agent sessions with
     the executions their actions dispatched."""
     return service.get(project_id=ctx.project_id, calibration_session_id=calibration_session_id)
 
@@ -185,7 +185,7 @@ def close_calibration_session(
 ) -> CalibrationSessionDetailResponse:
     """End work on the objective; no new run can start in it.
 
-    Refused (409) while a pipeline run or agent session in it still runs or waits. Closing
+    Refused (409) while a run or agent session in it still runs or waits. Closing
     stops nothing and records no verdict on the objective.
     """
     return service.close(
@@ -211,7 +211,7 @@ def record_calibration_decision(
 ) -> CalibrationDecisionResponse:
     """Append a decision, as an agent session decision is appended to its audit.
 
-    Only the session's creator records, in any status. Every cited pipeline run and decision
+    Only the session's creator records, in any status. Every cited run and decision
     must belong to the session and every cited task result must be on its chip (409 otherwise);
     QDash freezes what its records say about them. ``experiment`` proposes a run, which is then
     started with this decision's ID; ``conclusion`` states a recommendation that must rest on

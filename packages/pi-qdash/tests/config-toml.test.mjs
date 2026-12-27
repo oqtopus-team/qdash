@@ -109,7 +109,7 @@ test("a config.toml written by `qdash config init` drives client tools, SDK tool
   const paths = isolateEnv(t, { QDASH_LAB_TOKEN: SECRET });
   const { baseUrl, requests } = await fakeQDash(t, {
     "GET /chips": CHIPS,
-    "POST /calibration-pipelines/validate": VALID,
+    "POST /calibration-runs/validate": VALID,
     "GET /executions/exec-1": { execution_id: "exec-1", status: "completed", chip_id: "64Qv3" },
   });
   execFileSync(
@@ -132,7 +132,7 @@ test("a config.toml written by `qdash config init` drives client tools, SDK tool
   const { tools } = await extension({ requests });
 
   await tools.get("qdash_list_chips").execute("t", {});
-  const plan = await tools.get("qdash_plan_pipeline").execute("t", { chipId: "64Qv3", spec: SPEC });
+  const plan = await tools.get("qdash_validate_calibration_spec").execute("t", { chipId: "64Qv3", spec: SPEC });
   assert.equal(plan.details.valid, true);
   await tools
     .get("qdash_wait_execution")
@@ -140,7 +140,7 @@ test("a config.toml written by `qdash config init` drives client tools, SDK tool
 
   assert.deepEqual(
     requests.map((request) => request.key),
-    ["GET /chips", "POST /calibration-pipelines/validate", "GET /executions/exec-1"],
+    ["GET /chips", "POST /calibration-runs/validate", "GET /executions/exec-1"],
   );
   assert.deepEqual(authOf(requests), [`Bearer ${SECRET}`]);
   assert.ok(requests.every((request) => request.headers["x-project-id"] === "p-1"));
@@ -224,7 +224,7 @@ test("a hosted connection reads only its explicit INI profile, never the environ
   const paths = isolateEnv(t);
   const { baseUrl, requests } = await fakeQDash(t, {
     "GET /chips": CHIPS,
-    "POST /calibration-pipelines/validate": VALID,
+    "POST /calibration-runs/validate": VALID,
   });
   process.env.QDASH_BASE_URL = "http://127.0.0.1:1";
   process.env.QDASH_API_TOKEN = "ambient-token";
@@ -235,7 +235,7 @@ test("a hosted connection reads only its explicit INI profile, never the environ
   const connection = { profile: "runtime", configPath, useEnv: false };
   const { tools } = await extension({ requests });
   await tools.get("qdash_list_chips").execute("t", connection);
-  await tools.get("qdash_plan_pipeline").execute("t", { ...connection, chipId: "64Qv3", spec: SPEC });
+  await tools.get("qdash_validate_calibration_spec").execute("t", { ...connection, chipId: "64Qv3", spec: SPEC });
   const client = await connectionClient(connection);
   assert.equal(client.config.baseUrl, baseUrl);
   assert.deepEqual(authOf(requests), ["Bearer user-token"]);

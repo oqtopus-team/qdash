@@ -264,7 +264,7 @@ export function CalibrationSearchProgress({
                   );
                   const firstExecution = measured.execution_ids?.[0];
                   return (
-                    <tr key={`${row.decision_id}:${row.pipeline_run_id ?? "none"}`}>
+                    <tr key={`${row.decision_id}:${row.calibration_run_id ?? "none"}`}>
                       <td className="font-mono text-xs">{row.sequence}</td>
                       <td>{STAGE_LABELS[row.stage] ?? row.stage}</td>
                       <td>
@@ -310,12 +310,12 @@ export function CalibrationSearchProgress({
                             Execution
                           </a>
                         ) : null}
-                        {measured.pipeline_dispatch_status &&
-                        measured.pipeline_dispatch_status !== "dispatched" ? (
+                        {measured.run_dispatch_status &&
+                        measured.run_dispatch_status !== "dispatched" ? (
                           <span
-                            className={`badge badge-soft badge-xs ${getStatusBadgeClass(measured.pipeline_dispatch_status)}`}
+                            className={`badge badge-soft badge-xs ${getStatusBadgeClass(measured.run_dispatch_status)}`}
                           >
-                            {measured.pipeline_dispatch_status}
+                            {measured.run_dispatch_status}
                           </span>
                         ) : null}
                       </td>

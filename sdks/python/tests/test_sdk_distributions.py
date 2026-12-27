@@ -40,7 +40,7 @@ CHECK_SDK = """
 import importlib.util
 import math
 
-from qdash.calibration import CouplingTargets, TaskCall, TwoQubit, pipeline_spec
+from qdash.calibration import CouplingTargets, TaskCall, TwoQubit, calibration_spec
 from qdash.sdk import (
     CalibrationSession,
     QDash,
@@ -51,10 +51,10 @@ from qdash.sdk import (
     WorkflowRun,
 )
 from qdash.sdk.calibration import OneQubit, QubitTargets, sweep
-from qdash.sdk.pipeline import Pipeline
+from qdash.sdk.calibration_spec import CalibrationSpec
 from qdash.sdk.types import ExecutionResponseDetail
 
-pairs = pipeline_spec(
+pairs = calibration_spec(
     CouplingTargets([("0", "1")]),
     [
         TwoQubit(
@@ -68,7 +68,7 @@ assert pairs["targets"] == {"pairs": [["0", "1"]]}, pairs
 assert CalibrationSession.__module__ == "qdash.sdk._calibration_session"
 
 time_range = sweep.logspace(math.log10(300), math.log10(500_000), 51)
-spec = Pipeline(
+spec = CalibrationSpec(
     targets=QubitTargets(["0", "1"]),
     steps=[OneQubit(tasks=[TaskCall(name="CheckT1", run={"time_range": time_range})])],
 ).to_spec()
@@ -79,7 +79,7 @@ with QDash(QDashConfig(base_url="http://qdash.invalid", api_token="t")) as sessi
     session.workflows
     session.chip("64Qv3")
     assert isinstance(session.api, QDashApi)
-    session.api.calibration_pipeline
+    session.api.calibration_run
 
 import qdash
 assert getattr(qdash, "__file__", None) is None, qdash.__file__

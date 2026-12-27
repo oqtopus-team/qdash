@@ -9,7 +9,7 @@ import type { CalibrationAgentSessionChild } from './calibrationAgentSessionChil
 import type { CalibrationChildReservation } from './calibrationChildReservation';
 import type { CalibrationDecisionResponse } from './calibrationDecisionResponse';
 import type { CalibrationExperimentRow } from './calibrationExperimentRow';
-import type { CalibrationPipelineRunResponse } from './calibrationPipelineRunResponse';
+import type { CalibrationRunResponse } from './calibrationRunResponse';
 import type { CalibrationSessionDetailResponseClosedAt } from './calibrationSessionDetailResponseClosedAt';
 import type { CalibrationSessionDetailResponseClosedBy } from './calibrationSessionDetailResponseClosedBy';
 import type { CalibrationSessionDetailResponseCloseOrigin } from './calibrationSessionDetailResponseCloseOrigin';
@@ -41,21 +41,21 @@ export interface CalibrationSessionDetailResponse {
   /** manual when the creator closed it; automatic when QDash closed an automatic session because every run and agent session in it ended. Null while open, and for a session closed before this was recorded (closed by its creator). Closing says nothing about how the runs ended. */
   close_origin?: CalibrationSessionDetailResponseCloseOrigin;
   closing_note?: string;
-  /** Pipeline runs whose dispatch outcome was unknown when it was closed */
+  /** Runs whose dispatch outcome was unknown when it was closed */
   closed_with_unknown_runs?: string[];
   /** Agent session starts reserved long ago and never recorded when it was closed. One recorded later is rejected (calibration_admission: rejected) and never operates. */
   closed_with_unknown_starts?: CalibrationChildReservation[];
-  /** The most recent pipeline runs (at most 100), oldest first */
-  pipeline_runs?: CalibrationPipelineRunResponse[];
-  /** Every pipeline run requested in it; more than listed when the list is cut */
-  pipeline_run_total?: number;
+  /** The most recent runs (at most 100), oldest first */
+  runs?: CalibrationRunResponse[];
+  /** Every run requested in it; more than listed when the list is cut */
+  run_total?: number;
   /** The most recent agent sessions (at most 100), oldest first */
   agent_sessions?: CalibrationAgentSessionChild[];
   /** Every agent session created in it; more than listed when the list is cut */
   agent_session_total?: number;
   /** Why it cannot be closed now, read from every child (not only the listed ones): runs and agent sessions that still run or wait, operations an ended agent session has not settled, and children being started. Empty when closing is allowed. */
   close_blockers?: string[];
-  /** Pipeline runs whose dispatch outcome is unknown. Each was admitted, so it may be running or may still start, even after the session is closed */
+  /** Runs whose dispatch outcome is unknown. Each was admitted, so it may be running or may still start, even after the session is closed */
   unknown_runs?: string[];
   /** Agent session starts reserved long ago whose session was never recorded; the request may have stopped or may still record it. One recorded after a close is rejected and never operates */
   unknown_starts?: CalibrationChildReservation[];
@@ -67,6 +67,6 @@ export interface CalibrationSessionDetailResponse {
   decision_total?: number;
   /** The latest decision with a conclusion that no later decision supersedes; null when none was recorded. Closing records none */
   recommendation?: CalibrationSessionDetailResponseRecommendation;
-  /** The most recently requested pipeline run and its recorded execution outcome; null without a run. Not the current or last written hardware state */
+  /** The most recently requested run and its recorded execution outcome; null without a run. Not the current or last written hardware state */
   latest_requested_run?: CalibrationSessionDetailResponseLatestRequestedRun;
 }

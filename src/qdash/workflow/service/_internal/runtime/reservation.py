@@ -2,7 +2,7 @@
 
 An owner adopts the Execution the API scheduled for its flow run (or mints a new
 one), reserves the hardware its plan needs under a lock owner that stays the same
-for every step of a pipeline, and releases the lock once the run is over. A worker
+for every step of a run, and releases the lock once the run is over. A worker
 borrows its owner's reservation scope: it never claims an Execution, takes a lock
 or releases one.
 """
@@ -32,8 +32,8 @@ class RuntimeReservation:
     """Execution ID allocation and lock ownership of one runtime.
 
     ``lock_execution_id`` names the lock owner. It is fixed by the first
-    allocation and survives the per-step execution IDs of a pipeline, and
-    ``pipeline_active`` keeps the lock held between steps.
+    allocation and survives the per-step execution IDs of a run, and
+    ``run_active`` keeps the lock held between steps.
     """
 
     def __init__(
@@ -51,7 +51,7 @@ class RuntimeReservation:
         self.reserved_scope: ExecutionResourceScope | None = borrowed_scope
         self.lock_acquired = False
         self.lock_execution_id: str | None = None
-        self.pipeline_active = False
+        self.run_active = False
 
     def ensure_execution_id(
         self,
@@ -99,7 +99,7 @@ class RuntimeReservation:
         if self.lock_execution_id is None:
             self.lock_execution_id = (
                 f"flow:{flow_run_id}"
-                if self.pipeline_active
+                if self.run_active
                 and flow_run_id is not None
                 and flow_run_id != ""
                 and claimed_execution_id is None
@@ -151,8 +151,8 @@ class RuntimeReservation:
             raise RuntimeError("Requested hardware is outside the workflow's reserved resources")
 
     def release_if_acquired(self, *, project_id: str) -> None:
-        """Release the lock this runtime took, unless a pipeline still needs it."""
-        if self.pipeline_active:
+        """Release the lock this runtime took, unless a run still needs it."""
+        if self.run_active:
             return
         if self.lock_acquired and self.lock_repo is not None:
             self.lock_repo.unlock(

@@ -506,11 +506,9 @@ def test_bring_up_refuses_standalone_qubit_targets() -> None:
 
 
 def test_pipeline_plan_reserves_the_chip_for_standalone_targets() -> None:
-    from qdash.workflow.service._internal.pipeline_resources import plan_pipeline_resources
+    from qdash.workflow.service._internal.run_resources import plan_run_resources
 
-    planned = plan_pipeline_resources(
-        "chip-x", QubitTargets(["6"]), [], mux_mapping=_no_mux_mapping()
-    )
+    planned = plan_run_resources("chip-x", QubitTargets(["6"]), [], mux_mapping=_no_mux_mapping())
 
     assert planned.exclusive
 

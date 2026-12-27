@@ -1,7 +1,7 @@
 """Contracts of what the API hands a dispatched flow run: its context, note, and parameters.
 
 Saved user flows take arbitrary parameters, kept as ``dict[str, Any]``. The system flows
-(single task, calibration pipeline, agent candidate apply) declare fixed parameters, typed
+(single task, calibration run, agent candidate apply) declare fixed parameters, typed
 here so a dispatch cannot send a key the flow does not accept.
 """
 
@@ -32,7 +32,7 @@ class CalibrationRunNote(TypedDict, total=False):
 
 
 class ApprovedPlanContract(TypedDict):
-    """A stored plan's approval, as ``ApprovedPipelinePlan`` JSON, checked by the worker."""
+    """A stored plan's approval, as ``ApprovedCalibrationPlan`` JSON, checked by the worker."""
 
     plan_id: str
     review_digest: str
@@ -60,12 +60,12 @@ class SingleTaskFlowParameters(TypedDict):
     task_run_parameters: dict[str, dict[str, Any]] | None
 
 
-class CalibrationPipelineFlowParameters(TypedDict):
-    """Parameters of the system calibration-pipeline deployment."""
+class CalibrationRunFlowParameters(TypedDict):
+    """Parameters of the system calibration run deployment."""
 
     username: str
     chip_id: str
-    # A validated ``CalibrationPipelineSpec`` as JSON.
+    # A validated ``CalibrationSpec`` as JSON.
     spec: dict[str, Any]
     project_id: str
     flow_name: str | None

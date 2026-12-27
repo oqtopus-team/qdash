@@ -38,7 +38,7 @@ def supported_target_modes(code: str, function_name: str) -> list[TargetMode]:
     replace those targets, and the automatic two-qubit steps group exactly
     them. Only the entrypoint is inspected; anything the check cannot follow
     statically keeps the MUX and qubit overrides instead (see
-    ``_runs_pair_pipelines``). A source that writes ``execution_mode="manual"``
+    ``_runs_target_pairs``). A source that writes ``execution_mode="manual"``
     on a step accepts no override. User code never executes.
     """
     from qdash.api.services.flow.execution_plan import uses_manual_rounds
@@ -51,22 +51,20 @@ def supported_target_modes(code: str, function_name: str) -> list[TargetMode]:
         # Manual rounds name their own targets; no override may replace them.
         return []
     function = _function(tree, function_name)
-    if function is not None and _runs_pair_pipelines(tree, function):
+    if function is not None and _runs_target_pairs(tree, function):
         return ["coupling_pairs"]
     return list(_QUBIT_MODES)
 
 
-def _runs_pair_pipelines(
-    tree: ast.Module, function: ast.FunctionDef | ast.AsyncFunctionDef
-) -> bool:
-    """Whether every pipeline the entrypoint runs is a pipeline of target pairs.
+def _runs_target_pairs(tree: ast.Module, function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """Whether every calibration the entrypoint runs is of target pairs.
 
     Conservative by design. Pair mode is rejected when the entrypoint:
 
     - has no ``CalibrationSession`` ``.run`` call, or runs one inside a loop,
       comprehension or lambda;
     - defines nested functions or classes, or references any function or class
-      defined in the module (a helper may run its own pipeline);
+      defined in the module (a helper may run its own calibration);
     - builds other target types, or calls no ``TwoQubit``;
     - passes targets that are not ``CouplingTargets(...)`` bound in the entrypoint;
     - passes steps that are not a list literal of built-in step calls, or a list

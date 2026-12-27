@@ -6,7 +6,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from qdash.workflow.service.steps.box_setup import ConfigureAll
-from qdash.workflow.service.steps.pipeline import StepContext
+from qdash.workflow.service.steps.sequence import StepContext
 from qdash.workflow.service.targets import MuxTargets
 
 if TYPE_CHECKING:

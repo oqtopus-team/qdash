@@ -139,7 +139,7 @@ class RawCalibrationSessionClient:
         """
         Record one calibration objective on a chip.
 
-        Runs (saved workflows, pipelines, tasks) and agent sessions started with its ID are grouped
+        Runs (saved workflows, calibration runs, tasks) and agent sessions started with its ID are grouped
         under it. A run started without one gets an automatic session instead. It grants no
         operation: each run is still approved, gated, and locked on its own.
 
@@ -209,7 +209,7 @@ class RawCalibrationSessionClient:
         self, calibration_session_id: str, *, request_options: typing.Optional[RequestOptions] = None
     ) -> HttpResponse[CalibrationSessionDetailResponse]:
         """
-        The session, its pipeline runs with every step execution, and its agent sessions with
+        The session, its runs with every step execution, and its agent sessions with
         the executions their actions dispatched.
 
         Parameters
@@ -437,7 +437,7 @@ class RawCalibrationSessionClient:
         """
         End work on the objective; no new run can start in it.
 
-        Refused (409) while a pipeline run or agent session in it still runs or waits. Closing
+        Refused (409) while a run or agent session in it still runs or waits. Closing
         stops nothing and records no verdict on the objective.
 
         Parameters
@@ -448,7 +448,7 @@ class RawCalibrationSessionClient:
             What the person closing it wants recorded; QDash does not judge the outcome
 
         acknowledge_unknown_runs : typing.Optional[bool]
-            Close although some pipeline runs have an unknown dispatch outcome, or some agent session starts were reserved long ago and never recorded, after checking the Execution list and the agent sessions for them. They are recorded with the closure. Such a pipeline run was admitted: it may be running or may still start after the close, which does not cancel it. Such an agent session was never admitted: if it is recorded later it is rejected and never operates.
+            Close although some runs have an unknown dispatch outcome, or some agent session starts were reserved long ago and never recorded, after checking the Execution list and the agent sessions for them. They are recorded with the closure. Such a run was admitted: it may be running or may still start after the close, which does not cancel it. Such an agent session was never admitted: if it is recorded later it is rejected and never operates.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -575,7 +575,7 @@ class RawCalibrationSessionClient:
         """
         Append a decision, as an agent session decision is appended to its audit.
 
-        Only the session's creator records, in any status. Every cited pipeline run and decision
+        Only the session's creator records, in any status. Every cited run and decision
         must belong to the session and every cited task result must be on its chip (409 otherwise);
         QDash freezes what its records say about them. ``experiment`` proposes a run, which is then
         started with this decision's ID; ``conclusion`` states a recommendation that must rest on
@@ -599,7 +599,7 @@ class RawCalibrationSessionClient:
         next_detail : typing.Optional[str]
 
         evidence_run_ids : typing.Optional[typing.Sequence[str]]
-            Pipeline runs of this session
+            Runs of this session
 
         evidence_task_ids : typing.Optional[typing.Sequence[str]]
             Task results on the session's chip
@@ -905,7 +905,7 @@ class AsyncRawCalibrationSessionClient:
         """
         Record one calibration objective on a chip.
 
-        Runs (saved workflows, pipelines, tasks) and agent sessions started with its ID are grouped
+        Runs (saved workflows, calibration runs, tasks) and agent sessions started with its ID are grouped
         under it. A run started without one gets an automatic session instead. It grants no
         operation: each run is still approved, gated, and locked on its own.
 
@@ -975,7 +975,7 @@ class AsyncRawCalibrationSessionClient:
         self, calibration_session_id: str, *, request_options: typing.Optional[RequestOptions] = None
     ) -> AsyncHttpResponse[CalibrationSessionDetailResponse]:
         """
-        The session, its pipeline runs with every step execution, and its agent sessions with
+        The session, its runs with every step execution, and its agent sessions with
         the executions their actions dispatched.
 
         Parameters
@@ -1203,7 +1203,7 @@ class AsyncRawCalibrationSessionClient:
         """
         End work on the objective; no new run can start in it.
 
-        Refused (409) while a pipeline run or agent session in it still runs or waits. Closing
+        Refused (409) while a run or agent session in it still runs or waits. Closing
         stops nothing and records no verdict on the objective.
 
         Parameters
@@ -1214,7 +1214,7 @@ class AsyncRawCalibrationSessionClient:
             What the person closing it wants recorded; QDash does not judge the outcome
 
         acknowledge_unknown_runs : typing.Optional[bool]
-            Close although some pipeline runs have an unknown dispatch outcome, or some agent session starts were reserved long ago and never recorded, after checking the Execution list and the agent sessions for them. They are recorded with the closure. Such a pipeline run was admitted: it may be running or may still start after the close, which does not cancel it. Such an agent session was never admitted: if it is recorded later it is rejected and never operates.
+            Close although some runs have an unknown dispatch outcome, or some agent session starts were reserved long ago and never recorded, after checking the Execution list and the agent sessions for them. They are recorded with the closure. Such a run was admitted: it may be running or may still start after the close, which does not cancel it. Such an agent session was never admitted: if it is recorded later it is rejected and never operates.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -1341,7 +1341,7 @@ class AsyncRawCalibrationSessionClient:
         """
         Append a decision, as an agent session decision is appended to its audit.
 
-        Only the session's creator records, in any status. Every cited pipeline run and decision
+        Only the session's creator records, in any status. Every cited run and decision
         must belong to the session and every cited task result must be on its chip (409 otherwise);
         QDash freezes what its records say about them. ``experiment`` proposes a run, which is then
         started with this decision's ID; ``conclusion`` states a recommendation that must rest on
@@ -1365,7 +1365,7 @@ class AsyncRawCalibrationSessionClient:
         next_detail : typing.Optional[str]
 
         evidence_run_ids : typing.Optional[typing.Sequence[str]]
-            Pipeline runs of this session
+            Runs of this session
 
         evidence_task_ids : typing.Optional[typing.Sequence[str]]
             Task results on the session's chip

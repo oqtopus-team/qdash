@@ -16,8 +16,8 @@ from pymongo import ASCENDING, IndexModel
 from qdash.common.utils.datetime import now
 from qdash.datamodel.launch_origin import ReportedLaunchOrigin  # noqa: TC001 - Pydantic field
 from qdash.datamodel.run import (
-    CalibrationPipelineRunStatus,
     CalibrationRunKind,
+    CalibrationRunStatus,
     CalibrationRunTrigger,
     RunAdmission,
     RunAssociation,
@@ -83,9 +83,9 @@ class RunDocument(Document):
     # recorded before this was stored.
     association: RunAssociation | None = None
     chip_id: str
-    run_kind: CalibrationRunKind = CalibrationRunKind.PIPELINE
+    run_kind: CalibrationRunKind = CalibrationRunKind.SPEC
     trigger: CalibrationRunTrigger = CalibrationRunTrigger.API
-    # What the run launched: the workflow name, the pipeline name, or the task and target.
+    # What the run launched: the workflow name, the spec name, or the task and target.
     run_name: str = ""
     # For an agent action's run: the agent session and the action that dispatched it.
     agent_session_id: str | None = None
@@ -102,7 +102,7 @@ class RunDocument(Document):
     # How the caller said it started the run (client reported, never verified); None when it
     # reported nothing. ``requested_by`` stays the user the request authenticated.
     reported_origin: ReportedLaunchOrigin | None = None
-    status: CalibrationPipelineRunStatus = CalibrationPipelineRunStatus.DISPATCHING
+    status: CalibrationRunStatus = CalibrationRunStatus.DISPATCHING
     dispatch_token: str
     # The calibration session reservation of the attempt that holds ``dispatch_token``, or
     # None for a run that joins no session. The attempt launches only after removing that
@@ -116,7 +116,8 @@ class RunDocument(Document):
     # session's pending reservations as it was then.
     admission: RunAdmission | None = None
     attempts: int = 1
-    # Only for ``run_kind`` ``pipeline``; ``run_name`` names every kind.
+    # The spec's name, only for ``run_kind`` ``spec``; ``run_name`` names every kind. The field
+    # keeps the name it is stored under.
     pipeline_name: str = ""
     backend_name: str = ""
     flow_run_id: str | None = None
@@ -129,7 +130,7 @@ class RunDocument(Document):
     # request, so the audit can compare requested and executed run parameters. None for runs
     # recorded before it was stored.
     spec: dict[str, Any] | None = None
-    # For a run started from a stored calibration pipeline plan: the plan, the review digest
+    # For a run started from a stored calibration plan: the plan, the review digest
     # the request approved, and the approved review content itself, so the audit keeps what
     # was approved after the plan expires or is deleted. None for runs started from a spec.
     plan_id: str | None = None

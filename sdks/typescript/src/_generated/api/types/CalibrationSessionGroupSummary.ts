@@ -18,7 +18,7 @@ export interface CalibrationSessionGroupSummary {
     created_by: string;
     created_at: string;
     closed_at?: (string | null) | undefined;
-    /** Qubits the session's records name: resolved pipeline targets, agent session policies, and experiment targets of its decisions; empty when none is recorded */
+    /** Qubits the session's records name: resolved run targets, agent session policies, and experiment targets of its decisions; empty when none is recorded */
     targets?: string[] | undefined;
     counts: QDashApi.CalibrationGroupCounts;
     /** Its creation or earliest execution start */

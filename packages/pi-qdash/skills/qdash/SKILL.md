@@ -26,9 +26,9 @@ Prefer the dedicated tool that matches the question. Use `qdash_query` only as a
    - `qdash_get_task_knowledge` — interpret a task's purpose, expected result, failure modes, and check questions
    - `qdash_list_flows`, `qdash_get_flow` — list or inspect calibration flows
    - `qdash_validate_metric_script`, `qdash_preview_metric_script` — check and preview a metric script on a chip; they run the code on the server but save nothing (see the `qdash-metric-scripts` skill)
-   - `qdash_get_pipeline_catalog`, `qdash_plan_pipeline` — compose and check a calibration pipeline spec before running it
-   - `qdash_get_calibration_session`, `qdash_list_calibration_sessions` — read one calibration objective with every pipeline run and agent session started for it, or find one to continue (see Calibration sessions)
-   - `qdash_get_calibration_session_audit` — read a calibration session's audit: decisions, pipeline requests, dispatch outcomes, executions, and its agent sessions' events
+   - `qdash_get_calibration_catalog`, `qdash_validate_calibration_spec` — compose and check a calibration spec before running it
+   - `qdash_get_calibration_session`, `qdash_list_calibration_sessions` — read one calibration objective with every calibration run and agent session started for it, or find one to continue (see Calibration sessions)
+   - `qdash_get_calibration_session_audit` — read a calibration session's audit: decisions, run requests, dispatch outcomes, executions, and its agent sessions' events
    - `qdash_list_executions`, `qdash_get_execution`, `qdash_wait_execution`, `qdash_compare_executions` — inspect, await, or compare executions
    - `qdash_get_provenance_stats` — inspect provenance status
    - `qdash_list_forum_posts`, `qdash_get_forum_post`, `qdash_list_forum_replies` — inspect Forum context
@@ -48,7 +48,7 @@ Prefer the dedicated tool that matches the question. Use `qdash_query` only as a
    - `qdash_apply_agent_candidate_commit` — apply a reviewed candidate commit
    - `qdash_create_forum_post`, `qdash_update_forum_post` — create or update Forum content
    - `qdash_create_forum_evidence_reply`, `qdash_create_forum_image_reply` — publish previously reviewed evidence replies
-   - `qdash_run_pipeline` — dispatch a validated pipeline run
+   - `qdash_run_calibration` — dispatch a validated calibration run
    - `qdash_save_flow`, `qdash_execute_flow` — save a Prefect flow you wrote as a QDash workflow, and run a saved flow (see Authoring a flow)
    - `qdash_save_metric_script`, `qdash_save_dashboard` — save a metric script, and create or update a dashboard with its panels (see the `qdash-metric-scripts` skill)
 4. Agent session tools (see the `qdash-agent-calibration` skill):
@@ -81,7 +81,7 @@ calibrate or characterize hardware:
 
 Calibration runs take one of two paths, and they differ in how results reach QDash:
 
-- A saved flow (`qdash_execute_flow`) or a pipeline (`qdash_run_pipeline`) writes the calibrated
+- A saved flow (`qdash_execute_flow`) or a calibration run (`qdash_run_calibration`) writes the calibrated
   parameters of every completed task to QDash directly.
 - An agent calibration session (`qdash_create_agent_session`, then its actions) runs bounded
   tasks on the qubits its policy names, within the allowed tasks, actions, override bounds, and
@@ -99,7 +99,7 @@ For single-qubit calibration both paths fit, and they suit different users: the 
 decides each next step from the last result, the workflow path fixes the whole sequence before
 anything runs so the user can review it. When the user has not said which they want, the shared
 request policy has you ask once, with those two options, before creating a session or composing,
-saving, or running a flow or pipeline. A workflow does not have to be a new pipeline: a saved
+saving, or running a flow or calibration run. A workflow does not have to be a new spec: a saved
 template or flow that fits the goal is the simpler choice. A request that already says how
 ("step by step from the results", "continue the session", "run `one_qubit`"), a read of stored
 results, or a remeasurement of one property such as T1 needs no question. The choice selects a
@@ -109,29 +109,29 @@ Stay within the scope the user approved; an approved plan, sequence, or `auto` s
 re-litigated step by step, but new targets, templates, wider ranges, or commits outside a
 session's approved `parameter_updates` are new decisions for the user. An expert's guidance on an intervention is evidence, not a new approval.
 When an agent session refuses, rejects, or stops on a task, report the reason and the result
-links. Do not run the same task through a flow or pipeline instead, because that path writes
-parameters without the session's candidate gate. Likewise, a flow or pipeline that fails, or a
+links. Do not run the same task through a flow or calibration run instead, because that path writes
+parameters without the session's candidate gate. Likewise, a flow or calibration run that fails, or a
 catalog or validation problem, is reported, not routed into an agent session; changing path is
 the user's decision.
 
 ## Calibration sessions
 
 A calibration session records one calibration objective on one chip ("bring qubits 0-3 up to
-single-qubit gates") and groups the pipeline runs and agent sessions started for it, so the
+single-qubit gates") and groups the calibration runs and agent sessions started for it, so the
 user can see the objective's work in one place. QDash shows it under the name calibration
 session; an agent session is one bounded autonomous or step-confirmed run inside such work,
 not the objective itself.
 
-- When the user asks for calibration work toward one goal that will start a pipeline run or an
+- When the user asks for calibration work toward one goal that will start a calibration run or an
   agent session, create a calibration session for that goal with
   `qdash_create_calibration_session`, or reuse the one the user names. The chat shows a
   session once it is created; there is no need to read it again for that.
-- Pass its ID as `calibrationSessionId` to every `qdash_run_pipeline`, `qdash_execute_flow`, and
+- Pass its ID as `calibrationSessionId` to every `qdash_run_calibration`, `qdash_execute_flow`, and
   `qdash_create_agent_session` call for that goal. QDash records the run before it starts; one
   run covers all its step executions. A run started without the ID goes to an automatic session
   of its own; never to the objective's, and nothing moves it there later. Automatic sessions
   close when their work ends. Never reuse a closed session for a new run.
-- The session grants nothing. Each pipeline run is still the exact request the user approves,
+- The session grants nothing. Each calibration run is still the exact request the user approves,
   and an agent session is still bounded by its own policy, gates, expiry, and pause. Never
   present the session as permission, and never use it to skip an approval.
 - One chat may serve several objectives: use one calibration session per objective. To continue
@@ -142,38 +142,38 @@ not the objective itself.
   manual objective session is the user's decision in QDash, not yours. QDash closes automatic
   sessions itself; this does not mean the objective succeeded.
 - When saying how a run was started, use QDash's records: an execution with a linked
-  `agent_session` was dispatched by that agent session; a pipeline run with a `reported_origin`
+  `agent_session` was dispatched by that agent session; a calibration run with a `reported_origin`
   was launched by the named tool, which reported it itself (QDash does not verify it, and it is
   not an agent session); one with neither was started directly by its user. Membership in a
   calibration session says what a run was for, not who ran it.
-- When pipeline runs toward the goal are chosen adaptively, keep the history in the session's
+- When calibration runs toward the goal are chosen adaptively, keep the history in the session's
   audit as an agent session keeps its own: record each experiment with
   `qdash_record_calibration_decision` before its run and pass the returned `decisionId` to
-  `qdash_run_pipeline`, record your reading of each result citing the run, and end with a
+  `qdash_run_calibration`, record your reading of each result citing the run, and end with a
   conclusion. Resume from `qdash_get_calibration_session` and
   `qdash_get_calibration_session_audit`, not from memory.
-- When QDash says a pipeline run's launch outcome is unknown, do not start it again: check the
+- When QDash says a calibration run's launch outcome is unknown, do not start it again: check the
   reported execution ID with `qdash_get_execution`, or without one page through
   `qdash_list_executions` for the run's `chipId`, and tell the user. Such a run was admitted and
   may still start, even after the calibration session is closed.
 - An agent session that QDash reports as not admitted refuses every operation; do not work
   around it. A rejected one never operates: start a new calibration session for further work.
 
-## Composing a calibration pipeline
+## Composing a calibration run
 
-A calibration pipeline spec is a JSON description of one calibration run: `spec_version: 3`, targets, an ordered list of steps, and the settings of each task call. QDash validates it against the chip, backend, and task catalog and records an execution for each step it reaches. The spec can only name the step types and tasks QDash exposes; it cannot contain code.
+A calibration spec is a JSON description of one calibration run: `spec_version: 3`, targets, an ordered list of steps, and the settings of each task call. QDash validates it against the chip, backend, and task catalog and records an execution for each step it reaches. The spec can only name the step types and tasks QDash exposes; it cannot contain code.
 
 When composing several steps in Code Mode, use the pure `qdash.calibration` builders
 (`taskCall`, `oneQubit`, `filterByStatus`, targets, and sweeps). Load
-`qdash_create_pipeline_plan` first, build the spec, and call
-`tools.qdash_create_pipeline_plan({ chipId, spec })`. This persists a validated proposal but
+`qdash_create_calibration_plan` first, build the spec, and call
+`tools.qdash_create_calibration_plan({ chipId, spec })`. This persists a validated proposal but
 starts nothing. Resolve reported problems, then pass its `plan_id` as `planId` to a direct
-`qdash_run_pipeline` call with the same chip. The host fetches and preserves the content for
+`qdash_run_calibration` call with the same chip. The host fetches and preserves the content for
 approval; do not copy the spec or supply an approval digest. Expired or stale plans require a
-new proposal and approval. `qdash_plan_pipeline` remains available for validation without
-storage, followed by direct execution with the same spec. Scripts cannot execute pipelines or agent
+new proposal and approval. `qdash_validate_calibration_spec` remains available for validation without
+storage, followed by direct execution with the same spec. Scripts cannot execute calibration runs or agent
 session steps. Within an agent session, continue through its step tools instead of substituting
-an ordinary pipeline.
+an ordinary calibration run.
 
 A step's `tasks` are calls, not names: `{"name": "CheckRamsey", "call_id": "ramsey_fine", "run": {"detuning": 0.0002}}`. Put `run`, `input`, and `update_calibration_parameters` on the call itself; to share a value such as `shots`, repeat it on each call that needs it, or use `default_run_parameters` for run values every task shares. The top-level `task_parameters` (per-task defaults) is deprecated: QDash still applies it, under each call's own settings, and planning reports a warning. Do not add it to a new spec. One step may run the same task several times (a coarse and a fine Ramsey, two Configure/Rabi rounds) when every occurrence has its own `call_id`; a task that appears once may omit it. Each call on each target gets its own `task_id` in the results.
 
@@ -194,10 +194,10 @@ The calibration step types are `OneQubit` (qubit tasks) and `TwoQubit` (coupling
 
 Workflow:
 
-1. `qdash_get_pipeline_catalog` — read the step types (with what each needs from an earlier step), the one-qubit modes, the task names by type, and a one-line description of each documented task. Use only names from this catalog. Before choosing a task for a step, call it again with `taskNames` to read when to use the task and its prerequisites; the prerequisites explain, and `qdash_plan_pipeline` reports what is actually missing.
+1. `qdash_get_calibration_catalog` — read the step types (with what each needs from an earlier step), the one-qubit modes, the task names by type, and a one-line description of each documented task. Use only names from this catalog. Before choosing a task for a step, call it again with `taskNames` to read when to use the task and its prerequisites; the prerequisites explain, and `qdash_validate_calibration_spec` reports what is actually missing.
 2. Turn the request into steps. Take the task lists from the flow templates (`qdash_query` with `flow_templates`, then `flow_template` for one template's task list): the standard one-qubit check, the one-qubit fine-tune, and the two-qubit chain. Write each as a `OneQubit` or `TwoQubit` step with those tasks and a descriptive `step_id` (for example `one_qubit_check`, `one_qubit_fine_tune`, `two_qubit_calibration`). Change the task list only where the user wants a different one, and keep the task order the templates use.
-3. `qdash_plan_pipeline` — validate. A result with problems is not an error: each problem carries a path into the spec (`steps[2].tasks[0]`, `targets.qids[1]`); fix it and plan again until it is valid. Warnings do not make a spec invalid but usually mean a filter reads a different step than intended. A problem at `spec_version` or about a removed step type means the spec uses an older shape; rewrite it with `OneQubit` / `TwoQubit` steps as the problems describe.
-4. Store the proposal with `qdash_create_pipeline_plan` and show its resolved targets, steps, settings, and warnings. Call `qdash_run_pipeline` directly with the same `chipId`, returned `plan_id` as `planId`, and the objective's `calibrationSessionId` (see Calibration sessions). The host binds approval to the fetched content. Alternatively, use the validated `spec` path; never supply both `spec` and `planId`. The execution is confirmation-gated. Say that completed tasks write their calibrated parameters to QDash directly; there is no candidate gate, so inside an agent calibration session use the session's actions instead.
+3. `qdash_validate_calibration_spec` — validate. A result with problems is not an error: each problem carries a path into the spec (`steps[2].tasks[0]`, `targets.qids[1]`); fix it and plan again until it is valid. Warnings do not make a spec invalid but usually mean a filter reads a different step than intended. A problem at `spec_version` or about a removed step type means the spec uses an older shape; rewrite it with `OneQubit` / `TwoQubit` steps as the problems describe.
+4. Store the proposal with `qdash_create_calibration_plan` and show its resolved targets, steps, settings, and warnings. Call `qdash_run_calibration` directly with the same `chipId`, returned `plan_id` as `planId`, and the objective's `calibrationSessionId` (see Calibration sessions). The host binds approval to the fetched content. Alternatively, use the validated `spec` path; never supply both `spec` and `planId`. The execution is confirmation-gated. Say that completed tasks write their calibrated parameters to QDash directly; there is no candidate gate, so inside an agent calibration session use the session's actions instead.
 5. `qdash_wait_execution` with the returned `execution_id`. It returns when the whole run has finished, not just its first step. Then summarize which targets passed and which failed, fetch the figures of failed tasks with `qdash_get_task_figures` so the user sees them, and read `qdash_get_task_knowledge` for any task whose result needs interpretation.
 
 Rules:
@@ -205,12 +205,12 @@ Rules:
 - Targets are either `qids` or `mux_ids` (with optional `exclude_qids`), never both. Prefer MUX targets for more than a few qubits; hardware scheduling works per MUX.
 - `FilterByStatus` and `FilterByMetric` need an earlier `OneQubit` or `BringUp` step. Put a filter before any two-qubit step. Without `step` they read the latest earlier `OneQubit` or `BringUp` step; set `step` to a `step_id` to read another one. `call_id` picks one call of the step it reads, with or without `step`, and must exist in that step, e.g. `{"type": "FilterByMetric", "step": "coherence", "call_id": "ramsey_fine", "metric": "t2_star", "threshold": 10}`. A failed or missing call removes the qubit; QDash never falls back to another call of the same task.
 - A `OneQubit` step derives no step-level metrics, so `FilterByMetric` on it needs `call_id` and an output parameter of that call as `metric`: X90 gate fidelity is `{"call_id": "X90InterleavedRandomizedBenchmarking", "metric": "x90_gate_fidelity"}`, Clifford RB fidelity `{"call_id": "RandomizedBenchmarking", "metric": "fidelity"}`, and average T1 `{"call_id": "CheckT1Average", "metric": "t1_average"}`. Only `BringUp` has step-level metrics (`readout_frequency`, `readout_amplitude`, `coarse_qubit_frequency`, `qubit_frequency`) that a filter can read without `call_id`.
-- A `OneQubit` step that comes first runs on the pipeline targets; after a filter or an earlier `OneQubit` / `BringUp` step it runs only on the qubits still selected.
+- A `OneQubit` step that comes first runs on the run's targets; after a filter or an earlier `OneQubit` / `BringUp` step it runs only on the qubits still selected.
 - Give every calibration step a distinct `step_id`; two steps of the same type need one.
 - Put values into a call's `run` / `input` only when the user asked for them; otherwise leave QDash's defaults.
 - A failed call stops that target's later calls in the step unless the step sets `continue_on_failure` or the call sets `on_failure: "continue"`; `on_failure: "stop"` keeps a prerequisite such as `Configure` fail-fast. Other targets are not affected.
-- A pipeline takes the project execution lock. Check `qdash_list_executions` for a running execution before starting one.
-- Prefer short pipelines (one or two steps) when the next step depends on the result: run, inspect results and figures, then compose the next spec. Calibrated parameters persist in QDash between executions, so a later spec continues from the earlier one. Retries and branches are your decision between executions, not something the spec expresses.
+- A calibration run takes the project execution lock. Check `qdash_list_executions` for a running execution before starting one.
+- Prefer short calibration runs (one or two steps) when the next step depends on the result: run, inspect results and figures, then compose the next spec. Calibrated parameters persist in QDash between executions, so a later spec continues from the earlier one. Retries and branches are your decision between executions, not something the spec expresses.
 
 ## Offline spectroscopy reanalysis
 
@@ -221,17 +221,17 @@ Rules:
 
 - They are read-only: no approval, no execution lock, and Code Mode scripts may call them. A script receives the outputs, not the image; pass `includeImage: false` from a script.
 - Direct calls return the marked figure as image content (`includeImage` defaults to true). It is recorded under the source task's name, so a following `qcal_evaluate` with the same `task_name` evaluates the reanalyzed figure. When QDash cannot render the image, the result says so and the outputs are still returned; do not call `qcal_evaluate` then, because it would evaluate an older stored figure of the task instead.
-- The outputs are candidates, not calibrated values: nothing is written. Use them as `input` overrides of a short pipeline that confirms them on hardware before anything is committed.
+- The outputs are candidates, not calibrated values: nothing is written. Use them as `input` overrides of a short calibration run that confirms them on hardware before anything is committed.
 - Reanalysis only helps when the stored figure shows the feature. A missing or noisy feature needs a new measurement with different run settings instead.
 
 ## Authoring a flow
 
-A flow is a Python module with one `@calibration_flow` function (from `qdash.workflow`; older flows use Prefect's `@flow`) that QDash runs on its workflow worker, with hardware and database access. Its body resolves the context and runs calibrations in the launch's calibration session: `session = CalibrationSession.from_context(resolve_calib_context(username, chip_id, project_id=project_id))`, then `session.run(targets=..., steps=...)` with targets and steps imported from `qdash.calibration` (the same definitions a pipeline spec has). Keep the `flow_name` and `project_id` parameters in the signature, because QDash injects them at launch, but do not pass `flow_name` to `run`: the run is named after the launched saved flow and reads that flow's saved defaults on its own. `@calibration_flow(session_name="...")` names the calibration session QDash creates for a launch that names none; write it as a string literal. `CalibService` was removed: rewrite a saved flow that still imports it to `CalibrationSession` before running it. Pipelines (above) cover ordered task lists without code; write a flow only when the user needs logic a pipeline cannot express: loops until convergence, branching on results, custom parameter sweeps.
+A flow is a Python module with one `@calibration_flow` function (from `qdash.workflow`; older flows use Prefect's `@flow`) that QDash runs on its workflow worker, with hardware and database access. Its body resolves the context and runs calibrations in the launch's calibration session: `session = CalibrationSession.from_context(resolve_calib_context(username, chip_id, project_id=project_id))`, then `session.run(targets=..., steps=...)` with targets and steps imported from `qdash.calibration` (the same definitions a calibration spec has). Keep the `flow_name` and `project_id` parameters in the signature, because QDash injects them at launch, but do not pass `flow_name` to `run`: the run is named after the launched saved flow and reads that flow's saved defaults on its own. `@calibration_flow(session_name="...")` names the calibration session QDash creates for a launch that names none; write it as a string literal. `CalibService` was removed: rewrite a saved flow that still imports it to `CalibrationSession` before running it. CalibrationRuns (above) cover ordered task lists without code; write a flow only when the user needs logic a calibration run cannot express: loops until convergence, branching on results, custom parameter sweeps.
 
 Workflow:
 
 1. Start from what exists. `qdash_query` with `flow_templates` lists the templates and `flow_template` returns one with its code; `qdash_get_flow` returns a saved flow; `flow_helper_files` / `flow_helper_file` show the helpers templates import. Keep the template's structure: its imports, the `@calibration_flow` decorator and signature, and the explicit context and session construction.
-2. Write the module. Name the decorated function like the flow unless the user wants otherwise. Task and parameter names must come from `qdash_get_pipeline_catalog` and the template; do not invent them. When a shell workspace is available, draft the file there and run `python -m py_compile` on it before showing it.
+2. Write the module. Name the decorated function like the flow unless the user wants otherwise. Task and parameter names must come from `qdash_get_calibration_catalog` and the template; do not invent them. When a shell workspace is available, draft the file there and run `python -m py_compile` on it before showing it.
 3. Show the user the complete code and the chip it is for, then `qdash_save_flow`. QDash checks the decorated function, formats the file, registers a Prefect deployment, and replaces a flow of the same name. A rejection comes back as text with QDash's reason; fix the code and save again.
 4. Saving does not run anything. Run it only when the user asks: `qdash_execute_flow` with the flow's parameters (confirmation-gated, takes the project execution lock), then `qdash_wait_execution`.
 

@@ -43,7 +43,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 RECONCILE_TIMEOUT_SECONDS = 5.0
-# How often a lock-status poll checks Prefect for running owners and pipeline reservations.
+# How often a lock-status poll checks Prefect for running owners and calibration run reservations.
 # The UI polls every few seconds per client; scheduled and cancelling owners are checked on
 # every poll, and conflicts and the lifecycle sweep reconcile everything unthrottled.
 RUNNING_LOCK_RECONCILE_INTERVAL_SECONDS = 30.0

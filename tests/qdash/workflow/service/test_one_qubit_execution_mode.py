@@ -17,7 +17,7 @@ from qdash.workflow.service.steps import (
     ConfigureAll,
     OneQubit,
 )
-from qdash.workflow.service.steps.pipeline import StepContext
+from qdash.workflow.service.steps.sequence import StepContext
 from qdash.workflow.service.targets import MuxTargets
 from tests.qdash.workflow.calibration_session_fake import install_fake_session
 from tests.qdash.workflow.template_modules import import_template

@@ -15,7 +15,7 @@ class ReportedLaunchOrigin(UniversalBaseModel):
     source: LaunchSource
     tool: str = pydantic.Field()
     """
-    The tool that made the request, such as qdash_run_pipeline
+    The tool that made the request, such as qdash_run_calibration
     """
 
     client: typing.Optional[str] = pydantic.Field(default=None)

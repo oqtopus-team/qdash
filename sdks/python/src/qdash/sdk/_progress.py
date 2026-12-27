@@ -32,11 +32,11 @@ if TYPE_CHECKING:
         CalibrationRunStateResponse,
     )
     from qdash.sdk._generated.types.execution_response_detail import ExecutionResponseDetail
-    from qdash.sdk._generated.types.pipeline_progress import PipelineProgress
+    from qdash.sdk._generated.types.run_progress import RunProgress
 
 __all__ = ["ProgressState", "WaitProgress", "state_not_found", "state_of_detail", "state_of_run"]
 
-# Step statuses after which the step does nothing more; mirrors the server's pipeline progress.
+# Step statuses after which the step does nothing more; mirrors the server's run progress.
 _ENDED_STEP_STATUSES = frozenset(
     {"completed", "failed", "cancelled", "canceled", "crashed", "skipped", "not_recorded"}
 )
@@ -62,8 +62,8 @@ def state_not_found() -> ProgressState:
     return ProgressState("not found yet")
 
 
-def _pipeline_details(pipeline: PipelineProgress) -> list[str]:
-    steps = list(pipeline.steps or [])
+def _run_progress_details(progress: RunProgress) -> list[str]:
+    steps = list(progress.steps or [])
     if not steps:
         return []
     statuses = [str(step.status).lower() for step in steps]
@@ -90,11 +90,11 @@ def _pipeline_details(pipeline: PipelineProgress) -> list[str]:
 def state_of_detail(status: str, detail: ExecutionResponseDetail) -> ProgressState:
     """The state an execution read shows; ``status`` is the whole run's, as the wait decides.
 
-    Pipeline progress gives step counts and the running step's task counts. An execution
+    Run progress gives step counts and the running step's task counts. An execution
     without it is the whole run, so its own recorded tasks are counted.
     """
-    if detail.pipeline is not None:
-        return ProgressState(status, tuple(_pipeline_details(detail.pipeline)))
+    if detail.run_progress is not None:
+        return ProgressState(status, tuple(_run_progress_details(detail.run_progress)))
     tasks = list(detail.task or [])
     if not tasks:
         return ProgressState(status)
@@ -117,8 +117,8 @@ def state_of_run(state: CalibrationRunStateResponse) -> ProgressState:
         and status not in _QUIET_REASON_STATUSES
     ):
         details.append(state.flow_status_reason)
-    if state.pipeline is not None:
-        details.extend(_pipeline_details(state.pipeline))
+    if state.run_progress is not None:
+        details.extend(_run_progress_details(state.run_progress))
     elif state.executions is not None and len(state.executions) > 0:
         open_count = sum(
             1

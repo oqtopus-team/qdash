@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
-from test_sdk_session import CHIP, Server, execute_body, pipeline, validate_body
+from test_sdk_session import CHIP, Server, example_spec, execute_body, validate_body
 
 from qdash.sdk import (
     ApiError,
@@ -117,14 +117,10 @@ def test_generated_resources_raise_api_errors_once(status: int, raised: type[Api
 )
 def test_helpers_map_statuses_to_sdk_errors(status: int, raised: type[QDashApiError]) -> None:
     server = Server(
-        {
-            ("POST", "/calibration-pipelines/validate"): [
-                httpx.Response(status, json={"detail": "x"})
-            ]
-        }
+        {("POST", "/calibration-runs/validate"): [httpx.Response(status, json={"detail": "x"})]}
     )
     with pytest.raises(raised) as error:
-        server.session().pipelines.validate(pipeline(), chip_id=CHIP)
+        server.session().calibration_runs.validate(example_spec(), chip_id=CHIP)
 
     assert type(error.value) is raised
     assert isinstance(error.value, ApiError)
@@ -137,16 +133,16 @@ def test_helpers_map_statuses_to_sdk_errors(status: int, raised: type[QDashApiEr
 def test_execute_is_sent_once_after_an_error_status(status: int) -> None:
     server = Server(
         {
-            ("POST", "/calibration-pipelines/execute"): [
+            ("POST", "/calibration-runs/execute"): [
                 httpx.Response(status, headers={"Retry-After": "0"}, json={"detail": "busy"}),
                 httpx.Response(202, json=execute_body()),
             ]
         }
     )
     with pytest.raises(QDashApiError):
-        server.session().pipelines.execute(pipeline(), chip_id=CHIP)
+        server.session().calibration_runs.execute(example_spec(), chip_id=CHIP)
 
-    assert server.paths() == [("POST", "/calibration-pipelines/execute")]
+    assert server.paths() == [("POST", "/calibration-runs/execute")]
 
 
 def test_writes_are_sent_once_after_a_read_timeout() -> None:
@@ -160,14 +156,14 @@ def test_writes_are_sent_once_after_a_read_timeout() -> None:
     http_client = httpx.Client(transport=httpx.MockTransport(timeout))
     qdash = QDash(config, http_client=http_client)
     with pytest.raises(QDashTransportError):
-        qdash.pipelines.execute(pipeline(), chip_id=CHIP)
+        qdash.calibration_runs.execute(example_spec(), chip_id=CHIP)
     with pytest.raises(QDashTransportError):
         qdash.workflows.run("check_t1")
     with pytest.raises(httpx.ReadTimeout):
         qdash.api.flow.execute_flow("check_t1", parameters={})
 
     assert [r.url.path for r in requests] == [
-        "/calibration-pipelines/execute",
+        "/calibration-runs/execute",
         "/flows/check_t1/execute",
         "/flows/check_t1/execute",
     ]
@@ -209,17 +205,15 @@ def test_helper_reads_retry_transient_statuses_within_read_attempts() -> None:
 
 
 def test_a_response_that_does_not_parse_is_a_transport_error() -> None:
-    server = Server(
-        {("POST", "/calibration-pipelines/validate"): [httpx.Response(200, json={"x": 1})]}
-    )
+    server = Server({("POST", "/calibration-runs/validate"): [httpx.Response(200, json={"x": 1})]})
     with pytest.raises(QDashTransportError, match="did not match the API schema"):
-        server.session().pipelines.validate(pipeline(), chip_id=CHIP)
+        server.session().calibration_runs.validate(example_spec(), chip_id=CHIP)
 
 
 def test_responses_keep_fields_a_newer_server_adds() -> None:
     body = {**validate_body(), "added_later": {"x": 1}}
-    server = Server({("POST", "/calibration-pipelines/validate"): [httpx.Response(200, json=body)]})
-    result = server.session().pipelines.validate(pipeline(), chip_id=CHIP)
+    server = Server({("POST", "/calibration-runs/validate"): [httpx.Response(200, json=body)]})
+    result = server.session().calibration_runs.validate(example_spec(), chip_id=CHIP)
 
     assert result.valid is True
     assert result.model_extra == {"added_later": {"x": 1}}
@@ -349,11 +343,14 @@ def test_from_profile_owns_a_client_with_the_configured_transport(tmp_path: Path
 
 def test_validate_body_is_the_strict_spec() -> None:
     server = Server(
-        {("POST", "/calibration-pipelines/validate"): [httpx.Response(200, json=validate_body())]}
+        {("POST", "/calibration-runs/validate"): [httpx.Response(200, json=validate_body())]}
     )
-    server.session().pipelines.validate(pipeline(), chip_id=CHIP)
+    server.session().calibration_runs.validate(example_spec(), chip_id=CHIP)
 
-    assert json.loads(server.requests[0].content) == {"chip_id": CHIP, "spec": pipeline().to_spec()}
+    assert json.loads(server.requests[0].content) == {
+        "chip_id": CHIP,
+        "spec": example_spec().to_spec(),
+    }
 
 
 def test_run_reattaches_to_a_dispatched_execution() -> None:
@@ -421,13 +418,15 @@ def test_a_pipeline_run_outside_its_session_is_unknown_and_not_retried() -> None
             ("GET", "/calibration-sessions/cs-1"): [
                 httpx.Response(200, json=calibration_session_body())
             ],
-            ("POST", "/calibration-pipelines/execute"): [httpx.Response(202, json=execute_body())],
+            ("POST", "/calibration-runs/execute"): [httpx.Response(202, json=execute_body())],
         }
     )
-    with pytest.raises(RuntimeError, match="Pipeline result unknown"):
-        server.session().pipelines.execute(pipeline(), chip_id=CHIP, calibration_session_id="cs-1")
+    with pytest.raises(RuntimeError, match="Calibration run result unknown"):
+        server.session().calibration_runs.execute(
+            example_spec(), chip_id=CHIP, calibration_session_id="cs-1"
+        )
 
-    assert server.paths().count(("POST", "/calibration-pipelines/execute")) == 1
+    assert server.paths().count(("POST", "/calibration-runs/execute")) == 1
 
 
 def test_a_session_on_another_chip_dispatches_nothing() -> None:
@@ -441,7 +440,9 @@ def test_a_session_on_another_chip_dispatches_nothing() -> None:
         }
     )
     with pytest.raises(ValueError, match="preflight failed"):
-        server.session().pipelines.execute(pipeline(), chip_id=CHIP, calibration_session_id="cs-1")
+        server.session().calibration_runs.execute(
+            example_spec(), chip_id=CHIP, calibration_session_id="cs-1"
+        )
 
     assert server.paths() == [("GET", "/calibration-sessions/cs-1")]
 

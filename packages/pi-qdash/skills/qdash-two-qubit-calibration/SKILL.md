@@ -33,7 +33,7 @@ Both qubits of a pair need current single-qubit calibration in the same cooldown
 | These pairs in groups and an order they wrote | `two_qubit_manual_rounds` |
 | Couplings among candidate qubits, chosen by QDash | `two_qubit` |
 | Single-qubit and two-qubit calibration of whole MUXes | `full_calibration` or `fast_full_calibration` |
-| A shorter, high-fidelity ZX90 searched adaptively on one directed pair | Ordinary pipelines guided by `qdash-zx90-optimization` |
+| A shorter, high-fidelity ZX90 searched adaptively on one directed pair | Ordinary calibration runs guided by `qdash-zx90-optimization` |
 
 - `two_qubit_pairs` takes `coupling_pairs`. The scheduler groups them for parallel runs and never
   adds, drops, or reverses a pair. A pair that is not a chip coupling in the written direction
@@ -49,7 +49,7 @@ Both qubits of a pair need current single-qubit calibration in the same cooldown
   the way `two_qubit` does.
 
 When the user names pairs, do not substitute `two_qubit` or a schedule generated from their
-qubits: the schedule may drop a pair or run it in the other direction. In a pipeline,
+qubits: the schedule may drop a pair or run it in the other direction. In a calibration run,
 exact pairs need a `TwoQubit` step with `execution_mode` `manual`, an explicit `tasks` list, and
 the rounds the user approved; an automatic step generates its own schedule. Running exact pairs with automatic
 grouping needs a flow saved from `two_qubit_pairs`.
@@ -58,7 +58,7 @@ grouping needs a flow saved from `two_qubit_pairs`.
 
 List templates with `qdash_query` action `flow_templates`, read one with action `flow_template`,
 and check `qdash_list_flows` for a flow the user saved from it. Read the chain's tasks with
-`qdash_get_pipeline_catalog` and `taskNames` for prerequisites, and with
+`qdash_get_calibration_catalog` and `taskNames` for prerequisites, and with
 `qdash_get_task_knowledge` before interpreting any result or figure.
 
 ## Judge the result
@@ -91,12 +91,12 @@ unclear or would exceed that scope.
 
 ## Running
 
-Saved flows run with `qdash_execute_flow`; a pipeline follows the `qdash` skill. Both are
+Saved flows run with `qdash_execute_flow`; a calibration run follows the `qdash` skill. Both are
 confirmation-gated, take the project execution lock, and write the results of completed tasks to
 QDash directly. Agent calibration sessions target qubits only, so coupling calibration runs
-through flows or pipelines.
+through flows or calibration runs.
 
-Use a pipeline in place of a template only after checking that it preserves the template's
+Use a calibration run in place of a template only after checking that it preserves the template's
 configuration, session boundaries, target selection, failure filtering, and coupling schedule
-semantics. Validate the resulting spec with `qdash_plan_pipeline` before execution. If those
+semantics. Validate the resulting spec with `qdash_validate_calibration_spec` before execution. If those
 semantics cannot be represented, use the saved template flow.

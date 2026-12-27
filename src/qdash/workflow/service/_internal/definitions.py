@@ -1,6 +1,6 @@
 """Turning :mod:`qdash.calibration` definitions into the worker's runtime targets and steps.
 
-A definition is serialized to the pipeline spec's JSON, validated with the server's spec
+A definition is serialized to the calibration spec's JSON, validated with the server's spec
 model and built by :func:`~qdash.workflow.service._internal.spec_builder.build_step`, exactly as a
 spec the SDK sent is, so a definition means the same thing in a script and in a workflow.
 
@@ -23,7 +23,7 @@ from qdash.calibration import (
     step_spec,
     targets_spec,
 )
-from qdash.datamodel.calibration_pipeline import PipelineStep, PipelineTargets
+from qdash.datamodel.calibration_spec import CalibrationSpecStep, CalibrationSpecTargets
 from qdash.datamodel.task_call import worker_call
 
 if TYPE_CHECKING:
@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
 __all__ = ["runtime_steps", "runtime_target"]
 
-_STEP_ADAPTER: TypeAdapter[Any] = TypeAdapter(PipelineStep)
+_STEP_ADAPTER: TypeAdapter[Any] = TypeAdapter(CalibrationSpecStep)
 
 
 def runtime_target(targets: Any) -> Target:
@@ -43,7 +43,7 @@ def runtime_target(targets: Any) -> Target:
     if isinstance(targets, Target):
         return targets
     if isinstance(targets, CalibrationTargets | Mapping):
-        return build_target(PipelineTargets.model_validate(targets_spec(targets)))
+        return build_target(CalibrationSpecTargets.model_validate(targets_spec(targets)))
     raise TypeError(
         "targets must be QubitTargets, MuxTargets or CouplingTargets from qdash.calibration, "
         f"got {type(targets).__name__}"

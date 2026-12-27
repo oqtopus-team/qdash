@@ -8,6 +8,6 @@
 import type { FlowTargetOverride } from './flowTargetOverride';
 
 /**
- * Targets for this run, overriding the initial targets of every CalibrationSession.run and pipeline
+ * Targets for this run, overriding the initial targets of every CalibrationSession.run
  */
 export type ExecuteFlowRequestTargetOverride = FlowTargetOverride | null;

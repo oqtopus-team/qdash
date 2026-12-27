@@ -38,7 +38,7 @@ export const REVIEWED_WRITE_TOOL_NAMES = [
   "qdash_update_forum_post",
   "qdash_create_forum_evidence_reply",
   "qdash_create_forum_image_reply",
-  "qdash_run_pipeline",
+  "qdash_run_calibration",
   "qdash_save_flow",
   "qdash_execute_flow",
   "qdash_save_metric_script",
@@ -75,8 +75,8 @@ export const REVIEWED_WRITE_TOOL_NAMES = [
  * `qdash_record_calibration_decision` is its counterpart for a calibration
  * session: it only appends a decision to the audit of a calibration session the
  * signed-in user created (QDash checks the creator and every cited record). It
- * starts no run and changes no calibration; each pipeline run stays a reviewed
- * `qdash_run_pipeline` call.
+ * starts no run and changes no calibration; each calibration run stays a reviewed
+ * `qdash_run_calibration` call.
  */
 export const SESSION_GRANTED_WRITE_TOOL_NAMES = [
   "qdash_run_agent_session_step",
@@ -122,7 +122,7 @@ export const NESTED_READ_TOOL_NAMES = [
   "qdash_get_execution",
   "qdash_get_flow",
   "qdash_get_forum_post",
-  "qdash_get_pipeline_catalog",
+  "qdash_get_calibration_catalog",
   "qdash_get_provenance_stats",
   "qdash_get_task_knowledge",
   "qdash_get_task_result",
@@ -146,7 +146,7 @@ export const NESTED_READ_TOOL_NAMES = [
   "qdash_list_forum_replies",
   "qdash_list_task_results",
   "qdash_plan_calibration",
-  "qdash_plan_pipeline",
+  "qdash_validate_calibration_spec",
   "qdash_query",
   "qdash_reanalyze_qubit_spectroscopy",
   "qdash_reanalyze_resonator_spectroscopy",
@@ -163,16 +163,16 @@ export const NESTED_READ_TOOL_NAMES = [
  * pi-qdash tools that persist a proposal and nothing else, which code mode
  * scripts may call.
  *
- * `qdash_create_pipeline_plan` stores a validated calibration pipeline spec
+ * `qdash_create_calibration_plan` stores a validated calibration spec
  * as an immutable, expiring plan of the signed-in user. It is not a read (it
  * writes a record, so it is never `readOnlyHint`), but it has no operational
  * authority: it starts no run, reserves no hardware, joins no calibration
  * session, and approves nothing. Running a plan stays a direct, reviewed
- * `qdash_run_pipeline` call whose approval shows the plan the host fetched.
+ * `qdash_run_calibration` call whose approval shows the plan the host fetched.
  * Each call's idempotency key derives from its tool call id, so a replayed
  * call returns the plan it stored instead of storing another.
  */
-export const NESTED_PROPOSAL_TOOL_NAMES = ["qdash_create_pipeline_plan"] as const;
+export const NESTED_PROPOSAL_TOOL_NAMES = ["qdash_create_calibration_plan"] as const;
 
 /**
  * pi-qdash tools the model is not offered until it loads them with
@@ -190,11 +190,11 @@ export const DEFERRED_TOOL_NAMES = [
   // CSV and multi-series timeseries analysis.
   "qdash_inspect_timeseries_csv",
   "qdash_compare_timeseries",
-  // Pipelines, execution comparison and waiting, provenance.
-  "qdash_get_pipeline_catalog",
-  "qdash_plan_pipeline",
-  "qdash_create_pipeline_plan",
-  "qdash_run_pipeline",
+  // CalibrationRuns, execution comparison and waiting, provenance.
+  "qdash_get_calibration_catalog",
+  "qdash_validate_calibration_spec",
+  "qdash_create_calibration_plan",
+  "qdash_run_calibration",
   "qdash_wait_execution",
   "qdash_compare_executions",
   "qdash_get_provenance_stats",
@@ -439,7 +439,7 @@ export const MAX_NESTED_DATA_BYTES = 512 * 1024;
 
 /** What the model reads when a script tried a tool it may not call. */
 export function nestedBlockMessage(name: string): string {
-  return `${name} cannot be called from a code mode script: scripts may only call QDash's read-only tools and qdash_create_pipeline_plan. Call ${name} directly instead; write tools then ask the user for approval.`;
+  return `${name} cannot be called from a code mode script: scripts may only call QDash's read-only tools and qdash_create_calibration_plan. Call ${name} directly instead; write tools then ask the user for approval.`;
 }
 
 /**
@@ -463,11 +463,11 @@ export const QDASH_TOOL_NAMESPACE = {
   description:
     "QDash calibration data read as the signed-in user: chips, qubits, couplings, executions, task results, metrics, time series, flows, forum posts, and source. Each tool resolves to its redacted response data as an already parsed JavaScript value.",
   instructions: [
-    "Scripts can call only QDash's audited read-only tools and qdash_create_pipeline_plan, which stores a validated pipeline spec as an expiring plan and returns it with its plan_id; it runs nothing and approves nothing. Write tools (qdash_run_pipeline included), waits, figures, charts, and evaluation tools are called directly, outside a script; write tools then ask the user for approval.",
+    "Scripts can call only QDash's audited read-only tools and qdash_create_calibration_plan, which stores a validated calibration spec as an expiring plan and returns it with its plan_id; it runs nothing and approves nothing. Write tools (qdash_run_calibration included), waits, figures, charts, and evaluation tools are called directly, outside a script; write tools then ask the user for approval.",
     "A tool resolves to the response data its text answer summarizes, not truncated, as a JavaScript value (an object or array, already parsed): read its fields directly and do not call JSON.parse on it. Print a small sample with JSON.stringify first when you do not know its shape.",
     `One call may hand a script at most ${MAX_NESTED_DATA_BYTES} bytes of JSON; a larger response fails the call. Narrow it with a chip, qubit, task, time range, or limit, or split it into several calls.`,
     "Deferred read tools can be called from a script without loading them with tool_search first.",
-    "qdash.calibration holds pure builders for calibration pipeline specs, the same as @oqtopus-team/qdash-sdk/calibration: taskCall, qubitTargets, muxTargets, couplingTargets, one builder per step type (configureAll, bringUp, oneQubit, filterByStatus, filterByMetric, generateCRSchedule, twoQubit), calibrationStep(type, fields), sweep.{values, linspace, logspace, arange, range}, and calibrationSpec(targets, steps, { name, default_run_parameters, tags }). Fields use the spec's snake_case names; a field left undefined is left out. They call no tool: validate the result with tools.qdash_plan_pipeline({ spec }), store it with tools.qdash_create_pipeline_plan({ spec }), and print its plan_id so a direct qdash_run_pipeline({ chipId, planId }) runs it after the user approves the plan the host shows.",
+    "qdash.calibration holds pure builders for calibration specs, the same as @oqtopus-team/qdash-sdk/calibration: taskCall, qubitTargets, muxTargets, couplingTargets, one builder per step type (configureAll, bringUp, oneQubit, filterByStatus, filterByMetric, generateCRSchedule, twoQubit), calibrationStep(type, fields), sweep.{values, linspace, logspace, arange, range}, and calibrationSpec(targets, steps, { name, default_run_parameters, tags }). Fields use the spec's snake_case names; a field left undefined is left out. They call no tool: validate the result with tools.qdash_validate_calibration_spec({ spec }), store it with tools.qdash_create_calibration_plan({ spec }), and print its plan_id so a direct qdash_run_calibration({ chipId, planId }) runs it after the user approves the plan the host shows.",
   ].join("\n"),
 } as const;
 

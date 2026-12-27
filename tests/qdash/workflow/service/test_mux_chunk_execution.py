@@ -667,7 +667,7 @@ def test_bringup_passes_max_parallel_workers_to_the_strategy(
 ) -> None:
     from qdash.workflow.service._internal.execution import one_qubit_strategy
     from qdash.workflow.service.steps import bringup
-    from qdash.workflow.service.steps.pipeline import StepContext
+    from qdash.workflow.service.steps.sequence import StepContext
     from qdash.workflow.service.targets import MuxTargets
 
     configs: list[OneQubitConfig] = []
@@ -697,7 +697,7 @@ def test_bringup_passes_max_parallel_workers_to_the_strategy(
 
 def test_bringup_parallel_batch_needs_mux_targets(monkeypatch: pytest.MonkeyPatch) -> None:
     from qdash.workflow.service.steps import bringup
-    from qdash.workflow.service.steps.pipeline import StepContext
+    from qdash.workflow.service.steps.sequence import StepContext
     from qdash.workflow.service.targets import QubitTargets
 
     monkeypatch.setattr(bringup, "get_run_logger", FakeLogger)

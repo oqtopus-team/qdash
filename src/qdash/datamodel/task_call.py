@@ -1,4 +1,4 @@
-"""Task calls: one invocation of a calibration task inside a pipeline step.
+"""Task calls: one invocation of a calibration task inside a calibration step.
 
 A step runs an ordered list of :class:`TaskCall` entries on each of its targets.
 The same task may appear several times in one step, for example a coarse and a
@@ -36,7 +36,7 @@ qubit 0 never stops qubit 1.
 
 The fields are those of :class:`qdash.calibration.TaskCall`, which the SDK and flow
 authors write; this module only depends on it and ``qdash.datamodel`` so the API
-validates a declarative pipeline spec with the same model the worker runs.
+validates a declarative calibration spec with the same model the worker runs.
 """
 
 from __future__ import annotations

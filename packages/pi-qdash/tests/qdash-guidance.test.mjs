@@ -109,12 +109,12 @@ test("a broad calibration asks agentic or workflow once, and the answer approves
   );
   assert.match(
     rule,
-    /as a workflow, where the whole sequence \(a saved template or flow, or a composed pipeline\) is set out for review first/,
+    /as a workflow, where the whole sequence \(a saved template or flow, or a composed calibration run\) is set out for review first/,
   );
   assert.match(rule, /When neither the request, the conversation, nor the host's context settles which one/);
   assert.match(
     rule,
-    /ask one short question with those two options before you create an agent session or compose, save, or run a flow or pipeline/,
+    /ask one short question with those two options before you create an agent session or compose, save, or run a flow or calibration run/,
   );
   // Explicit wording and an earlier answer are reused, not asked again.
   assert.match(rule, /keep the answer for the rest of the conversation/);
@@ -137,16 +137,16 @@ test("the calibration skills carry the same execution-mode choice", () => {
   assert.match(SKILL, /For single-qubit calibration both paths fit/);
   assert.match(
     SKILL,
-    /ask once, with those two options, before creating a session or composing,\nsaving, or running a flow or pipeline/,
+    /ask once, with those two options, before creating a session or composing,\nsaving, or running a flow or calibration run/,
   );
   assert.match(
     SKILL,
-    /A workflow does not have to be a new pipeline: a saved\ntemplate or flow that fits the goal is the simpler choice/,
+    /A workflow does not have to be a new spec: a saved\ntemplate or flow that fits the goal is the simpler choice/,
   );
   assert.match(SKILL, /a read of stored\nresults, or a remeasurement of one property such as T1 needs no question/);
   assert.match(SKILL, /it approves no write, so each path's own approvals still apply/);
   // Neither path is a fallback for the other.
-  assert.match(SKILL, /Do not run the same task through a flow or pipeline instead/);
+  assert.match(SKILL, /Do not run the same task through a flow or calibration run instead/);
   assert.match(SKILL, /is reported, not routed into an agent session; changing path is\nthe user's decision/);
   const oneQubit = readFileSync(new URL("../skills/qdash-one-qubit-calibration/SKILL.md", import.meta.url), "utf8");
   assert.match(

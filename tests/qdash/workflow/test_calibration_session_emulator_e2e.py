@@ -16,10 +16,8 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 from qdash.calibration import CalibrationResult
-from qdash.dbmodel.calibration_session import (
-    CalibrationPipelineRunDocument,
-    CalibrationSessionDocument,
-)
+from qdash.dbmodel.calibration_session import CalibrationSessionDocument
+from qdash.dbmodel.run import RunDocument
 from qdash.repository import MongoExecutionRepository
 from tests.qdash.workflow.saved_flows import load_saved_flow_module
 from tests.qdash.workflow.test_calibration_run_grouping_emulator_e2e import (
@@ -205,7 +203,7 @@ class TestCalibrationSessionInASavedFlow:
         assert set(first.steps) == {"bringup"} and set(second.steps) == {"rabi"}
         assert first["candidate_qids"] == ["0"]  # the legacy result dictionary stays readable
         assert CalibrationSessionDocument.find_all().count() == 1
-        assert CalibrationPipelineRunDocument.find_all().count() == 1
+        assert RunDocument.find_all().count() == 1
 
     def test_an_explicit_session_keeps_its_own_name(
         self,
@@ -249,7 +247,7 @@ class TestCalibrationSessionInASavedFlow:
         [session] = CalibrationSessionDocument.find_all().to_list()
         assert session.calibration_session_id == "cs-flow-fr-sched"
         assert session.objective == SESSION_NAME
-        [recorded] = CalibrationPipelineRunDocument.find_all().to_list()
+        [recorded] = RunDocument.find_all().to_list()
         assert recorded.trigger == "schedule"
         assert first.run_id == second.run_id == recorded.run_id
         assert first.calibration_session_id == "cs-flow-fr-sched"

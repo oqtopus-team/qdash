@@ -283,7 +283,7 @@ decides what is offered, with these MCP annotations:
 | --- | --- | --- | --- | --- |
 | Read | `REMOTE_READ_TOOL_NAMES` | true | false | true |
 | Wait | `REMOTE_WAIT_TOOL_NAMES` (`qdash_wait_execution`, ...) | true | false | true |
-| Proposal | `qdash_create_pipeline_plan` | false | false | false |
+| Proposal | `qdash_create_calibration_plan` | false | false | false |
 | Session-granted write | `SESSION_GRANTED_WRITE_TOOL_NAMES` | false | false | false |
 | Reviewed write | `REVIEWED_WRITE_TOOL_NAMES` | false | true | false |
 
@@ -298,7 +298,7 @@ Agent Runtime. Read-only, the remote endpoint is stateless (see
 
 - **Reviewed writes ask the user through MCP elicitation.** Before a reviewed write runs, the
   server snapshots its validated arguments (`canonicalArgs`), refuses a call QDash would refuse
-  (`preApprovalProblems`), fetches the stored plan a `qdash_run_pipeline` call names as the
+  (`preApprovalProblems`), fetches the stored plan a `qdash_run_calibration` call names as the
   caller, and sends the client a form with pi-qdash's review text (`gateDialogMessage`) and one
   `approve` checkbox, unchecked by default. The write runs once, with exactly the approved
   arguments and plan, only when the user accepts with `approve: true`. A decline, a cancel,
@@ -374,7 +374,7 @@ capability is the `tools` object.
 - **Strict read-only tools.** `tools` holds only the tools pi-qdash's
   [`tool-policy.ts`](../pi-qdash/extensions/lib/policy/tool-policy.ts) lists in
   `NESTED_READ_TOOL_NAMES` that remote MCP also offers as reads (`isRemoteReadTool`), minus
-  every write, session-granted write, plan proposal (`qdash_create_pipeline_plan`), wait,
+  every write, session-granted write, plan proposal (`qdash_create_calibration_plan`), wait,
   figure tool, and refused read (`qdash_raw_get`, `qdash_config_info`); see
   `isCodeModeScriptTool`. Nothing a script runs needs or asks for an approval.
 - **Caller scope.** Every call drops `profile`, `configPath`, and `useEnv`, is validated and

@@ -14,8 +14,8 @@ from qdash.dbmodel.agent_session import AgentSessionDocument
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 from qdash.repository import calibration_audit, decision_ledger
-from qdash.repository.calibration_pipeline_plan import (
-    CalibrationPipelinePlanRecord,
+from qdash.repository.calibration_plan import (
+    CalibrationPlanRecord,
     PlanAlreadyRecorded,
     insert_plan,
 )
@@ -73,7 +73,7 @@ def test_session_reads_order_records_and_leave_agent_actions_out(init_db: Any) -
     assert [run.run_id for run in runs] == ["run-a", "run-b"]
     assert [d.decision_id for d in decisions] == ["d-1", "d-2"]
     assert calibration_audit.count_children("proj-1", "cs-1") == {
-        "pipeline_runs": 2,
+        "runs": 2,
         "agent_sessions": 1,
         "decisions": 2,
     }
@@ -162,8 +162,8 @@ def test_a_plan_with_a_taken_creation_scope_is_refused(
     def refuse(_self: object) -> None:
         raise DuplicateKeyError("plan_creation_scope_unique")
 
-    monkeypatch.setattr(CalibrationPipelinePlanRecord, "insert", refuse)
-    plan = CalibrationPipelinePlanRecord.model_construct(plan_id="cpp-2")
+    monkeypatch.setattr(CalibrationPlanRecord, "insert", refuse)
+    plan = CalibrationPlanRecord.model_construct(plan_id="cpp-2")
 
     with pytest.raises(PlanAlreadyRecorded, match="cpp-2"):
         insert_plan(plan)

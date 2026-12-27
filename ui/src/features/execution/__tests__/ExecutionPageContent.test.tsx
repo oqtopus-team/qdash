@@ -304,8 +304,8 @@ describe("ExecutionPageContent cancel confirmation", () => {
         chip_id: "chip-1",
         objective: "Bring up qubits",
         status: "open",
-        via: "pipeline_run",
-        pipeline_run_id: "cpr-1",
+        via: "calibration_run",
+        calibration_run_id: "cpr-1",
       },
     };
     await render(<ExecutionPageContent />);
@@ -742,7 +742,7 @@ const CALIBRATION_ROW = {
     closed_at: "2026-06-05T02:00:00Z",
     targets: ["0", "1", "0-1"],
     counts: {
-      pipeline_runs: 2,
+      runs: 2,
       agent_sessions: 1,
       executions: 3,
       executions_in_filter: 3,
@@ -755,10 +755,10 @@ const CALIBRATION_ROW = {
     latest_activity_at: "2026-06-05T00:00:00Z",
     recommendation: null,
   },
-  pipeline_runs: [
+  runs: [
     {
       run_id: "cpr-1",
-      pipeline_name: "zx90_q0_q1_c03",
+      run_name: "zx90_q0_q1_c03",
       dispatch_status: "dispatched",
       requested_by: "alice",
       requested_at: "2026-06-04T01:00:00Z",
@@ -779,7 +779,7 @@ const CALIBRATION_ROW = {
     },
     {
       run_id: "cpr-2",
-      pipeline_name: "zx90_q0_q1_c04",
+      run_name: "zx90_q0_q1_c04",
       dispatch_status: "rejected",
       requested_by: "alice",
       requested_at: "2026-06-04T02:00:00Z",
@@ -790,7 +790,7 @@ const CALIBRATION_ROW = {
       executions_in_filter: 0,
     },
   ],
-  pipeline_runs_omitted: 0,
+  runs_omitted: 0,
   nested_agent_sessions: [
     {
       agent_session: SESSION_ROW.agent_session,
@@ -877,7 +877,7 @@ const AUTOMATIC_ROW = {
     closed_at: null,
     targets: [],
     counts: {
-      pipeline_runs: 1,
+      runs: 1,
       agent_sessions: 0,
       executions: 2,
       executions_in_filter: 2,
@@ -887,13 +887,12 @@ const AUTOMATIC_ROW = {
       decisions: 0,
     },
   },
-  pipeline_runs: [
+  runs: [
     {
       run_id: "cpr-flow-1",
       run_kind: "workflow",
       run_name: "nightly_1q",
       trigger: "schedule",
-      pipeline_name: "",
       dispatch_status: "dispatched",
       requested_by: "alice",
       requested_at: "2026-06-06T00:00:00Z",
@@ -921,7 +920,7 @@ const AUTOMATIC_ROW = {
       executions_in_filter: 2,
     },
   ],
-  pipeline_runs_omitted: 0,
+  runs_omitted: 0,
   nested_agent_sessions: [],
   nested_agent_sessions_omitted: 0,
   children: [],

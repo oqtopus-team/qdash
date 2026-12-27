@@ -2,4 +2,4 @@
 
 import typing
 
-CalibrationRunKind = typing.Union[typing.Literal["pipeline", "workflow", "task", "agent_action"], typing.Any]
+CalibrationRunKind = typing.Union[typing.Literal["spec", "workflow", "task", "agent_action"], typing.Any]

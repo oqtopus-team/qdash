@@ -55,9 +55,9 @@ import { preApprovalProblems } from "@oqtopus-team/pi-qdash/extensions/lib/polic
 import { connectClient } from "@oqtopus-team/pi-qdash/extensions/lib/connection/connection.ts";
 import {
   needsApprovalPreview,
-  resolvePipelinePlanPreview,
+  resolveCalibrationPlanPreview,
   type ApprovalPreview,
-} from "@oqtopus-team/pi-qdash/extensions/lib/approval/pipeline-plan-preview.ts";
+} from "@oqtopus-team/pi-qdash/extensions/lib/approval/calibration-plan-preview.ts";
 import { isTrustedExtension } from "../config/bundled-extensions.ts";
 import { withParameterOverrides } from "../tools/tool-schemas.ts";
 import { parkingWait } from "./durable-waits.ts";
@@ -139,7 +139,7 @@ export interface ApprovalRequest {
    */
   model?: ApprovalModel;
   /**
-   * For a call that names a stored pipeline plan: the plan the runtime fetched
+   * For a call that names a stored calibration plan: the plan the runtime fetched
    * from QDash before asking, as the card shows it. Stored with the request, so
    * the card and the approved call use exactly it, also after the plan expired.
    */
@@ -148,7 +148,7 @@ export interface ApprovalRequest {
 
 /**
  * Fetch what a call's approval must show besides its arguments: the stored plan a
- * `qdash_run_pipeline` call names, read as the signed-in user. Injected in tests.
+ * `qdash_run_calibration` call names, read as the signed-in user. Injected in tests.
  */
 export type ApprovalPreviewResolver = (
   toolName: string,
@@ -162,7 +162,7 @@ export const fetchApprovalPreview: ApprovalPreviewResolver = async (
   connection,
 ) => {
   const client = await connectClient(connection.toolArgs);
-  return resolvePipelinePlanPreview(client.qdash.pipelines, args);
+  return resolveCalibrationPlanPreview(client.qdash.calibrationRuns, args);
 };
 
 /** A model reference: pi provider ID and model ID, nothing else. */
@@ -690,7 +690,7 @@ export function buildQDashExtension(
       const fillKnowledge = local && acceptsKnowledge(registered.definition.parameters);
       // Only the pinned, audited implementation of a read tool may run from a
       // script; a trusted replacement is model-only.
-      // The audited proposal tool (qdash_create_pipeline_plan) is reached like a read; its
+      // The audited proposal tool (qdash_create_calibration_plan) is reached like a read; its
       // idempotency key comes from the call id, so a replayed nested call stores nothing new.
       const nestedRead = !local && !writeName && isScriptCallableTool(name);
       const deferredTool = isDeferredTool(name);

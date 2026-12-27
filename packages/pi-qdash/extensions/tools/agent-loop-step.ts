@@ -492,7 +492,7 @@ export function registerAgentStepTools(pi: Pick<ExtensionAPI, "registerTool">, d
         `Question: ${intervention.question}`,
         `Intervention page: ${page}`,
         auditLine,
-        "Start no measurement, commit, apply, flow, or pipeline for this session now. Wait with qdash_wait_agent_intervention or tell the user; continue only after qdash_get_agent_session_context shows the expert's answer.",
+        "Start no measurement, commit, apply, flow, or calibration run for this session now. Wait with qdash_wait_agent_intervention or tell the user; continue only after qdash_get_agent_session_context shows the expert's answer.",
       ].join("\n");
       const decisionDetails =
         recorded.kind === "recorded"

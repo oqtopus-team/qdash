@@ -2,7 +2,7 @@
 
 /** What a child of a calibration session is. */
 export const CalibrationChildKind = {
-    PipelineRun: "pipeline_run",
+    Run: "run",
     AgentSession: "agent_session",
 } as const;
 export type CalibrationChildKind = (typeof CalibrationChildKind)[keyof typeof CalibrationChildKind];

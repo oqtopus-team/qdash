@@ -21,7 +21,7 @@ from qdash.calibration import (
     OneQubit,
     QubitTargets,
     TaskCall,
-    pipeline_spec,
+    calibration_spec,
     sweep,
 )
 
@@ -63,7 +63,7 @@ def build(case: dict[str, Any]) -> Any:
     assert kind == "spec", kind
     targets = TARGETS[case["targets"]["type"]](**materialize(case["targets"]["fields"]))
     steps = [STEP_TYPES[step["type"]](**materialize(step["fields"])) for step in case["steps"]]
-    return pipeline_spec(targets, steps, **materialize(case["options"]))
+    return calibration_spec(targets, steps, **materialize(case["options"]))
 
 
 def ids(case: dict[str, Any]) -> str:

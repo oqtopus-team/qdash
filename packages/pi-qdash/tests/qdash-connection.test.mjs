@@ -230,13 +230,13 @@ test("waits stop polling and abort the read in flight when the signal aborts", a
 
 test("an execution wait times out with the SDK's timeout error and leaves the run going", async () => {
   const { client } = connectionWith(() =>
-    json({ execution_id: "e-1", status: "completed", pipeline: { status: "running" } }),
+    json({ execution_id: "e-1", status: "completed", run_progress: { status: "running" } }),
   );
   await assert.rejects(
     client.waitForExecution("e-1", { timeoutSeconds: 0, pollIntervalSeconds: 0 }),
     QDashTimeoutError,
   );
-  const step = await client.waitForExecution("e-1", { wholePipeline: false });
+  const step = await client.waitForExecution("e-1", { wholeRun: false });
   assert.equal(step.status, "completed");
 });
 

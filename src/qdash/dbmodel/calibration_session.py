@@ -1,7 +1,6 @@
 """Persistence models for calibration sessions and their decisions.
 
-Runs are ``qdash.dbmodel.run.RunDocument``; ``CalibrationPipelineRunDocument`` is its earlier
-name, kept for the code and tests that use it.
+Runs are ``qdash.dbmodel.run.RunDocument``.
 """
 
 from __future__ import annotations
@@ -27,7 +26,6 @@ from qdash.datamodel.calibration_session import (
     CalibrationSessionStatus,
 )
 from qdash.dbmodel.odm import Document
-from qdash.dbmodel.run import RunDocument
 
 
 class CalibrationSessionDocument(Document):
@@ -116,10 +114,6 @@ class CalibrationSessionDocument(Document):
         ]
 
 
-# The run record, under the name it had when every run was a pipeline run.
-CalibrationPipelineRunDocument = RunDocument
-
-
 class RequestedParameterChange(BaseModel):
     """One run parameter a decision asks a task to use, as the recorder stated it."""
 
@@ -152,9 +146,9 @@ class CalibrationDecisionDocument(Document):
     The same audit semantics as ``AgentDecisionDocument``: the recorder's assessment,
     interpretation, and chosen next step, with references to evidence that QDash checked
     belongs to the session and a frozen ``evidence_snapshot`` of what its records said then.
-    Evidence here is the session's own: its pipeline runs, task results on its chip, and its
+    Evidence here is the session's own: its runs, task results on its chip, and its
     earlier decisions. ``experiment`` states the run a decision proposes before it is
-    dispatched; a pipeline run started with ``decision_id`` records which decision it carries
+    dispatched; a run started with ``decision_id`` records which decision it carries
     out. ``conclusion`` states a final recommendation. Records are append-only; a correction
     supersedes an earlier decision. A decision grants nothing and changes no session state.
     """

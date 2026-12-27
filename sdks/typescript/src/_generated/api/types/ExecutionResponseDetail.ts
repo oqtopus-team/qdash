@@ -33,12 +33,12 @@ export interface ExecutionResponseDetail {
     note: Record<string, unknown>;
     tags?: string[] | undefined;
     chip_id?: string | undefined;
-    /** Set when this execution belongs to a pipeline run; covers every step of it */
-    pipeline?: (QDashApi.PipelineProgress | null) | undefined;
+    /** Set when this execution is a step of a calibration run; covers every step of it */
+    run_progress?: (QDashApi.RunProgress | null) | undefined;
     /** The agent session whose action dispatched this execution, or the session only its tag names (linked false); null for an execution outside agent sessions */
     agent_session?: (QDashApi.ExecutionAgentSessionLink | null) | undefined;
-    /** The calibration session this execution belongs to, from QDash's own records: a pipeline run recorded in it, or an action of an agent session admitted to it. Null when no record relates it, or when records disagree on the session */
+    /** The calibration session this execution belongs to, from QDash's own records: a run recorded in it, or an action of an agent session admitted to it. Null when no record relates it, or when records disagree on the session */
     calibration_session?: (QDashApi.ExecutionCalibrationSessionLink | null) | undefined;
-    /** How the caller that launched this execution's pipeline said it was started, such as an agent tool. Client reported, not verified by QDash; null when nothing was reported. The recorded user is still the one whose sign-in started it */
+    /** How the caller that launched this execution's run said it was started, such as an agent tool. Client reported, not verified by QDash; null when nothing was reported. The recorded user is still the one whose sign-in started it */
     reported_origin?: (QDashApi.ReportedLaunchOrigin | null) | undefined;
 }

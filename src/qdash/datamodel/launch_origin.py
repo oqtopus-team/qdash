@@ -1,7 +1,7 @@
 """How a caller says it started a run: a client report, never an authority.
 
 QDash authenticates the user behind a request, not the program that sent it. An agent host
-runs its tools with the signed-in user's own token, so the API cannot tell a pipeline started
+runs its tools with the signed-in user's own token, so the API cannot tell a run started
 by an agent tool from one the user started with the same token. A caller may therefore report
 its origin with the request. QDash stores the report as given and shows it as reported: it
 never verifies it, never treats it as an agent session link, and it grants nothing. The user
@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field
 class LaunchSource(StrEnum):
     """What a caller reports started a run.
 
-    ``agent_tool``: a tool of an agent host, such as pi-qdash's ``qdash_run_pipeline``, made
+    ``agent_tool``: a tool of an agent host, such as pi-qdash's ``qdash_run_calibration``, made
     the request with the user's sign-in after the user approved it.
     """
 
@@ -37,7 +37,7 @@ class ReportedLaunchOrigin(BaseModel):
         min_length=1,
         max_length=100,
         pattern=r"^[A-Za-z0-9_.:-]+$",
-        description="The tool that made the request, such as qdash_run_pipeline",
+        description="The tool that made the request, such as qdash_run_calibration",
     )
     client: str = Field(
         default="",

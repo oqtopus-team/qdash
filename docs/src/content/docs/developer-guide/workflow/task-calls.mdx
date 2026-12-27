@@ -4,7 +4,7 @@ description: "How a TaskCall identifies one task occurrence with its own setting
 ---
 
 A `TaskCall` gives one task occurrence its own settings, identity, and results.
-Python flows and [pipeline specs](/developer-guide/workflow/calibration-pipeline/) use the same model.
+Python flows and [calibration specs](/developer-guide/workflow/calibration-pipeline/) use the same model.
 
 ```python
 from qdash.calibration import OneQubit, TaskCall
@@ -23,7 +23,7 @@ OneQubit(
 
 | ID | Scope |
 | --- | --- |
-| `step_id` | Unique calibration step in a pipeline |
+| `step_id` | Unique calibration step in a run |
 | `call_id` | Unique call in that step; defaults to the task name |
 | `task_id` | Engine-assigned result for one call on one target |
 

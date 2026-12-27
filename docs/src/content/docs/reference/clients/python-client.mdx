@@ -61,8 +61,8 @@ after sending is not retried: check its effect before repeating it. Password aut
 retry after a rejected login; other HTTP statuses are not retried.
 
 `wait_for_execution()` returns failed or cancelled runs as results. A timeout raises
-`TimeoutError` and does not cancel the run. For pipeline steps it waits for the whole pipeline;
-use `whole_pipeline=False` for only that step.
+`TimeoutError` and does not cancel the run. For calibration run steps it waits for the whole run;
+use `whole_run=False` for only that step.
 
 ## Agent Calibration
 

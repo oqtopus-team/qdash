@@ -3,8 +3,8 @@
 :mod:`.runtime` holds :class:`CalibrationRuntime`; :mod:`.execution_lifecycle` opens
 and closes its Executions and :func:`borrowed_session` runs it as an isolated worker.
 Execution configuration, calib data access, reservation, topology, task finalization and
-publication live in sibling modules. Pipelines run on a runtime from
-:mod:`qdash.workflow.service._internal.execution.pipeline_runner`, outside this package, since
+publication live in sibling modules. The steps of a run execute on a runtime from
+:mod:`qdash.workflow.service._internal.execution.steps_runner`, outside this package, since
 they depend on the steps.
 """
 

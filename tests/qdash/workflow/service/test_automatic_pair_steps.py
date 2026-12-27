@@ -11,7 +11,7 @@ from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.task_call import TaskCall
 from qdash.workflow.service._internal.execution import parallel_tasks
 from qdash.workflow.service.steps import GenerateCRSchedule, TwoQubit
-from qdash.workflow.service.steps.pipeline import StepContext
+from qdash.workflow.service.steps.sequence import StepContext
 from qdash.workflow.service.targets import CouplingTargets, QubitTargets
 
 if TYPE_CHECKING:

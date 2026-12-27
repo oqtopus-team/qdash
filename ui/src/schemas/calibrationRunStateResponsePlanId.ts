@@ -7,6 +7,6 @@
  */
 
 /**
- * For a run of a stored calibration pipeline plan: the plan it carries out; null for a run requested with a spec
+ * For a run of a stored calibration plan: the plan it carries out; null for a run requested with a spec
  */
 export type CalibrationRunStateResponsePlanId = string | null;

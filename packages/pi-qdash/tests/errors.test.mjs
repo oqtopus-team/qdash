@@ -1,6 +1,6 @@
 // The error message and HTTP status the tools read from a failure. Each caller keeps its own
 // status policy: the agent-loop and session-end tools read only the SDK's statusCode, the
-// pipeline tools fall back to status, and the paused-session check lets a present status win.
+// calibration run tools fall back to status, and the paused-session check lets a present status win.
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -22,7 +22,7 @@ test("the SDK status code ignores a status field", () => {
   assert.equal(sdkStatusCode(undefined), undefined);
 });
 
-test("the pipeline status prefers statusCode and falls back to a numeric status", () => {
+test("the calibration run status prefers statusCode and falls back to a numeric status", () => {
   assert.equal(statusCodeOrStatus({ statusCode: 404 }), 404);
   assert.equal(statusCodeOrStatus({ status: 503 }), 503);
   assert.equal(statusCodeOrStatus({ statusCode: 409, status: 500 }), 409);

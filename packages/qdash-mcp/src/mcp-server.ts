@@ -31,10 +31,10 @@ const RESOURCE_NOT_FOUND = -32002;
 const DATA =
   "QDash calibration data, read as the QDash user whose credentials this server connects with: chips, qubits, couplings, executions, task results, metrics, time series, figures, flows, and forum posts.";
 const READ_ONLY =
-  "Every tool only reads. Writes (running pipelines or flows, sessions, commits, forum posts) are not available here; use the QDash web Agent or pi CLI, where the user approves each write.";
+  "Every tool only reads. Writes (running calibration runs or flows, sessions, commits, forum posts) are not available here; use the QDash web Agent or pi CLI, where the user approves each write.";
 const WRITES = [
-  "Writes are available. Each reviewed write (tools annotated destructiveHint: true, such as qdash_run_pipeline or qdash_create_forum_post) runs only after the user approves that exact call in a form this server sends through MCP elicitation; a client without form elicitation cannot run them, and no argument approves one.",
-  "qdash_create_pipeline_plan stores a plan to review; running it is a reviewed qdash_run_pipeline call that shows the stored plan.",
+  "Writes are available. Each reviewed write (tools annotated destructiveHint: true, such as qdash_run_calibration or qdash_create_forum_post) runs only after the user approves that exact call in a form this server sends through MCP elicitation; a client without form elicitation cannot run them, and no argument approves one.",
+  "qdash_create_calibration_plan stores a plan to review; running it is a reviewed qdash_run_calibration call that shows the stored plan.",
   "Session-granted writes act only inside an agent session the user approved once; QDash checks each call.",
   "Wait tools report progress when the request carries a progressToken, and stop when the call is cancelled.",
 ].join(" ");

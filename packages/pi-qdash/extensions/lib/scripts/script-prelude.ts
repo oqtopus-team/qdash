@@ -11,7 +11,7 @@ import { SCRIPT_OPTIONS_PREFIX, withScriptDeadline } from "../policy/tool-policy
  * (`@oqtopus-team/qdash-sdk/calibration`), evaluated from the SDK's own implementation inside
  * the script's sandbox. They build spec JSON and nothing else: they read no globals beyond the
  * language's own, hold no tool, credential or network access, and a script still checks or runs
- * a spec only through the tools it may call (`tools.qdash_plan_pipeline`).
+ * a spec only through the tools it may call (`tools.qdash_validate_calibration_spec`).
  *
  * The helpers are added only to a script that names `qdash`, so every other script runs exactly
  * as written. They go on one line after the script's options line and after its directive

@@ -1,4 +1,4 @@
-"""Providers of the calibration, pipeline, and calibration session services."""
+"""Providers of the calibration, calibration run, and calibration session services."""
 
 from typing import TYPE_CHECKING, Any
 
@@ -16,8 +16,8 @@ from qdash.api.services.calibration_service import CalibrationService
 
 if TYPE_CHECKING:
     from qdash.api.schemas.task_file import TaskInfo
-    from qdash.api.services.calibration_pipeline_plan_service import PipelinePlanService
-    from qdash.api.services.calibration_pipeline_service import CalibrationPipelineService
+    from qdash.api.services.calibration_plan_service import CalibrationPlanService
+    from qdash.api.services.calibration_run_service import CalibrationRunService
     from qdash.api.services.calibration_session.audit import CalibrationSessionAuditService
     from qdash.api.services.calibration_session.service import CalibrationSessionService
 
@@ -38,11 +38,11 @@ def get_calibration_service() -> CalibrationService:
 
 
 @cached_dependency_provider
-def get_calibration_pipeline_service() -> "CalibrationPipelineService":
-    """Get the calibration pipeline service instance."""
+def get_calibration_run_service() -> "CalibrationRunService":
+    """Get the calibration run service instance."""
     from fastapi import HTTPException
 
-    from qdash.api.services.calibration_pipeline_service import CalibrationPipelineService
+    from qdash.api.services.calibration_run_service import CalibrationRunService
 
     def task_catalog(backend: str) -> "dict[str, TaskInfo]":
         try:
@@ -66,7 +66,7 @@ def get_calibration_pipeline_service() -> "CalibrationPipelineService":
     def backend_tasks(backend: str) -> list[str]:
         return get_task_file_service().enabled_task_names(backend)
 
-    return CalibrationPipelineService(
+    return CalibrationRunService(
         task_definition_repository=get_task_definition_repository(),
         backend_tasks=backend_tasks,
         task_catalog=task_catalog,
@@ -75,11 +75,11 @@ def get_calibration_pipeline_service() -> "CalibrationPipelineService":
     )
 
 
-def get_pipeline_plan_service() -> "PipelinePlanService":
-    """Get the stored calibration pipeline plan service instance."""
-    from qdash.api.services.calibration_pipeline_plan_service import PipelinePlanService
+def get_calibration_plan_service() -> "CalibrationPlanService":
+    """Get the stored calibration plan service instance."""
+    from qdash.api.services.calibration_plan_service import CalibrationPlanService
 
-    return PipelinePlanService(get_calibration_pipeline_service())
+    return CalibrationPlanService(get_calibration_run_service())
 
 
 @cached_dependency_provider

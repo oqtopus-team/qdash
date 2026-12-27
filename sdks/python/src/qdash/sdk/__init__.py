@@ -13,7 +13,7 @@ front door that starts a calibration in an automatic session;
 ``QDash.workflows`` lists, inspects and runs the workflows registered in the project;
 ``QDash.tasks`` reads the task catalog, loads a task's current parameters and runs one task
 as the Task Workbench does;
-``QDash.pipelines`` and :mod:`qdash.sdk.pipeline` work with whole pipeline specs;
+``QDash.calibration_runs`` and :mod:`qdash.sdk.calibration_spec` work with whole calibration specs;
 ``QDash.scripts`` and ``QDash.dashboards`` save metric scripts and dashboards defined with
 :mod:`qdash.sdk.dashboard`; ``QDash.run(execution_id)`` follows any dispatched run;
 ``QDash.executions`` and ``QDash.task_results`` list past executions and task results one page
@@ -27,6 +27,7 @@ Qubex configuration tree with the latest calibration note.
 
 from qdash.calibration import CalibrationResult, CalibrationRunError, CalibrationValidation
 from qdash.sdk._calibration import CalibrationRun, Chip
+from qdash.sdk._calibration_runs import CalibrationRuns, CalibrationSpecRun
 from qdash.sdk._calibration_session import (
     CalibrationLaunch,
     CalibrationSession,
@@ -46,7 +47,6 @@ from qdash.sdk._history import (
 )
 from qdash.sdk._metrics import Metrics, MetricsConfig
 from qdash.sdk._parameters import Parameter, Parameters
-from qdash.sdk._pipelines import PipelineRun, Pipelines
 from qdash.sdk._qubex import Qubex, UnsafeArchiveError
 from qdash.sdk._results import Artifact, Execution, ExecutionResult, Figure, TaskResult
 from qdash.sdk._runs import Run, RunResult
@@ -81,8 +81,10 @@ __all__ = [
     "CalibrationResult",
     "CalibrationRun",
     "CalibrationRunError",
+    "CalibrationRuns",
     "CalibrationSession",
     "CalibrationSessionClosedError",
+    "CalibrationSpecRun",
     "CalibrationValidation",
     "Chip",
     "Chips",
@@ -101,8 +103,6 @@ __all__ = [
     "MetricsConfig",
     "Parameter",
     "Parameters",
-    "PipelineRun",
-    "Pipelines",
     "QDash",
     "QDashApi",
     "QDashApiError",

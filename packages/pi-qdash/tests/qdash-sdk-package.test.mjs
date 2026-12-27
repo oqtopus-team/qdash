@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -22,8 +22,8 @@ test("the SDK is self-contained: its own errors and generated client, no depende
     "QDashApi",
     "Chip",
     "CalibrationRun",
-    "Pipelines",
-    "PipelineRun",
+    "CalibrationRuns",
+    "CalibrationSpecRun",
     "Workflows",
     "Workflow",
     "WorkflowRun",
@@ -118,7 +118,8 @@ test("pi-qdash depends on the SDK only: the client is neither a dependency nor r
 test("the extension's own sources import nothing from the client", () => {
   const sources = execFileSync("git", ["ls-files", "extensions"], { cwd: pi, encoding: "utf8" })
     .split("\n")
-    .filter((path) => path.endsWith(".ts"));
+    // A file moved or deleted but not staged yet is still listed.
+    .filter((path) => path.endsWith(".ts") && existsSync(join(pi, path)));
   const untracked = execFileSync("git", ["ls-files", "--others", "--exclude-standard", "extensions"], {
     cwd: pi,
     encoding: "utf8",

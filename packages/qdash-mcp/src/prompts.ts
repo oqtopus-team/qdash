@@ -124,7 +124,7 @@ const PROMPTS: readonly QDashPrompt[] = [
         `Plan calibration of ${args.target ? `target \`${args.target}\` on ` : ""}${chip(args)}${args.goal ? ` with this goal: ${args.goal}` : ""}.`,
         "1. Read qdash://skills/qdash, then qdash://skills/qdash-one-qubit-calibration or qdash://skills/qdash-two-qubit-calibration as the target needs.",
         "2. Check the current state with `qdash_get_chip_metrics` and `qdash_recommend_next_action`, then draft the plan with `qdash_plan_calibration`.",
-        "3. To propose a pipeline, look up its tasks with `qdash_get_pipeline_catalog` and check the spec with `qdash_plan_pipeline`.",
+        "3. To propose a calibration run, look up its tasks with `qdash_get_calibration_catalog` and check the spec with `qdash_validate_calibration_spec`.",
         "Present the plan step by step with the reason for each and the checks after it. Running it happens in the QDash web Agent or pi CLI, where each write is approved.",
         READ_ONLY_NOTE,
       ].join("\n"),

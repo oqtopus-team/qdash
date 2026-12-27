@@ -1,4 +1,4 @@
-"""Filter steps for calibration pipelines.
+"""Filter steps for calibration runs.
 
 This module defines transform steps that filter candidate qubits:
 - FilterByMetric: Filter by a named metric threshold

@@ -21,11 +21,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from qdash.dbmodel.calibration_session import (
-    CalibrationPipelineRunDocument,
-    CalibrationSessionDocument,
-)
+from qdash.dbmodel.calibration_session import CalibrationSessionDocument
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.run import RunDocument
 from qdash.repository import MongoExecutionRepository
 from tests.qdash.workflow.saved_flows import load_saved_flow_module
 from tests.qdash.workflow.test_qubex_emulator_chip_preset import (  # noqa: F401 - pytest fixtures
@@ -219,14 +217,14 @@ class TestSavedWorkflowRun:
         [session] = CalibrationSessionDocument.find_all().to_list()
         assert session.origin == "automatic"
         assert session.created_by == USERNAME
-        [recorded] = CalibrationPipelineRunDocument.find_all().to_list()
+        [recorded] = RunDocument.find_all().to_list()
         assert recorded.run_id == run_id
         assert recorded.run_kind == "workflow"
         assert recorded.run_name == FLOW_NAME
 
         # The session lists the run with every step execution.
         detail = test_client.get(f"/calibration-sessions/{session_id}", headers=HEADERS).json()
-        [listed] = detail["pipeline_runs"]
+        [listed] = detail["runs"]
         assert listed["run_kind"] == "workflow"
         assert sorted(e["execution_id"] for e in listed["executions"]) == sorted(
             step.execution_id for step in steps
@@ -239,7 +237,7 @@ class TestSavedWorkflowRun:
         [row] = groups["items"]
         assert row["kind"] == "calibration_session"
         assert row["calibration_session"]["origin"] == "automatic"
-        [group_run] = row["pipeline_runs"]
+        [group_run] = row["runs"]
         assert group_run["run_kind"] == "workflow"
         assert group_run["executions_total"] == len(steps) == 2
         assert groups["grouped_executions"] == groups["total_executions"] == 2
@@ -248,7 +246,7 @@ class TestSavedWorkflowRun:
         for step in steps:
             link = test_client.get(f"/executions/{step.execution_id}", headers=HEADERS).json()
             assert link["calibration_session"]["calibration_session_id"] == session_id
-            assert link["calibration_session"]["pipeline_run_id"] == run_id
+            assert link["calibration_session"]["calibration_run_id"] == run_id
 
         # The audit says QDash opened the session for the user's run, and links each step's
         # measured tasks to the run that recorded them.
@@ -258,12 +256,12 @@ class TestSavedWorkflowRun:
         created_event = next(e for e in events if e["kind"] == "session_created")
         assert created_event["actor_kind"] == "server"
         assert created_event["data"]["origin"] == "automatic"
-        requested = next(e for e in events if e["kind"] == "pipeline_requested")
+        requested = next(e for e in events if e["kind"] == "run_requested")
         assert requested["summary"] == f"{USERNAME} requested workflow '{FLOW_NAME}'"
         assert requested["data"]["run_kind"] == "workflow"
         assert "requested_spec" not in requested["missing"]
         measured = [e for e in events if e["kind"] == "measurement"]
-        assert {e["pipeline_run_id"] for e in measured} == {run_id}
+        assert {e["calibration_run_id"] for e in measured} == {run_id}
         assert {e["execution_id"] for e in measured} == {step.execution_id for step in steps}
 
         # A retry of the click returns the same run and launches nothing.
@@ -306,26 +304,26 @@ class TestSavedWorkflowRun:
         # No automatic session was made: the trials share the named purpose.
         assert CalibrationSessionDocument.find_all().count() == 1
         detail = test_client.get(f"/calibration-sessions/{session_id}", headers=HEADERS).json()
-        assert [run["run_id"] for run in detail["pipeline_runs"]] == run_ids
+        assert [run["run_id"] for run in detail["runs"]] == run_ids
         assert len(set(flow_run_ids)) == 2
-        for run, flow_run_id in zip(detail["pipeline_runs"], flow_run_ids, strict=True):
+        for run, flow_run_id in zip(detail["runs"], flow_run_ids, strict=True):
             assert {e["execution_id"] for e in run["executions"]} == {
                 step.execution_id for step in _steps_of(flow_run_id)
             }
         [row] = test_client.get(
             "/executions/groups", headers=HEADERS, params={"chip_id": CHIP_ID}
         ).json()["items"]
-        assert [r["executions_total"] for r in row["pipeline_runs"]] == [2, 2]
+        assert [r["executions_total"] for r in row["runs"]] == [2, 2]
 
 
 def _without_session(run_id: str, dispatched: dict[str, Any]) -> None:
     """Remove a launched run's session, as a run recorded without one has none."""
-    record = CalibrationPipelineRunDocument.find_one({"run_id": run_id}).run()
+    record = RunDocument.find_one({"run_id": run_id}).run()
     assert record is not None and record.calibration_session_id is not None
     CalibrationSessionDocument.get_collection().delete_one(
         {"calibration_session_id": record.calibration_session_id}
     )
-    CalibrationPipelineRunDocument.get_collection().update_one(
+    RunDocument.get_collection().update_one(
         {"run_id": run_id},
         {"$set": {"calibration_session_id": None, "association": "none"}},
     )
@@ -368,7 +366,7 @@ class TestRunsWithoutASession:
             assert step.note["calibration_run_id"] == run_id
             assert "calibration_session_id" not in step.note
         assert CalibrationSessionDocument.find_all().count() == 0
-        [recorded] = CalibrationPipelineRunDocument.find_all().to_list()
+        [recorded] = RunDocument.find_all().to_list()
         assert (recorded.run_id, recorded.flow_run_id) == (run_id, "flow-run-1")
         assert recorded.association == "none" and recorded.admission == "admitted"
 
@@ -412,7 +410,7 @@ class TestRunsWithoutASession:
             )
             assert response.status_code in (404, 409), response.text
         assert coordinator.runs == []
-        assert CalibrationPipelineRunDocument.find_all().count() == 0
+        assert RunDocument.find_all().count() == 0
         # Refused, never turned into a run of an automatic session.
         assert CalibrationSessionDocument.find_all().count() == 1
 
@@ -434,14 +432,12 @@ class TestRunsWithoutASession:
         ).json()
         _without_session(ungrouped["calibration_run_id"], coordinator.runs[-1])
         _run_as_worker(coordinator.runs[-1], monkeypatch, flow_run_id="flow-run-2")
-        recorded = CalibrationPipelineRunDocument.find_one(
-            {"run_id": ungrouped["calibration_run_id"]}
-        ).run()
+        recorded = RunDocument.find_one({"run_id": ungrouped["calibration_run_id"]}).run()
         assert recorded is not None and recorded.calibration_session_id is None
 
         session_id = grouped["calibration_session_id"]
         detail = test_client.get(f"/calibration-sessions/{session_id}", headers=HEADERS).json()
-        [listed] = detail["pipeline_runs"]
+        [listed] = detail["runs"]
         assert listed["run_id"] == grouped["calibration_run_id"]
         assert len(listed["executions"]) == 2
         rows = test_client.get(
@@ -484,7 +480,7 @@ class TestScheduledRun:
         assert session.calibration_session_id == "cs-flow-cron-run-1"
         assert session.origin == "automatic"
         assert session.created_by == USERNAME
-        [run] = CalibrationPipelineRunDocument.find_all().to_list()
+        [run] = RunDocument.find_all().to_list()
         assert (run.run_id, run.trigger, run.run_kind) == (
             "cpr-flow-cron-run-1",
             "schedule",
@@ -503,7 +499,7 @@ class TestScheduledRun:
             auto_scheduled=True,
         )
         assert CalibrationSessionDocument.find_all().count() == 1
-        assert CalibrationPipelineRunDocument.find_all().count() == 1
+        assert RunDocument.find_all().count() == 1
         assert {s.note["calibration_run_id"] for s in _steps_of("cron-run-1")} == {run.run_id}
 
         # The next cron occurrence is a new flow run: a new session and run.
@@ -577,9 +573,7 @@ class TestRunClaims:
         with pytest.raises(CalibrationRunMismatch):
             _run_as_worker(run, monkeypatch, flow_run_id="flow-run-other", context=forged)
         assert _steps_of("flow-run-other") == []
-        recorded = CalibrationPipelineRunDocument.find_one(
-            {"run_id": body["calibration_run_id"]}
-        ).run()
+        recorded = RunDocument.find_one({"run_id": body["calibration_run_id"]}).run()
         assert recorded is not None and recorded.flow_run_id == body["flow_run_id"]
 
     def test_the_launched_flow_run_binds_its_run_when_the_api_never_learned_it(
@@ -591,7 +585,7 @@ class TestRunClaims:
         body, run = self._launch(test_client, coordinator)
         # The launch's response was lost: the API recorded no flow run, and the outcome is
         # unknown. The flow run it created still starts, and proves itself with the token.
-        CalibrationPipelineRunDocument.get_collection().update_one(
+        RunDocument.get_collection().update_one(
             {"run_id": body["calibration_run_id"]},
             {"$set": {"flow_run_id": None, "status": "unknown"}},
         )
@@ -599,9 +593,7 @@ class TestRunClaims:
         steps = _steps_of("flow-run-lost")
         assert len(steps) == 2
         assert {step.note["calibration_run_id"] for step in steps} == {body["calibration_run_id"]}
-        recorded = CalibrationPipelineRunDocument.find_one(
-            {"run_id": body["calibration_run_id"]}
-        ).run()
+        recorded = RunDocument.find_one({"run_id": body["calibration_run_id"]}).run()
         assert recorded is not None
         assert (recorded.flow_run_id, recorded.status) == ("flow-run-lost", "unknown")
 
@@ -648,7 +640,7 @@ class TestLaunchChecks:
         assert self._execute(test_client, calibration_session_id=closed).status_code == 409
         # Nothing was launched and no run was recorded for any refused request.
         assert coordinator.runs == []
-        assert CalibrationPipelineRunDocument.find_all().count() == 0
+        assert RunDocument.find_all().count() == 0
 
     def test_an_unknown_launch_is_never_launched_again_with_its_key(
         self,
@@ -670,7 +662,7 @@ class TestLaunchChecks:
         assert body["code"] == "flow_dispatch_failed"
         assert len(body["error_id"]) == 32
         assert "connection reset" not in failed.text
-        [run] = CalibrationPipelineRunDocument.find_all().to_list()
+        [run] = RunDocument.find_all().to_list()
         assert run.status == "unknown"
 
         monkeypatch.setattr(coordinator, "dispatch_run", original)
@@ -695,13 +687,13 @@ class TestLaunchChecks:
         original = coordinator.dispatch_run
         monkeypatch.setattr(coordinator, "dispatch_run", busy)
         assert self._execute(test_client, idempotency_key="click-1").status_code == 409
-        [run] = CalibrationPipelineRunDocument.find_all().to_list()
+        [run] = RunDocument.find_all().to_list()
         assert run.status == "rejected"
 
         monkeypatch.setattr(coordinator, "dispatch_run", original)
         retried = self._execute(test_client, idempotency_key="click-1")
         assert retried.status_code == 200, retried.text
-        [run] = CalibrationPipelineRunDocument.find_all().to_list()
+        [run] = RunDocument.find_all().to_list()
         assert (run.status, run.attempts) == ("dispatched", 2)
         assert retried.json()["calibration_run_id"] == run.run_id
         assert len(coordinator.runs) == 1

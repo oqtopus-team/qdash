@@ -6,11 +6,11 @@ import {
 } from "@/features/chat/AgentSessionPolicyPreview";
 import { CodeBlock } from "@/components/ui/CodeBlock";
 import {
-  PipelinePreview,
+  CalibrationSpecPreview,
   StoredPlanPreview,
-  isPipelineSpec,
+  isCalibrationSpec,
   isPlanApprovalPreview,
-} from "@/features/chat/PipelinePreview";
+} from "@/features/chat/CalibrationSpecPreview";
 import { PierreDiffViewer } from "@/components/ui/PierreDiffViewer";
 import type { ApprovalRequest, AskRequest, EditProposal } from "@/types/agentChat";
 
@@ -204,8 +204,8 @@ export function ApprovalCard({
         : null;
   // A stored plan shows the preview frozen with the request, never a live check.
   const storedPlan = isPlanApprovalPreview(approval.preview) ? approval.preview : null;
-  // A pipeline spec gets its own preview; the other arguments stay in the list.
-  const pipelineSpec = isPipelineSpec(approval.args.spec) ? approval.args.spec : null;
+  // A calibration spec gets its own preview; the other arguments stay in the list.
+  const calibrationSpec = isCalibrationSpec(approval.args.spec) ? approval.args.spec : null;
   const chipId = stringArg(approval.args, "chipId") ?? stringArg(approval.args, "chip_id");
   // A flow save shows its code as code; the remaining arguments stay in the list.
   const flowSave = approval.tool === "qdash_save_flow" && typeof approval.args.code === "string";
@@ -219,13 +219,13 @@ export function ApprovalCard({
       : null;
   const entries = Object.entries(approval.args).filter(
     ([key]) =>
-      !(pipelineSpec && key === "spec") &&
+      !(calibrationSpec && key === "spec") &&
       !(flowSave && FLOW_PREVIEW_KEYS.has(key)) &&
       !(scriptSave && METRIC_SCRIPT_PREVIEW_KEYS.has(key)),
   );
   const hasPreview =
     Boolean(storedPlan) ||
-    Boolean(pipelineSpec) ||
+    Boolean(calibrationSpec) ||
     flowSave ||
     scriptSave ||
     Boolean(sessionPolicy);
@@ -246,7 +246,9 @@ export function ApprovalCard({
 
       <div className="flex flex-col gap-3 px-3.5 pt-3 pb-3.5">
         {storedPlan && <StoredPlanPreview preview={storedPlan} />}
-        {!storedPlan && pipelineSpec && <PipelinePreview chipId={chipId} spec={pipelineSpec} />}
+        {!storedPlan && calibrationSpec && (
+          <CalibrationSpecPreview chipId={chipId} spec={calibrationSpec} />
+        )}
         {flowSave && <FlowSavePreview args={approval.args} />}
         {scriptSave && <MetricScriptSavePreview args={approval.args} />}
         {sessionPolicy && (

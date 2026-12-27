@@ -9,6 +9,7 @@ import type { AgentAuditEventActionId } from './agentAuditEventActionId';
 import type { AgentAuditEventActor } from './agentAuditEventActor';
 import type { AgentAuditEventActorKind } from './agentAuditEventActorKind';
 import type { AgentAuditEventAgentSessionId } from './agentAuditEventAgentSessionId';
+import type { AgentAuditEventCalibrationRunId } from './agentAuditEventCalibrationRunId';
 import type { AgentAuditEventCommitId } from './agentAuditEventCommitId';
 import type { AgentAuditEventData } from './agentAuditEventData';
 import type { AgentAuditEventDecisionId } from './agentAuditEventDecisionId';
@@ -16,7 +17,6 @@ import type { AgentAuditEventEvaluationId } from './agentAuditEventEvaluationId'
 import type { AgentAuditEventExecutionId } from './agentAuditEventExecutionId';
 import type { AgentAuditEventInterventionId } from './agentAuditEventInterventionId';
 import type { AgentAuditEventModel } from './agentAuditEventModel';
-import type { AgentAuditEventPipelineRunId } from './agentAuditEventPipelineRunId';
 import type { AgentAuditEventProvenance } from './agentAuditEventProvenance';
 import type { AgentAuditEventQid } from './agentAuditEventQid';
 import type { AgentAuditEventStatus } from './agentAuditEventStatus';
@@ -35,7 +35,7 @@ export interface AgentAuditEvent {
   at: string;
   /** Session state version the event belongs to: recorded by its source record, or inherited from its action or commit. Orders events that share a timestamp. */
   state_version: number;
-  /** session_created, action_proposed, measurement, evaluation, decision, candidate_commit, candidate_set_commit, backend_apply, intervention_opened, intervention_response, intervention_resumed, resume_outcome, or session_stopped; a calibration session's audit adds pipeline_requested, pipeline_dispatch, agent_session_linked, and session_closed */
+  /** session_created, action_proposed, measurement, evaluation, decision, candidate_commit, candidate_set_commit, backend_apply, intervention_opened, intervention_response, intervention_resumed, resume_outcome, or session_stopped; a calibration session's audit adds run_requested, run_dispatch, agent_session_linked, and session_closed */
   kind: string;
   /** One readable line about the event */
   summary: string;
@@ -57,8 +57,8 @@ export interface AgentAuditEvent {
   evaluation_id?: AgentAuditEventEvaluationId;
   intervention_id?: AgentAuditEventInterventionId;
   decision_id?: AgentAuditEventDecisionId;
-  /** The calibration session pipeline run the event belongs to, if any */
-  pipeline_run_id?: AgentAuditEventPipelineRunId;
+  /** The run of the calibration session the event belongs to, if any */
+  calibration_run_id?: AgentAuditEventCalibrationRunId;
   /** In a calibration session's audit: the agent session an event comes from. Always null in an agent session's own audit */
   agent_session_id?: AgentAuditEventAgentSessionId;
   /** The model the client host reported for the record behind an agent event: the session's creation, an action proposal, a decision, an agent's intervention request, or a commit made under session authority (the model of the decision it rests on). Client reported, not verified by QDash; null when none was reported, and then named in missing */

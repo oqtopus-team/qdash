@@ -939,13 +939,13 @@ async def test_execute_single_task_reports_a_dispatch_failure(tmp_path: Path) ->
 
 
 @pytest.mark.asyncio
-async def test_execute_calibration_pipeline_merges_only_the_given_tags(tmp_path: Path) -> None:
+async def test_execute_calibration_spec_merges_only_the_given_tags(tmp_path: Path) -> None:
     """Pipeline runs merge their own tags and request tags, adding no marker of their own."""
     coordinator = _StubCoordinator()
     service = _service(tmp_path, coordinator=coordinator)
     spec = {"name": "pipe", "steps": [{"task": "CheckRabi"}], "tags": ["auto"]}
 
-    response = await service.execute_calibration_pipeline(
+    response = await service.execute_calibration_spec(
         spec=spec,
         chip_id="chip-1",
         username="operator",
@@ -960,10 +960,10 @@ async def test_execute_calibration_pipeline_merges_only_the_given_tags(tmp_path:
     assert call["parameters"]["tags"] == ["auto", "manual"]
     assert call["parameters"]["spec"] == spec
     assert call["workflow"] is True
-    assert response.message == "Calibration pipeline 'pipe' started"
+    assert response.message == "Calibration run 'pipe' started"
 
 
-def _unnamed_pipeline_spec(**extra: Any) -> dict[str, Any]:
+def _unnamed_spec(**extra: Any) -> dict[str, Any]:
     return {
         "spec_version": 3,
         "targets": {"qids": ["0"]},
@@ -976,7 +976,7 @@ def _unnamed_pipeline_spec(**extra: Any) -> dict[str, Any]:
 
 
 @pytest.mark.asyncio
-async def test_execute_calibration_pipeline_leaves_an_unnamed_run_unnamed(
+async def test_execute_calibration_spec_leaves_an_unnamed_run_unnamed(
     tmp_path: Path,
 ) -> None:
     """An unnamed run reaches the worker without a name and adds no pipeline tag.
@@ -987,8 +987,8 @@ async def test_execute_calibration_pipeline_leaves_an_unnamed_run_unnamed(
     coordinator = _StubCoordinator()
     service = _service(tmp_path, coordinator=coordinator)
 
-    await service.execute_calibration_pipeline(
-        spec=_unnamed_pipeline_spec(),
+    await service.execute_calibration_spec(
+        spec=_unnamed_spec(),
         chip_id="chip-1",
         username="operator",
         project_id="project-1",
@@ -1002,15 +1002,15 @@ async def test_execute_calibration_pipeline_leaves_an_unnamed_run_unnamed(
 
 
 @pytest.mark.asyncio
-async def test_execute_calibration_pipeline_keeps_an_explicit_pipeline_name_and_tag(
+async def test_execute_calibration_spec_keeps_an_explicit_pipeline_name_and_tag(
     tmp_path: Path,
 ) -> None:
     """A caller's own 'pipeline' name and tag are kept as given."""
     coordinator = _StubCoordinator()
     service = _service(tmp_path, coordinator=coordinator)
 
-    await service.execute_calibration_pipeline(
-        spec=_unnamed_pipeline_spec(name="pipeline", tags=["pipeline", "nightly"]),
+    await service.execute_calibration_spec(
+        spec=_unnamed_spec(name="pipeline", tags=["pipeline", "nightly"]),
         chip_id="chip-1",
         username="operator",
         project_id="project-1",
@@ -1023,7 +1023,7 @@ async def test_execute_calibration_pipeline_keeps_an_explicit_pipeline_name_and_
 
 
 @pytest.mark.asyncio
-async def test_execute_calibration_pipeline_reports_a_dispatch_failure(tmp_path: Path) -> None:
+async def test_execute_calibration_spec_reports_a_dispatch_failure(tmp_path: Path) -> None:
     """A failed pipeline dispatch is surfaced as a server error."""
     service = _service(
         tmp_path,
@@ -1031,7 +1031,7 @@ async def test_execute_calibration_pipeline_reports_a_dispatch_failure(tmp_path:
     )
 
     with pytest.raises(AppError) as exc_info:
-        await service.execute_calibration_pipeline(
+        await service.execute_calibration_spec(
             spec={"name": "pipe", "steps": []},
             chip_id="chip-1",
             username="operator",
@@ -1040,8 +1040,8 @@ async def test_execute_calibration_pipeline_reports_a_dispatch_failure(tmp_path:
 
     assert exc_info.value.status_code == 500
     assert isinstance(exc_info.value, OperationFailedError)
-    assert exc_info.value.code == "pipeline_dispatch_failed"
-    assert exc_info.value.detail == "Failed to execute calibration pipeline 'pipe'"
+    assert exc_info.value.code == "calibration_run_dispatch_failed"
+    assert exc_info.value.detail == "Failed to execute calibration run 'pipe'"
     assert "is down" in str(exc_info.value.__cause__)
 
 

@@ -40,10 +40,10 @@ async function runSpec(spec, client, params) {
   throw spec.timeoutError(params, timing);
 }
 
-const execution = (status, pipeline) => ({
+const execution = (status, run_progress) => ({
   execution_id: "e1",
   status,
-  ...(pipeline ? { pipeline: { status: pipeline } } : {}),
+  ...(run_progress ? { run_progress: { status: run_progress } } : {}),
 });
 
 const SEQUENCES = [

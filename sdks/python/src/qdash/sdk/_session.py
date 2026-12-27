@@ -6,6 +6,7 @@ import time
 from typing import TYPE_CHECKING
 
 from qdash.sdk._calibration import Chip
+from qdash.sdk._calibration_runs import CalibrationRuns
 from qdash.sdk._chips import Chips
 from qdash.sdk._config import QDashConfig, _load_profile
 from qdash.sdk._dashboards import Dashboards, Scripts
@@ -13,7 +14,6 @@ from qdash.sdk._device_topology import DeviceTopologies
 from qdash.sdk._history import ExecutionHistory, TaskResultHistory
 from qdash.sdk._http import build_api, close_owned_http_client, owned_http_client
 from qdash.sdk._metrics import Metrics
-from qdash.sdk._pipelines import Pipelines
 from qdash.sdk._qubex import Qubex
 from qdash.sdk._results import Execution
 from qdash.sdk._runs import Executions, Run
@@ -54,7 +54,7 @@ class QDash:
     ``project_id`` (else ``config.project_id``) is sent as ``X-Project-Id`` with every
     request of the session, including the generated resource calls on :attr:`api`.
 
-    The helpers (:attr:`chips`, :attr:`pipelines`, :attr:`workflows`, :attr:`tasks`,
+    The helpers (:attr:`chips`, :attr:`calibration_runs`, :attr:`workflows`, :attr:`tasks`,
     :attr:`scripts`, :attr:`dashboards`, :attr:`executions`, :attr:`task_results`,
     :attr:`metrics`, :attr:`device_topology`, :attr:`qubex`, :meth:`chip`, :meth:`run`,
     :meth:`execution`, :meth:`task_result`) raise the SDK's errors and send every write, and
@@ -98,7 +98,9 @@ class QDash:
         try:
             self._api = build_api(config, self._http_client, project_id=config.project_id)
             self._executions = Executions(self._api, config, sleep=sleep)
-            self.pipelines = Pipelines(self._api, config, self._executions, config.project_id)
+            self.calibration_runs = CalibrationRuns(
+                self._api, config, self._executions, config.project_id
+            )
             self.workflows = Workflows(self._api, config, self._executions, config.project_id)
             self.tasks = Tasks(self._api, config, self._executions, config.project_id)
             self.chips = Chips(self._api, config)
@@ -182,7 +184,7 @@ class QDash:
 
         To read the chip's metadata, use ``chips.get(chip_id)``.
         """
-        return Chip(self.pipelines, self._executions, chip_id)
+        return Chip(self.calibration_runs, self._executions, chip_id)
 
     def run(self, execution_id: str) -> Run:
         """A handle to follow an execution already dispatched; sends no request."""
@@ -193,7 +195,7 @@ class QDash:
     def execution(self, execution_id: str) -> Execution:
         """A handle to read one execution by ID; sends no request.
 
-        Unlike :meth:`run`, which follows a whole pipeline run, its ``get()`` reports only this
+        Unlike :meth:`run`, which follows a whole calibration run, its ``get()`` reports only this
         execution's own status and tasks.
         """
         if not isinstance(execution_id, str) or not execution_id:

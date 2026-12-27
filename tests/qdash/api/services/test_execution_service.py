@@ -699,8 +699,8 @@ def test_get_execution_follows_a_pipeline_across_its_steps(monkeypatch: Any, ini
 
     detail = _make_service().get_execution(project_id=PROJECT_ID, execution_id="exec-1")
 
-    assert detail is not None and detail.pipeline is not None
-    pipeline = detail.pipeline
+    assert detail is not None and detail.run_progress is not None
+    pipeline = detail.run_progress
     assert pipeline.name == "coarse-then-coherence"
     assert pipeline.root_execution_id == "exec-1"
     assert pipeline.status == "running"
@@ -719,8 +719,8 @@ def test_get_execution_follows_a_pipeline_across_its_steps(monkeypatch: Any, ini
 
     # The same view from the later step's execution.
     from_step = _make_service().get_execution(project_id=PROJECT_ID, execution_id="exec-2")
-    assert from_step is not None and from_step.pipeline is not None
-    assert from_step.pipeline.root_execution_id == "exec-1"
+    assert from_step is not None and from_step.run_progress is not None
+    assert from_step.run_progress.root_execution_id == "exec-1"
 
 
 def test_pipeline_between_steps_is_running_while_the_run_holds_the_lock(
@@ -734,16 +734,16 @@ def test_pipeline_between_steps_is_running_while_the_run_holds_the_lock(
 
     service._lock_repo.lock(project_id=PROJECT_ID, execution_id="exec-1")
     detail = service.get_execution(project_id=PROJECT_ID, execution_id="exec-1")
-    assert detail is not None and detail.pipeline is not None
-    assert detail.pipeline.status == "running"
-    assert [s.status for s in detail.pipeline.steps] == ["completed", "not_recorded", "pending"]
+    assert detail is not None and detail.run_progress is not None
+    assert detail.run_progress.status == "running"
+    assert [s.status for s in detail.run_progress.steps] == ["completed", "not_recorded", "pending"]
 
     # Lock gone with steps still pending: the run died and never reached them.
     service._lock_repo.unlock(project_id=PROJECT_ID, execution_id="exec-1")
     detail = service.get_execution(project_id=PROJECT_ID, execution_id="exec-1")
-    assert detail is not None and detail.pipeline is not None
-    assert detail.pipeline.status == "failed"
-    assert [s.status for s in detail.pipeline.steps] == ["completed", "not_recorded", "skipped"]
+    assert detail is not None and detail.run_progress is not None
+    assert detail.run_progress.status == "failed"
+    assert [s.status for s in detail.run_progress.steps] == ["completed", "not_recorded", "skipped"]
 
 
 def test_pipeline_outcome_is_the_last_step_outcome(monkeypatch: Any, init_db: Any) -> None:
@@ -752,13 +752,13 @@ def test_pipeline_outcome_is_the_last_step_outcome(monkeypatch: Any, init_db: An
     _make_execution(execution_id="exec-1", status="completed", note=_pipeline_note(flow_run_id, 1))
     _make_execution(execution_id="exec-2", status="completed", note=_pipeline_note(flow_run_id, 3))
     detail = _make_service().get_execution(project_id=PROJECT_ID, execution_id="exec-2")
-    assert detail is not None and detail.pipeline is not None
-    assert detail.pipeline.status == "completed"
+    assert detail is not None and detail.run_progress is not None
+    assert detail.run_progress.status == "completed"
 
     _make_execution(execution_id="exec-9", status="failed", note=_pipeline_note(str(uuid4()), 1))
     failed = _make_service().get_execution(project_id=PROJECT_ID, execution_id="exec-9")
-    assert failed is not None and failed.pipeline is not None
-    assert failed.pipeline.status == "failed"
+    assert failed is not None and failed.run_progress is not None
+    assert failed.run_progress.status == "failed"
 
 
 RECORDING_PLAN: dict[str, Any] = {
@@ -844,8 +844,8 @@ def test_transform_steps_report_their_own_execution_and_outcome(
 
     detail = _make_service().get_execution(project_id=PROJECT_ID, execution_id="exec-2")
 
-    assert detail is not None and detail.pipeline is not None
-    steps = detail.pipeline.steps
+    assert detail is not None and detail.run_progress is not None
+    steps = detail.run_progress.steps
     assert [s.key for s in steps] == [
         "check",
         "filter_by_status_2",
@@ -861,7 +861,7 @@ def test_transform_steps_report_their_own_execution_and_outcome(
     assert steps[2].transform is not None and steps[2].transform.output_qids == []
     # A failed transform without a recorded outcome is failed, not given a made-up one.
     assert steps[3].transform is None and steps[3].task_total == 0
-    assert detail.pipeline.status == "failed"
+    assert detail.run_progress.status == "failed"
 
 
 def test_a_running_transform_is_running_and_later_steps_pending(
@@ -872,9 +872,9 @@ def test_a_running_transform_is_running_and_later_steps_pending(
     _make_execution(execution_id="exec-1", status="completed", note=_recording_note(flow_run_id, 1))
     _make_execution(execution_id="exec-2", status="running", note=_recording_note(flow_run_id, 2))
     detail = _make_service().get_execution(project_id=PROJECT_ID, execution_id="exec-1")
-    assert detail is not None and detail.pipeline is not None
-    assert detail.pipeline.status == "running"
-    assert [s.status for s in detail.pipeline.steps] == [
+    assert detail is not None and detail.run_progress is not None
+    assert detail.run_progress.status == "running"
+    assert [s.status for s in detail.run_progress.steps] == [
         "completed",
         "running",
         "pending",
@@ -887,7 +887,7 @@ def test_plain_executions_have_no_pipeline(init_db: Any) -> None:
     _make_execution(execution_id="exec-1", status="completed", note={"flow_run_id": str(uuid4())})
     detail = _make_service().get_execution(project_id=PROJECT_ID, execution_id="exec-1")
     assert detail is not None
-    assert detail.pipeline is None
+    assert detail.run_progress is None
 
 
 @pytest.mark.parametrize("prefect_state", ["CANCELLED", "CANCELLING", "RUNNING"])

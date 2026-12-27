@@ -79,22 +79,20 @@ async function fakeQDash(req, res) {
     if (post.title === "echo") return json(500, { detail: `rejected ${authorization}` });
     return json(200, { post_id: "post-1", ...post });
   }
-  if (path === "/calibration-pipelines/plans" && req.method === "POST")
-    return json(200, planBody());
-  if (path.startsWith("/calibration-pipelines") && req.method === "POST") {
+  if (path === "/calibration-runs/plans" && req.method === "POST") return json(200, planBody());
+  if (path.startsWith("/calibration-runs") && req.method === "POST") {
     return json(200, {
       execution_id: "exec-1",
       chip_id: "C1",
       status: "scheduled",
-      pipeline_run_id: "run-1",
+      calibration_run_id: "run-1",
       calibration_session_id: "cs-1",
       plan_id: PLAN,
       review_digest: "digest-1",
     });
   }
-  if (path === `/calibration-pipelines/plans/${PLAN}`) return json(200, planBody());
-  if (path.startsWith("/calibration-pipelines/plans/"))
-    return json(404, { detail: "Plan not found" });
+  if (path === `/calibration-runs/plans/${PLAN}`) return json(200, planBody());
+  if (path.startsWith("/calibration-runs/plans/")) return json(404, { detail: "Plan not found" });
   if (path === "/agent-sessions") return json(200, { items: [] });
   if (path === "/agent-sessions/s1") {
     return json(200, { session_id: "s1", created_by: user, chip_id: "C1", status: "active" });
@@ -233,9 +231,9 @@ test("by default: the listing with writes, its annotations, and the tools that s
     expect(NESTED_PROPOSAL_TOOL_NAMES, "proposal");
     expect(SESSION_GRANTED_WRITE_TOOL_NAMES, "session_granted_write");
     expect(REVIEWED_WRITE_TOOL_NAMES, "reviewed_write");
-    assert.equal(byName.get("qdash_run_pipeline").annotations.destructiveHint, true);
+    assert.equal(byName.get("qdash_run_calibration").annotations.destructiveHint, true);
     // Each call stores a new plan under a fresh tool call ID, so a repeat is not a no-op.
-    assert.equal(byName.get("qdash_create_pipeline_plan").annotations.idempotentHint, false);
+    assert.equal(byName.get("qdash_create_calibration_plan").annotations.idempotentHint, false);
     for (const name of ["qdash_raw_get", "qdash_config_info", ...REMOTE_REFUSED_WRITE_TOOL_NAMES]) {
       assert.equal(byName.has(name), false, name);
     }
@@ -251,7 +249,7 @@ test("by default: the listing with writes, its annotations, and the tools that s
     }
     assert.equal(requests.length, before);
     assert.match(client.getInstructions(), /Writes are available/);
-    assert.match(client.getInstructions(), /`qdash_run_pipeline`/);
+    assert.match(client.getInstructions(), /`qdash_run_calibration`/);
   } finally {
     await close();
   }
@@ -347,7 +345,7 @@ test("a client without form elicitation cannot run a reviewed write; no argument
     }
     // Refused before any QDash request: not even a stored plan is fetched.
     const run = await client.callTool({
-      name: "qdash_run_pipeline",
+      name: "qdash_run_calibration",
       arguments: { chipId: "C1", planId: PLAN },
     });
     assert.equal(run.isError, true);
@@ -357,22 +355,25 @@ test("a client without form elicitation cannot run a reviewed write; no argument
   }
 });
 
-test("qdash_run_pipeline shows the stored plan it runs; problems or an unreadable plan ask nothing", async () => {
+test("qdash_run_calibration shows the stored plan it runs; problems or an unreadable plan ask nothing", async () => {
   const elicit = elicitations(ACCEPT);
   const { client, close } = await connectInMemory({ elicit });
   try {
     let before = writes().length;
     const run = await client.callTool({
-      name: "qdash_run_pipeline",
+      name: "qdash_run_calibration",
       arguments: { chipId: "C1", planId: PLAN },
     });
     assert.equal(run.isError, undefined, textOf(run));
     assert.equal(elicit.asked.length, 1);
-    assert.match(elicit.asked[0].message, /Stored pipeline plan plan-ok 'rabi-check' on chip C1/);
+    assert.match(
+      elicit.asked[0].message,
+      /Stored calibration plan plan-ok 'rabi-check' on chip C1/,
+    );
     assert.match(elicit.asked[0].message, /Review digest digest-1/);
     const started = writes().slice(before);
     assert.equal(started.length, 1);
-    assert.match(started[0].path, /^\/calibration-pipelines/);
+    assert.match(started[0].path, /^\/calibration-runs/);
     assert.match(started[0].body, /digest-1/);
 
     for (const [args, message] of [
@@ -381,7 +382,7 @@ test("qdash_run_pipeline shows the stored plan it runs; problems or an unreadabl
       [{ chipId: "C1", planId: PLAN, spec: { steps: [] } }, /exactly one of spec and planId/],
     ]) {
       before = writes().length;
-      const refused = await client.callTool({ name: "qdash_run_pipeline", arguments: args });
+      const refused = await client.callTool({ name: "qdash_run_calibration", arguments: args });
       assert.equal(refused.isError, true, JSON.stringify(args));
       assert.match(textOf(refused), message);
       assert.equal(writes().length, before);
@@ -398,7 +399,7 @@ test("the proposal and a session-granted write run without per-call approval", a
   try {
     let before = writes().length;
     const plan = await client.callTool({
-      name: "qdash_create_pipeline_plan",
+      name: "qdash_create_calibration_plan",
       arguments: { chipId: "C1", spec: { spec_version: 3, steps: [] } },
     });
     assert.equal(plan.isError, undefined, textOf(plan));
@@ -407,7 +408,7 @@ test("the proposal and a session-granted write run without per-call approval", a
       writes()
         .slice(before)
         .map((request) => [request.method, request.path]),
-      [["POST", "/calibration-pipelines/plans"]],
+      [["POST", "/calibration-runs/plans"]],
     );
 
     before = writes().length;
@@ -539,11 +540,11 @@ test("remote: sessions carry elicitation; a reviewed write runs only when approv
     assert.equal(remote.handler.sessions, 1);
     let before = writes().length;
     const ok = await approved.client.callTool({
-      name: "qdash_run_pipeline",
+      name: "qdash_run_calibration",
       arguments: { chipId: "C1", planId: PLAN },
     });
     assert.equal(ok.isError, undefined, textOf(ok));
-    assert.match(accept.asked[0].message, /Stored pipeline plan plan-ok/);
+    assert.match(accept.asked[0].message, /Stored calibration plan plan-ok/);
     assert.doesNotMatch(accept.asked[0].message, /token-alice/);
     assert.equal(writes().slice(before).length, 1);
 

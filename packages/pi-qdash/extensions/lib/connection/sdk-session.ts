@@ -1,7 +1,7 @@
 import { QDash, QDashResultUnknownError, type QDashSessionOptions } from "@oqtopus-team/qdash-sdk";
 
 /**
- * The SDK session a tool runs its SDK helpers (pipelines, workflows, scripts, task-result
+ * The SDK session a tool runs its SDK helpers (calibration runs, workflows, scripts, task-result
  * evidence) on, for the connection the tool resolved from its profile or the environment.
  */
 export type SdkSessionFactory = (client: { qdash: QDash }) => QDash;

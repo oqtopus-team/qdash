@@ -81,7 +81,7 @@ describe("chat links", () => {
   it("previews a legacy execution link and resolves its page from the chip", () => {
     useGetExecution.mockReturnValue({
       data: {
-        data: { name: "pipeline-x", status: "running", chip_id: "64Qv3", note: {}, task: [] },
+        data: { name: "run-x", status: "running", chip_id: "64Qv3", note: {}, task: [] },
       },
     });
     wrap(<ChatMarkdown>{MARKDOWN}</ChatMarkdown>);

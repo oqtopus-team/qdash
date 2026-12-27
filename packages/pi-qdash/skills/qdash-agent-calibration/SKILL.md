@@ -1,6 +1,6 @@
 ---
 name: qdash-agent-calibration
-description: Calibrate or recover named qubits step by step inside a bounded QDash agent session, choosing each measurement from the last result and the task knowledge, committing passing values under the update authority the user approved with the session, stopping to ask an expert through QDash when a result is failed, uncertain, or unexplained, and continuing after the expert answers. Use when the user wants one or a few qubits calibrated, recovered, or remeasured under their supervision with an expert in the loop ("calibrate Q0 and ask an expert if it gets stuck", "recover Q3's Rabi"), or asks to continue an agent session or act on an expert's answer ("the expert replied, carry on", "continue the Q0 calibration"). Not for running whole flow templates or pipelines, coupling calibration, or reading stored values.
+description: Calibrate or recover named qubits step by step inside a bounded QDash agent session, choosing each measurement from the last result and the task knowledge, committing passing values under the update authority the user approved with the session, stopping to ask an expert through QDash when a result is failed, uncertain, or unexplained, and continuing after the expert answers. Use when the user wants one or a few qubits calibrated, recovered, or remeasured under their supervision with an expert in the loop ("calibrate Q0 and ask an expert if it gets stuck", "recover Q3's Rabi"), or asks to continue an agent session or act on an expert's answer ("the expert replied, carry on", "continue the Q0 calibration"). Not for running whole flow templates or calibration runs, coupling calibration, or reading stored values.
 license: Apache-2.0
 ---
 
@@ -27,7 +27,7 @@ it.
 
 1. Settle the targets and the goal from the request, then the tasks: the experiment skill's
    stage for the qubits' current state, each task's prerequisites and its declared input and
-   output parameters with units from `qdash_get_pipeline_catalog` with `taskNames`, and its
+   output parameters with units from `qdash_get_calibration_catalog` with `taskNames`, and its
    expected results and failure modes from `qdash_get_task_knowledge`. Read the current values
    once (`qdash_query` `qubit_latest` needs `task`). This is enough to plan; older sessions'
    results are already in the calibration state and the task results.
@@ -85,7 +85,7 @@ it.
    calibration session as `calibrationSessionId` (create one with
    `qdash_create_calibration_session` first, or reuse the one the user names; see Calibration
    sessions in the `qdash` skill). QDash records the agent session in it; that grants nothing
-   beyond the policy, and pipeline runs for the same objective are recorded next to it.
+   beyond the policy, and calibration runs for the same objective are recorded next to it.
    With `autonomy: "confirm_each"`, every action instead goes through `qdash_submit_agent_action`
    and `qdash_execute_agent_action`, which ask each time.
 
@@ -203,7 +203,7 @@ After the intervention is recorded, further reading is optional and read-only; a
 shows to your report. Say what QDash reported and do not supply a cause it did not report.
 
 While the session is paused, start nothing for its qubits: no step, commit, apply, flow, or
-pipeline. The tools refuse them, and a flow or pipeline would bypass the pause and the
+calibration run. The tools refuse them, and a flow or calibration run would bypass the pause and the
 candidate gate. If the user wants to wait in this turn, call `qdash_wait_agent_intervention`; it
 waits at most an hour. Otherwise, or when it times out, end the turn: tell the user what the
 expert was asked and give the intervention link.

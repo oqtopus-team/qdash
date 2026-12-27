@@ -29,7 +29,7 @@ export function registerAgentSessionTools(pi: Pick<ExtensionAPI, "registerTool">
       "Use qdash_create_agent_session only after the user explicitly asks to start an agent calibration workflow.",
       "qdash_create_agent_session is a write operation: the host asks the user to approve each call, and no argument approves it.",
       "The policy takes no numeric bounds or quality gates (allowed_overrides, task_quality_gates, quality_gates): the tool refuses them, even ones the user stated, because QDash cannot verify who wrote a number. A granted output is accepted on its task's own completion checks, and a session created here overrides no task input.",
-      "When the goal needs a measured value committed (a dependent step reads it), propose parameter_updates in the policy (autonomy auto) as one object {parameters: [...], tasks: [...], apply_backend: false}, never a list: only the parameters the goal commits, only the tasks that measure them, apply_backend only when the goal needs the backend files written. A granted output is accepted when its task completed with its own checks passing; another output of the same task that is not granted (such as CheckChevron's control_amplitude when only qubit_frequency is granted) is staged for reference only and never blocks the granted one. Never add an output to the grant only because the task also reports it. Find output names with qdash_get_pipeline_catalog taskNames. Show the user every field before asking: approving it lets passing results be committed without asking again.",
+      "When the goal needs a measured value committed (a dependent step reads it), propose parameter_updates in the policy (autonomy auto) as one object {parameters: [...], tasks: [...], apply_backend: false}, never a list: only the parameters the goal commits, only the tasks that measure them, apply_backend only when the goal needs the backend files written. A granted output is accepted when its task completed with its own checks passing; another output of the same task that is not granted (such as CheckChevron's control_amplitude when only qubit_frequency is granted) is staged for reference only and never blocks the granted one. Never add an output to the grant only because the task also reports it. Find output names with qdash_get_calibration_catalog taskNames. Show the user every field before asking: approving it lets passing results be committed without asking again.",
       "Never create a new session to get around a paused one; the tool refuses while one of your sessions on the chip is paused for these qubits.",
       "When the session serves a calibration objective, pass its calibrationSessionId so QDash records the agent session in it. That grants nothing beyond the policy.",
     ],
@@ -80,7 +80,7 @@ export function registerAgentSessionTools(pi: Pick<ExtensionAPI, "registerTool">
         throw new Error(
           conflict
             .replace("Nothing was started", "No session was created")
-            .replace("A flow or pipeline", "A new session"),
+            .replace("A flow or calibration run", "A new session"),
         );
       const recordedIn = params.calibrationSessionId
         ? `\nRecorded in calibration session ${params.calibrationSessionId}, which groups it and grants nothing.`

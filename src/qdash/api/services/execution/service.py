@@ -16,7 +16,7 @@ from qdash.api.schemas.execution import (
     ExecutionLockStatusResponse,
     ExecutionResponseDetail,
     ExecutionResponseSummary,
-    PipelineProgress,
+    RunProgress,
 )
 from qdash.api.services.calibration_session.agent_execution_links import (
     link_for_execution,
@@ -29,7 +29,7 @@ from qdash.api.services.calibration_session.links import (
 )
 from qdash.api.services.execution.activity import execution_activity, optional_day_window
 from qdash.api.services.execution.cancellation import cancel_flow_run
-from qdash.api.services.execution.progress import PipelineProgressReader
+from qdash.api.services.execution.progress import RunProgressReader
 from qdash.api.services.execution.reconciliation import (
     RUNNING_LOCK_RECONCILE_INTERVAL_SECONDS,
     LockReconciler,
@@ -84,7 +84,7 @@ class ExecutionService:
         self._locks = LockReconciler(
             execution_history_repository, execution_lock_repository, flow_runs
         )
-        self._pipelines = PipelineProgressReader(
+        self._run_progress = RunProgressReader(
             execution_history_repository, execution_lock_repository, self._task_results, flow_runs
         )
         # Per project, when a lock-status poll last checked running owners against Prefect.
@@ -205,22 +205,22 @@ class ExecutionService:
             note=execution.note,
             tags=execution.tags,
             chip_id=execution.chip_id,
-            pipeline=self._pipelines.progress(project_id, execution),
+            run_progress=self._run_progress.progress(project_id, execution),
             agent_session=agent_session,
             calibration_session=relations.calibration_session,
             reported_origin=relations.reported_origin,
         )
 
-    def pipeline_progress_of(
+    def run_progress_of(
         self, project_id: str, executions: list[ExecutionHistoryRecord]
-    ) -> PipelineProgress | None:
-        """The pipeline run these executions of one flow run are steps of, or None.
+    ) -> RunProgress | None:
+        """The run these executions of one flow run are steps of, or None.
 
         The first execution that carries the plan (``note.pipeline``) is read; the scheduled
         row QDash pre-creates carries none until the flow adopts it.
         """
         for execution in executions:
-            progress = self._pipelines.progress(project_id, execution)
+            progress = self._run_progress.progress(project_id, execution)
             if progress is not None:
                 return progress
         return None
@@ -240,7 +240,7 @@ class ExecutionService:
         """Get the execution lock status after reconciling stale reservations.
 
         See ``reconcile_project_locks`` for what is reconciled first. Running owners and
-        pipeline reservations are checked against Prefect at most once per
+        calibration run reservations are checked against Prefect at most once per
         ``RUNNING_LOCK_RECONCILE_INTERVAL_SECONDS`` per project.
         """
         checked = self._last_running_reconcile.get(project_id)

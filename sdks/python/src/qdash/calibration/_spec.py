@@ -1,4 +1,4 @@
-"""Serializing targets and steps to a pipeline spec, version 3."""
+"""Serializing targets and steps to a calibration spec, version 3."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import Any
 from qdash.calibration.steps import ExecutionStep
 from qdash.calibration.targets import CalibrationTargets
 
-__all__ = ["SPEC_VERSION", "pipeline_spec", "step_spec", "targets_spec"]
+__all__ = ["SPEC_VERSION", "calibration_spec", "step_spec", "targets_spec"]
 
 SPEC_VERSION = 3
 
@@ -43,7 +43,7 @@ def step_spec(step: Any) -> dict[str, Any]:
     )
 
 
-def pipeline_spec(
+def calibration_spec(
     targets: Any,
     steps: Sequence[Any],
     *,
@@ -51,7 +51,7 @@ def pipeline_spec(
     default_run_parameters: Mapping[str, Any] | None = None,
     tags: Sequence[str] | None = None,
 ) -> dict[str, Any]:
-    """The pipeline spec JSON for ``targets`` and ``steps``; unset options are left out.
+    """The calibration spec JSON for ``targets`` and ``steps``; unset options are left out.
 
     Sweeps in ``default_run_parameters`` are written in their wire form.
     """

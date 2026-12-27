@@ -107,12 +107,12 @@ export class QDashConnection extends QDashAgentSessionConnection {
   }
 
   /**
-   * Poll an execution until it, or with `wholePipeline` (default true) its whole pipeline run,
+   * Poll an execution until it, or with `wholeRun` (default true) its whole calibration run,
    * reaches a terminal status; the run is never cancelled. `QDashTimeoutError` after
    * `timeoutSeconds` (default 600), polling every `pollIntervalSeconds` (default 0.5).
    */
   waitForExecution(executionId: string, options: PollOptions = {}): Promise<ExecutionResponseDetail> {
-    const wholePipeline = options.wholePipeline ?? true;
+    const wholeRun = options.wholeRun ?? true;
     return pollUntil(
       options,
       600,
@@ -125,8 +125,8 @@ export class QDashConnection extends QDashAgentSessionConnection {
         }
       },
       (execution) => {
-        // A pipeline step's own execution completes long before the run does.
-        const status = wholePipeline && execution.pipeline ? execution.pipeline.status : execution.status;
+        // A step's own execution completes long before the run does.
+        const status = wholeRun && execution.run_progress ? execution.run_progress.status : execution.status;
         return EXECUTION_TERMINAL.has(String(status).toLowerCase());
       },
       (timeoutSeconds) =>

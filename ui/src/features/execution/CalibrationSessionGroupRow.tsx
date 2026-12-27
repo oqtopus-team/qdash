@@ -2,11 +2,7 @@ import { AppLink } from "@/components/ui/AppLink";
 
 import { ChevronRight, ExternalLink } from "lucide-react";
 
-import type {
-  CalibrationGroupPipelineRun,
-  ExecutionGroupItem,
-  ExecutionResponseSummary,
-} from "@/schemas";
+import type { CalibrationGroupRun, ExecutionGroupItem, ExecutionResponseSummary } from "@/schemas";
 
 import {
   dispatchStatusStyle,
@@ -52,7 +48,7 @@ export function calibrationRowExecutions(
   item: ExecutionGroupItem,
   expanded: ReadonlySet<string>,
 ): ExecutionResponseSummary[] {
-  const runs = (item.pipeline_runs ?? []).flatMap((run) => run.executions ?? []);
+  const runs = (item.runs ?? []).flatMap((run) => run.executions ?? []);
   const agents = (item.nested_agent_sessions ?? []).flatMap((group) =>
     expanded.has(group.agent_session.session_id)
       ? (group.children ?? []).map((child) => child.execution)
@@ -67,7 +63,7 @@ function timeRange(first: string, latest: string): string {
   return start === end ? start : `${start} – ${end}`;
 }
 
-function PipelineRunGroup({
+function CalibrationRunGroup({
   run,
   selectedExecutionId,
   isPanelOpen,
@@ -75,7 +71,7 @@ function PipelineRunGroup({
   registerCard,
   hasDayFilter,
 }: {
-  run: CalibrationGroupPipelineRun;
+  run: CalibrationGroupRun;
   selectedExecutionId: string | null;
   isPanelOpen: boolean;
   onOpenExecution: (execution: ExecutionResponseSummary) => void;
@@ -138,7 +134,7 @@ function PipelineRunGroup({
 
 /**
  * One calibration session in the Execution list: the objective and what its records hold, and,
- * expanded, every run (a workflow, pipeline, or task launch) with its step executions and every
+ * expanded, every run (a workflow, calibration run, or task launch) with its step executions and every
  * admitted agent session with the executions it dispatched. A run started without a session is
  * shown in the automatic session QDash created for it; a run recorded without a session is an
  * ordinary execution row. Membership comes from the server's records only.
@@ -157,7 +153,7 @@ export function CalibrationSessionGroupRow({
 }: CalibrationSessionGroupRowProps) {
   // The collapsed header still shows how long the running execution has been going.
   const active = pickActiveExecution([
-    ...(item.pipeline_runs ?? []).flatMap((run) => run.executions ?? []),
+    ...(item.runs ?? []).flatMap((run) => run.executions ?? []),
     ...(item.nested_agent_sessions ?? []).flatMap((group) =>
       (group.children ?? []).map((child) => child.execution),
     ),
@@ -175,7 +171,7 @@ export function CalibrationSessionGroupRow({
   const key = calibrationRowKey(summary.calibration_session_id);
   const isExpanded = expanded.has(key);
   const childrenId = `calibration-session-children-${summary.calibration_session_id}`;
-  const runs = item.pipeline_runs ?? [];
+  const runs = item.runs ?? [];
   const agents = item.nested_agent_sessions ?? [];
   const recommendation = summary.recommendation;
   const targets = summary.targets ?? [];
@@ -239,7 +235,7 @@ export function CalibrationSessionGroupRow({
               )}
             </span>
             <span className="mt-1 block text-xs text-base-content/60">
-              {pluralize(counts.pipeline_runs, "run")}
+              {pluralize(counts.runs, "run")}
               {counts.agent_sessions > 0
                 ? ` · ${pluralize(counts.agent_sessions, "agent session")}`
                 : ""}
@@ -282,16 +278,16 @@ export function CalibrationSessionGroupRow({
           {runs.length === 0 && agents.length === 0 ? (
             <p className="text-sm text-base-content/60">Nothing has been started in it yet.</p>
           ) : null}
-          {(item.pipeline_runs_omitted ?? 0) > 0 ? (
+          {(item.runs_omitted ?? 0) > 0 ? (
             <p className="text-xs text-base-content/60">
-              {pluralize(item.pipeline_runs_omitted ?? 0, "earlier run")} not listed here; the
-              calibration session lists all of them
+              {pluralize(item.runs_omitted ?? 0, "earlier run")} not listed here; the calibration
+              session lists all of them
             </p>
           ) : null}
           {runs.length > 0 ? (
             <ul className="flex flex-col gap-3" aria-label="Runs">
               {runs.map((run) => (
-                <PipelineRunGroup
+                <CalibrationRunGroup
                   key={run.run_id}
                   run={run}
                   selectedExecutionId={selectedExecutionId}

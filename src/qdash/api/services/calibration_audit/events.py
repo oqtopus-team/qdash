@@ -1,7 +1,7 @@
 """Event projection for a calibration session's audit timeline.
 
 Projects the session's records into ``AgentAuditEvent`` items: the session's creation and
-close, each decision, each pipeline run's request, dispatch and measurements, each linked
+close, each decision, each calibration run's request, dispatch and measurements, each linked
 agent session, and an admitted agent session's own events. Events are numbered in stable
 chronological order with cause before effect for events that share a time.
 """
@@ -23,8 +23,8 @@ from qdash.api.services.calibration_session.agent_execution_links import OPEN_EX
 from qdash.api.services.calibration_session.agent_gate import load_agent_session
 from qdash.datamodel.calibration_session import (
     CalibrationAdmission,
-    CalibrationPipelineRunStatus,
     CalibrationRunKind,
+    CalibrationRunStatus,
     CalibrationRunTrigger,
     CalibrationSessionOrigin,
     CalibrationSessionStatus,
@@ -41,8 +41,8 @@ MAX_TASKS_PER_EVENT = 100
 KIND_RANK = {
     "session_created": 0,
     "decision": 1,
-    "pipeline_requested": 2,
-    "pipeline_dispatch": 3,
+    "run_requested": 2,
+    "run_dispatch": 3,
     "agent_session_linked": 4,
     **{kind: 5 + rank for kind, rank in AGENT_KIND_RANK.items() if kind != "decision"},
     "measurement": 6,
@@ -237,8 +237,8 @@ def _run_events(records: CalibrationAuditRecords, run: RunRecord, cited: bool, a
     agent_tool = origin is not None and origin.source == "agent_tool"
     missing: list[str] = []
     kind = run.run_kind
-    # Only a pipeline run is requested with a spec; other kinds have none to record.
-    if run.spec is None and kind == CalibrationRunKind.PIPELINE:
+    # Only a run of a spec is requested with one; other kinds have none to record.
+    if run.spec is None and kind == CalibrationRunKind.SPEC:
         missing.append("requested_spec")
     if agent_tool:
         missing.append("host_approval")
@@ -247,9 +247,9 @@ def _run_events(records: CalibrationAuditRecords, run: RunRecord, cited: bool, a
     run_label = run.run_name or run.pipeline_name or run.run_id
     trigger_text = "a scheduled" if run.trigger == CalibrationRunTrigger.SCHEDULE else "an"
     add(
-        event_id=f"pipeline_requested:{run.run_id}",
+        event_id=f"run_requested:{run.run_id}",
         at=run.requested_at,
-        kind="pipeline_requested",
+        kind="run_requested",
         summary=(
             (
                 f"{run.requested_by} requested {kind.value.replace('_', ' ')} '{run_label}'"
@@ -273,7 +273,7 @@ def _run_events(records: CalibrationAuditRecords, run: RunRecord, cited: bool, a
             else "server"
         ),
         provenance="server_record",
-        pipeline_run_id=run.run_id,
+        calibration_run_id=run.run_id,
         decision_id=run.decision_id,
         missing=missing,
         data={
@@ -281,7 +281,6 @@ def _run_events(records: CalibrationAuditRecords, run: RunRecord, cited: bool, a
             "run_name": run.run_name or run.pipeline_name,
             "trigger": run.trigger.value,
             "idempotency_key": run.idempotency_key,
-            "pipeline_name": run.pipeline_name,
             "backend_name": run.backend_name,
             "attempts": run.attempts,
             "requested_task_calls": requested_task_calls(run.spec),
@@ -296,7 +295,7 @@ def _run_events(records: CalibrationAuditRecords, run: RunRecord, cited: bool, a
     dispatch = run_dispatch_status(run)
     executions = records.executions_of(run)
     dispatch_missing: list[str] = []
-    if dispatch == CalibrationPipelineRunStatus.DISPATCHED and not executions:
+    if dispatch == CalibrationRunStatus.DISPATCHED and not executions:
         dispatch_missing.append("execution")
     terminal = bool(executions) and all(
         str(e.get("status")) not in OPEN_EXECUTION_STATUSES for e in executions
@@ -304,23 +303,23 @@ def _run_events(records: CalibrationAuditRecords, run: RunRecord, cited: bool, a
     if terminal and not cited:
         dispatch_missing.append("decision")
     notes = {
-        CalibrationPipelineRunStatus.REJECTED: "Refused before any flow run existed; nothing ran.",
-        CalibrationPipelineRunStatus.UNKNOWN: (
+        CalibrationRunStatus.REJECTED: "Refused before any flow run existed; nothing ran.",
+        CalibrationRunStatus.UNKNOWN: (
             "The launch may have created a flow run; QDash does not reconcile it with Prefect."
         ),
-        CalibrationPipelineRunStatus.DISPATCHING: "The launch has not reported back.",
+        CalibrationRunStatus.DISPATCHING: "The launch has not reported back.",
     }
     add(
-        event_id=f"pipeline_dispatch:{run.run_id}",
+        event_id=f"run_dispatch:{run.run_id}",
         at=run.updated_at,
-        kind="pipeline_dispatch",
+        kind="run_dispatch",
         summary=f"Dispatch of {run_label}: {dispatch.value}",
         actor=None,
         actor_kind="server",
         provenance="server_record",
         status=dispatch.value,
         status_is_current=True,
-        pipeline_run_id=run.run_id,
+        calibration_run_id=run.run_id,
         decision_id=run.decision_id,
         execution_id=run.execution_id,
         missing=dispatch_missing,
@@ -350,7 +349,7 @@ def _run_events(records: CalibrationAuditRecords, run: RunRecord, cited: bool, a
             provenance="server_record",
             status=execution_status,
             status_is_current=True,
-            pipeline_run_id=run.run_id,
+            calibration_run_id=run.run_id,
             decision_id=run.decision_id,
             execution_id=str(execution["execution_id"]),
             missing=event_missing,

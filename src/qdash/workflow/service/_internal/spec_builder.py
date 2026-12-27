@@ -1,6 +1,6 @@
-"""Mapping of a calibration pipeline spec onto the worker's runtime targets and steps.
+"""Mapping of a calibration spec onto the worker's runtime targets and steps.
 
-The system pipeline flow (``_internal/flows/pipeline_flow.py``) and the
+The system calibration run flow (``_internal/flows/calibration_run_flow.py``) and the
 :mod:`qdash.calibration` definitions a workflow passes to ``CalibrationSession.run``
 (``_internal/definitions.py``) both build their Step objects here, so a spec and a
 definition mean the same thing. Nothing in a spec can reach code outside this mapping.
@@ -10,16 +10,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from qdash.datamodel.calibration_pipeline import (
+from qdash.datamodel.calibration_spec import (
     BringUpStep,
-    CalibrationPipelineSpec,
+    CalibrationSpec,
+    CalibrationSpecStep,
+    CalibrationSpecTargets,
     ConfigureAllStep,
     FilterByMetricStep,
     FilterByStatusStep,
     GenerateCRScheduleStep,
     OneQubitStep,
-    PipelineStep,
-    PipelineTargets,
     TwoQubitStep,
 )
 from qdash.workflow.service.steps import (
@@ -37,12 +37,12 @@ from qdash.workflow.service.targets import CouplingTargets, MuxTargets, QubitTar
 __all__ = ["build_step", "build_steps", "build_target", "build_targets"]
 
 
-def build_targets(spec: CalibrationPipelineSpec) -> Target:
+def build_targets(spec: CalibrationSpec) -> Target:
     """The Target the spec starts from."""
     return build_target(spec.targets)
 
 
-def build_target(targets: PipelineTargets) -> Target:
+def build_target(targets: CalibrationSpecTargets) -> Target:
     """The runtime Target of a spec's ``targets``; pairs keep their direction."""
     if targets.mux_ids is not None and len(targets.mux_ids) > 0:
         return MuxTargets(mux_ids=list(targets.mux_ids), exclude_qids=list(targets.exclude_qids))
@@ -66,7 +66,7 @@ def _two_qubit_mode(step: TwoQubitStep) -> dict[str, Any]:
     return {"execution_mode": "automatic", "max_parallel_ops": step.max_parallel_ops}
 
 
-def build_step(step: PipelineStep) -> Step:
+def build_step(step: CalibrationSpecStep) -> Step:
     """The Step object for one spec entry.
 
     Task calls are passed through unchanged; the Step classes apply the same
@@ -120,9 +120,9 @@ def build_step(step: PipelineStep) -> Step:
             continue_on_failure=step.continue_on_failure,
             step_id=step.step_id,
         )
-    raise ValueError(f"unsupported pipeline step: {step!r}")
+    raise ValueError(f"unsupported calibration spec step: {step!r}")
 
 
-def build_steps(spec: CalibrationPipelineSpec) -> list[Step]:
+def build_steps(spec: CalibrationSpec) -> list[Step]:
     """Step objects for the whole spec, in order."""
     return [build_step(step) for step in spec.steps]

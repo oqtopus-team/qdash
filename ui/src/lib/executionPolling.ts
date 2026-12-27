@@ -37,7 +37,7 @@ export function groupedExecutionStatuses(items: readonly ExecutionGroupItem[]): 
   return items.flatMap((item) => [
     ...(item.execution ? [item.execution.status] : []),
     ...(item.children ?? []).map((child) => child.execution.status),
-    ...(item.pipeline_runs ?? []).flatMap((run) => (run.executions ?? []).map((e) => e.status)),
+    ...(item.runs ?? []).flatMap((run) => (run.executions ?? []).map((e) => e.status)),
     ...(item.nested_agent_sessions ?? []).flatMap((group) =>
       (group.children ?? []).map((child) => child.execution.status),
     ),

@@ -4,7 +4,7 @@ The helpers in this module retain the constructor name and arguments until
 task settings are normalized. They do not materialize NumPy arrays in a
 workflow definition. The declarations are :mod:`qdash.calibration.sweep`, the module
 the SDK sends and flow authors import, so the API validates sweeps in a declarative
-pipeline spec exactly as the worker does; this module adds the value type rules.
+calibration spec exactly as the worker does; this module adds the value type rules.
 """
 
 from __future__ import annotations

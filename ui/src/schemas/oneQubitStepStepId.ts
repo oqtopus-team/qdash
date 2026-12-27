@@ -7,6 +7,6 @@
  */
 
 /**
- * Identifier of this step, unique within the pipeline; filters reference it. Defaults to "one_qubit". Set it when a pipeline runs the same step type twice.
+ * Identifier of this step, unique within the spec; filters reference it. Defaults to "one_qubit". Set it when a spec runs the same step type twice.
  */
 export type OneQubitStepStepId = string | null;

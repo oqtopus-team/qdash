@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from qdash.api.app import create_app, factory
 from qdash.api.app.factory import _add_component_models
 from qdash.config import Settings
-from qdash.datamodel.calibration_pipeline import CalibrationPipelineSpec
+from qdash.datamodel.calibration_spec import CalibrationSpec
 from qdash.plugin_sdk import ServicesUnavailableError, get_services
 from qdash.plugin_sdk.runtime import clear_services, install_services
 from qdash.repository.plugin_services import ServerServices
@@ -122,13 +122,13 @@ def test_openapi_publishes_the_pipeline_spec_without_changing_routes(
 ) -> None:
     schemas = openapi_schema["components"]["schemas"]
 
-    spec = schemas["CalibrationPipelineSpec"]
+    spec = schemas["CalibrationSpec"]
     assert spec["properties"]["steps"]["items"]["discriminator"]["propertyName"] == "type"
     assert {"OneQubitStep", "TwoQubitStep"} <= set(schemas)
     assert "CustomOneQubitStep" not in schemas
-    assert "PipelineTargets" in schemas
+    assert "CalibrationSpecTargets" in schemas
     # Requests keep a plain object, so the validate route still reports problems itself.
-    assert schemas["ValidatePipelineRequest"]["properties"]["spec"]["type"] == "object"
+    assert schemas["ValidateCalibrationSpecRequest"]["properties"]["spec"]["type"] == "object"
 
 
 def test_openapi_publishes_optional_list_queries_as_plain_arrays(
@@ -206,7 +206,7 @@ def test_component_models_refuse_to_replace_another_model() -> None:
     schema: dict[str, Any] = {"components": {"schemas": {"TaskCall": {"type": "string"}}}}
 
     with pytest.raises(RuntimeError, match="TaskCall"):
-        _add_component_models(schema, (CalibrationPipelineSpec,))
+        _add_component_models(schema, (CalibrationSpec,))
 
 
 def test_a_failed_schema_transformation_is_not_cached(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -226,5 +226,5 @@ def test_a_failed_schema_transformation_is_not_cached(monkeypatch: pytest.Monkey
     # Without the failure the transformed schema is cached as usual.
     monkeypatch.setattr(factory, "_plain_optional_query_arrays", normalize)
     schema = app.openapi()
-    assert "PipelineTargets" in schema["components"]["schemas"]
+    assert "CalibrationSpecTargets" in schema["components"]["schemas"]
     assert app.openapi() is schema

@@ -25,7 +25,7 @@ from qdash.api.schemas.task_result import TimeSeriesProjection
 from qdash.datamodel.dashboard import DashboardPanelModel, PanelLayoutModel
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.user import SystemRole
-from qdash.dbmodel.calibration_pipeline_plan import CalibrationPipelinePlanDocument
+from qdash.dbmodel.calibration_plan import CalibrationPlanDocument
 from qdash.dbmodel.cryostat import CryostatDocument
 from qdash.dbmodel.dashboard import DashboardDocument
 from qdash.dbmodel.document_models import document_models
@@ -233,7 +233,7 @@ def test_partial_unique_index_only_covers_matching_documents(init_db: Database[A
 
 
 def test_ttl_index_is_created_with_its_expiry(init_db: Database[Any]) -> None:
-    indexes = CalibrationPipelinePlanDocument.get_collection().index_information()
+    indexes = CalibrationPlanDocument.get_collection().index_information()
 
     ttl = [index for index in indexes.values() if index["key"] == [("delete_after", 1)]]
     assert len(ttl) == 1

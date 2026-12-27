@@ -1,11 +1,11 @@
 """The audit of a calibration session: the same history an agent session keeps, for its work.
 
-A calibration session groups the pipeline runs and agent sessions started for one objective.
+A calibration session groups the runs and agent sessions started for one objective.
 Its audit uses the agent session audit's mechanisms (``audit_timeline``) and event schema
 (``AgentAuditEvent``): a read-time projection of authoritative records, snapshots bound to a
 fingerprint, cursors, an export, and one kind of written record, an append-only decision with
 a frozen snapshot of its evidence. History and execution control stay separate: recording a
-decision grants nothing, and a pipeline run keeps the approval of its exact request, the
+decision grants nothing, and a run keeps the approval of its exact request, the
 execution lock, and the session's admission rules; an agent session keeps its policy and gates.
 
 The events, each from a record that already exists:
@@ -13,10 +13,10 @@ The events, each from a record that already exists:
 - ``session_created`` and ``session_closed``: the calibration session record.
 - ``decision``: a ``CalibrationDecisionDocument``. Its interpretation and recommendation are
   the recorder's statements; a decision without a reported model is ``client_reported``.
-- ``pipeline_requested``: a ``CalibrationPipelineRunDocument``, with the exact normalized spec
+- ``run_requested``: a ``RunDocument``, with the exact normalized spec
   QDash validated, the decision it carries out (named by the request, never inferred), and
   the launch origin the client reported.
-- ``pipeline_dispatch``: the run's dispatch state, including refused and unknown outcomes.
+- ``run_dispatch``: the run's dispatch state, including refused and unknown outcomes.
 - ``measurement``: each step execution of the run, with the target task results'
   executed run parameters and outputs.
 - ``agent_session_linked``: each agent session created in the session; the events of an
@@ -125,7 +125,7 @@ CALIBRATION_AUDIT_NOTES = [
         "`missing`."
     ),
     (
-        "A pipeline run carries out a decision only when the request that started it named the "
+        "A run carries out a decision only when the request that started it named the "
         "decision (`decision_id`). Execution outcomes are the server's records; decision text is "
         "the recorder's statement (`agent_reported` when the client reported a model, otherwise "
         "`client_reported`)."
@@ -226,7 +226,7 @@ class CalibrationSessionAuditService:
             created_by=session.created_by,
             created_at=cast("datetime", utc(session.created_at)),
             status=session.status,
-            pipeline_run_total=counts["pipeline_runs"],
+            run_total=counts["runs"],
             agent_session_total=counts["agent_sessions"],
             decision_total=counts["decisions"],
         )
