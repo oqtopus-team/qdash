@@ -24,7 +24,7 @@ For day-to-day Core and UI work, run these from the repository root with mise:
 
 <Steps>
 
-1. After cloning or pulling, review the checkout's `mise.toml` and run:
+1. After cloning or creating a worktree, review `mise.toml` and run:
 
    ```bash
    ./scripts/bootstrap.sh
@@ -32,7 +32,8 @@ For day-to-day Core and UI work, run these from the repository root with mise:
 
    The script trusts `mise.toml`, installs the [pinned tools](#mise-host-toolchain), syncs
    Python and Bun [dependencies](#install-dependencies) including workspace plugins, and
-   installs the Git hooks. You can run it again after every pull.
+   installs the Git hooks. After pulling updates in a trusted checkout, run `mise run sync`
+   to refresh the same tools, dependencies, and hooks.
 
 2. Start an isolated instance with API reload and Vite hot reload, without `.env` or Docker:
 
@@ -232,7 +233,18 @@ Run these from the repository root inside the chosen environment, before checks 
 <Tabs syncKey="dev-env">
 <TabItem label="mise host toolchain">
 
-Bootstrap already runs `mise run setup-plugins`. To switch to Core only, run:
+After pulling updates or changing dependencies in a trusted checkout, run:
+
+```bash
+mise run sync
+```
+
+`mise run sync` runs `./scripts/bootstrap.sh`, updating the locked mise tools, all workspace
+packages and extras (via `mise run setup-plugins`), and the Git hooks. Because it runs
+`mise run setup-plugins`, it installs the Qubex and Slack plugins even in a checkout previously
+configured for Core only.
+
+To switch to Core only without plugins, run:
 
 ```bash
 mise run setup
@@ -241,7 +253,7 @@ mise run setup
 `mise run setup` installs Core only: `uv sync --locked` with the `dev` group, the root Bun
 workspace with `bun install --frozen-lockfile`, and the Lefthook pre-commit hook. It leaves out the
 Qubex and Slack plugins. To work on them, or before `mise run check`, install every workspace
-package and extra:
+package and extra without reinstalling mise tools:
 
 ```bash
 mise run setup-plugins

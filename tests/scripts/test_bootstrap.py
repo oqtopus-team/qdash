@@ -1,6 +1,7 @@
 """Check the host bootstrap without trusting a checkout or installing packages."""
 
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -50,3 +51,9 @@ def test_bootstrap(tmp_path: Path, install_status: int) -> None:
     assert log.read_text().splitlines() == [
         f"{ROOT}|/existing:{tmp_path}/.config/mise|{command}" for command in commands
     ]
+
+
+def test_sync_task_runs_bootstrap() -> None:
+    sync = tomllib.loads((ROOT / "mise.toml").read_text())["tasks"]["sync"]
+    assert sync["run"] == "./scripts/bootstrap.sh"
+    assert sync["description"].strip()

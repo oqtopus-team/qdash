@@ -47,6 +47,11 @@ run = "task setup-core"
 description = "Install every workspace package and extra, including the Qubex and Slack plugins"
 run = "task setup-plugins"
 
+# Rerun after pulling. First-time setup calls the script directly, before mise trusts this file.
+[tasks.sync]
+description = "Synchronize the locked toolchain, workspace dependencies, and Git hooks"
+run = "./scripts/bootstrap.sh"
+
 [tasks.check-core]
 description = "Run the Docker-free Core checks in a Core-only environment"
 # No lock: focused checks in different worktrees may run at the same time.

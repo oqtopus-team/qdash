@@ -99,7 +99,7 @@ includes `demo-16q`, a simulated 16-qubit chip on `qubex_emulator`. Open **Workf
 Ctrl-C stops the instance and deletes its data.
 
 Use `mise run dev-core` for a blank project without the demo chip. After each `git pull`,
-rerun `./scripts/bootstrap.sh` to sync the pinned tools, Python and Bun dependencies, and Git hooks.
+run `mise run sync` to sync the pinned tools, Python and Bun dependencies, and Git hooks.
 
 For persistent task development, run [`mise run lab`](https://oqtopus-team.github.io/qdash/developer-guide/setup/#persistent-lab).
 Choose a named instance or create one; the default Lab backend, Qubex, targets real hardware.
