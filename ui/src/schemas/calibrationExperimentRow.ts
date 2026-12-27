@@ -6,8 +6,8 @@
  * OpenAPI spec version: 0.0.1
  */
 import type { CalibrationExperimentMeasurement } from './calibrationExperimentMeasurement';
+import type { CalibrationExperimentRowCalibrationRunId } from './calibrationExperimentRowCalibrationRunId';
 import type { CalibrationExperimentRowModel } from './calibrationExperimentRowModel';
-import type { CalibrationExperimentRowPipelineRunId } from './calibrationExperimentRowPipelineRunId';
 import type { CalibrationExperimentStage } from './calibrationExperimentStage';
 import type { CalibrationParameterCheck } from './calibrationParameterCheck';
 import type { RequestedParameterChangeModel } from './requestedParameterChangeModel';
@@ -30,7 +30,7 @@ export interface CalibrationExperimentRow {
   rationale: string;
   model?: CalibrationExperimentRowModel;
   recorded_at: string;
-  pipeline_run_id?: CalibrationExperimentRowPipelineRunId;
+  calibration_run_id?: CalibrationExperimentRowCalibrationRunId;
   parameter_checks?: CalibrationParameterCheck[];
   measured: CalibrationExperimentMeasurement;
 }

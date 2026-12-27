@@ -10,10 +10,10 @@ import type { CalibrationLatestRequestedRunCandidateIsRecommended } from './cali
 import type { CalibrationLatestRequestedRunDecisionId } from './calibrationLatestRequestedRunDecisionId';
 import type { CalibrationLatestRequestedRunExecutionOutcome } from './calibrationLatestRequestedRunExecutionOutcome';
 import type { CalibrationLatestRequestedRunFinishedAt } from './calibrationLatestRequestedRunFinishedAt';
-import type { CalibrationPipelineRunStatus } from './calibrationPipelineRunStatus';
+import type { CalibrationRunStatus } from './calibrationRunStatus';
 
 /**
- * The session's most recently requested pipeline run and its recorded execution outcome.
+ * The session's most recently requested run and its recorded execution outcome.
  *
  * "Latest" is the order QDash recorded the requests in (``requested_at``), not the order runs
  * finished or wrote: a run requested earlier may complete later. QDash keeps no authoritative
@@ -28,9 +28,9 @@ import type { CalibrationPipelineRunStatus } from './calibrationPipelineRunStatu
  * session are not considered.
  */
 export interface CalibrationLatestRequestedRun {
-  pipeline_run_id: string;
+  calibration_run_id: string;
   requested_at: string;
-  dispatch_status: CalibrationPipelineRunStatus;
+  dispatch_status: CalibrationRunStatus;
   execution_outcome: CalibrationLatestRequestedRunExecutionOutcome;
   /** The decision the request named; never inferred */
   decision_id?: CalibrationLatestRequestedRunDecisionId;

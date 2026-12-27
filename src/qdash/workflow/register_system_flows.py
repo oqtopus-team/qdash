@@ -8,7 +8,7 @@ API relies on it to see which parameters a system deployment accepts.
 It runs after setup_work_pool.py and before the worker starts.
 
 Each worker registers on the pool it serves (``--pool`` or ``QDASH_WORK_POOL``). The
-single-task and pipeline flows run a backend, so a worker for a backend's own work pool
+single-task and calibration run flows run a backend, so a worker for a backend's own work pool
 registers its own copies of them, named ``<deployment>--<pool>`` by
 ``qdash.common.work_pools.system_deployment_name``; the API launches a run on the copy of its
 backend's pool. ``--backend-only`` leaves out the flows that serve no backend (agent candidate
@@ -64,9 +64,9 @@ SYSTEM_FLOWS = [
         deployment_name="system-single-task",
     ),
     SystemFlow(
-        module="qdash.workflow.service._internal.flows.pipeline_flow",
-        flow_function_name="calibration_pipeline",
-        deployment_name="system-calibration-pipeline",
+        module="qdash.workflow.service._internal.flows.calibration_run_flow",
+        flow_function_name="calibration_run",
+        deployment_name="system-calibration-run",
     ),
 ]
 
@@ -209,7 +209,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--backend-only",
         action="store_true",
-        help="Register only the flows that run a backend (single task, calibration pipeline)",
+        help="Register only the flows that run a backend (single task, calibration run)",
     )
     args = parser.parse_args(argv)
     try:

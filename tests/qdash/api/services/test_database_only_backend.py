@@ -18,8 +18,8 @@ from qdash.api.schemas.calibration import (
     SeedImportSource,
 )
 from qdash.api.schemas.task_file import TaskInfo
-from qdash.api.services import calibration_pipeline_service, source_access_service
-from qdash.api.services.calibration_pipeline_service import CalibrationPipelineService
+from qdash.api.services import calibration_run_service, source_access_service
+from qdash.api.services.calibration_run_service import CalibrationRunService
 from qdash.api.services.catalog_task_run import run_catalog_task
 from qdash.api.services.chip import ChipConfigSetup
 from qdash.api.services.manual_round_checks import load_chip_round_model
@@ -31,7 +31,7 @@ from qdash.dbmodel.chip import ChipDocument
 from qdash.dbmodel.qubit import QubitDocument
 
 if TYPE_CHECKING:
-    from qdash.api.schemas.calibration_pipeline import PipelineProblem
+    from qdash.api.schemas.calibration_run import CalibrationSpecProblem
 
 BACKEND = "my_backend"
 
@@ -155,15 +155,15 @@ def test_pipeline_preflight_accepts_a_non_qubex_mux_layout(monkeypatch: pytest.M
         {0: ["1", "0", "2", "3"]}, known_qids=["0", "1", "2", "3", "4"]
     )
     chips = SimpleNamespace(find_by_id=lambda *_args: SimpleNamespace(topology_id="lab-5q"))
-    monkeypatch.setattr(calibration_pipeline_service, "MongoChipRepository", lambda: chips)
+    monkeypatch.setattr(calibration_run_service, "MongoChipRepository", lambda: chips)
     monkeypatch.setattr(
-        calibration_pipeline_service, "resolve_topology_mux_mapping", lambda _id: mapping
+        calibration_run_service, "resolve_topology_mux_mapping", lambda _id: mapping
     )
-    problems: list[PipelineProblem] = []
+    problems: list[CalibrationSpecProblem] = []
 
-    CalibrationPipelineService._validate_backend_mux_layout("project", "chip-1", BACKEND, problems)
+    CalibrationRunService._validate_backend_mux_layout("project", "chip-1", BACKEND, problems)
     accepted = list(problems)
-    CalibrationPipelineService._validate_backend_mux_layout("project", "chip-1", "qubex", problems)
+    CalibrationRunService._validate_backend_mux_layout("project", "chip-1", "qubex", problems)
 
     assert accepted == []
     [problem] = problems

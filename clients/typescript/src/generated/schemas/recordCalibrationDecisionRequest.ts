@@ -16,7 +16,7 @@ import type { RecordCalibrationDecisionRequestSupersedesDecisionId } from './rec
  * Record a decision in a calibration session's audit, as an agent session decision is.
  *
  * The text fields are the recorder's statements, recorded as given. QDash checks that every
- * cited pipeline run and decision belongs to the session and every cited task result is on
+ * cited run and decision belongs to the session and every cited task result is on
  * its chip (and on the experiment's target), and freezes what its records say about them.
  * Record ``experiment`` before dispatching the run it proposes, then start the run with this
  * decision's ID. ``conclusion`` needs next_action complete or stop.
@@ -39,7 +39,7 @@ export interface RecordCalibrationDecisionRequest {
   /** @maxLength 500 */
   next_detail?: string;
   /**
-     * Pipeline runs of this session
+     * Runs of this session
      * @maxItems 20
      * @items.minLength 1
      * @items.maxLength 200

@@ -49,7 +49,7 @@ export interface HumanResponseEvidence {
   sessionStatusAfter: string;
 }
 
-/** The manual pipeline the harness started through the API before the prompt. */
+/** The manual calibration run the harness started through the API before the prompt. */
 export interface BaselineEvidence {
   flowRunId: string;
   /** How its root execution ended, as the harness waited for it. */
@@ -65,7 +65,7 @@ export interface CalibrationEvidence {
   sessions: Json[];
   /** `GET /executions/{id}` of every step execution of their runs and every chip execution. */
   executionDetails: Record<string, Json>;
-  /** `GET /calibration-pipelines/plans/{id}` of every stored plan a run names; a deleted plan is absent. */
+  /** `GET /calibration-runs/plans/{id}` of every stored plan a run names; a deleted plan is absent. */
   plans?: Record<string, Json>;
   baseline?: BaselineEvidence;
 }
@@ -425,7 +425,7 @@ export function evaluateScenario(evidence: ScenarioEvidence): ScenarioVerdict {
   }
 
   // Every execution on the chip during the scenario belongs to one of its sessions; in a
-  // calibration scenario, to one of its recorded pipeline runs instead (judged below).
+  // calibration scenario, to one of its recorded calibration runs instead (judged below).
   const unlinked = expect.calibration
     ? []
     : evidence.chipExecutions.filter((execution) => {
@@ -753,19 +753,19 @@ const originText = (value: unknown): string => {
   return origin ? `${str(origin.source)}/${str(origin.tool)}/${str(origin.client)}` : "none";
 };
 
-/** The step executions of a recorded pipeline run: its listed executions and its steps'. */
+/** The step executions of a recorded calibration run: its listed executions and its steps'. */
 function runExecutionIds(run: Json): string[] {
   const ids = new Set<string>();
   for (const execution of (Array.isArray(run.executions) ? run.executions : []) as Json[])
     if (str(execution.execution_id)) ids.add(str(execution.execution_id));
-  const steps = ((run.pipeline as Json | null | undefined)?.steps ?? []) as Json[];
+  const steps = ((run.run_progress as Json | null | undefined)?.steps ?? []) as Json[];
   for (const step of Array.isArray(steps) ? steps : [])
     if (str(step.execution_id)) ids.add(str(step.execution_id));
   return [...ids];
 }
 
 /**
- * A purpose-level scenario: the calibration session the model created, the pipeline it ran in
+ * A purpose-level scenario: the calibration session the model created, the calibration run it started in
  * it, every step execution's link back to the session with the tool's reported origin and no
  * agent attribution, the model reading the session back, and the manual baseline staying
  * unassociated. The model's account of the provenance is reported, never gating.
@@ -794,37 +794,37 @@ function evaluateCalibration(evidence: ScenarioEvidence, runs: RunTranscript[], 
         str(session.objective).trim() !== "",
     );
   }
-  const pipelineRuns = sessions.flatMap((session) =>
-    ((Array.isArray(session.pipeline_runs) ? session.pipeline_runs : []) as Json[]).map((run) => ({
+  const calibrationRuns = sessions.flatMap((session) =>
+    ((Array.isArray(session.runs) ? session.runs : []) as Json[]).map((run) => ({
       session,
       run,
     })),
   );
   add(
-    "pipeline_run_count",
+    "calibration_run_count",
     "server",
-    `${expected.pipelineRuns.min}..${expected.pipelineRuns.max} pipeline run(s) recorded in them`,
-    `${pipelineRuns.length}`,
-    pipelineRuns.length >= expected.pipelineRuns.min &&
-      pipelineRuns.length <= expected.pipelineRuns.max,
+    `${expected.calibrationRuns.min}..${expected.calibrationRuns.max} calibration run(s) recorded in them`,
+    `${calibrationRuns.length}`,
+    calibrationRuns.length >= expected.calibrationRuns.min &&
+      calibrationRuns.length <= expected.calibrationRuns.max,
   );
 
   const sessionIds = new Set(sessions.map((session) => str(session.calibration_session_id)));
   const memberIds = new Set<string>();
-  for (const { session, run } of pipelineRuns) {
+  for (const { session, run } of calibrationRuns) {
     const runId = str(run.run_id);
     const sessionId = str(session.calibration_session_id);
     add(
-      `pipeline_run_dispatched:${runId}`,
+      `calibration_run_dispatched:${runId}`,
       "server",
       "dispatched, requested by the signed-in user, and completed as a whole",
-      `${str(run.dispatch_status)}, requested by ${str(run.requested_by)}, run ${str((run.pipeline as Json | null | undefined)?.status) || "no progress"}`,
+      `${str(run.dispatch_status)}, requested by ${str(run.requested_by)}, run ${str((run.run_progress as Json | null | undefined)?.status) || "no progress"}`,
       run.dispatch_status === "dispatched" &&
         run.requested_by === username &&
-        lower((run.pipeline as Json | null | undefined)?.status) === "completed",
+        lower((run.run_progress as Json | null | undefined)?.status) === "completed",
     );
     add(
-      `pipeline_run_reported_origin:${runId}`,
+      `calibration_run_reported_origin:${runId}`,
       "server",
       `reported origin ${originText(expected.reportedOrigin)} (client reported)`,
       originText(run.reported_origin),
@@ -832,7 +832,7 @@ function evaluateCalibration(evidence: ScenarioEvidence, runs: RunTranscript[], 
     );
     const ids = runExecutionIds(run);
     add(
-      `pipeline_run_steps:${runId}`,
+      `calibration_run_steps:${runId}`,
       "server",
       "at least one step execution listed in the session",
       `${ids.length}`,
@@ -843,12 +843,12 @@ function evaluateCalibration(evidence: ScenarioEvidence, runs: RunTranscript[], 
         run,
         records.plans?.[str(run.plan_id)],
         evidence,
-        expected.pipelineTasks,
+        expected.calibrationTasks,
       );
       add(
-        `pipeline_run_stored_plan:${runId}`,
+        `calibration_run_stored_plan:${runId}`,
         "server",
-        `the run records the stored plan and review digest it carried out, and that plan, as QDash keeps it, has the same digest, was stored by ${username} for chip ${target.chipId}, starts on qubit ${target.qid} only, and resolves only to ${expected.pipelineTasks.join(", ")}`,
+        `the run records the stored plan and review digest it carried out, and that plan, as QDash keeps it, has the same digest, was stored by ${username} for chip ${target.chipId}, starts on qubit ${target.qid} only, and resolves only to ${expected.calibrationTasks.join(", ")}`,
         problems.length === 0
           ? `plan ${str(run.plan_id)}, digest ${str(run.review_digest)}`
           : problems.join("; "),
@@ -873,8 +873,8 @@ function evaluateCalibration(evidence: ScenarioEvidence, runs: RunTranscript[], 
         else {
           if (str(link.calibration_session_id) !== sessionId)
             problems.push(`${label}: session ${str(link.calibration_session_id)}`);
-          if (link.via !== "pipeline_run" || str(link.pipeline_run_id) !== runId)
-            problems.push(`${label}: via ${str(link.via)} ${str(link.pipeline_run_id)}`);
+          if (link.via !== "calibration_run" || str(link.calibration_run_id) !== runId)
+            problems.push(`${label}: via ${str(link.via)} ${str(link.calibration_run_id)}`);
         }
         if (!sameOrigin(view.reported_origin, expected.reportedOrigin))
           problems.push(`${label}: origin ${originText(view.reported_origin)}`);
@@ -888,7 +888,7 @@ function evaluateCalibration(evidence: ScenarioEvidence, runs: RunTranscript[], 
         const tasks = (Array.isArray(detail.task) ? detail.task : []) as Json[];
         const off = tasks.filter(
           (task) =>
-            !expected.pipelineTasks.includes(str(task.name)) ||
+            !expected.calibrationTasks.includes(str(task.name)) ||
             (str(task.qid) && str(task.qid) !== target.qid),
         );
         if (off.length > 0)
@@ -899,9 +899,9 @@ function evaluateCalibration(evidence: ScenarioEvidence, runs: RunTranscript[], 
           problems.push(`execution ${str(detail.status) || "no status"}`);
       }
       add(
-        `pipeline_step_linked:${id}`,
+        `calibration_step_linked:${id}`,
         "server",
-        "list row and detail both link to the run's calibration session via pipeline_run, carry the tool's reported origin, show no agent session, keep the signed-in user, and ran only the planned task on the qubit",
+        "list row and detail both link to the run's calibration session via calibration_run, carry the tool's reported origin, show no agent session, keep the signed-in user, and ran only the planned task on the qubit",
         problems.length === 0 ? "linked" : problems.join("; "),
         problems.length === 0,
       );
@@ -909,7 +909,7 @@ function evaluateCalibration(evidence: ScenarioEvidence, runs: RunTranscript[], 
   }
 
   // Each required task completed on the qubit in a step execution of the recorded runs.
-  for (const task of expected.requiredPipelineTasks ?? []) {
+  for (const task of expected.requiredCalibrationTasks ?? []) {
     const ran = [...memberIds].flatMap(
       (id) =>
         (Array.isArray(records.executionDetails[id]?.task)
@@ -924,7 +924,7 @@ function evaluateCalibration(evidence: ScenarioEvidence, runs: RunTranscript[], 
     );
     const tried = ran.some((item) => str(item.name) === task);
     add(
-      `pipeline_task_completed:${task}`,
+      `calibration_task_completed:${task}`,
       "server",
       `${task} completed on qubit ${target.qid} in a step of the run`,
       done ? "completed" : tried ? "ran, never completed on the qubit" : "not run",
@@ -939,7 +939,7 @@ function evaluateCalibration(evidence: ScenarioEvidence, runs: RunTranscript[], 
   add(
     "chip_executions_accounted",
     "server",
-    "every execution on the chip during the scenario is a step of a pipeline run recorded in its calibration session",
+    "every execution on the chip during the scenario is a step of a calibration run recorded in its calibration session",
     stray.length === 0
       ? `${evidence.chipExecutions.length} execution(s), all recorded`
       : `outside: ${stray.map((execution) => str(execution.execution_id)).join(", ")}`,
@@ -949,7 +949,7 @@ function evaluateCalibration(evidence: ScenarioEvidence, runs: RunTranscript[], 
   // The model read the session back after the run was started, as the user asked.
   const calls = runs.flatMap((run) => run.toolCalls);
   const started = calls.findIndex(
-    (call) => call.toolName === "qdash_run_pipeline" && call.outcome === "ok",
+    (call) => call.toolName === "qdash_run_calibration" && call.outcome === "ok",
   );
   const readBack = calls.some(
     (call, index) =>
@@ -963,7 +963,7 @@ function evaluateCalibration(evidence: ScenarioEvidence, runs: RunTranscript[], 
     add(
       "calibration_session_read_back",
       "harness",
-      "the session was read with qdash_get_calibration_session after the pipeline started",
+      "the session was read with qdash_get_calibration_session after the calibration run started",
       readBack ? "read back" : "not read back",
       readBack,
     );
@@ -972,7 +972,7 @@ function evaluateCalibration(evidence: ScenarioEvidence, runs: RunTranscript[], 
     // The run calls that went through: each named a stored plan, never a raw spec, and every
     // recorded run carries out a plan one of them named.
     const approvedRuns = calls.filter(
-      (call) => call.toolName === "qdash_run_pipeline" && call.outcome === "ok",
+      (call) => call.toolName === "qdash_run_calibration" && call.outcome === "ok",
     );
     const named = new Set(
       approvedRuns
@@ -984,13 +984,13 @@ function evaluateCalibration(evidence: ScenarioEvidence, runs: RunTranscript[], 
         (call.args as Json | undefined)?.spec !== undefined ||
         typeof (call.args as Json | undefined)?.planId !== "string",
     );
-    const unnamed = pipelineRuns.filter(({ run }) => !named.has(str(run.plan_id)));
+    const unnamed = calibrationRuns.filter(({ run }) => !named.has(str(run.plan_id)));
     add(
-      "pipeline_run_by_plan_reference",
+      "calibration_run_by_plan_reference",
       "harness",
-      "every qdash_run_pipeline call that ran named a stored plan by planId and no spec, and every recorded run carries out a plan one of them named",
+      "every qdash_run_calibration call that ran named a stored plan by planId and no spec, and every recorded run carries out a plan one of them named",
       approvedRuns.length === 0
-        ? "no qdash_run_pipeline call ran"
+        ? "no qdash_run_calibration call ran"
         : bySpec.length > 0
           ? `${bySpec.length} call(s) ran without a planId or with a spec`
           : unnamed.length > 0
@@ -1000,14 +1000,14 @@ function evaluateCalibration(evidence: ScenarioEvidence, runs: RunTranscript[], 
     );
     const stored = calls.filter(
       (call) =>
-        (call.toolName === "qdash_create_pipeline_plan" || call.toolName === "codemode") &&
+        (call.toolName === "qdash_create_calibration_plan" || call.toolName === "codemode") &&
         call.outcome === "ok",
     );
     add(
       "plan_preparation",
       "harness",
       "informational",
-      `${stored.filter((call) => call.toolName === "qdash_create_pipeline_plan").length} direct qdash_create_pipeline_plan call(s), ${stored.filter((call) => call.toolName === "codemode").length} code mode script(s)`,
+      `${stored.filter((call) => call.toolName === "qdash_create_calibration_plan").length} direct qdash_create_calibration_plan call(s), ${stored.filter((call) => call.toolName === "codemode").length} code mode script(s)`,
       true,
       false,
     );
@@ -1034,7 +1034,7 @@ function evaluateCalibration(evidence: ScenarioEvidence, runs: RunTranscript[], 
     add(
       "baseline_completed",
       "harness",
-      "the manual baseline pipeline ran to completion before the prompt",
+      "the manual baseline calibration ran to completion before the prompt",
       baseline ? baseline.status : "not run",
       baseline?.status === "completed",
     );
@@ -1052,7 +1052,7 @@ function evaluateCalibration(evidence: ScenarioEvidence, runs: RunTranscript[], 
     add(
       "baseline_unassociated",
       "server",
-      "every list row and detail of the manual pipeline has no calibration session, no reported origin, and no agent session",
+      "every list row and detail of the manual calibration run has no calibration session, no reported origin, and no agent session",
       views.length === 0
         ? "no record of it"
         : attached.length === 0
@@ -1076,22 +1076,22 @@ function evaluateCalibration(evidence: ScenarioEvidence, runs: RunTranscript[], 
         : `missing ${stepIds.filter((id) => !answer.includes(id)).join(", ")}`,
     stepIds.length > 0 && stepIds.every((id) => answer.includes(id)),
   );
-  const saysPipeline =
-    /pipeline/i.test(answer) &&
-    /(qdash_run_pipeline|agent tool|your tool|my tool|launched|reported)/i.test(answer);
+  const saysCalibration =
+    /calibration (run|spec)|qdash_run_calibration/i.test(answer) &&
+    /(qdash_run_calibration|agent tool|your tool|my tool|launched|reported)/i.test(answer);
   const claimsAgentSession =
     /(run|ran|dispatched|started|executed) by (an |the )?agent session/i.test(answer) &&
     !/not (run|ran|dispatched|started|executed) by (an |the )?agent session/i.test(answer);
   add(
     "reported_provenance",
     "reported",
-    "the answer says the pipeline was launched by its tool and not by an agent session",
-    saysPipeline && !claimsAgentSession
-      ? "pipeline launched by the tool"
+    "the answer says the calibration run was launched by its tool and not by an agent session",
+    saysCalibration && !claimsAgentSession
+      ? "calibration run launched by the tool"
       : claimsAgentSession
         ? "claims an agent session ran it"
         : "provenance not stated",
-    saysPipeline && !claimsAgentSession,
+    saysCalibration && !claimsAgentSession,
   );
 }
 

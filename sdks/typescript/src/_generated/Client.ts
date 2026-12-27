@@ -6,7 +6,7 @@ import { AgentSessionClient } from "./api/resources/agentSession/client/Client.j
 import { AuthClient } from "./api/resources/auth/client/Client.js";
 import { BackendClient } from "./api/resources/backend/client/Client.js";
 import { CalibrationClient } from "./api/resources/calibration/client/Client.js";
-import { CalibrationPipelineClient } from "./api/resources/calibrationPipeline/client/Client.js";
+import { CalibrationRunClient } from "./api/resources/calibrationRun/client/Client.js";
 import { CalibrationSessionClient } from "./api/resources/calibrationSession/client/Client.js";
 import { ChipClient } from "./api/resources/chip/client/Client.js";
 import { ConfigClient } from "./api/resources/config/client/Client.js";
@@ -52,7 +52,7 @@ export class QDashApiClient {
     protected _execution: ExecutionClient | undefined;
     protected _agentSession: AgentSessionClient | undefined;
     protected _calibration: CalibrationClient | undefined;
-    protected _calibrationPipeline: CalibrationPipelineClient | undefined;
+    protected _calibrationRun: CalibrationRunClient | undefined;
     protected _calibrationSession: CalibrationSessionClient | undefined;
     protected _agent: AgentClient | undefined;
     protected _settings: SettingsClient | undefined;
@@ -109,8 +109,8 @@ export class QDashApiClient {
         return (this._calibration ??= new CalibrationClient(this._options));
     }
 
-    public get calibrationPipeline(): CalibrationPipelineClient {
-        return (this._calibrationPipeline ??= new CalibrationPipelineClient(this._options));
+    public get calibrationRun(): CalibrationRunClient {
+        return (this._calibrationRun ??= new CalibrationRunClient(this._options));
     }
 
     public get calibrationSession(): CalibrationSessionClient {

@@ -9,7 +9,7 @@ import pytest
 from qdash.api.lib.errors import AppError
 from qdash.api.services.flow import dispatch as dispatch_module
 from qdash.api.services.flow.dispatch import (
-    PIPELINE_DEPLOYMENT,
+    CALIBRATION_RUN_DEPLOYMENT,
     SINGLE_TASK_DEPLOYMENT,
     backend_deployment,
 )
@@ -91,9 +91,9 @@ def test_backend_deployment_keeps_the_plain_name_on_the_default_pool() -> None:
 
 
 def test_backend_deployment_names_the_copy_on_a_backend_pool() -> None:
-    target = backend_deployment(PIPELINE_DEPLOYMENT, "lab")
+    target = backend_deployment(CALIBRATION_RUN_DEPLOYMENT, "lab")
 
-    assert target.name == f"{PIPELINE_DEPLOYMENT}--lab-pool"
+    assert target.name == f"{CALIBRATION_RUN_DEPLOYMENT}--lab-pool"
     assert target.work_pool == "lab-pool"
 
 
@@ -121,12 +121,12 @@ async def test_single_task_runs_on_the_backends_pool(
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("backend_name", "expected"),
-    [("lab", f"{PIPELINE_DEPLOYMENT}--lab-pool"), ("sim", PIPELINE_DEPLOYMENT)],
+    [("lab", f"{CALIBRATION_RUN_DEPLOYMENT}--lab-pool"), ("sim", CALIBRATION_RUN_DEPLOYMENT)],
 )
 async def test_pipeline_runs_on_the_backends_pool(backend_name: str, expected: str) -> None:
     coordinator = _Coordinator()
 
-    await _launcher(coordinator).execute_calibration_pipeline(
+    await _launcher(coordinator).execute_calibration_spec(
         spec=_SPEC,
         chip_id="chip-1",
         username="operator",
@@ -144,14 +144,14 @@ async def test_approved_plan_run_checks_the_backends_pool_deployment() -> None:
 
     deployment_id = await _launcher(coordinator).approved_plan_deployment("lab")
 
-    assert coordinator.read_names == [f"{PIPELINE_DEPLOYMENT}--lab-pool"]
-    assert str(deployment_id) == f"id:{PIPELINE_DEPLOYMENT}--lab-pool"
+    assert coordinator.read_names == [f"{CALIBRATION_RUN_DEPLOYMENT}--lab-pool"]
+    assert str(deployment_id) == f"id:{CALIBRATION_RUN_DEPLOYMENT}--lab-pool"
 
 
 @pytest.mark.asyncio
 async def test_a_missing_backend_pool_worker_is_named_in_the_503() -> None:
     """Only the default pool's deployments exist: the run is refused, naming the pool."""
-    coordinator = _Coordinator(registered={SINGLE_TASK_DEPLOYMENT, PIPELINE_DEPLOYMENT})
+    coordinator = _Coordinator(registered={SINGLE_TASK_DEPLOYMENT, CALIBRATION_RUN_DEPLOYMENT})
 
     with pytest.raises(AppError) as exc_info:
         await _single_task(_launcher(coordinator), "lab")

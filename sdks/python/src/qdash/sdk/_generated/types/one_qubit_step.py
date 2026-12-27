@@ -12,13 +12,13 @@ class OneQubitStep(UniversalBaseModel):
     """
     The listed qubit task calls, in order, on every candidate qubit.
 
-    The first one-qubit step runs on the pipeline targets. After a filter or an earlier
+    The first one-qubit step runs on the spec's targets. After a filter or an earlier
     OneQubit or BringUp step it runs on the current candidate qubits.
     """
 
     step_id: typing.Optional[str] = pydantic.Field(default=None)
     """
-    Identifier of this step, unique within the pipeline; filters reference it. Defaults to "one_qubit". Set it when a pipeline runs the same step type twice.
+    Identifier of this step, unique within the spec; filters reference it. Defaults to "one_qubit". Set it when a spec runs the same step type twice.
     """
 
     tasks: typing.List[TaskCall] = pydantic.Field()

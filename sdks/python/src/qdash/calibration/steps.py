@@ -1,12 +1,12 @@
 """Built-in calibration steps, in the form both the SDK and the worker accept.
 
-Every class mirrors one step type of the pipeline spec (version 3) field for field, with the
+Every class mirrors one step type of the calibration spec (version 3) field for field, with the
 same defaults, and serializes with :meth:`ExecutionStep.to_spec` to that step's JSON
 with only the fields that were set. The SDK sends that JSON to the server; the worker validates
 the same JSON with the server's model and builds its runtime step from it, so a step written
 here runs the same way from a script and from a saved workflow.
 
-Checks that need the chip, the task catalog or the whole pipeline (task names, call ID
+Checks that need the chip, the task catalog or the whole calibration (task names, call ID
 uniqueness, step order, manual round layout) are made by the server when validating, and by
 the worker before anything is reserved.
 """
@@ -98,7 +98,7 @@ class ExecutionStep(BaseModel):
     type: ClassVar[str]
 
     def to_spec(self) -> dict[str, Any]:
-        """The step as the pipeline spec's JSON, with only the fields that were set."""
+        """The step as the calibration spec's JSON, with only the fields that were set."""
         return {"type": self.type, **self.model_dump(mode="json", exclude_unset=True)}
 
 
@@ -172,7 +172,7 @@ class OneQubit(ExecutionStep):
     """The given task calls, in order, on every candidate qubit.
 
     ``tasks`` is required; put ``TaskCall(name="Configure")`` first to configure each qubit
-    before its tasks. ``step_id`` defaults to ``"one_qubit"``; set it when a pipeline runs
+    before its tasks. ``step_id`` defaults to ``"one_qubit"``; set it when a calibration runs
     several one-qubit steps. The step derives no step-level metrics: filter a call's output
     with ``FilterByMetric(call_id=..., metric=...)``. ``max_parallel_workers``
     (``parallel_batch`` only) caps the worker processes of the MUX chunks, and unset uses
@@ -305,7 +305,7 @@ _REMOVED_SPEC_V2_STEPS: dict[str, str] = {
     "TwoQubitCalibration": 'TwoQubit(step_id="two_qubit_calibration", tasks=[...])',
     "CustomTwoQubit": "TwoQubit(tasks=[...])",
 }
-"""Step classes of pipeline spec version 2 and what replaces each in version 3."""
+"""Step classes of calibration spec version 2 and what replaces each in version 3."""
 
 
 def removed_step_getattr(module_name: str, name: str) -> Any:
@@ -320,7 +320,7 @@ def removed_step_getattr(module_name: str, name: str) -> Any:
     if replacement is None:
         raise AttributeError(f"module {module_name!r} has no attribute {name!r}")
     raise ImportError(
-        f"{name} was removed in pipeline spec v3 (QDash 1.12.0). "
+        f"{name} was removed in calibration spec v3 (QDash 1.12.0). "
         f"Use {replacement} from qdash.calibration instead. "
         "From QDash 1.12.0 saved flows are stored in MongoDB: update the flow that imports "
         f"{name} and save it again in QDash. Migration guide: {SPEC_V2_MIGRATION_URL}",

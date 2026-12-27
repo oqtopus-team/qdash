@@ -980,7 +980,7 @@ def test_complete_swap_publishes_both_qubits(monkeypatch) -> None:
 
 
 def test_recorded_candidates_are_accepted_as_task_call_settings() -> None:
-    from qdash.datamodel.calibration_pipeline import CalibrationPipelineSpec, step_calls
+    from qdash.datamodel.calibration_spec import CalibrationSpec, step_calls
     from qdash.plugin_sdk import BaseTask
     from qdash.workflow.calibtasks.instances import generate_task_instances
     from qdash.workflow.engine.task_parameters import (
@@ -991,7 +991,7 @@ def test_recorded_candidates_are_accepted_as_task_call_settings() -> None:
     value = json.dumps(
         [{"qid": "1", "readout_frequency": 10.2, "readout_amplitude": 0.1, "optimal_power": None}]
     )
-    spec = CalibrationPipelineSpec.model_validate(
+    spec = CalibrationSpec.model_validate(
         {
             "spec_version": 3,
             "targets": {"mux_ids": [0]},

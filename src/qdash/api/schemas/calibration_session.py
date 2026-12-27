@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, StringConstraints, field_validator, model
 from qdash.api.schemas.audit import AgentAuditEvent  # noqa: TC001 - pydantic field
 from qdash.api.schemas.execution import (  # noqa: TC001 - pydantic field types
     ExecutionResponseSummary,
-    PipelineProgress,
+    RunProgress,
 )
 from qdash.datamodel.agent_session import (
     AgentAutonomy,
@@ -24,8 +24,8 @@ from qdash.datamodel.calibration_session import (
     CalibrationChildReservation,
     CalibrationDecisionOutcome,
     CalibrationExperimentStage,
-    CalibrationPipelineRunStatus,
     CalibrationRunKind,
+    CalibrationRunStatus,
     CalibrationRunTrigger,
     CalibrationSessionCloseOrigin,
     CalibrationSessionOrigin,
@@ -81,10 +81,10 @@ class CloseCalibrationSessionRequest(BaseModel):
     acknowledge_unknown_runs: bool = Field(
         default=False,
         description=(
-            "Close although some pipeline runs have an unknown dispatch outcome, or some agent "
+            "Close although some runs have an unknown dispatch outcome, or some agent "
             "session starts were reserved long ago and never recorded, after checking the "
             "Execution list and the agent sessions for them. They are recorded with the closure. "
-            "Such a pipeline run was admitted: it may be running or may still start after the "
+            "Such a run was admitted: it may be running or may still start after the "
             "close, which does not cancel it. Such an agent session was never admitted: if it "
             "is recorded later it is rejected and never operates."
         ),
@@ -135,7 +135,7 @@ class CalibrationSessionResponse(BaseModel):
     closing_note: str = ""
     closed_with_unknown_runs: list[str] = Field(
         default_factory=list,
-        description="Pipeline runs whose dispatch outcome was unknown when it was closed",
+        description="Runs whose dispatch outcome was unknown when it was closed",
     )
     closed_with_unknown_starts: list[CalibrationChildReservation] = Field(
         default_factory=list,
@@ -157,7 +157,7 @@ class ListCalibrationSessionsResponse(BaseModel):
     )
 
 
-class CalibrationPipelineRunFields(BaseModel):
+class CalibrationRunFields(BaseModel):
     """What every read of a run of a calibration session carries; ``triage`` is added by each
     read, with or without its structured report."""
 
@@ -165,8 +165,8 @@ class CalibrationPipelineRunFields(BaseModel):
     calibration_session_id: str
     chip_id: str
     run_kind: CalibrationRunKind = Field(
-        default=CalibrationRunKind.PIPELINE,
-        description="What the run launched: a pipeline, a saved workflow, a task, or an agent action",
+        default=CalibrationRunKind.SPEC,
+        description="What the run launched: a calibration spec, a saved workflow, a task, or an agent action",
     )
     trigger: CalibrationRunTrigger = Field(
         default=CalibrationRunTrigger.API,
@@ -176,7 +176,7 @@ class CalibrationPipelineRunFields(BaseModel):
         ),
     )
     run_name: str = Field(
-        default="", description="The workflow or pipeline name, or the task the run launched"
+        default="", description="The workflow or spec name, or the task the run launched"
     )
     agent_session_id: str | None = Field(
         default=None, description="For an agent action's run, the agent session that ran it"
@@ -193,14 +193,13 @@ class CalibrationPipelineRunFields(BaseModel):
             "nothing was reported, as for a run requested directly"
         ),
     )
-    dispatch_status: CalibrationPipelineRunStatus = Field(
+    dispatch_status: CalibrationRunStatus = Field(
         description=(
             "Whether QDash launched the run: dispatching, dispatched, rejected (nothing was "
             "started), or unknown (it may have started; check the Execution list)"
         )
     )
     attempts: int
-    pipeline_name: str
     backend_name: str
     flow_run_id: str | None = None
     flow_end_state: RunFlowEndState | None = Field(
@@ -218,7 +217,7 @@ class CalibrationPipelineRunFields(BaseModel):
     plan_id: str | None = Field(
         default=None,
         description=(
-            "For a run of a stored calibration pipeline plan: the plan it carries out; null "
+            "For a run of a stored calibration plan: the plan it carries out; null "
             "for a run requested with a spec"
         ),
     )
@@ -231,7 +230,7 @@ class CalibrationPipelineRunFields(BaseModel):
     )
     requested_at: datetime
     updated_at: datetime
-    pipeline: PipelineProgress | None = Field(
+    run_progress: RunProgress | None = Field(
         default=None,
         description=(
             "The run as a whole, from its step executions; null until its first execution exists"
@@ -246,7 +245,7 @@ class CalibrationPipelineRunFields(BaseModel):
     )
 
 
-class CalibrationPipelineRunResponse(CalibrationPipelineRunFields):
+class CalibrationRunResponse(CalibrationRunFields):
     """One run requested in a calibration session, with its step executions."""
 
     triage: RunTriageListItem | None = Field(
@@ -259,7 +258,7 @@ class CalibrationPipelineRunResponse(CalibrationPipelineRunFields):
     )
 
 
-class CalibrationRunStateResponse(CalibrationPipelineRunFields):
+class CalibrationRunStateResponse(CalibrationRunFields):
     """One run of a calibration session, with its whole flow run's state read now.
 
     ``flow_end_state`` is the terminal state Prefect reports in this read, and null otherwise,
@@ -394,7 +393,7 @@ class RecordCalibrationDecisionRequest(BaseModel):
     """Record a decision in a calibration session's audit, as an agent session decision is.
 
     The text fields are the recorder's statements, recorded as given. QDash checks that every
-    cited pipeline run and decision belongs to the session and every cited task result is on
+    cited run and decision belongs to the session and every cited task result is on
     its chip (and on the experiment's target), and freezes what its records say about them.
     Record ``experiment`` before dispatching the run it proposes, then start the run with this
     decision's ID. ``conclusion`` needs next_action complete or stop.
@@ -412,7 +411,7 @@ class RecordCalibrationDecisionRequest(BaseModel):
     next_action: AgentDecisionNextAction
     next_detail: str = Field(default="", max_length=500)
     evidence_run_ids: list[_REFERENCE] = Field(
-        default_factory=list, max_length=20, description="Pipeline runs of this session"
+        default_factory=list, max_length=20, description="Runs of this session"
     )
     evidence_task_ids: list[_REFERENCE] = Field(
         default_factory=list, max_length=50, description="Task results on the session's chip"
@@ -471,7 +470,7 @@ class CalibrationDecisionResponse(BaseModel):
     model: AgentModelIdentity | None = None
     carried_out_by_run_ids: list[str] = Field(
         default_factory=list,
-        description="Pipeline runs that named this decision when they were started",
+        description="Runs that named this decision when they were started",
     )
     superseded_by_decision_id: str | None = None
 
@@ -521,7 +520,7 @@ class CalibrationExperimentMeasurement(BaseModel):
     """
 
     evidence_status: EvidenceStatus
-    pipeline_dispatch_status: CalibrationPipelineRunStatus | None = None
+    run_dispatch_status: CalibrationRunStatus | None = None
     execution_ids: list[str] = Field(default_factory=list)
     tasks: list[CalibrationMeasuredTask] = Field(default_factory=list)
     measurements: dict[str, CalibrationMeasuredValue] = Field(
@@ -576,7 +575,7 @@ class CalibrationExperimentRow(BaseModel):
     rationale: str = Field(description="The decision's interpretation; recorder's statement")
     model: AgentModelIdentity | None = None
     recorded_at: datetime
-    pipeline_run_id: str | None = None
+    calibration_run_id: str | None = None
     parameter_checks: list[CalibrationParameterCheck] = Field(default_factory=list)
     measured: CalibrationExperimentMeasurement
 
@@ -592,7 +591,7 @@ HARDWARE_WRITE_NOT_RECORDED = (
 
 
 class CalibrationLatestRequestedRun(BaseModel):
-    """The session's most recently requested pipeline run and its recorded execution outcome.
+    """The session's most recently requested run and its recorded execution outcome.
 
     "Latest" is the order QDash recorded the requests in (``requested_at``), not the order runs
     finished or wrote: a run requested earlier may complete later. QDash keeps no authoritative
@@ -607,9 +606,9 @@ class CalibrationLatestRequestedRun(BaseModel):
     session are not considered.
     """
 
-    pipeline_run_id: str
+    calibration_run_id: str
     requested_at: datetime
-    dispatch_status: CalibrationPipelineRunStatus
+    dispatch_status: CalibrationRunStatus
     execution_outcome: RequestedRunExecutionOutcome
     decision_id: str | None = Field(
         default=None, description="The decision the request named; never inferred"
@@ -645,7 +644,7 @@ class CalibrationAuditSessionHeader(BaseModel):
     created_by: str
     created_at: datetime
     status: CalibrationSessionStatus
-    pipeline_run_total: int
+    run_total: int
     agent_session_total: int
     decision_total: int
 
@@ -674,13 +673,13 @@ class CalibrationSessionAuditResponse(BaseModel):
 class CalibrationSessionDetailResponse(CalibrationSessionResponse):
     """A calibration session with every run started in it."""
 
-    pipeline_runs: list[CalibrationPipelineRunResponse] = Field(
+    runs: list[CalibrationRunResponse] = Field(
         default_factory=list,
-        description="The most recent pipeline runs (at most 100), oldest first",
+        description="The most recent runs (at most 100), oldest first",
     )
-    pipeline_run_total: int = Field(
+    run_total: int = Field(
         default=0,
-        description="Every pipeline run requested in it; more than listed when the list is cut",
+        description="Every run requested in it; more than listed when the list is cut",
     )
     agent_sessions: list[CalibrationAgentSessionChild] = Field(
         default_factory=list,
@@ -701,7 +700,7 @@ class CalibrationSessionDetailResponse(CalibrationSessionResponse):
     unknown_runs: list[str] = Field(
         default_factory=list,
         description=(
-            "Pipeline runs whose dispatch outcome is unknown. Each was admitted, so it may be "
+            "Runs whose dispatch outcome is unknown. Each was admitted, so it may be "
             "running or may still start, even after the session is closed"
         ),
     )
@@ -734,7 +733,7 @@ class CalibrationSessionDetailResponse(CalibrationSessionResponse):
     latest_requested_run: CalibrationLatestRequestedRun | None = Field(
         default=None,
         description=(
-            "The most recently requested pipeline run and its recorded execution outcome; null "
+            "The most recently requested run and its recorded execution outcome; null "
             "without a run. Not the current or last written hardware state"
         ),
     )

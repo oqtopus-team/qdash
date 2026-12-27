@@ -11,7 +11,7 @@ import type {
 import { type SessionReturnContext, calibrationSessionDetailHref } from "@/lib/executionArea";
 
 /**
- * "Agent tool, reported": the caller said an agent tool launched the pipeline. QDash stores the
+ * "Agent tool, reported": the caller said an agent tool launched the calibration run. QDash stores the
  * report as given and never verifies it, so the label always says reported and never reads as
  * the verified "Agent" of an agent session action.
  */
@@ -56,8 +56,8 @@ export function CalibrationSessionBadge({ link }: { link: CalibrationSessionRef 
 }
 
 function membershipText(link: ExecutionCalibrationSessionLink): string {
-  if (link.via === "pipeline_run") {
-    return `Step of run ${link.pipeline_run_id ?? ""}`;
+  if (link.via === "calibration_run") {
+    return `Step of run ${link.calibration_run_id ?? ""}`;
   }
   return `Run by admitted agent session ${link.agent_session_id ?? ""}`;
 }

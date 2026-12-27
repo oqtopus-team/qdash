@@ -98,7 +98,7 @@ def validate_one_qubit_execution_mode(value: object) -> OneQubitExecutionMode:
     """Return ``value`` as an execution mode, or raise ``ValueError`` for any other value.
 
     Python entry points (step classes, strategy lookup) call this because a
-    ``Literal`` annotation is not checked at run time. Pipeline specs and flow
+    ``Literal`` annotation is not checked at run time. Calibration specs and flow
     parameters are validated by Pydantic against :data:`OneQubitExecutionMode`.
     """
     if isinstance(value, str) and value in ONE_QUBIT_EXECUTION_MODES:

@@ -1,6 +1,6 @@
-"""The reviewed content of a stored calibration pipeline plan, shared by the API and the worker.
+"""The reviewed content of a stored calibration plan, shared by the API and the worker.
 
-A plan is a validated ``CalibrationPipelineSpec`` that QDash stored so that a person can
+A plan is a validated ``CalibrationSpec`` that QDash stored so that a person can
 approve it by reference. What the person approves is its *review content*: the normalized
 spec with every default task list written out, the initial targets expanded to qubits, the
 resolved calls of every step, and the run defaults. ``review_digest`` is a full SHA-256 of
@@ -24,10 +24,10 @@ from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict
 from pydantic import BaseModel, ConfigDict, Field
 
 from qdash.common.mux_mapping import canonical_qid
-from qdash.datamodel.calibration_pipeline import (
+from qdash.datamodel.calibration_spec import (
     STEP_CATALOG,
     BringUpStep,
-    CalibrationPipelineSpec,
+    CalibrationSpec,
     ConfigureAllStep,
     step_calls,
     step_continue_on_failure,
@@ -39,7 +39,7 @@ from qdash.datamodel.two_qubit_execution_mode import DEFAULT_MAX_PARALLEL_OPS
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
-    from qdash.datamodel.calibration_pipeline import PipelineStep
+    from qdash.datamodel.calibration_spec import CalibrationSpecStep
     from qdash.datamodel.task_settings import TaskParametersDict
 
 # Version of the review content and its digest; a change of shape gets a new version.
@@ -47,10 +47,10 @@ PLAN_REVIEW_VERSION = 1
 REVIEW_DIGEST_PREFIX = f"sha256:v{PLAN_REVIEW_VERSION}:"
 REVIEW_DIGEST_PATTERN = r"^sha256:v[0-9]+:[0-9a-f]{64}$"
 
-# The pipeline flow's ``approved_plan`` parameter carries this key in its JSON schema, and the
+# The calibration run flow's ``approved_plan`` parameter carries this key in its JSON schema, and the
 # deployment registered from that flow records the schema. The API dispatches a stored plan
 # only to a deployment whose recorded schema advertises this exact contract: an
-# ``ApprovedPipelinePlan`` checked by ``qdash.workflow.service._internal.plan_approval`` against review
+# ``ApprovedCalibrationPlan`` checked by ``qdash.workflow.service._internal.plan_approval`` against review
 # content of ``PLAN_REVIEW_VERSION``. A change to either side gets a new contract number.
 APPROVED_PLAN_CONTRACT_KEY = "x-qdash-approved-plan-contract"
 APPROVED_PLAN_CONTRACT = 1
@@ -105,7 +105,7 @@ class ReviewContentDict(TypedDict):
     task_parameters: TaskParametersDict
 
 
-def materialize_default_tasks(spec: CalibrationPipelineSpec) -> CalibrationPipelineSpec:
+def materialize_default_tasks(spec: CalibrationSpec) -> CalibrationSpec:
     """The same spec with every omitted default task list written out.
 
     A stored plan then names the calls it runs, so a worker whose default lists differ from
@@ -115,7 +115,7 @@ def materialize_default_tasks(spec: CalibrationPipelineSpec) -> CalibrationPipel
     for index, step in enumerate(spec.steps):
         if isinstance(step, _DEFAULT_TASK_STEPS) and step.tasks is None:
             data["steps"][index]["tasks"] = calls_json(list(STEP_CATALOG[step.type].default_tasks))
-    return CalibrationPipelineSpec.model_validate(data)
+    return CalibrationSpec.model_validate(data)
 
 
 def _execution_mode(step: Any) -> str | None:
@@ -169,7 +169,7 @@ def review_step(
     return entry
 
 
-def review_steps(spec: CalibrationPipelineSpec) -> list[ReviewStepDict]:
+def review_steps(spec: CalibrationSpec) -> list[ReviewStepDict]:
     """The review entries of a spec's steps: identity, mode, and the calls each target runs."""
     entries: list[ReviewStepDict] = []
     for index, step in enumerate(spec.steps, start=1):
@@ -189,7 +189,7 @@ def review_steps(spec: CalibrationPipelineSpec) -> list[ReviewStepDict]:
     return entries
 
 
-def _step_fields(step: PipelineStep) -> dict[str, Any]:
+def _step_fields(step: CalibrationSpecStep) -> dict[str, Any]:
     fields = {key: getattr(step, key, None) for key in _TRANSFORM_FIELDS}
     if isinstance(step, ConfigureAllStep):
         fields["mux_ids"] = step.mux_ids
@@ -205,7 +205,7 @@ def review_content(
     *,
     chip_id: str,
     backend_name: str,
-    spec: CalibrationPipelineSpec,
+    spec: CalibrationSpec,
     target_qids: Sequence[str],
 ) -> ReviewContentDict:
     """Everything an approval of the plan covers, as JSON data.
@@ -272,7 +272,7 @@ def content_differences(approved: Mapping[str, Any], observed: Mapping[str, Any]
     return differences
 
 
-class ApprovedPipelinePlan(BaseModel):
+class ApprovedCalibrationPlan(BaseModel):
     """The plan a run was approved as, handed to the worker with the spec.
 
     The worker checks ``review`` against ``review_digest`` and against what it is about to

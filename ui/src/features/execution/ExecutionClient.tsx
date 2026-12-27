@@ -221,8 +221,8 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
     );
     const objective = calibration.objective || calibration.calibration_session_id;
     crumbs.push({ label: objective, title: objective, href: sessionHref });
-    if (calibration.via === "pipeline_run" && calibration.pipeline_run_id) {
-      const runId = calibration.pipeline_run_id;
+    if (calibration.via === "calibration_run" && calibration.calibration_run_id) {
+      const runId = calibration.calibration_run_id;
       crumbs.push({
         label: `Run ${runId.slice(0, 8)}`,
         title: `Run ${runId}`,

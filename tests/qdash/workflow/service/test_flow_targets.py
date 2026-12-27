@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from qdash.datamodel.flow_targets import TARGET_CONTEXT_KEY, FlowTargetOverride
 from qdash.workflow import TaskCall
 from qdash.workflow.service._internal.flow_targets import (
-    override_pipeline,
+    override_run,
     override_target,
     read_target_override,
 )
@@ -71,9 +71,9 @@ def test_context_override_replaces_the_pipeline_targets(monkeypatch):
     context = SimpleNamespace(
         flow_run=SimpleNamespace(context={TARGET_CONTEXT_KEY: override.model_dump()})
     )
-    run_pipeline = MagicMock(return_value={})
+    run_steps = MagicMock(return_value={})
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.execution.pipeline_runner.run_pipeline", run_pipeline
+        "qdash.workflow.service._internal.execution.steps_runner.run_steps", run_steps
     )
     settings = RuntimeSettings(
         username="user", chip_id="chip", project_id="project", backend_name="qubex_emulator"
@@ -84,7 +84,7 @@ def test_context_override_replaces_the_pipeline_targets(monkeypatch):
     ):
         runs.run_calibration(settings, MuxTargets([0]), [])
 
-    run_pipeline.assert_called_once_with(ANY, QubitTargets(["9"]), [])
+    run_steps.assert_called_once_with(ANY, QubitTargets(["9"]), [])
 
 
 def test_workers_never_read_the_override():
@@ -117,7 +117,7 @@ def test_coupling_override_replaces_only_the_targets():
     generate = GenerateCRSchedule(max_parallel_ops=4)
     calibration = TwoQubit(tasks=CR)
 
-    target, steps = override_pipeline(
+    target, steps = override_run(
         CouplingTargets([("0", "1"), ("4", "5"), ("2", "3")]),
         [generate, calibration],
         SELECTED,
@@ -132,7 +132,7 @@ def test_missing_override_preserves_targets_and_steps():
     target = CouplingTargets([("0", "1")])
     steps = [TwoQubit(tasks=CR)]
 
-    new_target, new_steps = override_pipeline(target, steps, None)
+    new_target, new_steps = override_run(target, steps, None)
 
     assert new_target is target
     assert all(new is old for new, old in zip(new_steps, steps, strict=True))
@@ -153,14 +153,14 @@ class _CustomPairStep(TwoQubit):
 )
 def test_coupling_override_rejects_pipelines_that_could_change_pairs(steps, message):
     with pytest.raises(ValueError, match=message):
-        override_pipeline(CouplingTargets([("0", "1")]), steps, SELECTED)
+        override_run(CouplingTargets([("0", "1")]), steps, SELECTED)
 
 
 def test_coupling_override_rejects_manual_steps():
     manual = TwoQubit(tasks=CR, execution_mode="manual", rounds=[[("0", "1")]])
 
     with pytest.raises(ValueError, match="two_qubit"):
-        override_pipeline(CouplingTargets([("0", "1")]), [manual], SELECTED)
+        override_run(CouplingTargets([("0", "1")]), [manual], SELECTED)
 
 
 def test_invalid_overrides_stop_the_run_before_a_session_exists(monkeypatch):
@@ -196,9 +196,9 @@ def test_selected_pairs_reach_the_pipeline_as_targets(monkeypatch):
     context = SimpleNamespace(
         flow_run=SimpleNamespace(context={TARGET_CONTEXT_KEY: SELECTED.model_dump()})
     )
-    run_pipeline = MagicMock(return_value={})
+    run_steps = MagicMock(return_value={})
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.execution.pipeline_runner.run_pipeline", run_pipeline
+        "qdash.workflow.service._internal.execution.steps_runner.run_steps", run_steps
     )
     settings = RuntimeSettings(
         username="user", chip_id="chip", project_id="project", backend_name="qubex_emulator"
@@ -210,6 +210,6 @@ def test_selected_pairs_reach_the_pipeline_as_targets(monkeypatch):
     ):
         runs.run_calibration(settings, CouplingTargets([("0", "1")]), steps)
 
-    run_pipeline.assert_called_once_with(
+    run_steps.assert_called_once_with(
         ANY, CouplingTargets([("63", "85"), ("85", "63"), ("64", "42")]), steps
     )

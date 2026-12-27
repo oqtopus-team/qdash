@@ -8,7 +8,7 @@ from ..core.pydantic_utilities import UniversalBaseModel
 from .agent_session_child_execution import AgentSessionChildExecution
 from .agent_session_group_summary import AgentSessionGroupSummary
 from .calibration_group_agent_session import CalibrationGroupAgentSession
-from .calibration_group_pipeline_run import CalibrationGroupPipelineRun
+from .calibration_group_run import CalibrationGroupRun
 from .calibration_session_group_summary import CalibrationSessionGroupSummary
 from .execution_group_item_kind import ExecutionGroupItemKind
 from .execution_response_summary import ExecutionResponseSummary
@@ -61,12 +61,12 @@ class ExecutionGroupItem(UniversalBaseModel):
     Set for a calibration session row
     """
 
-    pipeline_runs: typing.Optional[typing.List[CalibrationGroupPipelineRun]] = pydantic.Field(default=None)
+    runs: typing.Optional[typing.List[CalibrationGroupRun]] = pydantic.Field(default=None)
     """
-    The row's latest pipeline runs (at most 20), oldest first
+    The row's latest runs (at most 20), oldest first
     """
 
-    pipeline_runs_omitted: typing.Optional[int] = pydantic.Field(default=None)
+    runs_omitted: typing.Optional[int] = pydantic.Field(default=None)
     """
     Earlier runs left out
     """

@@ -121,7 +121,7 @@ const ANSWERS = {
     note: {},
     tags: [],
     chip_id: "64Q",
-    pipeline: {
+    run_progress: {
       name: "daily",
       flow_run_id: "f",
       root_execution_id: "20261201-001",

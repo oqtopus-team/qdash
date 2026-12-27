@@ -3,7 +3,7 @@
 Every name of ``qdash.sdk._generated.types`` is available here, imported on first use, e.g.
 ``from qdash.sdk.types import ExecutionResponseDetail``. Response models accept fields a newer
 server adds. The strict models the SDK builds request bodies from are in
-:mod:`qdash.sdk.pipeline` and :mod:`qdash.sdk.dashboard`.
+:mod:`qdash.sdk.calibration_spec` and :mod:`qdash.sdk.dashboard`.
 """
 
 from typing import TYPE_CHECKING, Any

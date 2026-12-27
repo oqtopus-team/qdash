@@ -37,7 +37,7 @@ class CalibrationExperimentRow(UniversalBaseModel):
 
     model: typing.Optional[AgentModelIdentity] = None
     recorded_at: dt.datetime
-    pipeline_run_id: typing.Optional[str] = None
+    calibration_run_id: typing.Optional[str] = None
     parameter_checks: typing.Optional[typing.List[CalibrationParameterCheck]] = None
     measured: CalibrationExperimentMeasurement
 

@@ -48,7 +48,7 @@ def _session(
 def _reservation(reservation_id: str = "csr-1") -> CalibrationChildReservation:
     return CalibrationChildReservation(
         reservation_id=reservation_id,
-        kind=CalibrationChildKind.PIPELINE_RUN,
+        kind=CalibrationChildKind.RUN,
         child_id=f"run-of-{reservation_id}",
         reserved_by="alice",
         reserved_at=BASE,
@@ -177,6 +177,17 @@ def test_a_reservation_is_counted_while_open_and_removed_once(init_db: Any) -> N
     assert stored.pending_children == []
     assert stored.admitted_reservation_ids == ["csr-1"]
     assert not repo.reserve_child("proj-2", "cs-1", _reservation("csr-2"))
+
+
+def test_a_reservation_stored_with_the_legacy_run_kind_is_read_as_run(init_db: Any) -> None:
+    repo = MongoCalibrationSessionRepository()
+    repo.insert(_session("cs-1"))
+    assert repo.reserve_child("proj-1", "cs-1", _reservation())
+    CalibrationSessionRecord.get_collection().update_one(
+        {"calibration_session_id": "cs-1"}, {"$set": {"pending_children.0.kind": "pipeline_run"}}
+    )
+    [reservation] = _stored("cs-1").pending_children
+    assert reservation.kind is CalibrationChildKind.RUN
 
 
 def test_a_manual_close_fails_when_a_child_was_reserved_after_the_read(init_db: Any) -> None:

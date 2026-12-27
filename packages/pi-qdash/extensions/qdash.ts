@@ -8,7 +8,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 import { withAbort } from "./lib/connection/abort.js";
 import { installQDashGuidance } from "./lib/guidance/guidance-hook.js";
-import { resolvePipelinePlanPreview } from "./lib/approval/pipeline-plan-preview.js";
+import { resolveCalibrationPlanPreview } from "./lib/approval/calibration-plan-preview.js";
 import { installQcalHydration } from "./lib/qcal/qcal-hydration-hook.js";
 import type { TaskKnowledgeLike } from "./lib/qcal/qcal-hydration.js";
 import {
@@ -50,7 +50,7 @@ export default function qdashExtension(host: ExtensionAPI) {
   installQDashWriteGate(pi, {
     resolvePreview: async (_toolName, args) => {
       const client = await makeClient(args as { useEnv?: boolean; profile?: string; configPath?: string });
-      return resolvePipelinePlanPreview(client.qdash.pipelines, args);
+      return resolveCalibrationPlanPreview(client.qdash.calibrationRuns, args);
     },
   });
   installQDashGuidance(pi);

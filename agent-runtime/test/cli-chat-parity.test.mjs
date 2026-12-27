@@ -278,13 +278,13 @@ function startFixture() {
       response.writeHead(status, { "content-type": "application/json" });
       response.end(JSON.stringify(body));
     };
-    // Planning a pipeline only validates it; storing a plan and running a stored plan are
+    // Planning a calibration run only validates it; storing a plan and running a stored plan are
     // the other POSTs the fixture answers, and it records each body.
-    const planRun = /^\/calibration-pipelines\/plans\/([^/]+)\/execute$/.exec(url.pathname);
+    const planRun = /^\/calibration-runs\/plans\/([^/]+)\/execute$/.exec(url.pathname);
     if (
       request.method === "POST" &&
-      (url.pathname === "/calibration-pipelines/validate" ||
-        url.pathname === "/calibration-pipelines/plans" ||
+      (url.pathname === "/calibration-runs/validate" ||
+        url.pathname === "/calibration-runs/plans" ||
         planRun)
     ) {
       const chunks = [];
@@ -292,7 +292,7 @@ function startFixture() {
       request.on("end", () => {
         const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
         requests[requests.length - 1].body = body;
-        if (url.pathname === "/calibration-pipelines/plans") {
+        if (url.pathname === "/calibration-runs/plans") {
           plans.set(FIXTURE_PLAN.plan_id, {
             ...FIXTURE_PLAN,
             chip_id: body.chip_id,
@@ -309,7 +309,7 @@ function startFixture() {
           // QDash refuses a new dispatch of an expired plan, whatever its approval.
           if (plan.expired)
             return json(410, {
-              detail: `Calibration pipeline plan ${plan.plan_id} expired at ${plan.expires_at}; it cannot be run or renewed.`,
+              detail: `Calibration plan ${plan.plan_id} expired at ${plan.expires_at}; it cannot be run or renewed.`,
             });
           if (body.expected_review_digest !== plan.review_digest)
             return json(409, { detail: "digest mismatch" });
@@ -321,7 +321,7 @@ function startFixture() {
             message: "started",
             steps: [],
             calibration_session_id: "cs-auto",
-            pipeline_run_id: "cpr-plan",
+            calibration_run_id: "cpr-plan",
             plan_id: plan.plan_id,
             review_digest: plan.review_digest,
           };
@@ -342,7 +342,7 @@ function startFixture() {
       return;
     }
     if (request.method !== "GET") return json(405, { detail: "fixture is read-only" });
-    const storedPlan = /^\/calibration-pipelines\/plans\/([^/]+)$/.exec(url.pathname);
+    const storedPlan = /^\/calibration-runs\/plans\/([^/]+)$/.exec(url.pathname);
     if (storedPlan)
       return plans.has(storedPlan[1])
         ? json(200, plans.get(storedPlan[1]))
@@ -820,7 +820,7 @@ const spec = calibrationSpec(
   ],
   { name: "coherence", default_run_parameters: { shots: 1024 } },
 );
-const plan = await tools.qdash_plan_pipeline({ chipId: "A", spec });
+const plan = await tools.qdash_validate_calibration_spec({ chipId: "A", spec });
 const refusal = (run) => { try { run(); return "accepted"; } catch (error) { return error.name + ": " + error.message; } };
 const attempt = async (call) => { try { await call(); return "ran"; } catch (error) { return "refused"; } };
 const frozen = (() => { try { qdash.calibration = null; } catch (error) { return error.name; } return Object.isFrozen(qdash) && typeof qdash.calibration.taskCall === "function" ? "frozen" : "writable"; })();
@@ -830,7 +830,7 @@ text("RESULT " + JSON.stringify({
   local: refusal(() => filterByMetric({ metric: "t1" })),
   frozen,
   ambient: [typeof fetch, typeof process, typeof require, typeof setTimeout],
-  run: await attempt(() => tools.qdash_run_pipeline({ chipId: "A", spec, confirmWrite: true })),
+  run: await attempt(() => tools.qdash_run_calibration({ chipId: "A", spec, confirmWrite: true })),
   session: await attempt(() => tools.qdash_run_agent_session_step({ sessionId: "s", confirmWrite: true })),
 }));
 `;
@@ -858,7 +858,7 @@ const SPEC_SCRIPT_SPEC = {
   default_run_parameters: { shots: 1024 },
 };
 
-test("a script composes a spec with qdash.calibration and plans it through qdash_plan_pipeline the same way in the pi CLI and in chat", async () => {
+test("a script composes a spec with qdash.calibration and plans it through qdash_validate_calibration_spec the same way in the pi CLI and in chat", async () => {
   const outputs = {};
   for (const host of ["cli", "chat"]) {
     const start = fixture.requests.length;
@@ -901,7 +901,7 @@ test("a script composes a spec with qdash.calibration and plans it through qdash
     const plans = requests.filter((request) => request.method === "POST");
     assert.deepEqual(
       plans.map((request) => request.path),
-      ["/calibration-pipelines/validate"],
+      ["/calibration-runs/validate"],
       host,
     );
     assert.deepEqual(plans[0].body.spec, SPEC_SCRIPT_SPEC, host);
@@ -926,15 +926,15 @@ const spec = calibrationSpec(
   ],
   { name: "coherence", default_run_parameters: { shots: 1024 } },
 );
-const checked = await tools.qdash_plan_pipeline({ chipId: "A", spec });
-const plan = await tools.qdash_create_pipeline_plan({ chipId: "A", spec });
+const checked = await tools.qdash_validate_calibration_spec({ chipId: "A", spec });
+const plan = await tools.qdash_create_calibration_plan({ chipId: "A", spec });
 const attempt = async (call) => { try { await call(); return "ran"; } catch (error) { return "refused"; } };
 text("RESULT " + JSON.stringify({
   valid: checked.valid,
   planId: plan.plan_id,
   digest: plan.review_digest,
-  run: await attempt(() => tools.qdash_run_pipeline({ chipId: "A", planId: plan.plan_id })),
-  runSpec: await attempt(() => tools.qdash_run_pipeline({ chipId: "A", spec })),
+  run: await attempt(() => tools.qdash_run_calibration({ chipId: "A", planId: plan.plan_id })),
+  runSpec: await attempt(() => tools.qdash_run_calibration({ chipId: "A", spec })),
   wait: await attempt(() => tools.qdash_wait_execution({ executionId: "exec-plan" })),
   step: await attempt(() => tools.qdash_run_agent_session_step({ sessionId: "s" })),
 }));
@@ -952,12 +952,12 @@ test("a script stores a plan and the model runs it by ID after approving the fet
         stopReason: "toolUse",
       }),
       fauxAssistantMessage(
-        [fauxToolCall("tool_search", { query: "qdash_run_pipeline run pipeline" })],
+        [fauxToolCall("tool_search", { query: "qdash_run_calibration run calibration" })],
         { stopReason: "toolUse" },
       ),
       // The model passes only the plan's ID: no spec, no digest.
       fauxAssistantMessage(
-        [fauxToolCall("qdash_run_pipeline", { chipId: "A", planId: FIXTURE_PLAN.plan_id })],
+        [fauxToolCall("qdash_run_calibration", { chipId: "A", planId: FIXTURE_PLAN.plan_id })],
         { stopReason: "toolUse" },
       ),
       fauxAssistantMessage(fauxText("done")),
@@ -977,11 +977,11 @@ test("a script stores a plan and the model runs it by ID after approving the fet
       const script = results.find((result) => result.name === "codemode");
       assert.ok(script, `${host}: no codemode result`);
       assert.equal(script.isError, false, `${host}: ${script.text}`);
-      const pipeline = results.find((result) => result.name === "qdash_run_pipeline");
-      assert.ok(pipeline, `${host}: no qdash_run_pipeline result`);
+      const runResult = results.find((result) => result.name === "qdash_run_calibration");
+      assert.ok(runResult, `${host}: no qdash_run_calibration result`);
       if (host === "chat") {
         // The card carries the plan the runtime fetched, frozen with the approval.
-        const approval = pipeline.details.approval;
+        const approval = runResult.details.approval;
         assert.deepEqual(approval.args, { chipId: "A", planId: FIXTURE_PLAN.plan_id });
         assert.equal(approval.preview.reviewDigest, FIXTURE_PLAN.review_digest);
         assert.deepEqual(approval.preview.targetQids, FIXTURE_PLAN.target_qids);
@@ -990,7 +990,7 @@ test("a script stores a plan and the model runs it by ID after approving the fet
         const planFetches = () =>
           fixture.requests.filter(
             (request) =>
-              request.method === "GET" && request.path.startsWith("/calibration-pipelines/plans/"),
+              request.method === "GET" && request.path.startsWith("/calibration-runs/plans/"),
           ).length;
         // The approved call runs from the preview stored with the card, without fetching the
         // plan again (the plan is still valid here).
@@ -1036,8 +1036,8 @@ test("a script stores a plan and the model runs it by ID after approving the fet
             .idempotency_key,
         );
       } else {
-        assert.equal(pipeline.isError, false, `${host}: ${pipeline.text}`);
-        assert.equal(pipeline.details.reviewDigest, FIXTURE_PLAN.review_digest);
+        assert.equal(runResult.isError, false, `${host}: ${runResult.text}`);
+        assert.equal(runResult.details.reviewDigest, FIXTURE_PLAN.review_digest);
       }
       outcomes[host] = {
         script: scriptResult(script.text),
@@ -1091,15 +1091,15 @@ test("a script stores a plan and the model runs it by ID after approving the fet
     assert.deepEqual(
       posts.map((request) => request.path),
       [
-        "/calibration-pipelines/validate",
-        "/calibration-pipelines/plans",
-        `/calibration-pipelines/plans/${FIXTURE_PLAN.plan_id}/execute`,
+        "/calibration-runs/validate",
+        "/calibration-runs/plans",
+        `/calibration-runs/plans/${FIXTURE_PLAN.plan_id}/execute`,
       ],
       host,
     );
     // The script's spec reached the plan store; the run carried only the approved digest.
     assert.deepEqual(posts[1].body.spec, SPEC_SCRIPT_SPEC, host);
-    assert.match(posts[1].body.idempotency_key, /^qdash_create_pipeline_plan:/, host);
+    assert.match(posts[1].body.idempotency_key, /^qdash_create_calibration_plan:/, host);
     assert.equal("spec" in posts[2].body, false, host);
     assert.equal(posts[2].body.expected_review_digest, FIXTURE_PLAN.review_digest, host);
     assert.equal(posts[2].body.chip_id, "A", host);
@@ -1112,17 +1112,17 @@ test("chat refuses a plan that expires after approval but before its first dispa
   plans.set(planId, { ...FIXTURE_PLAN, plan_id: planId, chip_id: "A" });
   const run = await openChat([
     fauxAssistantMessage(
-      [fauxToolCall("tool_search", { query: "qdash_run_pipeline run pipeline" })],
+      [fauxToolCall("tool_search", { query: "qdash_run_calibration run calibration" })],
       { stopReason: "toolUse" },
     ),
-    fauxAssistantMessage([fauxToolCall("qdash_run_pipeline", { chipId: "A", planId })], {
+    fauxAssistantMessage([fauxToolCall("qdash_run_calibration", { chipId: "A", planId })], {
       stopReason: "toolUse",
     }),
     fauxAssistantMessage(fauxText("done")),
   ]);
   try {
     await run.ask("Run the stored plan");
-    const result = (await run.results()).find((item) => item.name === "qdash_run_pipeline");
+    const result = (await run.results()).find((item) => item.name === "qdash_run_calibration");
     assert.ok(result, JSON.stringify(await run.results()));
     const approval = result.details.approval;
     assert.equal(approval.preview.planId, planId);
@@ -1134,14 +1134,14 @@ test("chat refuses a plan that expires after approval but before its first dispa
     assert.deepEqual(
       requests.filter(
         (request) =>
-          request.method === "GET" && request.path.startsWith("/calibration-pipelines/plans/"),
+          request.method === "GET" && request.path.startsWith("/calibration-runs/plans/"),
       ),
       [],
     );
     const posts = requests.filter((request) => request.method === "POST");
     assert.deepEqual(
       posts.map((request) => request.path),
-      [`/calibration-pipelines/plans/${planId}/execute`],
+      [`/calibration-runs/plans/${planId}/execute`],
     );
     assert.equal(posts[0].body.expected_review_digest, approval.preview.reviewDigest);
     assert.equal(planRuns.size, 0);

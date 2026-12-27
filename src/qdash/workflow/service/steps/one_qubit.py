@@ -119,7 +119,7 @@ class OneQubit(CalibrationStep):
             continue_on_failure=True,
         )
 
-    The first one-qubit step of a pipeline runs on the pipeline targets. After a
+    The first one-qubit step of a run uses the run's targets. After a
     filter, or an earlier ``OneQubit`` or ``BringUp`` step, it runs on the current
     candidate qubits.
 
@@ -174,7 +174,7 @@ class OneQubit(CalibrationStep):
         """parallel_by_round, parallel_batch and manual qubit tasks connect in workers.
 
         Their tasks run only in worker processes with their own sessions, so the
-        pipeline owner opens no hardware connection of its own.
+        owner runtime opens no hardware connection of its own.
         """
         return self.execution_mode not in ("parallel_by_round", "parallel_batch", "manual")
 
@@ -189,7 +189,7 @@ class OneQubit(CalibrationStep):
         targets: Target,
         ctx: StepContext,
     ) -> StepContext:
-        """Run the calls on the pipeline targets, or on the current candidates."""
+        """Run the calls on the run's targets, or on the current candidates."""
         logger = get_run_logger()
         plan = self.step_calls(session)
         logger.info(
@@ -230,7 +230,7 @@ class OneQubit(CalibrationStep):
 
     @override
     def preflight(self, session: StepRuntime) -> None:
-        """Check manual rounds, or a batch mode's plan, before the pipeline starts."""
+        """Check manual rounds, or a batch mode's plan, before the run starts."""
         if self._rounds is not None:
             from qdash.workflow.service._internal.execution.manual_rounds import check_qubit_rounds
 
@@ -252,7 +252,7 @@ class OneQubit(CalibrationStep):
     def preflight_targets(self, session: StepRuntime, targets: Target) -> None:
         """Reject ``parallel_batch`` targets that drop a needed MUX representative.
 
-        Later steps run on a subset of the pipeline targets, so a selection
+        Later steps run on a subset of the run's targets, so a selection
         rejected here could never run either.
         """
         if self.execution_mode != "parallel_batch":
@@ -286,7 +286,7 @@ class OneQubit(CalibrationStep):
     def _execute_targets(
         self, session: StepRuntime, targets: Target, plan: StepCalls
     ) -> StageResultsMap:
-        """Run the pipeline targets: MUX targets by MUX, any other targets by qubit."""
+        """Run the initial targets: MUX targets by MUX, any other targets by qubit."""
         from qdash.workflow.service.targets import MuxTargets
 
         if isinstance(targets, MuxTargets):

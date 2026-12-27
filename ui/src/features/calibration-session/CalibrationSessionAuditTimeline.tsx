@@ -9,7 +9,7 @@ import type { CalibrationSessionAuditResponse } from "@/schemas";
 
 /**
  * The calibration session's audit with the same timeline as an agent session's: decisions,
- * pipeline requests, dispatch outcomes, executions, and the events of its admitted agent
+ * run requests, dispatch outcomes, executions, and the events of its admitted agent
  * sessions, each labeled with whose record or statement it is.
  */
 export function CalibrationSessionAuditTimeline({

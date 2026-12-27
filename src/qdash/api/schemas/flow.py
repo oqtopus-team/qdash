@@ -294,8 +294,7 @@ class ExecuteFlowRequest(BaseModel):
     target_override: FlowTargetOverride | None = Field(
         None,
         description=(
-            "Targets for this run, overriding the initial targets of every CalibrationSession.run "
-            "and pipeline"
+            "Targets for this run, overriding the initial targets of every CalibrationSession.run"
         ),
     )
     parameters: dict[str, Any] = Field(

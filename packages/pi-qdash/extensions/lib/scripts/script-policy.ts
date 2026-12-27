@@ -34,7 +34,7 @@ import {
  *
  * - Audited read tools declare an output schema, and a script calling one
  *   gets its redacted response data as a parsed value, bounded per call.
- *   The audited proposal tool (`qdash_create_pipeline_plan`) is reached the
+ *   The audited proposal tool (`qdash_create_calibration_plan`) is reached the
  *   same way; it declares that it is not read-only but idempotent.
  * - Every other QDash tool is model-only (unreachable from scripts) or, when
  *   deferred, blocked from scripts by the `tool_call` hook. Writes keep the

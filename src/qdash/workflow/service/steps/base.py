@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 class Step(ABC):
     """Abstract base class for calibration steps.
 
-    Steps are composable units of work in a calibration pipeline.
+    Steps are composable units of work in a calibration run.
     Each step declares its dependencies (requires) and outputs (provides).
 
     Subclasses must implement:
@@ -54,18 +54,18 @@ class Step(ABC):
 
     @property
     def connect_parent_backend(self) -> bool:
-        """Whether the pipeline owner needs a hardware connection for this step."""
+        """Whether the owner runtime needs a hardware connection for this step."""
         return True
 
     def preflight(self, session: StepRuntime) -> None:
-        """Reject what the step can never run, before any step of the pipeline starts.
+        """Reject what the step can never run, before any step of the run starts.
 
         Runs without hardware access. Steps with manual rounds check them
         against the chip's wiring and couplings here. Default: no check.
         """
 
     def preflight_targets(self, session: StepRuntime, targets: Target) -> None:
-        """Reject pipeline targets the step can never run, before any step starts.
+        """Reject targets the step can never run, before any step starts.
 
         Runs after :meth:`preflight`, without hardware access. Default: no check.
         """
@@ -82,7 +82,7 @@ class Step(ABC):
         Args:
             session: The runtime of the step's Execution (provides execute_task, etc.)
             targets: Target specification
-            ctx: Current pipeline context
+            ctx: Current run context
 
         Returns:
             Updated StepContext with results
@@ -94,7 +94,7 @@ class Step(ABC):
 class CalibrationStep(Step):
     """Base class for steps that execute actual calibration on hardware.
 
-    The pipeline creates one Execution for each CalibrationStep (as for every
+    The run creates one Execution for each CalibrationStep (as for every
     step it reaches) and owns its completion, failure, and cancellation. Steps and their strategies use the
     supplied session without creating additional execution history entries.
 
@@ -102,8 +102,8 @@ class CalibrationStep(Step):
 
     A calibration step that runs tasks lists them as ``TaskCall`` entries and
     exposes them through :meth:`calls`. ``step_id`` names the step in the plan;
-    it defaults to the step's name and must be unique within a pipeline, so set
-    it when a pipeline runs the same step type twice.
+    it defaults to the step's name and must be unique within a run, so set
+    it when a run uses the same step type twice.
     """
 
     step_id: str | None = field(default=None, kw_only=True)
@@ -150,10 +150,10 @@ class CandidateSnapshot:
 class TransformStep(Step):
     """Base class for steps that select or plan without hardware execution.
 
-    The pipeline records each transform step it reaches in its own Execution,
+    The run records each transform step it reaches in its own Execution,
     like a calibration step, but opens no backend, runs no task and publishes
     no calibration data: the Execution holds the step's
-    :meth:`result_record` (``note.transform_result``). The pipeline's
+    :meth:`result_record` (``note.transform_result``). The run's
     hardware reservation is kept across it.
 
     Examples: FilterByMetric, FilterByStatus, GenerateCRSchedule

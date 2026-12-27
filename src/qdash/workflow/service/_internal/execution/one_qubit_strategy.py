@@ -141,7 +141,7 @@ class OneQubitParallelByMuxStrategy(OneQubitStrategy):
         if not runner.collect_mux_group_qids(schedule, config.qids):
             return {}
 
-        # Workers borrow the Execution owned by the pipeline step.
+        # Workers borrow the Execution owned by the calibration step.
         all_results = runner.execute_parallel_by_mux_schedule(
             schedule,
             plan=config.plan,
@@ -273,7 +273,7 @@ class OneQubitParallelByRoundStrategy(OneQubitStrategy):
         if not rounds:
             return {}
 
-        # Workers borrow the Execution owned by the pipeline step.
+        # Workers borrow the Execution owned by the calibration step.
         worker = session.worker_spec()
 
         all_results: StageResultsMap = {}

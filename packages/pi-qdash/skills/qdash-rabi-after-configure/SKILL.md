@@ -1,6 +1,6 @@
 ---
 name: qdash-rabi-after-configure
-description: Keep the Rabi normalization of T1, T2 echo, Ramsey, and other Rabi-normalized single-qubit tasks fresh after Configure or ConfigureAll. Use when planning, reviewing, or recovering a QDash flow, pipeline, or agent session that reconfigures qubits and then measures them ("Configure then T1, T2 echo, and Ramsey on Q6"), or when T1 or T2 echo fits are flat, low in R², or out of range after a Configure. Checks that a CheckRabi on the same qubits ran after the latest Configure and traces the rabi_* inputs of suspect results. Not for choosing a calibration or characterization template.
+description: Keep the Rabi normalization of T1, T2 echo, Ramsey, and other Rabi-normalized single-qubit tasks fresh after Configure or ConfigureAll. Use when planning, reviewing, or recovering a QDash flow, calibration run, or agent session that reconfigures qubits and then measures them ("Configure then T1, T2 echo, and Ramsey on Q6"), or when T1 or T2 echo fits are flat, low in R², or out of range after a Configure. Checks that a CheckRabi on the same qubits ran after the latest Configure and traces the rabi_* inputs of suspect results. Not for choosing a calibration or characterization template.
 license: Apache-2.0
 ---
 
@@ -15,7 +15,7 @@ coordinates, and the fit can fail or report a wrong value without any error.
 
 This skill is guidance for the model. QDash does not enforce it: a task checks only that the
 stored `rabi_r2` passes its threshold and that the readout duration matches, and
-`qdash_plan_pipeline` checks only that Rabi parameters exist with a matching readout duration.
+`qdash_validate_calibration_spec` checks only that Rabi parameters exist with a matching readout duration.
 Neither looks at when they were measured relative to a Configure, so a valid plan and a
 `completed` execution do not show that the normalization is fresh.
 
@@ -31,12 +31,12 @@ on that qubit that ran after the most recent Configure event for it and wrote it
 calibration state.
 
 - Rabi-normalized tasks are those whose inputs include the Rabi normalization group in
-  `qdash_get_pipeline_catalog` with `taskNames`. Besides the three coherence tasks this covers
+  `qdash_get_calibration_catalog` with `taskNames`. Besides the three coherence tasks this covers
   the averaged coherence tasks, HPI, PI, and DRAG pulse tasks, randomized benchmarking, and
   several noise measurements; read the catalog rather than relying on this list.
 - A Configure event is an explicit `Configure` call, a `ConfigureAll` that covers the qubit's
   MUX, an agent session step with `reconfigure: true`, or a template stage that configures. In
-  a pipeline, a step configures only through its own `Configure` call.
+  a calibration run, a step configures only through its own `Configure` call.
 - A `CheckRabi` before that event never substitutes, even from the same day or the same
   execution. A later Configure event invalidates the normalization again.
 - A `CheckRabi` call with `update_calibration_parameters: false`, or an agent session candidate
@@ -61,12 +61,12 @@ in the same step, as `coherence_check` does before its long Ramsey.
 ## Review a planned or stored sequence
 
 Read the sequence first: a flow template with `qdash_query` action `flow_template`, a saved flow
-with `qdash_get_flow`, or a pipeline with the calls `qdash_plan_pipeline` resolves. Walk each
+with `qdash_get_flow`, or a calibration run with the calls `qdash_validate_calibration_spec` resolves. Walk each
 qubit's calls in order, mark the Configure events, and check that a persisting `CheckRabi`
 follows the last event before each Rabi-normalized call. Fix a gap by inserting `CheckRabi` with
 `on_failure: "stop"` right after the Configure, then plan again. The current `coherence_check`,
 `coarse_one`, `fine_one`, `one_qubit`, `full_calibration`, and `fast_full_calibration` templates
-already follow the rule; keep that order when editing them or composing a pipeline from them.
+already follow the rule; keep that order when editing them or composing a calibration run from them.
 
 - A stored flow runs `Configure`, `CheckT1`, `CheckT2Echo`, `CheckRamsey`: Rabi is missing.
   Insert `CheckRabi` after `Configure` before proposing the run.
@@ -102,7 +102,7 @@ its expected range, or the fit is flat. `CheckRamsey` can still complete and wri
 
 Recover with a fresh `CheckRabi` after Configure on the same qubit, then remeasure within the
 approved scope. Do not relax a threshold, refit the old data, or accept the stale result. A
-flow or pipeline already wrote the outputs of its completed tasks: report which values came from
+flow or calibration run already wrote the outputs of its completed tasks: report which values came from
 stale normalization and let the user decide what to remeasure. In an agent session a failed or
 uncertain `CheckRabi` or coherence result goes to an expert with `qdash_request_agent_human`, as
 the `qdash-agent-calibration` skill describes. Evaluate with `qcal_evaluate` only when the

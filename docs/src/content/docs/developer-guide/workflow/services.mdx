@@ -43,7 +43,7 @@ scheduled/direct runs. An explicitly selected session keeps its name.
 
 ### Configuration mode and GitHub policy
 
-A first `ConfigureAll` step can set the layout for the pipeline and its workers. Otherwise initial
+A first `ConfigureAll` step can set the layout for the run and its workers. Otherwise initial
 layout follows runtime settings and the `default_mode` of the backend's `SessionModeCapability`, which reads
 `QUBEX_CONFIGURATION_MODE` on the `qubex` and `qubex_emulator` backends.
 GitHub synchronization follows the `github` workflow setting (`config/app/workflow.yaml`, overridden by `plugins.qubex.config`, see `ConfigLoader.load_workflow`) and only applies to a backend whose
@@ -58,7 +58,7 @@ Each reached step, including filters and schedule generation, gets an Execution 
 run and session. Transform records contain their outcome without tasks or measurement artifacts.
 Execution detail shows **Step outcome** for these records. A saved workflow with several
 `run()` calls lists all executions; aggregate per-step progress is currently available only for
-the system pipeline flow, whose source-independent plan has one step sequence.
+the system calibration run flow, whose source-independent plan has one step sequence.
 
 Runtime custom transforms receive their own history-only Execution. `execution_record`,
 `get_parameter()` and `get_stage_result()` no longer expose the preceding measurement

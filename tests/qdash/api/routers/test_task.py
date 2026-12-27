@@ -12,7 +12,7 @@ from qdash.api.routers.task_result import re_execute_task_result
 from qdash.api.schemas.flow import ExecuteFlowResponse
 from qdash.api.schemas.task import QuickRunTaskRequest
 from qdash.api.schemas.task_file import ListTaskInfoResponse, TaskInfo
-from qdash.api.services.calibration_session.service import PipelineDispatch
+from qdash.api.services.calibration_session.service import RunDispatch
 from qdash.api.services.task_result_service import TaskResultService
 from qdash.datamodel.run import RunIdentity
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
@@ -34,10 +34,10 @@ class _Sessions:
 
     identity = RunIdentity(calibration_session_id="cs-test", run_id="cpr-test")
 
-    async def launch(self, *, validate: Any, dispatch: Any, **_: Any) -> PipelineDispatch:
+    async def launch(self, *, validate: Any, dispatch: Any, **_: Any) -> RunDispatch:
         dispatched = await dispatch(validate(), self.identity)
         response = dispatched if isinstance(dispatched, ExecuteFlowResponse) else PLACEHOLDER
-        return PipelineDispatch(
+        return RunDispatch(
             response=response.model_dump(mode="json"),
             run_id=self.identity.run_id,
             replayed=False,

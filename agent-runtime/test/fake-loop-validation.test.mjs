@@ -34,7 +34,7 @@ import {
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 
-import { resolvePipelinePlanPreview } from "@oqtopus-team/pi-qdash/extensions/lib/approval/pipeline-plan-preview.ts";
+import { resolveCalibrationPlanPreview } from "@oqtopus-team/pi-qdash/extensions/lib/approval/calibration-plan-preview.ts";
 import { canonicalArgs } from "@oqtopus-team/pi-qdash/extensions/lib/approval/write-approval.ts";
 import { gateDialogMessage } from "@oqtopus-team/pi-qdash/extensions/lib/approval/write-gate.ts";
 import { startFakeAgentQDash } from "@oqtopus-team/pi-qdash/tests/helpers/fake-agent-qdash.mjs";
@@ -256,7 +256,7 @@ test("update authority is approved only with the dependent scenario's session, e
   }
   for (const toolName of [
     "qdash_apply_agent_candidate_commit",
-    "qdash_run_pipeline",
+    "qdash_run_calibration",
     "qdash_execute_flow",
     "qdash_submit_agent_action",
     "qdash_create_forum_post",
@@ -510,10 +510,10 @@ test("the driver hands the whole stored-plan review to the approval policy, whic
   };
   // The text pi-qdash's write gate sends the RPC client for this call (fake-pi-rpc.mjs's args).
   const callArgs = { chipId: "agentval-loop", planId: "cpp-1", calibrationSessionId: "cs-1" };
-  const preview = await resolvePipelinePlanPreview({ getPlan: async () => plan }, callArgs, () =>
+  const preview = await resolveCalibrationPlanPreview({ getPlan: async () => plan }, callArgs, () =>
     Date.parse("2026-11-27T00:00:00Z"),
   );
-  const message = gateDialogMessage("qdash_run_pipeline", canonicalArgs(callArgs), preview);
+  const message = gateDialogMessage("qdash_run_calibration", canonicalArgs(callArgs), preview);
   const approvalContext = {
     target,
     plan: SCENARIOS["stored-plan-pipeline"].approvals,
@@ -1758,9 +1758,9 @@ test("every scenario runs in a fixed order and is listed in the validation guide
     "utf8",
   );
   for (const id of SCENARIO_IDS) assert.match(guide, new RegExp(`^\\| \`${id}\` \\|`, "m"), id);
-  // Only the calibration scenarios approve a pipeline run, and only the stored-plan one needs a plan.
+  // Only the calibration scenarios approve a calibration run, and only the stored-plan one needs a plan.
   for (const id of SCENARIO_IDS) {
-    const run = SCENARIOS[id].approvals.runPipeline;
+    const run = SCENARIOS[id].approvals.runCalibration;
     assert.equal(run !== undefined, ["purpose-pipeline", "stored-plan-pipeline"].includes(id), id);
     assert.equal(run?.requirePlanReference === true, id === "stored-plan-pipeline", id);
     assert.equal(

@@ -5,9 +5,9 @@ from __future__ import annotations
 from typing import Any
 
 from qdash.datamodel.launch_origin import LaunchSource, ReportedLaunchOrigin
-from qdash.dbmodel.pipeline_launch import PipelineLaunchDocument
+from qdash.dbmodel.run_launch import RunLaunchDocument
 from qdash.repository.agent_chat_session import MongoAgentChatSessionRepository
-from qdash.repository.pipeline_launch import MongoPipelineLaunchRepository, PipelineLaunchRecord
+from qdash.repository.run_launch import MongoRunLaunchRepository, RunLaunchRecord
 
 
 def test_insert_if_absent_creates_a_chat_session_once(init_db: Any) -> None:
@@ -23,20 +23,20 @@ def test_insert_if_absent_creates_a_chat_session_once(init_db: Any) -> None:
 
 
 def test_insert_once_stores_one_launch_report_per_flow_run(init_db: Any) -> None:
-    repo = MongoPipelineLaunchRepository()
+    repo = MongoRunLaunchRepository()
 
-    def launch(requested_by: str) -> PipelineLaunchRecord:
-        return PipelineLaunchRecord(
+    def launch(requested_by: str) -> RunLaunchRecord:
+        return RunLaunchRecord(
             project_id="proj-1",
             chip_id="chip-1",
             flow_run_id="fr-1",
             requested_by=requested_by,
             reported_origin=ReportedLaunchOrigin(
-                source=LaunchSource.AGENT_TOOL, tool="qdash_run_pipeline"
+                source=LaunchSource.AGENT_TOOL, tool="qdash_run_calibration"
             ),
         )
 
     assert repo.insert_once(launch("alice"))
     assert not repo.insert_once(launch("bob"))
-    stored = PipelineLaunchDocument.find({"flow_run_id": "fr-1"}).to_list()
+    stored = RunLaunchDocument.find({"flow_run_id": "fr-1"}).to_list()
     assert [doc.requested_by for doc in stored] == ["alice"]

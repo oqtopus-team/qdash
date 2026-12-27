@@ -1,7 +1,7 @@
-"""What a pipeline step records in its own Execution's note.
+"""What a step of a run records in its own Execution's note.
 
 Every step a run reaches is one Execution. Its note names the step with these keys, next to
-the run identity and plan the pipeline writes on every step:
+the run identity and plan the run writes on every step:
 
 - ``step_index``: 1-based position in the run's plan.
 - ``step_key``: the step occurrence's identifier in the plan (see :func:`step_keys`).

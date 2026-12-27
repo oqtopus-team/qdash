@@ -1,11 +1,11 @@
-/** Reading and waiting for dispatched runs, shared by calibrations, pipelines and workflows. */
+/** Reading and waiting for dispatched runs, shared by calibrations and workflows. */
 import type { QDashApi } from "./_generated/index.js";
 import { read, type Context } from "./_http.js";
 import { QDashNotFoundError, QDashTimeoutError } from "./errors.js";
 
 type ExecutionResponseDetail = QDashApi.ExecutionResponseDetail;
 
-// Execution and pipeline statuses after which nothing more runs.
+// Execution and run statuses after which nothing more runs.
 const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled", "canceled", "crashed"]);
 
 /**
@@ -24,8 +24,8 @@ export interface WaitOptions {
 /**
  * The state of a run when it was read.
  *
- * `status` is the whole run's: `detail.pipeline.status`, which stays `running` until the last
- * step ends even when the first step's execution has completed. A run without pipeline
+ * `status` is the whole run's: `detail.run_progress.status`, which stays `running` until the last
+ * step ends even when the first step's execution has completed. A run without run
  * progress keeps `detail.status`. `detail` is the execution detail as the API returned it.
  */
 export interface RunResult {
@@ -34,9 +34,9 @@ export interface RunResult {
   readonly detail: ExecutionResponseDetail;
 }
 
-/** The whole pipeline run's status, or the execution's own without pipeline progress. */
+/** The whole calibration run's status, or the execution's own without run progress. */
 export function runStatus(detail: ExecutionResponseDetail): string {
-  return detail.pipeline ? detail.pipeline.status : detail.status;
+  return detail.run_progress ? detail.run_progress.status : detail.status;
 }
 
 export function runResult(executionId: string, detail: ExecutionResponseDetail): RunResult {

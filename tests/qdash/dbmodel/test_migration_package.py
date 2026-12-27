@@ -18,6 +18,7 @@ _LEGACY_PUBLIC_NAMES = (
     "MIGRATED_METRIC_NOTES_TO_LATEST_CD_MARKER",
     "MIGRATION_LOCK_LEASE",
     "RENAME_AGENT_CANDIDATE_SET_COMMITS_MIGRATION_ID",
+    "RENAME_CALIBRATION_RUN_COLLECTIONS_MIGRATION_ID",
     "RENAME_CHECK_CHEVRON_MIGRATION_ID",
     "RENAME_CHECK_EF_CHEVRON_MIGRATION_ID",
     "RENAME_QUEL3_CAPTURE_DELAY_MIGRATION_ID",
@@ -37,6 +38,7 @@ _LEGACY_PUBLIC_NAMES = (
     "migrate_remove_coupling_from_qubit",
     "migrate_remove_node_edge_info",
     "migrate_rename_agent_candidate_set_commits",
+    "migrate_rename_calibration_run_collections",
     "migrate_rename_check_chevron",
     "migrate_rename_check_ef_chevron",
     "migrate_rename_database",
@@ -61,6 +63,7 @@ def test_versioned_migrations_keep_their_declared_order() -> None:
         migration.RENAME_AGENT_CANDIDATE_SET_COMMITS_MIGRATION_ID,
         migration.IMPORT_USER_FLOWS_MIGRATION_ID,
         migration.RENAME_QUEL3_CAPTURE_DELAY_MIGRATION_ID,
+        migration.RENAME_CALIBRATION_RUN_COLLECTIONS_MIGRATION_ID,
     ]
 
 

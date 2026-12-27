@@ -1,6 +1,6 @@
 """Evidence validation for calibration session decisions and the runs that carry them out.
 
-Checks a pipeline request's ``decision_id`` against the decision and the validated spec, checks
+Checks a run request's ``decision_id`` against the decision and the validated spec, checks
 the task results and conclusion a decision cites, and builds the frozen snapshot of the cited
 evidence a decision stores. Validation reads records and raises HTTP errors; it writes nothing.
 """
@@ -21,12 +21,12 @@ from qdash.api.services.calibration_audit.records import (
 from qdash.datamodel.calibration_session import (
     CalibrationDecisionOutcome,
     CalibrationExperimentStage,
-    CalibrationPipelineRunStatus,
+    CalibrationRunStatus,
 )
 from qdash.repository import calibration_audit
 
 if TYPE_CHECKING:
-    from qdash.api.schemas.calibration_pipeline import ResolvedPipelineTargets
+    from qdash.api.schemas.calibration_run import ResolvedCalibrationTargets
     from qdash.api.schemas.calibration_session import (
         CalibrationConclusionModel,
         CalibrationExperimentPlanModel,
@@ -88,10 +88,10 @@ def _pair_target_problem(target: str, spec: dict[str, Any] | None) -> str | None
 def check_run_decision(
     session: CalibrationSessionRecord,
     decision_id: str,
-    targets: ResolvedPipelineTargets | None,
+    targets: ResolvedCalibrationTargets | None,
     spec: dict[str, Any] | None = None,
 ) -> CalibrationDecisionRecord:
-    """The decision a pipeline request names, checked before anything is recorded.
+    """The decision a run request names, checked before anything is recorded.
 
     It must be a decision of the same session that proposed an experiment, and the
     experiment's target must be among the qubits the validated spec targets. A directed
@@ -180,7 +180,7 @@ def check_conclusion(
             else None
         )
         if intent is not None and intent.experiment is not None:
-            ran = run_dispatch_status(run) != CalibrationPipelineRunStatus.REJECTED
+            ran = run_dispatch_status(run) != CalibrationRunStatus.REJECTED
             plans.append((intent.experiment, ran))
     for decision_id in decision_ids:
         plan = decisions[decision_id].experiment
@@ -259,6 +259,7 @@ def evidence_snapshot(
             }
         )
     return {
+        # Stored with the decision: the key keeps the name earlier snapshots have.
         "pipeline_runs": snapshot_runs,
         "tasks": [task_facts(task) for task in tasks],
         "decisions": [

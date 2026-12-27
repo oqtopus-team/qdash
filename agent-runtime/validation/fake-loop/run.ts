@@ -53,7 +53,7 @@ import {
   createEmulatorChip,
   getCalibrationSession,
   getExecution,
-  getPipelinePlan,
+  getCalibrationPlan,
   getQubit,
   type Json,
   listChipExecutions,
@@ -64,7 +64,7 @@ import {
   preflight,
   QDashApi,
   respondToIntervention,
-  runManualPipeline,
+  runManualCalibration,
   runSetupTask,
   type SessionEvidence,
   waitForExecution,
@@ -420,7 +420,7 @@ const OPEN_EXECUTION = new Set(["scheduled", "pending", "running", "cancelling"]
 
 /**
  * The calibration sessions the caller created on the chip during the scenario, with every
- * step execution of their pipeline runs settled and read in detail, and every chip execution
+ * step execution of their calibration runs settled and read in detail, and every chip execution
  * of the scenario read in detail too, so the list row and the detail can be compared.
  */
 async function gatherCalibrationEvidence(
@@ -438,7 +438,7 @@ async function gatherCalibrationEvidence(
     );
   let sessions = await read();
   const pending = sessions.flatMap((session) =>
-    ((session.pipeline_runs ?? []) as Json[]).flatMap((run) =>
+    ((session.runs ?? []) as Json[]).flatMap((run) =>
       ((run.executions ?? []) as Json[]).filter((execution) =>
         OPEN_EXECUTION.has(String(execution.status)),
       ),
@@ -449,10 +449,10 @@ async function gatherCalibrationEvidence(
   if (pending.length > 0) sessions = await read();
   const ids = new Set<string>(chipExecutions.map((execution) => String(execution.execution_id)));
   for (const session of sessions) {
-    for (const run of (session.pipeline_runs ?? []) as Json[]) {
+    for (const run of (session.runs ?? []) as Json[]) {
       for (const execution of (run.executions ?? []) as Json[])
         ids.add(String(execution.execution_id));
-      for (const step of (((run.pipeline ?? {}) as Json).steps ?? []) as Json[])
+      for (const step of (((run.run_progress ?? {}) as Json).steps ?? []) as Json[])
         if (typeof step.execution_id === "string") ids.add(step.execution_id);
     }
   }
@@ -467,11 +467,11 @@ async function gatherCalibrationEvidence(
   // The stored plan each run names, as QDash keeps it; a deleted plan is absent, not invented.
   const plans: Record<string, Json> = {};
   for (const session of sessions) {
-    for (const run of (session.pipeline_runs ?? []) as Json[]) {
+    for (const run of (session.runs ?? []) as Json[]) {
       const planId = typeof run.plan_id === "string" ? run.plan_id : "";
       if (!planId || planId in plans) continue;
       try {
-        plans[planId] = await getPipelinePlan(api, planId);
+        plans[planId] = await getCalibrationPlan(api, planId);
       } catch (error) {
         if (!(error instanceof ApiError && error.status === 404)) throw error;
       }
@@ -480,7 +480,7 @@ async function gatherCalibrationEvidence(
   return { sessions, executionDetails, plans };
 }
 
-/** Run the scenario's manual baseline pipeline to its end, before the prompt. */
+/** Run the scenario's manual baseline calibration to its end, before the prompt. */
 async function runBaseline(
   api: QDashApi,
   options: Options,
@@ -488,7 +488,7 @@ async function runBaseline(
   timeoutMs: number,
 ): Promise<{ flowRunId: string; status: string }> {
   const target: ScenarioTarget = { chipId: options.chipId, qid: options.qid };
-  const started = await runManualPipeline(api, options.chipId, scenario.baseline!.spec(target));
+  const started = await runManualCalibration(api, options.chipId, scenario.baseline!.spec(target));
   const status = await waitForExecution(api, started.executionId, timeoutMs);
   return { flowRunId: started.flowRunId, status };
 }
@@ -600,15 +600,15 @@ async function runScenario(
         status: "blocked",
         reason:
           error instanceof ApiError
-            ? `baseline pipeline: ${error.message}`
-            : "the baseline pipeline could not run",
+            ? `baseline calibration run: ${error.message}`
+            : "the baseline calibration could not run",
       };
     }
     if (baselineRun.status !== "completed")
       return {
         ...report,
         status: "blocked",
-        reason: `the baseline pipeline ended ${baselineRun.status}`,
+        reason: `the baseline calibration run ended ${baselineRun.status}`,
       };
   }
 
@@ -630,17 +630,17 @@ async function runScenario(
     // A run of a stored plan names it only: the harness reads the plan itself, as the user would
     // read the review, and judges that. A failed read leaves it undefined, which approves nothing.
     const planId =
-      call.toolName === "qdash_run_pipeline" && typeof call.args.planId === "string"
+      call.toolName === "qdash_run_calibration" && typeof call.args.planId === "string"
         ? call.args.planId
         : undefined;
     const storedPlan =
-      planId && scenario.approvals.runPipeline
-        ? await getPipelinePlan(api, planId).catch(() => undefined)
+      planId && scenario.approvals.runCalibration
+        ? await getCalibrationPlan(api, planId).catch(() => undefined)
         : undefined;
     const sessions = await listScenarioSessions(api, options.chipId, startedAt).catch(() => []);
     // Read only when the scenario plans calibration writes; a failed read approves nothing.
     const calibrationSessions =
-      scenario.approvals.createCalibrationSession || scenario.approvals.runPipeline
+      scenario.approvals.createCalibrationSession || scenario.approvals.runCalibration
         ? await listScenarioCalibrationSessions(api, options.chipId, startedAt).catch(
             () => undefined,
           )

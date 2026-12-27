@@ -175,7 +175,7 @@ test("the final byte budget covers context errors, metadata, keys, and Unicode",
       ...base,
       execution: {
         status: "ok",
-        value: { execution: { pipeline: largeBlock, agent_session: largeBlock }, task: null, chipMatches: true },
+        value: { execution: { run_progress: largeBlock, agent_session: largeBlock }, task: null, chipMatches: true },
       },
     },
     { ...base, result: { ...RESULT, tags: { ["巨大🔬".repeat(10000)]: "value" } } },

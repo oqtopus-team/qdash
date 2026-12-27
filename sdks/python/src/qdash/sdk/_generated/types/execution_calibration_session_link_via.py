@@ -2,4 +2,4 @@
 
 import typing
 
-ExecutionCalibrationSessionLinkVia = typing.Union[typing.Literal["pipeline_run", "agent_session"], typing.Any]
+ExecutionCalibrationSessionLinkVia = typing.Union[typing.Literal["calibration_run", "agent_session"], typing.Any]

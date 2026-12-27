@@ -33,7 +33,7 @@ from qdash.calibration import (
     CalibrationResult,
     CalibrationRunError,
     CalibrationValidation,
-    pipeline_spec,
+    calibration_spec,
 )
 from qdash.sdk._http import api_errors, read_options
 from qdash.sdk._progress import state_not_found, state_of_run
@@ -52,7 +52,9 @@ if TYPE_CHECKING:
     from qdash.sdk._generated.types.calibration_session_response import (
         CalibrationSessionResponse,
     )
-    from qdash.sdk._generated.types.execute_pipeline_response import ExecutePipelineResponse
+    from qdash.sdk._generated.types.execute_calibration_run_response import (
+        ExecuteCalibrationRunResponse,
+    )
     from qdash.sdk._results import ExecutionResult
     from qdash.sdk._runs import Executions
     from qdash.sdk._session import QDash
@@ -77,8 +79,8 @@ def _non_empty(label: str, value: object) -> str:
 
 def _state_result(state: CalibrationRunStateResponse) -> CalibrationResult:
     steps: dict[str, Any] = {}
-    if state.pipeline is not None:
-        for step in state.pipeline.steps:
+    if state.run_progress is not None:
+        for step in state.run_progress.steps:
             # Every step occurrence, transforms included; a server without ``key`` falls
             # back to the step_id or name.
             steps[getattr(step, "key", None) or step.step_id or step.name] = step
@@ -110,7 +112,7 @@ class CalibrationLaunch:
     still seen to end. :meth:`wait` never cancels the run.
     """
 
-    def __init__(self, executions: Executions, response: ExecutePipelineResponse) -> None:
+    def __init__(self, executions: Executions, response: ExecuteCalibrationRunResponse) -> None:
         self._executions = executions
         self.response = response
 
@@ -120,7 +122,7 @@ class CalibrationLaunch:
 
     @property
     def run_id(self) -> str:
-        return _echoed("pipeline_run_id", self.response.pipeline_run_id)
+        return _echoed("calibration_run_id", self.response.calibration_run_id)
 
     @property
     def execution_id(self) -> str:
@@ -205,7 +207,7 @@ class CalibrationLaunch:
         state = self._state()
         steps = {
             step.execution_id: step
-            for step in (state.pipeline.steps if state.pipeline is not None else [])
+            for step in (state.run_progress.steps if state.run_progress is not None else [])
             if step.execution_id is not None and step.execution_id != ""
         }
         return [
@@ -374,10 +376,10 @@ class CalibrationSession:
         The server reports every problem, including preflight checks that read calibration
         data; ``valid`` is false when there is any. Nothing is dispatched or recorded.
         """
-        spec = pipeline_spec(
+        spec = calibration_spec(
             targets, steps, name=name, default_run_parameters=default_run_parameters, tags=tags
         )
-        response = self._client.pipelines.validate(
+        response = self._client.calibration_runs.validate(
             spec, chip_id=self.chip_id, backend_name=backend_name
         )
         return CalibrationValidation(
@@ -415,10 +417,10 @@ class CalibrationSession:
             raise CalibrationSessionClosedError(
                 f"calibration session {self.session_id!r} is closed; create a new session"
             )
-        spec = pipeline_spec(
+        spec = calibration_spec(
             targets, steps, name=name, default_run_parameters=default_run_parameters, tags=tags
         )
-        run = self._client.pipelines.execute(
+        run = self._client.calibration_runs.execute(
             spec,
             chip_id=self.chip_id,
             backend_name=backend_name,

@@ -64,7 +64,7 @@ def automatic_session_id_for_flow_run(flow_run_id: str) -> str:
 def automatic_objective(kind: CalibrationRunKind, run_name: str) -> str:
     """The objective text of an automatic session: what its first run launched."""
     label = {
-        CalibrationRunKind.PIPELINE: "Pipeline",
+        CalibrationRunKind.SPEC: "Calibration",
         CalibrationRunKind.WORKFLOW: "Workflow",
         CalibrationRunKind.TASK: "Task",
         CalibrationRunKind.AGENT_ACTION: "Agent session",

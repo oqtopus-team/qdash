@@ -155,7 +155,7 @@ class RuntimeSettings(BaseModel):
     def with_metadata(
         self, *, flow_name: str | None, note: dict[str, Any] | None
     ) -> RuntimeSettings:
-        """The same settings for one pipeline step's Execution."""
+        """The same settings for the Execution of one step."""
         return self.model_copy(update={"flow_name": flow_name, "note": note})
 
     def with_configuration_mode(self, configuration_mode: str | None) -> RuntimeSettings:

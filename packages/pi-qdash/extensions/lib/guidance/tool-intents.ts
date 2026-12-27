@@ -88,12 +88,12 @@ export const QDASH_TOOL_INTENTS: readonly ToolIntentSpec[] = [
     label: "Measurement preparation",
     when: "plan a remeasurement or calibration; these read and check, they run and save nothing",
     searchTerms:
-      "measurement preparation: plan, prepare, remeasure, calibrate, recommend next, pipeline catalog, validate before running",
+      "measurement preparation: plan, prepare, remeasure, calibrate, recommend next, calibration catalog, validate before running",
     tools: [
       "qdash_recommend_next_action",
       "qdash_plan_calibration",
-      "qdash_get_pipeline_catalog",
-      "qdash_plan_pipeline",
+      "qdash_get_calibration_catalog",
+      "qdash_validate_calibration_spec",
       "qdash_list_flows",
       "qdash_get_flow",
       "qdash_validate_calibration",
@@ -109,7 +109,7 @@ export const QDASH_TOOL_INTENTS: readonly ToolIntentSpec[] = [
     when: "run, save, commit, or apply only when the user asks; each keeps its approval or session grant",
     searchTerms: "write: run, execute, start, save, commit, apply, create, post; needs approval",
     tools: [
-      "qdash_run_pipeline",
+      "qdash_run_calibration",
       "qdash_execute_flow",
       "qdash_create_calibration_session",
       "qdash_create_agent_session",

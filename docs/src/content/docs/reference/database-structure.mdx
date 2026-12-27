@@ -114,7 +114,7 @@ Single-task executions can lack this step metadata. `step_record.py` under
 | `step_type` | Runtime step class name |
 | `step_id` | Calibration step identity used by filter references; absent on transforms |
 | `transform_result` | Copied input/output candidates, filter decisions or generated schedule |
-| `pipeline.records_transform_steps` | System pipeline plan records transforms; absent in old plans |
+| `pipeline.records_transform_steps` | System calibration run plan records transforms; absent in old plans |
 
 `calib_data_path` of `execution_history`, and `figure_path`, `json_figure_path`, and
 `raw_data_path` of `task_result_history`, are POSIX paths relative to `CALIB_DATA_PATH`. Records
@@ -159,21 +159,24 @@ identify occurrences within a sequence, not globally across the Run.
 | `agent_interventions` | `AgentInterventionDocument` | `agent_session.py` |
 | `agent_decisions` | `AgentDecisionDocument` | `agent_session.py` |
 | `calibration_sessions` | `CalibrationSessionDocument` | `calibration_session.py` |
-| `calibration_pipeline_plans` | `CalibrationPipelinePlanDocument` | `calibration_pipeline_plan.py` |
-| `calibration_pipeline_runs` | `RunDocument` (alias `CalibrationPipelineRunDocument`) | `run.py` |
+| `calibration_plans` | `CalibrationPlanDocument` | `calibration_plan.py` |
+| `calibration_runs` | `RunDocument` | `run.py` |
 | `calibration_decisions` | `CalibrationDecisionDocument` | `calibration_session.py` |
-| `pipeline_launches` | `PipelineLaunchDocument` | `pipeline_launch.py` |
+| `run_launches` | `RunLaunchDocument` | `run_launch.py` |
 | `parameter_versions` | `ParameterVersionDocument` | `provenance.py` |
 | `provenance_relations` | `ProvenanceRelationDocument` | `provenance.py` |
 | `provenance_activities` | `ActivityDocument` | `provenance.py` |
 
 The `copilot_*` names remain for compatibility after the Agent rename. The raw store collections
-are defined in `src/qdash/repository/agent_chat_store.py`.
+are defined in `src/qdash/repository/agent_chat_store.py`. At startup, the
+`rename-calibration-run-collections-v1` migration (`src/qdash/dbmodel/migration/renames.py`)
+automatically renames legacy `calibration_pipeline_runs`, `calibration_pipeline_plans`, and
+`pipeline_launches` collections to `calibration_runs`, `calibration_plans`, and `run_launches`.
 See [calibration data](/developer-guide/workflow/calibration-data-lifecycle/),
 [session records](/developer-guide/agent/calibration-sessions/), and
 [provenance](/developer-guide/architecture/provenance/) for lifecycle rules.
 
-Stored pipeline plans are creator-scoped and immutable. `expires_at` enforces a 24-hour
+Stored calibration plans are creator-scoped and immutable. `expires_at` enforces a 24-hour
 execution window; the TTL index on `delete_after` schedules cleanup seven days later.
 `creation_scope` uniquely identifies the creator's idempotent request within the project.
 Run fields `plan_id`, `review_digest`, and `approved_plan` retain the approved content after
@@ -185,4 +188,4 @@ Automatic session lifecycle fields:
 | --- | --- | --- |
 | `calibration_sessions` | `close_origin`, `closed_by`, `closing_note` | Manual or system closure and its recorded reason |
 | `calibration_sessions` | `lifecycle_checked_at` | Sweep ordering; indexed with status and origin |
-| `calibration_pipeline_runs` | `flow_end_state`, `flow_end_observed_at` | Last terminal-state evidence from lifecycle checks; not live execution status |
+| `calibration_runs` | `flow_end_state`, `flow_end_observed_at` | Last terminal-state evidence from lifecycle checks; not live execution status |

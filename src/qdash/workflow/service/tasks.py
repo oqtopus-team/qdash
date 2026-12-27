@@ -25,10 +25,10 @@ Example:
     )
 """
 
-# The list lives in ``qdash.datamodel.calibration_pipeline`` so the API, which
-# validates declarative pipeline specs without a Prefect runtime, resolves a
+# The list lives in ``qdash.datamodel.calibration_spec`` so the API, which
+# validates declarative calibration specs without a Prefect runtime, resolves a
 # BringUp step's default tasks exactly as the worker does. This module keeps the
 # name templates import.
-from qdash.datamodel.calibration_pipeline import BRINGUP_TASKS
+from qdash.datamodel.calibration_spec import BRINGUP_TASKS
 
 __all__ = ["BRINGUP_TASKS"]

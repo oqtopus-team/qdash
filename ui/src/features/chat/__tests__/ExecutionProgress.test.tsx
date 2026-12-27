@@ -172,17 +172,17 @@ describe("ExecutionProgress", () => {
   });
 });
 
-describe("ExecutionProgress for a pipeline run", () => {
+describe("ExecutionProgress for a calibration run", () => {
   it("lists every planned step with its progress and pools the figures", () => {
     useGetExecution.mockReturnValue({
       data: {
         data: {
-          name: "pipeline-exec-1",
+          name: "run-exec-1",
           status: "completed",
           chip_id: "64Qv3",
           note: {},
           task: [],
-          pipeline: {
+          run_progress: {
             name: "coarse-then-coherence",
             flow_run_id: "run-1",
             root_execution_id: "exec-1",
@@ -251,7 +251,7 @@ describe("ExecutionProgress for a pipeline run", () => {
           chip_id: "64Qv3",
           note: {},
           task: [],
-          pipeline: {
+          run_progress: {
             name: "filter-then-pairs",
             flow_run_id: "run-1",
             root_execution_id: "exec-1",
@@ -348,7 +348,7 @@ describe("ExecutionProgress for a pipeline run", () => {
           chip_id: "64Qv3",
           note: {},
           task: [],
-          pipeline: {
+          run_progress: {
             name: "pipe",
             flow_run_id: "run-1",
             root_execution_id: "exec-1",

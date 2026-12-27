@@ -174,7 +174,7 @@ def open_execution(
         backend_name=runtime.backend_name,
     )
 
-    # A pipeline reserves its complete plan before any step starts. Later
+    # A run reserves its complete plan before any step starts. Later
     # step execution IDs never change the reservation owner or narrow scope.
     if not runtime.is_worker and not runtime.lock_acquired:
         runtime.acquire_resource_scope(runtime.resource_scope({"qids": qids}))

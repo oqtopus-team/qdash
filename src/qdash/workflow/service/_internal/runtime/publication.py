@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 class PublicationContext:
     """What publication reads from the owner runtime of one Execution.
 
-    ``push_config`` is shared by every pipeline step of the runtime and must not
+    ``push_config`` is shared by every step run on the runtime and must not
     be mutated here.
     """
 
@@ -71,7 +71,7 @@ def sync_backend_params_before_push(context: PublicationContext, logger: Any) ->
     """Sync recent calibration results into backend YAML params prior to GitHub push.
 
     Returns the push configuration for this execution. ``params_file_names`` is
-    narrowed to the files this execution touched on a copy, because pipeline
+    narrowed to the files this execution touched on a copy, because run
     steps share ``context.push_config``: narrowing it in place would leave
     later steps with only the files an earlier step touched.
     """

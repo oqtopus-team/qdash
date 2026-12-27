@@ -12,12 +12,12 @@ from __future__ import annotations
 from datetime import datetime  # noqa: TC003 - TypedDict fields are resolved at runtime
 from typing import TYPE_CHECKING, Any, NotRequired, TypedDict, cast
 
-from qdash.datamodel.calibration_session import CalibrationPipelineRunStatus, CalibrationRunKind
+from qdash.datamodel.calibration_session import CalibrationRunKind, CalibrationRunStatus
 from qdash.datamodel.run import RunDispatchStatus
 from qdash.dbmodel.agent_session import AgentSessionDocument
-from qdash.dbmodel.calibration_session import CalibrationPipelineRunDocument
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 from qdash.dbmodel.odm import SortDirection
+from qdash.dbmodel.run import RunDocument
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -27,7 +27,7 @@ _LISTED_RUNS = {"run_kind": {"$ne": CalibrationRunKind.AGENT_ACTION.value}}
 
 
 class CalibrationRunProjection(TypedDict):
-    """A calibration pipeline run projected to the fields its Execution list row shows."""
+    """A calibration run projected to the fields its Execution list row shows."""
 
     run_id: str
     calibration_session_id: str
@@ -133,27 +133,23 @@ def _session_scope(project_id: str, calibration_session_id: str) -> dict[str, An
     return {"project_id": project_id, "calibration_session_id": calibration_session_id}
 
 
-def list_session_runs(
-    project_id: str, calibration_session_id: str
-) -> list[CalibrationPipelineRunDocument]:
+def list_session_runs(project_id: str, calibration_session_id: str) -> list[RunDocument]:
     """Every run of the session, agent actions included, oldest request first."""
     return (
-        CalibrationPipelineRunDocument.find(_session_scope(project_id, calibration_session_id))
+        RunDocument.find(_session_scope(project_id, calibration_session_id))
         .sort([("requested_at", SortDirection.ASCENDING)])
         .run()
     )
 
 
-def list_unrejected_runs(
-    project_id: str, calibration_session_id: str
-) -> list[CalibrationPipelineRunDocument]:
+def list_unrejected_runs(project_id: str, calibration_session_id: str) -> list[RunDocument]:
     """The session's listed runs that were not rejected, oldest request first."""
     return (
-        CalibrationPipelineRunDocument.find(
+        RunDocument.find(
             {
                 **_session_scope(project_id, calibration_session_id),
                 **_LISTED_RUNS,
-                "status": {"$ne": CalibrationPipelineRunStatus.REJECTED.value},
+                "status": {"$ne": CalibrationRunStatus.REJECTED.value},
             }
         )
         .sort([("requested_at", SortDirection.ASCENDING)])
@@ -161,14 +157,10 @@ def list_unrejected_runs(
     )
 
 
-def list_recent_runs(
-    project_id: str, calibration_session_id: str, limit: int
-) -> list[CalibrationPipelineRunDocument]:
+def list_recent_runs(project_id: str, calibration_session_id: str, limit: int) -> list[RunDocument]:
     """The session's ``limit`` most recently requested listed runs, newest first."""
     return (
-        CalibrationPipelineRunDocument.find(
-            {**_session_scope(project_id, calibration_session_id), **_LISTED_RUNS}
-        )
+        RunDocument.find({**_session_scope(project_id, calibration_session_id), **_LISTED_RUNS})
         .sort([("requested_at", SortDirection.DESCENDING)])
         .limit(limit)
         .run()
@@ -177,7 +169,7 @@ def list_recent_runs(
 
 def count_listed_runs(project_id: str, calibration_session_id: str) -> int:
     """How many listed runs the session has."""
-    return CalibrationPipelineRunDocument.find(
+    return RunDocument.find(
         {**_session_scope(project_id, calibration_session_id), **_LISTED_RUNS}
     ).count()
 
@@ -187,15 +179,15 @@ def reject_unlaunched_run(run_id: str, reservation_id: str, *, error: str, at: d
 
     A run another attempt holds, or one already settled, is left alone.
     """
-    CalibrationPipelineRunDocument.get_collection().update_one(
+    RunDocument.get_collection().update_one(
         {
             "run_id": run_id,
             "reservation_id": reservation_id,
-            "status": CalibrationPipelineRunStatus.DISPATCHING.value,
+            "status": CalibrationRunStatus.DISPATCHING.value,
         },
         {
             "$set": {
-                "status": CalibrationPipelineRunStatus.REJECTED.value,
+                "status": CalibrationRunStatus.REJECTED.value,
                 "error": error,
                 "updated_at": at,
             }
@@ -203,9 +195,7 @@ def reject_unlaunched_run(run_id: str, reservation_id: str, *, error: str, at: d
     )
 
 
-def record_flow_end(
-    run: CalibrationPipelineRunDocument, end_state: str | None, observed_at: datetime
-) -> None:
+def record_flow_end(run: RunDocument, end_state: str | None, observed_at: datetime) -> None:
     """Record the end state a read of a dispatched run's flow run found (None clears it).
 
     Only while the run still names the same flow run.
@@ -215,7 +205,7 @@ def record_flow_end(
         if end_state is None
         else {"flow_end_state": end_state, "flow_end_observed_at": observed_at}
     )
-    CalibrationPipelineRunDocument.get_collection().update_one(
+    RunDocument.get_collection().update_one(
         {
             "project_id": run.project_id,
             "run_id": run.run_id,
@@ -275,7 +265,7 @@ def list_chip_session_runs(
     return list(
         cast(
             "Iterable[CalibrationRunProjection]",
-            CalibrationPipelineRunDocument.get_collection().find(
+            RunDocument.get_collection().find(
                 {
                     "project_id": project_id,
                     "chip_id": chip_id,
@@ -320,7 +310,7 @@ def list_run_links(project_id: str, run_ids: Sequence[str]) -> list[RunLinkRow]:
     return list(
         cast(
             "Iterable[RunLinkRow]",
-            CalibrationPipelineRunDocument.get_collection().find(
+            RunDocument.get_collection().find(
                 {"project_id": project_id, "run_id": {"$in": list(run_ids)}, **_LISTED_RUNS},
                 _RUN_LINK_FIELDS,
             ),
@@ -333,7 +323,7 @@ def list_flow_run_links(project_id: str, flow_run_ids: Sequence[str]) -> list[Ru
     return list(
         cast(
             "Iterable[RunLinkRow]",
-            CalibrationPipelineRunDocument.get_collection().find(
+            RunDocument.get_collection().find(
                 {
                     "project_id": project_id,
                     "flow_run_id": {"$in": list(flow_run_ids)},

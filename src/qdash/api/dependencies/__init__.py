@@ -27,11 +27,11 @@ from qdash.api.dependencies.auth import (
 )
 from qdash.api.dependencies.cache import clear_dependency_caches
 from qdash.api.dependencies.calibration import (
-    get_calibration_pipeline_service,
+    get_calibration_plan_service,
+    get_calibration_run_service,
     get_calibration_service,
     get_calibration_session_audit_service,
     get_calibration_session_service,
-    get_pipeline_plan_service,
 )
 from qdash.api.dependencies.chip import (
     get_chip_config_setup,
@@ -125,7 +125,8 @@ __all__ = [
     "get_backend_repository",
     "get_backend_service",
     "get_calibration_note_repository",
-    "get_calibration_pipeline_service",
+    "get_calibration_plan_service",
+    "get_calibration_run_service",
     "get_calibration_service",
     "get_calibration_session_audit_service",
     "get_calibration_session_service",
@@ -166,7 +167,6 @@ __all__ = [
     "get_note_service",
     "get_notification_service",
     "get_parameter_version_repository",
-    "get_pipeline_plan_service",
     "get_project_import_service",
     "get_project_repository",
     "get_project_service",

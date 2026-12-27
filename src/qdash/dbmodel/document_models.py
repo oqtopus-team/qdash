@@ -14,7 +14,7 @@ from qdash.dbmodel.agent_session import (
 )
 from qdash.dbmodel.backend import BackendDocument
 from qdash.dbmodel.calibration_note import CalibrationNoteDocument
-from qdash.dbmodel.calibration_pipeline_plan import CalibrationPipelinePlanDocument
+from qdash.dbmodel.calibration_plan import CalibrationPlanDocument
 from qdash.dbmodel.calibration_session import (
     CalibrationDecisionDocument,
     CalibrationSessionDocument,
@@ -46,7 +46,6 @@ from qdash.dbmodel.metric_note import MetricNoteDocument
 from qdash.dbmodel.metric_script import MetricScriptDocument
 from qdash.dbmodel.note_event import NoteEventDocument
 from qdash.dbmodel.notification import NotificationDocument
-from qdash.dbmodel.pipeline_launch import PipelineLaunchDocument
 from qdash.dbmodel.project import ProjectDocument
 from qdash.dbmodel.project_execution_counter import ProjectExecutionCounterDocument
 from qdash.dbmodel.project_import import (
@@ -63,6 +62,7 @@ from qdash.dbmodel.provenance import (
 from qdash.dbmodel.qubit import QubitDocument
 from qdash.dbmodel.qubit_history import QubitHistoryDocument
 from qdash.dbmodel.run import RunDocument
+from qdash.dbmodel.run_launch import RunLaunchDocument
 from qdash.dbmodel.tag import TagDocument
 from qdash.dbmodel.target_note import TargetNoteDocument
 from qdash.dbmodel.task import TaskDocument
@@ -84,8 +84,8 @@ def document_models() -> list[Any]:
         CalibrationSessionDocument,
         RunDocument,
         CalibrationDecisionDocument,
-        PipelineLaunchDocument,
-        CalibrationPipelinePlanDocument,
+        RunLaunchDocument,
+        CalibrationPlanDocument,
         ExecutionHistoryDocument,
         TaskResultHistoryDocument,
         QubitDocument,

@@ -42,8 +42,8 @@ class AgentAuditEvent(BaseModel):
             "session_created, action_proposed, measurement, evaluation, decision, "
             "candidate_commit, candidate_set_commit, backend_apply, intervention_opened, "
             "intervention_response, intervention_resumed, resume_outcome, or "
-            "session_stopped; a calibration session's audit adds pipeline_requested, "
-            "pipeline_dispatch, agent_session_linked, and session_closed"
+            "session_stopped; a calibration session's audit adds run_requested, "
+            "run_dispatch, agent_session_linked, and session_closed"
         )
     )
     summary: str = Field(description="One readable line about the event")
@@ -71,9 +71,9 @@ class AgentAuditEvent(BaseModel):
     evaluation_id: str | None = None
     intervention_id: str | None = None
     decision_id: str | None = None
-    pipeline_run_id: str | None = Field(
+    calibration_run_id: str | None = Field(
         default=None,
-        description="The calibration session pipeline run the event belongs to, if any",
+        description="The run of the calibration session the event belongs to, if any",
     )
     agent_session_id: str | None = Field(
         default=None,

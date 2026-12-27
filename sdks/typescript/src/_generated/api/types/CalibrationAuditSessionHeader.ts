@@ -13,7 +13,7 @@ export interface CalibrationAuditSessionHeader {
     created_by: string;
     created_at: string;
     status: QDashApi.CalibrationSessionStatus;
-    pipeline_run_total: number;
+    run_total: number;
     agent_session_total: number;
     decision_total: number;
 }

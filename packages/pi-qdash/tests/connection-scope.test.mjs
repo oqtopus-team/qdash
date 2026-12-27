@@ -85,9 +85,9 @@ test("the remote read list holds no write, session-granted write, proposal, or r
   for (const name of forbidden) assert.equal(isRemoteReadTool(name), false, name);
   assert.equal(isRemoteReadTool("qdash_wait_execution"), false);
   assert.equal(isRemoteReadTool("qdash_not_a_tool"), false);
-  assert.match(remoteRefusalMessage("qdash_run_pipeline"), /writes to QDash/);
+  assert.match(remoteRefusalMessage("qdash_run_calibration"), /writes to QDash/);
   assert.match(remoteRefusalMessage("qdash_record_agent_decision"), /writes to QDash/);
-  assert.match(remoteRefusalMessage("qdash_create_pipeline_plan"), /writes to QDash/);
+  assert.match(remoteRefusalMessage("qdash_create_calibration_plan"), /writes to QDash/);
   assert.match(remoteRefusalMessage("qdash_raw_get"), /arbitrary QDash API paths/);
   assert.match(remoteRefusalMessage("qdash_unknown"), /audited read-only tools only/);
 });
@@ -122,7 +122,7 @@ test("remote tool kinds: read-only by default; writes, waits, and the proposal o
     if (!isRemoteAllowedTool(name, on)) continue;
     assert.ok(remoteToolKind(name, on), name);
   }
-  assert.match(remoteRefusalMessage("qdash_run_pipeline"), /started read-only/);
+  assert.match(remoteRefusalMessage("qdash_run_calibration"), /started read-only/);
   assert.match(remoteRefusalMessage("qdash_wait_execution"), /started read-only/);
   assert.match(remoteRefusalMessage("qdash_create_forum_image_reply", on), /server's own disk/);
   assert.match(remoteRefusalMessage("qdash_config_info", on), /server's own configuration/);

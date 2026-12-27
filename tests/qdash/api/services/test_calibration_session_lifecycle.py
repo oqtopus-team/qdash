@@ -397,7 +397,7 @@ class TestConcurrency:
                 calibration_session_id=session_id,
                 chip_id=CHIP,
                 username="owner",
-                kind=CalibrationChildKind.PIPELINE_RUN,
+                kind=CalibrationChildKind.RUN,
                 child_id="cpr-late",
             )
             reserved.append(reservation.reservation_id)
@@ -488,7 +488,7 @@ class TestRecoveryAndIdempotence:
         assert body["status"] == "closed"
         assert body["close_origin"] == "automatic"
         assert body["closed_by"] == SYSTEM_CLOSE_ACTOR
-        assert body["pipeline_runs"][0]["flow_end_state"] == "completed"
+        assert body["runs"][0]["flow_end_state"] == "completed"
 
     def test_the_session_list_reads_no_flow_run(self, test_client, flows):
         _launch(test_client, "listed", "fr-listed")

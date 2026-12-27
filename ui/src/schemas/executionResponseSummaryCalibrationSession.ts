@@ -8,6 +8,6 @@
 import type { ExecutionCalibrationSessionLink } from './executionCalibrationSessionLink';
 
 /**
- * The calibration session this execution belongs to, from QDash's own records: a pipeline run recorded in it, or an action of an agent session admitted to it. Null when no record relates it, or when records disagree on the session
+ * The calibration session this execution belongs to, from QDash's own records: a run recorded in it, or an action of an agent session admitted to it. Null when no record relates it, or when records disagree on the session
  */
 export type ExecutionResponseSummaryCalibrationSession = ExecutionCalibrationSessionLink | null;

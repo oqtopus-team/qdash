@@ -1,12 +1,12 @@
 """Calibration session lookups and the reservations a child is started under.
 
-A child (a pipeline run or an agent session) is started in a calibration session in three
+A child (a run or an agent session) is started in a calibration session in three
 steps: a reservation pushed into the open session together with its count, the child's own
 record carrying the reservation, and the removal of the reservation by the same request
-(``finalize_calibration_child``). The removal is the child's admission. A pipeline-run
+(``finalize_calibration_child``). The removal is the child's admission. A run
 reservation still pending after ``RESERVATION_STALE_AFTER`` belongs to a request that
 stopped before launching, so it is removed and its run recorded as rejected
-(``recover_stale_pipeline_reservations``).
+(``recover_stale_run_reservations``).
 
 These primitives depend only on the repositories, so the agent session lifecycle, the
 calibration session lifecycle, and ``CalibrationSessionService`` all build on them.
@@ -173,12 +173,12 @@ def release_calibration_child(
 
 
 def reject_unlaunched_run(reservation: CalibrationChildReservation) -> None:
-    """Mark the run of a pipeline reservation that never launched as rejected.
+    """Mark the run of a reservation that never launched as rejected.
 
     Matches only the attempt that holds this reservation and is still ``dispatching``, so a
     run another attempt holds, or one already settled, is left alone.
     """
-    if reservation.kind != CalibrationChildKind.PIPELINE_RUN:
+    if reservation.kind != CalibrationChildKind.RUN:
         return
     try:
         session_children.reject_unlaunched_run(
@@ -190,17 +190,17 @@ def reject_unlaunched_run(reservation: CalibrationChildReservation) -> None:
         )
     except Exception:
         # It stays dispatching, which a read reports as unknown once stale.
-        logger.exception("Failed to record pipeline run %s as not launched", reservation.child_id)
+        logger.exception("Failed to record run %s as not launched", reservation.child_id)
 
 
-def recover_stale_pipeline_reservations(
+def recover_stale_run_reservations(
     doc: CalibrationSessionRecord,
     *,
     finalize: Callable[..., bool] = finalize_calibration_child,
 ) -> CalibrationSessionRecord:
-    """Reject pipeline runs whose request stopped before launching them; the session after.
+    """Reject runs whose request stopped before launching them; the session after.
 
-    A pipeline run is launched only by the request that removed its reservation, so a
+    A run is launched only by the request that removed its reservation, so a
     reservation still pending long after it was made belongs to a launch that never
     happened. Removing it first makes that request, if it is only slow, find it gone and
     refuse to launch. ``finalize`` removes each reservation; ``CalibrationSessionService``
@@ -209,8 +209,7 @@ def recover_stale_pipeline_reservations(
     stale = [
         reservation
         for reservation in doc.pending_children
-        if reservation.kind == CalibrationChildKind.PIPELINE_RUN
-        and reservation_is_stale(reservation)
+        if reservation.kind == CalibrationChildKind.RUN and reservation_is_stale(reservation)
     ]
     if not stale:
         return doc
@@ -229,4 +228,4 @@ def recover_calibration_reservations(project_id: str, calibration_session_id: st
     """Reject runs whose request stopped before launching them; nothing if none is found."""
     doc = _SESSIONS.find(project_id, calibration_session_id)
     if doc is not None:
-        recover_stale_pipeline_reservations(doc)
+        recover_stale_run_reservations(doc)

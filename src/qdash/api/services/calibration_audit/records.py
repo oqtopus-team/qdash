@@ -27,7 +27,7 @@ from qdash.repository.calibration_audit import (
 from qdash.repository.calibration_session import MongoCalibrationSessionRepository
 
 if TYPE_CHECKING:
-    from qdash.datamodel.calibration_session import CalibrationPipelineRunStatus
+    from qdash.datamodel.calibration_session import CalibrationRunStatus
     from qdash.repository.calibration_session import CalibrationSessionRecord
     from qdash.repository.run_dispatch import RunRecord
 
@@ -88,7 +88,7 @@ def load_session(project_id: str, calibration_session_id: str) -> CalibrationSes
     return doc
 
 
-def run_dispatch_status(run: RunRecord) -> CalibrationPipelineRunStatus:
+def run_dispatch_status(run: RunRecord) -> CalibrationRunStatus:
     """The run's dispatch status with staleness applied, as every other read reports it."""
     return dispatch_status(run)
 

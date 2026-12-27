@@ -13,7 +13,7 @@ import { FigureStrip } from "@/features/chat/ChatFigures";
 import { ChatLink } from "@/features/chat/ChatPreviewLink";
 import { chatLinkPagePath } from "@/lib/chatLinks";
 import { isTransformExecution, transformRecordOf, transformSummary } from "@/lib/transformStep";
-import type { PipelineProgress, PipelineStepProgress, Task } from "@/schemas";
+import type { RunProgress, RunStepProgress, Task } from "@/schemas";
 
 const POLL_MS = 5000;
 const RECENT_TASKS = 6;
@@ -134,7 +134,7 @@ export function ExecutionProgress({ executionId }: { executionId: string }) {
     query: {
       refetchInterval: (q) => {
         const detail = q.state.data?.data;
-        const status = detail?.pipeline?.status ?? detail?.status;
+        const status = detail?.run_progress?.status ?? detail?.status;
         return isActive(status) || status === undefined ? POLL_MS : false;
       },
       staleTime: 0,
@@ -179,8 +179,8 @@ export function ExecutionProgress({ executionId }: { executionId: string }) {
     );
   }
 
-  if (execution.pipeline) {
-    return <PipelineCard pipeline={execution.pipeline} chipId={execution.chip_id} />;
+  if (execution.run_progress) {
+    return <RunProgressCard progress={execution.run_progress} chipId={execution.chip_id} />;
   }
 
   if (isTransformExecution(execution.note)) {
@@ -263,11 +263,11 @@ function isUnstarted(status: string): boolean {
   return status === "pending" || status === "skipped" || status === "not_recorded";
 }
 
-function StepName({ step, chipId }: { step: PipelineStepProgress; chipId?: string }) {
+function StepName({ step, chipId }: { step: RunStepProgress; chipId?: string }) {
   const label = `${step.index}. ${step.name}`;
   const muted = isUnstarted(step.status);
   if (step.execution_id) {
-    // A step's own execution also reports the whole pipeline, so it opens as
+    // A step's own execution also reports the whole calibration run, so it opens as
     // a page (with that step's tasks) rather than as the same card again.
     return (
       <a
@@ -288,7 +288,7 @@ function StepName({ step, chipId }: { step: PipelineStepProgress; chipId?: strin
 }
 
 /** What a step reports on the right: task counts, a transform's decision, or why it has none. */
-function StepDetail({ step }: { step: PipelineStepProgress }) {
+function StepDetail({ step }: { step: RunStepProgress }) {
   if (step.status === "not_recorded") {
     return <span className="ml-auto shrink-0 text-base-content/40">not recorded</span>;
   }
@@ -314,16 +314,16 @@ function StepDetail({ step }: { step: PipelineStepProgress }) {
 }
 
 /**
- * A pipeline run: every planned step with its own progress and a link to its
+ * A calibration run: every planned step with its own progress and a link to its
  * execution once it has one, and the figures of all finished tasks so far.
  * Every step the run reaches has an execution; filters and schedules run no
  * hardware and show what they decided instead of task counts.
  */
-function PipelineCard({ pipeline, chipId }: { pipeline: PipelineProgress; chipId?: string }) {
-  const running = isActive(pipeline.status);
-  const figures = pipeline.steps.flatMap((step) => step.figure_paths ?? []);
+function RunProgressCard({ progress, chipId }: { progress: RunProgress; chipId?: string }) {
+  const running = isActive(progress.status);
+  const figures = progress.steps.flatMap((step) => step.figure_paths ?? []);
   // Transforms of runs recorded before they had executions are listed but not counted.
-  const countedSteps = pipeline.steps.filter((s) => s.status !== "not_recorded");
+  const countedSteps = progress.steps.filter((s) => s.status !== "not_recorded");
   const finishedSteps = countedSteps.filter(
     (s) => s.status === "completed" || s.status === "failed",
   ).length;
@@ -332,17 +332,17 @@ function PipelineCard({ pipeline, chipId }: { pipeline: PipelineProgress; chipId
   return (
     <div className="chat-execution-progress" data-testid="execution-progress">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-        <StatusIcon status={pipeline.status} />
-        <span className="min-w-0 truncate font-medium">{pipeline.name}</span>
+        <StatusIcon status={progress.status} />
+        <span className="min-w-0 truncate font-medium">{progress.name}</span>
         <span className="text-base-content/50">
-          · {pipeline.status} · {finishedSteps}/{countedSteps.length} steps
+          · {progress.status} · {finishedSteps}/{countedSteps.length} steps
           {failedTasks > 0 ? ` · ${failedTasks} failed tasks` : ""}
         </span>
-        <OpenExecutionLink href={executionPagePath(pipeline.root_execution_id, chipId)} />
+        <OpenExecutionLink href={executionPagePath(progress.root_execution_id, chipId)} />
       </div>
 
-      <ol className="mt-1.5 space-y-0.5 text-xs" aria-label="Pipeline steps">
-        {pipeline.steps.map((step) => (
+      <ol className="mt-1.5 space-y-0.5 text-xs" aria-label="Calibration steps">
+        {progress.steps.map((step) => (
           <li key={step.key || step.index} className="flex min-w-0 items-center gap-1.5">
             <StatusIcon status={step.status} />
             <StepName step={step} chipId={chipId} />

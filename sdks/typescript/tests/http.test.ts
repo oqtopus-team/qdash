@@ -103,10 +103,10 @@ describe("writes are sent once", () => {
   ] as const) {
     it(`a ${status} answer to a dispatch is thrown, not retried`, async () => {
       const { fetch, seen } = server({
-        "POST /calibration-pipelines/execute": [() => json({ detail: "busy" }, status)],
+        "POST /calibration-runs/execute": [() => json({ detail: "busy" }, status)],
       });
       const { qdash, sleeps } = session(fetch);
-      const error = await qdash.pipelines
+      const error = await qdash.calibrationRuns
         .execute(spec, { chipId: "C" })
         .catch((caught: unknown) => caught);
       expect(error).toBeInstanceOf(ErrorClass);
@@ -444,7 +444,7 @@ describe("username and password sign-in", () => {
   it("sends a write that got a 401 once and throws it; the next call signs in", async () => {
     const { fetch, seen } = server({
       "POST /auth/login": [() => json({ access_token: "t1" }), () => json({ access_token: "t2" })],
-      "POST /calibration-pipelines/execute": [
+      "POST /calibration-runs/execute": [
         () => json({ detail: "expired" }, 401),
         () =>
           json({
@@ -457,19 +457,19 @@ describe("username and password sign-in", () => {
       ],
     });
     const { qdash } = session(fetch, password, { env });
-    await expect(qdash.pipelines.execute(spec, { chipId: "64Qv3" })).rejects.toBeInstanceOf(
+    await expect(qdash.calibrationRuns.execute(spec, { chipId: "64Qv3" })).rejects.toBeInstanceOf(
       QDashAuthError,
     );
     expect(seen.map((request) => request.path)).toEqual([
       "/auth/login",
-      "/calibration-pipelines/execute",
+      "/calibration-runs/execute",
     ]);
-    await qdash.pipelines.execute(spec, { chipId: "64Qv3" });
+    await qdash.calibrationRuns.execute(spec, { chipId: "64Qv3" });
     expect(seen.map((request) => request.path)).toEqual([
       "/auth/login",
-      "/calibration-pipelines/execute",
+      "/calibration-runs/execute",
       "/auth/login",
-      "/calibration-pipelines/execute",
+      "/calibration-runs/execute",
     ]);
     expect(bearer(seen[3])).toBe("Bearer t2");
   });
@@ -755,7 +755,7 @@ describe("username and password sign-in", () => {
 describe("wire serialization", () => {
   it("sends snake_case bodies as written: nested unions, nulls kept, undefined fields omitted", async () => {
     const { fetch, seen } = server({
-      "POST /calibration-pipelines/validate": [
+      "POST /calibration-runs/validate": [
         () => json({ valid: true, backend_name: "qubex_emulator" }),
       ],
     });
@@ -774,7 +774,7 @@ describe("wire serialization", () => {
         },
       ],
     });
-    await qdash.pipelines.validate(
+    await qdash.calibrationRuns.validate(
       {
         spec_version: 3,
         targets: { mux_ids: [1], exclude_qids: ["5"] },

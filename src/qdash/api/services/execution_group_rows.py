@@ -16,7 +16,7 @@ from qdash.api.schemas.execution_group import (
     AgentSessionChildExecution,
     CalibrationGroupAgentSession,
     CalibrationGroupCounts,
-    CalibrationGroupPipelineRun,
+    CalibrationGroupRun,
     CalibrationRecommendationRef,
     CalibrationSessionGroupSummary,
     ExecutionGroupItem,
@@ -67,7 +67,7 @@ if TYPE_CHECKING:
 
 # Executions one session row of the list carries; the graph lists every one.
 MAX_LIST_CHILDREN = 20
-# Pipeline runs and nested agent sessions one calibration session row carries.
+# Runs and nested agent sessions one calibration session row carries.
 MAX_LIST_RUNS = 20
 MAX_LIST_AGENT_SESSIONS = 20
 
@@ -394,7 +394,7 @@ def _calibration_item(
         closed_at=utc(doc.get("closed_at")),
         targets=sorted(targets, key=_target_key),
         counts=CalibrationGroupCounts(
-            pipeline_runs=len(runs),
+            runs=len(runs),
             agent_sessions=len(agents),
             executions=len(statuses),
             executions_in_filter=in_filter,
@@ -407,21 +407,20 @@ def _calibration_item(
         latest_activity_at=max([created, *moments]),
         recommendation=recommendation,
     )
-    pipeline_runs: list[CalibrationGroupPipelineRun] = []
+    run_rows: list[CalibrationGroupRun] = []
     for run in shown_runs:
         run_id = str(run["run_id"])
         all_executions = calib.run_executions.get(run_id, [])
-        pipeline_runs.append(
-            CalibrationGroupPipelineRun(
+        run_rows.append(
+            CalibrationGroupRun(
                 run_id=run_id,
                 run_kind=CalibrationRunKind(
-                    str(run.get("run_kind") or CalibrationRunKind.PIPELINE.value)
+                    str(run.get("run_kind") or CalibrationRunKind.SPEC.value)
                 ),
                 run_name=str(run.get("run_name") or run.get("pipeline_name") or ""),
                 trigger=CalibrationRunTrigger(
                     str(run.get("trigger") or CalibrationRunTrigger.API.value)
                 ),
-                pipeline_name=str(run.get("pipeline_name") or ""),
                 dispatch_status=_run_dispatch(run),
                 requested_by=str(run.get("requested_by") or ""),
                 requested_at=cast("datetime", utc(run.get("requested_at"))),
@@ -440,8 +439,8 @@ def _calibration_item(
         kind="calibration_session",
         sort_at=sort_at,
         calibration_session=summary,
-        pipeline_runs=pipeline_runs,
-        pipeline_runs_omitted=max(0, len(runs) - len(shown_runs)),
+        runs=run_rows,
+        runs_omitted=max(0, len(runs) - len(shown_runs)),
         nested_agent_sessions=nested,
         nested_agent_sessions_omitted=max(0, len(agents) - len(nested)),
     )

@@ -6,7 +6,7 @@ type CalibrationAgentSessionChild = QDashApi.CalibrationAgentSessionChild;
 type CalibrationDecisionResponse = QDashApi.CalibrationDecisionResponse;
 type CalibrationExperimentRow = QDashApi.CalibrationExperimentRow;
 type CalibrationMeasuredValue = QDashApi.CalibrationMeasuredValue;
-type CalibrationPipelineRunResponse = QDashApi.CalibrationPipelineRunResponse;
+type CalibrationRunResponse = QDashApi.CalibrationRunResponse;
 type CalibrationSessionAuditResponse = QDashApi.CalibrationSessionAuditResponse;
 type CalibrationSessionDetailResponse = QDashApi.CalibrationSessionDetailResponse;
 type CalibrationSessionResponse = QDashApi.CalibrationSessionResponse;
@@ -22,14 +22,14 @@ import { throwIfWriteCancelled } from "../lib/connection/abort.js";
 import { CONFIG_PATH_DESCRIPTION, PROFILE_DESCRIPTION } from "../lib/connection/connection.js";
 
 /**
- * Calibration sessions: one calibration objective on one chip, and the pipeline
+ * Calibration sessions: one calibration objective on one chip, and the calibration
  * runs and agent sessions started for it.
  *
  * A calibration session is a record of purpose. It grants nothing and controls
- * nothing: a pipeline run is still the exact request the user approves, and an
+ * nothing: a calibration run is still the exact request the user approves, and an
  * agent session is still bounded by its own policy, gates, expiry, and pause.
  * QDash records a relation only when a run or agent session is started with
- * the session's ID (`qdash_run_pipeline` / `qdash_create_agent_session` with
+ * the session's ID (`qdash_run_calibration` / `qdash_create_agent_session` with
  * `calibrationSessionId`), and checks there that the session is in the
  * project, open, on the same chip, and the user's own. A chat is only where the
  * work was asked for: the same session can be continued from another chat by
@@ -75,12 +75,12 @@ export function objectiveLine(objective: string): string {
   return line.length > 200 ? `${line.slice(0, 199)}…` : line;
 }
 
-function runLine(run: CalibrationPipelineRunResponse): string[] {
+function runLine(run: CalibrationRunResponse): string[] {
   const executions = run.executions ?? [];
-  const runName = run.run_name || run.pipeline_name;
+  const runName = run.run_name;
   const name = runName ? ` '${runName}'` : "";
-  const kind = (run.run_kind ?? "pipeline").replace("_", " ");
-  const outcome = run.pipeline?.status ?? (executions.length ? executions[executions.length - 1].status : null);
+  const kind = (run.run_kind ?? "spec").replace("_", " ");
+  const outcome = run.run_progress?.status ?? (executions.length ? executions[executions.length - 1].status : null);
   const head = `- ${kind} run ${run.run_id}${name}: ${run.dispatch_status}${outcome ? `, run ${outcome}` : ""}`;
   const origin = run.reported_origin;
   const requested =
@@ -98,7 +98,7 @@ function runLine(run: CalibrationPipelineRunResponse): string[] {
     );
   }
   if (run.dispatch_status === "rejected" && run.error) lines.push(`  Not started: ${run.error}`);
-  const steps = run.pipeline?.steps ?? [];
+  const steps = run.run_progress?.steps ?? [];
   if (steps.length) {
     for (const step of steps) {
       lines.push(
@@ -141,7 +141,7 @@ function experimentLine(row: CalibrationExperimentRow): string[] {
     (row.requested_changes ?? []).map((c) => `${c.task_name}.${c.parameter}=${c.value}`).join(", ") || "no change";
   const measured = row.measured;
   const lines = [
-    `- #${row.sequence} ${row.stage} ${row.candidate_id} on ${row.target} (${changes}); decision ${row.decision_id}${row.pipeline_run_id ? `, run ${row.pipeline_run_id}` : ", no run carries it out"}`,
+    `- #${row.sequence} ${row.stage} ${row.candidate_id} on ${row.target} (${changes}); decision ${row.decision_id}${row.calibration_run_id ? `, run ${row.calibration_run_id}` : ", no run carries it out"}`,
     `  measured (${measured.evidence_status}): ${measurementsText(measured.measurements)}${measured.execution_seconds != null ? `, ${Math.round(measured.execution_seconds)} s hardware` : ""}`,
   ];
   const mismatched = (row.parameter_checks ?? []).filter((check) => check.consistent === false);
@@ -194,7 +194,7 @@ function searchLines(detail: CalibrationSessionDetailResponse): string[] {
           ? " Its requested candidate is the recommended candidate (a comparison of records, not of the hardware)."
           : "";
     lines.push(
-      `Latest requested run in this session (by request time): ${latest.pipeline_run_id} (${candidate}), dispatch ${latest.dispatch_status}, execution outcome ${latest.execution_outcome}: ${outcome}.${comparison}`,
+      `Latest requested run in this session (by request time): ${latest.calibration_run_id} (${candidate}), dispatch ${latest.dispatch_status}, execution outcome ${latest.execution_outcome}: ${outcome}.${comparison}`,
       "QDash records no authoritative hardware write, so this is not the current or last written hardware state; a run requested earlier can finish later.",
     );
   }
@@ -203,10 +203,10 @@ function searchLines(detail: CalibrationSessionDetailResponse): string[] {
 
 /** Text for one calibration session and what was started in it. */
 export function formatCalibrationSession(detail: CalibrationSessionDetailResponse): string {
-  const runs = detail.pipeline_runs ?? [];
+  const runs = detail.runs ?? [];
   const agents = detail.agent_sessions ?? [];
   const blockers = detail.close_blockers ?? [];
-  const runTotal = detail.pipeline_run_total ?? runs.length;
+  const runTotal = detail.run_total ?? runs.length;
   const agentTotal = detail.agent_session_total ?? agents.length;
   const unknownStarts = detail.unknown_starts ?? [];
   const lines = [
@@ -381,7 +381,7 @@ function decisionText(decision: CalibrationDecisionResponse): string {
   ];
   if (decision.experiment) {
     lines.push(
-      `It proposes ${decision.experiment.stage} of ${decision.experiment.candidate_id} on ${decision.experiment.target}. Pass decisionId ${decision.decision_id} with calibrationSessionId to qdash_run_pipeline for the run that carries it out.`,
+      `It proposes ${decision.experiment.stage} of ${decision.experiment.candidate_id} on ${decision.experiment.target}. Pass decisionId ${decision.decision_id} with calibrationSessionId to qdash_run_calibration for the run that carries it out.`,
     );
   }
   if (decision.conclusion) {
@@ -411,11 +411,11 @@ export function registerCalibrationSessionTools(
     name: "qdash_create_calibration_session",
     label: "QDash Create Calibration Session",
     description:
-      "Create a QDash calibration session: a record of one calibration objective on one chip that groups the pipeline runs and agent sessions started for it. It grants and starts nothing. Write operation; requires confirmation.",
-    promptSnippet: "Record a calibration objective that groups the pipeline runs and agent sessions started for it",
+      "Create a QDash calibration session: a record of one calibration objective on one chip that groups the calibration runs and agent sessions started for it. It grants and starts nothing. Write operation; requires confirmation.",
+    promptSnippet: "Record a calibration objective that groups the calibration runs and agent sessions started for it",
     promptGuidelines: [
-      "When the user asks for calibration work that will take one or more pipeline runs or agent sessions toward one goal, create a calibration session for that goal first (or reuse one the user names), then pass its calibrationSessionId to qdash_run_pipeline and qdash_create_agent_session.",
-      "A calibration session grants nothing: every pipeline run is still approved on its own, and an agent session is still bounded by its own policy. Never describe it as permission.",
+      "When the user asks for calibration work that will take one or more calibration runs or agent sessions toward one goal, create a calibration session for that goal first (or reuse one the user names), then pass its calibrationSessionId to qdash_run_calibration and qdash_create_agent_session.",
+      "A calibration session grants nothing: every calibration run is still approved on its own, and an agent session is still bounded by its own policy. Never describe it as permission.",
       "Write the objective in the user's own terms (target qubits and what should be achieved); do not claim an outcome in it.",
       "One chat may work on several objectives: use a separate calibration session for each, and never move a run into a session it was not started in.",
       "Pass trackedParameters when the objective is judged by specific task output parameters (for example a gate time and a fidelity), so the experiment comparison shows those in that order; omit it to show every numeric output parameter.",
@@ -465,7 +465,7 @@ export function registerCalibrationSessionTools(
         `Objective: ${objectiveLine(created.objective)}`,
         ...(tracked.length ? [`Tracked parameters: ${tracked.join(", ")}`] : []),
         "",
-        "Pass this calibrationSessionId to qdash_run_pipeline and qdash_create_agent_session to record their runs in it.",
+        "Pass this calibrationSessionId to qdash_run_calibration and qdash_create_agent_session to record their runs in it.",
       ].join("\n");
       return toTextToolResult(text, created, {
         tool: "qdash_create_calibration_session",
@@ -479,12 +479,12 @@ export function registerCalibrationSessionTools(
     name: "qdash_get_calibration_session",
     label: "QDash Get Calibration Session",
     description:
-      "Get a QDash calibration session with its pipeline runs (each with every step execution) and its agent sessions (each with the executions it dispatched). Read-only.",
+      "Get a QDash calibration session with its calibration runs (each with every step execution) and its agent sessions (each with the executions it dispatched). Read-only.",
     promptSnippet: "Read a calibration session and everything started in it",
     promptGuidelines: [
       "Use qdash_get_calibration_session to report progress on an objective, and to continue one from an earlier chat by its ID.",
       "Statuses belong to each run and agent session; do not conclude that the objective was met from them. Judge the results themselves.",
-      "A pipeline run with dispatch status unknown was admitted and may be running or may still start, even after the session is closed: check qdash_list_executions before starting another run for it.",
+      "A calibration run with dispatch status unknown was admitted and may be running or may still start, even after the session is closed: check qdash_list_executions before starting another run for it.",
     ],
     parameters: Type.Object({
       ...connectionParams,
@@ -508,10 +508,10 @@ export function registerCalibrationSessionTools(
     name: "qdash_record_calibration_decision",
     label: "QDash Record Calibration Decision",
     description:
-      "Append a decision to a QDash calibration session's audit, as qdash_record_agent_decision does for an agent session: your reading of the evidence, the next step, and optionally the experiment the next run carries out (candidate, stage, target, requested run parameter changes) or the final conclusion. QDash checks that every cited pipeline run, task result, and decision belongs to the session's project and chip and freezes what its records say about them. Only the session's creator records; it works in any status, runs nothing, and changes no calibration. Records are append-only: correct one with supersedesDecisionId.",
+      "Append a decision to a QDash calibration session's audit, as qdash_record_agent_decision does for an agent session: your reading of the evidence, the next step, and optionally the experiment the next run carries out (candidate, stage, target, requested run parameter changes) or the final conclusion. QDash checks that every cited calibration run, task result, and decision belongs to the session's project and chip and freezes what its records say about them. Only the session's creator records; it works in any status, runs nothing, and changes no calibration. Records are append-only: correct one with supersedesDecisionId.",
     promptSnippet: "Record an experiment, next step, or conclusion in a calibration session's audit",
     promptGuidelines: [
-      "Before each qdash_run_pipeline of a search, record the experiment it carries out (nextAction next_task, repeat, or adjust_and_retry, with experiment), then pass the returned decisionId to qdash_run_pipeline.",
+      "Before each qdash_run_calibration of a search, record the experiment it carries out (nextAction next_task, repeat, or adjust_and_retry, with experiment), then pass the returned decisionId to qdash_run_calibration.",
       "After reading a run's results, record your reading citing evidenceRunIds (and evidenceTaskIds for results outside the session, such as the incumbent's baseline). The measured values are QDash's; your interpretation is your statement.",
       "Finish with nextAction complete or stop and a conclusion: recommend_candidate needs a confirmation run of that candidate, keep_baseline a baseline candidate. Never infer a conclusion from a status or from closing the session.",
       "If the user declined a run's approval, record that as a decision (nextAction stop or another step) instead of leaving the proposed experiment unexplained.",
@@ -535,7 +535,7 @@ export function registerCalibrationSessionTools(
       ),
       nextDetail: Type.Optional(Type.String({ description: "The next step in a few words (500 characters)." })),
       evidenceRunIds: Type.Optional(
-        Type.Array(Type.String(), { description: "Pipeline runs of this session the decision reads, at most 20." }),
+        Type.Array(Type.String(), { description: "Runs of this session the decision reads, at most 20." }),
       ),
       evidenceTaskIds: Type.Optional(
         Type.Array(Type.String(), {
@@ -596,7 +596,7 @@ export function registerCalibrationSessionTools(
     name: "qdash_get_calibration_session_audit",
     label: "QDash Get Calibration Session Audit",
     description:
-      "Read a QDash calibration session's audit timeline, oldest first: its decisions, each pipeline request (exact requested run parameters, the decision it carries out, the reported origin), dispatch outcomes including refused and unknown ones, step executions with executed run parameters and outputs, and the events of its admitted agent sessions. Each event says whether QDash recorded it or someone stated it, and what is not recorded. Read-only.",
+      "Read a QDash calibration session's audit timeline, oldest first: its decisions, each run request (exact requested run parameters, the decision it carries out, the reported origin), dispatch outcomes including refused and unknown ones, step executions with executed run parameters and outputs, and the events of its admitted agent sessions. Each event says whether QDash recorded it or someone stated it, and what is not recorded. Read-only.",
     promptSnippet: "Read a calibration session's audit to resume or report a search",
     promptGuidelines: [
       "Use it to resume a search from QDash's records rather than from memory: which experiments were proposed, which runs carried them out, their outcomes, and the decisions taken.",

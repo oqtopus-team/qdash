@@ -18,25 +18,23 @@ from qdash.datamodel.calibration_plan import APPROVED_PLAN_CONTRACT, APPROVED_PL
 from qdash.datamodel.calibration_session import (
     CalibrationAdmission,
     CalibrationChildKind,
-    CalibrationPipelineRunStatus,
     CalibrationRunKind,
+    CalibrationRunStatus,
 )
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.agent_session import AgentSessionDocument
-from qdash.dbmodel.calibration_session import (
-    CalibrationPipelineRunDocument,
-    CalibrationSessionDocument,
-)
+from qdash.dbmodel.calibration_session import CalibrationSessionDocument
 from qdash.dbmodel.chip import ChipDocument
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 from qdash.dbmodel.execution_lock import ExecutionLockDocument
 from qdash.dbmodel.project import ProjectDocument
 from qdash.dbmodel.project_membership import ProjectMembershipDocument
 from qdash.dbmodel.qubit import QubitDocument
+from qdash.dbmodel.run import RunDocument
 from qdash.dbmodel.task import TaskDocument
 from qdash.dbmodel.user import UserDocument
-from tests.qdash.api.routers.test_calibration_pipeline import calibrated_qubit_data, good_spec
+from tests.qdash.api.routers.test_calibration_run import calibrated_qubit_data, good_spec
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -190,7 +188,7 @@ def _run(
         body["calibration_session_id"] = session_id
     if key is not None:
         body["idempotency_key"] = key
-    return test_client.post("/calibration-pipelines/execute", headers=_headers(user), json=body)
+    return test_client.post("/calibration-runs/execute", headers=_headers(user), json=body)
 
 
 def _release_locks() -> None:
@@ -246,7 +244,7 @@ class TestSessions:
         body = detail.json()
         assert body["created_by"] == "owner"
         assert body["status"] == "open"
-        assert body["pipeline_runs"] == []
+        assert body["runs"] == []
         assert body["agent_sessions"] == []
         assert body["close_blockers"] == []
 
@@ -282,12 +280,12 @@ class TestPipelineRuns:
         assert body["flow_run_id"] == "flow-run-plain"
         session_id = body["calibration_session_id"]
         assert session_id.startswith("cs-auto-")
-        assert body["pipeline_run_id"] == body["calibration_run_id"]
+        assert body["calibration_run_id"] == body["calibration_run_id"]
         assert create.await_count == 1
-        [record] = CalibrationPipelineRunDocument.find_all().to_list()
+        [record] = RunDocument.find_all().to_list()
         assert record.calibration_session_id == session_id
-        assert record.run_kind == CalibrationRunKind.PIPELINE
-        assert record.status == CalibrationPipelineRunStatus.DISPATCHED
+        assert record.run_kind == CalibrationRunKind.SPEC
+        assert record.status == CalibrationRunStatus.DISPATCHED
         # The worker receives the run before it starts, and the pre-created step names it.
         assert create.await_args is not None
         context = create.await_args.kwargs["context"]
@@ -325,6 +323,19 @@ class TestPipelineRuns:
         assert create.await_count == 3
         assert CalibrationSessionDocument.find_all().count() == 3
 
+    def test_a_run_recorded_by_an_earlier_release_still_replays(self, test_client, lab):
+        with prefect(["flow-run-a"]) as create:
+            first = _run(test_client, None, key="k").json()
+            # The kind and response field earlier releases stored for a run of a spec.
+            RunDocument.get_collection().update_one(
+                {"run_id": first["calibration_run_id"]},
+                {"$set": {"run_kind": "pipeline", "response.pipeline_run_id": None}},
+            )
+            again = _run(test_client, None, key="k")
+        assert again.status_code == 202, again.text
+        assert again.json() == {**first, "replayed": True}
+        create.assert_awaited_once()
+
     def test_a_named_session_takes_a_server_key_and_a_decision_needs_one(self, test_client, lab):
         session_id = _create_session(test_client)
         with prefect(["flow-run-a"]) as create:
@@ -332,9 +343,7 @@ class TestPipelineRuns:
             assert response.status_code == 202, response.text
             assert response.json()["calibration_session_id"] == session_id
             body = {"chip_id": CHIP, "spec": good_spec(), "decision_id": "d-1"}
-            refused = test_client.post(
-                "/calibration-pipelines/execute", headers=_headers(), json=body
-            )
+            refused = test_client.post("/calibration-runs/execute", headers=_headers(), json=body)
             assert refused.status_code == 422
         assert create.await_count == 1
 
@@ -344,7 +353,7 @@ class TestPipelineRuns:
         assert response.status_code == 422
         create.assert_not_awaited()
         assert CalibrationSessionDocument.find_all().count() == 0
-        assert CalibrationPipelineRunDocument.find_all().count() == 0
+        assert RunDocument.find_all().count() == 0
 
     def test_one_run_groups_every_step_execution_of_its_flow_run(self, test_client, lab):
         session_id = _create_session(test_client)
@@ -365,19 +374,19 @@ class TestPipelineRuns:
         _step_execution("other-chip", "flow-run-a", 1, "completed", chip_id=OTHER_CHIP)
 
         detail = test_client.get(f"/calibration-sessions/{session_id}", headers=_headers()).json()
-        [run] = detail["pipeline_runs"]
+        [run] = detail["runs"]
         assert run["dispatch_status"] == "dispatched"
         assert run["flow_run_id"] == "flow-run-a"
         assert run["execution_id"] == first_execution
         assert [e["execution_id"] for e in run["executions"]] == [first_execution, "step-3-exec"]
-        steps = {step["index"]: step for step in run["pipeline"]["steps"]}
+        steps = {step["index"]: step for step in run["run_progress"]["steps"]}
         assert steps[1]["execution_id"] == first_execution
         # The plan carries no transform-recording marker, as in runs recorded before
         # transforms had executions: its filter is reported as not recorded, never pending.
         assert steps[2]["status"] == "not_recorded"
         assert steps[3]["execution_id"] == "step-3-exec"
-        assert run["pipeline"]["status"] == "running"
-        assert detail["close_blockers"] == [f"pipeline run {run['run_id']} is running"]
+        assert run["run_progress"]["status"] == "running"
+        assert detail["close_blockers"] == [f"run {run['run_id']} is running"]
 
     def test_retry_with_the_same_key_returns_the_recorded_run(self, test_client, lab):
         session_id = _create_session(test_client)
@@ -389,10 +398,10 @@ class TestPipelineRuns:
         assert first.status_code == 202 and again.status_code == 202, again.text
         assert again.json()["replayed"] is True
         assert again.json()["flow_run_id"] == first.json()["flow_run_id"] == "flow-run-a"
-        assert again.json()["pipeline_run_id"] == first.json()["pipeline_run_id"]
+        assert again.json()["calibration_run_id"] == first.json()["calibration_run_id"]
         assert changed.status_code == 409
         assert create.await_count == 1
-        assert CalibrationPipelineRunDocument.find_all().count() == 1
+        assert RunDocument.find_all().count() == 1
 
     def test_failed_launch_stays_unknown_and_is_never_relaunched(self, test_client, lab):
         session_id = _create_session(test_client)
@@ -400,8 +409,8 @@ class TestPipelineRuns:
             failed = _run(test_client, session_id)
         assert failed.status_code == 500
         assert "may have started" in failed.json()["detail"]
-        [record] = CalibrationPipelineRunDocument.find_all().to_list()
-        assert record.status == CalibrationPipelineRunStatus.UNKNOWN
+        [record] = RunDocument.find_all().to_list()
+        assert record.status == CalibrationRunStatus.UNKNOWN
 
         with prefect(["flow-run-late"]) as retry:
             again = _run(test_client, session_id)
@@ -414,7 +423,7 @@ class TestPipelineRuns:
 
     def test_launch_that_never_reported_back_is_not_relaunched(self, test_client, lab):
         session_id = _create_session(test_client)
-        CalibrationPipelineRunDocument(
+        RunDocument(
             run_id="cpr-crashed",
             project_id="lab-a",
             calibration_session_id=session_id,
@@ -430,7 +439,7 @@ class TestPipelineRuns:
         assert again.status_code == 409
         create.assert_not_awaited()
         run = test_client.get(f"/calibration-sessions/{session_id}", headers=_headers()).json()[
-            "pipeline_runs"
+            "runs"
         ][0]
         assert run["dispatch_status"] == "unknown"
 
@@ -445,10 +454,7 @@ class TestPipelineRuns:
             assert refused.status_code == 409
             assert refused.json()["detail"] == EXECUTION_IN_PROGRESS_DETAIL
             # No run, reservation, admission count, or execution; nothing reached Prefect.
-            assert (
-                CalibrationPipelineRunDocument.find({"calibration_session_id": session_id}).count()
-                == 0
-            )
+            assert RunDocument.find({"calibration_session_id": session_id}).count() == 0
             after = _session_doc(session_id)
             assert after.child_count == before.child_count
             assert after.pending_children == []
@@ -460,10 +466,8 @@ class TestPipelineRuns:
         assert retried.json()["flow_run_id"] == "flow-run-a"
         assert retried.json()["replayed"] is False
         assert create.await_count == 2
-        [record] = CalibrationPipelineRunDocument.find(
-            {"calibration_session_id": session_id}
-        ).to_list()
-        assert record.status == CalibrationPipelineRunStatus.DISPATCHED
+        [record] = RunDocument.find({"calibration_session_id": session_id}).to_list()
+        assert record.status == CalibrationRunStatus.DISPATCHED
         assert record.attempts == 1
 
     def test_busy_hardware_refuses_before_an_automatic_session_is_created(self, test_client, lab):
@@ -476,7 +480,7 @@ class TestPipelineRuns:
         assert unkeyed.status_code == keyed.status_code == 409
         assert create.await_count == 1
         assert CalibrationSessionDocument.find_all().count() == sessions
-        assert CalibrationPipelineRunDocument.find_all().count() == 1
+        assert RunDocument.find_all().count() == 1
         assert ExecutionHistoryDocument.find_all().count() == executions
 
     def test_a_retry_replays_its_run_while_that_run_holds_the_chip(self, test_client, lab):
@@ -504,12 +508,12 @@ class TestPipelineRuns:
             assert create.await_count == 1
             assert ExecutionHistoryDocument.find_all().count() == executions
             # The late refusal is recorded as rejected, as before the preflight existed.
-            [rejected] = CalibrationPipelineRunDocument.find({"idempotency_key": "k"}).to_list()
-            assert rejected.status == CalibrationPipelineRunStatus.REJECTED
+            [rejected] = RunDocument.find({"idempotency_key": "k"}).to_list()
+            assert rejected.status == CalibrationRunStatus.REJECTED
             assert rejected.attempts == 1
             # Its retry while the chip is still busy is refused before another attempt.
             assert _run(test_client, None, key="k").status_code == 409
-            [still] = CalibrationPipelineRunDocument.find({"idempotency_key": "k"}).to_list()
+            [still] = RunDocument.find({"idempotency_key": "k"}).to_list()
             assert still.attempts == 1
             _release_locks()
             retried = _run(test_client, None, key="k")
@@ -527,8 +531,8 @@ class TestPipelineRuns:
         ):
             response = _run(test_client, session_id)
         assert response.status_code == 503
-        [record] = CalibrationPipelineRunDocument.find_all().to_list()
-        assert record.status == CalibrationPipelineRunStatus.REJECTED
+        [record] = RunDocument.find_all().to_list()
+        assert record.status == CalibrationRunStatus.REJECTED
 
     def test_invalid_spec_records_nothing(self, test_client, lab):
         session_id = _create_session(test_client)
@@ -538,13 +542,13 @@ class TestPipelineRuns:
             response = _run(test_client, session_id, spec=spec)
         assert response.status_code == 422
         create.assert_not_awaited()
-        assert CalibrationPipelineRunDocument.find_all().count() == 0
+        assert RunDocument.find_all().count() == 0
 
 
 def _hash(spec: dict[str, Any]) -> str:
-    from qdash.api.services.calibration_session.service import pipeline_request_hash
+    from qdash.api.services.calibration_session.service import spec_request_hash
 
-    return pipeline_request_hash(CHIP, spec, None)
+    return spec_request_hash(CHIP, spec, None)
 
 
 class TestAccess:
@@ -562,7 +566,7 @@ class TestAccess:
             # Another chip, another project, an unknown ID.
             assert _run(test_client, session_id, chip_id=OTHER_CHIP).status_code == 422
             other_project = test_client.post(
-                "/calibration-pipelines/execute",
+                "/calibration-runs/execute",
                 headers=_headers(project_id="lab-b"),
                 json={
                     "chip_id": CHIP,
@@ -574,7 +578,7 @@ class TestAccess:
             assert other_project.status_code == 404
             assert _run(test_client, "cs-unknown").status_code == 404
         create.assert_not_awaited()
-        assert CalibrationPipelineRunDocument.find_all().count() == 0
+        assert RunDocument.find_all().count() == 0
 
     def test_agent_session_attaches_with_the_same_checks(self, test_client, lab):
         session_id = _create_session(test_client)
@@ -897,8 +901,8 @@ class TestPipelineStartReservation:
         assert response.status_code == 409
         assert "closed" in response.json()["detail"]
         create.assert_not_awaited()
-        [record] = CalibrationPipelineRunDocument.find_all().to_list()
-        assert record.status == CalibrationPipelineRunStatus.REJECTED
+        [record] = RunDocument.find_all().to_list()
+        assert record.status == CalibrationRunStatus.REJECTED
         assert _session_doc(session_id).status == "closed"
 
     def test_failure_before_launch_releases_and_rejects(self, test_client, lab):
@@ -924,8 +928,8 @@ class TestPipelineStartReservation:
         ):
             _run(test_client, session_id)
         create.assert_not_awaited()
-        [record] = CalibrationPipelineRunDocument.find_all().to_list()
-        assert record.status == CalibrationPipelineRunStatus.REJECTED
+        [record] = RunDocument.find_all().to_list()
+        assert record.status == CalibrationRunStatus.REJECTED
         assert _session_doc(session_id).pending_children == []
         with prefect(["flow-run-a"]) as retry:
             again = _run(test_client, session_id)
@@ -942,7 +946,7 @@ class TestPipelineStartReservation:
                 "$push": {
                     "pending_children": {
                         "reservation_id": "csr-crashed",
-                        "kind": "pipeline_run",
+                        "kind": "run",
                         "child_id": "cpr-crashed",
                         "reserved_by": "owner",
                         "reserved_at": old,
@@ -950,7 +954,7 @@ class TestPipelineStartReservation:
                 },
             },
         )
-        CalibrationPipelineRunDocument(
+        RunDocument(
             run_id="cpr-crashed",
             reservation_id="csr-crashed",
             project_id="lab-a",
@@ -964,7 +968,7 @@ class TestPipelineStartReservation:
             updated_at=old,
         ).insert()
         detail = test_client.get(f"/calibration-sessions/{session_id}", headers=_headers()).json()
-        assert detail["pipeline_runs"][0]["dispatch_status"] == "rejected"
+        assert detail["runs"][0]["dispatch_status"] == "rejected"
         assert detail["unknown_runs"] == [] and detail["close_blockers"] == []
         with prefect(["flow-run-a"]) as create:
             retried = _run(test_client, session_id)
@@ -979,7 +983,7 @@ class TestExhaustiveClose:
         session_id = _create_session(test_client)
         base = now() - timedelta(hours=2)
         for index in range(MAX_DETAIL_CHILDREN + 1):
-            CalibrationPipelineRunDocument(
+            RunDocument(
                 run_id=f"cpr-{index:03d}",
                 project_id="lab-a",
                 calibration_session_id=session_id,
@@ -990,18 +994,18 @@ class TestExhaustiveClose:
                 dispatch_token="t",
                 # The oldest is still being dispatched; the rest were refused.
                 status=(
-                    CalibrationPipelineRunStatus.DISPATCHING
+                    CalibrationRunStatus.DISPATCHING
                     if index == 0
-                    else CalibrationPipelineRunStatus.REJECTED
+                    else CalibrationRunStatus.REJECTED
                 ),
                 requested_at=base + timedelta(seconds=index),
                 updated_at=now(),
             ).insert()
         detail = test_client.get(f"/calibration-sessions/{session_id}", headers=_headers()).json()
-        assert len(detail["pipeline_runs"]) == MAX_DETAIL_CHILDREN
-        assert detail["pipeline_run_total"] == MAX_DETAIL_CHILDREN + 1
-        assert "cpr-000" not in [run["run_id"] for run in detail["pipeline_runs"]]
-        assert detail["close_blockers"] == ["pipeline run cpr-000 is being dispatched"]
+        assert len(detail["runs"]) == MAX_DETAIL_CHILDREN
+        assert detail["run_total"] == MAX_DETAIL_CHILDREN + 1
+        assert "cpr-000" not in [run["run_id"] for run in detail["runs"]]
+        assert detail["close_blockers"] == ["run cpr-000 is being dispatched"]
         close = test_client.post(
             f"/calibration-sessions/{session_id}/close", headers=_headers(), json={}
         )
@@ -1404,7 +1408,7 @@ class TestAgentAdmission:
 
     def test_unknown_close_message_says_admitted_runs_may_start_later(self, test_client, lab):
         session_id = _create_session(test_client)
-        CalibrationPipelineRunDocument(
+        RunDocument(
             run_id="cpr-stalled",
             project_id="lab-a",
             calibration_session_id=session_id,
@@ -1482,7 +1486,7 @@ class TestRunTriageTrigger:
         }
         execute.assert_awaited_once()
         detail = test_client.get(f"/calibration-sessions/{session_id}", headers=_headers())
-        [run] = detail.json()["pipeline_runs"]
+        [run] = detail.json()["runs"]
         assert run["triage"]["status"] == "evaluating_gate"
 
     def test_a_triage_already_running_is_refused(self, test_client, lab):
@@ -1514,13 +1518,13 @@ class TestRunTriageTrigger:
         assert response.status_code == 409
         assert f"ended {state.lower()}" in response.json()["detail"]
         execute.assert_not_awaited()
-        run = CalibrationPipelineRunDocument.find_one({"run_id": run_id}).run()
+        run = RunDocument.find_one({"run_id": run_id}).run()
         assert run is not None
         assert run.triage is None
 
     def test_a_launch_time_triage_still_pending_is_refused(self, test_client, lab):
         session_id, run_id = self._launched(test_client)
-        CalibrationPipelineRunDocument.get_collection().update_one(
+        RunDocument.get_collection().update_one(
             {"run_id": run_id},
             {"$set": {"triage": {"config": {"enabled": True}, "status": "pending"}}},
         )

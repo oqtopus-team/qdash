@@ -95,7 +95,7 @@ def merge_resource_scopes(
 ) -> ExecutionResourceScope:
     """Keep every reservation when planning additional steps on the same chip."""
     if left.chip_id != right.chip_id:
-        raise ValueError("A pipeline cannot change chips within its hardware reservation")
+        raise ValueError("A calibration run cannot change chips within its hardware reservation")
     return ExecutionResourceScope(
         left.chip_id,
         tuple(sorted(set(left.resources).union(right.resources))),

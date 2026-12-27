@@ -5,19 +5,19 @@
  * API for QDash
  * OpenAPI spec version: 0.0.1
  */
-import type { CalibrationPipelineRunStatus } from './calibrationPipelineRunStatus';
 import type { CalibrationRunKind } from './calibrationRunKind';
 import type { CalibrationRunStateResponseActionId } from './calibrationRunStateResponseActionId';
 import type { CalibrationRunStateResponseAgentSessionId } from './calibrationRunStateResponseAgentSessionId';
 import type { CalibrationRunStateResponseExecutionId } from './calibrationRunStateResponseExecutionId';
 import type { CalibrationRunStateResponseFlowEndState } from './calibrationRunStateResponseFlowEndState';
 import type { CalibrationRunStateResponseFlowRunId } from './calibrationRunStateResponseFlowRunId';
-import type { CalibrationRunStateResponsePipeline } from './calibrationRunStateResponsePipeline';
 import type { CalibrationRunStateResponsePlanId } from './calibrationRunStateResponsePlanId';
 import type { CalibrationRunStateResponsePrefectState } from './calibrationRunStateResponsePrefectState';
 import type { CalibrationRunStateResponseReportedOrigin } from './calibrationRunStateResponseReportedOrigin';
 import type { CalibrationRunStateResponseReviewDigest } from './calibrationRunStateResponseReviewDigest';
+import type { CalibrationRunStateResponseRunProgress } from './calibrationRunStateResponseRunProgress';
 import type { CalibrationRunStateResponseTriage } from './calibrationRunStateResponseTriage';
+import type { CalibrationRunStatus } from './calibrationRunStatus';
 import type { CalibrationRunTrigger } from './calibrationRunTrigger';
 import type { ExecutionResponseSummary } from './executionResponseSummary';
 import type { RunFlowStatus } from './runFlowStatus';
@@ -32,11 +32,11 @@ export interface CalibrationRunStateResponse {
   run_id: string;
   calibration_session_id: string;
   chip_id: string;
-  /** What the run launched: a pipeline, a saved workflow, a task, or an agent action */
+  /** What the run launched: a calibration spec, a saved workflow, a task, or an agent action */
   run_kind?: CalibrationRunKind;
   /** api when a signed-in request recorded it before launch; schedule or worker when the worker recorded a flow run QDash had not launched (a schedule) as it started */
   trigger?: CalibrationRunTrigger;
-  /** The workflow or pipeline name, or the task the run launched */
+  /** The workflow or spec name, or the task the run launched */
   run_name?: string;
   /** For an agent action's run, the agent session that ran it */
   agent_session_id?: CalibrationRunStateResponseAgentSessionId;
@@ -47,9 +47,8 @@ export interface CalibrationRunStateResponse {
   /** How the caller said it started the run (client reported, not verified); null when nothing was reported, as for a run requested directly */
   reported_origin?: CalibrationRunStateResponseReportedOrigin;
   /** Whether QDash launched the run: dispatching, dispatched, rejected (nothing was started), or unknown (it may have started; check the Execution list) */
-  dispatch_status: CalibrationPipelineRunStatus;
+  dispatch_status: CalibrationRunStatus;
   attempts: number;
-  pipeline_name: string;
   backend_name: string;
   flow_run_id?: CalibrationRunStateResponseFlowRunId;
   /** How the run's whole flow run ended, as Prefect reported it once it was terminal (completed, failed, cancelled, or crashed); null while it may still run or was not observed */
@@ -57,14 +56,14 @@ export interface CalibrationRunStateResponse {
   /** The first step's execution, as returned at dispatch */
   execution_id?: CalibrationRunStateResponseExecutionId;
   error?: string;
-  /** For a run of a stored calibration pipeline plan: the plan it carries out; null for a run requested with a spec */
+  /** For a run of a stored calibration plan: the plan it carries out; null for a run requested with a spec */
   plan_id?: CalibrationRunStateResponsePlanId;
   /** For a run of a stored plan: the review digest the request approved and the run carries out; null for a run requested with a spec */
   review_digest?: CalibrationRunStateResponseReviewDigest;
   requested_at: string;
   updated_at: string;
   /** The run as a whole, from its step executions; null until its first execution exists */
-  pipeline?: CalibrationRunStateResponsePipeline;
+  run_progress?: CalibrationRunStateResponseRunProgress;
   /** Every step execution of the run on the chip, oldest first: those the worker stamped with the run, or, for older runs, those of its flow run */
   executions?: ExecutionResponseSummary[];
   /** The run's post-run Agent triage with its structured report; null for a run without one */

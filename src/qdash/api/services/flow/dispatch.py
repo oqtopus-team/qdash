@@ -13,8 +13,8 @@ from typing import TYPE_CHECKING, Any
 from qdash.api.schemas.flow import ExecuteFlowResponse
 from qdash.common.config.plugins import get_backend_work_pool
 from qdash.common.work_pools import DEFAULT_WORK_POOL, system_deployment_name
-from qdash.datamodel.calibration_pipeline import CalibrationPipelineSpec, step_name
 from qdash.datamodel.calibration_plan import APPROVED_PLAN_CONTRACT_KEY
+from qdash.datamodel.calibration_spec import CalibrationSpec, step_name
 from qdash.datamodel.run import RUN_CONTEXT_KEY
 from qdash.repository.run_ledger import NOTE_RUN_KEY, NOTE_SESSION_KEY, UNGROUPED_MARKER
 
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from qdash.api.services.flow.execution import DispatchResult
     from qdash.api.services.flow.types import (
         ApprovedPlanContract,
-        CalibrationPipelineFlowParameters,
+        CalibrationRunFlowParameters,
         CalibrationRunNote,
         FlowRunContext,
         SingleTaskFlowParameters,
@@ -30,11 +30,11 @@ if TYPE_CHECKING:
     from qdash.datamodel.run import RunIdentity
 
 SINGLE_TASK_DEPLOYMENT = "single-task-executor/system-single-task"
-PIPELINE_DEPLOYMENT = "calibration-pipeline/system-calibration-pipeline"
-PIPELINE_UNAVAILABLE = (
-    "Calibration pipeline deployment not available. The worker may not have started yet."
+CALIBRATION_RUN_DEPLOYMENT = "calibration-run/system-calibration-run"
+CALIBRATION_RUN_UNAVAILABLE = (
+    "Calibration run deployment not available. The worker may not have started yet."
 )
-_UNNAMED_PIPELINE_LABEL = "calibration-pipeline"
+_UNNAMED_RUN_LABEL = "calibration-run"
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,12 +127,12 @@ def first_step_name(spec: Mapping[str, Any]) -> str:
 
     The scheduled row the API pre-creates becomes that execution, so it carries the
     same name. A spec that does not parse (the route always sends a validated one)
-    falls back to the pipeline flow's name.
+    falls back to the calibration run flow's name.
     """
     try:
-        parsed = CalibrationPipelineSpec.model_validate(spec)
+        parsed = CalibrationSpec.model_validate(spec)
     except ValueError:
-        return _UNNAMED_PIPELINE_LABEL
+        return _UNNAMED_RUN_LABEL
     return step_name(parsed.steps[0])
 
 
@@ -202,7 +202,7 @@ def single_task_parameters(
     }
 
 
-def calibration_pipeline_parameters(
+def calibration_run_parameters(
     *,
     spec: dict[str, Any],
     chip_id: str,
@@ -212,9 +212,9 @@ def calibration_pipeline_parameters(
     tags: list[str],
     backend_name: str | None,
     approved_plan: ApprovedPlanContract | None,
-) -> CalibrationPipelineFlowParameters:
-    """The parameters of one pipeline run; ``approved_plan`` only for a stored plan's run."""
-    parameters: CalibrationPipelineFlowParameters = {
+) -> CalibrationRunFlowParameters:
+    """The parameters of one run; ``approved_plan`` only for a stored plan's run."""
+    parameters: CalibrationRunFlowParameters = {
         "username": username,
         "chip_id": chip_id,
         "spec": spec,

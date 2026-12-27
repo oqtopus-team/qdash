@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from prefect import get_run_logger
 from typing_extensions import override
 
-from qdash.datamodel.calibration_pipeline import BRINGUP_METRICS
+from qdash.datamodel.calibration_spec import BRINGUP_METRICS
 from qdash.datamodel.one_qubit_execution_mode import (
     OneQubitExecutionMode,
     validate_max_parallel_workers,
@@ -71,7 +71,7 @@ class BringUp(CalibrationStep):
     the MUX call to keep the members fail-fast.
 
     ``execution_mode="parallel_batch"`` needs MUX targets and calls whose tasks
-    all provide a ``batch_runner``; the pipeline rejects any other plan before it
+    all provide a ``batch_runner``; the run rejects any other plan before it
     starts, and also targets that keep members of a MUX but exclude its
     representative while the plan has a MUX-level call. MUXes that share a box run in one worker process, and each call runs
     once per chunk: a MUX-level task (such as ``CheckResonatorSpectroscopy``)

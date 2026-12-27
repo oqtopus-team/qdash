@@ -45,7 +45,7 @@ SEMANTIC_ALIASES = {
     "MetricScriptEvaluateRequestTargets",
     "MetricScriptEvaluateRequestRevision",
     "MetricScriptUpdateRequestExpectedRevision",
-    "PipelineTargetsPair",
+    "CalibrationSpecTargetsPair",
     "TwoQubitStepRound",
     "TwoQubitStepMaxParallelOps",
     "DashboardUpdateRequestPanels",
@@ -199,7 +199,10 @@ class TestCollisionSuffixRule:
 
         assert _violations(f"from pydantic import BaseModel\n\n\n{classes}") == []
         assert validate_sdk.validate_typescript_source("api/types.ts", typescript) == []
-        assert validate_sdk.validate_exports("pipeline.py", f"__all__ = {DOMAIN_NAMES!r}") == []
+        assert (
+            validate_sdk.validate_exports("calibration_spec.py", f"__all__ = {DOMAIN_NAMES!r}")
+            == []
+        )
 
     @pytest.mark.parametrize(
         ("source", "symbol"),
@@ -236,7 +239,7 @@ class TestCollisionSuffixRule:
 
     def test_private_and_numbered_exports_are_caught(self) -> None:
         found = validate_sdk.validate_exports(
-            "pipeline.py", "__all__ = ['Pipeline', '_helper', '__version__', 'StepId1']\n"
+            "calibration_spec.py", "__all__ = ['Pipeline', '_helper', '__version__', 'StepId1']\n"
         )
 
         assert sorted((v.symbol, v.rule) for v in found) == [

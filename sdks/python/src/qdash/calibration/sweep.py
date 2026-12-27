@@ -2,7 +2,7 @@
 
 Each helper returns a :class:`Sweep`: the constructor name and its arguments, kept until the
 worker expands the points. Nothing is expanded here, so the helpers need no NumPy. A
-:class:`Sweep` is also the JSON object a pipeline spec carries for a swept run parameter,
+:class:`Sweep` is also the JSON object a calibration spec carries for a swept run parameter,
 ``{"value": [...], "value_type": ...}``, so it can be placed in a ``TaskCall.run`` mapping, sent
 by the SDK and read by the worker unchanged.
 

@@ -114,7 +114,7 @@ export function FlowExecuteConfirmModal({
         ? "mux"
         : null;
   // Code defaults the flow cannot accept as an override (for example pairs of
-  // a pipeline with custom steps) are treated as unknown so they are never submitted.
+  // a calibration run with custom steps) are treated as unknown so they are never submitted.
   const defaults = resolvedMode && modes.includes(resolvedMode) ? targetDefaults : null;
   const defaultMode: TargetMode = (defaults && resolvedMode) || modes[0];
   const defaultIds = defaults?.coupling_pairs

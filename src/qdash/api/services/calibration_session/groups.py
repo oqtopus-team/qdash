@@ -3,7 +3,7 @@
 The grouped Execution list shows a calibration session as the display parent of the work
 started in it. Membership comes only from the explicit records the links module reads:
 
-- a ``CalibrationPipelineRunDocument`` of the session, on the chip, whose ``run_id`` is an
+- a ``RunDocument`` of the session, on the chip, whose ``run_id`` is an
   execution's ``note.calibration_run_id`` (stamped by the worker), or, for a run recorded
   before that note existed, whose flow run is the execution's ``note.flow_run_id``; a flow run
   that more than one run claims groups nothing. An agent action's run is left to its agent
@@ -50,7 +50,7 @@ __all__ = [
 
 @dataclass(frozen=True)
 class RunExecution:
-    """One step execution of a pipeline run, as the list needs it."""
+    """One step execution of a run, as the list needs it."""
 
     execution_id: str
     run_id: str

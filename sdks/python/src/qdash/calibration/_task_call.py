@@ -105,5 +105,5 @@ class TaskCall(BaseModel):
         return self.call_id or self.name
 
     def to_spec(self) -> dict[str, Any]:
-        """The call as the pipeline spec's JSON, with only the fields that were set."""
+        """The call as the calibration spec's JSON, with only the fields that were set."""
         return self.model_dump(mode="json", exclude_unset=True)

@@ -11,7 +11,7 @@ isolated worker builds it from the :class:`WorkerSpec` its owner hands over.
 A runtime has one of two roles:
 
 - ``RuntimeRole.OWNER`` creates, starts and closes its Execution and holds the
-  hardware reservation (for a pipeline, across all of its steps).
+  hardware reservation (for a run, across all of its steps).
 - ``RuntimeRole.WORKER`` borrows its owner's Execution and reservation. It never
   claims an API-scheduled execution, takes or releases the lock, records a
   terminal status, updates chip history or talks to GitHub.
@@ -21,8 +21,8 @@ Every owned Execution is opened and closed by :meth:`CalibrationRuntime.owned_ex
 :meth:`CalibrationRuntime.transform_execution` (a transform step: history only, no
 backend, no tasks, nothing published). Both record success, failure or
 cancellation, or leave the Execution open for the Prefect terminal hooks after an
-external termination signal (see :mod:`.execution_lifecycle`). Pipelines are driven
-by :mod:`qdash.workflow.service._internal.execution.pipeline_runner`; configuration, calib data, reservation, topology, task
+external termination signal (see :mod:`.execution_lifecycle`). A run's steps are driven
+by :mod:`qdash.workflow.service._internal.execution.steps_runner`; configuration, calib data, reservation, topology, task
 finalization and publication live in the sibling modules of this package.
 """
 
@@ -187,7 +187,7 @@ class CalibrationRuntime(ExecutionDataAccess):
 
         self.qids: list[str] | None = None
         self.execution_id: str | None = lease.execution_id if lease is not None else None
-        # The persisted run and session of the last pipeline (note keys), and the step
+        # The persisted run and session of the last run (note keys), and the step
         # Executions it opened, oldest first; read by CalibrationSession.run's result.
         self.run_identity: dict[str, str] = {}
         self.run_execution_ids: list[str] = []
@@ -240,7 +240,7 @@ class CalibrationRuntime(ExecutionDataAccess):
 
     @property
     def task_parameters(self) -> dict[str, dict[str, Any]]:
-        """Per-task defaults resolved by QDash (pipeline specs and single-task runs)."""
+        """Per-task defaults resolved by QDash (calibration specs and single-task runs)."""
         return self.settings.task_defaults
 
     @property
@@ -315,13 +315,13 @@ class CalibrationRuntime(ExecutionDataAccess):
         return self._reservation.reserved_scope
 
     @property
-    def pipeline_active(self) -> bool:
-        """Whether a pipeline keeps the reservation held between its steps."""
-        return self._reservation.pipeline_active
+    def run_active(self) -> bool:
+        """Whether a run keeps the reservation held between its steps."""
+        return self._reservation.run_active
 
-    @pipeline_active.setter
-    def pipeline_active(self, active: bool) -> None:
-        self._reservation.pipeline_active = active
+    @run_active.setter
+    def run_active(self, active: bool) -> None:
+        self._reservation.run_active = active
 
     def ensure_execution_id(self) -> str:
         """Adopt the API reservation or mint a history ID, retaining the lock owner."""
@@ -625,7 +625,7 @@ class CalibrationRuntime(ExecutionDataAccess):
         Success completes the Execution (chip history, GitHub push). An exception
         fails it, a cancellation cancels it, and an external termination signal
         only releases resources so the Prefect terminal hooks record the outcome.
-        Outside a pipeline the reservation is released as well.
+        Outside a run the reservation is released as well.
         """
         return execution_lifecycle.owned_execution(self, qids, connect_backend=connect_backend)
 
@@ -633,12 +633,12 @@ class CalibrationRuntime(ExecutionDataAccess):
         """Record a transform step in its own Execution, without hardware.
 
         Opens the step's Execution under the next execution ID (the reserved one
-        for a pipeline's first step) with the same note as a calibration step,
+        for a run's first step) with the same note as a calibration step,
         but connects no backend, pulls no configuration, creates no task or
         data directories and publishes nothing: success only completes the
         Execution, with no chip history update or GitHub push. An exception
         fails it, a cancellation cancels it, and an external termination signal
-        leaves it open for the Prefect terminal hooks. The pipeline reservation
+        leaves it open for the Prefect terminal hooks. The run reservation
         is never released here.
         """
         return execution_lifecycle.transform_execution(self)
@@ -658,7 +658,7 @@ class CalibrationRuntime(ExecutionDataAccess):
         )
 
     def start_next_step(self, settings: RuntimeSettings) -> None:
-        """Forget the previous step's Execution while keeping the pipeline reservation."""
+        """Forget the previous step's Execution while keeping the run reservation."""
         self._initialized = False
         self._runner = None
         self._transform_record = None

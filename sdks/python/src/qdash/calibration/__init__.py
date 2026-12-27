@@ -5,7 +5,7 @@ The same classes describe a calibration in a script that talks to QDash through
 ``qdash.workflow.CalibrationSession``: targets (:class:`QubitTargets`, :class:`MuxTargets`,
 :class:`CouplingTargets`), the built-in steps, :class:`TaskCall` and :mod:`sweep`. Building
 them sends no request, runs nothing and needs neither Prefect nor a database; they serialize
-to the pipeline spec (version 3) that the server validates and the worker runs.
+to the calibration spec (version 3) that the server validates and the worker runs.
 
 .. code-block:: python
 
@@ -38,7 +38,7 @@ did not complete.
 from typing import TYPE_CHECKING, Any
 
 from qdash.calibration import sweep
-from qdash.calibration._spec import SPEC_VERSION, pipeline_spec, step_spec, targets_spec
+from qdash.calibration._spec import SPEC_VERSION, calibration_spec, step_spec, targets_spec
 from qdash.calibration._task_call import OnFailure, TaskCall
 from qdash.calibration.results import (
     CalibrationResult,
@@ -92,7 +92,7 @@ __all__ = [
     "TaskCall",
     "TwoQubit",
     "TwoQubitExecutionMode",
-    "pipeline_spec",
+    "calibration_spec",
     "step_spec",
     "sweep",
     "targets_spec",

@@ -18,7 +18,7 @@ from typing_extensions import override
 
 from qdash.datamodel.step_record import TransformStepRecord, step_keys
 from qdash.datamodel.task_call import TaskCall
-from qdash.workflow.service._internal.execution.pipeline_runner import run_pipeline
+from qdash.workflow.service._internal.execution.steps_runner import run_steps
 from qdash.workflow.service.results import OneQubitResult, QubitCalibData
 from qdash.workflow.service.steps import (
     FilterByMetric,
@@ -36,7 +36,7 @@ from tests.qdash.workflow.service.test_calib_session import (  # noqa: F401 - fi
     _session,
     chips_without_topology,
     mock_flow_session_deps,
-    pipeline_execution_env,
+    run_execution_env,
 )
 
 if TYPE_CHECKING:
@@ -128,11 +128,11 @@ def _transform_result(record: Any) -> dict[str, Any]:
 
 
 def test_calibration_filters_and_schedule_record_ordered_executions(
-    pipeline_execution_env: Any,  # noqa: F811
+    run_execution_env: Any,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
     cr_scheduler: MagicMock,
 ) -> None:
-    env = pipeline_execution_env
+    env = run_execution_env
     monkeypatch.setattr(
         OneQubit,
         "execute",
@@ -146,7 +146,7 @@ def test_calibration_filters_and_schedule_record_ordered_executions(
     cr_scheduler.generate.return_value = SimpleNamespace(parallel_groups=[[("0", "4")]])
     session = _owner(env)
 
-    results = run_pipeline(
+    results = run_steps(
         session,
         QubitTargets(["0", "1", "2", "3", "4"]),
         steps=[
@@ -253,14 +253,14 @@ def test_calibration_filters_and_schedule_record_ordered_executions(
     ],
 )
 def test_step_executions_are_named_after_the_run_only_when_it_has_a_name(
-    pipeline_execution_env: Any,  # noqa: F811
+    run_execution_env: Any,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
     flow_name: str | None,
     expected: list[str],
 ) -> None:
     """An unnamed run names each step's execution after the step; a named one, even
     'pipeline', prefixes the run's name."""
-    env = pipeline_execution_env
+    env = run_execution_env
     monkeypatch.setattr(OneQubit, "execute", _check_result({"0": "success"}))
     session = _session(
         username="alice",
@@ -271,7 +271,7 @@ def test_step_executions_are_named_after_the_run_only_when_it_has_a_name(
         counter_repo=IncrementingExecutionCounterRepository(2),
     )
 
-    run_pipeline(
+    run_steps(
         session,
         QubitTargets(["0"]),
         steps=[
@@ -286,14 +286,14 @@ def test_step_executions_are_named_after_the_run_only_when_it_has_a_name(
 
 
 def test_recorded_outcomes_are_snapshots(
-    pipeline_execution_env: Any,  # noqa: F811
+    run_execution_env: Any,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    env = pipeline_execution_env
+    env = run_execution_env
     monkeypatch.setattr(OneQubit, "execute", _check_result({"0": "success", "1": "failed"}))
     session = _owner(env)
 
-    results = run_pipeline(
+    results = run_steps(
         session,
         QubitTargets(["0", "1"]),
         steps=[
@@ -316,13 +316,13 @@ def test_recorded_outcomes_are_snapshots(
 
 
 def test_a_transform_only_run_needs_no_backend_and_publishes_nothing(
-    pipeline_execution_env: Any,  # noqa: F811
+    run_execution_env: Any,  # noqa: F811
     cr_scheduler: MagicMock,
 ) -> None:
-    env = pipeline_execution_env
+    env = run_execution_env
     session = _owner(env)
 
-    results = run_pipeline(session, QubitTargets(["0"]), steps=[GenerateCRSchedule()])
+    results = run_steps(session, QubitTargets(["0"]), steps=[GenerateCRSchedule()])
 
     [record] = env.records
     # The reserved execution is adopted by the first step, whatever its kind.
@@ -343,15 +343,15 @@ def test_a_transform_only_run_needs_no_backend_and_publishes_nothing(
 
 
 def test_a_filter_without_a_source_records_that_it_kept_every_candidate(
-    pipeline_execution_env: Any,  # noqa: F811
+    run_execution_env: Any,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Zero candidates in, nothing excluded, and no made-up reason."""
-    env = pipeline_execution_env
+    env = run_execution_env
     monkeypatch.setattr(OneQubit, "execute", _check_result({}))
     session = _owner(env)
 
-    run_pipeline(
+    run_steps(
         session,
         QubitTargets(["0", "1"]),
         steps=[
@@ -372,10 +372,10 @@ def test_a_filter_without_a_source_records_that_it_kept_every_candidate(
 
 
 def test_a_transform_first_hands_the_next_step_a_new_execution(
-    pipeline_execution_env: Any,  # noqa: F811
+    run_execution_env: Any,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    env = pipeline_execution_env
+    env = run_execution_env
     seen: list[str | None] = []
 
     def execute(self: OneQubit, session: Any, targets: Any, ctx: StepContext) -> Any:
@@ -385,7 +385,7 @@ def test_a_transform_first_hands_the_next_step_a_new_execution(
 
     monkeypatch.setattr(OneQubit, "execute", execute)
     session = _owner(env)
-    run_pipeline(
+    run_steps(
         session,
         QubitTargets(["0", "1"]),
         steps=[ClearCandidates(), OneQubit(tasks=[TaskCall(name="CheckRabi")])],
@@ -408,17 +408,17 @@ def test_a_transform_first_hands_the_next_step_a_new_execution(
     ],
 )
 def test_a_failing_transform_closes_its_execution_and_stops_the_run(
-    pipeline_execution_env: Any,  # noqa: F811
+    run_execution_env: Any,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
     exc: BaseException,
     status: str,
 ) -> None:
-    env = pipeline_execution_env
+    env = run_execution_env
     monkeypatch.setattr(OneQubit, "execute", _check_result({"0": "success"}))
     session = _owner(env)
 
     with pytest.raises(type(exc)):
-        run_pipeline(
+        run_steps(
             session,
             QubitTargets(["0"]),
             steps=[

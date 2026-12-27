@@ -345,11 +345,11 @@ export interface PollOptions {
   timeoutSeconds?: number;
   pollIntervalSeconds?: number;
   /**
-   * For an execution that is one step of a pipeline run, wait for the whole
+   * For an execution that is one step of a calibration run, wait for the whole
    * run rather than that step (default true). The returned detail's
-   * `pipeline.status` then carries the run's outcome.
+   * `run_progress.status` then carries the run's outcome.
    */
-  wholePipeline?: boolean;
+  wholeRun?: boolean;
   /**
    * Poll again when the execution is not listed yet (404) instead of throwing
    * `QDashNotFoundError` (default false). A dispatched run can briefly be unknown
@@ -1120,7 +1120,7 @@ export class QDashClient {
     this.validatePollOptions(timeoutSeconds, pollIntervalSeconds);
     const deadline = Date.now() + timeoutSeconds * 1_000;
     const terminal = new Set(["completed", "failed", "cancelled", "canceled", "crashed"]);
-    const wholePipeline = options.wholePipeline ?? true;
+    const wholeRun = options.wholeRun ?? true;
     while (true) {
       let execution: ExecutionResponseDetail | undefined;
       try {
@@ -1129,9 +1129,9 @@ export class QDashClient {
         if (!(options.notFoundAsPending && error instanceof QDashNotFoundError)) throw error;
       }
       if (execution) {
-        // A pipeline step's own execution completes long before the run does.
+        // A run step's own execution completes long before the run does.
         const status =
-          wholePipeline && execution.pipeline ? execution.pipeline.status : execution.status;
+          wholeRun && execution.run_progress ? execution.run_progress.status : execution.status;
         if (terminal.has(status.toLowerCase())) return execution;
       }
       if (Date.now() >= deadline) {
@@ -1607,7 +1607,7 @@ export class QDashClient {
     };
     return {
       ...api,
-      executeCalibrationPipeline: async (request, options) => {
+      executeCalibrationSpec: async (request, options) => {
         const id = request.calibration_session_id;
         const key = request.idempotency_key;
         // Either may come alone: without a session the server records the run in an
@@ -1620,25 +1620,25 @@ export class QDashClient {
           throw new TypeError("decision_id must be non-empty and needs calibration_session_id");
         }
         if (id != null) await preflight(id, request.chip_id, options);
-        const result = await api.executeCalibrationPipeline(request, options);
+        const result = await api.executeCalibrationSpec(request, options);
         // A server that predates run recording ignores both fields and launches anyway.
         const recorded =
           !!result &&
-          typeof result.pipeline_run_id === "string" &&
-          !!result.pipeline_run_id.trim() &&
+          typeof result.calibration_run_id === "string" &&
+          !!result.calibration_run_id.trim() &&
           typeof result.calibration_session_id === "string";
         if (
           (id != null || key != null) &&
           (!recorded || (id != null && result.calibration_session_id !== id))
         ) {
           throw new Error(
-            "Pipeline result unknown: the execution may have started without its association. Do not retry automatically or use a new key; reconcile the execution first.",
+            "Calibration run result unknown: the execution may have started without its association. Do not retry automatically or use a new key; reconcile the execution first.",
           );
         }
         // A server that drops the decision would record the run without its intent.
         if (decision != null && result.decision_id !== decision) {
           throw new Error(
-            `Pipeline result unknown: the run may have been recorded without its decision ${decision}. Do not retry automatically or use a new key; reconcile the run in the calibration session audit first.`,
+            `Calibration run result unknown: the run may have been recorded without its decision ${decision}. Do not retry automatically or use a new key; reconcile the run in the calibration session audit first.`,
           );
         }
         return result;

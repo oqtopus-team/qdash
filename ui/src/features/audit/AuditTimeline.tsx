@@ -46,8 +46,8 @@ const KIND_LABELS: Record<string, string> = {
   intervention_resumed: "Resumed",
   resume_outcome: "Resume outcome",
   session_stopped: "Session stopped",
-  pipeline_requested: "Pipeline requested",
-  pipeline_dispatch: "Dispatch",
+  run_requested: "Run requested",
+  run_dispatch: "Dispatch",
   agent_session_linked: "Agent session",
   session_closed: "Session closed",
 };
@@ -167,7 +167,7 @@ function eventDetailRows(event: AgentAuditEvent): { label: string; value: string
       });
     }
   }
-  if (event.kind === "pipeline_requested" && Array.isArray(data.requested_task_calls)) {
+  if (event.kind === "run_requested" && Array.isArray(data.requested_task_calls)) {
     const requested = (data.requested_task_calls as Data[]).flatMap((call) => {
       const run = scalarList(call.run);
       return run.length ? [`${String(call.call_id ?? call.task_name)}: ${run.join(", ")}`] : [];

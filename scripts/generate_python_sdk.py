@@ -6,7 +6,7 @@ The package has two generated parts, both derived from the OpenAPI document in p
   versions pinned in ``sdks/python/fern``. It needs Node.js (``npx``) and Docker; no Fern
   account or token. Only the Python sources are kept.
 * ``_authoring.py``: strict Pydantic models of the request bodies the SDK builds locally
-  (pipeline specs, dashboards, metric scripts). Fern's models accept unknown fields and drop
+  (calibration specs, dashboards, metric scripts). Fern's models accept unknown fields and drop
   ``pattern``, ``const`` and default constraints, so these schemas are generated again with
   datamodel-code-generator from the subset of the document they reference, using
   ``PYTHON_SDK_AUTHORING_CODEGEN_OPTIONS``: inline types are named after their parent, as
@@ -43,7 +43,7 @@ FERN_GROUP = "python-sdk"
 
 # Request bodies the SDK builds locally; their referenced schemas are generated too.
 AUTHORING_ROOTS = (
-    "CalibrationPipelineSpec",
+    "CalibrationSpec",
     "DashboardCreateRequest",
     "DashboardUpdateRequest",
     "MetricScriptPanelConfig",

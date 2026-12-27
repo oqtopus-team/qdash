@@ -1,6 +1,6 @@
 ---
 name: qdash-zx90-optimization
-description: Search, within a user-approved hardware time budget and parameter bounds, for a shorter ZX90 gate with high fidelity on one directed coupling, choosing each small CheckCrossResonance condition change from the last result, recording every experiment and decision in one QDash calibration session's audit, and confirming the best candidate against the incumbent with ordinary QDash pipelines. Use when the user asks to shorten or optimize the ZX90 or CR gate of one pair ("make the Q0 to Q1 ZX90 shorter without losing fidelity", "tune the CR conditions of this pair adaptively"), or to design an agent-versus-fixed-procedure comparison of such searches. Not for calibrating pairs (qdash-two-qubit-calibration).
+description: Search, within a user-approved hardware time budget and parameter bounds, for a shorter ZX90 gate with high fidelity on one directed coupling, choosing each small CheckCrossResonance condition change from the last result, recording every experiment and decision in one QDash calibration session's audit, and confirming the best candidate against the incumbent with ordinary QDash calibration runs. Use when the user asks to shorten or optimize the ZX90 or CR gate of one pair ("make the Q0 to Q1 ZX90 shorter without losing fidelity", "tune the CR conditions of this pair adaptively"), or to design an agent-versus-fixed-procedure comparison of such searches. Not for calibrating pairs (qdash-two-qubit-calibration).
 license: Apache-2.0
 ---
 
@@ -9,7 +9,7 @@ license: Apache-2.0
 You run an adaptive search on one directed pair while the chat is open: each experiment
 changes one `CheckCrossResonance` condition inside bounds the user approved, you read its
 evidence, report it, and choose the next experiment. One QDash calibration session holds the
-whole search: every pipeline run is recorded in it, and each experiment, reading, and the final
+whole search: every calibration run is recorded in it, and each experiment, reading, and the final
 conclusion is a decision in its audit, so the search can be resumed and reviewed from QDash. QDash tasks own the measurements and the
 quality calculations (tomography fits, amplitude fit, benchmark fit, coherence limit); you own
 the interpretation and the next decision. A shorter gate is a screening criterion; benchmarked
@@ -22,12 +22,12 @@ Load the `qdash` skill first for execution paths and approval scope, and use
 
 | Available | Not available |
 | --- | --- |
-| `qdash_plan_pipeline` and `qdash_run_pipeline` with a `TwoQubit` step in `manual` mode for the one pair | A QDash optimizer, flow, or scheduler that runs this search; anything that acts after your turn ends or the runtime stops |
+| `qdash_validate_calibration_spec` and `qdash_run_calibration` with a `TwoQubit` step in `manual` mode for the one pair | A QDash optimizer, flow, or scheduler that runs this search; anything that acts after your turn ends or the runtime stops |
 | `CheckCrossResonance` run keys `adiabatic_safe_factor`, `max_amplitude`, `max_time_range` as the search keys | qubex arguments QDash does not pass: CheckCR `cr_amplitude`, `time_range`, `n_iterations`, `tolerance`; CreateZX90 `initial_state`, `degree`, `n_repetitions`, `duration_unit` |
 | Other CR controls this search leaves unset: CheckCR `ramptime`; CreateZX90 `duration`, `ramptime`, `amplitude_range`, `adiabatic_safe_factor`, `max_amplitude`, `rotary_multiple`, `duration_buffer` | A search over those controls; it needs its own approved scope and design |
 | `qdash_wait_execution`, `qdash_get_execution`, `qdash_list_executions`, task results, figures, task knowledge | A tool that cancels an execution; restoring an earlier pair state; saving a candidate without making it the current calibration |
 | `ZX90InterleavedRandomizedBenchmarking` per arm | Paired multi-arm IRB and its paired statistics; agent sessions on couplings (agent sessions target qubits) |
-| A calibration session for the search: `qdash_create_calibration_session`, `qdash_list_calibration_sessions`, `qdash_get_calibration_session`, `qdash_record_calibration_decision`, `qdash_get_calibration_session_audit` | Any authority from it: it groups coupling pipelines and records history, and grants no run, bound, or budget |
+| A calibration session for the search: `qdash_create_calibration_session`, `qdash_list_calibration_sessions`, `qdash_get_calibration_session`, `qdash_record_calibration_decision`, `qdash_get_calibration_session_audit` | Any authority from it: it groups coupling calibration runs and records history, and grants no run, bound, or budget |
 
 The built-in calibration templates use `ZX90InterleavedRandomizedBenchmarking` and record
 `zx90_gate_fidelity`. The opt-in `ZX90InterleavedRandomizedBenchmarkingV2` task records
@@ -57,7 +57,7 @@ step, a threshold, or a wider bound, and never extend the bounds or the budget y
 larger budget or range is a new authorization the user gives explicitly; running out of budget
 and stopping is the intended end, not a failure.
 
-Each `qdash_run_pipeline` is a reviewed write. In the QDash web Agent the call ends your turn
+Each `qdash_run_calibration` is a reviewed write. In the QDash web Agent the call ends your turn
 with an approval card showing the exact spec; the runtime runs it only when the user approves
 and then starts your next turn with the outcome. The pi CLI shows a confirmation dialog. The
 approved scope does not replace that approval; it means you call the tool directly with the
@@ -83,10 +83,10 @@ purpose; it never replaces the scope record or any approval.
 3. **Intent before each run.** Record the experiment before dispatching it: `nextAction`
    `adjust_and_retry` (or `repeat`), an `experiment` with the candidate index as `candidateId`,
    the stage (`screening` or `confirmation`), the target, and `requestedChanges` naming each
-   CheckCrossResonance key with `value` and `previous`. Then call `qdash_run_pipeline` with
+   CheckCrossResonance key with `value` and `previous`. Then call `qdash_run_calibration` with
    `calibrationSessionId` and the returned `decisionId`.
 4. **Reading after each run.** Record your reading citing `evidenceRunIds` (the run's
-   `pipelineRunId`), the next step, and `assessment` when you judged the result. QDash reads the
+   `calibrationRunId`), the next step, and `assessment` when you judged the result. QDash reads the
    measured values from the task results; your interpretation is your statement.
 5. **Declined or refused.** When the user declines a run's approval or QDash refuses it, record
    a decision that says so (`nextAction` `stop`, or the next step), so the proposed experiment
@@ -194,11 +194,11 @@ not a claim that QDash has no input overrides.
 2. **Announce, then dispatch.** Before each run, post: the experiment number, the key and its
    change (from, to), the evidence that motivates it, the candidate index, the expected
    hardware time, and the budget left after it. Run the scan check, validate with
-   `qdash_plan_pipeline`, record the experiment decision, then call `qdash_run_pipeline` with
+   `qdash_validate_calibration_spec`, record the experiment decision, then call `qdash_run_calibration` with
    `calibrationSessionId` and `decisionId` (see the example).
 3. **Wait with status.** A waiting tool blocks the chat until it returns, so wait in slices:
    `qdash_wait_execution` with `timeoutSeconds` equal to the status cadence and
-   `pollIntervalSeconds` 15. It waits for the whole pipeline. A timeout means "not finished
+   `pollIntervalSeconds` 15. It waits for the whole calibration run. A timeout means "not finished
    yet", not a failure: read `qdash_get_execution`, post a short status (running task,
    elapsed hardware time, budget left), and wait again.
 4. **Read and report.** From CheckCR read the realized amplitude, `zx_rotation_rate`, the
@@ -277,7 +277,7 @@ recommendation as the session's conclusion.
 
 ## Example step
 
-Run keys must come from `qdash_get_pipeline_catalog` for these tasks. Here the factor was the
+Run keys must come from `qdash_get_calibration_catalog` for these tasks. Here the factor was the
 binding cap, the user allowed 0.70 to 0.80 in steps of 0.05, B is 1.0, and the other keys stay
 at defaults. CreateZX90 sets no run keys, so it inherits factor 0.8 and cap 1.0 from this
 CheckCR.
@@ -322,7 +322,7 @@ names the returned decision:
 }
 ```
 
-Then call `qdash_run_pipeline` with the spec above, `calibrationSessionId`, and that
+Then call `qdash_run_calibration` with the spec above, `calibrationSessionId`, and that
 `decisionId`.
 
 To advance a candidate, append `CheckZX90`, `CheckBellState`, `CheckBellStateTomography`,

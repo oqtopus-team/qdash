@@ -5,14 +5,14 @@ import typing
 
 import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
-from .calibration_pipeline_run_status import CalibrationPipelineRunStatus
 from .calibration_run_kind import CalibrationRunKind
+from .calibration_run_status import CalibrationRunStatus
 from .calibration_run_trigger import CalibrationRunTrigger
 from .execution_response_summary import ExecutionResponseSummary
-from .pipeline_progress import PipelineProgress
 from .reported_launch_origin import ReportedLaunchOrigin
 from .run_flow_end_state import RunFlowEndState
 from .run_flow_status import RunFlowStatus
+from .run_progress import RunProgress
 from .run_triage_state import RunTriageState
 
 
@@ -29,7 +29,7 @@ class CalibrationRunStateResponse(UniversalBaseModel):
     chip_id: str
     run_kind: typing.Optional[CalibrationRunKind] = pydantic.Field(default=None)
     """
-    What the run launched: a pipeline, a saved workflow, a task, or an agent action
+    What the run launched: a calibration spec, a saved workflow, a task, or an agent action
     """
 
     trigger: typing.Optional[CalibrationRunTrigger] = pydantic.Field(default=None)
@@ -39,7 +39,7 @@ class CalibrationRunStateResponse(UniversalBaseModel):
 
     run_name: typing.Optional[str] = pydantic.Field(default=None)
     """
-    The workflow or pipeline name, or the task the run launched
+    The workflow or spec name, or the task the run launched
     """
 
     agent_session_id: typing.Optional[str] = pydantic.Field(default=None)
@@ -59,13 +59,12 @@ class CalibrationRunStateResponse(UniversalBaseModel):
     How the caller said it started the run (client reported, not verified); null when nothing was reported, as for a run requested directly
     """
 
-    dispatch_status: CalibrationPipelineRunStatus = pydantic.Field()
+    dispatch_status: CalibrationRunStatus = pydantic.Field()
     """
     Whether QDash launched the run: dispatching, dispatched, rejected (nothing was started), or unknown (it may have started; check the Execution list)
     """
 
     attempts: int
-    pipeline_name: str
     backend_name: str
     flow_run_id: typing.Optional[str] = None
     flow_end_state: typing.Optional[RunFlowEndState] = pydantic.Field(default=None)
@@ -81,7 +80,7 @@ class CalibrationRunStateResponse(UniversalBaseModel):
     error: typing.Optional[str] = None
     plan_id: typing.Optional[str] = pydantic.Field(default=None)
     """
-    For a run of a stored calibration pipeline plan: the plan it carries out; null for a run requested with a spec
+    For a run of a stored calibration plan: the plan it carries out; null for a run requested with a spec
     """
 
     review_digest: typing.Optional[str] = pydantic.Field(default=None)
@@ -91,7 +90,7 @@ class CalibrationRunStateResponse(UniversalBaseModel):
 
     requested_at: dt.datetime
     updated_at: dt.datetime
-    pipeline: typing.Optional[PipelineProgress] = pydantic.Field(default=None)
+    run_progress: typing.Optional[RunProgress] = pydantic.Field(default=None)
     """
     The run as a whole, from its step executions; null until its first execution exists
     """

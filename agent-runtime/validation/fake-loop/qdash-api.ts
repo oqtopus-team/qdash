@@ -434,7 +434,7 @@ export async function respondToIntervention(
 // ------------------------------------------------------------- calibration sessions
 
 /**
- * Whether the deployment records calibration sessions and the origin a pipeline caller
+ * Whether the deployment records calibration sessions and the origin a calibration run caller
  * reports. A scenario that needs them is blocked on an older revision rather than failed.
  */
 export async function calibrationCapabilities(
@@ -446,29 +446,29 @@ export async function calibrationCapabilities(
   const needed = [
     "/calibration-sessions",
     "/calibration-sessions/{calibration_session_id}",
-    "/calibration-pipelines/execute",
+    "/calibration-runs/execute",
   ];
   // Stored plans: created, read for the approval, run by reference, and named on the run.
   if (options.storedPlan)
     needed.push(
-      "/calibration-pipelines/plans",
-      "/calibration-pipelines/plans/{plan_id}",
-      "/calibration-pipelines/plans/{plan_id}/execute",
+      "/calibration-runs/plans",
+      "/calibration-runs/plans/{plan_id}",
+      "/calibration-runs/plans/{plan_id}/execute",
     );
   const missing = needed.filter((path) => !(path in paths));
   const schemas = (((openapi.components ?? {}) as Json).schemas ?? {}) as Json;
-  const request = ((schemas.ExecutePipelineRequest ?? {}) as Json).properties as Json | undefined;
+  const request = ((schemas.ExecuteCalibrationSpecRequest ?? {}) as Json).properties as
+    | Json
+    | undefined;
   const summary = ((schemas.ExecutionResponseSummary ?? {}) as Json).properties as Json | undefined;
   if (!request || !("reported_origin" in request))
-    missing.push("ExecutePipelineRequest.reported_origin");
+    missing.push("ExecuteCalibrationSpecRequest.reported_origin");
   if (!summary || !("calibration_session" in summary) || !("reported_origin" in summary))
     missing.push("ExecutionResponseSummary.calibration_session/reported_origin");
   if (options.storedPlan) {
-    const run = ((schemas.CalibrationPipelineRunResponse ?? {}) as Json).properties as
-      | Json
-      | undefined;
+    const run = ((schemas.CalibrationRunResponse ?? {}) as Json).properties as Json | undefined;
     if (!run || !("plan_id" in run) || !("review_digest" in run))
-      missing.push("CalibrationPipelineRunResponse.plan_id/review_digest");
+      missing.push("CalibrationRunResponse.plan_id/review_digest");
   }
   const present = options.storedPlan
     ? "calibration sessions, reported origins, and stored plans present"
@@ -502,9 +502,9 @@ export async function getCalibrationSession(
   return api.get(`/calibration-sessions/${encodeURIComponent(calibrationSessionId)}`);
 }
 
-/** A stored calibration pipeline plan as QDash returns it (`PipelinePlanResponse`). */
-export async function getPipelinePlan(api: QDashApi, planId: string): Promise<Json> {
-  return api.get(`/calibration-pipelines/plans/${encodeURIComponent(planId)}`);
+/** A stored calibration plan as QDash returns it (`CalibrationPlanResponse`). */
+export async function getCalibrationPlan(api: QDashApi, planId: string): Promise<Json> {
+  return api.get(`/calibration-runs/plans/${encodeURIComponent(planId)}`);
 }
 
 export async function getExecution(api: QDashApi, executionId: string): Promise<Json> {
@@ -512,24 +512,24 @@ export async function getExecution(api: QDashApi, executionId: string): Promise<
 }
 
 /**
- * Start a pipeline as a person would through the API: no calibration session and no reported
+ * Start a calibration run as a person would through the API: no calibration session and no reported
  * origin. Used only for the unassociated baseline on the validation chip.
  */
-export async function runManualPipeline(
+export async function runManualCalibration(
   api: QDashApi,
   chipId: string,
   spec: Record<string, unknown>,
 ): Promise<{ executionId: string; flowRunId: string }> {
   if (!CHIP_ID_PATTERN.test(chipId))
-    throw new Error("a manual pipeline runs only on an agentval-* chip");
-  const response = await api.post<Json>("/calibration-pipelines/execute", {
+    throw new Error("a manual calibration runs only on an agentval-* chip");
+  const response = await api.post<Json>("/calibration-runs/execute", {
     chip_id: chipId,
     spec,
   });
   return { executionId: String(response.execution_id), flowRunId: String(response.flow_run_id) };
 }
 
-/** Every execution of a pipeline flow run on the chip, newest first, from the chip's list. */
+/** Every execution of a calibration flow run on the chip, newest first, from the chip's list. */
 export async function listFlowRunExecutions(
   api: QDashApi,
   chipId: string,

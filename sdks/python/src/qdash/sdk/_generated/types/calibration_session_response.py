@@ -52,7 +52,7 @@ class CalibrationSessionResponse(UniversalBaseModel):
     closing_note: typing.Optional[str] = None
     closed_with_unknown_runs: typing.Optional[typing.List[str]] = pydantic.Field(default=None)
     """
-    Pipeline runs whose dispatch outcome was unknown when it was closed
+    Runs whose dispatch outcome was unknown when it was closed
     """
 
     closed_with_unknown_starts: typing.Optional[typing.List[CalibrationChildReservation]] = pydantic.Field(default=None)

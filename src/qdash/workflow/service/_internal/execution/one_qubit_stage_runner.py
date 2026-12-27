@@ -72,7 +72,7 @@ class OneQubitStageRunner:
     def preflight_batch(self, plan: StepCalls) -> None:
         """Raise before any hardware work when ``simultaneous_spectroscopy`` cannot run ``plan``.
 
-        Steps run the same check in their pipeline preflight; this repeats it for
+        Steps run the same check in their own preflight; this repeats it for
         callers that reach the strategy directly.
         """
         check_simultaneous_spectroscopy_plan(self.session, plan)

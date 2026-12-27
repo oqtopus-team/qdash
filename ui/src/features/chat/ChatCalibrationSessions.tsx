@@ -28,7 +28,7 @@ function CalibrationSessionRow({ calibrationSessionId }: { calibrationSessionId:
   // Not found in this project, or not readable: say nothing rather than guess.
   if (!data || session.isError) return null;
   // Totals count every child, beyond the page the detail lists.
-  const runs = data.pipeline_run_total ?? data.pipeline_runs?.length ?? 0;
+  const runs = data.run_total ?? data.runs?.length ?? 0;
   const agents = data.agent_session_total ?? data.agent_sessions?.length ?? 0;
   const active = data.close_blockers?.length ?? 0;
   const isOpen = data.status === "open";

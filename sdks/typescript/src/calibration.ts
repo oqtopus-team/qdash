@@ -1,5 +1,5 @@
 /**
- * Calibration definitions: pure builders for the pipeline spec (version 3), the TypeScript
+ * Calibration definitions: pure builders for the calibration spec (version 3), the TypeScript
  * counterpart of the Python `qdash.calibration` module.
  *
  * Every builder takes the spec's own snake_case fields, the same names the Python classes take
@@ -8,8 +8,8 @@
  * JSON with only the fields that were given. A field that is `undefined` or absent is unset and
  * left out; a field given its default value or `null` is written as given, like the Python
  * classes' `exclude_unset` serialization. Targets follow the Python targets and leave out an
- * empty `exclude_qids`. Checks that need the chip, the task catalog or the whole pipeline are
- * the server's: validate a spec with `Pipelines.validate` or the `qdash_plan_pipeline` tool.
+ * empty `exclude_qids`. Checks that need the chip, the task catalog or the whole calibration are
+ * the server's: validate a spec with `CalibrationRuns.validate` or the `qdash_validate_calibration_spec` tool.
  *
  * This module sends nothing and imports nothing at runtime, so it is also published on its own
  * as `@oqtopus-team/qdash-sdk/calibration`. The builders are created by one self-contained
@@ -18,9 +18,9 @@
  */
 import type { QDashApi } from "./_generated/index.js";
 import type {
-  CalibrationPipelineSpec,
-  CalibrationPipelineSpecStepsItem,
-  PipelineTargets,
+  CalibrationSpec,
+  CalibrationSpecStepsItem,
+  CalibrationSpecTargets,
   TaskCall,
 } from "./types.js";
 
@@ -92,7 +92,7 @@ export interface CalibrationStepFields {
 
 /** A step's JSON, with its `type`, by its spec `type`. */
 export type CalibrationStep<T extends CalibrationStepType = CalibrationStepType> = Extract<
-  CalibrationPipelineSpecStepsItem,
+  CalibrationSpecStepsItem,
   { type: T }
 >;
 
@@ -127,13 +127,13 @@ export interface CalibrationDefinitions {
   taskCall(name: string, fields?: Omit<TaskCallFields, "name">): TaskCall;
   taskCall(fields: TaskCallFields): TaskCall;
   /** Explicit target qubits by the IDs QDash lists: `{ qids: [...] }`. */
-  qubitTargets(qids: readonly string[]): PipelineTargets;
+  qubitTargets(qids: readonly string[]): CalibrationSpecTargets;
   /** Every qubit of the given MUXes: `{ mux_ids: [...], exclude_qids?: [...] }`. */
-  muxTargets(muxIds: readonly number[], options?: MuxTargetOptions): PipelineTargets;
+  muxTargets(muxIds: readonly number[], options?: MuxTargetOptions): CalibrationSpecTargets;
   /** Directed coupling pairs `[control, target]`: `{ pairs: [[control, target], ...] }`. */
   couplingTargets(
     pairs: readonly (readonly [string, string] | readonly string[])[],
-  ): PipelineTargets;
+  ): CalibrationSpecTargets;
   configureAll(fields?: ConfigureAllFields): CalibrationStep<"ConfigureAll">;
   bringUp(fields?: BringUpFields): CalibrationStep<"BringUp">;
   /** Task calls on every candidate qubit; put `taskCall("Configure")` first to configure each qubit. */
@@ -150,10 +150,10 @@ export interface CalibrationDefinitions {
   ): CalibrationStep<T>;
   /** The spec version 3 object for `targets` and `steps`, with only the options given. */
   calibrationSpec(
-    targets: PipelineTargets,
-    steps: readonly CalibrationPipelineSpecStepsItem[],
+    targets: CalibrationSpecTargets,
+    steps: readonly CalibrationSpecStepsItem[],
     options?: CalibrationOptions,
-  ): CalibrationPipelineSpec;
+  ): CalibrationSpec;
 }
 
 /**
@@ -369,7 +369,7 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
 
   // ---- targets ------------------------------------------------------------------------------
 
-  function qubitTargets(qids: unknown): PipelineTargets {
+  function qubitTargets(qids: unknown): CalibrationSpecTargets {
     if (typeof qids === "string" || !Array.isArray(qids)) {
       return fail(
         "qubitTargets",
@@ -382,7 +382,7 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
     return { qids: values };
   }
 
-  function muxTargets(muxIds: unknown, options?: unknown): PipelineTargets {
+  function muxTargets(muxIds: unknown, options?: unknown): CalibrationSpecTargets {
     if (options !== undefined && !isRecord(options))
       fail("muxTargets", `options must be an object, got ${show(options)}`, "type");
     const given = (options ?? {}) as Fields;
@@ -405,7 +405,7 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
     return excluded.length > 0 ? { mux_ids: ids, exclude_qids: excluded } : { mux_ids: ids };
   }
 
-  function couplingTargets(pairs: unknown): PipelineTargets {
+  function couplingTargets(pairs: unknown): CalibrationSpecTargets {
     const values = list(pair, 1)("couplingTargets", "pairs", pairs) as [string, string][];
     for (const [control, target] of values) {
       if (control === target)
@@ -546,14 +546,14 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
   const isStep = <T extends string>(
     step: Fields,
     type: T,
-  ): step is Fields & Extract<CalibrationPipelineSpecStepsItem, { type: T }> => step.type === type;
+  ): step is Fields & Extract<CalibrationSpecStepsItem, { type: T }> => step.type === type;
 
   /** A step of `type` with its fields checked against the step's rules. */
   function buildStep<T extends string>(
     owner: string,
     type: T,
     fields: unknown,
-  ): Extract<CalibrationPipelineSpecStepsItem, { type: T }> {
+  ): Extract<CalibrationSpecStepsItem, { type: T }> {
     const step = STEPS[type];
     if (step === undefined) {
       return fail(
@@ -581,7 +581,7 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
   function calibrationStep<T extends string>(
     type: T,
     fields?: unknown,
-  ): Extract<CalibrationPipelineSpecStepsItem, { type: T }> {
+  ): Extract<CalibrationSpecStepsItem, { type: T }> {
     if (typeof type !== "string")
       return fail("calibrationStep", `takes a step type name first, got ${show(type)}`, "type");
     return buildStep(`calibrationStep(${show(type)})`, type, fields);
@@ -589,11 +589,7 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
 
   // ---- spec ---------------------------------------------------------------------------------
 
-  function calibrationSpec(
-    targets: unknown,
-    steps: unknown,
-    options?: unknown,
-  ): CalibrationPipelineSpec {
+  function calibrationSpec(targets: unknown, steps: unknown, options?: unknown): CalibrationSpec {
     if (!isRecord(targets))
       fail(
         "calibrationSpec",
@@ -628,8 +624,8 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
     return {
       spec_version: 3,
       ...(given.name !== undefined ? { name: given.name as string } : {}),
-      targets: targets as PipelineTargets,
-      steps: [...(steps as CalibrationPipelineSpecStepsItem[])],
+      targets: targets as CalibrationSpecTargets,
+      steps: [...(steps as CalibrationSpecStepsItem[])],
       ...(defaults !== undefined
         ? {
             default_run_parameters: mapping(

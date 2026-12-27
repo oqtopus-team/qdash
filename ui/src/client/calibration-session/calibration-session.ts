@@ -68,7 +68,7 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
 /**
  * Record one calibration objective on a chip.
  *
- * Runs (saved workflows, pipelines, tasks) and agent sessions started with its ID are grouped
+ * Runs (saved workflows, calibration runs, tasks) and agent sessions started with its ID are grouped
  * under it. A run started without one gets an automatic session instead. It grants no
  * operation: each run is still approved, gated, and locked on its own.
  * @summary Create a calibration session
@@ -229,7 +229,7 @@ export function useListCalibrationSessions<TData = Awaited<ReturnType<typeof lis
 
 
 /**
- * The session, its pipeline runs with every step execution, and its agent sessions with
+ * The session, its runs with every step execution, and its agent sessions with
  * the executions their actions dispatched.
  * @summary Get a calibration session with its runs
  */
@@ -502,7 +502,7 @@ export const useTriageCalibrationSessionRun = <TError = Detail | HTTPValidationE
     /**
  * End work on the objective; no new run can start in it.
  *
- * Refused (409) while a pipeline run or agent session in it still runs or waits. Closing
+ * Refused (409) while a run or agent session in it still runs or waits. Closing
  * stops nothing and records no verdict on the objective.
  * @summary Close a calibration session
  */
@@ -571,7 +571,7 @@ export const useCloseCalibrationSession = <TError = HTTPValidationError,
     /**
  * Append a decision, as an agent session decision is appended to its audit.
  *
- * Only the session's creator records, in any status. Every cited pipeline run and decision
+ * Only the session's creator records, in any status. Every cited run and decision
  * must belong to the session and every cited task result must be on its chip (409 otherwise);
  * QDash freezes what its records say about them. ``experiment`` proposes a run, which is then
  * started with this decision's ID; ``conclusion`` states a recommendation that must rest on

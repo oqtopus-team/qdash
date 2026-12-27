@@ -1,10 +1,10 @@
-"""Progress of a calibration pipeline run, assembled from the executions of its steps."""
+"""Progress of a calibration run, assembled from the executions of its steps."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from qdash.api.schemas.execution import PipelineProgress, PipelineStepProgress
+from qdash.api.schemas.execution import RunProgress, RunStepProgress
 from qdash.api.services.execution.reconciliation import reconcile_with_prefect
 from qdash.api.services.execution.responses import fetch_execution_tasks
 from qdash.datamodel.execution import ExecutionStatusModel
@@ -33,7 +33,7 @@ _OPEN_STEP_STATUSES = frozenset(
 
 
 def by_index_ids(by_index: dict[int, ExecutionHistoryRecord]) -> set[str]:
-    """Execution ids of a pipeline's started steps."""
+    """Execution ids of a run's started steps."""
     return {doc.execution_id for doc in by_index.values()}
 
 
@@ -42,8 +42,8 @@ def _step_id(entry: dict[str, Any]) -> str | None:
     return step_id if isinstance(step_id, str) else None
 
 
-class PipelineProgressReader:
-    """Reads the pipeline run an execution is a step of."""
+class RunProgressReader:
+    """Reads the run an execution is a step of."""
 
     def __init__(
         self,
@@ -57,13 +57,11 @@ class PipelineProgressReader:
         self._task_results = task_results
         self._flow_runs = flow_runs
 
-    def progress(
-        self, project_id: str, execution: ExecutionHistoryRecord
-    ) -> PipelineProgress | None:
-        """The whole pipeline run this execution is a step of, or None.
+    def progress(self, project_id: str, execution: ExecutionHistoryRecord) -> RunProgress | None:
+        """The whole run this execution is a step of, or None.
 
         Steps are the executions sharing ``note.flow_run_id``; the plan comes
-        from ``note.pipeline`` written by the calibration-pipeline flow.
+        from ``note.pipeline`` written by the calibration run flow.
         """
         note = execution.note or {}
         plan = note.get("pipeline")
@@ -87,14 +85,14 @@ class PipelineProgressReader:
         # Runs recorded before transform steps had executions mark none in their plan.
         records_transforms = plan.get(PLAN_RECORDS_TRANSFORMS) is True
 
-        steps: list[PipelineStepProgress] = []
+        steps: list[RunStepProgress] = []
         any_open = False
         last_terminal: str | None = None
         for entry, key in zip(entries, keys, strict=True):
             index = int(entry.get("index", 0))
             kind = str(entry.get("kind") or "calibration")
             started = by_index.get(index)
-            base = PipelineStepProgress(
+            base = RunStepProgress(
                 index=index,
                 name=str(entry.get("name") or ""),
                 step_id=_step_id(entry),
@@ -148,7 +146,7 @@ class PipelineProgressReader:
                 if step.status == "pending":
                     step.status = "skipped"
 
-        return PipelineProgress(
+        return RunProgress(
             name=str(plan.get("name") or execution.name),
             flow_run_id=flow_run_id,
             root_execution_id=root.execution_id,
@@ -160,7 +158,7 @@ class PipelineProgressReader:
         self,
         project_id: str,
         by_index: dict[int, ExecutionHistoryRecord],
-        steps: list[PipelineStepProgress],
+        steps: list[RunStepProgress],
         any_open: bool,
         last_terminal: str | None,
     ) -> str:

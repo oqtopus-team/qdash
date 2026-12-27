@@ -20,7 +20,7 @@ class CalibrationAuditSessionHeader(UniversalBaseModel):
     created_by: str
     created_at: dt.datetime
     status: CalibrationSessionStatus
-    pipeline_run_total: int
+    run_total: int
     agent_session_total: int
     decision_total: int
 

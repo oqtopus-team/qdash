@@ -177,7 +177,7 @@ test("scripts reach only pi-qdash's audited reads and declared read-only tools",
     "qdash_raw_get",
     "qdash_get_figure",
     "qdash_build_qcal_evidence",
-    "qdash_run_pipeline",
+    "qdash_run_calibration",
     "qdash_wait_execution",
     "qdash_run_agent_session_step",
     "qdash_record_calibration_decision",
@@ -185,8 +185,8 @@ test("scripts reach only pi-qdash's audited reads and declared read-only tools",
     assert.match(block(name), /cannot be called from a code mode script/, name);
   }
   // The pinned plan store is the one proposal tool a script may call; a replacement is not.
-  assert.equal(block("qdash_create_pipeline_plan"), undefined);
-  assert.match(block("qdash_create_pipeline_plan", { ownTool: false }), /cannot be called from a code mode script/);
+  assert.equal(block("qdash_create_calibration_plan"), undefined);
+  assert.match(block("qdash_create_calibration_plan", { ownTool: false }), /cannot be called from a code mode script/);
   for (const name of ["bash", "write", "edit", "powershell"]) {
     assert.match(block(name, { annotations: { readOnlyHint: true } }), /Call .* directly/, name);
   }

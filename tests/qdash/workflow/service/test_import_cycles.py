@@ -3,7 +3,7 @@
 Steps and their ``_internal`` helpers depend on the ``StepRuntime`` protocol in
 ``_internal.runtime_protocol``, the runtime's lifecycle module on a private structural
 protocol of ``CalibrationRuntime`` defined in ``execution_lifecycle`` itself, and pipelines
-run from ``_internal.execution.pipeline_runner``, above both. The import graph covers every module under ``src/qdash/workflow``, so a cycle
+run from ``_internal.execution.steps_runner``, above both. The import graph covers every module under ``src/qdash/workflow``, so a cycle
 through an intermediate helper counts, and no strongly connected component of it may
 contain a module of the steps package, the runtime package or the plan approval module.
 Every import counts: imports under ``TYPE_CHECKING``, imports inside functions, relative
@@ -186,7 +186,7 @@ def test_steps_runtime_and_plan_approval_are_in_no_workflow_import_cycle() -> No
         "qdash.workflow.service._internal.runtime",
         "qdash.workflow.service._internal.runtime.runtime",
         "qdash.workflow.service._internal.plan_approval",
-        "qdash.workflow.service._internal.execution.pipeline_runner",
+        "qdash.workflow.service._internal.execution.steps_runner",
         "qdash.workflow.service._internal.execution.parallel_tasks",
     } <= set(sources), "the guarded modules moved; update GUARDED_MODULES"
     assert guarded_cycles(sources, GUARDED_MODULES) == []

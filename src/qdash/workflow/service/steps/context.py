@@ -10,7 +10,7 @@ from qdash.workflow.service.results import FilterResult, OneQubitResult, TwoQubi
 
 @dataclass
 class StepContext:
-    """Context shared between steps in a calibration pipeline.
+    """Context shared between steps in a calibration run.
 
     This context is passed through all steps and accumulates typed results.
     Filter steps modify `candidate_qids` to affect subsequent steps.
@@ -19,7 +19,7 @@ class StepContext:
         filters: List of filter results applied
         candidate_qids: Current list of candidate qubit IDs (can be filtered)
         candidate_couplings: Current list of candidate coupling IDs
-        metadata: Additional metadata for the pipeline run
+        metadata: Additional metadata for the run
         step_results: Every calibration step's result by step_id, in execution order
     """
 

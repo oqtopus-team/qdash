@@ -2,4 +2,4 @@
 
 import typing
 
-CalibrationChildKind = typing.Union[typing.Literal["pipeline_run", "agent_session"], typing.Any]
+CalibrationChildKind = typing.Union[typing.Literal["run", "agent_session"], typing.Any]

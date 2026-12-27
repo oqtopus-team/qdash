@@ -38,7 +38,7 @@ function readOnlyClient(responses) {
     calls.push(id);
     return queue.length > 1 ? queue.shift() : queue[0];
   };
-  for (const write of ["cancelExecution", "runPipeline", "executeFlow"]) {
+  for (const write of ["cancelExecution", "runCalibration", "executeFlow"]) {
     client[write] = () => assert.fail(`waiting called ${write}`);
   }
   Object.defineProperty(client, "config", { value: { baseUrl: "https://qdash.example/api" } });
@@ -46,9 +46,9 @@ function readOnlyClient(responses) {
 }
 
 test("each experiment needs the host's approval, and the skill does not offer approval in prose", () => {
-  assert.ok(REVIEWED_WRITE_TOOL_NAMES.includes("qdash_run_pipeline"));
-  assert.ok(!SESSION_GRANTED_WRITE_TOOL_NAMES.includes("qdash_run_pipeline"));
-  assert.match(SKILL, /Each `qdash_run_pipeline` is a reviewed write\./);
+  assert.ok(REVIEWED_WRITE_TOOL_NAMES.includes("qdash_run_calibration"));
+  assert.ok(!SESSION_GRANTED_WRITE_TOOL_NAMES.includes("qdash_run_calibration"));
+  assert.match(SKILL, /Each `qdash_run_calibration` is a reviewed write\./);
   assert.match(
     SKILL,
     /The approved scope does not replace that approval; it means you call the tool directly with the exact spec instead of asking again in prose\. A declined approval is a stop\./,
@@ -57,7 +57,10 @@ test("each experiment needs the host's approval, and the skill does not offer ap
 
 test("no tool cancels an execution, so the skill separates stopping the agent from cancelling hardware", () => {
   const names = registeredToolNames();
-  assert.ok(names.has("qdash_run_pipeline") && names.has("qdash_wait_execution"), "the scan found the registrations");
+  assert.ok(
+    names.has("qdash_run_calibration") && names.has("qdash_wait_execution"),
+    "the scan found the registrations",
+  );
   for (const name of [...names, ...REVIEWED_WRITE_TOOL_NAMES, ...SESSION_GRANTED_WRITE_TOOL_NAMES]) {
     assert.doesNotMatch(name, /cancel|abort|stop/, name);
   }
@@ -66,7 +69,7 @@ test("no tool cancels an execution, so the skill separates stopping the agent fr
   assert.match(SKILL, /Never claim it was cancelled until `qdash_get_execution` shows `cancelled`/);
 });
 
-test("the status cadence matches the wait tool: a bounded, read-only slice over the whole pipeline", async () => {
+test("the status cadence matches the wait tool: a bounded, read-only slice over the whole run", async () => {
   // The skill's default cadence is the tool's default timeout.
   assert.match(SKILL, /the status cadence for long waits \(default 10 minutes\)/);
   assert.equal(WAIT_EXECUTION.timing({ executionId: "e" }).timeoutSeconds, 600);
@@ -74,9 +77,9 @@ test("the status cadence matches the wait tool: a bounded, read-only slice over 
     timeoutSeconds: 600,
     pollIntervalSeconds: 15,
   });
-  // A step's own execution completes long before its pipeline: the wait keeps going.
-  const running = { execution_id: "e", status: "completed", pipeline: { status: "running" } };
-  const done = { execution_id: "e", status: "completed", pipeline: { status: "completed" } };
+  // A step's own execution completes long before its run: the wait keeps going.
+  const running = { execution_id: "e", status: "completed", run_progress: { status: "running" } };
+  const done = { execution_id: "e", status: "completed", run_progress: { status: "completed" } };
   const { client, calls } = readOnlyClient([running, done]);
   assert.equal(await WAIT_EXECUTION.check(client, { executionId: "e" }), undefined);
   assert.equal(await WAIT_EXECUTION.check(client, { executionId: "e" }), done);
@@ -92,7 +95,7 @@ test("the status cadence matches the wait tool: a bounded, read-only slice over 
   );
 });
 
-test("the skill describes only ordinary pipelines and no background optimizer", () => {
+test("the skill describes only ordinary calibration runs and no background optimizer", () => {
   assert.doesNotMatch(RAW, /zx90_optimization|zx90-simulate|calibration guard/i);
   assert.match(
     SKILL,
@@ -175,10 +178,10 @@ test("the search keeps its history in one calibration session's audit, recorded 
     /Use that one session for the whole search, including the final comparison; never start a second one for the same search\./,
   );
   assert.match(SKILL, /Record the experiment before dispatching it/);
-  assert.match(SKILL, /call `qdash_run_pipeline` with `calibrationSessionId` and the returned `decisionId`/);
+  assert.match(SKILL, /call `qdash_run_calibration` with `calibrationSessionId` and the returned `decisionId`/);
   assert.match(SKILL, /When the user declines a run's approval or QDash refuses it, record a decision that says so/);
   assert.match(SKILL, /Closing the session records no conclusion; never let a status stand in for one\./);
   assert.match(SKILL, /rebuild the state from QDash, not from memory/);
-  assert.match(SKILL, /it groups coupling pipelines and records history, and grants no run, bound, or budget/);
+  assert.match(SKILL, /it groups coupling calibration runs and records history, and grants no run, bound, or budget/);
   assert.match(SKILL, /agent sessions on couplings \(agent sessions target qubits\)/);
 });

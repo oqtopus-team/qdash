@@ -37,7 +37,7 @@ class AgentAuditEvent(UniversalBaseModel):
 
     kind: str = pydantic.Field()
     """
-    session_created, action_proposed, measurement, evaluation, decision, candidate_commit, candidate_set_commit, backend_apply, intervention_opened, intervention_response, intervention_resumed, resume_outcome, or session_stopped; a calibration session's audit adds pipeline_requested, pipeline_dispatch, agent_session_linked, and session_closed
+    session_created, action_proposed, measurement, evaluation, decision, candidate_commit, candidate_set_commit, backend_apply, intervention_opened, intervention_response, intervention_resumed, resume_outcome, or session_stopped; a calibration session's audit adds run_requested, run_dispatch, agent_session_linked, and session_closed
     """
 
     summary: str = pydantic.Field()
@@ -75,9 +75,9 @@ class AgentAuditEvent(UniversalBaseModel):
     evaluation_id: typing.Optional[str] = None
     intervention_id: typing.Optional[str] = None
     decision_id: typing.Optional[str] = None
-    pipeline_run_id: typing.Optional[str] = pydantic.Field(default=None)
+    calibration_run_id: typing.Optional[str] = pydantic.Field(default=None)
     """
-    The calibration session pipeline run the event belongs to, if any
+    The run of the calibration session the event belongs to, if any
     """
 
     agent_session_id: typing.Optional[str] = pydantic.Field(default=None)

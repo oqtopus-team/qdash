@@ -55,10 +55,10 @@ retain the original script. Builder source changes affect scripts resumed after 
 so test replay behavior when changing definitions. Dynamic property names do not trigger
 installation. Tool gates still reject nested execution, operational writes, and waits.
 
-`NESTED_PROPOSAL_TOOL_NAMES` separately allows `qdash_create_pipeline_plan` in both hosts to
+`NESTED_PROPOSAL_TOOL_NAMES` separately allows `qdash_create_calibration_plan` in both hosts to
 persist a validated, expiring proposal with an idempotency key derived from the tool call ID. It
-is marked as a write and neither creates a run nor grants authority. `qdash_plan_pipeline` remains
-read-only.
+is marked as a write and neither creates a run nor grants authority.
+`qdash_validate_calibration_spec` remains read-only.
 
 For plan-reference execution, both hosts resolve the stored proposal before approval and bind its
 review digest to the approved arguments; the chat card renders the stored preview rather than

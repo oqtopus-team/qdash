@@ -6,7 +6,7 @@ import pytest
 
 from qdash.datamodel.task_call import TaskCall
 from qdash.workflow.service.steps import two_qubit
-from qdash.workflow.service.steps.pipeline import StepContext
+from qdash.workflow.service.steps.sequence import StepContext
 from qdash.workflow.service.steps.two_qubit import TwoQubit
 
 

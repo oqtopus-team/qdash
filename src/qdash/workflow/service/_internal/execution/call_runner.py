@@ -11,7 +11,7 @@ Two execution shapes exist, and they keep their own synchronization:
   hardware experiment measures the qubits together.
 
 :mod:`.mux_calls` combines both for the qubits of whole MUXes. A step boundary is the
-all-target barrier: the pipeline finishes a step's Execution before the next step starts.
+all-target barrier: the run finishes a step's Execution before the next step starts.
 :mod:`.call_results` defines the shape of the results.
 """
 

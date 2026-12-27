@@ -35,7 +35,7 @@ have readout and qubit frequencies from the current cooldown.
 List the templates with `qdash_query` action `flow_templates`, and read one with action
 `flow_template` and its `templateId`. Check `qdash_list_flows` for a flow the user already saved
 from a template; run that flow when it matches the plan. Read each task's purpose and
-prerequisites with `qdash_get_pipeline_catalog` and `taskNames`, and its physics, expected
+prerequisites with `qdash_get_calibration_catalog` and `taskNames`, and its physics, expected
 figures, and failure modes with `qdash_get_task_knowledge`.
 
 Available procedures and their ordering conditions:
@@ -165,8 +165,8 @@ Triage spectroscopy results from their outputs before spending evaluations or ha
    `analysis` with `resolved_by_reanalysis`; name the confirming run of step 4 as the finding's
    next step.
 4. Confirm a verified candidate on hardware with a targeted Stored Plan before relying on it.
-   Build a short spec, store it with `qdash_create_pipeline_plan`, and run it with a direct
-   `qdash_run_pipeline` call and its `planId`:
+   Build a short spec, store it with `qdash_create_calibration_plan`, and run it with a direct
+   `qdash_run_calibration` call and its `planId`:
    - A reanalyzed qubit: `CheckControlAmplitude` with
      `input: {"control_frequency": <coarse_qubit_frequency>, "coarse_control_amplitude": <coarse_control_amplitude>}`,
      then `CheckAdaptiveChevron`. When both complete, they store the refined outputs:
@@ -196,12 +196,12 @@ list what is missing in `evidence_gaps`.
 ## Running
 
 Saved flows run with `qdash_execute_flow`; a template the user has not saved can be saved with
-`qdash_save_flow` or reproduced as a pipeline as the `qdash` skill describes. Both paths are
+`qdash_save_flow` or reproduced as a calibration run as the `qdash` skill describes. Both paths are
 confirmation-gated, take the project execution lock, and write the results of completed tasks to
 QDash directly, including for qubits whose later tasks fail. Run a sequence the user approved
 template by template, and inspect each result before starting the next.
 
-Use a pipeline in place of a template only after checking that it preserves the template's
+Use a calibration run in place of a template only after checking that it preserves the template's
 configuration, session boundaries, target selection, failure filtering, and coupling schedule
-semantics. Validate the resulting spec with `qdash_plan_pipeline` before execution. If those
+semantics. Validate the resulting spec with `qdash_validate_calibration_spec` before execution. If those
 semantics cannot be represented, use the saved template flow.

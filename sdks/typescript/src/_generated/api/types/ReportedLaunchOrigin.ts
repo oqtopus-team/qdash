@@ -7,7 +7,7 @@ import type * as QDashApi from "../index.js";
  */
 export interface ReportedLaunchOrigin {
     source: QDashApi.LaunchSource;
-    /** The tool that made the request, such as qdash_run_pipeline */
+    /** The tool that made the request, such as qdash_run_calibration */
     tool: string;
     /** The host or package that reports it, such as pi-qdash; empty when unnamed */
     client?: string | undefined;

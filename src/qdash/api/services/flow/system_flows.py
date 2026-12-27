@@ -1,8 +1,8 @@
-"""Launches of the system flows: single task, calibration pipeline, agent candidate apply.
+"""Launches of the system flows: single task, calibration run, agent candidate apply.
 
 These deployments are registered by the worker under fixed names, so a launch resolves the
 deployment by name and sends the fixed parameters of ``flow.types``. The single-task and
-pipeline deployments exist once per work pool: a run resolves the copy on its backend's
+calibration run deployments exist once per work pool: a run resolves the copy on its backend's
 pool (``plugins.yaml`` ``work_pool``), which that pool's worker registered at startup.
 The agent candidate apply deployment is not backend-bound and stays on the default pool.
 """
@@ -20,13 +20,13 @@ from qdash.api.services.flow.agent_apply import (
     agent_apply_parameters,
 )
 from qdash.api.services.flow.dispatch import (
-    PIPELINE_DEPLOYMENT,
-    PIPELINE_UNAVAILABLE,
+    CALIBRATION_RUN_DEPLOYMENT,
+    CALIBRATION_RUN_UNAVAILABLE,
     SINGLE_TASK_DEPLOYMENT,
     approved_plan_contract,
     backend_deployment,
     calibration_note_of,
-    calibration_pipeline_parameters,
+    calibration_run_parameters,
     execute_response,
     first_step_name,
     single_task_context,
@@ -49,7 +49,7 @@ logger = logging.getLogger("uvicorn.app")
 
 # Codes of unexpected system flow dispatch failures; the handler logs the cause under an ID.
 FLOW_TASK_DISPATCH_FAILED = "flow_task_dispatch_failed"
-PIPELINE_DISPATCH_FAILED = "pipeline_dispatch_failed"
+CALIBRATION_RUN_DISPATCH_FAILED = "calibration_run_dispatch_failed"
 AGENT_APPLY_DISPATCH_FAILED = "agent_apply_dispatch_failed"
 
 _SYSTEM_DEPLOYMENT_UNAVAILABLE = (
@@ -152,7 +152,7 @@ class SystemFlowLauncher:
             calibration_run,
         )
 
-    async def execute_calibration_pipeline(
+    async def execute_calibration_spec(
         self,
         *,
         spec: dict[str, Any],
@@ -165,12 +165,12 @@ class SystemFlowLauncher:
         calibration_run: RunIdentity | None = None,
         approved_plan: ApprovedPlanContract | None = None,
     ) -> ExecuteFlowResponse:
-        """Run a validated pipeline spec through the system pipeline deployment.
+        """Run a validated calibration spec through the system calibration run deployment.
 
-        The caller (``CalibrationPipelineService``) has already validated the
+        The caller (``CalibrationRunService``) has already validated the
         spec; this only claims the execution lock, creates the Prefect run, and
         pre-creates the execution row, exactly as a saved flow would.
-        ``approved_plan`` (``ApprovedPipelinePlan`` as JSON) is passed for a run of a stored
+        ``approved_plan`` (``ApprovedCalibrationPlan`` as JSON) is passed for a run of a stored
         plan, so the worker checks the run against it before measuring; a spec run sends none.
         """
         if approved_plan is not None:
@@ -178,10 +178,10 @@ class SystemFlowLauncher:
             # schema was checked, never to one that would ignore the approval.
             deployment_id = await self.approved_plan_deployment(backend_name)
         else:
-            target = backend_deployment(PIPELINE_DEPLOYMENT, backend_name)
+            target = backend_deployment(CALIBRATION_RUN_DEPLOYMENT, backend_name)
             deployment_id = await self._system_deployment(
                 target.name,
-                unavailable_detail=target.unavailable_detail(PIPELINE_UNAVAILABLE),
+                unavailable_detail=target.unavailable_detail(CALIBRATION_RUN_UNAVAILABLE),
             )
 
         # An unnamed run stays unnamed for the worker, which then names each step's
@@ -189,7 +189,7 @@ class SystemFlowLauncher:
         run_name = flow_name or (str(spec["name"]) if spec.get("name") else None)
         name = run_name or first_step_name(spec)
         all_tags = sorted({*(tags or []), *(spec.get("tags") or [])})
-        parameters = calibration_pipeline_parameters(
+        parameters = calibration_run_parameters(
             spec=spec,
             chip_id=chip_id,
             username=username,
@@ -200,7 +200,7 @@ class SystemFlowLauncher:
             approved_plan=approved_plan,
         )
         logger.info(
-            "Executing calibration pipeline '%s' on chip %s (deployment=%s, steps=%s)",
+            "Executing calibration run '%s' on chip %s (deployment=%s, steps=%s)",
             name,
             chip_id,
             deployment_id,
@@ -222,15 +222,15 @@ class SystemFlowLauncher:
             )
         except FlowDispatchError as exc:
             raise OperationFailedError(
-                code=PIPELINE_DISPATCH_FAILED,
-                message=f"Failed to execute calibration pipeline '{name}'",
+                code=CALIBRATION_RUN_DISPATCH_FAILED,
+                message=f"Failed to execute calibration run '{name}'",
             ) from exc
 
-        logger.info("Pipeline flow run created: %s", result.flow_run_id)
-        return execute_response(result, f"Calibration pipeline '{name}' started", calibration_run)
+        logger.info("Calibration flow run created: %s", result.flow_run_id)
+        return execute_response(result, f"Calibration run '{name}' started", calibration_run)
 
     async def approved_plan_deployment(self, backend_name: str | None = None) -> UUID:
-        """The pipeline deployment of ``backend_name``'s work pool, when it accepts an approved plan.
+        """The calibration run deployment of ``backend_name``'s work pool, when it accepts an approved plan.
 
         A stored plan's run is dispatched only to a deployment whose recorded parameter
         schema advertises ``APPROVED_PLAN_CONTRACT`` on ``approved_plan``. A deployment
@@ -241,23 +241,25 @@ class SystemFlowLauncher:
         which code a worker runs: the guarantee is that QDash never sends a stored plan to a
         deployment that did not declare it checks one.
         """
-        target = backend_deployment(PIPELINE_DEPLOYMENT, backend_name)
+        target = backend_deployment(CALIBRATION_RUN_DEPLOYMENT, backend_name)
         try:
             deployment = await self._coordinator.read_deployment(target.name)
         except SystemDeploymentUnavailable as exc:
-            raise ExternalDependencyError(target.unavailable_detail(PIPELINE_UNAVAILABLE)) from exc
+            raise ExternalDependencyError(
+                target.unavailable_detail(CALIBRATION_RUN_UNAVAILABLE)
+            ) from exc
         advertised = approved_plan_contract(deployment.parameter_schema)
         # Exactly the integer: a bool or a float that compares equal is not this contract.
         if type(advertised) is not int or advertised != APPROVED_PLAN_CONTRACT:
             found = "none" if advertised is None else repr(advertised)
             logger.error(
-                "Pipeline deployment %s does not accept approved plans (contract %s, need %s)",
+                "Calibration run deployment %s does not accept approved plans (contract %s, need %s)",
                 deployment.id,
                 found,
                 APPROVED_PLAN_CONTRACT,
             )
             raise ExternalDependencyError(
-                "The calibration pipeline deployment does not accept approved plans "
+                "The calibration run deployment does not accept approved plans "
                 f"(contract {found}, need {APPROVED_PLAN_CONTRACT}); the worker must be "
                 "restarted with the current code to register it. Nothing was started."
             )

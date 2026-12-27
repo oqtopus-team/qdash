@@ -1,4 +1,4 @@
-"""Execution services: lists, details, activity, pipeline progress, locks and cancellation."""
+"""Execution services: lists, details, activity, calibration run progress, locks and cancellation."""
 
 from qdash.api.services.execution.activity import MAX_SIX_HOUR_ACTIVITY_DAYS, day_window
 from qdash.api.services.execution.progress import by_index_ids

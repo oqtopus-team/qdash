@@ -1485,7 +1485,7 @@ class CalibrationChildKind(StrEnum):
     What a child of a calibration session is.
     """
 
-    pipeline_run = "pipeline_run"
+    run = "run"
     agent_session = "agent_session"
 
 
@@ -1495,7 +1495,7 @@ class CalibrationChildReservation(BaseModel):
 
     The reservation is pushed into the session by the same conditional update that checks the
     session is open, with the ID the child will have. The request that made it removes it
-    (``finalize``) once the child's record exists, and only then may a pipeline run be
+    (``finalize``) once the child's record exists, and only then may a run be
     launched. Closing the session clears every reservation it accepts; a request whose
     reservation was cleared undoes its child instead of starting it.
     """
@@ -1570,9 +1570,9 @@ class CalibrationGroupCounts(BaseModel):
     What a calibration session row holds, counted from its explicit records.
     """
 
-    pipeline_runs: Annotated[int, Field(title="Pipeline Runs")]
+    runs: Annotated[int, Field(title="Runs")]
     """
-    Pipeline runs recorded in the session
+    Runs recorded in the session
     """
     agent_sessions: Annotated[int, Field(title="Agent Sessions")]
     """
@@ -1686,7 +1686,33 @@ class CalibrationParameterDeleteResponse(BaseModel):
     deleted: Annotated[bool, Field(title="Deleted")] = True
 
 
-class CalibrationPipelineRunStatus(StrEnum):
+class CalibrationRecommendationRef(BaseModel):
+    """
+    The session's current recommendation: a decision's conclusion, never a status.
+    """
+
+    decision_id: Annotated[str, Field(title="Decision Id")]
+    outcome: Annotated[str, Field(title="Outcome")]
+    recommended_candidate_id: Annotated[str | None, Field(title="Recommended Candidate Id")] = None
+    recorded_at: Annotated[AwareDatetime, Field(title="Recorded At")]
+
+
+class CalibrationRunKind(StrEnum):
+    """
+    What one run launched.
+
+    ``spec``: a calibration spec (every run recorded before other kinds existed).
+    ``workflow``: a saved workflow (flow). ``task``: one catalog task, from the Task Workbench
+    or a re-execution. ``agent_action``: the task an agent session's action ran.
+    """
+
+    spec = "spec"
+    workflow = "workflow"
+    task = "task"
+    agent_action = "agent_action"
+
+
+class CalibrationRunStatus(StrEnum):
     """
     Dispatch state of one run, whatever its kind.
 
@@ -1704,32 +1730,6 @@ class CalibrationPipelineRunStatus(StrEnum):
     dispatched = "dispatched"
     rejected = "rejected"
     unknown = "unknown"
-
-
-class CalibrationRecommendationRef(BaseModel):
-    """
-    The session's current recommendation: a decision's conclusion, never a status.
-    """
-
-    decision_id: Annotated[str, Field(title="Decision Id")]
-    outcome: Annotated[str, Field(title="Outcome")]
-    recommended_candidate_id: Annotated[str | None, Field(title="Recommended Candidate Id")] = None
-    recorded_at: Annotated[AwareDatetime, Field(title="Recorded At")]
-
-
-class CalibrationRunKind(StrEnum):
-    """
-    What one run launched.
-
-    ``pipeline``: a calibration pipeline spec (every run recorded before other kinds existed).
-    ``workflow``: a saved workflow (flow). ``task``: one catalog task, from the Task Workbench
-    or a re-execution. ``agent_action``: the task an agent session's action ran.
-    """
-
-    pipeline = "pipeline"
-    workflow = "workflow"
-    task = "task"
-    agent_action = "agent_action"
 
 
 class CalibrationRunTrigger(StrEnum):
@@ -1786,6 +1786,32 @@ class CalibrationSessionStatus(StrEnum):
 
     open = "open"
     closed = "closed"
+
+
+class CalibrationSpecProblem(BaseModel):
+    """
+    One reason a spec cannot run as written.
+    """
+
+    path: Annotated[str, Field(title="Path")]
+    """
+    Where in the spec, e.g. "steps[2].tasks[0]" or "targets.qids".
+    """
+    message: Annotated[str, Field(title="Message")]
+
+
+class CalibrationSpecProblemsDetail(BaseModel):
+    """
+    Why a calibration spec was refused, with every problem found.
+    """
+
+    message: Annotated[str, Field(title="Message")]
+    problems: Annotated[list[CalibrationSpecProblem] | None, Field(title="Problems")] = None
+
+
+class Kind3(StrEnum):
+    calibration = "calibration"
+    transform = "transform"
 
 
 class CancelExecutionResponse(BaseModel):
@@ -1976,7 +2002,7 @@ class CloseCalibrationSessionRequest(BaseModel):
     """
     acknowledge_unknown_runs: Annotated[bool, Field(title="Acknowledge Unknown Runs")] = False
     """
-    Close although some pipeline runs have an unknown dispatch outcome, or some agent session starts were reserved long ago and never recorded, after checking the Execution list and the agent sessions for them. They are recorded with the closure. Such a pipeline run was admitted: it may be running or may still start after the close, which does not cancel it. Such an agent session was never admitted: if it is recorded later it is rejected and never operates.
+    Close although some runs have an unknown dispatch outcome, or some agent session starts were reserved long ago and never recorded, after checking the Execution list and the agent sessions for them. They are recorded with the closure. Such a run was admitted: it may be running or may still start after the close, which does not cancel it. Such an agent session was never admitted: if it is recorded later it is rejected and never operates.
     """
 
 
@@ -2207,6 +2233,26 @@ class CalibrationSessionId1(RootModel[str]):
     """
 
 
+class CreateCalibrationPlanRequest(BaseModel):
+    """
+    Store a validated spec as a plan that can be approved and run by reference.
+    """
+
+    chip_id: Annotated[str, Field(min_length=1, title="Chip Id")]
+    spec: Annotated[dict[str, Any], Field(title="Spec")]
+    """
+    CalibrationSpec as JSON; see GET /calibration-runs/catalog.
+    """
+    backend_name: Annotated[str | None, Field(title="Backend Name")] = None
+    """
+    Defaults to the configured backend.
+    """
+    idempotency_key: Annotated[str, Field(max_length=128, min_length=1, title="Idempotency Key")]
+    """
+    Identity of this creation, such as the tool call that asks for it. While the plan it created is stored (until seven days after the plan expires), repeating it with the same request returns that plan, or reports it expired, and repeating it with another request is a conflict; it never changes or renews that plan. After the plan is deleted the key is free again: the same key then creates a new plan with a new plan_id and review_digest that needs its own approval.
+    """
+
+
 class TrackedParameter(RootModel[str]):
     root: Annotated[str, Field(pattern="^[A-Za-z0-9_.]{1,100}$")]
 
@@ -2269,26 +2315,6 @@ class Mode(StrEnum):
 
     direct = "direct"
     planner = "planner"
-
-
-class CreatePipelinePlanRequest(BaseModel):
-    """
-    Store a validated spec as a plan that can be approved and run by reference.
-    """
-
-    chip_id: Annotated[str, Field(min_length=1, title="Chip Id")]
-    spec: Annotated[dict[str, Any], Field(title="Spec")]
-    """
-    CalibrationPipelineSpec as JSON; see GET /calibration-pipelines/catalog.
-    """
-    backend_name: Annotated[str | None, Field(title="Backend Name")] = None
-    """
-    Defaults to the configured backend.
-    """
-    idempotency_key: Annotated[str, Field(max_length=128, min_length=1, title="Idempotency Key")]
-    """
-    Identity of this creation, such as the tool call that asks for it. While the plan it created is stored (until seven days after the plan expires), repeating it with the same request returns that plan, or reports it expired, and repeating it with another request is a conflict; it never changes or renews that plan. After the plan is deleted the key is free again: the same key then creates a new plan with a new plan_id and review_digest that needs its own approval.
-    """
 
 
 class CryostatCreateRequest(BaseModel):
@@ -2916,6 +2942,13 @@ class IdempotencyKey1(RootModel[str]):
     """
 
 
+class DecisionId1(RootModel[str]):
+    root: Annotated[str, Field(max_length=200, min_length=1, title="Decision Id")]
+    """
+    With calibration_session_id: the decision of that session this run carries out, recorded before dispatch with an experiment. QDash checks it belongs to the session and records the link on the run; it grants nothing.
+    """
+
+
 class ExecuteFlowResponse(BaseModel):
     """
     Response after executing a flow.
@@ -2952,13 +2985,6 @@ class ExecuteFlowResponse(BaseModel):
     replayed: Annotated[bool, Field(title="Replayed")] = False
     """
     True when a retry returned the run an earlier request with its key started
-    """
-
-
-class DecisionId1(RootModel[str]):
-    root: Annotated[str, Field(max_length=200, min_length=1, title="Decision Id")]
-    """
-    With calibration_session_id: the decision of that session this run carries out, recorded before dispatch with an experiment. QDash checks it belongs to the session and records the link on the run; it grants nothing.
     """
 
 
@@ -3085,7 +3111,7 @@ class ExecutionAvailabilityResponse(BaseModel):
 
 
 class Via(StrEnum):
-    pipeline_run = "pipeline_run"
+    calibration_run = "calibration_run"
     agent_session = "agent_session"
 
 
@@ -3093,7 +3119,7 @@ class ExecutionCalibrationSessionLink(BaseModel):
     """
     The calibration session an execution belongs to, and the server record that says so.
 
-    ``via`` names the record: ``pipeline_run`` when the execution is a step of a pipeline run
+    ``via`` names the record: ``calibration_run`` when the execution is a step of a run
     recorded in the session (matched by project, chip, and flow run), ``agent_session`` when an
     action of an admitted agent session of the session dispatched it. Membership says what the
     work was for; it never says that an agent ran it.
@@ -3104,9 +3130,9 @@ class ExecutionCalibrationSessionLink(BaseModel):
     objective: Annotated[str, Field(title="Objective")]
     status: CalibrationSessionStatus
     via: Annotated[Via, Field(title="Via")]
-    pipeline_run_id: Annotated[str | None, Field(title="Pipeline Run Id")] = None
+    calibration_run_id: Annotated[str | None, Field(title="Calibration Run Id")] = None
     """
-    The pipeline run, when via is pipeline_run
+    The run, when via is calibration_run
     """
     agent_session_id: Annotated[str | None, Field(title="Agent Session Id")] = None
     """
@@ -3114,7 +3140,7 @@ class ExecutionCalibrationSessionLink(BaseModel):
     """
 
 
-class Kind3(StrEnum):
+class Kind4(StrEnum):
     execution = "execution"
     agent_session = "agent_session"
     calibration_session = "calibration_session"
@@ -4755,7 +4781,7 @@ class Result(StrEnum):
     series = "series"
 
 
-class Kind4(StrEnum):
+class Kind5(StrEnum):
     categorical = "categorical"
     continuous = "continuous"
 
@@ -4765,12 +4791,12 @@ class MetricLegend(BaseModel):
     Legend declared by a metric.
     """
 
-    kind: Annotated[Kind4, Field(title="Kind")]
+    kind: Annotated[Kind5, Field(title="Kind")]
     items: Annotated[list[LegendItem] | None, Field(title="Items")] = None
     stops: Annotated[list[LegendStop] | None, Field(title="Stops")] = None
 
 
-class Kind5(StrEnum):
+class Kind6(StrEnum):
     integer = "integer"
     number = "number"
     boolean = "boolean"
@@ -4784,7 +4810,7 @@ class MetricParameterInfo(BaseModel):
 
     default: Annotated[bool | int | float | str, Field(title="Default")]
     label: Annotated[str, Field(title="Label")] = ""
-    kind: Annotated[Kind5, Field(title="Kind")]
+    kind: Annotated[Kind6, Field(title="Kind")]
     min: Annotated[float | None, Field(title="Min")] = None
     max: Annotated[float | None, Field(title="Max")] = None
     step: Annotated[float | None, Field(title="Step")] = None
@@ -5520,32 +5546,6 @@ class PasswordResetResponse(BaseModel):
 
     message: Annotated[str, Field(title="Message")]
     initial_password: Annotated[str, Field(title="Initial Password")]
-
-
-class PipelineProblem(BaseModel):
-    """
-    One reason a spec cannot run as written.
-    """
-
-    path: Annotated[str, Field(title="Path")]
-    """
-    Where in the spec, e.g. "steps[2].tasks[0]" or "targets.qids".
-    """
-    message: Annotated[str, Field(title="Message")]
-
-
-class PipelineProblemsDetail(BaseModel):
-    """
-    Why a calibration pipeline spec was refused, with every problem found.
-    """
-
-    message: Annotated[str, Field(title="Message")]
-    problems: Annotated[list[PipelineProblem] | None, Field(title="Problems")] = None
-
-
-class Kind6(StrEnum):
-    calibration = "calibration"
-    transform = "transform"
 
 
 class PluginAgentToolInfo(BaseModel):
@@ -6721,7 +6721,7 @@ class ReportedLaunchOrigin(BaseModel):
     """
     What a caller reports started a run.
 
-    ``agent_tool``: a tool of an agent host, such as pi-qdash's ``qdash_run_pipeline``, made
+    ``agent_tool``: a tool of an agent host, such as pi-qdash's ``qdash_run_calibration``, made
     the request with the user's sign-in after the user approved it.
     """
     tool: Annotated[
@@ -6729,7 +6729,7 @@ class ReportedLaunchOrigin(BaseModel):
         Field(max_length=100, min_length=1, pattern="^[A-Za-z0-9_.:-]+$", title="Tool"),
     ]
     """
-    The tool that made the request, such as qdash_run_pipeline
+    The tool that made the request, such as qdash_run_calibration
     """
     client: Annotated[
         str, Field(max_length=100, pattern="^[A-Za-z0-9_.:@/ -]*$", title="Client")
@@ -6795,7 +6795,7 @@ class Kind7(StrEnum):
     transform = "transform"
 
 
-class ResolvedPipelineTargets(BaseModel):
+class ResolvedCalibrationTargets(BaseModel):
     """
     The starting targets after chip lookup.
     """
@@ -8446,6 +8446,22 @@ class UserWithToken(BaseModel):
     initial_password: Annotated[str | None, Field(title="Initial Password")] = None
 
 
+class ValidateCalibrationSpecRequest(BaseModel):
+    """
+    A spec to check against the project, chip, and backend.
+    """
+
+    chip_id: Annotated[str, Field(min_length=1, title="Chip Id")]
+    spec: Annotated[dict[str, Any], Field(title="Spec")]
+    """
+    CalibrationSpec as JSON; see GET /calibration-runs/catalog.
+    """
+    backend_name: Annotated[str | None, Field(title="Backend Name")] = None
+    """
+    Defaults to the configured backend.
+    """
+
+
 class ValidateFileRequest(BaseModel):
     """
     Request model for validating file content.
@@ -8463,22 +8479,6 @@ class ValidateFileResponse(BaseModel):
     valid: Annotated[bool, Field(title="Valid")]
     message: Annotated[str, Field(title="Message")]
     error: Annotated[str | None, Field(title="Error")] = None
-
-
-class ValidatePipelineRequest(BaseModel):
-    """
-    A spec to check against the project, chip, and backend.
-    """
-
-    chip_id: Annotated[str, Field(min_length=1, title="Chip Id")]
-    spec: Annotated[dict[str, Any], Field(title="Spec")]
-    """
-    CalibrationPipelineSpec as JSON; see GET /calibration-pipelines/catalog.
-    """
-    backend_name: Annotated[str | None, Field(title="Backend Name")] = None
-    """
-    Defaults to the configured backend.
-    """
 
 
 class ValidationError(BaseModel):
@@ -8516,7 +8516,7 @@ class QdashApiSchemasAdminProjectListResponse(BaseModel):
 class StepId(RootModel[str]):
     root: Annotated[str, Field(pattern="^[a-z][a-z0-9_]{0,63}$", title="Step Id")]
     """
-    Identifier of this step, unique within the pipeline; filters reference it. Defaults to the step's name. Set it when a pipeline runs the same step type twice.
+    Identifier of this step, unique within the spec; filters reference it. Defaults to the step's name. Set it when a spec runs the same step type twice.
     """
 
 
@@ -8550,7 +8550,7 @@ class BringUpStep(BaseModel):
     type: Annotated[Literal["BringUp"], Field(title="Type")]
     step_id: Annotated[StepId | None, Field(title="Step Id")] = None
     """
-    Identifier of this step, unique within the pipeline; filters reference it. Defaults to the step's name. Set it when a pipeline runs the same step type twice.
+    Identifier of this step, unique within the spec; filters reference it. Defaults to the step's name. Set it when a spec runs the same step type twice.
     """
     tasks: Annotated[list[TaskCall] | None, Field(title="Tasks")] = None
     """
@@ -8571,6 +8571,39 @@ class BringUpStep(BaseModel):
     ] = None
     """
     parallel_batch only: the most worker processes the step's MUX chunks run in. Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value.
+    """
+
+
+class Pair(RootModel[list[str]]):
+    root: Annotated[list[str], Field(max_length=2, min_length=2)]
+
+
+class CalibrationSpecTargets(BaseModel):
+    """
+    Which qubits or couplings the spec starts from.
+
+    Set exactly one of qids, mux_ids and pairs to a nonempty list without duplicates.
+    exclude_qids may be nonempty only with mux_ids.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    qids: Annotated[list[str] | None, Field(title="Qids")] = None
+    """
+    Qubit ids as QDash lists them, e.g. ["0", "1"]. Set exactly one of qids, mux_ids and pairs, as a nonempty list without duplicates.
+    """
+    mux_ids: Annotated[list[int] | None, Field(title="Mux Ids")] = None
+    """
+    MUX ids; every qubit of each MUX is a target. Set exactly one of qids, mux_ids and pairs, as a nonempty list without duplicates.
+    """
+    pairs: Annotated[list[Pair] | None, Field(title="Pairs")] = None
+    """
+    Directed coupling pairs [control, target], e.g. [["0", "1"], ["4", "5"]]; the candidate qubits are their qubits and the candidate couplings the pairs, in that direction. Set exactly one of qids, mux_ids and pairs.
+    """
+    exclude_qids: Annotated[list[str], Field(title="Exclude Qids")] = []
+    """
+    Qubits to leave out of the MUX targets. Must be empty with qids or pairs.
     """
 
 
@@ -8742,7 +8775,7 @@ class MetricScriptPanelConfig(BaseModel):
 class StepId2(RootModel[str]):
     root: Annotated[str, Field(pattern="^[a-z][a-z0-9_]{0,63}$", title="Step Id")]
     """
-    Identifier of this step, unique within the pipeline; filters reference it. Defaults to "one_qubit". Set it when a pipeline runs the same step type twice.
+    Identifier of this step, unique within the spec; filters reference it. Defaults to "one_qubit". Set it when a spec runs the same step type twice.
     """
 
 
@@ -8763,7 +8796,7 @@ class OneQubitStep(BaseModel):
     """
     The listed qubit task calls, in order, on every candidate qubit.
 
-    The first one-qubit step runs on the pipeline targets. After a filter or an earlier
+    The first one-qubit step runs on the spec's targets. After a filter or an earlier
     OneQubit or BringUp step it runs on the current candidate qubits.
     """
 
@@ -8773,7 +8806,7 @@ class OneQubitStep(BaseModel):
     type: Annotated[Literal["OneQubit"], Field(title="Type")]
     step_id: Annotated[StepId2 | None, Field(title="Step Id")] = None
     """
-    Identifier of this step, unique within the pipeline; filters reference it. Defaults to "one_qubit". Set it when a pipeline runs the same step type twice.
+    Identifier of this step, unique within the spec; filters reference it. Defaults to "one_qubit". Set it when a spec runs the same step type twice.
     """
     tasks: Annotated[list[TaskCall], Field(min_length=1, title="Tasks")]
     """
@@ -8798,39 +8831,6 @@ class OneQubitStep(BaseModel):
     ] = None
     """
     parallel_batch only: the most worker processes the step's MUX chunks run in. Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value.
-    """
-
-
-class Pair(RootModel[list[str]]):
-    root: Annotated[list[str], Field(max_length=2, min_length=2)]
-
-
-class PipelineTargets(BaseModel):
-    """
-    Which qubits or couplings the pipeline starts from.
-
-    Set exactly one of qids, mux_ids and pairs to a nonempty list without duplicates.
-    exclude_qids may be nonempty only with mux_ids.
-    """
-
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    qids: Annotated[list[str] | None, Field(title="Qids")] = None
-    """
-    Qubit ids as QDash lists them, e.g. ["0", "1"]. Set exactly one of qids, mux_ids and pairs, as a nonempty list without duplicates.
-    """
-    mux_ids: Annotated[list[int] | None, Field(title="Mux Ids")] = None
-    """
-    MUX ids; every qubit of each MUX is a target. Set exactly one of qids, mux_ids and pairs, as a nonempty list without duplicates.
-    """
-    pairs: Annotated[list[Pair] | None, Field(title="Pairs")] = None
-    """
-    Directed coupling pairs [control, target], e.g. [["0", "1"], ["4", "5"]]; the candidate qubits are their qubits and the candidate couplings the pairs, in that direction. Set exactly one of qids, mux_ids and pairs.
-    """
-    exclude_qids: Annotated[list[str], Field(title="Exclude Qids")] = []
-    """
-    Qubits to leave out of the MUX targets. Must be empty with qids or pairs.
     """
 
 
@@ -8865,7 +8865,7 @@ class TaskSettings(BaseModel):
 class StepId3(RootModel[str]):
     root: Annotated[str, Field(pattern="^[a-z][a-z0-9_]{0,63}$", title="Step Id")]
     """
-    Identifier of this step, unique within the pipeline; filters reference it. Defaults to "two_qubit". Set it when a pipeline runs the same step type twice.
+    Identifier of this step, unique within the spec; filters reference it. Defaults to "two_qubit". Set it when a spec runs the same step type twice.
     """
 
 
@@ -8904,7 +8904,7 @@ class TwoQubitStep(BaseModel):
     type: Annotated[Literal["TwoQubit"], Field(title="Type")]
     step_id: Annotated[StepId3 | None, Field(title="Step Id")] = None
     """
-    Identifier of this step, unique within the pipeline; filters reference it. Defaults to "two_qubit". Set it when a pipeline runs the same step type twice.
+    Identifier of this step, unique within the spec; filters reference it. Defaults to "two_qubit". Set it when a spec runs the same step type twice.
     """
     tasks: Annotated[list[TaskCall], Field(min_length=1, title="Tasks")]
     """
@@ -9040,7 +9040,7 @@ class AgentAuditEvent(BaseModel):
     """
     kind: Annotated[str, Field(title="Kind")]
     """
-    session_created, action_proposed, measurement, evaluation, decision, candidate_commit, candidate_set_commit, backend_apply, intervention_opened, intervention_response, intervention_resumed, resume_outcome, or session_stopped; a calibration session's audit adds pipeline_requested, pipeline_dispatch, agent_session_linked, and session_closed
+    session_created, action_proposed, measurement, evaluation, decision, candidate_commit, candidate_set_commit, backend_apply, intervention_opened, intervention_response, intervention_resumed, resume_outcome, or session_stopped; a calibration session's audit adds run_requested, run_dispatch, agent_session_linked, and session_closed
     """
     summary: Annotated[str, Field(title="Summary")]
     """
@@ -9072,9 +9072,9 @@ class AgentAuditEvent(BaseModel):
     evaluation_id: Annotated[str | None, Field(title="Evaluation Id")] = None
     intervention_id: Annotated[str | None, Field(title="Intervention Id")] = None
     decision_id: Annotated[str | None, Field(title="Decision Id")] = None
-    pipeline_run_id: Annotated[str | None, Field(title="Pipeline Run Id")] = None
+    calibration_run_id: Annotated[str | None, Field(title="Calibration Run Id")] = None
     """
-    The calibration session pipeline run the event belongs to, if any
+    The run of the calibration session the event belongs to, if any
     """
     agent_session_id: Annotated[str | None, Field(title="Agent Session Id")] = None
     """
@@ -9625,7 +9625,7 @@ class CalibrationAuditSessionHeader(BaseModel):
     created_by: Annotated[str, Field(title="Created By")]
     created_at: Annotated[AwareDatetime, Field(title="Created At")]
     status: CalibrationSessionStatus
-    pipeline_run_total: Annotated[int, Field(title="Pipeline Run Total")]
+    run_total: Annotated[int, Field(title="Run Total")]
     agent_session_total: Annotated[int, Field(title="Agent Session Total")]
     decision_total: Annotated[int, Field(title="Decision Total")]
 
@@ -9654,7 +9654,7 @@ class CalibrationExperimentMeasurement(BaseModel):
     """
 
     evidence_status: Annotated[EvidenceStatus, Field(title="Evidence Status")]
-    pipeline_dispatch_status: CalibrationPipelineRunStatus | None = None
+    run_dispatch_status: CalibrationRunStatus | None = None
     execution_ids: Annotated[list[str] | None, Field(title="Execution Ids")] = None
     tasks: Annotated[list[CalibrationMeasuredTask] | None, Field(title="Tasks")] = None
     measurements: Annotated[
@@ -9720,7 +9720,7 @@ class CalibrationExperimentRow(BaseModel):
     """
     model: AgentModelIdentity | None = None
     recorded_at: Annotated[AwareDatetime, Field(title="Recorded At")]
-    pipeline_run_id: Annotated[str | None, Field(title="Pipeline Run Id")] = None
+    calibration_run_id: Annotated[str | None, Field(title="Calibration Run Id")] = None
     parameter_checks: Annotated[
         list[CalibrationParameterCheck] | None, Field(title="Parameter Checks")
     ] = None
@@ -9729,7 +9729,7 @@ class CalibrationExperimentRow(BaseModel):
 
 class CalibrationLatestRequestedRun(BaseModel):
     """
-    The session's most recently requested pipeline run and its recorded execution outcome.
+    The session's most recently requested run and its recorded execution outcome.
 
     "Latest" is the order QDash recorded the requests in (``requested_at``), not the order runs
     finished or wrote: a run requested earlier may complete later. QDash keeps no authoritative
@@ -9744,9 +9744,9 @@ class CalibrationLatestRequestedRun(BaseModel):
     session are not considered.
     """
 
-    pipeline_run_id: Annotated[str, Field(title="Pipeline Run Id")]
+    calibration_run_id: Annotated[str, Field(title="Calibration Run Id")]
     requested_at: Annotated[AwareDatetime, Field(title="Requested At")]
-    dispatch_status: CalibrationPipelineRunStatus
+    dispatch_status: CalibrationRunStatus
     execution_outcome: Annotated[ExecutionOutcome, Field(title="Execution Outcome")]
     decision_id: Annotated[str | None, Field(title="Decision Id")] = None
     """
@@ -9769,6 +9769,22 @@ class CalibrationLatestRequestedRun(BaseModel):
     """
     Facts QDash does not record and this view therefore cannot state
     """
+
+
+class CalibrationPlanUnprocessableResponse(BaseModel):
+    """
+    The 422 body of the stored-plan endpoints.
+
+    ``detail`` is a list when the request body does not match its schema, an object with
+    ``problems`` when the spec is not valid or its targets cannot be resolved, and a message
+    when the request does not match the plan (another chip or backend) or its calibration
+    session is on another chip.
+    """
+
+    detail: Annotated[
+        list[RequestFieldError] | CalibrationSpecProblemsDetail | str,
+        Field(title="Detail"),
+    ]
 
 
 class CalibrationSessionAuditResponse(BaseModel):
@@ -9814,7 +9830,7 @@ class CalibrationSessionGroupSummary(BaseModel):
     closed_at: Annotated[AwareDatetime | None, Field(title="Closed At")] = None
     targets: Annotated[list[str] | None, Field(title="Targets")] = None
     """
-    Qubits the session's records name: resolved pipeline targets, agent session policies, and experiment targets of its decisions; empty when none is recorded
+    Qubits the session's records name: resolved run targets, agent session policies, and experiment targets of its decisions; empty when none is recorded
     """
     counts: CalibrationGroupCounts
     first_activity_at: Annotated[AwareDatetime, Field(title="First Activity At")]
@@ -9877,7 +9893,7 @@ class CalibrationSessionResponse(BaseModel):
         list[str] | None, Field(title="Closed With Unknown Runs")
     ] = None
     """
-    Pipeline runs whose dispatch outcome was unknown when it was closed
+    Runs whose dispatch outcome was unknown when it was closed
     """
     closed_with_unknown_starts: Annotated[
         list[CalibrationChildReservation] | None,
@@ -9885,6 +9901,37 @@ class CalibrationSessionResponse(BaseModel):
     ] = None
     """
     Agent session starts reserved long ago and never recorded when it was closed. One recorded later is rejected (calibration_admission: rejected) and never operates.
+    """
+
+
+class CalibrationStepTypeInfo(BaseModel):
+    """
+    One step type an agent may use.
+    """
+
+    type: Annotated[str, Field(title="Type")]
+    kind: Annotated[Kind3, Field(title="Kind")]
+    description: Annotated[str, Field(title="Description")]
+    requires: Annotated[list[str], Field(title="Requires")]
+    """
+    Context keys earlier steps must provide.
+    """
+    provides: Annotated[list[str], Field(title="Provides")]
+    task_scope: Annotated[str | None, Field(title="Task Scope")]
+    """
+    "qubit" or "coupling" for steps that run tasks.
+    """
+    default_step_id: Annotated[str | None, Field(title="Default Step Id")] = None
+    """
+    step_id of a calibration step that sets none.
+    """
+    default_tasks: Annotated[list[TaskCall], Field(title="Default Tasks")]
+    """
+    Calls the step runs without tasks; empty for steps that require tasks.
+    """
+    step_metrics: Annotated[list[str] | None, Field(title="Step Metrics")] = None
+    """
+    Metrics FilterByMetric can read from the step itself.
     """
 
 
@@ -10594,7 +10641,7 @@ class EvaluationRunSummary(BaseModel):
     """
 
 
-class ExecutePipelinePlanRequest(BaseModel):
+class ExecuteCalibrationPlanRequest(BaseModel):
     """
     Run a stored plan exactly as it was reviewed.
     """
@@ -10630,19 +10677,19 @@ class ExecutePipelinePlanRequest(BaseModel):
     """
     reported_origin: ReportedLaunchOrigin | None = None
     """
-    As for POST /calibration-pipelines/execute: stored as reported.
+    As for POST /calibration-runs/execute: stored as reported.
     """
 
 
-class ExecutePipelineRequest(BaseModel):
+class ExecuteCalibrationSpecRequest(BaseModel):
     """
-    Dispatch one pipeline run with a separate execution for each step reached.
+    Run a calibration spec, with a separate execution for each step reached.
     """
 
     chip_id: Annotated[str, Field(min_length=1, title="Chip Id")]
     spec: Annotated[dict[str, Any], Field(title="Spec")]
     """
-    CalibrationPipelineSpec as JSON; see GET /calibration-pipelines/catalog.
+    CalibrationSpec as JSON; see GET /calibration-runs/catalog.
     """
     backend_name: Annotated[str | None, Field(title="Backend Name")] = None
     """
@@ -10743,11 +10790,11 @@ class ExecutionResponseSummary(BaseModel):
     """
     calibration_session: ExecutionCalibrationSessionLink | None = None
     """
-    The calibration session this execution belongs to, from QDash's own records: a pipeline run recorded in it, or an action of an agent session admitted to it. Null when no record relates it, or when records disagree on the session
+    The calibration session this execution belongs to, from QDash's own records: a run recorded in it, or an action of an agent session admitted to it. Null when no record relates it, or when records disagree on the session
     """
     reported_origin: ReportedLaunchOrigin | None = None
     """
-    How the caller that launched this execution's pipeline said it was started, such as an agent tool. Client reported, not verified by QDash; null when nothing was reported. The recorded user is still the one whose sign-in started it
+    How the caller that launched this execution's run said it was started, such as an agent tool. Client reported, not verified by QDash; null when nothing was reported. The recorded user is still the one whose sign-in started it
     """
 
 
@@ -11744,96 +11791,6 @@ class ParameterHistoryResponse(BaseModel):
     total_versions: Annotated[int, Field(title="Total Versions")]
 
 
-class PipelinePlanUnprocessableResponse(BaseModel):
-    """
-    The 422 body of the stored-plan endpoints.
-
-    ``detail`` is a list when the request body does not match its schema, an object with
-    ``problems`` when the spec is not valid or its targets cannot be resolved, and a message
-    when the request does not match the plan (another chip or backend) or its calibration
-    session is on another chip.
-    """
-
-    detail: Annotated[list[RequestFieldError] | PipelineProblemsDetail | str, Field(title="Detail")]
-
-
-class PipelineStepProgress(BaseModel):
-    """
-    One planned step of a pipeline run and how far its execution got.
-
-    Every step the run reaches, calibration or transform, has its own execution.
-    """
-
-    index: Annotated[int, Field(title="Index")]
-    """
-    1-based position in the pipeline spec
-    """
-    name: Annotated[str, Field(title="Name")]
-    step_id: Annotated[str | None, Field(title="Step Id")] = None
-    """
-    Plan-scoped step id; null for transforms and older runs
-    """
-    key: Annotated[str, Field(title="Key")] = ""
-    """
-    Identifier of this step occurrence in the plan: the step_id of a calibration step; a transform's name, suffixed with its index when the name repeats
-    """
-    type: Annotated[str, Field(title="Type")] = ""
-    kind: Annotated[str, Field(title="Kind")] = "calibration"
-    """
-    "calibration" or "transform"
-    """
-    execution_id: Annotated[str | None, Field(title="Execution Id")] = None
-    """
-    The step's own execution, once it has started
-    """
-    status: Annotated[str, Field(title="Status")]
-    """
-    The execution status; "pending" before the step starts while the run may still reach it; "skipped" when the run ended without reaching it; "not_recorded" for a transform of a run recorded before transform steps had executions
-    """
-    transform: TransformStepRecord | None = None
-    """
-    A transform step's recorded outcome: candidates kept and excluded with reasons, or the CR groups planned; null for calibration steps and unfinished transforms
-    """
-    task_total: Annotated[int, Field(title="Task Total")] = 0
-    task_finished: Annotated[int, Field(title="Task Finished")] = 0
-    task_failed: Annotated[int, Field(title="Task Failed")] = 0
-    figure_paths: Annotated[list[str] | None, Field(title="Figure Paths")] = None
-    """
-    Figures of the step's finished tasks, in task order
-    """
-
-
-class PipelineStepTypeInfo(BaseModel):
-    """
-    One step type an agent may use.
-    """
-
-    type: Annotated[str, Field(title="Type")]
-    kind: Annotated[Kind6, Field(title="Kind")]
-    description: Annotated[str, Field(title="Description")]
-    requires: Annotated[list[str], Field(title="Requires")]
-    """
-    Context keys earlier steps must provide.
-    """
-    provides: Annotated[list[str], Field(title="Provides")]
-    task_scope: Annotated[str | None, Field(title="Task Scope")]
-    """
-    "qubit" or "coupling" for steps that run tasks.
-    """
-    default_step_id: Annotated[str | None, Field(title="Default Step Id")] = None
-    """
-    step_id of a calibration step that sets none.
-    """
-    default_tasks: Annotated[list[TaskCall], Field(title="Default Tasks")]
-    """
-    Calls the step runs without tasks; empty for steps that require tasks.
-    """
-    step_metrics: Annotated[list[str] | None, Field(title="Step Metrics")] = None
-    """
-    Metrics FilterByMetric can read from the step itself.
-    """
-
-
 class ProjectImportListResponse(BaseModel):
     """
     Recent imports into a project, newest first.
@@ -11957,7 +11914,7 @@ class RecordCalibrationDecisionRequest(BaseModel):
     Record a decision in a calibration session's audit, as an agent session decision is.
 
     The text fields are the recorder's statements, recorded as given. QDash checks that every
-    cited pipeline run and decision belongs to the session and every cited task result is on
+    cited run and decision belongs to the session and every cited task result is on
     its chip (and on the experiment's target), and freezes what its records say about them.
     Record ``experiment`` before dispatching the run it proposes, then start the run with this
     decision's ID. ``conclusion`` needs next_action complete or stop.
@@ -11978,7 +11935,7 @@ class RecordCalibrationDecisionRequest(BaseModel):
         list[EvidenceRunId] | None, Field(max_length=20, title="Evidence Run Ids")
     ] = None
     """
-    Pipeline runs of this session
+    Runs of this session
     """
     evidence_task_ids: Annotated[
         list[EvidenceTaskId] | None, Field(max_length=50, title="Evidence Task Ids")
@@ -12034,6 +11991,52 @@ class RetryEvaluationRunResponse(BaseModel):
 
     run: EvaluationRunSummary
     retried: Annotated[int, Field(title="Retried")]
+
+
+class RunStepProgress(BaseModel):
+    """
+    One planned step of a run and how far its execution got.
+
+    Every step the run reaches, calibration or transform, has its own execution.
+    """
+
+    index: Annotated[int, Field(title="Index")]
+    """
+    1-based position in the calibration spec
+    """
+    name: Annotated[str, Field(title="Name")]
+    step_id: Annotated[str | None, Field(title="Step Id")] = None
+    """
+    Plan-scoped step id; null for transforms and older runs
+    """
+    key: Annotated[str, Field(title="Key")] = ""
+    """
+    Identifier of this step occurrence in the plan: the step_id of a calibration step; a transform's name, suffixed with its index when the name repeats
+    """
+    type: Annotated[str, Field(title="Type")] = ""
+    kind: Annotated[str, Field(title="Kind")] = "calibration"
+    """
+    "calibration" or "transform"
+    """
+    execution_id: Annotated[str | None, Field(title="Execution Id")] = None
+    """
+    The step's own execution, once it has started
+    """
+    status: Annotated[str, Field(title="Status")]
+    """
+    The execution status; "pending" before the step starts while the run may still reach it; "skipped" when the run ended without reaching it; "not_recorded" for a transform of a run recorded before transform steps had executions
+    """
+    transform: TransformStepRecord | None = None
+    """
+    A transform step's recorded outcome: candidates kept and excluded with reasons, or the CR groups planned; null for calibration steps and unfinished transforms
+    """
+    task_total: Annotated[int, Field(title="Task Total")] = 0
+    task_finished: Annotated[int, Field(title="Task Finished")] = 0
+    task_failed: Annotated[int, Field(title="Task Failed")] = 0
+    figure_paths: Annotated[list[str] | None, Field(title="Figure Paths")] = None
+    """
+    Figures of the step's finished tasks, in task order
+    """
 
 
 class RunTriageConfig(BaseModel):
@@ -12591,9 +12594,9 @@ class QdashApiSchemasProjectProjectListResponse(BaseModel):
     total: Annotated[int, Field(title="Total")]
 
 
-class CalibrationPipelineSpec(BaseModel):
+class CalibrationSpec(BaseModel):
     """
-    A complete, runnable calibration pipeline.
+    A complete, runnable calibration: targets, ordered steps, and task settings.
     """
 
     model_config = ConfigDict(
@@ -12607,7 +12610,7 @@ class CalibrationPipelineSpec(BaseModel):
     """
     Optional display name of the run. Each step's execution is named <name>_<step name> when given, and after the step alone when omitted.
     """
-    targets: PipelineTargets
+    targets: CalibrationSpecTargets
     steps: Annotated[
         list[
             Annotated[
@@ -12899,6 +12902,42 @@ class CalibrationAgentSessionChild(BaseModel):
     """
 
 
+class CalibrationCatalogResponse(BaseModel):
+    """
+    Everything needed to write a spec for this project.
+    """
+
+    backend_name: Annotated[str, Field(title="Backend Name")]
+    step_types: Annotated[list[CalibrationStepTypeInfo], Field(title="Step Types")]
+    one_qubit_execution_modes: Annotated[list[str], Field(title="One Qubit Execution Modes")]
+    """
+    Values OneQubit accepts for execution_mode; manual requires rounds.
+    """
+    two_qubit_execution_modes: Annotated[list[str], Field(title="Two Qubit Execution Modes")]
+    """
+    Values TwoQubit accepts for execution_mode; manual requires rounds.
+    """
+    tasks: Annotated[dict[str, list[str]], Field(title="Tasks")]
+    """
+    Available task names by task_type ("qubit", "coupling", ...).
+    """
+    task_documentation: Annotated[
+        dict[str, TaskDocumentation] | None, Field(title="Task Documentation")
+    ] = None
+    """
+    Guidance declared by available tasks, keyed by task name. Tasks that declare no documentation are omitted.
+    """
+    spec_version: Annotated[int, Field(title="Spec Version")]
+    """
+    The spec version this QDash accepts.
+    """
+    spec_schema: Annotated[dict[str, Any], Field(title="Spec Schema")]
+    """
+    JSON schema of CalibrationSpec.
+    """
+    example: Annotated[dict[str, Any] | None, Field(title="Example")] = None
+
+
 class CalibrationDecisionResponse(BaseModel):
     """
     One recorded decision with QDash's frozen reading of its evidence.
@@ -12931,7 +12970,7 @@ class CalibrationDecisionResponse(BaseModel):
         None
     )
     """
-    Pipeline runs that named this decision when they were started
+    Runs that named this decision when they were started
     """
     superseded_by_decision_id: Annotated[str | None, Field(title="Superseded By Decision Id")] = (
         None
@@ -12950,19 +12989,18 @@ class CalibrationGroupAgentSession(BaseModel):
     children_omitted: Annotated[int, Field(title="Children Omitted")] = 0
 
 
-class CalibrationGroupPipelineRun(BaseModel):
+class CalibrationGroupRun(BaseModel):
     """
     One run of a calibration session row, whatever it launched, with its step executions.
     """
 
     run_id: Annotated[str, Field(title="Run Id")]
-    run_kind: CalibrationRunKind = CalibrationRunKind.pipeline
+    run_kind: CalibrationRunKind = CalibrationRunKind.spec
     run_name: Annotated[str, Field(title="Run Name")] = ""
     """
-    The workflow, pipeline, or task it launched
+    The workflow, spec, or task it launched
     """
     trigger: CalibrationRunTrigger = CalibrationRunTrigger.api
-    pipeline_name: Annotated[str, Field(title="Pipeline Name")] = ""
     dispatch_status: Annotated[str, Field(title="Dispatch Status")]
     requested_by: Annotated[str, Field(title="Requested By")]
     requested_at: Annotated[AwareDatetime, Field(title="Requested At")]
@@ -13097,7 +13135,7 @@ class ExecuteFlowRequest(BaseModel):
 
     target_override: FlowTargetOverride | None = None
     """
-    Targets for this run, overriding the initial targets of every CalibrationSession.run and pipeline
+    Targets for this run, overriding the initial targets of every CalibrationSession.run
     """
     parameters: Annotated[dict[str, Any] | None, Field(title="Parameters")] = None
     """
@@ -13233,7 +13271,7 @@ class ExecutionGroupItem(BaseModel):
     calibration session with the runs and agent sessions started in it.
     """
 
-    kind: Annotated[Kind3, Field(title="Kind")]
+    kind: Annotated[Kind4, Field(title="Kind")]
     sort_at: Annotated[AwareDatetime | None, Field(title="Sort At")] = None
     """
     Time the row is ordered by: the execution start, or the session's latest activity within the day filter
@@ -13266,13 +13304,11 @@ class ExecutionGroupItem(BaseModel):
     """
     Set for a calibration session row
     """
-    pipeline_runs: Annotated[
-        list[CalibrationGroupPipelineRun] | None, Field(title="Pipeline Runs")
-    ] = None
+    runs: Annotated[list[CalibrationGroupRun] | None, Field(title="Runs")] = None
     """
-    The row's latest pipeline runs (at most 20), oldest first
+    The row's latest runs (at most 20), oldest first
     """
-    pipeline_runs_omitted: Annotated[int, Field(title="Pipeline Runs Omitted")] = 0
+    runs_omitted: Annotated[int, Field(title="Runs Omitted")] = 0
     """
     Earlier runs left out
     """
@@ -13560,68 +13596,14 @@ class MuxDetailResponse(BaseModel):
     detail: Annotated[dict[str, dict[str, MuxTask]], Field(title="Detail")]
 
 
-class PipelineCatalogResponse(BaseModel):
-    """
-    Everything needed to write a spec for this project.
-    """
-
-    backend_name: Annotated[str, Field(title="Backend Name")]
-    step_types: Annotated[list[PipelineStepTypeInfo], Field(title="Step Types")]
-    one_qubit_execution_modes: Annotated[list[str], Field(title="One Qubit Execution Modes")]
-    """
-    Values OneQubit accepts for execution_mode; manual requires rounds.
-    """
-    two_qubit_execution_modes: Annotated[list[str], Field(title="Two Qubit Execution Modes")]
-    """
-    Values TwoQubit accepts for execution_mode; manual requires rounds.
-    """
-    tasks: Annotated[dict[str, list[str]], Field(title="Tasks")]
-    """
-    Available task names by task_type ("qubit", "coupling", ...).
-    """
-    task_documentation: Annotated[
-        dict[str, TaskDocumentation] | None, Field(title="Task Documentation")
-    ] = None
-    """
-    Guidance declared by available tasks, keyed by task name. Tasks that declare no documentation are omitted.
-    """
-    spec_version: Annotated[int, Field(title="Spec Version")]
-    """
-    The spec version this QDash accepts.
-    """
-    spec_schema: Annotated[dict[str, Any], Field(title="Spec Schema")]
-    """
-    JSON schema of CalibrationPipelineSpec.
-    """
-    example: Annotated[dict[str, Any] | None, Field(title="Example")] = None
-
-
-class PipelineProgress(BaseModel):
-    """
-    A pipeline run as a whole: one execution per step it reached, same flow run.
-
-    ``status`` is the whole run's: running while any step runs or the run holds
-    the project lock between steps, otherwise the outcome of the last step.
-    """
-
-    name: Annotated[str, Field(title="Name")]
-    flow_run_id: Annotated[str, Field(title="Flow Run Id")]
-    root_execution_id: Annotated[str, Field(title="Root Execution Id")]
-    """
-    The first step's execution, as returned at dispatch
-    """
-    status: Annotated[str, Field(title="Status")]
-    steps: Annotated[list[PipelineStepProgress], Field(title="Steps")]
-
-
-class ResolvedPipelineStep(BaseModel):
+class ResolvedCalibrationStep(BaseModel):
     """
     A step as it will run: effective calls filled in from the catalog defaults.
     """
 
     index: Annotated[int, Field(title="Index")]
     """
-    1-based position in the pipeline.
+    1-based position in the spec.
     """
     type: Annotated[str, Field(title="Type")]
     name: Annotated[str, Field(title="Name")]
@@ -13648,6 +13630,24 @@ class ResolvedPipelineStep(BaseModel):
     """
     For filters: the step and call they read, or null for the default.
     """
+
+
+class RunProgress(BaseModel):
+    """
+    A run as a whole: one execution per step it reached, same flow run.
+
+    ``status`` is the whole run's: running while any step runs or the run holds
+    the project lock between steps, otherwise the outcome of the last step.
+    """
+
+    name: Annotated[str, Field(title="Name")]
+    flow_run_id: Annotated[str, Field(title="Flow Run Id")]
+    root_execution_id: Annotated[str, Field(title="Root Execution Id")]
+    """
+    The first step's execution, as returned at dispatch
+    """
+    status: Annotated[str, Field(title="Status")]
+    steps: Annotated[list[RunStepProgress], Field(title="Steps")]
 
 
 class RunTriageState(BaseModel):
@@ -13712,7 +13712,7 @@ class TaskHistoryResponse(BaseModel):
     data: Annotated[dict[str, TaskResult], Field(title="Data")]
 
 
-class ValidatePipelineResponse(BaseModel):
+class ValidateCalibrationSpecResponse(BaseModel):
     """
     Whether the spec can run, and what it would do.
 
@@ -13721,8 +13721,8 @@ class ValidatePipelineResponse(BaseModel):
     """
 
     valid: Annotated[bool, Field(title="Valid")]
-    problems: Annotated[list[PipelineProblem] | None, Field(title="Problems")] = None
-    warnings: Annotated[list[PipelineProblem] | None, Field(title="Warnings")] = None
+    problems: Annotated[list[CalibrationSpecProblem] | None, Field(title="Problems")] = None
+    warnings: Annotated[list[CalibrationSpecProblem] | None, Field(title="Warnings")] = None
     """
     Allowed but probably unintended choices.
     """
@@ -13739,8 +13739,8 @@ class ValidatePipelineResponse(BaseModel):
     """
     Digest of the validated spec, stored as note.pipeline.spec_digest on each step execution. Task results carry the worker's resolved-plan digest (note.calibration_plan.digest) in invocation.plan_digest.
     """
-    targets: ResolvedPipelineTargets | None = None
-    steps: Annotated[list[ResolvedPipelineStep] | None, Field(title="Steps")] = None
+    targets: ResolvedCalibrationTargets | None = None
+    steps: Annotated[list[ResolvedCalibrationStep] | None, Field(title="Steps")] = None
     task_run_count: Annotated[int, Field(title="Task Run Count")] = 0
     """
     Task calls per target qubit or coupling.
@@ -13769,7 +13769,63 @@ class AgentSessionGraphResponse(BaseModel):
     notes: Annotated[list[str], Field(title="Notes")]
 
 
-class CalibrationPipelineRunResponse(BaseModel):
+class CalibrationPlanResponse(BaseModel):
+    """
+    A stored plan and everything an approval of it covers.
+
+    A plan starts nothing and grants nothing. ``review_digest`` is a full, versioned SHA-256
+    of the review content: the normalized spec with every default task list written out,
+    the qubits its targets resolve to when the run starts, the resolved calls of every step,
+    and the run defaults. Running the plan names that digest, so the run is the plan that
+    was reviewed. Filters and CR schedules still select from results while the run goes;
+    calibration values, task code and hardware state are read when it runs.
+    """
+
+    plan_id: Annotated[str, Field(title="Plan Id")]
+    """
+    Opaque ID of the plan.
+    """
+    chip_id: Annotated[str, Field(title="Chip Id")]
+    backend_name: Annotated[str, Field(title="Backend Name")]
+    created_by: Annotated[str, Field(title="Created By")]
+    created_at: Annotated[AwareDatetime, Field(title="Created At")]
+    expires_at: Annotated[AwareDatetime, Field(title="Expires At")]
+    """
+    After this the plan cannot be executed; create a new plan instead.
+    """
+    expired: Annotated[bool, Field(title="Expired")]
+    review_version: Annotated[int, Field(title="Review Version")]
+    review_digest: Annotated[str, Field(title="Review Digest")]
+    """
+    sha256:v<version>:<hex> of the review content; pass it as expected_review_digest. Not the spec's plan_digest.
+    """
+    spec: Annotated[dict[str, Any], Field(title="Spec")]
+    """
+    The normalized spec with default task lists.
+    """
+    spec_digest: Annotated[str | None, Field(title="Spec Digest")] = None
+    """
+    The short spec digest /validate reports as plan_digest, for history.
+    """
+    targets: ResolvedCalibrationTargets | None = None
+    target_qids: Annotated[list[str], Field(title="Target Qids")]
+    """
+    The qubits the targets resolve to when the run starts (MUXes expanded).
+    """
+    steps: Annotated[list[ResolvedCalibrationStep] | None, Field(title="Steps")] = None
+    warnings: Annotated[list[CalibrationSpecProblem] | None, Field(title="Warnings")] = None
+    task_run_count: Annotated[int, Field(title="Task Run Count")] = 0
+    default_run_parameters: Annotated[
+        dict[str, Any] | None, Field(title="Default Run Parameters")
+    ] = None
+    task_parameters: Annotated[dict[str, Any] | None, Field(title="Task Parameters")] = None
+    replayed: Annotated[bool, Field(title="Replayed")] = False
+    """
+    True when a repeated creation returned the plan it stored before.
+    """
+
+
+class CalibrationRunResponse(BaseModel):
     """
     One run requested in a calibration session, with its step executions.
     """
@@ -13777,9 +13833,9 @@ class CalibrationPipelineRunResponse(BaseModel):
     run_id: Annotated[str, Field(title="Run Id")]
     calibration_session_id: Annotated[str, Field(title="Calibration Session Id")]
     chip_id: Annotated[str, Field(title="Chip Id")]
-    run_kind: CalibrationRunKind = CalibrationRunKind.pipeline
+    run_kind: CalibrationRunKind = CalibrationRunKind.spec
     """
-    What the run launched: a pipeline, a saved workflow, a task, or an agent action
+    What the run launched: a calibration spec, a saved workflow, a task, or an agent action
     """
     trigger: CalibrationRunTrigger = CalibrationRunTrigger.api
     """
@@ -13787,7 +13843,7 @@ class CalibrationPipelineRunResponse(BaseModel):
     """
     run_name: Annotated[str, Field(title="Run Name")] = ""
     """
-    The workflow or pipeline name, or the task the run launched
+    The workflow or spec name, or the task the run launched
     """
     agent_session_id: Annotated[str | None, Field(title="Agent Session Id")] = None
     """
@@ -13803,12 +13859,11 @@ class CalibrationPipelineRunResponse(BaseModel):
     """
     How the caller said it started the run (client reported, not verified); null when nothing was reported, as for a run requested directly
     """
-    dispatch_status: CalibrationPipelineRunStatus
+    dispatch_status: CalibrationRunStatus
     """
     Whether QDash launched the run: dispatching, dispatched, rejected (nothing was started), or unknown (it may have started; check the Execution list)
     """
     attempts: Annotated[int, Field(title="Attempts")]
-    pipeline_name: Annotated[str, Field(title="Pipeline Name")]
     backend_name: Annotated[str, Field(title="Backend Name")]
     flow_run_id: Annotated[str | None, Field(title="Flow Run Id")] = None
     flow_end_state: RunFlowEndState | None = None
@@ -13822,7 +13877,7 @@ class CalibrationPipelineRunResponse(BaseModel):
     error: Annotated[str, Field(title="Error")] = ""
     plan_id: Annotated[str | None, Field(title="Plan Id")] = None
     """
-    For a run of a stored calibration pipeline plan: the plan it carries out; null for a run requested with a spec
+    For a run of a stored calibration plan: the plan it carries out; null for a run requested with a spec
     """
     review_digest: Annotated[str | None, Field(title="Review Digest")] = None
     """
@@ -13830,7 +13885,7 @@ class CalibrationPipelineRunResponse(BaseModel):
     """
     requested_at: Annotated[AwareDatetime, Field(title="Requested At")]
     updated_at: Annotated[AwareDatetime, Field(title="Updated At")]
-    pipeline: PipelineProgress | None = None
+    run_progress: RunProgress | None = None
     """
     The run as a whole, from its step executions; null until its first execution exists
     """
@@ -13855,9 +13910,9 @@ class CalibrationRunStateResponse(BaseModel):
     run_id: Annotated[str, Field(title="Run Id")]
     calibration_session_id: Annotated[str, Field(title="Calibration Session Id")]
     chip_id: Annotated[str, Field(title="Chip Id")]
-    run_kind: CalibrationRunKind = CalibrationRunKind.pipeline
+    run_kind: CalibrationRunKind = CalibrationRunKind.spec
     """
-    What the run launched: a pipeline, a saved workflow, a task, or an agent action
+    What the run launched: a calibration spec, a saved workflow, a task, or an agent action
     """
     trigger: CalibrationRunTrigger = CalibrationRunTrigger.api
     """
@@ -13865,7 +13920,7 @@ class CalibrationRunStateResponse(BaseModel):
     """
     run_name: Annotated[str, Field(title="Run Name")] = ""
     """
-    The workflow or pipeline name, or the task the run launched
+    The workflow or spec name, or the task the run launched
     """
     agent_session_id: Annotated[str | None, Field(title="Agent Session Id")] = None
     """
@@ -13881,12 +13936,11 @@ class CalibrationRunStateResponse(BaseModel):
     """
     How the caller said it started the run (client reported, not verified); null when nothing was reported, as for a run requested directly
     """
-    dispatch_status: CalibrationPipelineRunStatus
+    dispatch_status: CalibrationRunStatus
     """
     Whether QDash launched the run: dispatching, dispatched, rejected (nothing was started), or unknown (it may have started; check the Execution list)
     """
     attempts: Annotated[int, Field(title="Attempts")]
-    pipeline_name: Annotated[str, Field(title="Pipeline Name")]
     backend_name: Annotated[str, Field(title="Backend Name")]
     flow_run_id: Annotated[str | None, Field(title="Flow Run Id")] = None
     flow_end_state: RunFlowEndState | None = None
@@ -13900,7 +13954,7 @@ class CalibrationRunStateResponse(BaseModel):
     error: Annotated[str, Field(title="Error")] = ""
     plan_id: Annotated[str | None, Field(title="Plan Id")] = None
     """
-    For a run of a stored calibration pipeline plan: the plan it carries out; null for a run requested with a spec
+    For a run of a stored calibration plan: the plan it carries out; null for a run requested with a spec
     """
     review_digest: Annotated[str | None, Field(title="Review Digest")] = None
     """
@@ -13908,7 +13962,7 @@ class CalibrationRunStateResponse(BaseModel):
     """
     requested_at: Annotated[AwareDatetime, Field(title="Requested At")]
     updated_at: Annotated[AwareDatetime, Field(title="Updated At")]
-    pipeline: PipelineProgress | None = None
+    run_progress: RunProgress | None = None
     """
     The run as a whole, from its step executions; null until its first execution exists
     """
@@ -13976,7 +14030,7 @@ class CalibrationSessionDetailResponse(BaseModel):
         list[str] | None, Field(title="Closed With Unknown Runs")
     ] = None
     """
-    Pipeline runs whose dispatch outcome was unknown when it was closed
+    Runs whose dispatch outcome was unknown when it was closed
     """
     closed_with_unknown_starts: Annotated[
         list[CalibrationChildReservation] | None,
@@ -13985,15 +14039,13 @@ class CalibrationSessionDetailResponse(BaseModel):
     """
     Agent session starts reserved long ago and never recorded when it was closed. One recorded later is rejected (calibration_admission: rejected) and never operates.
     """
-    pipeline_runs: Annotated[
-        list[CalibrationPipelineRunResponse] | None, Field(title="Pipeline Runs")
-    ] = None
+    runs: Annotated[list[CalibrationRunResponse] | None, Field(title="Runs")] = None
     """
-    The most recent pipeline runs (at most 100), oldest first
+    The most recent runs (at most 100), oldest first
     """
-    pipeline_run_total: Annotated[int, Field(title="Pipeline Run Total")] = 0
+    run_total: Annotated[int, Field(title="Run Total")] = 0
     """
-    Every pipeline run requested in it; more than listed when the list is cut
+    Every run requested in it; more than listed when the list is cut
     """
     agent_sessions: Annotated[
         list[CalibrationAgentSessionChild] | None, Field(title="Agent Sessions")
@@ -14011,7 +14063,7 @@ class CalibrationSessionDetailResponse(BaseModel):
     """
     unknown_runs: Annotated[list[str] | None, Field(title="Unknown Runs")] = None
     """
-    Pipeline runs whose dispatch outcome is unknown. Each was admitted, so it may be running or may still start, even after the session is closed
+    Runs whose dispatch outcome is unknown. Each was admitted, so it may be running or may still start, even after the session is closed
     """
     unknown_starts: Annotated[
         list[CalibrationChildReservation] | None, Field(title="Unknown Starts")
@@ -14037,7 +14089,7 @@ class CalibrationSessionDetailResponse(BaseModel):
     """
     latest_requested_run: CalibrationLatestRequestedRun | None = None
     """
-    The most recently requested pipeline run and its recorded execution outcome; null without a run. Not the current or last written hardware state
+    The most recently requested run and its recorded execution outcome; null without a run. Not the current or last written hardware state
     """
 
 
@@ -14116,7 +14168,7 @@ class DashboardBundleRequest(BaseModel):
     """
 
 
-class ExecutePipelineResponse(BaseModel):
+class ExecuteCalibrationRunResponse(BaseModel):
     """
     Dispatch result plus the resolved plan that was started.
     """
@@ -14153,12 +14205,8 @@ class ExecutePipelineResponse(BaseModel):
     """
     True when a retry returned the run an earlier request with its key started
     """
-    steps: Annotated[list[ResolvedPipelineStep] | None, Field(title="Steps")] = None
-    targets: ResolvedPipelineTargets | None = None
-    pipeline_run_id: Annotated[str | None, Field(title="Pipeline Run Id")] = None
-    """
-    The run QDash recorded for the launch (calibration_run_id)
-    """
+    steps: Annotated[list[ResolvedCalibrationStep] | None, Field(title="Steps")] = None
+    targets: ResolvedCalibrationTargets | None = None
     decision_id: Annotated[str | None, Field(title="Decision Id")] = None
     """
     The decision the recorded run carries out, as QDash linked it; null when the request named none. A client that sent a decision checks it is echoed here
@@ -14205,9 +14253,9 @@ class ExecutionResponseDetail(BaseModel):
     note: Annotated[dict[str, Any], Field(title="Note")]
     tags: Annotated[list[str], Field(title="Tags")] = []
     chip_id: Annotated[str, Field(title="Chip Id")] = ""
-    pipeline: PipelineProgress | None = None
+    run_progress: RunProgress | None = None
     """
-    Set when this execution belongs to a pipeline run; covers every step of it
+    Set when this execution is a step of a calibration run; covers every step of it
     """
     agent_session: ExecutionAgentSessionLink | None = None
     """
@@ -14215,11 +14263,11 @@ class ExecutionResponseDetail(BaseModel):
     """
     calibration_session: ExecutionCalibrationSessionLink | None = None
     """
-    The calibration session this execution belongs to, from QDash's own records: a pipeline run recorded in it, or an action of an agent session admitted to it. Null when no record relates it, or when records disagree on the session
+    The calibration session this execution belongs to, from QDash's own records: a run recorded in it, or an action of an agent session admitted to it. Null when no record relates it, or when records disagree on the session
     """
     reported_origin: ReportedLaunchOrigin | None = None
     """
-    How the caller that launched this execution's pipeline said it was started, such as an agent tool. Client reported, not verified by QDash; null when nothing was reported. The recorded user is still the one whose sign-in started it
+    How the caller that launched this execution's run said it was started, such as an agent tool. Client reported, not verified by QDash; null when nothing was reported. The recorded user is still the one whose sign-in started it
     """
 
 
@@ -14229,62 +14277,6 @@ class ListMuxResponse(BaseModel):
     """
 
     muxes: Annotated[dict[str, MuxDetailResponse], Field(title="Muxes")]
-
-
-class PipelinePlanResponse(BaseModel):
-    """
-    A stored plan and everything an approval of it covers.
-
-    A plan starts nothing and grants nothing. ``review_digest`` is a full, versioned SHA-256
-    of the review content: the normalized spec with every default task list written out,
-    the qubits its targets resolve to when the run starts, the resolved calls of every step,
-    and the run defaults. Running the plan names that digest, so the run is the plan that
-    was reviewed. Filters and CR schedules still select from results while the run goes;
-    calibration values, task code and hardware state are read when it runs.
-    """
-
-    plan_id: Annotated[str, Field(title="Plan Id")]
-    """
-    Opaque ID of the plan.
-    """
-    chip_id: Annotated[str, Field(title="Chip Id")]
-    backend_name: Annotated[str, Field(title="Backend Name")]
-    created_by: Annotated[str, Field(title="Created By")]
-    created_at: Annotated[AwareDatetime, Field(title="Created At")]
-    expires_at: Annotated[AwareDatetime, Field(title="Expires At")]
-    """
-    After this the plan cannot be executed; create a new plan instead.
-    """
-    expired: Annotated[bool, Field(title="Expired")]
-    review_version: Annotated[int, Field(title="Review Version")]
-    review_digest: Annotated[str, Field(title="Review Digest")]
-    """
-    sha256:v<version>:<hex> of the review content; pass it as expected_review_digest. Not the spec's plan_digest.
-    """
-    spec: Annotated[dict[str, Any], Field(title="Spec")]
-    """
-    The normalized spec with default task lists.
-    """
-    spec_digest: Annotated[str | None, Field(title="Spec Digest")] = None
-    """
-    The short spec digest /validate reports as plan_digest, for history.
-    """
-    targets: ResolvedPipelineTargets | None = None
-    target_qids: Annotated[list[str], Field(title="Target Qids")]
-    """
-    The qubits the targets resolve to when the run starts (MUXes expanded).
-    """
-    steps: Annotated[list[ResolvedPipelineStep] | None, Field(title="Steps")] = None
-    warnings: Annotated[list[PipelineProblem] | None, Field(title="Warnings")] = None
-    task_run_count: Annotated[int, Field(title="Task Run Count")] = 0
-    default_run_parameters: Annotated[
-        dict[str, Any] | None, Field(title="Default Run Parameters")
-    ] = None
-    task_parameters: Annotated[dict[str, Any] | None, Field(title="Task Parameters")] = None
-    replayed: Annotated[bool, Field(title="Replayed")] = False
-    """
-    True when a repeated creation returned the plan it stored before.
-    """
 
 
 FileTreeNode.model_rebuild()
