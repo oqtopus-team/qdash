@@ -416,7 +416,8 @@ class ExecutionRecord:
             initial_model=initial_model,
         )
 
-    # === Property accessors for compatibility ===
+    # The properties below delegate to the in-memory ExecutionState, so callers read the
+    # Execution through its record.
 
     @property
     def execution_id(self) -> str:
@@ -464,8 +465,6 @@ class ExecutionRecord:
     def to_datamodel(self) -> ExecutionModel:
         """Convert to ExecutionModel."""
         return self.state.to_datamodel()
-
-    # === Additional properties for ExecutionManager compatibility ===
 
     @property
     def name(self) -> str:

@@ -1,4 +1,4 @@
-"""Calibration configuration for workflows."""
+"""ExecutionConfig: what an ExecutionRunner needs to run one Execution."""
 
 from __future__ import annotations
 
@@ -16,8 +16,8 @@ if TYPE_CHECKING:
 
 
 @dataclass
-class CalibConfig:
-    """Configuration for a calibration session.
+class ExecutionConfig:
+    """Configuration of one Execution, resolved before its runner starts.
 
     Attributes:
         username: Username for the session

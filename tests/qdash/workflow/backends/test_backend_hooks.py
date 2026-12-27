@@ -34,13 +34,13 @@ from qdash.workflow.backends.adapters import (
     resolve_backend_class_capability,
 )
 from qdash.workflow.backends.registry import backend_class, register_backend
-from qdash.workflow.service._internal.pipeline_runner import run_pipeline
+from qdash.workflow.service._internal.execution.pipeline_runner import run_pipeline
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.config.paths import get_qubex_paths, qubex_wiring_path
 
 LIFECYCLE = "qdash.workflow.service._internal.runtime.execution_lifecycle"
 TOPOLOGY = "qdash.workflow.service._internal.runtime.topology"
-PIPELINE = "qdash.workflow.service._internal.pipeline_runner"
+PIPELINE = "qdash.workflow.service._internal.execution.pipeline_runner"
 
 # Qubex drives MUX N as qubits 4N..4N+3; these pairs are fine for the lab backend.
 PAIRED_LAYOUT = {0: [0, 2], 1: [1, 3]}
@@ -196,11 +196,11 @@ def test_backend_class_resolves_classes_factories_and_unknown_names(
     assert backend_class() is PairedLabBackend
 
 
-def test_calib_config_leaves_the_layout_to_the_backend(monkeypatch: pytest.MonkeyPatch) -> None:
-    from qdash.workflow.engine.config import CalibConfig
+def test_execution_config_leaves_the_layout_to_the_backend(monkeypatch: pytest.MonkeyPatch) -> None:
+    from qdash.workflow.engine.config import ExecutionConfig
 
     monkeypatch.setenv("QUBEX_CONFIGURATION_MODE", "ge-ef-cr")
-    config = CalibConfig(
+    config = ExecutionConfig(
         username="alice",
         chip_id="chip-1",
         qids=["0"],
@@ -363,7 +363,9 @@ class _BatchTask(_StubBatchTask):
 
 
 def test_batch_capability_is_read_from_the_task(monkeypatch: pytest.MonkeyPatch) -> None:
-    from qdash.workflow.service._internal.one_qubit_stage_runner import batch_capable_tasks
+    from qdash.workflow.service._internal.execution.one_qubit_stage_runner import (
+        batch_capable_tasks,
+    )
 
     monkeypatch.setitem(BaseTask.registry, "lab", {"Single": _StubBatchTask, "Batch": _BatchTask})
 

@@ -18,7 +18,7 @@ from typing_extensions import override
 
 from qdash.datamodel.step_record import TransformStepRecord, step_keys
 from qdash.datamodel.task_call import TaskCall
-from qdash.workflow.service._internal.pipeline_runner import run_pipeline
+from qdash.workflow.service._internal.execution.pipeline_runner import run_pipeline
 from qdash.workflow.service.results import OneQubitResult, QubitCalibData
 from qdash.workflow.service.steps import (
     FilterByMetric,

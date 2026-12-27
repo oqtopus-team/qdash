@@ -17,12 +17,12 @@ from qdash.datamodel.calibration_pipeline import (
     step_provides,
 )
 from qdash.datamodel.task_call import TaskCall
+from qdash.workflow.service._internal.execution.pipeline_runner import calibration_plan
 from qdash.workflow.service._internal.flows import pipeline_flow
 from qdash.workflow.service._internal.flows.pipeline_flow import (
     parse_dispatched_spec,
     pipeline_note,
 )
-from qdash.workflow.service._internal.pipeline_runner import calibration_plan
 from qdash.workflow.service._internal.spec_builder import build_step, build_steps, build_targets
 from qdash.workflow.service.steps import (
     BringUp,

@@ -20,8 +20,8 @@ from qdash.datamodel.calibration_plan import (
     review_steps,
 )
 from qdash.datamodel.task_call import TaskCall, calls_json
+from qdash.workflow.service._internal.execution.pipeline_runner import run_pipeline
 from qdash.workflow.service._internal.flows import pipeline_flow
-from qdash.workflow.service._internal.pipeline_runner import run_pipeline
 from qdash.workflow.service._internal.plan_approval import (
     ApprovedPlanCheck,
     PlanApprovalMismatch,

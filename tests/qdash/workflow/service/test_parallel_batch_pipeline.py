@@ -14,17 +14,20 @@ import yaml
 from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.task_call import TaskCall
 from qdash.workflow.engine.scheduler.one_qubit_scheduler import OneQubitScheduler
-from qdash.workflow.service._internal import (
+from qdash.workflow.service._internal.execution import (
     mux_execution,
     one_qubit_stage_runner,
-    strategy,
+    one_qubit_strategy,
 )
-from qdash.workflow.service._internal.mux_execution import (
+from qdash.workflow.service._internal.execution.mux_execution import (
     execute_mux_chunk_with_session,
     execute_mux_qubits_with_session,
     parallel_batch_target_problems,
 )
-from qdash.workflow.service._internal.strategy import OneQubitConfig, OneQubitParallelBatchStrategy
+from qdash.workflow.service._internal.execution.one_qubit_strategy import (
+    OneQubitConfig,
+    OneQubitParallelBatchStrategy,
+)
 from qdash.workflow.service.results import OneQubitResult
 from qdash.workflow.service.steps import bringup
 from qdash.workflow.service.steps.bringup import BringUp
@@ -107,10 +110,10 @@ def chunk_calls(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[list[li
             results.update(execute_mux_qubits_with_session(session, group, plan, FakeLogger()))
         return results
 
-    monkeypatch.setattr(strategy.OneQubitStrategy, "_scheduler", scheduler)
+    monkeypatch.setattr(one_qubit_strategy.OneQubitStrategy, "_scheduler", scheduler)
     monkeypatch.setattr(one_qubit_stage_runner, "run_mux_chunks_parallel", run_chunks)
     monkeypatch.setattr(one_qubit_stage_runner, "run_mux_calibrations_parallel", run_muxes)
-    for module in (strategy, one_qubit_stage_runner, bringup):
+    for module in (one_qubit_strategy, one_qubit_stage_runner, bringup):
         monkeypatch.setattr(module, "get_run_logger", FakeLogger)
     monkeypatch.setattr(
         mux_execution,

@@ -12,7 +12,9 @@ import pytest
 from qdash.api.lib.flow_metadata import declared_session_name
 from qdash.api.services.flow.validation import validate_flow_code
 from qdash.datamodel.task_call import StepCalls, normalize_calls
-from qdash.workflow.service._internal.mux_execution import parallel_batch_preflight_problems
+from qdash.workflow.service._internal.execution.mux_execution import (
+    parallel_batch_preflight_problems,
+)
 from qdash.workflow.service.steps import FilterByStatus, OneQubit
 from qdash.workflow.service.targets import MuxTargets, QubitTargets
 from tests.qdash.workflow.calibration_session_fake import (

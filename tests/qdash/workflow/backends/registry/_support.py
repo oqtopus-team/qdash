@@ -7,7 +7,7 @@ from typing import Any
 from typing_extensions import override
 
 from qdash.plugin_sdk import BaseBackend, ExecutionConfigProtocol
-from qdash.workflow.engine.config import CalibConfig
+from qdash.workflow.engine.config import ExecutionConfig
 
 ADAPTERS = "qdash_test_backend_adapters"
 REPO_PLUGINS_YAML = Path(__file__).resolve().parents[5] / "config" / "app" / "plugins.yaml"
@@ -90,8 +90,8 @@ FROM_MY_LAB = "plugin 'my-lab'"
 WriteBackendYaml = Callable[[Mapping[str, Mapping[str, Any]]], None]
 
 
-def _config(backend_name: str) -> CalibConfig:
-    return CalibConfig(
+def _config(backend_name: str) -> ExecutionConfig:
+    return ExecutionConfig(
         username="alice",
         chip_id="chip-1",
         qids=["0", "1"],

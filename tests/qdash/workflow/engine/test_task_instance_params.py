@@ -6,7 +6,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from qdash.workflow import sweep
-from qdash.workflow.engine.config import CalibConfig
+from qdash.workflow.engine.config import ExecutionConfig
 from qdash.workflow.engine.runner import ExecutionRunner
 from qdash.workflow.engine.task_parameters import (
     ResolvedTaskInstanceParams,
@@ -109,8 +109,8 @@ class TestShouldUpdateCalibrationParameters:
         )
 
 
-def _config(**overrides: Any) -> CalibConfig:
-    return CalibConfig(
+def _config(**overrides: Any) -> ExecutionConfig:
+    return ExecutionConfig(
         username="alice",
         chip_id="chip-1",
         qids=["0"],

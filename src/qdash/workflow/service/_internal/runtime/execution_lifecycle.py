@@ -27,7 +27,7 @@ from qdash.workflow.service._internal.lifecycle import (
     is_external_termination,
 )
 from qdash.workflow.service._internal.runtime.execution_config import (
-    build_calib_config,
+    build_execution_config,
     build_snapshot_loader,
     create_transform_record,
 )
@@ -183,7 +183,7 @@ def open_execution(
     try:
         note = execution_note(runtime, flow_run_id)
 
-        config = build_calib_config(
+        config = build_execution_config(
             runtime.settings,
             qids=qids,
             execution_id=execution_id,
@@ -193,7 +193,7 @@ def open_execution(
             mux_mapping=execution_mux_mapping,
             configuration_mode=runtime.configuration_mode,
         )
-        # Keep CalibConfig's environment-backed default when no mode is set, and
+        # Keep ExecutionConfig's environment-backed default when no mode is set, and
         # hand the resolved value to this session's workers.
         runtime.configuration_mode = config.configuration_mode
         runner = ExecutionRunner(

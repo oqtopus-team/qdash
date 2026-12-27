@@ -27,7 +27,7 @@ from qdash.workflow.backends.adapters import (
     to_execution_config_view,
 )
 from qdash.workflow.backends.factory import create_backend_for_execution
-from qdash.workflow.engine.config import CalibConfig
+from qdash.workflow.engine.config import ExecutionConfig
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -74,8 +74,8 @@ class RuntimeLabBackend(LabBackend):
     capabilities: ClassVar[tuple[BackendCapability, ...]] = (PulseLibrary(shapes=("gauss",)),)
 
 
-def _config() -> CalibConfig:
-    return CalibConfig(
+def _config() -> ExecutionConfig:
+    return ExecutionConfig(
         username="alice",
         chip_id="chip-1",
         qids=["0"],
@@ -138,7 +138,7 @@ def test_execution_prepares_the_backend_with_the_view(monkeypatch: pytest.Monkey
 
     [(view, manager)] = [call.args for call in backend.prepare_for_execution.call_args_list]
     assert isinstance(view, ExecutionConfigView)
-    assert not isinstance(view, CalibConfig)
+    assert not isinstance(view, ExecutionConfig)
     assert view == to_execution_config_view(config)
     assert manager == "manager-1"
 

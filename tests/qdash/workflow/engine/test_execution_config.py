@@ -1,13 +1,13 @@
-"""CalibConfig resolves an omitted backend from the deployment's configuration."""
+"""ExecutionConfig resolves an omitted backend from the deployment's configuration."""
 
 import pytest
 
 from qdash.common.config.plugins import clear_cache as clear_plugins_config_cache
-from qdash.workflow.engine.config import CalibConfig
+from qdash.workflow.engine.config import ExecutionConfig
 
 
-def _config(**overrides: object) -> CalibConfig:
-    return CalibConfig(
+def _config(**overrides: object) -> ExecutionConfig:
+    return ExecutionConfig(
         username="alice",
         chip_id="chip-1",
         qids=["0"],

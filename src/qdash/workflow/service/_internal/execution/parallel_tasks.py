@@ -16,7 +16,7 @@ Multiprocess parallel runners, each task in its own process (see :mod:`.dask_run
     - run_coupling_calibrations_parallel: Run multiple coupling pairs in parallel processes
 
 Every runner takes the step's normalized calls as one ``StepCalls`` plan and
-returns, per target, the ordered call results built by ``call_runner``; MUX-level
+returns, per target, the ordered call results of :mod:`.call_results`; MUX-level
 task handling lives in :mod:`.mux_execution`.
 """
 
@@ -34,19 +34,19 @@ from prefect import get_run_logger, task
 # Runtime imports: Prefect resolves the annotations of the flows defined here.
 from qdash.datamodel.task_call import StepCalls  # noqa: TC001
 from qdash.workflow.engine.prefect_tasks import CACHE_POLICY_NO_CACHE
-from qdash.workflow.service._internal.call_runner import (
+from qdash.workflow.service._internal.execution.call_errors import (
     aborts_batch_retry,
-    chunk_failure_results,
     is_lost_worker,
     is_run_ending,
 )
-from qdash.workflow.service._internal.dask_runner import (
+from qdash.workflow.service._internal.execution.call_results import chunk_failure_results
+from qdash.workflow.service._internal.execution.dask_runner import (
     ensure_prefect_logging,
     flush_prefect_logs,
     gather_subprocess_results,
     run_dask_flow,
 )
-from qdash.workflow.service._internal.mux_execution import (
+from qdash.workflow.service._internal.execution.mux_execution import (
     execute_coupling_pair_with_session,
     execute_mux_chunk_with_session,
     execute_mux_qubits_with_session,

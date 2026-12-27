@@ -3,7 +3,7 @@
 A MUX-level task runs only on its MUX representative (local slot 0 in the chip
 topology's MUX mapping); the other members skip it and see the representative's
 result. The functions here take the session the task runs in, so the Prefect task
-wrappers of :mod:`.scheduling_tasks` choose between the owner session and a borrowed
+wrappers of :mod:`.parallel_tasks` choose between the owner session and a borrowed
 worker session.
 """
 
@@ -13,12 +13,14 @@ from typing import TYPE_CHECKING, Any
 
 from qdash.common.mux_mapping import canonical_qid
 from qdash.datamodel.task_settings import INPUT
-from qdash.workflow.service._internal.call_runner import (
+from qdash.workflow.service._internal.execution.call_runner import (
     batch_preflight_problems,
+    run_target_calls,
+)
+from qdash.workflow.service._internal.execution.mux_calls import (
     requests_multiplexed_qubits,
     run_multiplexed_mux_calls,
     run_mux_chunk_calls,
-    run_target_calls,
 )
 
 if TYPE_CHECKING:

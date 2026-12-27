@@ -10,7 +10,7 @@ import pytest
 
 from qdash.common.config.plugins import get_tasks
 from qdash.plugin_sdk import InputParameterModel
-from qdash.workflow.service._internal.one_qubit_stage_runner import batch_capable_tasks
+from qdash.workflow.service._internal.execution.one_qubit_stage_runner import batch_capable_tasks
 from qdash_qubex.analysis.spectroscopy import DEFAULT_MIN_WINDOW_GHZ
 from qdash_qubex.tasks._runtime import batch_inputs
 from qdash_qubex.tasks.cw.check_qubit_frequency_window import (

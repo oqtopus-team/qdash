@@ -164,7 +164,7 @@ def test_bringupv3_is_listed_as_an_experimental_template() -> None:
 
 def test_bringupv3_batch_tasks_pass_the_parallel_batch_preflight() -> None:
     from qdash.datamodel.task_call import StepCalls, normalize_calls
-    from qdash.workflow.service._internal.mux_execution import (
+    from qdash.workflow.service._internal.execution.mux_execution import (
         parallel_batch_preflight_problems,
     )
 
@@ -191,7 +191,7 @@ def test_bringupv3_batch_step_runs_resonator_tasks_per_mux_and_qubit_tasks_per_q
     from unittest.mock import MagicMock
 
     from qdash.datamodel.task_call import StepCalls, normalize_calls
-    from qdash.workflow.service._internal.mux_execution import cross_mux_batch_call_ids
+    from qdash.workflow.service._internal.execution.mux_execution import cross_mux_batch_call_ids
 
     plan = StepCalls(
         step_id="bringup_batch",

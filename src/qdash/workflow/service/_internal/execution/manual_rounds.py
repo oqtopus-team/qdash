@@ -134,7 +134,7 @@ def run_qubit_rounds(
 
     Returns ``{"round_1": {qid: result, ...}, ...}``.
     """
-    from qdash.workflow.service._internal.scheduling_tasks import (
+    from qdash.workflow.service._internal.execution.parallel_tasks import (
         run_qubit_calibrations_parallel,
     )
 
@@ -163,7 +163,7 @@ def run_pair_rounds(
 
     Returns ``{"control-target": result, ...}``.
     """
-    from qdash.workflow.service._internal.scheduling_tasks import (
+    from qdash.workflow.service._internal.execution.parallel_tasks import (
         run_coupling_calibrations_parallel,
     )
 

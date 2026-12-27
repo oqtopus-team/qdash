@@ -6,19 +6,19 @@ from typing import TYPE_CHECKING
 
 from prefect import get_run_logger
 
-from qdash.workflow.service._internal.call_runner import run_batch_calls
-from qdash.workflow.service._internal.failure_reports import compact_stage_failure_reports
-from qdash.workflow.service._internal.memory_logging import (
-    log_memory_usage,
-    optional_run_logger,
-)
-from qdash.workflow.service._internal.mux_execution import (
+from qdash.workflow.service._internal.execution.call_runner import run_batch_calls
+from qdash.workflow.service._internal.execution.failure_reports import compact_stage_failure_reports
+from qdash.workflow.service._internal.execution.mux_execution import (
     batch_capable_tasks,
     check_simultaneous_spectroscopy_plan,
 )
-from qdash.workflow.service._internal.scheduling_tasks import (
+from qdash.workflow.service._internal.execution.parallel_tasks import (
     run_mux_calibrations_parallel,
     run_mux_chunks_parallel,
+)
+from qdash.workflow.service._internal.memory_logging import (
+    log_memory_usage,
+    optional_run_logger,
 )
 
 if TYPE_CHECKING:

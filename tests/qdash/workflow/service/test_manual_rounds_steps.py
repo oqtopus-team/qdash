@@ -12,9 +12,9 @@ from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.calibration_pipeline import CalibrationPipelineSpec
 from qdash.datamodel.flow_targets import FlowTargetOverride
 from qdash.datamodel.task_call import TaskCall
-from qdash.workflow.service._internal import manual_rounds as manual_module
-from qdash.workflow.service._internal import scheduling_tasks
-from qdash.workflow.service._internal import strategy as strategy_module
+from qdash.workflow.service._internal.execution import manual_rounds as manual_module
+from qdash.workflow.service._internal.execution import one_qubit_strategy as strategy_module
+from qdash.workflow.service._internal.execution import parallel_tasks
 from qdash.workflow.service._internal.flow_targets import override_pipeline
 from qdash.workflow.service._internal.pipeline_resources import plan_pipeline_resources
 from qdash.workflow.service._internal.spec_builder import build_steps
@@ -59,12 +59,12 @@ def _forbid(*_: Any, **__: Any) -> Any:
 @pytest.fixture
 def recorder(monkeypatch: pytest.MonkeyPatch) -> Recorder:
     record = Recorder()
-    monkeypatch.setattr(scheduling_tasks, "run_qubit_calibrations_parallel", record.qubits)
-    monkeypatch.setattr(scheduling_tasks, "run_coupling_calibrations_parallel", record.pairs)
+    monkeypatch.setattr(parallel_tasks, "run_qubit_calibrations_parallel", record.qubits)
+    monkeypatch.setattr(parallel_tasks, "run_coupling_calibrations_parallel", record.pairs)
     monkeypatch.setattr(manual_module, "chip_wiring", lambda chip_id, mux_mapping=None, **_: WIRING)
     monkeypatch.setattr(manual_module, "chip_coupling_ids", lambda project, chip: COUPLINGS)
     logger = SimpleNamespace(info=lambda *_: None, warning=lambda *_: None)
-    for module in ("_internal.manual_rounds", "steps.one_qubit", "steps.two_qubit"):
+    for module in ("_internal.execution.manual_rounds", "steps.one_qubit", "steps.two_qubit"):
         monkeypatch.setattr(f"qdash.workflow.service.{module}.get_run_logger", lambda: logger)
     # Neither scheduler nor any automatic strategy may touch manual rounds.
     # strategy copies OneQubitScheduler at import, so patch that copy too. Importing

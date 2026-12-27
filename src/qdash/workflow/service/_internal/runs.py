@@ -195,11 +195,11 @@ def run_calibration_with_runtime(
     The runtime's ``run_identity`` and ``run_execution_ids`` name the persisted run and
     the step Executions; ``CalibrationSession.run`` reports them.
     """
+    from qdash.workflow.service._internal.execution.pipeline_runner import run_pipeline
     from qdash.workflow.service._internal.flow_targets import (
         override_pipeline,
         read_target_override,
     )
-    from qdash.workflow.service._internal.pipeline_runner import run_pipeline
 
     targets, pipeline_steps = override_pipeline(targets, steps, read_target_override())
     runtime = CalibrationRuntime(settings, repositories=repositories)

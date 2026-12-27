@@ -10,19 +10,20 @@ import pytest
 from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
 from qdash.workflow.engine.task.types import TaskExecutionError
-from qdash.workflow.service._internal import (
+from qdash.workflow.service._internal.execution import (
     mux_execution,
     one_qubit_stage_runner,
-    scheduling_tasks,
+    parallel_tasks,
 )
-from qdash.workflow.service._internal.call_runner import aborts_batch_retry, run_batch_calls
-from qdash.workflow.service._internal.mux_execution import (
+from qdash.workflow.service._internal.execution.call_errors import aborts_batch_retry
+from qdash.workflow.service._internal.execution.call_runner import run_batch_calls
+from qdash.workflow.service._internal.execution.mux_execution import (
     check_parallel_batch_plan,
     execute_mux_chunk_with_session,
     execute_mux_qubits_with_session,
 )
-from qdash.workflow.service._internal.one_qubit_stage_runner import OneQubitStageRunner
-from qdash.workflow.service._internal.strategy import OneQubitConfig
+from qdash.workflow.service._internal.execution.one_qubit_stage_runner import OneQubitStageRunner
+from qdash.workflow.service._internal.execution.one_qubit_strategy import OneQubitConfig
 from qdash.workflow.service.steps.bringup import BringUp
 
 if TYPE_CHECKING:
@@ -510,10 +511,10 @@ def test_a_single_representative_batch_that_raises_is_not_retried() -> None:
 
 
 def test_cancellation_is_never_rescued(monkeypatch: pytest.MonkeyPatch) -> None:
-    from qdash.workflow.service._internal import call_runner
+    from qdash.workflow.service._internal.execution import mux_calls
 
     session = FakeSession(broken_batch_qids={"4"})
-    monkeypatch.setattr(call_runner, "_ends_run", lambda _exc: True)
+    monkeypatch.setattr(mux_calls, "is_run_ending", lambda _exc: True)
 
     with pytest.raises(TimeoutError):
         _chunk(session, [MUX0, MUX1], _plan(TaskCall(name=RESO)))
@@ -535,8 +536,8 @@ def test_a_chunk_whose_process_fails_fails_only_its_own_qubits() -> None:
     plan = _plan(TaskCall(name=RESO), TaskCall(name=QSPEC))
     healthy = {qid: {"status": "success", "calls": []} for qid in MUX0}
 
-    good = scheduling_tasks._chunk_result(FakeLogger(), [MUX0], _Future(healthy), plan)
-    bad = scheduling_tasks._chunk_result(
+    good = parallel_tasks._chunk_result(FakeLogger(), [MUX0], _Future(healthy), plan)
+    bad = parallel_tasks._chunk_result(
         FakeLogger(), [MUX1, MUX2], _Future(error=RuntimeError("worker died")), plan
     )
 
@@ -552,10 +553,10 @@ def test_a_chunk_whose_process_fails_fails_only_its_own_qubits() -> None:
 
 
 def test_a_chunk_cancellation_propagates(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(scheduling_tasks, "is_run_ending", lambda _exc: True)
+    monkeypatch.setattr(parallel_tasks, "is_run_ending", lambda _exc: True)
 
     with pytest.raises(RuntimeError, match="cancelled"):
-        scheduling_tasks._chunk_result(
+        parallel_tasks._chunk_result(
             FakeLogger(), [MUX0], _Future(error=RuntimeError("cancelled")), _plan()
         )
 
@@ -664,7 +665,7 @@ def test_max_parallel_workers_applies_only_to_parallel_batch() -> None:
 def test_bringup_passes_max_parallel_workers_to_the_strategy(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from qdash.workflow.service._internal import strategy
+    from qdash.workflow.service._internal.execution import one_qubit_strategy
     from qdash.workflow.service.steps import bringup
     from qdash.workflow.service.steps.pipeline import StepContext
     from qdash.workflow.service.targets import MuxTargets
@@ -681,7 +682,7 @@ def test_bringup_passes_max_parallel_workers_to_the_strategy(
         modes.append(mode)
         return RecordingStrategy()
 
-    monkeypatch.setattr(strategy, "get_one_qubit_strategy", get_strategy)
+    monkeypatch.setattr(one_qubit_strategy, "get_one_qubit_strategy", get_strategy)
     monkeypatch.setattr(bringup, "get_run_logger", FakeLogger)
     step = BringUp(
         tasks=[TaskCall(name=RESO)], execution_mode="parallel_batch", max_parallel_workers=4

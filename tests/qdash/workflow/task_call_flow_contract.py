@@ -187,7 +187,7 @@ def worker_spec_contract() -> dict[str, Any]:
     )
     plan = StepCalls(step_id="step", calls=normalize_calls([Call(name="CheckRabi")]))
 
-    # Annotated like the worker flows in scheduling_tasks: resolved from module globals.
+    # Annotated like the worker flows in parallel_tasks: resolved from module globals.
     @flow
     def borrow(worker: WorkerSpec, plan: StepCalls) -> WorkerSpec:
         return worker

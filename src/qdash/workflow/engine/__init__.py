@@ -7,7 +7,7 @@ Architecture Overview
 ---------------------
 The engine is organized into layers:
 
-1. **Execution Runner** (ExecutionRunner, CalibConfig)
+1. **Execution Runner** (ExecutionRunner, ExecutionConfig)
    - Runs the tasks of one Execution: backend connection, TaskRunContext
      management, Prefect task execution and result merging
 
@@ -66,8 +66,8 @@ Usage Example
 -------------
 Most users should use CalibrationSession. Direct engine usage:
 
->>> from qdash.workflow.engine import ExecutionRunner, CalibConfig
->>> config = CalibConfig(
+>>> from qdash.workflow.engine import ExecutionRunner, ExecutionConfig
+>>> config = ExecutionConfig(
 ...     username="alice",
 ...     project_id="proj-1",
 ...     chip_id="64Qv3",
@@ -85,7 +85,7 @@ See Also
 """
 
 # Execution runner components
-from qdash.workflow.engine.config import CalibConfig
+from qdash.workflow.engine.config import ExecutionConfig
 
 # Execution components
 from qdash.workflow.engine.execution.record import ExecutionRecord
@@ -133,9 +133,9 @@ __all__ = [
     "BOX_STANDALONE",
     "CRScheduleResult",
     "CRScheduler",
-    "CalibConfig",
     "CheckerboardOrderingStrategy",
     "DefaultOrderingStrategy",
+    "ExecutionConfig",
     "ExecutionRecord",
     "ExecutionRunner",
     "ExecutionState",

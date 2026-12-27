@@ -49,7 +49,7 @@ if TYPE_CHECKING:
     from qdash.datamodel.task import BaseTaskResultModel
     from qdash.datamodel.task_invocation import TaskInvocation
     from qdash.plugin_sdk import BaseBackend, BaseTask
-    from qdash.workflow.engine.config import CalibConfig
+    from qdash.workflow.engine.config import ExecutionConfig
     from qdash.workflow.engine.task.snapshot_loader import SnapshotParameterLoader
 
 logger = logging.getLogger(__name__)
@@ -80,7 +80,7 @@ class ExecutionRunner:
 
     def __init__(
         self,
-        config: CalibConfig,
+        config: ExecutionConfig,
         snapshot_loader: SnapshotParameterLoader | None = None,
         *,
         github_pull_fn: Callable[[], str | None] | None = None,

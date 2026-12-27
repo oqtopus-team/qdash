@@ -22,7 +22,7 @@ from test_multiplexed_cw import (
     _multi_mux_scan,
 )
 
-from qdash.workflow.service._internal.call_runner import aborts_batch_retry
+from qdash.workflow.service._internal.execution.call_errors import aborts_batch_retry
 from qdash_qubex.tasks._multiplexed.sweep import centered_readout_group
 from qdash_qubex.tasks._runtime.quel3_workarounds import (
     Quel3HardwareStateError,

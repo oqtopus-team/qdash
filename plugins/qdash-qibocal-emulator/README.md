@@ -179,7 +179,7 @@ example to point the name at a subclass of `QibocalEmulatorBackend`. Without the
 `task_modules` to load the plugin from `PYTHONPATH` instead.
 
 QDash passes the backend's `options` to it as `backend_options` in the session config, with a
-run's `CalibConfig.backend_options` overriding them key by key; the backend reads only that
+run's `ExecutionConfig.backend_options` overriding them key by key; the backend reads only that
 merged mapping. The supported keys are:
 
 | Key | Default | Meaning |

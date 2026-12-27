@@ -1,6 +1,6 @@
 """Multiprocess Dask execution for the parallel calibration runners.
 
-The ``run_*_parallel`` entry points of :mod:`.scheduling_tasks` run their Prefect tasks
+The ``run_*_parallel`` entry points of :mod:`.parallel_tasks` run their Prefect tasks
 in a flow on a ``DaskTaskRunner`` with ``processes=True``: each task gets its own Python
 process, which avoids qubex's global state (boxpool, device_controller) without locks.
 This module sizes that cluster, works around Prefect logging in Dask worker processes,

@@ -21,13 +21,13 @@ from qdash.datamodel.one_qubit_execution_mode import (
     validate_one_qubit_execution_mode,
 )
 from qdash.workflow.engine import OneQubitScheduler
-from qdash.workflow.service._internal.dask_runner import resolve_max_parallel_workers
-from qdash.workflow.service._internal.mux_execution import check_parallel_batch_plan
-from qdash.workflow.service._internal.one_qubit_stage_runner import (
+from qdash.workflow.service._internal.execution.dask_runner import resolve_max_parallel_workers
+from qdash.workflow.service._internal.execution.mux_execution import check_parallel_batch_plan
+from qdash.workflow.service._internal.execution.one_qubit_stage_runner import (
     OneQubitStageRunner,
     filter_qids,
 )
-from qdash.workflow.service._internal.scheduling_tasks import (
+from qdash.workflow.service._internal.execution.parallel_tasks import (
     calibrate_mux_qubits_in_session,
     run_qubit_calibrations_parallel,
 )

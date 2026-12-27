@@ -9,7 +9,7 @@ import pytest
 
 from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.task_call import TaskCall
-from qdash.workflow.service._internal import scheduling_tasks
+from qdash.workflow.service._internal.execution import parallel_tasks
 from qdash.workflow.service.steps import GenerateCRSchedule, TwoQubit
 from qdash.workflow.service.steps.pipeline import StepContext
 from qdash.workflow.service.targets import CouplingTargets, QubitTargets
@@ -51,7 +51,7 @@ def groups(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
         return {pair: {"status": "success"} for pair in coupling_qids}
 
     Scheduler.calls = []
-    monkeypatch.setattr(scheduling_tasks, "run_coupling_calibrations_parallel", run)
+    monkeypatch.setattr(parallel_tasks, "run_coupling_calibrations_parallel", run)
     monkeypatch.setattr("qdash.workflow.engine.CRScheduler", Scheduler)
     logger = SimpleNamespace(info=lambda *_: None, warning=lambda *_: None)
     monkeypatch.setattr("qdash.workflow.service.steps.two_qubit.get_run_logger", lambda: logger)

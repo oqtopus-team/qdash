@@ -86,7 +86,7 @@ from qdash.workflow.backends.factory import create_backend_for_execution
 from qdash.workflow.backends.registry import build_backend
 from qdash.workflow.calibtasks.instances import generate_task_instances
 from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
-from qdash.workflow.engine.config import CalibConfig
+from qdash.workflow.engine.config import ExecutionConfig
 from qdash.workflow.engine.task.result_processor import TaskResultProcessor
 from qdash.workflow.engine.task.runner import TaskRunner
 from qdash.workflow.engine.task.state.state import TaskState
@@ -257,7 +257,7 @@ def test_backend_builds_for_an_execution(frozen_env: FrozenEnv) -> None:
               shots: 256
         """
     )
-    config = CalibConfig(
+    config = ExecutionConfig(
         username="alice",
         chip_id="frozen-chip",
         qids=["0"],

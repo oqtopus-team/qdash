@@ -57,7 +57,7 @@ class BackendSessionConfig(TypedDict):
     (``{"name": {"value": ..., "value_type": ...}}``), for a backend whose session needs
     one of them before any task runs. ``backend_options`` carries backend-specific
     settings: the backend's ``options`` from ``config/app/plugins.yaml``, overridden by
-    ``CalibConfig.backend_options`` keys, overridden by the execution's own ``muxes`` and
+    ``ExecutionConfig.backend_options`` keys, overridden by the execution's own ``muxes`` and
     ``configuration_mode``. Backends read their config as a plain mapping, so callers
     outside an execution may pass any subset of these keys plus backend-specific ones
     such as ``config_dir`` or ``params_dir``.
@@ -240,8 +240,9 @@ class BaseBackend(ABC):
     def prepare_for_execution(self, config: ExecutionConfigProtocol, task_manager_id: str) -> None:
         """Prepare backend state for a calibration execution before the caller connects.
 
-        ``config`` is QDash's ``CalibConfig``. Backends that need files or validation in
-        place before ``connect()`` override this; the default does nothing.
+        ``config`` is an immutable view of the execution with only the fields of
+        ``ExecutionConfigProtocol``. Backends that need files or validation in place before
+        ``connect()`` override this; the default does nothing.
         """
 
     def get_capabilities(self) -> tuple[BackendCapability, ...]:

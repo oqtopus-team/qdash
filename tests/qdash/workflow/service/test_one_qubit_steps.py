@@ -24,7 +24,7 @@ def test_one_qubit_qubit_targets_use_scheduled_strategy(monkeypatch) -> None:
             return {"scheduled": {"1": {"status": "success"}, "4": {"status": "success"}}}
 
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.strategy.get_one_qubit_strategy",
+        "qdash.workflow.service._internal.execution.one_qubit_strategy.get_one_qubit_strategy",
         lambda mode: FakeStrategy(),
     )
 
@@ -69,7 +69,7 @@ def test_default_one_qubit_qubit_targets_use_scheduled_strategy(monkeypatch) -> 
             return {"scheduled": {"2": {"status": "success"}, "5": {"status": "success"}}}
 
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.strategy.get_one_qubit_strategy",
+        "qdash.workflow.service._internal.execution.one_qubit_strategy.get_one_qubit_strategy",
         lambda mode: FakeStrategy(),
     )
 

@@ -56,7 +56,7 @@ def _run_coupling_groups(
     pairs; pairs within a group run in parallel processes, each running the
     plan's calls in order without waiting for the other pairs.
     """
-    from qdash.workflow.service._internal.scheduling_tasks import (
+    from qdash.workflow.service._internal.execution.parallel_tasks import (
         run_coupling_calibrations_parallel,
     )
 
@@ -342,7 +342,7 @@ class TwoQubit(CalibrationStep):
     def preflight(self, session: StepRuntime) -> None:
         """Check manual rounds against the chip before the pipeline starts."""
         if self._rounds is not None:
-            from qdash.workflow.service._internal.manual_rounds import check_pair_rounds
+            from qdash.workflow.service._internal.execution.manual_rounds import check_pair_rounds
 
             check_pair_rounds(session, self._rounds, step=self.name)
 
@@ -398,7 +398,7 @@ class TwoQubit(CalibrationStep):
         self, session: StepRuntime, ctx: StepContext, plan: StepCalls
     ) -> TargetResultsMap:
         """Run manual rounds after checking them against the current candidate qubits."""
-        from qdash.workflow.service._internal.manual_rounds import run_pair_rounds
+        from qdash.workflow.service._internal.execution.manual_rounds import run_pair_rounds
 
         if "cr_schedule" in ctx.metadata:
             get_run_logger().info(
