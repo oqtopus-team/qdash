@@ -12,7 +12,7 @@ calibration workflows, measurement results, and parameter provenance together in
 
 <img src="docs/public/images/qdash-demo.gif" alt="QDash calibration demo" width="100%" />
 
-[Try the live demo](https://oqtopus-team.github.io/qdash/demo/) (read-only, no setup required) · [Watch the demo with sound](https://oqtopus-team.github.io/qdash/user-guide/what-is-qdash/#demo)
+[Try the live demo](https://oqtopus-team.github.io/qdash/demo/) (read-only, no setup required)
 
 ## Features
 
