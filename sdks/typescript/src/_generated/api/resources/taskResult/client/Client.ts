@@ -237,6 +237,96 @@ export class TaskResultClient {
     }
 
     /**
+     * Get the latest task result of every qubit on a chip, as summaries.
+     *
+     * Selects the same results as `/task-results/qubits/latest` but leaves out parameters,
+     * notes, and artifact paths. Results are keyed by qubit ID; a qubit without a
+     * result has a placeholder with status `pending`.
+     *
+     * @param {QDashApi.GetLatestQubitTaskResultSummariesRequest} request
+     * @param {TaskResultClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.taskResult.getLatestQubitTaskResultSummaries({
+     *         chip_id: "chip_id",
+     *         task: "task"
+     *     })
+     */
+    public getLatestQubitTaskResultSummaries(
+        request: QDashApi.GetLatestQubitTaskResultSummariesRequest,
+        requestOptions?: TaskResultClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.LatestTaskResultSummaryResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__getLatestQubitTaskResultSummaries(request, requestOptions));
+    }
+
+    private async __getLatestQubitTaskResultSummaries(
+        request: QDashApi.GetLatestQubitTaskResultSummariesRequest,
+        requestOptions?: TaskResultClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.LatestTaskResultSummaryResponse>> {
+        const { chip_id: chipId, task } = request;
+        const _queryParams: Record<string, unknown> = {
+            chip_id: chipId,
+            task,
+        };
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                "task-results/qubits/latest/summary",
+            ),
+            method: "GET",
+            headers: _headers,
+            queryString: core.url
+                .queryBuilder()
+                .addMany(_queryParams)
+                .mergeAdditional(requestOptions?.queryParams)
+                .build(),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return {
+                data: _response.body as QDashApi.LatestTaskResultSummaryResponse,
+                rawResponse: _response.rawResponse,
+            };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(
+            _response.error,
+            _response.rawResponse,
+            "GET",
+            "/task-results/qubits/latest/summary",
+        );
+    }
+
+    /**
      * Get historical qubit task results for a specific date.
      *
      * Retrieves task results from a specific historical date using chip history
@@ -561,6 +651,98 @@ export class TaskResultClient {
             _response.rawResponse,
             "GET",
             "/task-results/couplings/latest",
+        );
+    }
+
+    /**
+     * Get the latest task result of every coupling on a chip, as summaries.
+     *
+     * Selects the same results as `/task-results/couplings/latest` but leaves out parameters,
+     * notes, and artifact paths. Results are keyed by coupling ID (such as "0-1"); a coupling without a
+     * result has a placeholder with status `pending`.
+     *
+     * @param {QDashApi.GetLatestCouplingTaskResultSummariesRequest} request
+     * @param {TaskResultClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.taskResult.getLatestCouplingTaskResultSummaries({
+     *         chip_id: "chip_id",
+     *         task: "task"
+     *     })
+     */
+    public getLatestCouplingTaskResultSummaries(
+        request: QDashApi.GetLatestCouplingTaskResultSummariesRequest,
+        requestOptions?: TaskResultClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.LatestTaskResultSummaryResponse> {
+        return core.HttpResponsePromise.fromPromise(
+            this.__getLatestCouplingTaskResultSummaries(request, requestOptions),
+        );
+    }
+
+    private async __getLatestCouplingTaskResultSummaries(
+        request: QDashApi.GetLatestCouplingTaskResultSummariesRequest,
+        requestOptions?: TaskResultClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.LatestTaskResultSummaryResponse>> {
+        const { chip_id: chipId, task } = request;
+        const _queryParams: Record<string, unknown> = {
+            chip_id: chipId,
+            task,
+        };
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                "task-results/couplings/latest/summary",
+            ),
+            method: "GET",
+            headers: _headers,
+            queryString: core.url
+                .queryBuilder()
+                .addMany(_queryParams)
+                .mergeAdditional(requestOptions?.queryParams)
+                .build(),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return {
+                data: _response.body as QDashApi.LatestTaskResultSummaryResponse,
+                rawResponse: _response.rawResponse,
+            };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(
+            _response.error,
+            _response.rawResponse,
+            "GET",
+            "/task-results/couplings/latest/summary",
         );
     }
 

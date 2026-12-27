@@ -5,6 +5,7 @@ import typing
 from ..core.client_wrapper import AsyncClientWrapper, SyncClientWrapper
 from ..core.request_options import RequestOptions
 from ..types.chip_metrics_response import ChipMetricsResponse
+from ..types.metric_series_response import MetricSeriesResponse
 from ..types.metrics_config import MetricsConfig
 from ..types.qubit_metric_history_response import QubitMetricHistoryResponse
 from .raw_client import AsyncRawMetricsClient, RawMetricsClient
@@ -290,6 +291,126 @@ class MetricsClient:
         )
         """
         _response = self._raw_client.get_coupling_metric_history(
+            chip_id, coupling_id, metric=metric, limit=limit, within_days=within_days, request_options=request_options
+        )
+        return _response.data
+
+    def get_qubit_metric_series(
+        self,
+        chip_id: str,
+        qid: str,
+        *,
+        metric: str,
+        limit: typing.Optional[int] = None,
+        within_days: typing.Optional[int] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> MetricSeriesResponse:
+        """
+        Get the chart points of one metric for a qubit, newest first.
+
+        Returns the same points as `/chips/{chip_id}/qubits/{qid}/history` with the value,
+        its unit and uncertainty, the source task and execution, and the exclusion state, but
+        without task parameters.
+
+        Parameters
+        ----------
+        chip_id : str
+
+        qid : str
+
+        metric : str
+            Metric name (e.g., t1, qubit_frequency)
+
+        limit : typing.Optional[int]
+            Max number of task results read (None for unlimited)
+
+        within_days : typing.Optional[int]
+            Filter to last N days
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        MetricSeriesResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.metrics.get_qubit_metric_series(
+            chip_id="chip_id",
+            qid="qid",
+            metric="metric",
+        )
+        """
+        _response = self._raw_client.get_qubit_metric_series(
+            chip_id, qid, metric=metric, limit=limit, within_days=within_days, request_options=request_options
+        )
+        return _response.data
+
+    def get_coupling_metric_series(
+        self,
+        chip_id: str,
+        coupling_id: str,
+        *,
+        metric: str,
+        limit: typing.Optional[int] = None,
+        within_days: typing.Optional[int] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> MetricSeriesResponse:
+        """
+        Get the chart points of one metric for a coupling, newest first.
+
+        Returns the same points as `/chips/{chip_id}/couplings/{coupling_id}/history` with the value,
+        its unit and uncertainty, the source task and execution, and the exclusion state, but
+        without task parameters. The `qid` field holds the coupling ID.
+
+        Parameters
+        ----------
+        chip_id : str
+
+        coupling_id : str
+
+        metric : str
+            Metric name (e.g., zx90_gate_fidelity)
+
+        limit : typing.Optional[int]
+            Max number of task results read (None for unlimited)
+
+        within_days : typing.Optional[int]
+            Filter to last N days
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        MetricSeriesResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.metrics.get_coupling_metric_series(
+            chip_id="chip_id",
+            coupling_id="coupling_id",
+            metric="metric",
+        )
+        """
+        _response = self._raw_client.get_coupling_metric_series(
             chip_id, coupling_id, metric=metric, limit=limit, within_days=within_days, request_options=request_options
         )
         return _response.data
@@ -680,6 +801,142 @@ class AsyncMetricsClient:
         asyncio.run(main())
         """
         _response = await self._raw_client.get_coupling_metric_history(
+            chip_id, coupling_id, metric=metric, limit=limit, within_days=within_days, request_options=request_options
+        )
+        return _response.data
+
+    async def get_qubit_metric_series(
+        self,
+        chip_id: str,
+        qid: str,
+        *,
+        metric: str,
+        limit: typing.Optional[int] = None,
+        within_days: typing.Optional[int] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> MetricSeriesResponse:
+        """
+        Get the chart points of one metric for a qubit, newest first.
+
+        Returns the same points as `/chips/{chip_id}/qubits/{qid}/history` with the value,
+        its unit and uncertainty, the source task and execution, and the exclusion state, but
+        without task parameters.
+
+        Parameters
+        ----------
+        chip_id : str
+
+        qid : str
+
+        metric : str
+            Metric name (e.g., t1, qubit_frequency)
+
+        limit : typing.Optional[int]
+            Max number of task results read (None for unlimited)
+
+        within_days : typing.Optional[int]
+            Filter to last N days
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        MetricSeriesResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.metrics.get_qubit_metric_series(
+                chip_id="chip_id",
+                qid="qid",
+                metric="metric",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.get_qubit_metric_series(
+            chip_id, qid, metric=metric, limit=limit, within_days=within_days, request_options=request_options
+        )
+        return _response.data
+
+    async def get_coupling_metric_series(
+        self,
+        chip_id: str,
+        coupling_id: str,
+        *,
+        metric: str,
+        limit: typing.Optional[int] = None,
+        within_days: typing.Optional[int] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> MetricSeriesResponse:
+        """
+        Get the chart points of one metric for a coupling, newest first.
+
+        Returns the same points as `/chips/{chip_id}/couplings/{coupling_id}/history` with the value,
+        its unit and uncertainty, the source task and execution, and the exclusion state, but
+        without task parameters. The `qid` field holds the coupling ID.
+
+        Parameters
+        ----------
+        chip_id : str
+
+        coupling_id : str
+
+        metric : str
+            Metric name (e.g., zx90_gate_fidelity)
+
+        limit : typing.Optional[int]
+            Max number of task results read (None for unlimited)
+
+        within_days : typing.Optional[int]
+            Filter to last N days
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        MetricSeriesResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.metrics.get_coupling_metric_series(
+                chip_id="chip_id",
+                coupling_id="coupling_id",
+                metric="metric",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.get_coupling_metric_series(
             chip_id, coupling_id, metric=metric, limit=limit, within_days=within_days, request_options=request_options
         )
         return _response.data

@@ -18,6 +18,7 @@ from ..errors.not_found_error import NotFoundError
 from ..errors.unprocessable_entity_error import UnprocessableEntityError
 from ..types.execute_flow_response import ExecuteFlowResponse
 from ..types.latest_task_result_response import LatestTaskResultResponse
+from ..types.latest_task_result_summary_response import LatestTaskResultSummaryResponse
 from ..types.task_history_response import TaskHistoryResponse
 from ..types.task_result_exclude_response import TaskResultExcludeResponse
 from ..types.task_result_list_response import TaskResultListResponse
@@ -244,6 +245,71 @@ class RawTaskResultClient:
                     LatestTaskResultResponse,
                     parse_obj_as(
                         type_=LatestTaskResultResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    def get_latest_qubit_task_result_summaries(
+        self, *, chip_id: str, task: str, request_options: typing.Optional[RequestOptions] = None
+    ) -> HttpResponse[LatestTaskResultSummaryResponse]:
+        """
+        Get the latest task result of every qubit on a chip, as summaries.
+
+        Selects the same results as `/task-results/qubits/latest` but leaves out parameters,
+        notes, and artifact paths. Results are keyed by qubit ID; a qubit without a
+        result has a placeholder with status `pending`.
+
+        Parameters
+        ----------
+        chip_id : str
+            Chip ID
+
+        task : str
+            Task name
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[LatestTaskResultSummaryResponse]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            "task-results/qubits/latest/summary",
+            method="GET",
+            params={
+                "chip_id": chip_id,
+                "task": task,
+            },
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    LatestTaskResultSummaryResponse,
+                    parse_obj_as(
+                        type_=LatestTaskResultSummaryResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -527,6 +593,71 @@ class RawTaskResultClient:
                     LatestTaskResultResponse,
                     parse_obj_as(
                         type_=LatestTaskResultResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    def get_latest_coupling_task_result_summaries(
+        self, *, chip_id: str, task: str, request_options: typing.Optional[RequestOptions] = None
+    ) -> HttpResponse[LatestTaskResultSummaryResponse]:
+        """
+        Get the latest task result of every coupling on a chip, as summaries.
+
+        Selects the same results as `/task-results/couplings/latest` but leaves out parameters,
+        notes, and artifact paths. Results are keyed by coupling ID (such as "0-1"); a coupling without a
+        result has a placeholder with status `pending`.
+
+        Parameters
+        ----------
+        chip_id : str
+            Chip ID
+
+        task : str
+            Task name
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[LatestTaskResultSummaryResponse]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            "task-results/couplings/latest/summary",
+            method="GET",
+            params={
+                "chip_id": chip_id,
+                "task": task,
+            },
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    LatestTaskResultSummaryResponse,
+                    parse_obj_as(
+                        type_=LatestTaskResultSummaryResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -1466,6 +1597,71 @@ class AsyncRawTaskResultClient:
             )
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
+    async def get_latest_qubit_task_result_summaries(
+        self, *, chip_id: str, task: str, request_options: typing.Optional[RequestOptions] = None
+    ) -> AsyncHttpResponse[LatestTaskResultSummaryResponse]:
+        """
+        Get the latest task result of every qubit on a chip, as summaries.
+
+        Selects the same results as `/task-results/qubits/latest` but leaves out parameters,
+        notes, and artifact paths. Results are keyed by qubit ID; a qubit without a
+        result has a placeholder with status `pending`.
+
+        Parameters
+        ----------
+        chip_id : str
+            Chip ID
+
+        task : str
+            Task name
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[LatestTaskResultSummaryResponse]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            "task-results/qubits/latest/summary",
+            method="GET",
+            params={
+                "chip_id": chip_id,
+                "task": task,
+            },
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    LatestTaskResultSummaryResponse,
+                    parse_obj_as(
+                        type_=LatestTaskResultSummaryResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
     async def get_historical_qubit_task_results(
         self,
         *,
@@ -1725,6 +1921,71 @@ class AsyncRawTaskResultClient:
                     LatestTaskResultResponse,
                     parse_obj_as(
                         type_=LatestTaskResultResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    async def get_latest_coupling_task_result_summaries(
+        self, *, chip_id: str, task: str, request_options: typing.Optional[RequestOptions] = None
+    ) -> AsyncHttpResponse[LatestTaskResultSummaryResponse]:
+        """
+        Get the latest task result of every coupling on a chip, as summaries.
+
+        Selects the same results as `/task-results/couplings/latest` but leaves out parameters,
+        notes, and artifact paths. Results are keyed by coupling ID (such as "0-1"); a coupling without a
+        result has a placeholder with status `pending`.
+
+        Parameters
+        ----------
+        chip_id : str
+            Chip ID
+
+        task : str
+            Task name
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[LatestTaskResultSummaryResponse]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            "task-results/couplings/latest/summary",
+            method="GET",
+            params={
+                "chip_id": chip_id,
+                "task": task,
+            },
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    LatestTaskResultSummaryResponse,
+                    parse_obj_as(
+                        type_=LatestTaskResultSummaryResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )

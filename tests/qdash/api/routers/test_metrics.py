@@ -66,6 +66,16 @@ class _BlockingMetricsService:
             "history": [],
         }
 
+    def get_metric_series(self, **kwargs: Any) -> dict[str, Any]:
+        self._gate.block()
+        return {
+            "chip_id": kwargs["chip_id"],
+            "qid": kwargs["qid"],
+            "metric_name": kwargs["metric"],
+            "username": kwargs["username"],
+            "points": [],
+        }
+
     def generate_metrics_pdf(self, **kwargs: Any) -> tuple[io.BytesIO, str, None]:
         self._gate.block()
         return io.BytesIO(b"%PDF-1.4 test"), "metrics.pdf", None
@@ -76,6 +86,8 @@ ENDPOINTS = [
     pytest.param("GET", "/chips/chip-1/metrics", id="chip-metrics"),
     pytest.param("GET", "/chips/chip-1/qubits/0/history?metric=t1", id="qubit-history"),
     pytest.param("GET", "/chips/chip-1/couplings/0-1/history?metric=zx90", id="coupling-history"),
+    pytest.param("GET", "/chips/chip-1/qubits/0/series?metric=t1", id="qubit-series"),
+    pytest.param("GET", "/chips/chip-1/couplings/0-1/series?metric=zx90", id="coupling-series"),
     pytest.param("POST", "/chips/chip-1/metrics/pdf", id="pdf"),
 ]
 

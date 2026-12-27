@@ -17,10 +17,12 @@ from typing import TYPE_CHECKING, Any, Literal
 from qdash.api.lib.errors import NotFoundError
 from qdash.api.schemas.task_result import (
     LatestTaskResultResponse,
+    LatestTaskResultSummaryResponse,
     TaskHistoryResponse,
     TaskResult,
     TaskResultListItem,
     TaskResultListResponse,
+    TaskResultSummary,
     TimeSeriesData,
     TimeSeriesProjection,
 )
@@ -51,7 +53,11 @@ from qdash.repository.types import SortDirection
 if TYPE_CHECKING:
     from qdash.plugin_sdk import Unit
     from qdash.repository.protocols import ChipRepository, TaskResultHistoryRepository
-    from qdash.repository.task_result_history import TaskResultHistoryRecord, TaskResultListRow
+    from qdash.repository.task_result_history import (
+        TaskResultHistoryRecord,
+        TaskResultListRow,
+        TaskResultSummaryRow,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -123,6 +129,28 @@ def _document_to_task_result(
         invocation=doc.invocation,
         warnings=list(doc.warnings),
         reanalyzable=reanalyzable(doc.name, doc.backend),
+    )
+
+
+def _row_to_summary(row: TaskResultSummaryRow) -> TaskResultSummary:
+    """Convert a projected task result to a summary.
+
+    ``qid`` stays unset, as in ``_document_to_task_result``: the response is keyed by it.
+    """
+    return TaskResultSummary(
+        task_id=row.task_id,
+        execution_id=row.execution_id,
+        name=row.name,
+        status=row.status,
+        message=row.message,
+        output_parameter_names=row.output_parameter_names,
+        figure_count=row.figure_count,
+        start_at=row.start_at,
+        end_at=row.end_at,
+        elapsed_time=parse_elapsed_time(row.elapsed_time),
+        task_type=row.task_type,
+        invocation=row.invocation,
+        warnings=list(row.warnings),
     )
 
 
@@ -370,6 +398,37 @@ class TaskResultService:
                 )
 
         return LatestTaskResultResponse(task_name=task, result=results)
+
+    def get_latest_result_summaries(
+        self,
+        project_id: str,
+        chip_id: str,
+        task: str,
+        entity_type: Literal["qubit", "coupling"],
+    ) -> LatestTaskResultSummaryResponse:
+        """Get the latest result of every entity on a chip, as summaries.
+
+        Selects the same results as ``get_latest_results`` and fills an entity without one
+        with the same placeholder, but never reads parameters, notes, or artifact paths.
+        """
+        qids = self._get_entity_ids(project_id, chip_id, entity_type)
+        rows = self._task_result_repo.find_latest_summary_by_chip_and_qids(
+            project_id=project_id,
+            chip_id=chip_id,
+            qids=qids,
+            task_names=[task],
+        )
+        row_by_qid = {row.qid: row for row in rows}
+
+        result: dict[str, TaskResultSummary] = {}
+        for qid in qids:
+            row = row_by_qid.get(qid)
+            result[qid] = (
+                TaskResultSummary(name=task, default_view=entity_type == "qubit")
+                if row is None
+                else _row_to_summary(row)
+            )
+        return LatestTaskResultSummaryResponse(task_name=task, result=result)
 
     def get_historical_results(
         self,
