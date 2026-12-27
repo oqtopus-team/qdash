@@ -12,7 +12,9 @@ from unittest.mock import Mock
 
 import pytest
 
-from qdash.runtime import cli, lab, named_instances
+from qdash.cli import lab
+from qdash.cli import main as cli
+from qdash.runtime import named_instances
 from qdash.runtime.env_file import load_env_file
 from qdash.runtime.instance import InstanceLayout, instance_lock
 from qdash.runtime.lab_setup import install_locked as real_install_locked
@@ -96,7 +98,7 @@ def test_first_run_and_restart(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     assert command == [
         str(python),
         "-m",
-        "qdash.runtime",
+        "qdash.cli",
         "server",
         "start",
         "--dev",

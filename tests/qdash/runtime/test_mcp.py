@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from qdash.runtime import cli, mcp, mongod
+from qdash.runtime import mcp, mongod, version
 from qdash.runtime.instance import SupervisorError
 from qdash.runtime.mcp import McpError, Release, ResolvedMcp, UnsupportedPlatformError
 
@@ -29,7 +29,7 @@ def _isolated_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.delenv(mcp.MCP_PATH_ENV, raising=False)
     monkeypatch.delenv(mcp.MCP_VERSION_ENV, raising=False)
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
-    monkeypatch.setattr(cli, "qdash_version", lambda: VERSION)
+    monkeypatch.setattr(version, "qdash_version", lambda: VERSION)
 
 
 @pytest.fixture
@@ -131,7 +131,7 @@ def test_the_release_workflow_builds_every_target() -> None:
 def test_the_version_is_that_of_the_installed_qdash(
     monkeypatch: pytest.MonkeyPatch, installed: str
 ) -> None:
-    monkeypatch.setattr(cli, "qdash_version", lambda: installed)
+    monkeypatch.setattr(version, "qdash_version", lambda: installed)
     assert mcp.release_version({}) == "1.12.0"
     assert mcp.release_version({"QDASH_MCP_VERSION": " v1.13.1 "}) == "1.13.1"
 
@@ -142,7 +142,7 @@ def test_the_version_is_that_of_the_installed_qdash(
 def test_a_build_without_a_release_names_the_ways_on(
     monkeypatch: pytest.MonkeyPatch, entry: Path, installed: str
 ) -> None:
-    monkeypatch.setattr(cli, "qdash_version", lambda: installed)
+    monkeypatch.setattr(version, "qdash_version", lambda: installed)
     with pytest.raises(mcp.UnreleasedVersionError) as exc:
         mcp.resolve_mcp(target=TARGET, fetch=_never)
     for way in (installed, "--mcp-path", "QDASH_MCP_PATH", "--no-mcp", "task build-mcp-binary"):
@@ -263,7 +263,7 @@ def test_the_option_wins_over_the_environment_and_the_download(
     option = _executable(tmp_path / "option")
     environment = _executable(tmp_path / "environment")
     monkeypatch.setenv(mcp.MCP_PATH_ENV, str(environment))
-    monkeypatch.setattr(cli, "qdash_version", lambda: "unknown")
+    monkeypatch.setattr(version, "qdash_version", lambda: "unknown")
     assert mcp.resolve_mcp(str(option), fetch=_never) == ResolvedMcp(option, "override")
     assert mcp.resolve_mcp(fetch=_never) == ResolvedMcp(environment, "override")
 

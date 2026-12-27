@@ -52,7 +52,8 @@ GOOD_ENTRIES = [
     "qdash/_resources/caddy/Caddyfile",
     "qdash/_resources/caddy/Caddyfile.common",
     "qdash/_resources/config/domain/topologies/square.yaml",
-    "qdash/runtime/cli.py",
+    "qdash/cli/main.py",
+    "qdash/runtime/server.py",
     "qdash/agent/service.py",
 ]
 GOOD_METADATA = f"""Metadata-Version: 2.4
@@ -63,8 +64,8 @@ Requires-Dist: qdash-sdk
 Requires-Dist: qdash-qubex; extra == 'qubex'
 """
 GOOD_ENTRY_POINTS = """[console_scripts]
-qdash = qdash.runtime.cli:entrypoint
-qdash-app = qdash.runtime.cli:entrypoint
+qdash = qdash.cli.main:entrypoint
+qdash-app = qdash.cli.main:entrypoint
 """
 
 
@@ -95,7 +96,12 @@ def test_a_wheel_with_a_forbidden_file_fails(entry: str, problem: str) -> None:
 
 @pytest.mark.parametrize(
     "missing",
-    ["qdash/web/index.html", "qdash/web/assets/index-abc.js", "qdash/runtime/cli.py"],
+    [
+        "qdash/web/index.html",
+        "qdash/web/assets/index-abc.js",
+        "qdash/cli/main.py",
+        "qdash/runtime/server.py",
+    ],
 )
 def test_a_wheel_without_a_bundled_resource_fails(missing: str) -> None:
     assert verify.wheel_problems([entry for entry in GOOD_ENTRIES if entry != missing])
@@ -130,9 +136,9 @@ def test_metadata_must_name_qdash_app_and_the_built_version() -> None:
 
 def test_both_commands_are_entry_points() -> None:
     assert verify.entry_point_problems(GOOD_ENTRY_POINTS) == []
-    without_alias = GOOD_ENTRY_POINTS.replace("qdash-app = qdash.runtime.cli:entrypoint\n", "")
+    without_alias = GOOD_ENTRY_POINTS.replace("qdash-app = qdash.cli.main:entrypoint\n", "")
     assert verify.entry_point_problems(without_alias) == [
-        "entry point missing: qdash-app = qdash.runtime.cli:entrypoint"
+        "entry point missing: qdash-app = qdash.cli.main:entrypoint"
     ]
 
 

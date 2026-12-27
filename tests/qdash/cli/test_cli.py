@@ -9,13 +9,16 @@ import shlex
 import subprocess
 import sys
 import tomllib
+from importlib.metadata import PackageNotFoundError
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, get_args
 
 import pytest
 
-from qdash.runtime import cli, instance
+from qdash.cli import main as cli
+from qdash.runtime import instance
+from qdash.runtime import version as runtime_version
 from qdash.runtime.instance import InstanceLayout, instance_lock
 from qdash.runtime.local import LocalOptions
 from qdash.runtime.server import ServerName, ServerOptions
@@ -147,16 +150,16 @@ def test_version_reads_the_qdash_app_distribution(monkeypatch: pytest.MonkeyPatc
         asked.append(name)
         return "1.2.3"
 
-    monkeypatch.setattr(cli, "version", version)
+    monkeypatch.setattr(runtime_version, "version", version)
     assert cli.qdash_version() == "1.2.3"
     assert asked == ["qdash-app"]
 
 
 def test_version_is_unknown_without_the_distribution(monkeypatch: pytest.MonkeyPatch) -> None:
     def version(name: str) -> str:
-        raise cli.PackageNotFoundError(name)
+        raise PackageNotFoundError(name)
 
-    monkeypatch.setattr(cli, "version", version)
+    monkeypatch.setattr(runtime_version, "version", version)
     assert cli.qdash_version() == "unknown"
 
 
@@ -618,7 +621,7 @@ def test_import_and_version_load_no_server_or_workflow_code(tmp_path: Path) -> N
     """A fresh interpreter: the test session itself has already imported those modules."""
     code = (
         "import contextlib, io, json, sys\n"
-        "from qdash.runtime import cli\n"
+        "from qdash.cli import main as cli\n"
         "with contextlib.redirect_stdout(io.StringIO()):\n"
         "    cli.main(['version'])\n"
         "heavy = ('qdash.api', 'qdash.workflow', 'qdash.dbmodel', 'qdash.sdk', 'uvicorn',"
@@ -634,7 +637,7 @@ def test_config_view_loads_no_plugin_or_service_code(tmp_path: Path) -> None:
     """Only ``config validate`` loads the plugins, to check their ``config_schema``."""
     code = (
         "import contextlib, io, json, sys\n"
-        "from qdash.runtime import cli\n"
+        "from qdash.cli import main as cli\n"
         "with contextlib.redirect_stdout(io.StringIO()):\n"
         "    cli.main(['server', 'config', 'view', '--json', '--external'])\n"
         "heavy = ('qdash.api', 'qdash.workflow', 'qdash.common.plugins', 'qdash_qubex',"
@@ -646,9 +649,10 @@ def test_config_view_loads_no_plugin_or_service_code(tmp_path: Path) -> None:
     assert loaded == []
 
 
-def test_python_m_runs_the_command_from_any_directory(tmp_path: Path) -> None:
-    result = subprocess.run(
-        [sys.executable, "-m", "qdash.runtime", "--help"],
+@pytest.mark.parametrize("module", ["qdash.cli", "qdash.runtime"])
+def test_python_m_runs_the_command_from_any_directory(tmp_path: Path, module: str) -> None:
+    result = subprocess.run(  # noqa: S603 - this interpreter, a module of the test
+        [sys.executable, "-m", module, "--help"],
         capture_output=True,
         text=True,
         check=True,
@@ -773,7 +777,7 @@ def test_an_env_file_in_an_unsearchable_directory_is_a_usage_error(
 def test_server_config_help_loads_no_server_code(tmp_path: Path) -> None:
     code = (
         "import contextlib, io, json, sys\n"
-        "from qdash.runtime import cli\n"
+        "from qdash.cli import main as cli\n"
         "with contextlib.redirect_stdout(io.StringIO()), contextlib.suppress(SystemExit):\n"
         "    cli.main(['server', 'config', 'view', '--help'])\n"
         "heavy = ('qdash.api', 'qdash.workflow', 'qdash.dbmodel', 'qdash.sdk', 'qdash.common',"

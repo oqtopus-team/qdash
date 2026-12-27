@@ -527,6 +527,19 @@ def test_full_gate_still_checks_changed_docs(
     assert "task scan-leaks-local" not in out
 
 
+@pytest.mark.parametrize("path", ["src/qdash/cli/main.py", "src/qdash/runtime/server.py"])
+def test_cli_and_runtime_changes_run_both_suites_and_their_guardrails(path: str) -> None:
+    area = cf.push_area(path)
+    assert area is not None
+    assert {
+        "tests/qdash/cli",
+        "tests/qdash/runtime",
+        "tests/infra/test_architecture_boundaries.py",
+        "tests/infra/test_runtime_config_scaffold_parity.py",
+        "tests/infra/test_runtime_parity.py",
+    }.issubset(cf.python_suites({area}))
+
+
 def test_push_rejects_a_different_base_from_the_scanner() -> None:
     with pytest.raises(SystemExit, match="2"):
         cf.main(["--push", "host", "--base", "origin/main"])

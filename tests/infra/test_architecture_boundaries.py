@@ -186,9 +186,24 @@ def test_workflow_does_not_import_api() -> None:
 
 
 def test_api_and_workflow_do_not_import_the_runtime() -> None:
-    """``qdash.runtime`` starts the API and the worker; neither depends on it."""
-    violations = sorted(_import_counts(["src/qdash/api", "src/qdash/workflow"], ["qdash.runtime"]))
-    assert not violations, f"qdash.runtime imported from: {violations}"
+    """``qdash.runtime`` and ``qdash.cli`` start the API and the worker; neither depends on them."""
+    violations = sorted(
+        _import_counts(["src/qdash/api", "src/qdash/workflow"], ["qdash.runtime", "qdash.cli"])
+    )
+    assert not violations, f"qdash.runtime or qdash.cli imported from: {violations}"
+
+
+def test_runtime_does_not_import_the_cli() -> None:
+    """``qdash.cli`` builds on ``qdash.runtime``, never the reverse.
+
+    ``python -m qdash.runtime`` is a compatibility entry point that only delegates to the CLI.
+    """
+    violations = set(_import_counts(["src/qdash/runtime"], ["qdash.cli"]))
+    violations.discard("src/qdash/runtime/__main__.py")
+    assert not violations, (
+        "The runtime must not import the CLI. Move the shared code to `qdash.runtime`:\n"
+        + "\n".join(sorted(violations))
+    )
 
 
 def test_workflow_backends_do_not_import_calibtasks() -> None:

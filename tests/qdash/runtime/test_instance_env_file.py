@@ -13,12 +13,13 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from qdash.cli import main as cli
+from qdash.cli.config import run_validate, run_view
+from qdash.cli.init import InitOptions, next_commands, resolve_settings, run_init
 from qdash.config import Settings
-from qdash.runtime import cli, local, local_env
-from qdash.runtime.config_cli import run_validate, run_view
+from qdash.runtime import local, local_env
 from qdash.runtime.config_view import ConfigOptions
 from qdash.runtime.env_file import EnvFileError, load_instance_env_file
-from qdash.runtime.init_cli import InitOptions, next_commands, resolve_settings, run_init
 from qdash.runtime.instance import InstanceLayout
 from qdash.runtime.local import LocalOptions
 from qdash.runtime.server import ServerOptions

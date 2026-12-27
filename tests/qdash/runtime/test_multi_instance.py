@@ -20,8 +20,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from qdash.cli import main as cli
 from qdash.common.config.loader import ConfigLoader
-from qdash.runtime import cli, local
+from qdash.runtime import local
 from qdash.runtime.env_file import load_env_file
 from qdash.runtime.instance import (
     InstanceLayout,

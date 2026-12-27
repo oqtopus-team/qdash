@@ -15,7 +15,8 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from qdash.runtime import init_cli, lab_setup
+from qdash.cli import init
+from qdash.runtime import lab_setup
 from qdash.runtime.env_file import load_env_file
 from qdash.runtime.instance import InstanceLayout, lock_is_held, read_venv_metadata
 from qdash.runtime.named_instances import (
@@ -122,7 +123,7 @@ def _is_server_instance(layout: InstanceLayout) -> bool:
     return saved and instance_kind(layout) == "server"
 
 
-def _warn_server_instance(settings: init_cli.InitSettings) -> None:
+def _warn_server_instance(settings: init.InitSettings) -> None:
     """Explain what Lab mode changes in an instance of ``qdash server``."""
     layout = InstanceLayout(settings.home)
     selector = (
@@ -139,7 +140,7 @@ def _warn_server_instance(settings: init_cli.InitSettings) -> None:
     sys.stderr.flush()
 
 
-def _check_effective_config(settings: init_cli.InitSettings, directory: Path) -> None:
+def _check_effective_config(settings: init.InitSettings, directory: Path) -> None:
     """Refuse a shell that makes the server read another tree than the displayed one.
 
     The server loads the settings file over the shell, where even a blank variable hides the
@@ -158,17 +159,17 @@ def _check_effective_config(settings: init_cli.InitSettings, directory: Path) ->
         )
 
 
-def _setup(args: argparse.Namespace, choices: dict[str, PluginRecord]) -> init_cli.InitSettings:
+def _setup(args: argparse.Namespace, choices: dict[str, PluginRecord]) -> init.InitSettings:
     interactive = sys.stdin.isatty() and not args.non_interactive
     name = None if args.home is not None else _select_name(args, interactive)
-    options = init_cli.InitOptions(
+    options = init.InitOptions(
         home=args.home if name is None else str(named_home(name)),
         backend="qubex",
         env="lab",
         port=args.port,
         instance_name=name,
     )
-    settings = init_cli.resolve_settings(options, os.environ, Path.cwd())
+    settings = init.resolve_settings(options, os.environ, Path.cwd())
     is_server = _is_server_instance(InstanceLayout(settings.home))
     if is_server:
         lab_setup.check_environment_owner(settings.home)
@@ -243,11 +244,11 @@ def _setup(args: argparse.Namespace, choices: dict[str, PluginRecord]) -> init_c
         if args.port is None:
             port = suggest_port()
             if interactive:
-                port = init_cli.parse_port(_prompt("Browser port", str(port)))
+                port = init.parse_port(_prompt("Browser port", str(port)))
             settings = replace(settings, port=port)
-        init_cli.check_scaffold(settings)
+        init.check_scaffold(settings)
         sys.stdout.write(
-            f"Backend: {backend}\nPort: {settings.port}\n{init_cli.config_summary(settings)}"
+            f"Backend: {backend}\nPort: {settings.port}\n{init.config_summary(settings)}"
         )
         question = (
             "Install and save settings"
@@ -303,7 +304,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         with lab_setup.environment_lock(settings.home):
             # Save the answers first, so an interrupted installation resumes without asking again.
             if not settings.env_file.exists():
-                init_cli.scaffold(settings, force=False)
+                init.scaffold(settings, force=False)
             python = lab_setup.install_locked(settings.home, choices[settings.backend])
     except (EOFError, KeyboardInterrupt):
         sys.stderr.write("Lab setup cancelled.\n")
@@ -326,7 +327,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     command = [
         str(python),
         "-m",
-        "qdash.runtime",
+        "qdash.cli",
         "server",
         "start",
         "--dev",

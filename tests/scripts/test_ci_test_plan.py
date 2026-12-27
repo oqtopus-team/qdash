@@ -76,7 +76,7 @@ def _plan(root: Path, *paths: str, **overrides: str) -> dict[str, str]:
 def test_other_events_and_unverified_merges_keep_full_ci(
     merge: Path, overrides: dict[str, str]
 ) -> None:
-    result = _plan(merge, "src/qdash/runtime/cli.py", **overrides)
+    result = _plan(merge, "src/qdash/cli/main.py", **overrides)
     assert result["full"] == result["caddy"] == result["agent"] == "true"
     assert "plugins/qdash-slack/tests" in result["roots"]
     assert len(json.loads(result["offline"])) == 5
@@ -85,7 +85,8 @@ def test_other_events_and_unverified_merges_keep_full_ci(
 @pytest.mark.parametrize(
     ("path", "expected"),
     [
-        ("src/qdash/runtime/cli.py", "tests/qdash/runtime"),
+        ("src/qdash/runtime/server.py", "tests/qdash/cli"),
+        ("src/qdash/cli/main.py", "tests/qdash/runtime"),
         ("src/qdash/workflow/engine/job.py", "tests/compatibility"),
         ("src/qdash/common/units/quantity.py", "tests"),
         ("plugins/qdash-qubex/src/task.py", "plugins/qdash-qubex-emulator/tests"),
@@ -124,7 +125,7 @@ def test_ui_skips_agent_checks(merge: Path) -> None:
 
 
 def test_mixed_unknown_path_restores_all_checks(merge: Path) -> None:
-    result = _plan(merge, "ui/src/main.tsx", "src/qdash/runtime/cli.py", "uv.lock")
+    result = _plan(merge, "ui/src/main.tsx", "src/qdash/cli/main.py", "uv.lock")
     assert result["full"] == result["agent"] == "true"
 
 

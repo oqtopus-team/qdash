@@ -75,4 +75,4 @@ run = "uv run --locked qdash server start --dev --ephemeral --show-login"
 
 [tasks.lab]
 description = "Set up and run a persistent plugin development environment"
-run = "uv run --no-sync python -m qdash.runtime.lab"
+run = "uv run --no-sync python -m qdash.cli.lab"

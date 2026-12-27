@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from qdash.runtime import caddy, mongod
+from qdash.runtime import caddy, mongod, version
 from qdash.runtime.child_env import os_env
 from qdash.runtime.instance import SupervisorError
 
@@ -164,8 +164,6 @@ class ReleaseBinary:
         repeating its value, and :class:`UnreleasedVersionError` when the installed QDash is
         not a release.
         """
-        from qdash.runtime.cli import qdash_version
-
         env = os.environ if environ is None else environ
         given = env.get(self.version_env, "").strip()
         if given:
@@ -174,7 +172,7 @@ class ReleaseBinary:
                 msg = f"{self.version_env} must be a QDash release such as 1.12.0"
                 raise ReleaseBinaryError(msg)
             return str(match.group(1))
-        installed = qdash_version()
+        installed = version.qdash_version()
         match = _RELEASE_VERSION.fullmatch(installed)
         if match is None or match.group(1) == _UNVERSIONED:
             msg = (

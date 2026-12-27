@@ -13,11 +13,11 @@
   ``--dev`` reloads on source changes and, in a source checkout, runs the Vite dev server of
   the web UI.
 - ``qdash server init`` scaffolds the home and settings file of a managed instance, without
-  starting anything (``qdash.runtime.init_cli``).
+  starting anything (``qdash.cli.init``).
 - ``qdash server status`` and ``qdash server stop`` show and stop the managed instance.
 - ``qdash server config view`` and ``qdash server config validate`` show and check the
   configuration a server would run with, without starting anything
-  (``qdash.runtime.config_cli``).
+  (``qdash.cli.config``).
 - ``qdash worker start`` sets up and starts the Prefect worker.
 - ``qdash plugin`` inspects and manages plugins in this Python environment.
 - ``qdash version`` prints the QDash and Python versions and the installed plugins.
@@ -33,7 +33,7 @@ the home.
 ``qdash server start`` of a managed persistent instance runs in ``<home>/venv`` when that
 environment exists, whichever Python started the command.
 
-``python -m qdash.runtime`` runs the same command. Each command imports the server, the
+``python -m qdash.cli`` runs the same command. Each command imports the server, the
 worker, or the SDK only when it runs, so ``qdash --help`` and ``qdash version`` start fast and
 never touch the database, the API, or the workflow engine.
 """
@@ -46,9 +46,11 @@ import os
 import platform
 import shlex
 import sys
-from importlib.metadata import PackageNotFoundError, entry_points, version
+from importlib.metadata import entry_points
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
+
+from qdash.runtime.version import DISTRIBUTION, qdash_version
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -57,8 +59,9 @@ if TYPE_CHECKING:
     from qdash.runtime.instance import InstanceLayout
     from qdash.runtime.server import ServerOptions
 
+__all__ = ["DISTRIBUTION", "entrypoint", "main", "qdash_version"]
+
 PROG = "qdash"
-DISTRIBUTION = "qdash-app"
 PLUGIN_ENTRY_POINT_GROUP = "qdash.plugins"
 """The entry point group of QDash plugins, as in ``qdash.common.plugins.registry``."""
 
@@ -84,14 +87,6 @@ def _error(message: str) -> None:
 
 def _warn(message: str) -> None:
     sys.stderr.write(f"{PROG}: warning: {message}\n")
-
-
-def qdash_version() -> str:
-    """The installed version of the ``qdash-app`` distribution, or ``unknown``."""
-    try:
-        return version(DISTRIBUTION)
-    except PackageNotFoundError:
-        return "unknown"
 
 
 def plugin_names() -> list[str]:
@@ -251,6 +246,7 @@ def _enter_instance_venv(args: argparse.Namespace, environ: dict[str, str]) -> N
                 return
             python = str(layout.venv_python)
             env = {**environ, "VIRTUAL_ENV": str(layout.venv_dir), _REEXECED_VENV_ENV: str(venv)}
+            # Not qdash.cli: the environment may hold a QDash release from before that package.
             os.execve(python, [python, "-m", "qdash.runtime", *args.argv], env)  # noqa: S606 - the instance's own interpreter
     except InstanceLockedError as exc:
         msg = (
@@ -512,7 +508,7 @@ def _config_usage_error(args: argparse.Namespace) -> bool:
 
 
 def _server_config_view(args: argparse.Namespace) -> int:
-    from qdash.runtime.config_cli import run_view
+    from qdash.cli.config import run_view
 
     if _config_usage_error(args):
         return EXIT_USAGE
@@ -520,7 +516,7 @@ def _server_config_view(args: argparse.Namespace) -> int:
 
 
 def _server_config_validate(args: argparse.Namespace) -> int:
-    from qdash.runtime.config_cli import run_validate
+    from qdash.cli.config import run_validate
 
     if _config_usage_error(args):
         return EXIT_USAGE
@@ -528,7 +524,7 @@ def _server_config_validate(args: argparse.Namespace) -> int:
 
 
 def _server_init(args: argparse.Namespace) -> int:
-    from qdash.runtime.init_cli import InitOptions, run_init
+    from qdash.cli.init import InitOptions, run_init
 
     interactive = not args.non_interactive and sys.stdin.isatty()
     return run_init(
@@ -1013,7 +1009,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Run ``qdash``; return the exit status (0 success, 1 failure, 2 usage error)."""
     arguments = list(sys.argv[1:] if argv is None else argv)
     if arguments[:1] == ["plugin"]:
-        from qdash.runtime.plugin_cli import main as plugin_main
+        from qdash.cli.plugin import main as plugin_main
 
         return plugin_main(arguments[1:])
     if arguments[:1] == ["config"]:
