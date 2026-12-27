@@ -13,7 +13,7 @@ from qdash.workflow import sweep
 from qdash.workflow.calibtasks.instances import generate_task_instances
 from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
 from qdash.workflow.engine.config import ExecutionConfig
-from qdash.workflow.engine.runner import ExecutionRunner
+from qdash.workflow.engine.runner import ExecutionRunner, _ExecutedRun
 from qdash.workflow.engine.task_parameters import (
     normalize_task_parameters,
     task_parameters_from_run_parameters,
@@ -604,32 +604,30 @@ class TestTaskCalibrationParameterUpdates:
         task = SimpleNamespace(get_task_type=lambda: "qubit")
         # The runner registers the planned call on the context before running it.
         execution_context = SimpleNamespace(state=MagicMock())
-        executed_context = SimpleNamespace()
+        executed_context = cast("TaskRunContext", SimpleNamespace())
         create_task = MagicMock(return_value=task)
         ensure_task = MagicMock()
         prepare_context = MagicMock(return_value=execution_context)
         run_task = MagicMock(return_value=executed_context)
-        merge_results = MagicMock(return_value={})
+        merge_run = MagicMock(return_value={"0": {"task_id": "t"}})
         monkeypatch.setattr(runner, "_create_task_instance", create_task)
         monkeypatch.setattr(runner, "_ensure_task_in_workflow", ensure_task)
         monkeypatch.setattr(runner, "_prepare_task_run_context", prepare_context)
         monkeypatch.setattr(runner, "_run_prefect_task", run_task)
-        monkeypatch.setattr(runner, "_merge_and_extract_results", merge_results)
+        monkeypatch.setattr(runner, "_merge_run", merge_run)
 
-        runner.run_task(TASK_NAME, "0")
+        assert runner.run_task(TASK_NAME, "0") == {"task_id": "t"}
 
         prepare_context.assert_called_once_with(
             ["0"],
             None,
             update_calibration_parameters=False,
         )
-        merge_results.assert_called_once_with(
-            executed_context,
+        merge_run.assert_called_once_with(
+            _ExecutedRun(executed_context, "qubit", update_calibration_parameters=False),
             TASK_NAME,
-            "qubit",
-            "0",
-            update_calibration_parameters=False,
-            invocation=None,
+            ["0"],
+            None,
         )
 
     def test_run_task_batch_passes_task_output_persistence_to_context(
@@ -647,17 +645,17 @@ class TestTaskCalibrationParameterUpdates:
         task = SimpleNamespace(get_task_type=lambda: "qubit")
         # The runner registers the planned call on the context before running it.
         execution_context = SimpleNamespace(state=MagicMock())
-        executed_context = SimpleNamespace()
+        executed_context = cast("TaskRunContext", SimpleNamespace())
         create_task = MagicMock(return_value=task)
         ensure_task = MagicMock()
         prepare_context = MagicMock(return_value=execution_context)
         run_task = MagicMock(return_value=executed_context)
-        merge_results = MagicMock(return_value={})
+        merge_run = MagicMock(return_value={})
         monkeypatch.setattr(runner, "_create_task_instance", create_task)
         monkeypatch.setattr(runner, "_ensure_task_in_workflow", ensure_task)
         monkeypatch.setattr(runner, "_prepare_task_run_context", prepare_context)
         monkeypatch.setattr(runner, "_run_prefect_batch_task", run_task)
-        monkeypatch.setattr(runner, "_merge_and_extract_batch_results", merge_results)
+        monkeypatch.setattr(runner, "_merge_run", merge_run)
 
         runner.run_task_batch(
             TASK_NAME,
@@ -670,13 +668,12 @@ class TestTaskCalibrationParameterUpdates:
             None,
             update_calibration_parameters=False,
         )
-        merge_results.assert_called_once_with(
-            executed_context,
+        merge_run.assert_called_once_with(
+            _ExecutedRun(executed_context, "qubit", update_calibration_parameters=False),
             TASK_NAME,
-            "qubit",
             ["0", "1"],
-            update_calibration_parameters=False,
-            invocation=None,
+            None,
+            with_status=True,
         )
 
 

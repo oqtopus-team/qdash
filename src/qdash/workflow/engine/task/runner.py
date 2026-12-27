@@ -4,7 +4,8 @@ It owns the order of the lifecycle (start, resolve_inputs, run, postprocess, end
 input and run-parameter resolution to ``TaskParameterResolver``, plugin events to
 ``TaskEventEmitter``, artifacts to ``TaskArtifactSaver``, each measured qid's completion to
 ``TargetCompleter`` (postprocess acceptance in ``PostprocessApplier``, persistence in
-``ResultSaver``), and each qid's outcome and history to ``TaskOutcomeRecorder``.
+``ResultSaver``), and each qid's outcome and history to ``TaskOutcomeRecorder``. A batch run
+follows the same lifecycle in :mod:`qdash.workflow.engine.task.batch`.
 """
 
 import logging
@@ -13,17 +14,13 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from qdash.datamodel.task import BaseTaskResultModel, TaskStatusModel
-from qdash.plugin_sdk import BatchRunner, RunResult
+from qdash.plugin_sdk import RunResult
 from qdash.repository import FilesystemCalibDataSaver
 from qdash.workflow.backends.adapters import run_before_task_hook
 from qdash.workflow.engine.progress import capture_task_progress
+from qdash.workflow.engine.task.batch import execute_batch
 from qdash.workflow.engine.task.completion import TargetCompleter
-from qdash.workflow.engine.task.errors import (
-    QID_VALIDATION_ERRORS,
-    is_persistence_failure,
-    persistence_error,
-    raise_unless_active,
-)
+from qdash.workflow.engine.task.errors import raise_unless_active
 from qdash.workflow.engine.task.events import TaskEventEmitter
 from qdash.workflow.engine.task.inputs.parameter_resolver import TaskParameterResolver
 from qdash.workflow.engine.task.inputs.plugin_overrides import apply_task_overrides
@@ -31,7 +28,6 @@ from qdash.workflow.engine.task.inputs.snapshot_loader import SnapshotParameterL
 from qdash.workflow.engine.task.outcomes import TaskOutcomeRecorder
 from qdash.workflow.engine.task.results.artifacts import (
     TaskArtifactSaver,
-    extract_batch_raw_data,
     extract_raw_data,
 )
 from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
@@ -264,78 +260,7 @@ class TaskRunner:
         runner passes it with only the members still running in the chunk; see
         ``TargetCompleter.complete_batch``.
         """
-        attempt = self._begin(task, backend, qids, execution_record)
-        task_name = attempt.task_name
-        # Set once the batch run returns: the hardware has been measured, so a later
-        # persistence failure must not make the caller measure again.
-        acquired = False
-        self._reject_batch_input_overrides(task)
-
-        def surfaced(error: Exception) -> Exception | None:
-            if isinstance(error, TaskPersistenceError):
-                return None
-            if acquired and is_persistence_failure(error):
-                return persistence_error(task_name, qids, error)
-            if isinstance(error, QID_VALIDATION_ERRORS):
-                return None
-            return TaskExecutionError(f"Task {task_name} batch failed: {error}")
-
-        def cleanup_error(error: Exception) -> Exception:
-            return self._batch_recording_error(task_name, qids, error, acquired)
-
-        with self._lifecycle(attempt, surfaced=surfaced, cleanup_error=cleanup_error):
-            for qid in qids:
-                self._start_task(task_name, attempt.task_type, qid)
-                attempt.started_qids.append(qid)
-            self._admit(task, qids, execution_record, batch=True)
-            runner = self._require_batch_runner(task)
-
-            self._prepare_batch_inputs(task, runner, backend, qids, attempt)
-            self._prepare_batch_mux_participants(runner, mux_fanout)
-            with self._progress_context(backend, task, qids, attempt.execution_record):
-                # As in a single run, the backend checks each qid just before it is
-                # measured; one refusal stops the batch before any hardware work.
-                for qid in qids:
-                    run_before_task_hook(backend, task_name, qid)
-                try:
-                    run_result = runner.run(backend, qids)
-                except BaseException:
-                    # Qids measured before the failure still record the sweep they ran;
-                    # a recording error must not replace the batch run's error.
-                    try:
-                        self._parameter_resolver.record_post_batch_run_parameters(
-                            task, runner, qids
-                        )
-                    except Exception:
-                        logger.exception(
-                            "Failed to record post-batch run parameters for task=%s "
-                            "after its batch run failed",
-                            task_name,
-                        )
-                    raise
-            acquired = True
-            self._parameter_resolver.record_post_batch_run_parameters(task, runner, qids)
-
-            self._save_run_raw_data(
-                lambda subset: extract_batch_raw_data(task, runner, backend, subset, run_result),
-                qids,
-                attempt,
-            )
-            self._completer.complete_batch(
-                task,
-                runner,
-                backend,
-                run_result,
-                attempt.results,
-                attempt.execution_record,
-                attempt.terminal_qids,
-                mux_fanout,
-            )
-            self._update_attempt_execution(attempt)
-
-        for result in attempt.results.values():
-            result.calib_data_delta = self.state.calib_data
-        return attempt.execution_record, attempt.results
+        return execute_batch(self, task, backend, qids, execution_record, mux_fanout)
 
     def fail_running_tasks(
         self,
@@ -538,63 +463,6 @@ class TaskRunner:
                     task, qid, initial_run_parameters
                 )
 
-    @staticmethod
-    def _reject_batch_input_overrides(task: TaskProtocol) -> None:
-        """Reject calibration input overrides, which batch execution cannot apply."""
-        if task.input_overrides:
-            raise ValueError(
-                f"{task.get_name()} batch execution does not support calibration input "
-                "overrides: " + ", ".join(sorted(task.input_overrides))
-            )
-
-    @staticmethod
-    def _require_batch_runner(task: TaskProtocol) -> BatchRunner:
-        """The task's ``BatchRunner``; a task without one cannot run a batch."""
-        runner = task.batch_runner
-        if not isinstance(runner, BatchRunner):
-            raise NotImplementedError(
-                f"{task.get_name()} does not support batch execution: it provides no "
-                "BatchRunner from its batch_runner property"
-            )
-        return runner
-
-    @staticmethod
-    def _prepare_batch_mux_participants(
-        runner: BatchRunner, mux_fanout: "Mapping[str, Sequence[str]] | None"
-    ) -> None:
-        """Tell the batch ``runner`` which qubits of each representative's MUX still run.
-
-        The runner receives each representative with the members it fans out to, so it
-        can leave stopped members undriven; every batch call replaces the previous
-        value, and a batch without ``mux_fanout`` passes ``{}``.
-        """
-        runner.prepare_mux_participants(
-            {rep: [rep, *members] for rep, members in (mux_fanout or {}).items()}
-        )
-
-    def _prepare_batch_inputs(
-        self,
-        task: TaskProtocol,
-        runner: BatchRunner,
-        backend: "BaseBackend",
-        qids: list[str],
-        attempt: _Attempt,
-    ) -> None:
-        """Resolve each qid's run parameters and record every task start.
-
-        Batch execution runs no task ``resolve_inputs`` or input overrides: the runner
-        resolves each qid's inputs, run parameters resolve against them, the snapshot,
-        or the initial inputs, and the start record already carries them.
-        """
-        resolver = self._parameter_resolver
-        baseline = resolver.snapshot_baseline_run_parameters(task)
-        for qid in qids:
-            resolver.apply_snapshot_if_configured(task, qid, baseline_run_parameters=baseline)
-            resolver.resolve_and_record_batch_run_parameters(task, runner, backend, qid)
-            if attempt.execution_record is not None:
-                self._outcomes.record_task_start(task, qid, attempt.execution_record)
-        self._update_attempt_execution(attempt)
-
     def _save_run_raw_data(
         self,
         extract: "Callable[[list[str]], Mapping[str, list[Any]]]",
@@ -667,21 +535,6 @@ class TaskRunner:
             history_recorder=self.history_recorder,
             project_id=execution_record.project_id,
         )
-
-    @staticmethod
-    def _batch_recording_error(
-        task_name: str, qids: list[str], error: Exception, acquired: bool
-    ) -> Exception:
-        """The error a batch's failed cleanup surfaces as.
-
-        After the measurement ran, a retry of the batch would repeat it, so the
-        error becomes a ``TaskPersistenceError`` unless it already stops retries.
-        """
-        if not acquired or getattr(error, "abort_batch_retry", False) is True:
-            return error
-        wrapped = persistence_error(task_name, qids, error)
-        wrapped.__cause__ = error
-        return wrapped
 
     def _save_result(
         self,

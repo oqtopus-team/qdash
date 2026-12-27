@@ -6,6 +6,7 @@ Package map, in the order a task goes through it
   that works on it
 - :mod:`.runner`: ``TaskRunner``, which owns the order of the lifecycle: start, resolve inputs,
   run, postprocess, end
+- :mod:`.batch`: the same lifecycle for a batch: one hardware run, then each qid on its own
 - :mod:`.inputs`: resolves calibration inputs and run parameters before the measurement
 - :mod:`.completion`: takes each measured qid through :mod:`.results`: accept its outputs, save
   artifacts and parameters, record history, and share a MUX result

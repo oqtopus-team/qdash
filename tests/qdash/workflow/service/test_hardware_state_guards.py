@@ -343,11 +343,9 @@ def _history_failing_task_runner(saved: list[str], fail_on: str) -> Any:
         state, cast("Any", SimpleNamespace(record_task_result=save)), events
     )
     task_runner._outcomes.record_failure = MagicMock()
-    task_runner._reject_batch_input_overrides = MagicMock()
+    task_runner._outcomes.record_task_start = MagicMock()
     task_runner._start_task = MagicMock()
     task_runner._require_mux_mapping = MagicMock()
-    task_runner._prepare_batch_inputs = MagicMock()
-    task_runner._prepare_batch_mux_participants = MagicMock()
     task_runner._progress_context = lambda *_args: nullcontext()
     task_runner._parameter_resolver = MagicMock()
     task_runner._save_run_raw_data = MagicMock()
@@ -378,6 +376,7 @@ def test_a_terminal_history_failure_after_the_batch_measured_is_not_retried() ->
     task = SimpleNamespace(
         get_name=lambda: "CheckResonatorSpectroscopy",
         get_task_type=lambda: "qubit",
+        input_overrides={},
         batch_runner=_MeasuringRunner(),
     )
 
