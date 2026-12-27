@@ -2,9 +2,11 @@
 
 import importlib.util
 import os
+import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 from types import ModuleType
 
@@ -239,6 +241,28 @@ def test_the_source_tasks_run_the_source_stack() -> None:
     )
 
 
+def test_only_deploy_image_calls_docker_compose_directly() -> None:
+    tasks = yaml.safe_load((ROOT / "Taskfile.yaml").read_text())["tasks"]
+    direct = {name for name, task in tasks.items() if "docker compose" in yaml.safe_dump(task)}
+    assert direct == {"deploy-image"}
+
+
+def test_the_mise_tasks_reach_the_source_stack_without_recursion() -> None:
+    mise = tomllib.loads((ROOT / "mise.toml").read_text())["tasks"]
+    assert mise["build"]["run"] == "python3 scripts/source_compose.py build"
+    assert mise["deploy"]["run"] == "task deploy-local"
+    # Nothing the Taskfile runs may start a mise task, which could call the Taskfile again.
+    tasks = yaml.safe_load((ROOT / "Taskfile.yaml").read_text())["tasks"]
+    for name, task in tasks.items():
+        commands = [
+            command if isinstance(command, str) else str(command.get("cmd", ""))
+            for command in task.get("cmds", [])
+        ]
+        assert not any(
+            re.search(r"^\s*mise (run|r)\b", command, re.MULTILINE) for command in commands
+        ), name
+
+
 PROFILES_COMPOSE = """\
 services:
   core: {image: x}
@@ -301,6 +325,7 @@ DOCKER_STUB = """\
 echo "docker $*"
 echo "profiles=$COMPOSE_PROFILES backend=$DEFAULT_BACKEND"
 """
+REVISION_STUB = '#!/bin/sh\necho "$* revision=${QDASH_BUILD_REVISION-unset}"\n'
 
 
 @pytest.fixture
@@ -446,3 +471,285 @@ def test_the_scripts_refuse_a_missing_named_env_file(checkout: Path, arguments: 
     assert MISSING_ENV_FILE in result.stderr
     assert "Traceback" not in result.stderr
     assert result.stdout == ""
+
+
+def _commit(repository: Path, message: str = "Initial") -> str:
+    """Make ``repository`` a Git repository with one commit, and return the commit."""
+    environ = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(repository),
+        "GIT_CONFIG_NOSYSTEM": "1",
+        **dict.fromkeys(("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"), "Test"),
+        **dict.fromkeys(("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"), "test@example.com"),
+    }
+
+    def git(*arguments: str) -> str:
+        return subprocess.run(  # noqa: S603
+            ["git", *arguments],  # noqa: S607
+            capture_output=True,
+            text=True,
+            check=True,
+            cwd=repository,
+            env=environ,
+        ).stdout.strip()
+
+    git("init", "--quiet")
+    git("commit", "--quiet", "--allow-empty", "-m", message)
+    return git("rev-parse", "HEAD")
+
+
+def _build_revision(
+    checkout: Path, shell: dict[str, str] | None = None, options: tuple[str, ...] = ()
+) -> str:
+    """The QDASH_BUILD_REVISION docker sees when the script builds in ``checkout``."""
+    (checkout.parent / "bin/docker").write_text(REVISION_STUB)
+    git = shutil.which("git")
+    assert git is not None
+    result = subprocess.run(  # noqa: S603 - the script under test with a stub docker
+        [sys.executable, str(checkout / "scripts/source_compose.py"), *options, "build", "api"],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=checkout.parent,
+        env={
+            "PATH": os.pathsep.join(
+                [str(checkout.parent / "bin"), str(Path(git).parent), "/usr/bin", "/bin"]
+            ),
+            **(shell or {}),
+        },
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == ""
+    command, _, revision = result.stdout.strip().rpartition(" revision=")
+    files = ["-f", "compose.yaml", "-f", "deploy/compose.build.yaml"]
+    assert command == " ".join(["compose", *files, *options, "build", "api"])
+    return revision
+
+
+def test_a_build_records_the_checked_out_commit(checkout: Path) -> None:
+    commit = _commit(checkout)
+    assert re.fullmatch(r"[0-9a-f]{40}", commit)
+    assert _build_revision(checkout) == commit
+
+
+@pytest.mark.parametrize("revision", ["release-candidate", ""])
+def test_a_revision_of_the_operator_wins(checkout: Path, revision: str) -> None:
+    _commit(checkout)
+    assert _build_revision(checkout, {"QDASH_BUILD_REVISION": revision}) == revision
+
+
+def test_a_revision_in_the_env_file_is_left_to_compose(checkout: Path) -> None:
+    """A shell value would win over the one Compose reads from .env."""
+    _commit(checkout)
+    (checkout / ".env").write_text("QDASH_BUILD_REVISION=release-candidate\n")
+    assert _build_revision(checkout) == "unset"
+
+
+def test_a_directory_without_git_builds_without_a_revision(checkout: Path) -> None:
+    assert _build_revision(checkout) == "unset"
+
+
+def test_a_repository_around_the_source_tree_is_not_its_revision(checkout: Path) -> None:
+    _commit(checkout.parent)
+    assert _build_revision(checkout) == "unset"
+
+
+def test_an_exported_git_dir_is_not_the_revision(checkout: Path, tmp_path: Path) -> None:
+    """A Git hook exports GIT_DIR, with which Git answers from any directory."""
+    other = tmp_path / "other"
+    other.mkdir()
+    commit = _commit(other)
+    git_dir = {"GIT_DIR": str(other / ".git")}
+    assert _build_revision(checkout, git_dir) == "unset"
+    assert _build_revision(checkout, {**git_dir, "GIT_WORK_TREE": str(checkout)}) == "unset"
+
+    own = _commit(checkout, "Another")
+    assert own != commit
+    assert _build_revision(checkout, git_dir) == own
+
+
+@pytest.mark.parametrize(
+    ("options", "kept"),
+    [
+        (("--env-file", "site.env"), True),
+        (("--env-file=site.env",), True),
+        (("--profile", "agent", "--env-file", "site.env"), True),
+        (("--env-file", "site.env", "--env-file=empty.env"), True),
+        (("--env-file", "empty.env"), False),
+        # The value of another option, not an env file.
+        (("--profile", "--env-file=site.env"), False),
+    ],
+)
+def test_a_revision_in_a_named_env_file_is_left_to_compose(
+    checkout: Path, options: tuple[str, ...], *, kept: bool
+) -> None:
+    commit = _commit(checkout)
+    (checkout / "site.env").write_text("QDASH_BUILD_REVISION=from-file\n")
+    (checkout / "empty.env").write_text("")
+    assert _build_revision(checkout, options=options) == ("unset" if kept else commit)
+
+
+def test_named_env_files_replace_the_others(checkout: Path) -> None:
+    commit = _commit(checkout)
+    for name in (".env", "other.env"):
+        (checkout / name).write_text("QDASH_BUILD_REVISION=from-file\n")
+    (checkout / "empty.env").write_text("")
+    options = ("--env-file", "empty.env")
+    assert _build_revision(checkout, options=options) == commit
+    assert _build_revision(checkout, {"COMPOSE_ENV_FILES": "other.env"}, options) == commit
+
+
+def _run_script(
+    checkout: Path, *arguments: str, shell: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(  # noqa: S603 - the script under test with a stub docker
+        [sys.executable, str(checkout / "scripts/source_compose.py"), *arguments],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=checkout,
+        env={"PATH": f"{checkout.parent / 'bin'}{os.pathsep}/usr/bin:/bin", **(shell or {})},
+    )
+
+
+SOURCE_OPTIONS = "-f compose.yaml -f deploy/compose.build.yaml"
+
+
+@pytest.mark.parametrize("options", [("--env-file", "site.env"), ("--env-file=site.env",)])
+def test_a_named_env_file_chooses_the_compose_files(
+    checkout: Path, options: tuple[str, ...]
+) -> None:
+    (checkout / "site.env").write_text("COMPOSE_FILE=compose.yaml\n")
+    result = _run_script(checkout, *options, "up", "-d")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines()[0] == " ".join(["docker compose", *options, "up -d"])
+    assert "warning: COMPOSE_FILE=compose.yaml" in result.stderr
+
+
+def test_a_named_env_file_hides_the_compose_file_of_dotenv(checkout: Path) -> None:
+    (checkout / ".env").write_text("COMPOSE_FILE=compose.yaml\n")
+    (checkout / "site.env").write_text("")
+    result = _run_script(checkout, "--env-file", "site.env", "up")
+    assert result.returncode == 0
+    assert result.stdout.splitlines()[0] == (
+        f"docker compose {SOURCE_OPTIONS} --env-file site.env up"
+    )
+    assert result.stderr == ""
+
+
+@pytest.mark.parametrize("profile", [(), ("--add-profile", "tunnel")])
+def test_a_named_env_file_replaces_a_missing_one(checkout: Path, profile: tuple[str, ...]) -> None:
+    (checkout / "site.env").write_text("")
+    shell = {"COMPOSE_ENV_FILES": "missing.env"}
+    result = _run_script(checkout, *profile, "--env-file", "site.env", "up", shell=shell)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines()[0] == (
+        f"docker compose {SOURCE_OPTIONS} --env-file site.env up"
+    )
+
+
+def test_an_added_profile_keeps_those_of_a_named_env_file(checkout: Path) -> None:
+    (checkout / ".env").write_text("COMPOSE_PROFILES=ignored\n")
+    (checkout / "site.env").write_text("COMPOSE_PROFILES=agent\n")
+    result = _run_script(checkout, "--add-profile", "tunnel", "--env-file", "site.env", "up")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == [
+        f"docker compose {SOURCE_OPTIONS} --env-file site.env up",
+        "profiles=agent,tunnel backend=",
+    ]
+
+
+def test_docker_compose_reads_only_the_named_env_file(tmp_path: Path) -> None:
+    """The expectations above are what the installed Docker Compose does."""
+    if shutil.which("docker") is None:
+        pytest.skip("Docker Compose CLI is not installed")
+    _write_project(
+        tmp_path,
+        {
+            ".env": "COMPOSE_FILE=missing.yaml\nCOMPOSE_PROFILES=tunnel\n",
+            "site.env": "COMPOSE_FILE=site.yaml\nCOMPOSE_PROFILES=agent\n",
+            "site.yaml": PROFILES_COMPOSE,
+        },
+    )
+    environ = {
+        key: value
+        for key, value in os.environ.items()
+        if key in {"PATH", "HOME"} or key.startswith("DOCKER_")
+    }
+    result = subprocess.run(
+        ["docker", "compose", "--env-file", "site.env", "config", "--services"],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=tmp_path,
+        env={**environ, "COMPOSE_ENV_FILES": "missing.env"},
+    )
+    assert result.returncode == 0, result.stderr
+    assert set(result.stdout.split()) == {"core", "agent"}
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["run", "--env-file", "site.env", "api"],
+        ["--", "--env-file", "site.env"],
+        ["build", "--env-file=site.env"],
+    ],
+)
+def test_env_file_options_stop_at_the_command(
+    monkeypatch: pytest.MonkeyPatch, arguments: list[str]
+) -> None:
+    module = _load(monkeypatch)
+    assert module.env_file_options(arguments) == []
+    assert module.env_file_options(["--env-file", "a", "--env-file=b", *arguments]) == ["a", "b"]
+
+
+def test_a_repository_without_commits_builds_without_a_revision(checkout: Path) -> None:
+    subprocess.run(["git", "init", "--quiet"], check=True, cwd=checkout)  # noqa: S607
+    assert _build_revision(checkout) == "unset"
+
+
+def test_a_missing_git_builds_without_a_revision(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = _load(monkeypatch)
+    _commit(checkout)
+    environ = {"PATH": str(checkout.parent / "bin")}
+    assert module.with_revision(checkout, environ, ["build"]) == environ
+
+
+def test_mise_run_forwards_arguments_to_the_source_stack(checkout: Path) -> None:
+    """`mise run build` and `mise run deploy` run the files `task deploy-local` runs."""
+    mise, task = shutil.which("mise"), shutil.which("task")
+    if mise is None or task is None:
+        pytest.skip("mise and Go Task are not installed")
+    tasks = tomllib.loads((ROOT / "mise.toml").read_text())["tasks"]
+    # The tasks alone: the tools of mise.toml would be installed first.
+    (checkout / "mise.toml").write_text(
+        "".join(f"[tasks.{name}]\nrun = '{tasks[name]['run']}'\n" for name in ("build", "deploy"))
+    )
+    (checkout / ".env").write_text("DEFAULT_BACKEND=qubex\n")
+    bin_dir = checkout.parent / "bin"
+    (bin_dir / "task").symlink_to(task)
+
+    def run(*arguments: str) -> list[str]:
+        result = subprocess.run(  # noqa: S603 - the mise tasks with a stub docker
+            [mise, "run", *arguments],
+            capture_output=True,
+            text=True,
+            check=False,
+            cwd=checkout,
+            env={
+                "PATH": f"{bin_dir}{os.pathsep}/usr/bin:/bin",
+                "HOME": str(checkout.parent),
+                "MISE_TRUSTED_CONFIG_PATHS": str(checkout),
+            },
+        )
+        assert result.returncode == 0, result.stderr
+        return [line for line in result.stdout.splitlines() if line.startswith("docker ")]
+
+    files = "docker compose -f compose.yaml -f deploy/compose.build.yaml"
+    assert run("build") == [f"{files} build"]
+    assert run("build", "--", "api") == [f"{files} build api"]
+    assert run("build", "--", "--no-cache") == [f"{files} build --no-cache"]
+    assert run("deploy") == [UP]

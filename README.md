@@ -38,9 +38,8 @@ For development, follow [Local Development](#local-development). It requires onl
 
 ### Deploy with Docker Compose
 
-Deploy QDash from a source checkout with Docker Compose. You need Git, Docker with Compose
-v2.24.4 or later, Python 3, and [Task](https://taskfile.dev/). Clone the repository and create
-`.env`:
+Deploy QDash from a source checkout with Docker Compose. You need Git and Docker with Compose
+v2.24.4 or later. Clone the repository and create `.env`:
 
 ```sh
 git clone --branch main https://github.com/oqtopus-team/qdash.git
@@ -57,23 +56,26 @@ This includes the emulator plugin in both the API and worker images.
 Then build and start the stack:
 
 ```sh
-task deploy-local
+mkdir -p data/mongo data/postgres data/calib data/plugins/qubex config.d
+docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build
 ```
 
-`task deploy-local` checks the configuration, pulls the configured knowledge repository, and runs
-`docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build --remove-orphans`, adding
-`-f compose.override.yaml` when that file exists. `docker compose` without these files runs the
-published images instead of your source; see
+`docker compose` without these files runs the published images instead of your source; see
 [Run from a Source Checkout](https://oqtopus-team.github.io/qdash/user-guide/setup/#run-from-a-source-checkout).
-Use `task deploy` instead to also start the
-`tunnel` profile for
+[Operations](https://oqtopus-team.github.io/qdash/user-guide/operations/) covers updates, logs, and
+stopping the stack.
+
+With Python 3 and [Task](https://taskfile.dev/), `task deploy-local` (or `mise run deploy`) runs the
+same stack after checking the configuration and pulling the configured knowledge repository, and
+adds `compose.override.yaml` when that file exists. `task deploy` also starts the `tunnel` profile for
 [remote access](https://oqtopus-team.github.io/qdash/user-guide/setup/#enable-remote-access).
+
 Open http://localhost:5714 and sign in with `QDASH_ADMIN_USERNAME` and `QDASH_ADMIN_PASSWORD`
 from `.env`.
 
-Prebuilt container images (`deploy/compose.yaml`) are a preview in v1.12 for trying QDash with
-the Qubex emulator without building from source; see the
-[prebuilt image guide](./deploy/README.md).
+Prebuilt container images (`deploy/compose.yaml`) are a preview in v1.12 for staged evaluation; see
+the [prebuilt image guide](./deploy/README.md). They omit the Qubex emulator, which needs the source
+build above.
 
 - [Set up QDash](https://oqtopus-team.github.io/qdash/user-guide/setup/)
 - [Run your first calibration](https://oqtopus-team.github.io/qdash/user-guide/first-calibration/)

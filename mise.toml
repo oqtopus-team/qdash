@@ -81,3 +81,14 @@ run = "uv run --locked qdash server start --dev --ephemeral --show-login"
 [tasks.lab]
 description = "Set up and run a persistent plugin development environment"
 run = "uv run --no-sync python -m qdash.cli.lab"
+
+# Optional shortcuts for the Docker Compose stack built from this checkout; `docker compose` with
+# the same files works without mise. Arguments go to `docker compose build`, such as
+# `mise run build -- api`. The Taskfile must not call these tasks back.
+[tasks.build]
+description = "Build the Docker Compose images of this checkout"
+run = "python3 scripts/source_compose.py build"
+
+[tasks.deploy]
+description = "Check the configuration, then build and start the Docker Compose stack of this checkout"
+run = "task deploy-local"

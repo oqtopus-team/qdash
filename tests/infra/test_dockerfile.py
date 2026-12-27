@@ -467,6 +467,7 @@ def test_compose_builds_the_root_dockerfile_without_source_mounts(
             "QDASH_VERSION": "${QDASH_VERSION:-}",
             "QDASH_DEFAULT_BACKEND": "${DEFAULT_BACKEND:-}",
         },
+        "labels": {"org.opencontainers.image.revision": "${QDASH_BUILD_REVISION:-}"},
     }
     assert not [t for t in targets if t.startswith(LEGACY_SOURCE_DIRS)], service
 

@@ -9,10 +9,15 @@
 # QDASH_LOCAL_IMAGE_TAG names the local tag; QDASH_VERSION only versions the wheels, because a
 # PEP 440 version such as 1.13.0+local is not a valid image tag.
 #
+# QDASH_BUILD_REVISION is the commit recorded in the images, under the label the published images
+# carry too. scripts/source_compose.py sets it to the checked-out commit; it is empty otherwise.
+#
 # Backend overlays do not combine with this file yet. Until Phase 3 of issue #2709 moves them,
 # layer deploy/compose.qm.yaml, deploy/compose.qibocal-emulator.yaml,
 # deploy/compose.tergite-emulator.yaml, plugins/qdash-laboneq/compose.laboneq.yaml, and
 # plugins/qdash-qblox/deploy/compose.qblox.yaml over deploy/compose.yaml instead.
+x-build-labels: &build-labels
+  org.opencontainers.image.revision: ${QDASH_BUILD_REVISION:-}
 services:
   caddy:
     # The image holds the built UI and config/caddy/Caddyfile.
@@ -21,6 +26,7 @@ services:
     build:
       context: .
       dockerfile: ./ui/Dockerfile
+      labels: *build-labels
 
   api:
     # The installed qdash wheels: no importable source is mounted, so new code needs a rebuild
@@ -31,6 +37,7 @@ services:
       context: .
       dockerfile: ./Dockerfile
       target: api
+      labels: *build-labels
       args:
         # When set, versions the qdash wheels (PEP 440, for example 1.13.0).
         QDASH_VERSION: ${QDASH_VERSION:-}
@@ -56,6 +63,7 @@ services:
       context: .
       dockerfile: ./Dockerfile
       target: worker
+      labels: *build-labels
       args:
         QDASH_VERSION: ${QDASH_VERSION:-}
         QDASH_DEFAULT_BACKEND: ${DEFAULT_BACKEND:-}
@@ -69,6 +77,7 @@ services:
     build:
       context: .
       dockerfile: ./agent-runtime/Dockerfile
+      labels: *build-labels
     # A source deployment runs the Agent without --profile agent.
     profiles: !reset []
     volumes:
@@ -82,6 +91,7 @@ services:
     build:
       context: .
       dockerfile: ./agent-runtime/sandbox/Dockerfile
+      labels: *build-labels
     profiles: !reset []
 
   metric-runner:
@@ -90,6 +100,7 @@ services:
     build:
       context: .
       dockerfile: ./agent-runtime/metric-runner/Dockerfile
+      labels: *build-labels
     volumes:
       # Live metric worker source; the image also builds it in.
       - ./src/qdash/api/metric_runtime:/app/metric-runtime/qdash/api/metric_runtime:ro

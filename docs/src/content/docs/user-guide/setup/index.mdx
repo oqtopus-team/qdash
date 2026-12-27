@@ -4,8 +4,9 @@ description: "How to install QDash with Docker Compose from a source checkout or
 ---
 
 Install QDash with Docker Compose from a [source checkout](#run-from-a-source-checkout) or from
-prebuilt container images. In v1.12, deploy production and laboratory hardware installations
-from a source checkout with `task deploy-local` or `task deploy`. Prebuilt images, started from a
+prebuilt container images. Both need only Docker with Compose on the host, and Git for a checkout;
+[Operations](/user-guide/operations/#know-which-tool-does-what) lists what each tool does. In v1.12,
+deploy production and laboratory hardware installations from a source checkout. Prebuilt images, started from a
 release's `deploy/compose.yaml`, are a preview for staged testing.
 The standard images omit the Qubex emulator. The procedure below
 creates a prebuilt installation; the checkout shares its
@@ -204,12 +205,18 @@ in `.env`. The example targets real hardware with `DEFAULT_BACKEND="qubex"`.
 For simulation, set `DEFAULT_BACKEND="qubex_emulator"` before building. Compose includes
 the emulator plugin in both the API and worker images only when selected.
 
-Then start the stack, or run `task deploy-local`, which also pulls the configured knowledge
-repository:
+Create the data directories, so Docker does not create them owned by root, then check the
+configuration and start the stack:
 
 ```bash
+mkdir -p data/mongo data/postgres data/calib data/plugins/qubex config.d
+docker compose -f compose.yaml -f deploy/compose.build.yaml config --quiet
 docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build
 ```
+
+The same commands serve real hardware and the emulator. With [Task](https://taskfile.dev/)
+installed, `task deploy-local` also refuses outdated settings and pulls the configured knowledge
+repository; with mise, `mise run deploy` runs it.
 
 Add `-f compose.override.yaml` last when you have that file; Compose does not load it by itself
 once you pass `-f`.
@@ -223,17 +230,24 @@ the `docker compose` commands of these guides on the source stack, name its file
 COMPOSE_FILE=compose.yaml:deploy/compose.build.yaml
 ```
 
-Append `:compose.override.yaml` when you have that file. The `task` commands follow this setting.
+Append `:compose.override.yaml` when you have that file. The `task` and `mise run` commands follow
+this setting.
 </Aside>
 
 [System Updates](/user-guide/system-updates/) covers updating a checkout deployment.
 
 ### Run Prebuilt Images from a Checkout
 
-`task deploy-image` runs the checkout's `deploy/compose.yaml` with the checkout's `.env` and data,
-and `task deploy-local` switches back to the source stack. The
-[deployment README](https://github.com/oqtopus-team/qdash/blob/develop/deploy/README.md#switch-between-source-and-prebuilt-images-in-a-checkout)
-lists the settings both stacks must share. The prebuilt stack does not mount the QuEL
+`compose.yaml` without the build file runs the published images with the checkout's `.env` and data:
+
+```bash
+docker compose -f compose.yaml --profile agent pull
+docker compose -f compose.yaml --profile agent up -d
+```
+
+Leave out `--profile agent` to run without the Agent, and add `--profile tunnel` for the bundled
+tunnel. Before you change a running deployment to these images or back, follow
+[Switch Between Source and Published Images](/user-guide/system-updates/#switch-between-source-and-published-images). The prebuilt stack does not mount the QuEL
 credentials that `deploy/compose.build.yaml` mounts, so keep the source stack for QuEL hardware.
 
 ## Optional Settings

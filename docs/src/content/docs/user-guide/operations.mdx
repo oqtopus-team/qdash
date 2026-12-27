@@ -4,30 +4,118 @@ description: "Commands to start, stop, inspect, restart, and troubleshoot a Dock
 ---
 
 Run these commands in the installation directory, or in the repository root of a source
-checkout, to operate a Docker Compose deployment. `docker compose` takes `ENV` and
-`COMPOSE_PROJECT_NAME` from shell exports before `.env`, so unset both in the shell to stay on the
-right installation. In a checkout, first
-[name the source files in `.env`](/user-guide/setup/#run-from-a-source-checkout); otherwise these
-commands use only `compose.yaml`, which runs published images and leaves out the Agent.
+checkout, to operate a Docker Compose deployment. The host needs only Docker with Compose; a
+checkout also needs Git.
+
+## Know Which Tool Does What
+
+| Tool | Responsibility | Required |
+| --- | --- | --- |
+| Git | Selects the source revision of a checkout | For a source checkout |
+| `docker compose` | Checks the configuration, builds or pulls images, and starts, updates, stops, and inspects the services | For every Docker deployment |
+| `qdash` in the `api` container | [QDash-specific checks](#run-qdash-commands-in-a-container), at the version of the image | Included in the image |
+| mise and Task | Shortcuts in a checkout, such as `mise run build`, `mise run deploy`, and `task deploy-local` | No |
+| `qdash` on the host | Runs QDash [without Docker](/user-guide/setup/native/), from a released package or, with `mise run dev`, from a checkout | For native instances only |
+
+## Select the Stack
+
+Every command must name the same Compose files, profiles, and project. Set them once in `.env`, so
+that the plain `docker compose` commands on this page act on the right stack:
+
+| Stack | `COMPOSE_FILE` in `.env` | Agent |
+| --- | --- | --- |
+| Source checkout, images built here | `compose.yaml:deploy/compose.build.yaml` | Always runs |
+| Checkout, published images | `compose.yaml` | `COMPOSE_PROFILES=agent` |
+| Prebuilt installation | Leave unset | `COMPOSE_PROFILES=agent` |
+
+When you set `COMPOSE_FILE` and have a `compose.override.yaml`, append `:compose.override.yaml`. Add
+`tunnel` to `COMPOSE_PROFILES`, such as `agent,tunnel`, for the bundled tunnel. To choose for one
+command instead, pass `-f` for each file and `--profile` for each profile. `ENV` names the Compose
+project; `docker compose` takes `ENV`, `COMPOSE_PROJECT_NAME`, and the variables above from shell
+exports before `.env`, so unset them in the shell to stay on the right installation.
+
+## Check the Configuration
+
+Before you start or change a stack, render it. Compose reports a missing `MONGO_VERSION` or
+invalid syntax, and the second command shows the project name and the host directories it mounts:
+
+```bash
+docker compose config --quiet
+docker compose config | grep -E '^name:|source: '
+ls -A config.d data/mongo data/postgres data/calib data/plugins/qubex
+```
+
+For an existing installation, `MONGO_VERSION` must be the [release that wrote the data](/user-guide/mongodb-upgrade/#check-and-pin-the-running-release),
+and the listed directories must hold your data; Docker creates a missing one empty. Without the
+`grep`, `docker compose config` prints passwords and API keys. The `task` deploy commands also refuse
+[outdated settings](/user-guide/system-updates/#check-a-source-checkout), which Compose alone does not.
 
 ## Start QDash
 
-Start an installation from prebuilt images with `docker compose up -d` in its directory. In a
-checkout, build and start the stack:
+| Goal | Source checkout | Published images |
+| --- | --- | --- |
+| Get images | `docker compose build` | `docker compose pull` |
+| Start or update | `docker compose up -d --build` | `docker compose up -d` |
+
+Without `COMPOSE_FILE`, name the source files in the command:
 
 ```bash
 docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build
 ```
 
-Add `-f compose.override.yaml` last when you have that file. `task deploy-local` adds it for you and
-also updates the configured knowledge repository. For host-side processes, use
-[developer setup](/developer-guide/setup/).
+The source commands are the same for real hardware and the Qubex emulator: `DEFAULT_BACKEND`
+in `.env` selects [`qubex`](/user-guide/setup/qubex-backend/) or
+[`qubex_emulator`](/user-guide/setup/qubex-emulator/) at build time and at run time. In a checkout,
+`task deploy-local` also checks for outdated settings and updates the configured knowledge
+repository, and `mise run deploy` runs it.
 
 ## Check Service Health
 
 Run `docker compose ps`, then open QDash at [http://localhost:5714/login](http://localhost:5714/login), API docs at
 [http://localhost:5714/api/docs](http://localhost:5714/api/docs), or Prefect at [http://localhost:5714/prefect/dashboard](http://localhost:5714/prefect/dashboard).
 Use your configured host and port if different.
+
+## Run QDash Commands in a Container
+
+The `api` image includes the `qdash` command at the version of the deployment, so the host needs no
+Python. Source builds of the current `develop` branch and published images after v1.12 have it. The
+v1.12 images do not, and report that `qdash` is not found; for them,
+[check the configuration](#check-the-configuration) with `docker compose config`. Use `exec` in a
+running stack:
+
+```bash
+docker compose exec api qdash --help
+```
+
+Use `run` for a stopped stack or before an update. The command replaces the API server, so it
+applies no database migrations. Keep `--no-deps`; without it, Compose first starts MongoDB and
+the other services the API depends on:
+
+```bash
+docker compose run --rm --no-deps api qdash --help
+docker compose run --rm --no-deps api qdash server config validate --external --no-ui
+```
+
+`config validate` checks the settings and the files under `config.d` as the API container sees them,
+and exits with status 1 on an error. It does not connect to a database. `--external` checks the
+container's environment, and `--no-ui` is there because Caddy serves the UI. Start and stop the
+services with `docker compose`, not with `qdash server`.
+
+## Identify the Running Build
+
+Published images, and images that `mise run build` or a `task` command builds, record their source
+commit. Read it from the image of the running API:
+
+```bash
+docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$(docker compose images -q api)"
+```
+
+The commit does not show whether the checkout had uncommitted changes. A direct `docker compose`
+build leaves the label empty unless you set the commit:
+
+```bash
+QDASH_BUILD_REVISION="$(git rev-parse HEAD)" docker compose up -d --build
+```
 
 ## Inspect Logs
 
@@ -41,8 +129,8 @@ Replace `api` with `caddy`, `user-flow-worker`, `prefect-server`, `agent-runtime
 ## Restart a Service
 
 Use `docker compose restart api` for a transient failure. After `.env` changes, recreate with
-`docker compose up -d api`. After source or dependency changes, run `task restart-api`, which
-rebuilds the API image from the checkout.
+`docker compose up -d api`. After source or dependency changes in a checkout, rebuild it with
+`docker compose up -d --build api` or `task restart-api`.
 
 ## Auth Cache TTL
 
@@ -86,10 +174,13 @@ docker compose exec postgres sh -c 'psql --username "$POSTGRES_USER" "$POSTGRES_
 ## Stop QDash
 
 ```bash
-docker compose down
+docker compose stop   # keep the containers; `docker compose start` resumes them
+docker compose down   # remove the containers and networks
 ```
 
-This preserves data.
+Both preserve data. Neither stops the containers of a profile you did not select, so keep the
+profiles of the running stack. [Check for active runs](/user-guide/system-updates/#switch-between-source-and-published-images)
+first: stopping the worker interrupts a calibration.
 
 <Aside type="danger" title="--volumes deletes persistent state">
 Add `--volumes` only to delete persistent service state. Deleting `agent-runtime-state` loses

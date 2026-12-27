@@ -212,6 +212,226 @@ With only one switch on, keep only its events: the three `forum.*` events for
 The [plugin README](https://github.com/oqtopus-team/qdash/blob/develop/plugins/qdash-slack/README.md)
 lists every event.
 
+## Switch Between Source and Published Images
+
+Switch a checkout between building its images and running published ones, or move an older
+deployment to the current Compose files, in a maintenance window. Both stacks use the same `.env`,
+project, and data, so stop one before you start the other. Never run two stacks on the same data
+directories, even under different `ENV` names.
+
+Published images are a preview in v1.12, omit the Qubex emulator, and do not mount the QuEL
+credentials; keep the source stack for those. Before the first switch from source, complete
+[Move a Checkout to Prebuilt Images](#move-a-checkout-to-prebuilt-images). Use a published release that is
+not older than the one that last migrated the database.
+
+### Stop and Back Up the Running Stack
+
+Run every command of the switch in one shell, from the repository root, because later steps use
+these functions and variables. Add `-f compose.override.yaml` to the first two functions when you
+have that file, and `--profile tunnel` when you use the tunnel. To switch back to source, exchange
+`source_stack` and `image_stack` in the last two:
+
+```bash
+source_stack() { docker compose -f compose.yaml -f deploy/compose.build.yaml "$@"; }
+image_stack() { docker compose -f compose.yaml --profile agent "$@"; }
+current_stack() { source_stack "$@"; }
+target_stack() { image_stack "$@"; }
+migration_ledger() {
+  "$1" exec -T mongo sh -c 'mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "db.getSiblingDB(\"${MONGO_DB_NAME:-qdash}\").migration_ledger.find({}, {_id: 0, migration_id: 1, status: 1, started_at: 1, completed_at: 1, updated_at: 1}).sort({migration_id: 1}).forEach(d => print(EJSON.stringify(d)))"'
+}
+```
+
+<Steps>
+
+1. Stop new requests and pause schedules, then wait for the runs on **Execution** to finish. In
+   **Admin → System → Execution locks**, confirm that no project holds a lock. Do not stop the
+   stack or force a release to end an active calibration; the hardware may still be running. Only
+   for a lock whose run has ended, follow
+   [Release a Stuck Execution Lock](/user-guide/operations/#release-a-stuck-execution-lock).
+2. While the stack still runs, record its [commit](/user-guide/operations/#identify-the-running-build)
+   and `QDASH_VERSION`, and save the migration ledger to compare with after the switch:
+
+   ```bash
+   backup="$(realpath ..)/qdash-backup-$(date +%Y%m%d-%H%M)"
+   mkdir -m 700 "$backup"
+   migration_ledger current_stack > "$backup/ledger-before.txt"
+   cat "$backup/ledger-before.txt"
+   ```
+
+3. Stop the stack. Never add `--volumes`. The project name comes from the rendered configuration,
+   because `COMPOSE_PROJECT_NAME` overrides `ENV`. The last command must list no container:
+
+   ```bash
+   project="$(current_stack config | sed -n 's/^name: //p' | tr -d '"')"
+   current_stack down
+   docker ps --filter "label=com.docker.compose.project=$project"
+   ```
+
+4. Back up the data directories, the overrides, and `.env`. The files belong to the containers'
+   users, so the copy may need `sudo`:
+
+   ```bash
+   sudo cp -a data config.d .env "$backup/"
+   current_stack config | grep 'source: /' | sort -u
+   ```
+
+   The second command lists the host directories in use. When `MONGO_DATA_PATH`,
+   `POSTGRES_DATA_PATH`, `CALIB_DATA_PATH`, `QUBEX_CONFIG_PATH`, or `QDASH_CONFIG_OVERRIDE_DIR` names
+   a directory outside `data` and `config.d`, copy it too, under the name of its variable:
+
+   ```bash
+   sudo cp -a /srv/qdash/mongo "$backup/MONGO_DATA_PATH"
+   ```
+
+5. With the Agent, back up its conversations, which are in a named volume and not in MongoDB. Find
+   the volume by its labels, and continue only when it exists; `docker run` would create a missing one
+   empty and back up nothing:
+
+   ```bash
+   volume="$(docker volume ls -q \
+     --filter "label=com.docker.compose.project=$project" \
+     --filter label=com.docker.compose.volume=agent-runtime-state)"
+   docker volume inspect "$volume" > /dev/null &&
+     docker run --rm -v "$volume":/state:ro -v "$backup":/backup \
+       postgres:14 tar -C /state -cf /backup/agent-runtime-state.tar .
+   ```
+
+6. Compare the project name and mounts of the two stacks. The name and every data directory must
+   match; the source stack adds only mounts of the checkout and the QuEL credentials:
+
+   ```bash
+   diff <(source_stack config | grep -E '^name:|source: ' | sort -u) \
+     <(image_stack config | grep -E '^name:|source: ' | sort -u)
+   ```
+
+</Steps>
+
+If `.env` sets `COMPOSE_FILE` or `COMPOSE_PROFILES`, update them
+[for the new stack](/user-guide/operations/#select-the-stack). Then start the target stack in one of
+the next two ways.
+
+### Start the Published Images
+
+Set `QDASH_VERSION` in `.env` to the release, or to `beta` for a `develop` checkout. Pull the images,
+check the settings with the target API image, and start the stack. The API applies pending database
+migrations when it starts:
+
+```bash
+image_stack pull
+image_stack config --quiet
+image_stack run --rm --no-deps api qdash server config validate --external --no-ui
+image_stack up -d
+```
+
+Skip the `run` command for a v1.12 image, which has
+[no `qdash` command](/user-guide/operations/#run-qdash-commands-in-a-container).
+
+### Start the Source Build
+
+A source build does not reuse the settings of the published images:
+
+<Steps>
+
+1. Remove or comment out `QDASH_VERSION` in `.env`, and unset it in the shell. A source build uses it
+   as the version of the Python packages, so an image tag such as `beta` or `latest` fails the build.
+   Only a PEP 440 version, such as `1.13.0`, is valid.
+2. Check out a source revision that contains `deploy/compose.build.yaml`: the current `develop`
+   branch or a release after v1.12. The v1.12 releases do not have this file, and neither does `main`
+   until it includes a later release. The revision must also not be older than the release that last
+   migrated the database. The `ls` command fails on a revision without the file:
+
+   ```bash
+   git fetch origin --tags
+   git switch develop
+   git pull --ff-only origin develop
+   ls deploy/compose.build.yaml
+   ```
+3. Build the images and check the settings. `pull` does not replace this step, because the source
+   stack never pulls the QDash images:
+
+   ```bash
+   unset QDASH_VERSION
+   export QDASH_BUILD_REVISION="$(git rev-parse HEAD)"
+   source_stack config --quiet
+   source_stack build
+   source_stack run --rm --no-deps api qdash server config validate --external --no-ui
+   ```
+
+4. Start the stack. The API applies pending database migrations when it starts:
+
+   ```bash
+   source_stack up -d --build
+   ```
+
+</Steps>
+
+### Verify the Switch
+
+Confirm that `mongo`, `api`, and, when enabled, `agent-runtime` are `healthy`, that the API answers on
+your `QDASH_PORT`, and that the worker's pool, `user-flows-pool`, is `READY`. The `diff` lists the
+migrations that ran since the backup:
+
+```bash
+target_stack ps
+curl -fsS http://localhost:5714/api/health
+target_stack exec -T user-flow-worker prefect work-pool inspect user-flows-pool | grep status
+migration_ledger target_stack > "$backup/ledger-after.txt"
+diff "$backup/ledger-before.txt" "$backup/ledger-after.txt"
+```
+
+Every entry [should be `completed`](#verify-the-deployment). Sign in, and run a flow that does not touch
+hardware before you resume schedules and hardware runs. The Qubex emulator needs a source build with
+`DEFAULT_BACKEND=qubex_emulator`, so on a hardware deployment test it beforehand in another directory
+with its own data, `ENV`, and `QDASH_PORT`.
+
+### Roll Back a Switch
+
+Starting the earlier commit or image does not undo data migrations, and an older release may not
+read migrated data. MongoDB and the Agent migrate separately, so decide for each:
+
+| Data | Restore the backup when |
+| --- | --- |
+| MongoDB, PostgreSQL, and calibration data | The ledgers before and after differ in any entry or time, or the release notes name another data change |
+| Agent conversations | The Agent Runtime version differs between the stacks. It can migrate a conversation whenever it opens one, and the MongoDB ledger does not show it |
+
+Without either case, stop the stack and start the previous one with the same data. Restoring discards
+everything recorded since the backup. Restore MongoDB, PostgreSQL, and calibration data together, so
+that they stay consistent:
+
+<Steps>
+
+1. Wait for active runs to finish, then stop the stack with `target_stack down`.
+2. Move the migrated `data` directory aside instead of deleting it, and restore the backup:
+
+   ```bash
+   sudo mv data data.migrated
+   sudo cp -a "$backup/data" data
+   ```
+
+   Restore a directory outside `data` to the path its variable names, once for each copy you made:
+
+   ```bash
+   sudo mv /srv/qdash/mongo /srv/qdash/mongo.migrated
+   sudo cp -a "$backup/MONGO_DATA_PATH" /srv/qdash/mongo
+   ```
+
+3. To restore the Agent conversations, replace the contents of the volume. This deletes the current
+   conversations:
+
+   ```bash
+   docker volume inspect "$volume" > /dev/null && test -s "$backup/agent-runtime-state.tar" &&
+     docker run --rm -v "$volume":/state -v "$backup":/backup:ro postgres:14 \
+       sh -c 'find /state -mindepth 1 -delete && tar -C /state -xf /backup/agent-runtime-state.tar'
+   ```
+
+4. Restore `.env` and `config.d` when you changed them, and select the recorded commit or
+   `QDASH_VERSION`. Start the previous stack with `current_stack up -d`, then
+   [verify it](#verify-the-switch) with `current_stack` in place of `target_stack`. A source commit
+   without `deploy/compose.build.yaml`, such as v1.12, builds from its `compose.yaml` alone; there,
+   define `current_stack() { docker compose "$@"; }` and start it with `current_stack up -d --build`.
+
+</Steps>
+
 ### Move a Checkout to Prebuilt Images
 
 Earlier releases kept saved flows as files under the checkout's `src/qdash/workflow/user_flows/`,
@@ -223,9 +443,10 @@ move in two steps:
 1. Deploy the new release from the checkout with `task deploy` or `task deploy-local`. The API
    copies each saved flow's source into MongoDB when it starts.
 2. [Check the migration ledger](#verify-the-deployment): `import-user-flows-to-mongodb-v1` must be
-   `completed` with `files_missing` of 0. Only then switch to the prebuilt images, for example with
-   `task deploy-image`. A flow whose file was missing has no source in MongoDB, and the prebuilt
-   images cannot read the checkout's files.
+   `completed` with `files_missing` of 0. Only then
+   [switch to the published images](#switch-between-source-and-published-images). A flow whose
+   file was missing has no source in MongoDB, and the prebuilt images cannot read the checkout's
+   files.
 
 ## Select a Version
 
@@ -254,7 +475,10 @@ or copy them outside `config/task-knowledge`.
 Both commands pass `--remove-orphans`, so Compose stops the containers of services a release
 removed or renamed. Without Go Task, run the source stack directly, adding your deployment's
 other Compose files, such as `-f compose.override.yaml`, and profiles; this does not update
-knowledge or add the tunnel profile:
+knowledge, add the tunnel profile, or refuse [outdated settings](#check-a-source-checkout), so
+[check the configuration](/user-guide/operations/#check-the-configuration) first. The command needs
+`develop` or a release after v1.12; a v1.12 checkout has no `deploy/compose.build.yaml` and builds from
+`compose.yaml` alone:
 
 ```bash
 docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build --remove-orphans

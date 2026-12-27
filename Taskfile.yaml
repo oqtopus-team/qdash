@@ -22,9 +22,10 @@ tasks:
     cmds:
       - echo "Rebuilding and restarting API service..."
       # The image carries the installed qdash wheel, so new code needs a rebuild.
-      # --force-recreate also restarts it when only mounted settings changed.
+      # --force-recreate also restarts it when only mounted settings changed. Compose also builds
+      # and starts the services the API depends on, such as metric-runner.
       - python3 "{{.ROOT_DIR}}/scripts/source_compose.py" up -d --build --force-recreate api
-    desc: Rebuild and restart the API service
+    desc: Rebuild and restart the API service, with the services it depends on
 
   generate:
     dotenv: [.env]
@@ -888,6 +889,9 @@ tasks:
       - python3 "{{.ROOT_DIR}}/scripts/source_compose.py" up -d --build --remove-orphans
     desc: Deploy the full Docker Compose stack from source
 
+  # A compatibility entry point: it checks the configuration, then runs the same command an
+  # operator can run directly. It is the one task that does not use scripts/source_compose.py,
+  # because it runs published images and leaves out the build overlay and compose.override.yaml.
   deploy-image:
     cmds:
       - task: check-plugins-config
