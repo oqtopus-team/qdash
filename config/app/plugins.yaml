@@ -112,6 +112,7 @@ backends:
         - CreatePIPulse
         - CheckPIPulse
         - CheckRamsey
+        - CheckAdaptiveRamsey
         - CheckT1
         - CheckT2Echo
         - CreateDRAGHPIPulse

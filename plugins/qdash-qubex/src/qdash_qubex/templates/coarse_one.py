@@ -114,7 +114,16 @@ def coarse_one(
                         "time_range": sweep.logspace(math.log10(100), math.log10(1_000_000), 41),
                     },
                 ),
-                TaskCall(name="CheckRamsey", run={"interval": STANDARD_INTERVAL}),
+                TaskCall(
+                    name="CheckAdaptiveRamsey",
+                    run={
+                        "coarse_time_range": sweep.arange(0, 10_001, 100),
+                        "coarse_detuning": 0.001,
+                        "fine_time_range": sweep.arange(0, 50_001, 500),
+                        "fine_detuning": 0.0002,
+                        "interval": STANDARD_INTERVAL,
+                    },
+                ),
             ],
         )
     ]

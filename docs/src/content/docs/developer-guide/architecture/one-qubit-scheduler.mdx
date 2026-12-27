@@ -79,7 +79,7 @@ time, so their Qubex calls never hold two qubits of one MUX. This does not apply
 tasks: `CheckQubitSpectroscopy`, `CheckControlAmplitude`, and `CheckAdaptiveChevron` with
 `multiplex_qubits` enabled measure readout-band pairs of one MUX together. A call takes at most 16 qubits (8 for `CheckT1`,
 `CheckRamsey`, and randomized benchmarking, whose long sequences hold more waveform memory per
-qubit). Pulse creation, `CheckT2Echo`, and the readout amplitude and frequency searches run each
+qubit). Pulse creation, `CheckT2Echo`, `CheckAdaptiveRamsey`, and the readout amplitude and frequency searches run each
 qubit of a group in turn. `ReadoutClassification` trains a group's classifiers from one
 simultaneous measurement, and randomized benchmarking runs a group with `in_parallel`, so its
 qubits share random seeds and sequence lengths. A qubit whose inputs, context, waveform, or fit is

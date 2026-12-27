@@ -18,7 +18,6 @@ from tests.qdash.workflow.calibration_session_fake import (
     install_fake_session,
 )
 from tests.qdash.workflow.task_call_helpers import (
-    call_ids,
     effective_settings,
     names,
     settings,
@@ -56,10 +55,7 @@ def test_coherence_check_runs_expected_calls_in_one_step() -> None:
         ("rabi_initial", "stop"),
         ("CheckT1", None),
         ("CheckT2Echo", None),
-        ("ramsey_short", None),
-        ("configure_long_ramsey", "stop"),
-        ("rabi_long_ramsey", "stop"),
-        ("ramsey_long", None),
+        ("CheckAdaptiveRamsey", None),
     ]
     assert names(step.tasks) == [
         "Configure",
@@ -67,11 +63,7 @@ def test_coherence_check_runs_expected_calls_in_one_step() -> None:
         "CheckRabi",
         "CheckT1",
         "CheckT2Echo",
-        "CheckRamsey",
-        # The long Ramsey keeps its own Configure/Rabi measurement before it.
-        "Configure",
-        "CheckRabi",
-        "CheckRamsey",
+        "CheckAdaptiveRamsey",
     ]
 
 
@@ -95,57 +87,8 @@ def test_coherence_check_failure_policy_per_target() -> None:
         "rabi_initial": True,
         "CheckT1": False,
         "CheckT2Echo": False,
-        "ramsey_short": False,
-        "configure_long_ramsey": True,
-        "rabi_long_ramsey": True,
-        "ramsey_long": False,
+        "CheckAdaptiveRamsey": False,
     }
-
-
-def test_coherence_check_gives_every_repeated_task_an_explicit_call_id() -> None:
-    result = coherence_check_module.coherence_check(
-        username="alice",
-        chip_id="64Q",
-        qids=["0"],
-    )
-
-    tasks = result["steps"][0].tasks
-    assert call_ids(tasks) == [
-        "configure_initial",
-        "CheckChevron",
-        "rabi_initial",
-        "CheckT1",
-        "CheckT2Echo",
-        "ramsey_short",
-        "configure_long_ramsey",
-        "rabi_long_ramsey",
-        "ramsey_long",
-    ]
-    repeated = {name for name in names(tasks) if names(tasks).count(name) > 1}
-    assert repeated == {"Configure", "CheckRabi", "CheckRamsey"}
-    assert all(call.call_id is not None for call in tasks if call.name in repeated)
-
-
-def test_coherence_check_scales_long_ramsey_range_and_detuning_on_its_call() -> None:
-    result = coherence_check_module.coherence_check(
-        username="alice",
-        chip_id="64Q",
-        qids=["0"],
-    )
-
-    tasks = result["steps"][0].tasks
-    short_ramsey = tasks[5]
-    long_ramsey = tasks[-1]
-    assert short_ramsey.call_id == "ramsey_short"
-    assert long_ramsey.call_id == "ramsey_long"
-    # Each Ramsey carries its own settings on its call.
-    assert short_ramsey.effective_settings({}) == settings(
-        run={"time_range": sweep.arange(0, 10_001, 100), "detuning": 0.001, "interval": 384 * 1024}
-    )
-    assert long_ramsey.effective_settings({}) == settings(
-        # Keep 101 points while extending the time scale by 5x.
-        run={"time_range": sweep.arange(0, 50_001, 500), "detuning": 0.0002, "interval": 384 * 1024}
-    )
 
 
 def test_coherence_check_uses_explicit_shared_run_defaults() -> None:
@@ -190,23 +133,13 @@ def test_coherence_check_calls_carry_every_measurement_setting() -> None:
         ("CheckT1", settings(run={"time_range": coherence_range, "interval": 384 * 1024})),
         ("CheckT2Echo", settings(run={"time_range": coherence_range, "interval": 384 * 1024})),
         (
-            "ramsey_short",
+            "CheckAdaptiveRamsey",
             settings(
                 run={
-                    "time_range": sweep.arange(0, 10_001, 100),
-                    "detuning": 0.001,
-                    "interval": 384 * 1024,
-                }
-            ),
-        ),
-        ("configure_long_ramsey", settings()),
-        ("rabi_long_ramsey", settings(run={"interval": 256 * 1024})),
-        (
-            "ramsey_long",
-            settings(
-                run={
-                    "time_range": sweep.arange(0, 50_001, 500),
-                    "detuning": 0.0002,
+                    "coarse_time_range": sweep.arange(0, 10_001, 100),
+                    "coarse_detuning": 0.001,
+                    "fine_time_range": sweep.arange(0, 50_001, 500),
+                    "fine_detuning": 0.0002,
                     "interval": 384 * 1024,
                 }
             ),

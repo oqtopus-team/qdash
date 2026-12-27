@@ -95,6 +95,26 @@ def test_capture_qubex_progress_includes_phase_count_bounds() -> None:
     assert events[-1].overall_eta_seconds is None
 
 
+def test_adaptive_ramsey_batch_progress_has_no_single_qubit_phase_limit() -> None:
+    """Progress keeps advancing across both sweeps of each batch qubit."""
+    from qubex.experiment.services import measurement_service
+
+    from qdash.workflow.engine.progress import resolve_progress_plan
+    from qdash_qubex.tasks import CheckAdaptiveRamsey
+
+    task = CheckAdaptiveRamsey()
+    events: list[TaskProgress] = []
+    with capture_qubex_progress(
+        events.append, task_name=task.name, plan=resolve_progress_plan(task)
+    ):
+        for _ in range(4):
+            list(_service_tqdm(measurement_service)(range(2), disable=True, file=StringIO()))
+
+    assert events[0].has_multiple_phases is True
+    assert events[-1].phase == 4
+    assert all(event.phase_total_max is None for event in events)
+
+
 def test_overall_eta_uses_elapsed_time_across_sweeps_and_resets_per_task(monkeypatch) -> None:
     """Whole-search ETA survives phase boundaries and includes time between sweeps."""
     clock = [100.0]

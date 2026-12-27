@@ -47,7 +47,7 @@
   {
     "id": "coherence_check",
     "name": "Coherence Check",
-    "description": "Apply the current configuration, record a coarse Chevron without updating calibration parameters, and run Rabi, T1, T2Echo, and Ramsey checks for explicitly selected MUXes or qubits. A second pass reapplies the configuration, re-measures Rabi, and runs Ramsey on a five times longer time scale with a smaller detuning.",
+    "description": "Apply the current configuration, record a coarse Chevron without updating calibration parameters, and run Rabi, T1, T2Echo, and adaptive Ramsey for explicitly selected MUXes or qubits. Adaptive Ramsey uses the short sweep's frequency estimate for the longer sweep.",
     "category": "production",
     "backend": "qubex",
     "filename": "coherence_check.py",
@@ -56,7 +56,7 @@
   {
     "id": "qubit_health_check",
     "name": "Qubit Health Check",
-    "description": "Run Rabi, T1, T2Echo, and two Ramsey measurements for selected MUXes or qubits, then configure and check the EF transition. The GE and EF chevrons record measurements without updating calibration values. Requires a calibrated GE half-pi pulse.",
+    "description": "Run Rabi, T1, T2Echo, and adaptive Ramsey for selected MUXes or qubits, then configure and check the EF transition. The GE and EF chevrons record measurements without updating calibration values. Requires a calibrated GE half-pi pulse.",
     "category": "production",
     "backend": "qubex",
     "filename": "qubit_health_check.py",

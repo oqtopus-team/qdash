@@ -19,11 +19,24 @@ Example:
     )
 
     # Custom tasks with MUX
+    from qdash.calibration import TaskCall, sweep
+
     simple_calibration(
         username="alice",
         chip_id="64Qv3",
         mux_ids=[0, 1],
-        tasks=[TaskCall(name="CheckRamsey"), TaskCall(name="CheckT1")],
+        tasks=[
+            TaskCall(
+                name="CheckAdaptiveRamsey",
+                run={
+                    "coarse_time_range": sweep.arange(0, 10_001, 100),
+                    "coarse_detuning": 0.001,
+                    "fine_time_range": sweep.arange(0, 50_001, 500),
+                    "fine_detuning": 0.0002,
+                },
+            ),
+            TaskCall(name="CheckT1"),
+        ],
     )
 
 Manual rounds:

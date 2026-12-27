@@ -38,6 +38,7 @@ _installed = False
 # second bar is observed, the adapter also detects multi-phase work generically.
 _MULTI_PHASE_TASKS = {
     "CheckAdaptiveChevron",
+    "CheckAdaptiveRamsey",
     "CheckChevron",
     "CheckCrossResonance",
     "CheckCKP",
@@ -195,6 +196,7 @@ def _progress_description(task_name: str, description: str) -> str:
         return "readout power sweep"
     task_labels = {
         "CheckAdaptiveChevron": "Adaptive Chevron sweep",
+        "CheckAdaptiveRamsey": "Ramsey delay sweep",
         "CheckChevron": "Chevron sweep",
         "CheckCKP": "Filtered CKP sweep",
         "CheckRabi": "Rabi time sweep",
