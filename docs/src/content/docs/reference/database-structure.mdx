@@ -22,7 +22,7 @@ For HTTP schemas, use [OpenAPI](/api/).
 | `project_import_lock` | `ProjectImportLockDocument` | `project_import.py` |
 
 A `project_import` document is the audit record of one
-[import from another project](/user-guide/projects-and-data-sharing/#import-from-another-project).
+[calibration data import](/user-guide/projects-and-data-sharing/#import-calibration-data).
 Its `project_id` is the destination; it records the source project and chip, the actor, the
 selection, counts, and each applied or skipped item. Only an applied item keeps its source value
 and identifiers. The record is stored with `status` `running` before the first write, lists each

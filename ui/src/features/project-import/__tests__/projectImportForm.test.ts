@@ -2,9 +2,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   defaultProjectImportValues,
+  hasAdvancedOptionError,
   projectImportSchema,
+  resolveSourceSelection,
   sameImportRequest,
   splitList,
+  summarizeAdvancedOptions,
   toImportRequest,
 } from "@/features/project-import/projectImportForm";
 
@@ -67,6 +70,48 @@ describe("projectImportForm", () => {
     expect(sameImportRequest(request, toImportRequest({ ...withoutParameters, qids: "" }))).toBe(
       true,
     );
+  });
+
+  it("selects the only source option, keeps a valid choice, and never replaces one", () => {
+    expect(resolveSourceSelection("", ["a"])).toBe("a");
+    expect(resolveSourceSelection("", ["a", "b"])).toBe("");
+    expect(resolveSourceSelection("", [])).toBe("");
+    expect(resolveSourceSelection("b", ["a", "b"])).toBe("b");
+    expect(resolveSourceSelection("gone", ["a"])).toBe("");
+  });
+
+  it("summarizes only the advanced options that change the request", () => {
+    expect(summarizeAdvancedOptions(values)).toEqual([]);
+    expect(summarizeAdvancedOptions({ ...values, targetChipId: "  ", qids: " , " })).toEqual([]);
+    expect(
+      summarizeAdvancedOptions({
+        ...values,
+        targetChipId: "chipB",
+        conflictPolicy: "overwrite",
+        includeChipMetadata: false,
+        qids: "0, 1 0",
+        couplingIds: "0-1",
+        parameterNames: "t1 t2_echo",
+      }),
+    ).toEqual([
+      "Destination chip: chipB",
+      "Overwrite conflicting values",
+      "Chip metadata: new chip only",
+      "Qubit IDs: 2 selected",
+      "Coupling IDs: 1 selected",
+      "Parameter names: 2 selected",
+    ]);
+    // Leftover selection lists have no effect without parameters, so they are not listed.
+    expect(summarizeAdvancedOptions({ ...values, includeParameters: false, qids: "0" })).toEqual([
+      "Calibration parameters excluded",
+    ]);
+  });
+
+  it("tells errors inside the advanced options from source errors", () => {
+    expect(hasAdvancedOptionError({ sourceChipId: { message: "Choose a source chip." } })).toBe(
+      false,
+    );
+    expect(hasAdvancedOptionError({ qids: { message: "Too many" } })).toBe(true);
   });
 
   it("reports an over-long list in each selection field", () => {

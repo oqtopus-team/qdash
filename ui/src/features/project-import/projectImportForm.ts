@@ -74,6 +74,50 @@ export const defaultProjectImportValues: ProjectImportFormValues = {
   conflictPolicy: "skip",
 };
 
+/** The chosen option while it is still offered; with no choice, the only option if there is one. */
+export function resolveSourceSelection(chosen: string, options: string[]): string {
+  if (chosen !== "") return options.includes(chosen) ? chosen : "";
+  return options.length === 1 ? options[0] : "";
+}
+
+const ADVANCED_FIELDS = [
+  "targetChipId",
+  "conflictPolicy",
+  "includeChipMetadata",
+  "includeParameters",
+  ...LIST_FIELDS,
+] as const satisfies readonly (keyof ProjectImportFormValues)[];
+
+/** Whether any field inside Advanced options failed validation. */
+export function hasAdvancedOptionError(
+  errors: Partial<Record<keyof ProjectImportFormValues, unknown>>,
+): boolean {
+  return ADVANCED_FIELDS.some((field) => errors[field] !== undefined);
+}
+
+/**
+ * One label per advanced option that changes the request from its default; empty when the
+ * import is the default one. Selection lists count only while parameters are imported.
+ */
+export function summarizeAdvancedOptions(values: ProjectImportFormValues): string[] {
+  const request = toImportRequest(values);
+  const labels: string[] = [];
+  if (request.target_chip_id) labels.push(`Destination chip: ${request.target_chip_id}`);
+  if (values.conflictPolicy === "overwrite") labels.push("Overwrite conflicting values");
+  // The API always writes metadata for a destination chip it has to create.
+  if (!values.includeChipMetadata) labels.push("Chip metadata: new chip only");
+  if (!values.includeParameters) labels.push("Calibration parameters excluded");
+  const lists = [
+    ["Qubit IDs", request.qids],
+    ["Coupling IDs", request.coupling_ids],
+    ["Parameter names", request.parameter_names],
+  ] as const;
+  for (const [label, entries] of lists) {
+    if (entries && entries.length > 0) labels.push(`${label}: ${entries.length} selected`);
+  }
+  return labels;
+}
+
 /**
  * The API request for validated form values. Without parameters the selection lists are
  * empty, so a list left over from an earlier choice never changes the request.

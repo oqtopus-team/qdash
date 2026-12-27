@@ -1,5 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import type { FormEvent } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
 import { getListChipsQueryKey } from "@/client/chip/chip";
@@ -13,16 +15,19 @@ import { useProject } from "@/contexts/ProjectContext";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
 import type { ProjectResponse } from "@/schemas";
 
-import { ProjectImportFields } from "./ProjectImportFields";
+import { ProjectImportAdvancedOptions } from "./ProjectImportAdvancedOptions";
 import { ProjectImportHistory } from "./ProjectImportHistory";
 import { ProjectImportPreview } from "./ProjectImportPreview";
+import { ProjectImportSourceFields } from "./ProjectImportSourceFields";
 import {
   defaultProjectImportValues,
+  hasAdvancedOptionError,
   projectImportSchema,
   sameImportRequest,
   toImportRequest,
   type ProjectImportFormValues,
 } from "./projectImportForm";
+import { useProjectImportSource } from "./useProjectImportSource";
 
 /**
  * Settings card that previews and runs a one-way import of chip metadata and calibration
@@ -56,11 +61,18 @@ function ProjectImportCard({ projectId, projects, canEdit }: ProjectImportCardPr
     resolver: zodResolver(projectImportSchema),
     defaultValues: defaultProjectImportValues,
   });
-  const values = useWatch({ control: form.control });
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const previewMutation = usePreviewProjectImport();
   const applyMutation = useApplyProjectImport();
 
   const sourceProjects = projects.filter((project) => project.project_id !== projectId);
+  const source = useProjectImportSource(form.control, sourceProjects);
+  const { sourceProjectId, sourceChipId } = source;
+  const values = { ...useWatch({ control: form.control }), sourceProjectId, sourceChipId };
+  const projectName = (id: string) =>
+    projects.find((project) => project.project_id === id)?.name ?? id;
+  const busy = previewMutation.isPending || applyMutation.isPending;
+
   const previewed = previewMutation.variables;
   // A preview describes one destination; never offer it for another, or to a non-editor.
   const previewValid = canEdit && previewed !== undefined && previewed.projectId === projectId;
@@ -84,6 +96,15 @@ function ProjectImportCard({ projectId, projects, canEdit }: ProjectImportCardPr
     } catch {
       // The alert renders the mutation error.
     }
+  };
+
+  const submitPreview = (event: FormEvent<HTMLFormElement>) => {
+    // Commit the source the form shows, which may be an automatic selection.
+    form.setValue("sourceProjectId", sourceProjectId);
+    form.setValue("sourceChipId", sourceChipId);
+    void form.handleSubmit(runPreview, (errors) => {
+      if (hasAdvancedOptionError(errors)) setAdvancedOpen(true);
+    })(event);
   };
 
   const runImport = async () => {
@@ -110,16 +131,20 @@ function ProjectImportCard({ projectId, projects, canEdit }: ProjectImportCardPr
     <div className="card bg-base-200 shadow-sm">
       <div className="card-body gap-6">
         <div>
-          <h2 className="card-title">Import from another project</h2>
-          <p className="text-sm text-base-content/70">
-            Copy chip metadata and calibration parameters from a project you can view into this one.
-            The source project is never changed, and nothing is written to hardware or backend
-            configuration. Importing again pulls newer source values.
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="card-title">Import calibration data</h2>
+            <span className="badge badge-outline h-auto max-w-full break-words">
+              Destination: {projectName(projectId)}
+            </span>
+          </div>
           <p className="mt-2 text-sm text-base-content/70">
-            Only the calibration parameters stored in QDash are imported. Shared backend
-            configuration, such as qubex-config, and the execution lock of a physical QPU are not
-            separated by project.
+            By default, this copies chip metadata and all calibration parameters to the same chip ID
+            and skips conflicting destination values; it copies QDash calibration data only, not
+            hardware or backend configuration.
+          </p>
+          <p className="mt-2 text-xs text-base-content/60">
+            Shared backend configuration, such as qubex-config, and the execution lock of a physical
+            QPU are not separated by project.
           </p>
         </div>
 
@@ -131,23 +156,30 @@ function ProjectImportCard({ projectId, projects, canEdit }: ProjectImportCardPr
           <p className="text-sm text-base-content/60">You have no other project to import from.</p>
         ) : (
           <form
-            aria-label="Import from another project"
+            aria-label="Import calibration data"
             className="flex flex-col gap-4"
-            onSubmit={form.handleSubmit(runPreview)}
+            onSubmit={submitPreview}
             noValidate
           >
-            <ProjectImportFields
+            <ProjectImportSourceFields
               form={form}
               sourceProjects={sourceProjects}
-              disabled={previewMutation.isPending || applyMutation.isPending}
+              source={source}
+              disabled={busy}
+            />
+            <ProjectImportAdvancedOptions
+              form={form}
+              expanded={advancedOpen}
+              onToggle={() => setAdvancedOpen((open) => !open)}
+              disabled={busy}
             />
             <div className="flex justify-end">
               <button
                 type="submit"
-                className="btn btn-outline"
-                disabled={previewMutation.isPending || applyMutation.isPending}
+                className={`btn w-full sm:w-auto ${preview ? "btn-outline" : "btn-primary"}`}
+                disabled={busy}
               >
-                {previewMutation.isPending ? "Previewing…" : "Preview"}
+                {previewMutation.isPending ? "Previewing…" : "Preview import"}
               </button>
             </div>
           </form>
@@ -171,14 +203,21 @@ function ProjectImportCard({ projectId, projects, canEdit }: ProjectImportCardPr
 
         {preview && (
           <ProjectImportPreview
+            key={preview.preview_token}
             preview={preview}
+            sourceProjectName={projectName(preview.source_project_id)}
+            destinationProjectName={projectName(preview.destination_project_id)}
             stale={stale}
             importing={applyMutation.isPending}
             onImport={() => void runImport()}
           />
         )}
 
-        <ProjectImportHistory projectId={projectId} projects={projects} />
+        <ProjectImportHistory
+          projectId={projectId}
+          projectName={projectName}
+          defaultExpanded={!canEdit}
+        />
       </div>
     </div>
   );

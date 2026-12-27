@@ -1,70 +1,120 @@
+import { useState } from "react";
+
 import { useListProjectImports } from "@/client/projects/projects";
-import type { ProjectResponse } from "@/schemas";
 import { formatDateTime } from "@/lib/utils/datetime";
+
+import { DisclosureButton } from "./DisclosureButton";
 
 interface ProjectImportHistoryProps {
   projectId: string;
-  projects: ProjectResponse[];
+  projectName: (projectId: string) => string;
+  /** Whether the table is open until the user toggles it. */
+  defaultExpanded: boolean;
 }
 
-/** The destination project's recent imports, newest first. */
-export function ProjectImportHistory({ projectId, projects }: ProjectImportHistoryProps) {
+/** The destination project's recent imports, newest first, summarized while collapsed. */
+export function ProjectImportHistory({
+  projectId,
+  projectName,
+  defaultExpanded,
+}: ProjectImportHistoryProps) {
   const importsQuery = useListProjectImports(projectId, undefined, {
     query: { retry: false },
   });
   const records = importsQuery.data?.data.imports ?? [];
-  const projectName = (id: string) =>
-    projects.find((project) => project.project_id === id)?.name ?? id;
+  const [toggled, setToggled] = useState<boolean | null>(null);
+  const expanded = toggled ?? defaultExpanded;
+  const latest = records.length > 0 ? records[0] : undefined;
+  const failed = records.filter((record) => record.status === "failed").length;
+  const running = records.filter((record) => record.status === "running").length;
 
   return (
-    <section aria-labelledby="project-import-history-heading" className="flex flex-col gap-3">
-      <h3 id="project-import-history-heading" className="text-base font-semibold">
-        Recent imports
-      </h3>
+    <section
+      aria-labelledby="project-import-history-heading"
+      className="flex flex-col gap-3 border-t border-base-300 pt-4"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <h3 id="project-import-history-heading" className="text-sm font-medium">
+          Recent imports
+        </h3>
+        {latest && (
+          <>
+            <span className="badge badge-ghost badge-sm tabular-nums">{records.length}</span>
+            {failed > 0 && <span className="badge badge-error badge-sm">Failed {failed}</span>}
+            {running > 0 && <span className="badge badge-warning badge-sm">Running {running}</span>}
+            <div className="ml-auto">
+              <DisclosureButton
+                expanded={expanded}
+                controls="project-import-history-table"
+                onToggle={() => setToggled(!expanded)}
+              >
+                {expanded ? "Hide history" : "Show history"}
+              </DisclosureButton>
+            </div>
+          </>
+        )}
+      </div>
       {importsQuery.isLoading ? (
         <p className="text-sm text-base-content/60">Loading imports…</p>
       ) : importsQuery.isError ? (
-        <p className="text-sm text-error">Could not load the import history.</p>
-      ) : records.length === 0 ? (
+        <p role="alert" className="text-sm text-error">
+          Could not load the import history.
+        </p>
+      ) : !latest ? (
         <p className="text-sm text-base-content/60">No imports into this project yet.</p>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-base-300">
-          <table className="table table-sm">
-            <thead>
-              <tr>
-                <th scope="col">Imported</th>
-                <th scope="col">Source</th>
-                <th scope="col">Destination chip</th>
-                <th scope="col">By</th>
-                <th scope="col">Applied</th>
-                <th scope="col">Skipped</th>
-              </tr>
-            </thead>
-            <tbody>
-              {records.map((record) => (
-                <tr key={record.import_id}>
-                  <td className="whitespace-nowrap">{formatDateTime(record.imported_at)}</td>
-                  <td>
-                    {projectName(record.source_project_id)} /{" "}
-                    <span className="font-mono">{record.source_chip_id}</span>
-                  </td>
-                  <td className="font-mono">{record.target_chip_id}</td>
-                  <td>{record.actor}</td>
-                  <td>
-                    {record.counts.applied_count ?? 0}
-                    {record.status === "failed" && (
-                      <span className="badge badge-error badge-sm ml-2">Failed</span>
-                    )}
-                    {record.status === "running" && (
-                      <span className="badge badge-warning badge-sm ml-2">Running</span>
-                    )}
-                  </td>
-                  <td>{record.counts.skipped_count ?? 0}</td>
+        <>
+          {!expanded && (
+            <p className="text-xs break-words text-base-content/60">
+              Latest: {projectName(latest.source_project_id)} / {latest.source_chip_id} into{" "}
+              {latest.target_chip_id}, {formatDateTime(latest.imported_at)}
+            </p>
+          )}
+          <div
+            id="project-import-history-table"
+            hidden={!expanded}
+            role="region"
+            aria-label="Import history"
+            tabIndex={0}
+            className="overflow-x-auto rounded-box border border-base-300"
+          >
+            <table className="table table-sm">
+              <thead>
+                <tr>
+                  <th scope="col">Imported</th>
+                  <th scope="col">Source</th>
+                  <th scope="col">Destination chip</th>
+                  <th scope="col">By</th>
+                  <th scope="col">Applied</th>
+                  <th scope="col">Skipped</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {records.map((record) => (
+                  <tr key={record.import_id}>
+                    <td className="whitespace-nowrap">{formatDateTime(record.imported_at)}</td>
+                    <td>
+                      {projectName(record.source_project_id)} /{" "}
+                      <span className="font-mono">{record.source_chip_id}</span>
+                    </td>
+                    <td className="font-mono">{record.target_chip_id}</td>
+                    <td>{record.actor}</td>
+                    <td>
+                      {record.counts.applied_count ?? 0}
+                      {record.status === "failed" && (
+                        <span className="badge badge-error badge-sm ml-2">Failed</span>
+                      )}
+                      {record.status === "running" && (
+                        <span className="badge badge-warning badge-sm ml-2">Running</span>
+                      )}
+                    </td>
+                    <td>{record.counts.skipped_count ?? 0}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
     </section>
   );
