@@ -8,12 +8,9 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
-from qdash.workflow.service._internal import dask_runner, scheduling_tasks
-from qdash.workflow.service._internal.call_runner import (
-    _ends_run,
-    aborts_batch_retry,
-    run_target_calls,
-)
+from qdash.workflow.service._internal.execution import dask_runner, parallel_tasks
+from qdash.workflow.service._internal.execution.call_errors import aborts_batch_retry, is_run_ending
+from qdash.workflow.service._internal.execution.call_runner import run_target_calls
 
 if TYPE_CHECKING:
     from qdash.workflow.service._internal.runtime import CalibrationRuntime
@@ -76,8 +73,8 @@ def test_a_self_referencing_chain_terminates() -> None:
 def test_a_cancellation_inside_a_nested_group_ends_the_run() -> None:
     error = ExceptionGroup("outer", [ExceptionGroup("inner", [CancelledRun("stop")])])
 
-    assert _ends_run(error)
-    assert not _ends_run(ExceptionGroup("outer", [ValueError("x")]))
+    assert is_run_ending(error)
+    assert not is_run_ending(ExceptionGroup("outer", [ValueError("x")]))
 
 
 class _AbortingSession:
@@ -140,7 +137,7 @@ def test_a_chunk_whose_hardware_state_is_unknown_stops_the_stage() -> None:
     error.__cause__ = HardwareStateUnknown("port unit0:tx_p02")
 
     with pytest.raises(RuntimeError) as raised:
-        scheduling_tasks._chunk_result(
+        parallel_tasks._chunk_result(
             RecordingLogger(), [["0", "1"]], _RaisingFuture(error), _plan("a")
         )
 
@@ -148,7 +145,7 @@ def test_a_chunk_whose_hardware_state_is_unknown_stops_the_stage() -> None:
 
 
 def test_an_ordinary_chunk_failure_still_fails_only_its_qubits() -> None:
-    results = scheduling_tasks._chunk_result(
+    results = parallel_tasks._chunk_result(
         RecordingLogger(), [["0", "1"]], _RaisingFuture(RuntimeError("worker died")), _plan("a")
     )
 
@@ -176,7 +173,7 @@ def test_a_lost_dask_worker_stops_the_stage(wrap: Any) -> None:
     error = wrap(FakeKilledWorkerError("worker died running calibrate_mux_chunk"))
 
     with pytest.raises(type(error)) as raised:
-        scheduling_tasks._chunk_result(
+        parallel_tasks._chunk_result(
             RecordingLogger(), [["0", "1"]], _RaisingFuture(error), _plan("a")
         )
 
@@ -184,13 +181,11 @@ def test_a_lost_dask_worker_stops_the_stage(wrap: Any) -> None:
 
 
 def test_a_replayed_hardware_task_stops_the_stage() -> None:
-    error = scheduling_tasks.HardwareTaskReplayError("started twice")
+    error = parallel_tasks.HardwareTaskReplayError("started twice")
 
     assert aborts_batch_retry(error)
-    with pytest.raises(scheduling_tasks.HardwareTaskReplayError):
-        scheduling_tasks._chunk_result(
-            RecordingLogger(), [["0"]], _RaisingFuture(error), _plan("a")
-        )
+    with pytest.raises(parallel_tasks.HardwareTaskReplayError):
+        parallel_tasks._chunk_result(RecordingLogger(), [["0"]], _RaisingFuture(error), _plan("a"))
 
 
 def _caused(error: BaseException, cause: BaseException) -> BaseException:
@@ -201,10 +196,10 @@ def _caused(error: BaseException, cause: BaseException) -> BaseException:
 def test_the_execution_fence_refuses_a_second_start(tmp_path: Path) -> None:
     fence = str(tmp_path / "task-0")
 
-    scheduling_tasks._claim_execution_fence(fence)
-    with pytest.raises(scheduling_tasks.HardwareTaskReplayError, match="task-0"):
-        scheduling_tasks._claim_execution_fence(fence)
-    scheduling_tasks._claim_execution_fence(None)
+    parallel_tasks._claim_execution_fence(fence)
+    with pytest.raises(parallel_tasks.HardwareTaskReplayError, match="task-0"):
+        parallel_tasks._claim_execution_fence(fence)
+    parallel_tasks._claim_execution_fence(None)
 
 
 @pytest.mark.parametrize("task_name", ["calibrate_mux_chunk", "calibrate_mux_qubits"])
@@ -217,15 +212,15 @@ def test_a_replayed_hardware_task_fails_before_touching_the_hardware(
         sessions.append(qids)
         return {}
 
-    monkeypatch.setattr(scheduling_tasks, "_run_in_task_session", run_in_session)
-    task = getattr(scheduling_tasks, task_name)
+    monkeypatch.setattr(parallel_tasks, "_run_in_task_session", run_in_session)
+    task = getattr(parallel_tasks, task_name)
     args: dict[str, Any] = (
         {"mux_groups": [["0", "1"]]} if task_name == "calibrate_mux_chunk" else {"qids": ["0", "1"]}
     )
     fence = str(tmp_path / "task-0")
 
     task(**args, plan=_plan("a"), worker=None, fence_path=fence)
-    with pytest.raises(scheduling_tasks.HardwareTaskReplayError):
+    with pytest.raises(parallel_tasks.HardwareTaskReplayError):
         task(**args, plan=_plan("a"), worker=None, fence_path=fence)
     # Without a fence, direct callers keep running as before.
     task(**args, plan=_plan("a"), worker=None)
@@ -234,11 +229,11 @@ def test_a_replayed_hardware_task_fails_before_touching_the_hardware(
 
 
 def test_the_fence_directory_is_removed_after_the_flow() -> None:
-    with scheduling_tasks._execution_fences(2) as fences:
+    with parallel_tasks._execution_fences(2) as fences:
         directory = Path(fences[0]).parent
         assert directory.is_dir()
         assert len(set(fences)) == 2
-        scheduling_tasks._claim_execution_fence(fences[0])
+        parallel_tasks._claim_execution_fence(fences[0])
 
     assert not directory.exists()
 

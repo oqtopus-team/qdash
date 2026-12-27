@@ -4,7 +4,7 @@
 and closes its Executions and :func:`borrowed_session` runs it as an isolated worker.
 Execution configuration, calib data access, reservation, topology, task finalization and
 publication live in sibling modules. Pipelines run on a runtime from
-:mod:`qdash.workflow.service._internal.pipeline_runner`, outside this package, since
+:mod:`qdash.workflow.service._internal.execution.pipeline_runner`, outside this package, since
 they depend on the steps.
 """
 

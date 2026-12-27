@@ -28,7 +28,7 @@ from qdash.workflow.backends.registry import (
     backend_class,
     register_backend,
 )
-from qdash.workflow.engine.config import CalibConfig
+from qdash.workflow.engine.config import ExecutionConfig
 from qdash_qubex import plugin as qubex_plugin
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex_emulator import plugin as emulator_plugin
@@ -198,7 +198,7 @@ def test_factory_returning_a_compatible_or_unpinned_backend_is_built(
 
 def test_server_objects_satisfy_the_hook_protocols() -> None:
     mapping: MuxMappingProtocol = MuxMapping.from_groups({0: ["0", "1"]})
-    config: ExecutionConfigProtocol = CalibConfig(
+    config: ExecutionConfigProtocol = ExecutionConfig(
         username="alice",
         chip_id="chip-1",
         qids=["0"],

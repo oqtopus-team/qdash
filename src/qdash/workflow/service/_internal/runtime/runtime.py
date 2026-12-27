@@ -22,7 +22,7 @@ Every owned Execution is opened and closed by :meth:`CalibrationRuntime.owned_ex
 backend, no tasks, nothing published). Both record success, failure or
 cancellation, or leave the Execution open for the Prefect terminal hooks after an
 external termination signal (see :mod:`.execution_lifecycle`). Pipelines are driven
-by :mod:`qdash.workflow.service._internal.pipeline_runner`; configuration, calib data, reservation, topology, task
+by :mod:`qdash.workflow.service._internal.execution.pipeline_runner`; configuration, calib data, reservation, topology, task
 finalization and publication live in the sibling modules of this package.
 """
 

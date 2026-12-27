@@ -173,7 +173,9 @@ def test_bringupv2_is_listed_as_an_experimental_template() -> None:
 
 
 def test_bringupv2_documents_experimental_shim_and_batch_limits() -> None:
-    from qdash.workflow.service._internal.one_qubit_stage_runner import batch_capable_tasks
+    from qdash.workflow.service._internal.execution.one_qubit_stage_runner import (
+        batch_capable_tasks,
+    )
 
     capable = batch_capable_tasks("qubex")
     unsupported = [name for name in names(bringupv2_module.BRINGUPV2_TASKS) if not capable[name]]
@@ -198,7 +200,9 @@ def test_simultaneous_spectroscopy_preflight_rejects_the_bringupv2_tasks() -> No
     from types import SimpleNamespace
 
     from qdash.datamodel.task_call import StepCalls, normalize_calls
-    from qdash.workflow.service._internal.one_qubit_stage_runner import OneQubitStageRunner
+    from qdash.workflow.service._internal.execution.one_qubit_stage_runner import (
+        OneQubitStageRunner,
+    )
 
     session = SimpleNamespace(backend_name="qubex", task_parameters={})
     runner = OneQubitStageRunner(cast("Any", session))

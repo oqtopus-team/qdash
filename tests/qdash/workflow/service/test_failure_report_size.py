@@ -10,11 +10,11 @@ import pytest
 from typing_extensions import override
 
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
-from qdash.workflow.service._internal.call_runner import (
+from qdash.workflow.service._internal.execution.call_results import (
     chunk_failure_results,
     summarize_target,
 )
-from qdash.workflow.service._internal.failure_reports import (
+from qdash.workflow.service._internal.execution.failure_reports import (
     MAX_ERROR_DETAILS_BYTES,
     REPORT_TEXT_BUDGET_BYTES,
     bounded_utf8,

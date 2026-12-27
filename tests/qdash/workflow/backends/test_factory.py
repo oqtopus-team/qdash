@@ -16,7 +16,7 @@ from qdash.workflow.backends.factory import (
     create_backend,
     create_backend_for_execution,
 )
-from qdash.workflow.engine.config import CalibConfig
+from qdash.workflow.engine.config import ExecutionConfig
 from qdash_qubex.backend import QubexBackend
 
 FACTORY = "qdash.workflow.backends.factory.create_backend"
@@ -29,8 +29,8 @@ def _config(
     *,
     muxes: list[int] | None = None,
     configuration_mode: str | None = None,
-) -> CalibConfig:
-    return CalibConfig(
+) -> ExecutionConfig:
+    return ExecutionConfig(
         username="alice",
         chip_id="chip-1",
         qids=["0", "1"],
@@ -130,7 +130,9 @@ def _deployment_options(
     monkeypatch.setattr(BACKEND_OPTIONS, lambda name: dict(options.get(name, {})))
 
 
-def _execution_session(monkeypatch: pytest.MonkeyPatch, config: CalibConfig) -> dict[str, object]:
+def _execution_session(
+    monkeypatch: pytest.MonkeyPatch, config: ExecutionConfig
+) -> dict[str, object]:
     """The session config an execution's backend is built with, deployment options merged."""
     built: list[dict[str, object]] = []
 
@@ -153,7 +155,7 @@ def test_session_options_come_from_backend_yaml(monkeypatch: pytest.MonkeyPatch)
     assert session["backend_options"] == {"rack": "B"}
 
 
-def test_session_options_come_from_calib_config(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_session_options_come_from_execution_config(monkeypatch: pytest.MonkeyPatch) -> None:
     _deployment_options(monkeypatch, {})
     config = _config("custom")
     config.backend_options = {"shots_cap": 1024}

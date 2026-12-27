@@ -19,7 +19,7 @@ from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.topology import load_topology
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
 from qdash.workflow.backends.factory import create_backend
-from qdash.workflow.service._internal.pipeline_runner import run_pipeline
+from qdash.workflow.service._internal.execution.pipeline_runner import run_pipeline
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.config.mux_mapping import check_qubex_mux_mapping, qubex_mux_mapping_errors
 
@@ -327,10 +327,10 @@ def test_configure_all_passes_defined_mux_ids_to_qubex(
 # ------------------------------------------------------------ runner
 
 
-def _calib_config(backend_name: str, mapping: MuxMapping | None) -> Any:
-    from qdash.workflow.engine.config import CalibConfig
+def _execution_config(backend_name: str, mapping: MuxMapping | None) -> Any:
+    from qdash.workflow.engine.config import ExecutionConfig
 
-    return CalibConfig(
+    return ExecutionConfig(
         username="alice",
         chip_id="chip-1",
         qids=["0"],
@@ -348,7 +348,7 @@ def test_runner_passes_the_session_mapping_to_the_backend(
 
     from qdash.workflow.engine.runner import ExecutionRunner
 
-    runner = ExecutionRunner(_calib_config("qubex", MuxMapping.from_groups(SWAPPED_MEMBERSHIP)))
+    runner = ExecutionRunner(_execution_config("qubex", MuxMapping.from_groups(SWAPPED_MEMBERSHIP)))
     monkeypatch.setattr(runner, "_task_context", SimpleNamespace(id="manager-1"))
 
     with (
@@ -368,7 +368,7 @@ def test_runner_checks_a_resolved_mapping_before_saving_notes(
 
     from qdash.workflow.engine.runner import ExecutionRunner
 
-    runner = ExecutionRunner(_calib_config("qubex", None))
+    runner = ExecutionRunner(_execution_config("qubex", None))
     monkeypatch.setattr(runner, "_task_context", SimpleNamespace(id="manager-1"))
 
     with (
@@ -388,7 +388,7 @@ def test_runner_checks_a_resolved_mapping_before_saving_notes(
 # ------------------------------------------------------------- CalibrationRuntime
 
 LIFECYCLE = "qdash.workflow.service._internal.runtime.execution_lifecycle"
-PIPELINE = "qdash.workflow.service._internal.pipeline_runner"
+PIPELINE = "qdash.workflow.service._internal.execution.pipeline_runner"
 TOPOLOGY = "qdash.workflow.service._internal.runtime.topology"
 
 

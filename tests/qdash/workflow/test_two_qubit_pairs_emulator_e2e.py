@@ -106,7 +106,7 @@ def coordinator(tmp_path: Path) -> Iterator[_RecordingCoordinator]:
 @pytest.fixture
 def executed_pairs(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     """Record each coupling group the pipeline sends to the per-pair worker processes."""
-    from qdash.workflow.service._internal import scheduling_tasks
+    from qdash.workflow.service._internal.execution import parallel_tasks
 
     groups: list[list[str]] = []
 
@@ -115,7 +115,7 @@ def executed_pairs(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
         groups.append(list(coupling_qids))
         return {qid: {} for qid in coupling_qids}
 
-    monkeypatch.setattr(scheduling_tasks, "run_coupling_calibrations_parallel", run_group)
+    monkeypatch.setattr(parallel_tasks, "run_coupling_calibrations_parallel", run_group)
     return groups
 
 

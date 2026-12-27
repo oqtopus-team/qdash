@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 from qdash.plugin_sdk import SessionModeCapability
 from qdash.workflow.backends.adapters import resolve_backend_class_capability
 from qdash.workflow.backends.registry import backend_class
-from qdash.workflow.engine import CalibConfig
+from qdash.workflow.engine import ExecutionConfig
 from qdash.workflow.engine.execution.record import ExecutionRecord
 
 if TYPE_CHECKING:
@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def build_calib_config(
+def build_execution_config(
     settings: RuntimeSettings,
     *,
     qids: list[str],
@@ -29,14 +29,14 @@ def build_calib_config(
     connect_backend: bool,
     mux_mapping: MuxMapping | None,
     configuration_mode: str | None,
-) -> CalibConfig:
+) -> ExecutionConfig:
     """The runner configuration for ``qids`` under ``settings``.
 
     ``configuration_mode`` overrides the ``default_mode`` of the backend's
     ``SessionModeCapability``; ``None`` keeps that default. A worker
     skips Execution creation because it borrows its owner's.
     """
-    return CalibConfig(
+    return ExecutionConfig(
         username=settings.username,
         chip_id=settings.chip_id,
         qids=qids,

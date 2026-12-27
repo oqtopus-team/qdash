@@ -73,7 +73,7 @@ def test_context_override_replaces_the_pipeline_targets(monkeypatch):
     )
     run_pipeline = MagicMock(return_value={})
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.pipeline_runner.run_pipeline", run_pipeline
+        "qdash.workflow.service._internal.execution.pipeline_runner.run_pipeline", run_pipeline
     )
     settings = RuntimeSettings(
         username="user", chip_id="chip", project_id="project", backend_name="qubex_emulator"
@@ -198,7 +198,7 @@ def test_selected_pairs_reach_the_pipeline_as_targets(monkeypatch):
     )
     run_pipeline = MagicMock(return_value={})
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.pipeline_runner.run_pipeline", run_pipeline
+        "qdash.workflow.service._internal.execution.pipeline_runner.run_pipeline", run_pipeline
     )
     settings = RuntimeSettings(
         username="user", chip_id="chip", project_id="project", backend_name="qubex_emulator"

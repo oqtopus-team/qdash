@@ -18,7 +18,7 @@ from qdash.datamodel.task import CalibDataModel
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
 from qdash.datamodel.task_invocation import TaskInvocation
 from qdash.plugin_sdk import TaskTypes
-from qdash.workflow.engine.config import CalibConfig
+from qdash.workflow.engine.config import ExecutionConfig
 from qdash.workflow.engine.runner import DistributedRun, ExecutionRunner
 from qdash.workflow.engine.task.state import TaskState
 
@@ -117,7 +117,7 @@ class FakeRun:
 
 @pytest.fixture
 def fake(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FakeRun:
-    config = CalibConfig(
+    config = ExecutionConfig(
         username="alice",
         chip_id="chip-1",
         qids=MUX_MEMBERS,
@@ -374,7 +374,7 @@ def _run_mux_group(
     *,
     continue_on_failure: bool = False,
 ) -> dict[str, Any]:
-    from qdash.workflow.service._internal.mux_execution import (
+    from qdash.workflow.service._internal.execution.mux_execution import (
         execute_mux_qubits_with_session,
     )
 

@@ -15,10 +15,8 @@ import pytest
 from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
 from qdash.plugin_sdk import BaseTask, InputParameterSpec, PostProcessResult, RunResult
-from qdash.workflow.service._internal.call_runner import (
-    _run_cross_mux_qubit_batch_call,
-    aborts_batch_retry,
-)
+from qdash.workflow.service._internal.execution.call_errors import aborts_batch_retry
+from qdash.workflow.service._internal.execution.mux_calls import _run_cross_mux_qubit_batch_call
 from qdash_qubex.tasks._multiplexed import one_qubit
 from qdash_qubex.tasks._multiplexed.one_qubit import (
     LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION,

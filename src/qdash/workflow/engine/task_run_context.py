@@ -12,7 +12,7 @@ from qdash.workflow.engine.task.context import TaskRunContext
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from qdash.workflow.engine.config import CalibConfig
+    from qdash.workflow.engine.config import ExecutionConfig
     from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
     from qdash.workflow.engine.task.snapshot_loader import SnapshotParameterLoader
 
@@ -36,7 +36,7 @@ def scoped_calib_data(session_data: CalibDataModel, qids: list[str]) -> CalibDat
 
 
 def build_task_run_context(
-    config: CalibConfig,
+    config: ExecutionConfig,
     session_context: TaskRunContext,
     qids: list[str],
     upstream_id: str | None,

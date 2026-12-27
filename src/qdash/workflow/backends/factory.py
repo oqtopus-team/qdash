@@ -9,10 +9,10 @@ from qdash.workflow.backends.registry import build_backend
 
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
-    from qdash.workflow.engine.config import CalibConfig
+    from qdash.workflow.engine.config import ExecutionConfig
 
 
-def create_backend_for_execution(config: "CalibConfig", task_manager_id: str) -> BaseBackend:
+def create_backend_for_execution(config: "ExecutionConfig", task_manager_id: str) -> BaseBackend:
     """Build the session backend for a calibration execution without connecting it.
 
     The backend's ``prepare_for_execution`` hook runs before the caller
@@ -39,12 +39,12 @@ def create_backend_for_execution(config: "CalibConfig", task_manager_id: str) ->
         backend.bind_calibration_data_provider(
             MongoCalibrationDataProvider(project_id=config.project_id, chip_id=config.chip_id)
         )
-    # The backend sees the ExecutionConfigProtocol fields, never the mutable CalibConfig.
+    # The backend sees the ExecutionConfigProtocol fields, never the mutable ExecutionConfig.
     backend.prepare_for_execution(to_execution_config_view(config), task_manager_id)
     return backend
 
 
-def _base_session_config(config: "CalibConfig") -> BackendSessionConfig:
+def _base_session_config(config: "ExecutionConfig") -> BackendSessionConfig:
     """The session config of an execution, without ``backend_options``.
 
     Per-execution files such as a calibration note are the backend's to derive in
@@ -64,7 +64,7 @@ def _base_session_config(config: "CalibConfig") -> BackendSessionConfig:
     return session_config
 
 
-def _execution_backend_options(config: "CalibConfig") -> dict[str, Any]:
+def _execution_backend_options(config: "ExecutionConfig") -> dict[str, Any]:
     """The run's ``backend_options`` with its own ``muxes`` and ``configuration_mode`` on top."""
     options = dict(config.backend_options)
     if config.muxes is not None:

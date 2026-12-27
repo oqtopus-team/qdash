@@ -17,7 +17,7 @@ import pytest
 from qdash.common.plugins import clear_event_bus, get_event_bus
 from qdash.datamodel.task import CalibDataModel, TaskStatusModel
 from qdash.plugin_sdk import PluginEvent, TaskFailedEvent, TaskTypes
-from qdash.workflow.engine.config import CalibConfig
+from qdash.workflow.engine.config import ExecutionConfig
 from qdash.workflow.engine.runner import ExecutionRunner
 from qdash.workflow.engine.task.runner import TaskRunner
 
@@ -119,7 +119,7 @@ def record() -> MagicMock:
 
 @pytest.fixture
 def run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record: MagicMock) -> TimedOutRun:
-    config = CalibConfig(
+    config = ExecutionConfig(
         username="alice",
         chip_id="chip-1",
         qids=QIDS,
@@ -238,7 +238,7 @@ def test_the_task_timeout_reaches_prefect_as_is(
 ) -> None:
     """``None`` (no limit, as every Qubex task) and a number both reach ``with_options``."""
     runner = ExecutionRunner(
-        CalibConfig(
+        ExecutionConfig(
             username="alice",
             chip_id="chip-1",
             qids=QIDS,

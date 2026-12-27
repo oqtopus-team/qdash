@@ -91,18 +91,19 @@ class _Workers:
 
 @pytest.fixture
 def workers(monkeypatch: pytest.MonkeyPatch) -> _Workers:
-    from qdash.workflow.service._internal import scheduling_tasks
+    from qdash.workflow.service._internal.execution import parallel_tasks
 
     record = _Workers()
-    monkeypatch.setattr(scheduling_tasks, "run_qubit_calibrations_parallel", record.qubits)
-    monkeypatch.setattr(scheduling_tasks, "run_coupling_calibrations_parallel", record.pairs)
+    monkeypatch.setattr(parallel_tasks, "run_qubit_calibrations_parallel", record.qubits)
+    monkeypatch.setattr(parallel_tasks, "run_coupling_calibrations_parallel", record.pairs)
 
     def forbidden(*_: Any, **__: Any) -> Any:
         raise AssertionError("manual rounds must not be scheduled automatically")
 
     monkeypatch.setattr("qdash.workflow.engine.CRScheduler", forbidden)
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.strategy.get_one_qubit_strategy", forbidden
+        "qdash.workflow.service._internal.execution.one_qubit_strategy.get_one_qubit_strategy",
+        forbidden,
     )
     return record
 

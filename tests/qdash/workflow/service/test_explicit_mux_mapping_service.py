@@ -10,7 +10,7 @@ import pytest
 
 from qdash.common.execution_resources import ExecutionResourceScope
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
-from qdash.workflow.service._internal.mux_execution import (
+from qdash.workflow.service._internal.execution.mux_execution import (
     is_mux_representative,
     should_skip_task_for_qid,
 )

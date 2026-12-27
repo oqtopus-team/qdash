@@ -5,23 +5,25 @@ from typing import Any
 
 import pytest
 
-from qdash.workflow.service._internal import strategy
+from qdash.workflow.service._internal.execution import one_qubit_strategy
 
 
 @pytest.mark.parametrize(
     "strategy_cls",
     [
-        strategy.OneQubitParallelByMuxStrategy,
-        strategy.OneQubitParallelByRoundStrategy,
-        strategy.OneQubitSequentialStrategy,
-        strategy.OneQubitSimultaneousSpectroscopyStrategy,
+        one_qubit_strategy.OneQubitParallelByMuxStrategy,
+        one_qubit_strategy.OneQubitParallelByRoundStrategy,
+        one_qubit_strategy.OneQubitSequentialStrategy,
+        one_qubit_strategy.OneQubitSimultaneousSpectroscopyStrategy,
     ],
 )
 def test_scheduler_uses_chip_wiring_and_session_mux_mapping(
-    monkeypatch: pytest.MonkeyPatch, strategy_cls: type[strategy.OneQubitStrategy]
+    monkeypatch: pytest.MonkeyPatch, strategy_cls: type[one_qubit_strategy.OneQubitStrategy]
 ) -> None:
     built: list[dict[str, Any]] = []
-    monkeypatch.setattr(strategy, "OneQubitScheduler", lambda **kwargs: built.append(kwargs))
+    monkeypatch.setattr(
+        one_qubit_strategy, "OneQubitScheduler", lambda **kwargs: built.append(kwargs)
+    )
     mapping = object()
     session: Any = SimpleNamespace(chip_id="chip-1", backend_name="custom", mux_mapping=mapping)
 

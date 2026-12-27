@@ -401,7 +401,7 @@ def test_raw_data_is_saved_under_each_mux_representative(monkeypatch) -> None:
 
 
 def test_task_is_batch_capable_and_runs_in_bringupv3_batch_step() -> None:
-    from qdash.workflow.service._internal.mux_execution import batch_capable_tasks
+    from qdash.workflow.service._internal.execution.mux_execution import batch_capable_tasks
 
     assert batch_capable_tasks("qubex")["CheckResonatorQubitMapping"] is True
 

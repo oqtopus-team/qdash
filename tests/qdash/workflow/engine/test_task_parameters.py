@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from qdash.workflow import sweep
-from qdash.workflow.engine.config import CalibConfig
+from qdash.workflow.engine.config import ExecutionConfig
 from qdash.workflow.engine.runner import ExecutionRunner
 from qdash.workflow.engine.task.parameter_resolver import TaskParameterResolver
 from qdash.workflow.engine.task.runner import TaskRunner
@@ -29,7 +29,7 @@ from qdash_qubex.tasks.one_qubit_coarse.check_adaptive_chevron import (
 
 def _runner(backend_name: str = "qubex_emulator", **config: Any) -> ExecutionRunner:
     return ExecutionRunner(
-        CalibConfig(
+        ExecutionConfig(
             username="alice",
             chip_id="chip-1",
             qids=["0"],
@@ -439,7 +439,7 @@ class TestLegacyTaskDetails:
             },
         )
         runner = ExecutionRunner(
-            CalibConfig(
+            ExecutionConfig(
                 username="alice",
                 chip_id="chip-1",
                 qids=["0"],
@@ -496,7 +496,7 @@ def test_merge_later_layer_wins_per_parameter() -> None:
 
 def test_coarse_control_amplitude_override_survives_database_resolution() -> None:
     """Regression: a workflow override of coarse_control_amplitude reached run()."""
-    config = CalibConfig(
+    config = ExecutionConfig(
         username="alice",
         chip_id="chip-1",
         qids=["0"],

@@ -1,7 +1,7 @@
 """Shapes of the dicts the internal calibration runners build and return.
 
 Step runners return, per target, the ordered results of the step's calls (see
-:mod:`qdash.workflow.service._internal.call_runner`). These results cross Prefect
+:mod:`qdash.workflow.service._internal.execution.call_results`). These results cross Prefect
 task and Dask process boundaries as plain dicts, so they are described here as
 ``TypedDict`` shapes instead of models: the runtime value stays the same dict. The
 owner runtime's pipeline results, Execution note entries and GitHub push results are

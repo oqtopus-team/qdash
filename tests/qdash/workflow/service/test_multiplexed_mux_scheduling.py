@@ -8,12 +8,9 @@ import pytest
 
 from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
-from qdash.workflow.service._internal.call_runner import (
-    run_batch_calls,
-    run_multiplexed_mux_calls,
-    run_target_calls,
-)
-from qdash.workflow.service._internal.mux_execution import (
+from qdash.workflow.service._internal.execution.call_runner import run_batch_calls, run_target_calls
+from qdash.workflow.service._internal.execution.mux_calls import run_multiplexed_mux_calls
+from qdash.workflow.service._internal.execution.mux_execution import (
     execute_mux_qubits_with_session,
     mux_skip,
 )

@@ -2,7 +2,7 @@
 
 A backend sees an execution through :class:`~qdash.plugin_sdk.ExecutionConfigProtocol`, so core
 passes an immutable :class:`ExecutionConfigView` of the contract fields rather than its
-``CalibConfig``; internal fields such as the MUX mapping or run defaults stay out of reach and
+``ExecutionConfig``; internal fields such as the MUX mapping or run defaults stay out of reach and
 can change without breaking plugins. :func:`resolve_backend_capability` looks a capability up
 on the backend instance first and on its published manifest second;
 :func:`resolve_backend_class_capability` does the same for a backend class before any instance
@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from qdash.plugin_sdk import ConfigRepositoryLayout, ParamsUpdater
-    from qdash.workflow.engine.config import CalibConfig
+    from qdash.workflow.engine.config import ExecutionConfig
 
 __all__ = [
     "ExecutionConfigView",
@@ -59,7 +59,7 @@ class ExecutionConfigView:
     shared_data_dir: str = ""
 
 
-def to_execution_config_view(config: CalibConfig) -> ExecutionConfigView:
+def to_execution_config_view(config: ExecutionConfig) -> ExecutionConfigView:
     """The read-only view of ``config`` a backend's ``prepare_for_execution`` receives."""
     return ExecutionConfigView(
         username=config.username,

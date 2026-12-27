@@ -42,14 +42,14 @@ Read a calibration run from the outside in along this path:
    `qdash.calibration` targets and steps to runtime objects, resolves launch names and defaults
    through `src/qdash/workflow/service/_internal/runs.py`, and constructs an owner
    `CalibrationRuntime`.
-2. `run_pipeline()` (`src/qdash/workflow/service/_internal/pipeline_runner.py`) validates wiring,
+2. `run_pipeline()` (`src/qdash/workflow/service/_internal/execution/pipeline_runner.py`) validates wiring,
    step order, and any approved plan, records the plan and run identity, reserves the union of step
    hardware scopes once, and iterates through the steps.
 3. `CalibrationRuntime` (`src/qdash/workflow/service/_internal/runtime/runtime.py`) opens one
    Execution per reached step (`owned_execution()` for calibration steps, `transform_execution()`
    for filters and schedulers) and issues frozen `WorkerSpec` leases for parallel workers.
 4. Step classes (`src/qdash/workflow/service/steps/`) schedule targets and invoke
-   `run_target_calls()` or `run_batch_calls()` (`src/qdash/workflow/service/_internal/call_runner.py`),
+   `run_target_calls()` or `run_batch_calls()` (`src/qdash/workflow/service/_internal/execution/call_runner.py`),
    which calls `CalibrationRuntime.execute_task()` or `execute_task_batch()` for each `TaskCall`.
 5. `ExecutionRunner` (`src/qdash/workflow/engine/runner.py`) connects the backend when its
    runtime runs hardware tasks directly; in parallel and manual modes
@@ -71,7 +71,7 @@ loading into four subpackages:
 
 | Subpackage | Owns | Entry points |
 | --- | --- | --- |
-| `service/` | Public workflow API (`CalibrationSession`, `@calibration_flow`, steps, targets) and `_internal/` pipeline runtime, reservations, and worker leases | `calibration_session.py`, `steps/`, `_internal/pipeline_runner.py`, `_internal/runtime/runtime.py` |
+| `service/` | Public workflow API (`CalibrationSession`, `@calibration_flow`, steps, targets) and `_internal/` execution helpers, runtime, reservations, and worker leases | `calibration_session.py`, `steps/`, `_internal/execution/`, `_internal/runtime/runtime.py` |
 | `engine/` | Execution runner, Prefect task wrappers, Execution records and state, task runner and state, and 1Q/CR schedulers | `runner.py`, `prefect_tasks.py`, `execution/record.py`, `execution/state.py`, `task/context.py`, `task/runner.py`, `task/state/`, `scheduler/` |
 | `backends/` | Backend registry, execution factory, capability adapters, and stored calibration reader | `registry.py`, `factory.py`, `adapters.py`, `calibration_data.py` |
 | `calibtasks/` | Lazy plugin task loader, `CALIB_TASKS_EXTRA_PATHS` extension loader, task instantiation, and raw-data helpers | `loader.py`, `extensions.py`, `instances.py`, `raw_data.py` |

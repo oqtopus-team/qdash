@@ -13,13 +13,13 @@ from typing_extensions import override
 
 from qdash.common.mux_mapping import MuxMapping, MuxMappingSnapshot
 from qdash.datamodel.task_call import TaskCall
+from qdash.workflow.service._internal.execution.pipeline_runner import run_pipeline
 from qdash.workflow.service._internal.lifecycle import (
     is_cancellation as _is_cancellation,
 )
 from qdash.workflow.service._internal.lifecycle import (
     is_external_termination as _is_external_termination,
 )
-from qdash.workflow.service._internal.pipeline_runner import run_pipeline
 from qdash.workflow.service._internal.runtime import (
     CalibrationRuntime,
     RuntimeRepositories,
@@ -1030,7 +1030,8 @@ def pipeline_execution_env(mock_flow_session_deps, monkeypatch):
     scheduler.generate_rounds_from_mux.return_value = schedule
     scheduler.generate_simultaneous_spectroscopy_batches_from_mux.return_value = schedule
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.strategy.OneQubitScheduler", lambda **kw: scheduler
+        "qdash.workflow.service._internal.execution.one_qubit_strategy.OneQubitScheduler",
+        lambda **kw: scheduler,
     )
     return SimpleNamespace(records=records, lock=lock, claims=claims, runtime=runtime_mocks)
 
@@ -1059,9 +1060,11 @@ def test_pipeline_owns_one_execution_per_calibration_step(
         return {"0": {"status": "success"}, "1": {"status": "success"}}
 
     for method in ("run_qubit_calibrations_parallel", "calibrate_mux_qubits_in_session"):
-        monkeypatch.setattr(f"qdash.workflow.service._internal.strategy.{method}", run_workers)
+        monkeypatch.setattr(
+            f"qdash.workflow.service._internal.execution.one_qubit_strategy.{method}", run_workers
+        )
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.one_qubit_stage_runner.run_mux_calibrations_parallel",
+        "qdash.workflow.service._internal.execution.one_qubit_stage_runner.run_mux_calibrations_parallel",
         run_workers,
     )
 
@@ -1287,7 +1290,7 @@ def test_single_step_without_api_reservation_creates_one_execution(
     env.claims.side_effect = [None]
     worker = MagicMock(return_value={"0": {"status": "success"}})
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.strategy.run_qubit_calibrations_parallel",
+        "qdash.workflow.service._internal.execution.one_qubit_strategy.run_qubit_calibrations_parallel",
         worker,
     )
     session = _session(
@@ -1317,7 +1320,7 @@ def test_two_qubit_steps_reuse_their_pipeline_execution(pipeline_execution_env, 
     monkeypatch.setattr("qdash.workflow.engine.CRScheduler", lambda *a, **kw: scheduler)
     worker = MagicMock(return_value={"0-1": {"status": "success"}})
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.scheduling_tasks.run_coupling_calibrations_parallel",
+        "qdash.workflow.service._internal.execution.parallel_tasks.run_coupling_calibrations_parallel",
         worker,
     )
     session = _session(

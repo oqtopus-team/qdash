@@ -9,7 +9,7 @@ from qdash.datamodel.execution import ExecutionStatusModel
 from qdash.plugin_sdk import BackendCapability, BaseBackend, SharedResourceCapability
 from qdash.repository.inmemory import InMemoryExecutionRepository
 from qdash.workflow.backends import adapters
-from qdash.workflow.engine.config import CalibConfig
+from qdash.workflow.engine.config import ExecutionConfig
 from qdash.workflow.engine.execution.record import ExecutionRecord
 from qdash.workflow.engine.runner import ExecutionRunner
 
@@ -18,7 +18,7 @@ from qdash.workflow.engine.runner import ExecutionRunner
 @pytest.mark.parametrize("failure_stage", ["create", "connect"])
 def test_backend_initialization_failure_is_persisted(monkeypatch, skip_execution, failure_stage):
     """Owned executions record the traceback; isolated workers leave their parent alone."""
-    config = CalibConfig(
+    config = ExecutionConfig(
         username="alice",
         chip_id="chip-1",
         qids=["0"],
@@ -76,7 +76,7 @@ def test_backend_initialization_failure_is_persisted(monkeypatch, skip_execution
 
 def test_delegating_session_keeps_execution_without_connecting_backend(monkeypatch):
     """A pipeline owner can keep its Execution while workers own hardware connections."""
-    config = CalibConfig(
+    config = ExecutionConfig(
         username="alice",
         chip_id="chip-1",
         qids=["0", "1"],
@@ -150,7 +150,7 @@ class _LeasingBackend(BaseBackend):
 
 
 def _initialize_with(monkeypatch, backend: BaseBackend) -> MagicMock:
-    config = CalibConfig(
+    config = ExecutionConfig(
         username="alice",
         chip_id="chip-1",
         qids=["0"],

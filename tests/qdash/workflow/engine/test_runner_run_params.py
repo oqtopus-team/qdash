@@ -12,7 +12,7 @@ from qdash.plugin_sdk import BaseTask
 from qdash.workflow import sweep
 from qdash.workflow.calibtasks.instances import generate_task_instances
 from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
-from qdash.workflow.engine.config import CalibConfig
+from qdash.workflow.engine.config import ExecutionConfig
 from qdash.workflow.engine.runner import ExecutionRunner
 from qdash.workflow.engine.task_parameters import (
     normalize_task_parameters,
@@ -32,7 +32,7 @@ BACKEND = "qubex_emulator"
 
 
 def test_shared_readout_duration_configures_backend_session(monkeypatch: Any) -> None:
-    config = CalibConfig(
+    config = ExecutionConfig(
         username="alice",
         chip_id="chip-1",
         qids=["0"],
@@ -60,7 +60,7 @@ def test_missing_shared_readout_duration_uses_task_default_for_session(
     the session on the Qubex default, which differs from the task default and
     makes every task that declares readout_duration fail its session check.
     """
-    config = CalibConfig(
+    config = ExecutionConfig(
         username="alice",
         chip_id="chip-1",
         qids=["0"],
@@ -82,7 +82,7 @@ def test_missing_shared_readout_duration_uses_task_default_for_session(
 
 
 def test_coupling_qid_configures_coupling_backend_session(monkeypatch: Any) -> None:
-    config = CalibConfig(
+    config = ExecutionConfig(
         username="alice",
         chip_id="chip-1",
         qids=["32-33"],
@@ -106,7 +106,7 @@ def test_coupling_qid_configures_coupling_backend_session(monkeypatch: Any) -> N
 def test_invalid_shared_readout_duration_is_rejected_by_the_qubex_session(
     monkeypatch: Any, readout_duration: float
 ) -> None:
-    config = CalibConfig(
+    config = ExecutionConfig(
         username="alice",
         chip_id="chip-1",
         qids=["0"],
@@ -213,7 +213,7 @@ class TestDefaultRunParameterInjection:
 
     def test_shared_defaults_reach_only_tasks_that_declare_them(self):
         """A flow's shared default for another task's parameter is not recorded on this task."""
-        config = CalibConfig(
+        config = ExecutionConfig(
             username="alice",
             chip_id="chip-1",
             qids=["0"],
@@ -236,8 +236,8 @@ class TestDefaultRunParameterInjection:
         assert "drag_hpi_duration" not in task.run_parameters
 
 
-def _config(**kwargs: Any) -> CalibConfig:
-    return CalibConfig(
+def _config(**kwargs: Any) -> ExecutionConfig:
+    return ExecutionConfig(
         username="alice",
         chip_id="chip-1",
         qids=["0"],
@@ -467,7 +467,7 @@ class TestTaskCalibrationParameterUpdates:
     """Test task-level calibration parameter update policy."""
 
     def test_workflow_defaults_to_persisting_task_outputs(self) -> None:
-        config = CalibConfig(
+        config = ExecutionConfig(
             username="alice",
             chip_id="chip-1",
             qids=["0"],
@@ -480,7 +480,7 @@ class TestTaskCalibrationParameterUpdates:
         assert runner._should_update_calibration_parameters(TASK_NAME, None) is True
 
     def test_call_parameters_can_disable_calibration_parameter_updates(self) -> None:
-        config = CalibConfig(
+        config = ExecutionConfig(
             username="alice",
             chip_id="chip-1",
             qids=["0"],
@@ -498,7 +498,7 @@ class TestTaskCalibrationParameterUpdates:
         assert update_parameters is False
 
     def test_task_parameters_can_disable_calibration_parameter_updates(self) -> None:
-        config = CalibConfig(
+        config = ExecutionConfig(
             username="alice",
             chip_id="chip-1",
             qids=["0"],
@@ -514,7 +514,7 @@ class TestTaskCalibrationParameterUpdates:
         assert runner._should_update_calibration_parameters(TASK_NAME, None) is False
 
     def test_call_parameters_override_task_parameter_policy(self) -> None:
-        config = CalibConfig(
+        config = ExecutionConfig(
             username="alice",
             chip_id="chip-1",
             qids=["0"],
@@ -535,7 +535,7 @@ class TestTaskCalibrationParameterUpdates:
         assert update_parameters is True
 
     def test_call_parameters_keep_measurement_only_over_task_parameter_policy(self) -> None:
-        config = CalibConfig(
+        config = ExecutionConfig(
             username="alice",
             chip_id="chip-1",
             qids=["0"],
@@ -559,7 +559,7 @@ class TestTaskCalibrationParameterUpdates:
         # Write-back is resolved per task and call only; there is no session fallback
         # that an isolated worker could fail to inherit.
         with pytest.raises(TypeError, match="persist_output_parameters"):
-            CalibConfig(
+            ExecutionConfig(
                 username="alice",
                 chip_id="chip-1",
                 qids=["0"],
@@ -570,7 +570,7 @@ class TestTaskCalibrationParameterUpdates:
             )
 
     def test_calibration_parameter_update_setting_requires_boolean(self) -> None:
-        config = CalibConfig(
+        config = ExecutionConfig(
             username="alice",
             chip_id="chip-1",
             qids=["0"],
@@ -589,7 +589,7 @@ class TestTaskCalibrationParameterUpdates:
     def test_run_task_passes_task_output_persistence_to_context(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        config = CalibConfig(
+        config = ExecutionConfig(
             username="alice",
             chip_id="chip-1",
             qids=["0"],
@@ -635,7 +635,7 @@ class TestTaskCalibrationParameterUpdates:
     def test_run_task_batch_passes_task_output_persistence_to_context(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        config = CalibConfig(
+        config = ExecutionConfig(
             username="alice",
             chip_id="chip-1",
             qids=["0", "1"],

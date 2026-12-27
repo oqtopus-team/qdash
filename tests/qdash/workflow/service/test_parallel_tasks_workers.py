@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from qdash.workflow.service._internal import dask_runner, scheduling_tasks
+from qdash.workflow.service._internal.execution import dask_runner, parallel_tasks
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -68,7 +68,7 @@ def test_invalid_value_raises(monkeypatch: pytest.MonkeyPatch, value: str) -> No
 
 
 def _call(runner_name: str, targets: list[Any]) -> Any:
-    run = getattr(scheduling_tasks, runner_name)
+    run = getattr(parallel_tasks, runner_name)
     return run(targets, plan=object(), worker=object())
 
 

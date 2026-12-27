@@ -13,7 +13,7 @@ from qdash.common.mux_mapping import MuxMappingError
 from qdash.datamodel.task_call import TaskCall
 from qdash.dbmodel.execution_lock import ExecutionLockDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
-from qdash.workflow.service._internal.pipeline_runner import run_pipeline
+from qdash.workflow.service._internal.execution.pipeline_runner import run_pipeline
 from tests.qdash.workflow.test_qubex_emulator_chip_preset import CHIP_ID as PRESET_CHIP_ID
 from tests.qdash.workflow.test_qubex_emulator_chip_preset import (  # noqa: F401 - pytest fixtures
     HEADERS,

@@ -344,7 +344,7 @@ def test_the_template_runs_through_the_hardware_box_scheduler(
         return {qid: {"status": "success"} for group in mux_groups for qid in group}
 
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.one_qubit_stage_runner.run_mux_calibrations_parallel",
+        "qdash.workflow.service._internal.execution.one_qubit_stage_runner.run_mux_calibrations_parallel",
         _record_mux_run,
     )
     session = _RecordingStageSession()

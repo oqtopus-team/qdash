@@ -9,8 +9,8 @@ import pytest
 from typing_extensions import override
 
 from qdash.datamodel.task_call import OnFailure, StepCalls, TaskCall, normalize_calls
-from qdash.workflow.service._internal.call_runner import run_target_calls
-from qdash.workflow.service._internal.mux_execution import (
+from qdash.workflow.service._internal.execution.call_runner import run_target_calls
+from qdash.workflow.service._internal.execution.mux_execution import (
     execute_coupling_pair_with_session,
     execute_mux_qubits_with_session,
     execute_single_qubit_with_session,
@@ -240,7 +240,7 @@ def test_custom_two_qubit_uses_saved_schedule_after_candidate_filtering(monkeypa
         return {qid: {"status": "success", "calls": []} for qid in kwargs["coupling_qids"]}
 
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.scheduling_tasks.run_coupling_calibrations_parallel",
+        "qdash.workflow.service._internal.execution.parallel_tasks.run_coupling_calibrations_parallel",
         run_coupling_calibrations_parallel,
     )
     spec = object()
