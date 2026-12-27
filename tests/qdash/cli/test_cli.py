@@ -650,10 +650,9 @@ def test_config_view_loads_no_plugin_or_service_code(tmp_path: Path) -> None:
     assert loaded == []
 
 
-@pytest.mark.parametrize("module", ["qdash.cli", "qdash.runtime"])
-def test_python_m_runs_the_command_from_any_directory(tmp_path: Path, module: str) -> None:
-    result = subprocess.run(  # noqa: S603 - this interpreter, a module of the test
-        [sys.executable, "-m", module, "--help"],
+def test_python_m_runs_the_command_from_any_directory(tmp_path: Path) -> None:
+    result = subprocess.run(
+        [sys.executable, "-m", "qdash.cli", "--help"],
         capture_output=True,
         text=True,
         check=True,
@@ -828,7 +827,7 @@ def test_server_start_moves_to_the_instance_environment_once(
     python = str(named_venv / "bin/python")
     [(path, command, env)] = replaced
     assert path == python
-    assert command == [python, "-m", "qdash.runtime", *argv]
+    assert command == [python, "-m", "qdash.cli", *argv]
     assert env["VIRTUAL_ENV"] == str(named_venv)
     # The new process reads the settings file itself.
     assert "QDASH_ENV_FILE_PROBE" not in env

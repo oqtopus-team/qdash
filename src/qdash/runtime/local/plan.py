@@ -52,7 +52,7 @@ def http_ready(url: str) -> Callable[[], bool]:
 def api_argv(server: ServerOptions, ui_dir: Path | None, port: int) -> list[str]:
     """``qdash server start --external`` for the managed API/UI child."""
     argv = [
-        sys.executable, "-m", "qdash.runtime", "server", "start", "--external",
+        sys.executable, "-m", "qdash.cli", "server", "start", "--external",
         "--skip-migrations", "--no-banner", "--host", server.host, "--port", str(port),
         "--workers", str(server.workers or 1),
     ]  # fmt: skip
@@ -309,7 +309,7 @@ def build_steps(plan: Plan, server: ServerOptions, local: LocalOptions) -> list[
             ServiceSpec(
                 name="QDash worker",
                 reload_requested=WorkerReload(w_env) if server.dev else None,
-                argv=[sys.executable, "-m", "qdash.runtime", "worker", "start"],
+                argv=[sys.executable, "-m", "qdash.cli", "worker", "start"],
                 env=w_env,
                 # The worker writes its own worker.log there (RotatingFileHandler).
                 log_name="worker-stdout.log",
