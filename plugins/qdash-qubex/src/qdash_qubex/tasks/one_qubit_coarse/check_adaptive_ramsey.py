@@ -25,8 +25,10 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     TaskWarning,
     Unit,
+    convert_unit,
     inputs,
     outputs,
+    r2_quality_metrics,
     run_logger,
 )
 from qdash_qubex import params
@@ -108,6 +110,26 @@ class _RamseyRun:
     incomplete_sweep: _RamseySweep | None = None
 
 
+def _extract_run_raw_data(acquired: _RamseyRun) -> list[PreFitRawData]:
+    """Wrap every sweep of one qubit's run, an incomplete one without its delay axis."""
+    sweeps = acquired.sweeps
+    if acquired.incomplete_sweep is not None:
+        sweeps = [*sweeps, acquired.incomplete_sweep]
+    artifacts: list[PreFitRawData] = []
+    for sweep in sweeps:
+        source_type = f"qubex.adaptive_ramsey.{sweep.stage}"
+        if sweep is acquired.incomplete_sweep:
+            # Without capture indices, the remaining IQ values cannot be mapped to delays.
+            axes = {}
+            source_type += ".incomplete"
+        else:
+            axes = {"delay_ns": sweep.data.sweep_range}
+        artifact = scan_raw_data(sweep.data.target, sweep.data.data, axes, source_type)
+        if artifact is not None:
+            artifacts.append(artifact)
+    return artifacts
+
+
 class CheckAdaptiveRamsey(QubexTask):
     """Estimate qubit frequency and T2* from two successive Ramsey sweeps."""
 
@@ -123,6 +145,11 @@ class CheckAdaptiveRamsey(QubexTask):
         prerequisites=(
             "A calibrated control frequency, readout amplitude, and half-pi pulse.",
             "Rabi parameters from CheckRabi with the current readout duration.",
+            (
+                "An initial control frequency whose error plus the detuning stays within the "
+                "Nyquist limit of the delay sweep (0.5 / delay step, 5 MHz for the default "
+                "initial sweep); a larger offset aliases to a wrong frequency."
+            ),
         ),
     )
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
@@ -190,13 +217,9 @@ class CheckAdaptiveRamsey(QubexTask):
         sampling_period = exp.measurement.sampling_period
         coarse_delays = self._delays("coarse_time_range", sampling_period)
         fine_delays = self._delays("fine_time_range", sampling_period)
-        coarse_detuning = self.run_parameters["coarse_detuning"].get_value()
-        fine_detuning = self.run_parameters["fine_detuning"].get_value()
-        if not all(map(math.isfinite, (coarse_detuning, fine_detuning))):
-            raise ValueError("Ramsey detunings must be finite")
-        shots, interval = validate_shots_interval(
-            self.run_parameters["shots"].get_value(), self.run_parameters["interval"].get_value()
-        )
+        coarse_detuning = self._detuning("coarse_detuning", coarse_delays)
+        fine_detuning = self._detuning("fine_detuning", fine_delays)
+        shots, interval = validate_shots_interval(self.run_int("shots"), self.run_float("interval"))
         exp.validate_rabi_params([label])
         x90 = exp.get_hpi_pulse(label)
         y90 = x90.shifted(-np.pi / 2)
@@ -212,6 +235,11 @@ class CheckAdaptiveRamsey(QubexTask):
         def measure(
             stage: str, drive_ghz: float, delays: NDArray[np.float64]
         ) -> _RamseyEstimate | None:
+            if not math.isfinite(drive_ghz) or drive_ghz <= 0:
+                raise ValueError(
+                    f"{stage.capitalize()} Ramsey drive frequency for {label} must be finite and "
+                    f"positive: {drive_ghz} GHz"
+                )
             run_logger(logger).info("%s Ramsey on %s at %.9f GHz", stage, label, drive_ghz)
             result = exp.sweep_parameter(
                 sequence=sequence,
@@ -241,8 +269,8 @@ class CheckAdaptiveRamsey(QubexTask):
             self._fit(sweep)
             return sweep.estimate
 
-        coarse_drive = self._get_calibration_value("control_frequency") + coarse_detuning
-        readout_amplitude = self._get_calibration_value("readout_amplitude")
+        coarse_drive = self.inputs[params.control_frequency] + coarse_detuning
+        readout_amplitude = self.inputs[params.readout_amplitude]
         with self.session_overrides(backend, readout_amplitude={label: readout_amplitude}):
             coarse_estimate = measure("coarse", coarse_drive, coarse_delays)
             if coarse_estimate is not None:
@@ -251,7 +279,7 @@ class CheckAdaptiveRamsey(QubexTask):
         return RunResult(raw_result=acquired)
 
     def _delays(self, parameter: str, sampling_period: float) -> NDArray[np.float64]:
-        requested = np.asarray(self.run_parameters[parameter].get_value(), dtype=float)
+        requested = np.asarray(self.run_sweep(parameter))
         delays = ExperimentUtil.discretize_time_range(requested, sampling_period=sampling_period)
         # The five-parameter fit needs distinct delays, and its FFT seed needs a positive step.
         if (
@@ -263,6 +291,17 @@ class CheckAdaptiveRamsey(QubexTask):
         ):
             raise ValueError(f"{parameter} must give five or more increasing nonnegative delays")
         return delays
+
+    def _detuning(self, parameter: str, delays: NDArray[np.float64]) -> float:
+        """Read a detuning in GHz that ``delays`` in ns can sample without aliasing."""
+        detuning = self.run_float(parameter)
+        nyquist_ghz = 0.5 / float(np.max(np.diff(delays)))
+        if abs(detuning) >= nyquist_ghz:
+            raise ValueError(
+                f"{parameter} {detuning:g} GHz must be smaller in magnitude than the Nyquist "
+                f"limit {nyquist_ghz:g} GHz of its delay sweep"
+            )
+        return detuning
 
     def _fit(self, sweep: _RamseySweep) -> None:
         data = sweep.data
@@ -299,6 +338,11 @@ class CheckAdaptiveRamsey(QubexTask):
             sweep.error = f"Ramsey fit R² {r2:.4f} did not exceed {self.r2_threshold:g}"
             return
 
+        # The sign comes from the phase, so a negative fitted frequency would invert it.
+        if frequency < 0:
+            sweep.error = f"Ramsey fit returned a negative frequency: {frequency:g} GHz"
+            return
+
         # Qubex uses the Y fringe phase to resolve the sign of the beat frequency.
         qubit_frequency = sweep.drive_frequency_ghz + (frequency if phase > 0 else -frequency)
         if not math.isfinite(qubit_frequency) or qubit_frequency <= 0 or t2_star <= 0:
@@ -314,36 +358,20 @@ class CheckAdaptiveRamsey(QubexTask):
         )
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[PreFitRawData]:
-        acquired = cast("_RamseyRun", run_result.raw_result)
-        sweeps = acquired.sweeps
-        if acquired.incomplete_sweep is not None:
-            sweeps = [*sweeps, acquired.incomplete_sweep]
-        artifacts = []
-        for sweep in sweeps:
-            source_type = f"qubex.adaptive_ramsey.{sweep.stage}"
-            if sweep is acquired.incomplete_sweep:
-                # Without capture indices, the remaining IQ values cannot be mapped to delays.
-                axes = {}
-                source_type += ".incomplete"
-            else:
-                axes = {"delay_ns": sweep.data.sweep_range}
-            artifact = scan_raw_data(sweep.data.target, sweep.data.data, axes, source_type)
-            if artifact is not None:
-                artifacts.append(artifact)
-        return artifacts
+    def extract_raw_data(
+        self, backend: QubexBackend, qid: str, run_result: RunResult
+    ) -> list[PreFitRawData]:
+        return _extract_run_raw_data(cast("_RamseyRun", run_result.raw_result))
 
     def _batch_raw_data(self, batch: QubitGroupResults, qids: list[str]) -> dict[str, list[Any]]:
         return {
-            qid: self.extract_raw_data(RunResult(raw_result=batch.results[qid]))
-            if qid in batch.results
-            else []
+            qid: _extract_run_raw_data(batch.results[qid]) if qid in batch.results else []
             for qid in qids
         }
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         acquired = cast("_RamseyRun", run_result.raw_result)
         sweeps = acquired.sweeps
@@ -366,30 +394,11 @@ class CheckAdaptiveRamsey(QubexTask):
         if selected is None or selected.estimate is None:
             validation_error = acquired.acquisition_error
             if validation_error is None:
-                validation_error = f"Coarse Ramsey failed for Q{qid}: {sweeps[0].error}"
-            return PostProcessResult(
-                output_parameters=self.build_output_parameters(
-                    execution_id, dict.fromkeys(self.output_parameters)
-                ),
-                figures=figures,
-                warnings=warnings,
-                validation_error=validation_error,
-            )
+                reason = sweeps[0].error if sweeps else "no sweep was measured"
+                validation_error = f"Coarse Ramsey failed for Q{qid}: {reason}"
+            return self.reject(validation_error, figures=figures, warnings=warnings)
 
         estimate = selected.estimate
-        output_parameters = self.build_output_parameters(
-            execution_id,
-            {
-                "qubit_frequency": estimate.qubit_frequency_ghz,
-                "ramsey_frequency": from_ghz(estimate.ramsey_frequency_ghz, Unit.MHz),
-                "t2_star": from_ns(estimate.t2_star_ns, Unit.us),
-            },
-        )
-        output_parameters["ramsey_frequency"].error = from_ghz(
-            estimate.ramsey_frequency_error_ghz, Unit.MHz
-        )
-        if estimate.t2_star_error_ns is not None:
-            output_parameters["t2_star"].error = from_ns(estimate.t2_star_error_ns, Unit.us)
         if selected is not sweeps[-1]:
             warnings.append(
                 TaskWarning(
@@ -397,9 +406,21 @@ class CheckAdaptiveRamsey(QubexTask):
                     message=f"Fine Ramsey failed for Q{qid}: {sweeps[-1].error}. Using coarse fit.",
                 )
             )
-        return PostProcessResult(
-            output_parameters=output_parameters,
+        t2_star_error = (
+            None
+            if estimate.t2_star_error_ns is None
+            else from_ns(estimate.t2_star_error_ns, Unit.us)
+        )
+        return self.accept(
+            outputs={
+                "qubit_frequency": estimate.qubit_frequency_ghz,
+                "ramsey_frequency": (
+                    convert_unit(estimate.ramsey_frequency_ghz, Unit.GHz, Unit.MHz),
+                    from_ghz(estimate.ramsey_frequency_error_ghz, Unit.MHz),
+                ),
+                "t2_star": (from_ns(estimate.t2_star_ns, Unit.us), t2_star_error),
+            },
             figures=figures,
             warnings=warnings,
-            quality_metrics={"r2": estimate.r2},
+            quality_metrics=r2_quality_metrics(estimate.r2),
         )

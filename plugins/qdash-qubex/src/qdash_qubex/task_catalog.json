@@ -507,7 +507,8 @@
           "evaluation_guidance": "",
           "prerequisites": [
             "A calibrated control frequency, readout amplitude, and half-pi pulse.",
-            "Rabi parameters from CheckRabi with the current readout duration."
+            "Rabi parameters from CheckRabi with the current readout duration.",
+            "An initial control frequency whose error plus the detuning stays within the Nyquist limit of the delay sweep (0.5 / delay step, 5 MHz for the default initial sweep); a larger offset aliases to a wrong frequency."
           ],
           "when_to_use": "Refine the control frequency and estimate T2* after calibrating a half-pi pulse."
         },

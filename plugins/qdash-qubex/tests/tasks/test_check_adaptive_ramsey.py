@@ -10,7 +10,7 @@ from qubex.experiment.models.experiment_result import SweepData
 from qubex.experiment.models.rabi_param import RabiParam
 from qxpulse import FlatTop
 
-from qdash.plugin_sdk import InputParameterModel, PreFitRawData
+from qdash.plugin_sdk import InputParameterModel, PreFitRawData, RunResult
 from qdash_qubex.tasks import CheckAdaptiveRamsey
 from qdash_qubex.tasks.one_qubit_coarse import check_adaptive_ramsey
 
@@ -69,7 +69,7 @@ def test_refines_the_reference_and_keeps_both_sweeps(setup_ramsey):
     task, exp, backend = setup_ramsey
 
     run = task.run(backend, "0")
-    result = task.postprocess(backend, "run-id", run, "0")
+    result = task.postprocess(backend, "0", run)
 
     coarse, fine = (call.kwargs for call in exp.sweep_parameter.call_args_list)
     np.testing.assert_array_equal(coarse["sweep_range"], np.arange(0, 10_001, 100))
@@ -93,7 +93,7 @@ def test_refines_the_reference_and_keeps_both_sweeps(setup_ramsey):
     assert result.quality_metrics["r2"] == pytest.approx(1.0)
     assert [len(figure.data) for figure in result.figures] == [2, 2]
     assert "Fine Ramsey · selected" in result.figures[-1].layout.title.text
-    raw_coarse, raw_fine = task.extract_raw_data(run)
+    raw_coarse, raw_fine = task.extract_raw_data(backend, "0", run)
     np.testing.assert_array_equal(raw_coarse.axes["delay_ns"], coarse["sweep_range"])
     np.testing.assert_array_equal(raw_fine.axes["delay_ns"], fine["sweep_range"])
 
@@ -144,19 +144,19 @@ def test_batch_uses_each_qubits_reference_and_keeps_its_sweeps(
         {"Q04": pytest.approx(5.021)},
         {"Q04": pytest.approx(5.0221)},
     ]
-    artifacts = runner.extract_raw_data(backend, batch, qids)
+    artifacts = runner.extract_raw_data(backend, qids, batch)
     assert artifacts is not None
     assert {qid: [item.target for item in data] for qid, data in artifacts.items()} == {
         "0": ["Q00"] if fine_failure == "empty" else ["Q00", "Q00"],
         "4": ["Q04", "Q04"],
     }
     for qid, coarse_frequency in control_frequencies.items():
-        result = runner.postprocess(backend, "run-id", batch, qid)
+        result = runner.postprocess(backend, qid, batch)
         assert result is not None
         if qid == "0" and fine_failure is not None:
             assert result.validation_error is not None
             assert "Fine Ramsey" in result.validation_error
-            assert all(parameter.value is None for parameter in result.output_parameters.values())
+            assert not result.output_parameters
             assert len(result.figures) == 1
             assert "selected" not in result.figures[0].layout.title.text
             continue
@@ -196,7 +196,7 @@ def test_rejected_fine_sweep_leaves_coarse_result_and_both_figures(
     )
 
     run = task.run(backend, "0")
-    result = task.postprocess(backend, "run-id", run, "0")
+    result = task.postprocess(backend, "0", run)
 
     assert result.validation_error is None
     assert result.output_parameters["qubit_frequency"].value == pytest.approx(5.0019)
@@ -206,7 +206,7 @@ def test_rejected_fine_sweep_leaves_coarse_result_and_both_figures(
     assert [warning.code for warning in result.warnings] == ["fine_ramsey_fallback"]
     assert "Fine Ramsey · rejected" in result.figures[-1].layout.title.text
     assert len(result.figures[-1].data[0].y) == 101
-    assert len(task.extract_raw_data(run)) == 2
+    assert len(task.extract_raw_data(backend, "0", run)) == 2
 
 
 def test_failed_coarse_fit_keeps_data_and_skips_the_fine_sweep(setup_ramsey, monkeypatch):
@@ -218,14 +218,14 @@ def test_failed_coarse_fit_keeps_data_and_skips_the_fine_sweep(setup_ramsey, mon
     )
 
     run = task.run(backend, "0")
-    result = task.postprocess(backend, "run-id", run, "0")
+    result = task.postprocess(backend, "0", run)
 
     exp.sweep_parameter.assert_called_once()
     assert result.validation_error and "Did not converge" in result.validation_error
-    assert all(parameter.value is None for parameter in result.output_parameters.values())
+    assert not result.output_parameters
     assert len(result.figures) == 1
     assert len(result.figures[0].data[0].y) == 101
-    assert len(task.extract_raw_data(run)) == 1
+    assert len(task.extract_raw_data(backend, "0", run)) == 1
 
 
 def test_missing_uncertainty_does_not_reject_a_valid_fit(setup_ramsey, monkeypatch):
@@ -244,7 +244,7 @@ def test_missing_uncertainty_does_not_reject_a_valid_fit(setup_ramsey, monkeypat
     monkeypatch.setattr(check_adaptive_ramsey.fitting, "fit_ramsey", Mock(return_value=fit))
 
     run = task.run(backend, "0")
-    result = task.postprocess(backend, "run-id", run, "0")
+    result = task.postprocess(backend, "0", run)
 
     assert result.validation_error is None
     assert not result.warnings
@@ -280,13 +280,13 @@ def test_incomplete_fine_acquisition_fails_without_losing_coarse_data(
     exp.sweep_parameter.side_effect = fail_on_fine_sweep
 
     run = task.run(backend, "0")
-    result = task.postprocess(backend, "run-id", run, "0")
+    result = task.postprocess(backend, "0", run)
 
     assert result.validation_error is not None
     assert message in result.validation_error
-    assert all(parameter.value is None for parameter in result.output_parameters.values())
+    assert not result.output_parameters
     assert len(result.figures) == 1
-    artifacts = task.extract_raw_data(run)
+    artifacts = task.extract_raw_data(backend, "0", run)
     assert "delay_ns" in artifacts[0].axes
     if failure == "missing_point":
         assert len(artifacts) == 2
@@ -319,8 +319,8 @@ def test_incomplete_acquisition_keeps_failure_reason_if_artifact_building_fails(
     exp.sweep_parameter.assert_called_once()
     make_artifact.assert_not_called()
     with pytest.raises(ValueError, match="Cannot encode IQ"):
-        task.extract_raw_data(run)
-    result = task.postprocess(backend, "run-id", run, "0")
+        task.extract_raw_data(backend, "0", run)
+    result = task.postprocess(backend, "0", run)
 
     assert result.validation_error is not None
     assert "Coarse Ramsey on Q00 requires one IQ value for each delay" in result.validation_error
@@ -333,12 +333,12 @@ def test_empty_coarse_acquisition_fails_without_starting_fine_sweep(setup_ramsey
     exp.sweep_parameter.return_value = SimpleNamespace(data={})
 
     run = task.run(backend, "0")
-    result = task.postprocess(backend, "run-id", run, "0")
+    result = task.postprocess(backend, "0", run)
 
     exp.sweep_parameter.assert_called_once()
     assert result.validation_error == "Coarse Ramsey returned no data for Q00"
     assert not result.figures
-    assert not task.extract_raw_data(run)
+    assert not task.extract_raw_data(backend, "0", run)
 
 
 def test_fine_hardware_error_propagates_and_restores_readout_amplitude(setup_ramsey):
@@ -357,3 +357,136 @@ def test_fine_hardware_error_propagates_and_restores_readout_amplitude(setup_ram
 
     assert exp.sweep_parameter.call_count == 2
     assert exp.params.readout_amplitude == {LABEL: 0.1}
+
+
+@pytest.mark.parametrize(
+    ("parameter", "value", "message"),
+    [
+        ("shots", True, "shots"),
+        ("shots", 0, "shots must be positive"),
+        ("interval", True, "interval"),
+        ("interval", 0, "interval must be finite and positive"),
+        ("coarse_detuning", True, "coarse_detuning"),
+        ("coarse_detuning", np.nan, "coarse_detuning"),
+        ("fine_detuning", False, "fine_detuning"),
+        ("fine_detuning", np.inf, "fine_detuning"),
+        pytest.param("coarse_time_range", (0, 400, 100), "five or more", id="four_delays"),
+        pytest.param("coarse_time_range", (400, -1, -100), "increasing", id="decreasing_delays"),
+        pytest.param("coarse_time_range", (-400, 401, 100), "nonnegative", id="negative_delays"),
+        # A 1 ns step rounds to repeated delays at the 4 ns sampling period.
+        pytest.param("coarse_time_range", (0, 20, 1), "increasing", id="repeated_delays"),
+    ],
+)
+def test_invalid_run_parameter_is_rejected_before_measuring(
+    setup_ramsey, parameter, value, message
+):
+    task, exp, backend = setup_ramsey
+    task.run_parameters[parameter].value = value
+
+    with pytest.raises(ValueError, match=message):
+        task.run(backend, "0")
+
+    exp.sweep_parameter.assert_not_called()
+
+
+@pytest.mark.parametrize("sign", [1, -1])
+@pytest.mark.parametrize(
+    ("parameter", "detuning", "limit"),
+    [
+        ("coarse_detuning", 0.005, "0.005"),
+        ("coarse_detuning", 0.006, "0.005"),
+        ("fine_detuning", 0.001, "0.001"),
+        ("fine_detuning", 0.0012, "0.001"),
+    ],
+)
+def test_detuning_at_or_above_nyquist_is_rejected_before_measuring(
+    setup_ramsey, parameter, detuning, limit, sign
+):
+    task, exp, backend = setup_ramsey
+    task.run_parameters[parameter].value = sign * detuning
+
+    with pytest.raises(
+        ValueError, match=rf"{parameter} {sign * detuning:g} GHz .* Nyquist limit {limit} GHz"
+    ):
+        task.run(backend, "0")
+
+    exp.sweep_parameter.assert_not_called()
+
+
+@pytest.mark.parametrize("control_frequency", [0.0005, 0.0006])
+def test_nonpositive_coarse_drive_is_rejected_before_measuring(setup_ramsey, control_frequency):
+    task, exp, backend = setup_ramsey
+    task.input_parameters["control_frequency"].value = control_frequency
+    task.run_parameters["coarse_detuning"].value = -0.0006
+
+    with pytest.raises(ValueError, match="Coarse Ramsey drive frequency"):
+        task.run(backend, "0")
+
+    exp.sweep_parameter.assert_not_called()
+
+
+def test_nonpositive_fine_drive_is_rejected_before_the_fine_sweep(setup_ramsey, monkeypatch):
+    task, exp, backend = setup_ramsey
+    task.input_parameters["control_frequency"].value = 0.0001
+    task.run_parameters["coarse_detuning"].value = 0.0
+    task.run_parameters["fine_detuning"].value = -0.0009
+    fit = FitResult(FitStatus.SUCCESS, data={"f": 0.0001, "phi": 1.0, "tau": 15_000, "r2": 0.98})
+    monkeypatch.setattr(check_adaptive_ramsey.fitting, "fit_ramsey", Mock(return_value=fit))
+
+    with pytest.raises(ValueError, match="Fine Ramsey drive frequency"):
+        task.run(backend, "0")
+
+    exp.sweep_parameter.assert_called_once()
+    assert exp.params.readout_amplitude == {LABEL: 0.1}
+
+
+def test_negative_fine_frequency_falls_back_to_the_coarse_fit(setup_ramsey, monkeypatch):
+    task, _, backend = setup_ramsey
+    fits = [
+        FitResult(FitStatus.SUCCESS, data={"f": f, "phi": 1.0, "tau": 15_000, "r2": 0.98})
+        for f in (0.0009, -0.00021)
+    ]
+    monkeypatch.setattr(check_adaptive_ramsey.fitting, "fit_ramsey", Mock(side_effect=fits))
+
+    result = task.postprocess(backend, "0", task.run(backend, "0"))
+
+    assert result.validation_error is None
+    assert result.output_parameters["qubit_frequency"].value == pytest.approx(5.0019)
+    (warning,) = result.warnings
+    assert warning.code == "fine_ramsey_fallback"
+    assert "negative frequency: -0.00021 GHz" in warning.message
+
+
+def test_negative_coarse_frequency_rejects_the_result(setup_ramsey, monkeypatch):
+    task, exp, backend = setup_ramsey
+    fit = FitResult(FitStatus.SUCCESS, data={"f": -0.00021, "phi": 1.0, "tau": 15_000, "r2": 0.98})
+    monkeypatch.setattr(check_adaptive_ramsey.fitting, "fit_ramsey", Mock(return_value=fit))
+
+    result = task.postprocess(backend, "0", task.run(backend, "0"))
+
+    exp.sweep_parameter.assert_called_once()
+    assert result.validation_error is not None
+    assert "negative frequency" in result.validation_error
+    assert not result.output_parameters
+
+
+def test_zero_fitted_frequency_is_a_valid_measurement(setup_ramsey, monkeypatch):
+    task, _, backend = setup_ramsey
+    fit = FitResult(FitStatus.SUCCESS, data={"f": 0.0, "phi": 1.0, "tau": 15_000, "r2": 0.98})
+    monkeypatch.setattr(check_adaptive_ramsey.fitting, "fit_ramsey", Mock(return_value=fit))
+
+    result = task.postprocess(backend, "0", task.run(backend, "0"))
+
+    assert result.validation_error is None
+    assert not result.warnings
+    assert result.output_parameters["ramsey_frequency"].value == 0
+
+
+def test_run_without_sweeps_is_rejected(setup_ramsey):
+    task, _, backend = setup_ramsey
+    run = RunResult(raw_result=check_adaptive_ramsey._RamseyRun())
+
+    result = task.postprocess(backend, "0", run)
+
+    assert result.validation_error == "Coarse Ramsey failed for Q0: no sweep was measured"
+    assert not result.output_parameters
