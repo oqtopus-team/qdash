@@ -35,10 +35,14 @@ Options:
                         only after stopping them, on a host without the docker CLI.
   -h, --help            Show this help.
 
+When QDASH_HOME (shell or .env) names another directory, Compose mounts the defaults there, so the
+script refuses to move a legacy directory here whose own variable is unset.
+
 A directory moves only when it holds files and its new location is absent or empty; nothing is
-ever overwritten or deleted. The script refuses, before changing anything, when a legacy path is
-a symlink or a file, when the shell exports a legacy path, when .env uses syntax it cannot
-rewrite safely, or when a move would fail. Stop the stack (docker compose down) before --execute.
+ever overwritten or deleted. The script reads only .env, so it refuses when COMPOSE_ENV_FILES or
+COMPOSE_DISABLE_ENV_FILE makes Compose read other settings. It also refuses, before changing
+anything, when a legacy path is a symlink or a file, when the shell exports a legacy path, when
+.env uses syntax it cannot rewrite safely, or when a move would fail. Stop the stack (docker compose down) before --execute.
 EOF
 }
 
@@ -184,7 +188,7 @@ chain_problem() {
 
 # .env parsing. Compose reads KEY=VALUE with optional export, quotes, and interpolation.
 assignment_re='^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*=[[:space:]]*(.*)$'
-managed_vars="QDASH_CONFIG_OVERRIDE_DIR QDASH_CONFIG_OVERRIDE_PATH CALIB_DATA_PATH MONGO_DATA_PATH POSTGRES_DATA_PATH QUBEX_CONFIG_PATH CONFIG_PATH"
+managed_vars="QDASH_HOME QDASH_CONFIG_OVERRIDE_DIR QDASH_CONFIG_OVERRIDE_PATH CALIB_DATA_PATH MONGO_DATA_PATH POSTGRES_DATA_PATH QUBEX_CONFIG_PATH CONFIG_PATH"
 is_managed() {
   case " $managed_vars " in
   *" $1 "*) return 0 ;;
@@ -284,6 +288,31 @@ check_env_syntax() {
   done <"$env_file"
 }
 
+# This script plans from .env and rewrites only .env, so refuse when the shell makes Compose read
+# other env files. As in Compose, COMPOSE_ENV_FILES wins over COMPOSE_DISABLE_ENV_FILE.
+check_env_selection() {
+  local rest="${COMPOSE_ENV_FILES:-}," name named=0
+  while [ -n "$rest" ]; do
+    name="${rest%%,*}"
+    rest="${rest#*,}"
+    [ -n "$name" ] || continue
+    named=1
+    case "$name" in
+    .env | ./.env | "$abs_dir/.env") ;;
+    *)
+      add_error "COMPOSE_ENV_FILES=$COMPOSE_ENV_FILES makes Compose read other settings than $(disp "$env_file"), the only file this script reads. If the stack does not use it, unset COMPOSE_ENV_FILES and run again; otherwise move the directories by hand to those \`docker compose config\` lists."
+      return 0
+      ;;
+    esac
+  done
+  [ "$named" = 0 ] && [ -f "$env_file" ] || return 0
+  case "${COMPOSE_DISABLE_ENV_FILE:-}" in
+  1 | t | T | true | TRUE | True)
+    add_error "COMPOSE_DISABLE_ENV_FILE=$COMPOSE_DISABLE_ENV_FILE makes Compose ignore $(disp "$env_file"), which this script reads. If the stack does not use it, unset COMPOSE_DISABLE_ENV_FILE and run again; otherwise move the directories by hand to those \`docker compose config\` lists."
+    ;;
+  esac
+}
+
 # file_raw NAME: the right-hand side of the last assignment of NAME in .env; returns 1 if none.
 file_raw() {
   local name="$1" line raw="" found=1
@@ -353,6 +382,33 @@ is_legacy_of() {
   return 1
 }
 
+# Where Compose roots the default directories: ${QDASH_HOME:-.}, the shell before .env.
+# home_state is project, elsewhere, or unknown (a .env value that uses a variable).
+home_value=""
+home_source=""
+home_state="project"
+read_home() {
+  local raw="" path
+  if home_value="$(printenv QDASH_HOME)"; then
+    home_source="shell"
+  elif raw="$(file_raw QDASH_HOME)"; then
+    home_source=".env"
+    home_value="$(strip_value "$raw")"
+  fi
+  [ -n "$home_value" ] || return 0
+  if [ "$home_source" = ".env" ] && interpolates "$raw"; then
+    home_state="unknown"
+    return 0
+  fi
+  path="$home_value"
+  case "$path" in
+  "~" | "~/"*) path="${HOME:-}${path#"~"}" ;;
+  esac
+  if ! [ "$path" -ef . ]; then
+    home_state="elsewhere"
+  fi
+}
+
 # Planned moves, as "source<TAB>destination" lines, and the categories whose .env lines move.
 moves=""
 rewrite_categories=""
@@ -409,6 +465,19 @@ plan_category() {
       add_note "$effective_var ($source_of) names $value, not a default; the ${category} directory is not moved."
       return 0
     fi
+  fi
+
+  if [ -z "$effective" ] && [ "$home_state" != project ]; then
+    if [ "$category" = mongo ] && [ "$(state_of mongo_data)" != 1 ]; then
+      touched=1
+    fi
+    [ "$touched" = 1 ] || return 0
+    if [ "$home_state" = unknown ]; then
+      add_error "QDASH_HOME in $(disp "$env_file") uses a variable ($home_value), so this script cannot tell where Compose mounts the ${category} directory. Replace it with a plain path, then run again."
+    else
+      add_error "QDASH_HOME ($home_source) names $home_value, so Compose mounts ${home_value%/}/$target, not $(disp "$target"). Move the legacy ${category} directory there by hand or set $(cat_new_var "$category") in .env to it, or unset QDASH_HOME to migrate within $(disp ""), then run again."
+    fi
+    return 0
   fi
 
   for legacy in $(cat_legacy "$category"); do
@@ -640,7 +709,9 @@ check_not_running() {
   fi
 }
 
+check_env_selection
 check_env_syntax
+read_home
 for category in $categories; do
   plan_category "$category"
 done

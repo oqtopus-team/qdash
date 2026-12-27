@@ -77,8 +77,9 @@ def _specs() -> tuple[EnvVarSpec, ...]:
     s = EnvVarSpec
     return (
         # Directories
-        s("QDASH_HOME", "paths", ("runtime",), kind="path", host_only=True,
-          description="Home of a managed local instance; default $XDG_DATA_HOME/qdash"),
+        s("QDASH_HOME", "paths", ("runtime", "compose"), kind="path", host_only=True,
+          description="Home of a managed local instance; default $XDG_DATA_HOME/qdash. For "
+          "Compose, the host root of data/ and config.d/; default the project directory"),
         s("QDASH_CONFIG_DIR", "paths", (*_SERVER, "agent-runtime"), kind="path",
           description="QDash configuration tree; Compose sets /app/config"),
         s("QDASH_CONFIG_OVERRIDE_DIR", "paths", (*_SERVER, "agent-runtime", "compose"),

@@ -153,6 +153,62 @@ def test_an_explicit_setting_keeps_a_legacy_directory_working(
     assert _errors(tmp_path, env, **shell) == []
 
 
+@pytest.mark.parametrize(
+    ("env", "shell"),
+    [
+        ("QDASH_HOME=/srv/qdash\n", {}),
+        ("QDASH_HOME=./site\n", {}),
+        ("", {"QDASH_HOME": "/srv/qdash"}),
+        ("SITE=/srv\nQDASH_HOME=${SITE}/qdash\n", {}),
+        # A variable that names a legacy path keeps it in use, whatever the home is.
+        ("QDASH_HOME=/srv/qdash\nCALIB_DATA_PATH=./calib_data\n", {}),
+    ],
+)
+def test_a_home_elsewhere_allows_legacy_directories(
+    tmp_path: Path, env: str, shell: dict[str, str]
+) -> None:
+    _fill(tmp_path / "calib_data")
+    _fill(tmp_path / "mongo_data/data/db")
+
+    assert _errors(tmp_path, env, **shell) == []
+
+
+@pytest.mark.parametrize("home", ["", ".", "./", "{project}", "{project}/", "{link}"])
+@pytest.mark.parametrize("source", ["env-file", "shell"])
+def test_a_home_in_the_project_directory_still_stops_the_deploy(
+    tmp_path: Path, home: str, source: str
+) -> None:
+    project = tmp_path / "project"
+    _fill(project / "calib_data")
+    link = tmp_path / "link"
+    link.symlink_to(project)
+    value = home.format(project=project, link=link)
+    # The shell wins over .env, also when it is empty.
+    env, shell = (
+        (f"QDASH_HOME={value}\n", {})
+        if source == "env-file"
+        else ("QDASH_HOME=/srv/qdash\n", {"QDASH_HOME": value})
+    )
+
+    [message] = _errors(project, env, **shell)
+
+    assert "./calib_data -> ./data/calib" in message
+
+
+@pytest.mark.parametrize("home", ["loop", "./loop/site"])
+def test_a_symlink_loop_in_the_home_gives_guidance_instead_of_a_traceback(
+    tmp_path: Path, home: str
+) -> None:
+    (tmp_path / "loop").symlink_to("loop")
+    (tmp_path / ".env").write_text(f"QDASH_HOME={home}\n")
+
+    result = _preflight(tmp_path, {})
+
+    assert result.returncode == 1
+    assert f"QDASH_HOME={home} cannot be resolved" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
 def test_an_empty_setting_does_not_count_as_explicit(tmp_path: Path) -> None:
     """Compose's ${VAR:-default} falls back on an empty value too."""
     _fill(tmp_path / "calib_data")
@@ -215,6 +271,7 @@ def test_an_unreadable_parent_gives_guidance_instead_of_a_traceback(tmp_path: Pa
     [
         ('CALIB_DATA_PATH="./calib_data\n"\n', "continues on the next line"),
         ("export CONFIG_PATH='./qubex-config\n", "continues on the next line"),
+        ('QDASH_HOME="/srv/qdash\n"\n', "continues on the next line"),
     ],
 )
 def test_layout_settings_it_cannot_parse_stop_the_deploy(

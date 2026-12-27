@@ -12,6 +12,9 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/migrate-layout.sh"
 LAYOUT_VARIABLES = (
+    "COMPOSE_ENV_FILES",
+    "COMPOSE_DISABLE_ENV_FILE",
+    "QDASH_HOME",
     "QDASH_CONFIG_OVERRIDE_DIR",
     "QDASH_CONFIG_OVERRIDE_PATH",
     "CALIB_DATA_PATH",
@@ -273,6 +276,114 @@ def test_a_custom_path_in_env_is_left_alone(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     assert "CALIB_DATA_PATH (.env) names /srv/qdash/calib" in result.stdout
     assert tree(tmp_path) == {"calib_data/stale.json", ".env"}
+
+
+@pytest.mark.parametrize(
+    ("env", "shell", "message"),
+    [
+        ("QDASH_HOME=/srv/qdash/\n", {}, "QDASH_HOME (.env) names /srv/qdash/"),
+        ("", {"QDASH_HOME": "/srv/qdash"}, "QDASH_HOME (shell) names /srv/qdash"),
+        ("QDASH_HOME=$HOME/qdash\n", {}, "QDASH_HOME in ./.env uses a variable"),
+        ("QDASH_HOME: /srv/qdash\n", {}, "QDASH_HOME uses the KEY: VALUE form"),
+    ],
+    ids=["env-file", "shell", "variable", "colon"],
+)
+@pytest.mark.parametrize("legacy", ["calib_data", "mongo_data"])
+def test_a_home_elsewhere_is_refused(
+    tmp_path: Path, env: str, shell: dict[str, str], message: str, legacy: str
+) -> None:
+    """Compose mounts the defaults under QDASH_HOME, so a move to ./data would lose the data."""
+    fill(tmp_path / legacy)
+    (tmp_path / ".env").write_text(env)
+
+    result = run(tmp_path, "--execute", "--skip-running-check", shell=shell)
+
+    assert_refused(result, message)
+    if "names" in message:
+        target = {"calib_data": "calib", "mongo_data": "mongo"}[legacy]
+        assert f"Compose mounts /srv/qdash/data/{target}, not ./data/{target}" in result.stderr
+    assert tree(tmp_path) == {f"{legacy}/file", ".env"}
+
+
+@pytest.mark.parametrize(
+    ("shell", "message"),
+    [
+        ({"COMPOSE_ENV_FILES": "site.env"}, "COMPOSE_ENV_FILES=site.env makes Compose"),
+        ({"COMPOSE_ENV_FILES": ".env,site.env"}, "COMPOSE_ENV_FILES=.env,site.env makes"),
+        (
+            {"COMPOSE_ENV_FILES": "site.env", "COMPOSE_DISABLE_ENV_FILE": "true"},
+            "COMPOSE_ENV_FILES=site.env makes Compose",
+        ),
+        ({"COMPOSE_DISABLE_ENV_FILE": "true"}, "COMPOSE_DISABLE_ENV_FILE=true makes Compose"),
+        ({"COMPOSE_DISABLE_ENV_FILE": "1"}, "COMPOSE_DISABLE_ENV_FILE=1 makes Compose"),
+    ],
+)
+@pytest.mark.parametrize("mode", ["--dry-run", "--execute"])
+def test_other_compose_env_files_are_refused(
+    tmp_path: Path, shell: dict[str, str], message: str, mode: str
+) -> None:
+    """Compose would mount the QDASH_HOME of a file this script does not read."""
+    fill(tmp_path / "calib_data")
+    (tmp_path / ".env").write_text("CALIB_DATA_PATH=./calib_data\n")
+    (tmp_path / "site.env").write_text("QDASH_HOME=/srv/site\n")
+    before = tree(tmp_path)
+
+    result = run(tmp_path, mode, "--skip-running-check", shell=shell)
+
+    assert_refused(result, message)
+    assert tree(tmp_path) == before
+    assert (tmp_path / ".env").read_text() == "CALIB_DATA_PATH=./calib_data\n"
+
+
+@pytest.mark.parametrize(
+    "shell",
+    [
+        {"COMPOSE_ENV_FILES": ""},
+        {"COMPOSE_ENV_FILES": ","},
+        {"COMPOSE_ENV_FILES": ".env"},
+        {"COMPOSE_ENV_FILES": "./.env", "COMPOSE_DISABLE_ENV_FILE": "true"},
+        {"COMPOSE_DISABLE_ENV_FILE": "false"},
+    ],
+)
+def test_a_selection_of_the_default_env_file_migrates(
+    tmp_path: Path, shell: dict[str, str]
+) -> None:
+    fill(tmp_path / "calib_data")
+    (tmp_path / ".env").write_text("CALIB_DATA_PATH=./calib_data\n")
+
+    result = run(tmp_path, "--execute", "--skip-running-check", shell=shell)
+
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / ".env").read_text() == "CALIB_DATA_PATH=./data/calib\n"
+
+
+def test_a_home_elsewhere_keeps_a_path_set_in_env_movable(tmp_path: Path) -> None:
+    """The variable, not QDASH_HOME, places the directory before and after the move."""
+    fill(tmp_path / "calib_data")
+    (tmp_path / ".env").write_text("QDASH_HOME=/srv/qdash\nCALIB_DATA_PATH=./calib_data\n")
+
+    result = run(tmp_path, "--execute", "--skip-running-check")
+
+    assert result.returncode == 0, result.stderr
+    assert tree(tmp_path) == {"data/calib/file", ".env", ".env.bak"}
+    env = (tmp_path / ".env").read_text()
+    assert env == "QDASH_HOME=/srv/qdash\nCALIB_DATA_PATH=./data/calib\n"
+
+
+@pytest.mark.parametrize("home", ["", ".", "./", "{project}"])
+def test_a_home_in_the_project_directory_migrates(tmp_path: Path, home: str) -> None:
+    fill(tmp_path / "calib_data")
+    (tmp_path / ".env").write_text("QDASH_HOME=/srv/qdash\n")
+
+    result = run(
+        tmp_path,
+        "--execute",
+        "--skip-running-check",
+        shell={"QDASH_HOME": home.format(project=tmp_path)},
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert tree(tmp_path) == {"data/calib/file", ".env"}
 
 
 def test_the_override_dir_wins_over_the_legacy_override_path(tmp_path: Path) -> None:
