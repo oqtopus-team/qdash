@@ -11,6 +11,8 @@ import { TaskSelector } from "@/components/selectors/TaskSelector";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorCard } from "@/components/ui/ErrorCard";
 import { RefreshErrorAlert } from "@/components/ui/RefreshErrorAlert";
+import { useBrowseProject } from "@/hooks/useBrowseQueries";
+import { scopedTaskResultsListQueryOptions } from "@/lib/browse/queryOptions";
 import type { ListTaskResultsParams, TaskInfo } from "@/schemas";
 import {
   ExecutionFilter,
@@ -21,7 +23,6 @@ import {
 import { TaskResultsClassicRow } from "@/features/task-results/TaskResultsClassicRow";
 import {
   TASK_RESULTS_PAGE_SIZE,
-  TASK_RESULTS_STALE_TIME_MS,
   readTaskResultFilters,
   readTaskResultsSkip,
   taskResultsListParams,
@@ -94,19 +95,24 @@ export function TaskResultsClassicView({ selectedTaskId, onSelect }: TaskResults
     [filters, skip],
   );
 
+  const { projectId, isPending: projectPending } = useBrowseProject();
   const {
     data: response,
-    isLoading,
+    isLoading: listLoading,
     isError,
     isFetching,
     errorUpdateCount,
     refetch,
   } = useListTaskResults(params, {
-    query: { staleTime: TASK_RESULTS_STALE_TIME_MS },
+    query: {
+      ...(projectId && scopedTaskResultsListQueryOptions(projectId, params)),
+      enabled: !projectPending,
+    },
   });
-  // The query key carries every filter and the page, so another scope never shows this data. A
+  const isLoading = listLoading || projectPending;
+  // The query key carries the project, every filter and the page, so another scope never shows this data. A
   // failed background refetch keeps the last data of the same scope on screen.
-  const data = response?.data;
+  const data = projectPending ? undefined : response?.data;
   const retry = () => void refetch();
   // Retrying a failed first load puts the query back to pending; keep the error in place with
   // its retry disabled rather than swapping it for the initial loading spinner.

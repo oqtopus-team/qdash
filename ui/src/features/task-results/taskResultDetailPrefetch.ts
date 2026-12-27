@@ -1,4 +1,4 @@
-import { getGetTaskResultQueryOptions } from "@/client/task/task";
+import { scopedTaskResultDetailQueryOptions } from "@/lib/browse/queryOptions";
 import { prefetchDefaultBackendTasks, type PagePrefetchRequest } from "@/lib/router/prefetch";
 
 /**
@@ -6,11 +6,11 @@ import { prefetchDefaultBackendTasks, type PagePrefetchRequest } from "@/lib/rou
  * the result's polling starts once the page mounts.
  */
 export function prefetchTaskResultDetailPage(
-  { queryClient }: PagePrefetchRequest,
+  { queryClient, projectId }: PagePrefetchRequest,
   taskId: string,
 ): Promise<unknown> {
   return Promise.all([
-    queryClient.prefetchQuery(getGetTaskResultQueryOptions(taskId)),
+    queryClient.prefetchQuery(scopedTaskResultDetailQueryOptions(projectId, taskId)),
     prefetchDefaultBackendTasks(queryClient),
   ]);
 }

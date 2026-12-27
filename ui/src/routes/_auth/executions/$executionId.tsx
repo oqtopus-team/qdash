@@ -3,7 +3,7 @@ import { useEffect } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { Loader2 } from "lucide-react";
 
-import { useGetExecution } from "@/client/execution/execution";
+import { useBrowseExecution } from "@/hooks/useBrowseQueries";
 import { EXECUTION_DETAIL_SEARCH_DEFAULTS } from "@/hooks/url-state/useExecutionDetailUrlState";
 
 export const Route = createFileRoute("/_auth/executions/$executionId")({
@@ -18,7 +18,7 @@ export const Route = createFileRoute("/_auth/executions/$executionId")({
 function ExecutionRedirectPage() {
   const { executionId } = Route.useParams();
   const navigate = useNavigate();
-  const { data, isError } = useGetExecution(executionId, { query: { retry: false } });
+  const { data, isError } = useBrowseExecution(executionId, { retry: false });
   const chipId = data?.data?.chip_id;
 
   useEffect(() => {

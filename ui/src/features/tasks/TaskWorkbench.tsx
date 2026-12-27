@@ -1,7 +1,7 @@
 import { AppLink } from "@/components/ui/AppLink";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { type FieldErrors, useForm } from "react-hook-form";
-import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
 import { ExternalLink, LockKeyhole, Play, RefreshCw, RotateCcw } from "lucide-react";
@@ -20,6 +20,8 @@ import { useExecutionAvailability } from "@/hooks/useExecutionAvailability";
 import { useSearchTextInput } from "@/hooks/url-state/useSearchTextInput";
 import { CLEARED_TASK_RUN, useTasksUrlState } from "@/hooks/url-state/useTasksUrlState";
 import { AXIOS_INSTANCE } from "@/lib/api/custom-instance";
+import { getProjectId } from "@/lib/auth/session";
+import { invalidateExecutions, invalidateTaskResults } from "@/lib/browse/invalidation";
 import { isExecutionInProgress, isExecutionTerminal } from "@/lib/executionStatus";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
 import { sortChipsByDefaultPriority } from "@/lib/utils/chips";
@@ -187,6 +189,37 @@ export function TaskWorkbench({ task, backend, sourceTask }: TaskWorkbenchProps)
     [execution?.task, submittedTarget, task.name],
   );
   const resultTask = resultTasks[resultTasks.length - 1];
+
+  // The lists, and the source result with its linked runs, follow the run until it ends: they
+  // reload when it starts and whenever its status or its result moves on.
+  const sourceTaskId = sourceTask?.task_id;
+  const invalidateRun = useCallback(
+    (projectId: string | null, runExecutionId: string) =>
+      Promise.all([
+        invalidateExecutions(queryClient, projectId, runExecutionId),
+        invalidateTaskResults(queryClient, projectId, sourceTaskId),
+      ]),
+    [queryClient, sourceTaskId],
+  );
+  const followedRun = useRef<{ executionId: string; projectId: string | null; progress: string }>(
+    null,
+  );
+  const progress =
+    execution &&
+    [execution.status, resultTask?.task_id, resultTask?.status].map((part) => part ?? "").join(":");
+  useEffect(() => {
+    if (!progress) return;
+    const previous = followedRun.current;
+    if (previous?.executionId !== executionId) {
+      // A run opened from the URL: what is on screen was loaded with it.
+      followedRun.current = { executionId, projectId: getProjectId(), progress };
+      return;
+    }
+    if (previous.progress === progress) return;
+    followedRun.current = { ...previous, progress };
+    void invalidateRun(previous.projectId, executionId);
+  }, [executionId, invalidateRun, progress]);
+
   const figures: string[] = Array.isArray(resultTask?.figure_path)
     ? resultTask.figure_path
     : resultTask?.figure_path
@@ -202,6 +235,7 @@ export function TaskWorkbench({ task, backend, sourceTask }: TaskWorkbenchProps)
   const handleRun = async (values: TaskRunOutput) => {
     if (runDisabledReason) return;
     const requestedTarget = target.trim();
+    const projectId = getProjectId();
     try {
       const response = await AXIOS_INSTANCE.post(
         `/tasks/${encodeURIComponent(task.name)}/execute`,
@@ -222,6 +256,12 @@ export function TaskWorkbench({ task, backend, sourceTask }: TaskWorkbenchProps)
         executionChip: chipId,
         executionTarget: requestedTarget,
       });
+      followedRun.current = {
+        executionId: response.data.execution_id,
+        projectId,
+        progress: "started",
+      };
+      void invalidateRun(projectId, response.data.execution_id);
       toast.success(`${task.name} started`);
     } catch (error: unknown) {
       toast.error(getApiErrorMessage(error, "Failed to start task"));

@@ -1,10 +1,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, renderHook, screen, within } from "@testing-library/react";
 import type { AxiosAdapter, InternalAxiosRequestConfig } from "axios";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { getListTaskResultsQueryKey } from "@/client/task-result/task-result";
-import { figurePreviewCache } from "@/features/task-results/browse/figureLoader";
+import { getGetTaskResultQueryKey } from "@/client/task/task";
+import { scopedQueryKey } from "@/lib/browse/scope";
+import { figurePreviewCache } from "@/lib/browse/figureRenditionLoader";
+import { DEFAULT_CRITERIA } from "@/features/task-results/browse/taskResultsFilter";
+import { useTaskResultsIndex } from "@/features/task-results/browse/useTaskResultsIndex";
 import { AXIOS_INSTANCE } from "@/lib/api/custom-instance";
 import { setActiveProjectId } from "@/lib/auth/session";
 import type { TaskResultListItem } from "@/schemas";
@@ -14,10 +18,14 @@ import { renderAtRoute } from "@/test/router";
 
 import { TaskResultsPageContent } from "../TaskResultsPageContent";
 
-const mocks = vi.hoisted(() => ({ projectId: "project-a", accessToken: "session-1" }));
+const mocks = vi.hoisted(() => ({
+  projectId: "project-a" as string | null,
+  accessToken: "session-1",
+}));
 
 vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => ({ projectId: mocks.projectId }),
+  useProjectOptional: () => ({ browseProjectId: mocks.projectId }),
 }));
 vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({ accessToken: mocks.accessToken }),
@@ -70,6 +78,8 @@ let results: TaskResultListItem[];
 /** The reported size of the project, when larger than `results`. */
 let reportedTotal: number | null;
 let listRequests: Record<string, unknown>[];
+/** The project each list request named, in the same order. */
+let listProjects: unknown[];
 let figureRequests: string[];
 /** The project each figure request named, in the same order. */
 let figureProjects: unknown[];
@@ -121,6 +131,7 @@ const fakeAdapter: AxiosAdapter = async (config: InternalAxiosRequestConfig) => 
   }
 
   listRequests.push(params);
+  listProjects.push(config.headers.get("X-Project-Id"));
   const matches = results.filter(
     (item) =>
       (!params.status || item.status === params.status) &&
@@ -209,6 +220,7 @@ beforeEach(() => {
   results = Array.from({ length: 6 }, (_, index) => result(index));
   reportedTotal = null;
   listRequests = [];
+  listProjects = [];
   figureRequests = [];
   figureProjects = [];
   figuresDown = false;
@@ -590,6 +602,10 @@ describe("updates beyond the newest results", () => {
     const { client } = await renderPage();
     const classicKey = getListTaskResultsQueryKey({ limit: 50 });
     client.setQueryData(classicKey, "older");
+    const detailKey = (project: string) =>
+      scopedQueryKey(project, getGetTaskResultQueryKey("task-0004"));
+    client.setQueryData(detailKey("project-a"), "running");
+    client.setQueryData(detailKey("project-b"), "running");
     fireEvent.click(statusTab(/^Completed/));
     await advance(250);
     await advance(1);
@@ -601,6 +617,9 @@ describe("updates beyond the newest results", () => {
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
     await advance(1);
     expect(client.getQueryState(classicKey)?.isInvalidated).toBe(true);
+    // The sidebar's result reloads with the list, in this project only.
+    expect(client.getQueryState(detailKey("project-a"))?.isInvalidated).toBe(true);
+    expect(client.getQueryState(detailKey("project-b"))?.isInvalidated).toBe(false);
     const asked = listRequests.length;
     fireEvent.click(statusTab(/^Completed/));
     // The refreshed rows stand in at once, before the server answers.
@@ -926,6 +945,63 @@ describe("figure previews", () => {
     await advance(50);
     expect(screen.getByText("From project B")).toBeInTheDocument();
     expect(within(thumbnails("task-0000")[0]).queryByRole("presentation")).not.toBeInTheDocument();
+  });
+
+  it("asks for nothing until the project is known", async () => {
+    mocks.projectId = null;
+    const { rerender, page } = await renderPage();
+    await advance(20_000);
+    expect(screen.getByLabelText("Loading task results")).toBeInTheDocument();
+    expect(listProjects).toEqual([]);
+    const refresh = screen.getByRole("button", { name: "Refresh" });
+    expect(refresh).toBeDisabled();
+    fireEvent.click(refresh);
+    await advance(50);
+    expect(listProjects).toEqual([]);
+
+    mocks.projectId = "project-b";
+    rerender(<div>{page}</div>);
+    await advance(50);
+    expect(listProjects).toEqual(["project-b"]);
+  });
+
+  it("ignores a refresh requested while the project is not known", async () => {
+    mocks.projectId = null;
+    const client = new QueryClient();
+    const { result } = renderHook(
+      () => useTaskResultsIndex(DEFAULT_CRITERIA, { key: "no-project:session", projectId: null }),
+      {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      },
+    );
+    expect(result.current.canRefresh).toBe(false);
+    act(() => {
+      result.current.refresh();
+      result.current.retry();
+    });
+    await advance(50);
+    expect(listProjects).toEqual([]);
+  });
+
+  it("shows a project's rows again without a request when the user returns to it", async () => {
+    const { rerender, page } = await renderPage();
+    const rows = shownTasks();
+    results = [result(0, { message: "From project B" })];
+    mocks.projectId = "project-b";
+    rerender(<div>{page}</div>);
+    await advance(50);
+    expect(shownTasks()).toEqual(["task-0000"]);
+    // The projects have results with the same ID, and each request names its own project.
+    expect(listProjects).toEqual(["project-a", "project-b"]);
+
+    mocks.projectId = "project-a";
+    rerender(page);
+    expect(shownTasks()).toEqual(rows);
+    expect(screen.queryByText("From project B")).not.toBeInTheDocument();
+    await advance(50);
+    expect(listProjects).toHaveLength(2);
   });
 });
 

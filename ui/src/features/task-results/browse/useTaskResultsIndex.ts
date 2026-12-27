@@ -31,6 +31,8 @@ import {
   type ServerListParams,
   serverResultsQuery,
 } from "@/features/task-results/browse/taskResultsQueries";
+import type { ResultScope } from "@/lib/browse/figureRenditionCache";
+import { invalidateBrowseResource } from "@/lib/browse/invalidation";
 import type { TaskResultListItem } from "@/schemas";
 
 const SERVER_QUERY_DEBOUNCE_MS = 200;
@@ -76,6 +78,8 @@ export interface TaskResultsIndex {
   refinesText: boolean;
   isLoadingMore: boolean;
   loadMore: () => void;
+  /** False while the project is not known, when there is nothing to refresh. */
+  canRefresh: boolean;
   refresh: () => void;
   /** Ask again for what failed: the further page, or the whole list. */
   retry: () => void;
@@ -90,10 +94,16 @@ export interface TaskResultsIndex {
  */
 export function useTaskResultsIndex(
   criteria: TaskResultsCriteria,
-  scopeKey: string,
+  resultScope: ResultScope,
 ): TaskResultsIndex {
+  const { key: scopeKey, projectId } = resultScope;
   const queryClient = useQueryClient();
-  const scope = useInfiniteQuery(serverResultsQuery(scopeKey, {}));
+  // Without a project there is nothing to ask for yet; the other queries wait for this one's answer.
+  const hasProject = projectId !== null;
+  const scope = useInfiniteQuery({
+    ...serverResultsQuery(resultScope, {}),
+    enabled: hasProject,
+  });
   const scopePages = scope.data?.pages;
   const scopeTotal = scopePages?.[0].total ?? null;
   const scopeResults = useMemo(() => mergeFreshest(scopePages ?? NO_PAGES), [scopePages]);
@@ -106,7 +116,7 @@ export function useTaskResultsIndex(
     scopeTotal <= (isLoaded ? INDEX_KEEP_ROWS : INDEX_MAX_ROWS);
 
   const index = useInfiniteQuery({
-    ...indexQuery(scopeKey),
+    ...indexQuery(resultScope),
     enabled: ({ state }) => fitsIndex(state.data !== undefined),
   });
   const {
@@ -165,12 +175,12 @@ export function useTaskResultsIndex(
   // Without a filter or another order, this is the same query as `scope`.
   const isScopeList = Object.keys(listParams).length === 0;
   const server = useInfiniteQuery({
-    ...serverResultsQuery(scopeKey, listParams),
-    enabled: !filtersLocally,
+    ...serverResultsQuery(resultScope, listParams),
+    enabled: hasProject && !filtersLocally,
     // Keep the previous filters' rows, refined below, while the next answer loads, but never
     // show those of another project.
     placeholderData: (previous, previousQuery) =>
-      previousQuery?.queryKey[2] === scopeKey ? previous : undefined,
+      previousQuery?.queryKey.includes(scopeKey) ? previous : undefined,
   });
   const serverPages = server.data?.pages;
   const serverResults = useMemo(() => mergeFreshest(serverPages ?? NO_PAGES), [serverPages]);
@@ -206,7 +216,7 @@ export function useTaskResultsIndex(
   else if (serverAnswered && !isOldestFirst) newestPage = serverPages[0];
   const pollsList = pollsProject ? scopePages !== undefined : serverAnswered;
   const { data: headData } = useQuery({
-    ...headQuery(scopeKey, polledFilters),
+    ...headQuery(resultScope, polledFilters),
     enabled: pollsList,
     initialData: () => newestPage && headOf(newestPage),
     initialDataUpdatedAt: newestPage?.requestedAt,
@@ -235,7 +245,7 @@ export function useTaskResultsIndex(
     const newest = new Set(head?.items.map((item) => item.task_id));
     return !!head && [...running.keys()].some((taskId) => !newest.has(taskId));
   }, [head, running]);
-  const { data: stillRunning } = useQuery({ ...runningQuery(scopeKey), enabled: pollsRunning });
+  const { data: stillRunning } = useQuery({ ...runningQuery(resultScope), enabled: pollsRunning });
 
   const newestKnownMs = isOldestFirst ? parseTime(scopePages?.[0].items[0]?.start_at) : undefined;
   const updates = useMemo(
@@ -261,21 +271,28 @@ export function useTaskResultsIndex(
   const showsScope = filtersLocally ? firstPageIsAll : isScopeList;
   const completePages = firstPageIsAll ? scopePages : indexPages;
   const refresh = useCallback(() => {
+    // `refetch` ignores `enabled`, so it would ask for the results of no known project.
+    if (!projectId) return;
     if (isLocal && completePages) setKept({ scopeKey, pages: completePages });
     // Lists of other filters are out of date as well. Those nobody shows are dropped, so that one
     // opened next starts from the refreshed rows instead of its old ones; the rest, such as the
     // Classic view's, reload when they are next used. The lists shown here are asked for below.
     queryClient.removeQueries({
-      queryKey: scopeRoot(scopeKey),
+      queryKey: scopeRoot(resultScope),
       predicate: (query) => query.getObserversCount() === 0,
     });
     void queryClient.invalidateQueries({
       queryKey: getListTaskResultsQueryKey(),
       refetchType: "none",
     });
+    void invalidateBrowseResource(queryClient, projectId, "/task-results", {
+      refetchType: "none",
+    });
+    // The result open beside the list reloads with it.
+    void invalidateBrowseResource(queryClient, projectId, "/tasks");
     if (!showsScope) {
       // Only the first page is needed to know the project's size and newest results.
-      queryClient.setQueryData(serverResultsQuery(scopeKey, {}).queryKey, (data) =>
+      queryClient.setQueryData(serverResultsQuery(resultScope, {}).queryKey, (data) =>
         data ? { pages: data.pages.slice(0, 1), pageParams: data.pageParams.slice(0, 1) } : data,
       );
     }
@@ -284,7 +301,9 @@ export function useTaskResultsIndex(
     if (!filtersLocally && !showsScope) void refetchServer();
   }, [
     queryClient,
+    resultScope,
     scopeKey,
+    projectId,
     showsScope,
     wantsIndex,
     isLocal,
@@ -335,6 +354,7 @@ export function useTaskResultsIndex(
     refinesText,
     isLoadingMore: isFetchingNextPage,
     loadMore,
+    canRefresh: hasProject,
     refresh,
     retry: hasMore && isFetchNextPageError ? loadMore : refresh,
   };

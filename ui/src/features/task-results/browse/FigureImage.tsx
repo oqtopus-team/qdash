@@ -1,7 +1,7 @@
 import { ImageOff } from "lucide-react";
 import { useState } from "react";
 
-import type { FigureSnapshot } from "@/features/task-results/browse/figurePreviewCache";
+import type { FigureSnapshot } from "@/lib/browse/figureRenditionCache";
 
 interface FigureImageProps {
   figure: FigureSnapshot;

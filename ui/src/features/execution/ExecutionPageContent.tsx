@@ -1,7 +1,6 @@
 import { useState, useEffect, useMemo, useRef, useCallback, useTransition } from "react";
 
 import { useHotkey } from "@tanstack/react-hotkeys";
-import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import {
   AlertCircle,
@@ -20,6 +19,7 @@ import {
   executionListPollInterval,
   groupedExecutionStatuses,
 } from "@/lib/executionPolling";
+import { scopedExecutionsListQueryOptions } from "@/lib/browse/queryOptions";
 import { isExecutionCancellable } from "@/lib/executionStatus";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
 import {
@@ -52,22 +52,14 @@ import {
   DEFAULT_ACTIVITY_WINDOW,
   EXECUTION_LIST_PAGE_SIZE,
   executionListParams,
-  executionListRequest,
+  executionGroupsRequest,
   sortChipsByInstalledAt,
 } from "./executionListQueries";
 
 import type { ExecutionResponseSummary } from "@/schemas";
 
 import { useListChips } from "@/client/chip/chip";
-import {
-  useListExecutions,
-  useListExecutionGroups,
-  useGetExecution,
-  useCancelExecution,
-  getListExecutionsQueryKey,
-  getListExecutionGroupsQueryKey,
-  getGetExecutionQueryKey,
-} from "@/client/execution/execution";
+import { useListExecutions, useListExecutionGroups } from "@/client/execution/execution";
 import { TaskFigure } from "@/components/charts/TaskFigure";
 import { InvestigateWithAiButton } from "@/features/chat/InvestigateWithAiButton";
 import { CancelExecutionModal } from "@/features/execution/CancelExecutionModal";
@@ -84,6 +76,8 @@ import { ExecutionPageSkeleton } from "@/components/ui/Skeleton/PageSkeletons";
 import { TaskMessagePanel } from "@/components/ui/TaskMessagePanel";
 import { useToast } from "@/components/ui/Toast";
 import { useProject } from "@/contexts/ProjectContext";
+import { useBrowseExecution, useBrowseProject } from "@/hooks/useBrowseQueries";
+import { useExecutionCancellation } from "@/hooks/useExecutionCancellation";
 import { useDateNavigation } from "@/hooks/useDateNavigation";
 import { useExecutionUrlState } from "@/hooks/url-state";
 
@@ -152,8 +146,6 @@ function groupedLabel(calibrationSessions: number, agentSessions: number): strin
  * Execution history page listing workflow runs with task results and cancellation controls
  */
 export function ExecutionPageContent() {
-  const queryClient = useQueryClient();
-
   // The chip, day, grouping and page live in the URL, so Back and links back restore them.
   // Calibration and agent sessions are grouped on the server; the flat list stays available.
   const {
@@ -210,7 +202,7 @@ export function ExecutionPageContent() {
   }, [selectedChip, sortedChips, setSelectedChip, resetForProject]);
 
   const listParams = executionListParams(selectedChip || "", selectedDate, currentPage);
-  const listRequest = executionListRequest(listParams, projectId);
+  const groupsRequest = executionGroupsRequest(listParams, projectId);
 
   // The list is read only for a chip of the open project. Around a project switch, or on Back
   // to another project's entry, the chip and the project briefly disagree; asking then would
@@ -219,32 +211,32 @@ export function ExecutionPageContent() {
   const chipInProject = !!selectedChip && sortedChips.some((chip) => chip.chip_id === selectedChip);
 
   // The route loader prefetches whichever list the URL selects under these same keys.
+  const { projectId: browseProjectId } = useBrowseProject();
   const flatList = useListExecutions(listParams, {
     query: {
-      queryKey: listRequest.flatQueryKey,
+      ...(browseProjectId && scopedExecutionsListQueryOptions(browseProjectId, listParams)),
       refetchInterval: (query) =>
         executionListPollInterval(
           (query.state.data?.data.executions ?? []).map((execution) => execution.status),
         ),
-      enabled: chipInProject && !groupSessions && projectId !== null,
+      enabled: chipInProject && !groupSessions && browseProjectId !== null,
     },
-    request: listRequest.request,
   });
   // Rows with each agent session grouped.
   const groupedList = useListExecutionGroups(listParams, {
     query: {
-      queryKey: listRequest.groupedQueryKey,
+      queryKey: groupsRequest.queryKey,
       refetchInterval: (query) =>
         executionListPollInterval(groupedExecutionStatuses(query.state.data?.data.items ?? [])),
       enabled: chipInProject && groupSessions && projectId !== null,
     },
-    request: listRequest.request,
+    request: groupsRequest.request,
   });
   const activeList = groupSessions ? groupedList : flatList;
   const { isError } = activeList;
   const isLoading = activeList.isLoading || (!!selectedChip && !chipsLoaded);
   // Rows of another project's chip are never shown, even when an earlier answer is cached.
-  const executionData = chipInProject ? flatList.data : undefined;
+  const executionData = chipInProject && browseProjectId ? flatList.data : undefined;
   const groupData = chipInProject ? groupedList.data?.data : undefined;
   const listTotal = groupSessions ? groupData?.total : executionData?.data?.total;
 
@@ -257,7 +249,7 @@ export function ExecutionPageContent() {
     if (currentPage > lastPage) void setPage(lastPage, { replace: true });
   }, [currentPage, listTotal, setPage]);
 
-  const cancelMutation = useCancelExecution();
+  const cancelMutation = useExecutionCancellation(selectedExecutionId);
   const toast = useToast();
 
   // Fetch task list for the selected execution_id
@@ -265,12 +257,10 @@ export function ExecutionPageContent() {
     data: executionDetailData,
     isLoading: isDetailLoading,
     isError: isDetailError,
-  } = useGetExecution(selectedExecutionId || "", {
-    query: {
-      refetchInterval: (query) => executionDetailPollInterval(query.state.data?.data.status),
-      // Only enable polling when an execution is selected
-      enabled: !!selectedExecutionId,
-    },
+  } = useBrowseExecution(selectedExecutionId || "", {
+    refetchInterval: (query) => executionDetailPollInterval(query.state.data?.data.status),
+    // Only enable polling when an execution is selected
+    enabled: !!selectedExecutionId,
   });
 
   // The executions on screen, in list order: the panel browses these.
@@ -427,13 +417,6 @@ export function ExecutionPageContent() {
       { flowRunId },
       {
         onSuccess: () => {
-          queryClient.invalidateQueries({ queryKey: getListExecutionsQueryKey() });
-          queryClient.invalidateQueries({ queryKey: getListExecutionGroupsQueryKey() });
-          if (selectedExecutionId) {
-            queryClient.invalidateQueries({
-              queryKey: getGetExecutionQueryKey(selectedExecutionId),
-            });
-          }
           toast.success("Cancellation requested successfully");
           setShowCancelConfirm(false);
         },

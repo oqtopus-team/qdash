@@ -3,27 +3,30 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { TaskResultExcludeButton } from "@/features/metrics/TaskResultExcludeButton";
+import { setActiveProjectId } from "@/lib/auth/session";
 import { expectNoA11yViolations } from "@/test/a11y";
 
 const mocks = vi.hoisted(() => ({
   setExcluded: vi.fn<(variables: unknown) => Promise<unknown>>(),
 }));
 
-vi.mock("@/client/task-result/task-result", async () => {
+vi.mock("@/client/task-result/task-result", async (importOriginal) => {
   const { useMutation } = await import("@tanstack/react-query");
   return {
+    ...(await importOriginal<typeof import("@/client/task-result/task-result")>()),
     useSetTaskResultExcluded: () =>
       useMutation({ mutationFn: (variables: unknown) => mocks.setExcluded(variables) }),
   };
 });
 
-function renderButton() {
+function renderButton(excluded = false) {
   const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
   render(
     <QueryClientProvider client={queryClient}>
-      <TaskResultExcludeButton taskId="task-1" excluded={false} />
+      <TaskResultExcludeButton taskId="task-1" excluded={excluded} />
     </QueryClientProvider>,
   );
+  return queryClient;
 }
 
 function openDialog() {
@@ -34,6 +37,7 @@ function openDialog() {
 afterEach(() => {
   cleanup();
   mocks.setExcluded.mockReset();
+  setActiveProjectId(null);
 });
 
 describe("TaskResultExcludeButton", () => {
@@ -56,6 +60,43 @@ describe("TaskResultExcludeButton", () => {
       taskId: "task-1",
       data: { excluded: true, reason: "Bad fit" },
     });
+  });
+
+  it.each([
+    ["excluding", false],
+    ["restoring", true],
+  ])("reloads the result's lists and detail after %s it", async (_label, excluded) => {
+    setActiveProjectId("project-1");
+    mocks.setExcluded.mockImplementation(async () => {
+      // The user opens another project before the answer arrives.
+      setActiveProjectId("project-2");
+    });
+    const queryClient = renderButton(excluded);
+    const stale = [
+      ["/task-results", { limit: 5 }],
+      ["/tasks/task-1/result"],
+      ["browse", "project-1", "/task-results", { limit: 50 }],
+      ["browse", "project-1", "/tasks/task-1/result"],
+      ["/metrics/chips/64Q/metrics"],
+    ];
+    const kept = [
+      ["browse", "project-2", "/tasks/task-1/result"],
+      ["browse", "project-1", "/tasks/task-2/result"],
+    ];
+    for (const key of [...stale, ...kept]) queryClient.setQueryData(key, "cached");
+
+    if (excluded) fireEvent.click(screen.getByRole("button", { name: "Restore" }));
+    else fireEvent.click(within(openDialog()).getByRole("button", { name: "Exclude" }));
+
+    await waitFor(() =>
+      expect(stale.map((key) => queryClient.getQueryState(key)?.isInvalidated)).toEqual(
+        stale.map(() => true),
+      ),
+    );
+    expect(kept.map((key) => queryClient.getQueryState(key)?.isInvalidated)).toEqual([
+      false,
+      false,
+    ]);
   });
 
   it("closes on Escape without excluding", async () => {

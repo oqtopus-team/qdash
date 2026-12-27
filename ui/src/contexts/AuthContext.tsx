@@ -117,6 +117,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setLoading(false);
   }, [removeAuth]);
 
+  // The cookie is shared by every tab: follow a sign-out, or another sign-in, made in one of them.
+  // `ProjectProvider` drops what the previous session loaded, `/auth/me` included.
+  useEffect(() => {
+    if (loading) return;
+    const followCookie = () => {
+      const token = getAccessToken();
+      if (token === accessToken) return;
+      forgetChatTabState();
+      setUser(null);
+      setUsername(null);
+      setAccessToken(token);
+      if (!token && router.state.location.pathname !== "/login") {
+        void router.navigate({ to: "/login", replace: true });
+      }
+    };
+    window.addEventListener("focus", followCookie);
+    document.addEventListener("visibilitychange", followCookie);
+    return () => {
+      window.removeEventListener("focus", followCookie);
+      document.removeEventListener("visibilitychange", followCookie);
+    };
+  }, [accessToken, loading, router]);
+
   const login = useCallback(
     async (username: string, password: string) => {
       try {

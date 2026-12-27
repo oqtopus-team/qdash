@@ -8,7 +8,7 @@ import { BrowseFilterBar } from "@/features/task-results/browse/BrowseFilterBar"
 import { criteriaKey } from "@/features/task-results/browse/browseSearchParams";
 import { BrowseStatusBar } from "@/features/task-results/browse/BrowseStatusBar";
 import { BROWSE_ROW_HEIGHT, BrowseTable } from "@/features/task-results/browse/BrowseTable";
-import { figurePreviewCache } from "@/features/task-results/browse/figureLoader";
+import { figurePreviewCache } from "@/lib/browse/figureRenditionLoader";
 import { DEFAULT_CRITERIA } from "@/features/task-results/browse/taskResultsFilter";
 import { INDEX_CHUNK_SIZE } from "@/features/task-results/browse/taskResultsQueries";
 import { useBrowsePosition } from "@/features/task-results/browse/useBrowsePosition";
@@ -37,7 +37,7 @@ export function TaskResultsBrowseView({ selectedTaskId, onSelect }: TaskResultsB
   const scopeKey = scope.key;
   const live = useLiveCriteria();
   const { criteria } = live;
-  const index = useTaskResultsIndex(criteria, scopeKey);
+  const index = useTaskResultsIndex(criteria, scope);
   const { items, loadMore } = index;
 
   const scrollRef = useRef<HTMLDivElement | null>(null);

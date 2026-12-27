@@ -97,6 +97,12 @@ function fingerprint(value: string): string {
   return (hash >>> 0).toString(36);
 }
 
+/** The project and session cached answers belong to; `key` comes from `resultScopeKey`. */
+export interface ResultScope {
+  key: string;
+  projectId: string | null;
+}
+
 /** Names whose data a cached answer holds: one project as seen by one session. */
 export function resultScopeKey(projectId: string | null, accessToken: string | null): string {
   return `${projectId ?? "no-project"}:${accessToken ? fingerprint(accessToken) : "signed-out"}`;
@@ -151,6 +157,11 @@ export class FigurePreviewCache {
     this.limits = options.limits ?? FIGURE_CACHE_LIMITS;
     this.maxConcurrent = options.maxConcurrent ?? MAX_CONCURRENT_REQUESTS;
     this.now = options.now ?? Date.now;
+  }
+
+  /** The active scope; null when the cache is unused and empty. */
+  get scope(): ResultScope | null {
+    return this.scopeKey === null ? null : { key: this.scopeKey, projectId: this.projectId };
   }
 
   /**

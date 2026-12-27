@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 
 import { getTaskResultFigure } from "@/client/task-result/task-result";
 
-import { figurePreviewCache } from "../browse/figureLoader";
+import { figurePreviewCache } from "../figureRenditionLoader";
 
 vi.mock("@/client/task-result/task-result", () => ({
   getTaskResultFigure: vi.fn(() => new Promise(() => undefined)),

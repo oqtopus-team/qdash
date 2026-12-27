@@ -1,21 +1,17 @@
 import { useCallback, useLayoutEffect, useMemo, useSyncExternalStore } from "react";
 
 import { useAuth } from "@/contexts/AuthContext";
-import { useProject } from "@/contexts/ProjectContext";
-import { figurePreviewCache } from "@/features/task-results/browse/figureLoader";
+import { useBrowseProject } from "@/hooks/useBrowseQueries";
+import { figurePreviewCache } from "@/lib/browse/figureRenditionLoader";
 import {
   type FigureSnapshot,
   figureVersion,
   type FigureRequest,
+  type ResultScope,
   resultScopeKey,
-} from "@/features/task-results/browse/figurePreviewCache";
-import { getAccessToken, getProjectId } from "@/lib/auth/session";
+} from "@/lib/browse/figureRenditionCache";
+import { getAccessToken } from "@/lib/auth/session";
 import type { TaskResultListItem } from "@/schemas";
-
-export interface ResultScope {
-  key: string;
-  projectId: string | null;
-}
 
 /** The session cookie reports no change; another tab may have replaced it while this one was away. */
 function subscribeToSession(onChange: () => void): () => void {
@@ -29,11 +25,10 @@ function subscribeToSession(onChange: () => void): () => void {
 
 /** The scope the results on screen belong to: the current project and session. */
 export function useResultScope(): ResultScope {
-  const { projectId: selectedProjectId } = useProject();
+  const { projectId } = useBrowseProject();
   // Renders again on sign-in and sign-out, which reads the cookie that requests send.
   useAuth();
   const accessToken = useSyncExternalStore(subscribeToSession, getAccessToken);
-  const projectId = selectedProjectId ?? getProjectId();
   const key = resultScopeKey(projectId, accessToken);
   return useMemo(() => ({ key, projectId }), [key, projectId]);
 }

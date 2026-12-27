@@ -1,10 +1,7 @@
 import { useEffect, useRef } from "react";
 
-import { figurePreviewCache } from "@/features/task-results/browse/figureLoader";
-import {
-  type FigurePreviewVariant,
-  figureVersion,
-} from "@/features/task-results/browse/figurePreviewCache";
+import { figurePreviewCache } from "@/lib/browse/figureRenditionLoader";
+import { type FigurePreviewVariant, figureVersion } from "@/lib/browse/figureRenditionCache";
 import type { FigurePreviewTarget } from "@/features/task-results/browse/FigureThumbnailStrip";
 import type { TaskResultListItem } from "@/schemas";
 
