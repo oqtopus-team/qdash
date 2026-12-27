@@ -22,6 +22,7 @@ from qdash.plugin_sdk.qubit import canonical_qid
 from qdash_qubex import params
 from qdash_qubex.analysis.spectroscopy import ResonatorCandidate
 from qdash_qubex.tasks._multiplexed.sweep import (
+    DEFAULT_MAX_READOUT_AMPLITUDE_SUM,
     MultiplexedReadout,
     group_resonators_by_readout_band,
 )
@@ -271,10 +272,13 @@ def assign_readout_groups(
     labels: Mapping[str, str],
     *,
     max_span_ghz: float,
+    max_amplitude_sum: float | None = DEFAULT_MAX_READOUT_AMPLITUDE_SUM,
 ) -> ReadoutGroups:
     """Group candidates by readout band and give each a distinct capture channel.
 
-    Candidates are grouped by frequency only, so any resonator order works.
+    Candidates are grouped by frequency, so any resonator order works, and a
+    group is split before its summed readout amplitude exceeds
+    ``max_amplitude_sum``; the amplitudes themselves are never lowered.
     Each candidate of a group captures on the resonator channel of a distinct
     loaded MUX qubit: its source qubit's channel when that is free, otherwise
     the first free one in slot order. The channel only selects the capture
@@ -285,9 +289,12 @@ def assign_readout_groups(
         candidates: Resonator candidates of the MUX.
         labels: Qubit label of each loaded MUX qid, in slot order.
         max_span_ghz: Largest readout frequency span of a group.
+        max_amplitude_sum: Largest summed readout amplitude of a group of two or
+            more candidates; ``None`` disables the cap.
 
     Raises:
-        ValueError: If no channel is loaded or ``max_span_ghz`` is invalid.
+        ValueError: If no channel is loaded, or ``max_span_ghz``,
+            ``max_amplitude_sum`` or a candidate's readout amplitude is invalid.
     """
     channels = list(dict.fromkeys(labels.values()))
     if not channels:
@@ -297,7 +304,24 @@ def assign_readout_groups(
         frequency_of=lambda candidate: candidate.frequency,
         max_span_ghz=max_span_ghz,
         max_group_size=len(channels),
+        amplitude_of=lambda candidate: candidate.readout_amplitude,
+        max_amplitude_sum=max_amplitude_sum,
     )
+    uncapped_count = len(
+        group_resonators_by_readout_band(
+            candidates,
+            frequency_of=lambda candidate: candidate.frequency,
+            max_span_ghz=max_span_ghz,
+            max_group_size=len(channels),
+        )
+    )
+    if len(groups) > uncapped_count:
+        run_logger(logger).info(
+            "readout amplitude cap %s splits the candidates into %d readout groups instead of %d",
+            max_amplitude_sum,
+            len(groups),
+            uncapped_count,
+        )
     readout_groups: ReadoutGroups = []
     for group in groups:
         free = list(channels)

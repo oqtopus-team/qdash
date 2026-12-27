@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 from qdash_qubex.tasks._multiplexed.sweep import (
+    DEFAULT_MAX_READOUT_AMPLITUDE_SUM,
     DEFAULT_MAX_READOUT_SPAN_GHZ,
     QUEL3_MAX_READOUT_SPAN_GHZ,
     MultiplexedReadout,
@@ -153,6 +154,127 @@ def test_invalid_group_size_and_frequency_are_rejected() -> None:
         )
     with pytest.raises(ValueError, match="readout frequency must be finite"):
         group_resonators_by_readout_band([Resonator("R0", float("nan"))], frequency_of=_frequency)
+
+
+def _group_by_amplitude(amplitudes: Sequence[float], **kwargs: Any) -> list[list[float]]:
+    """Group resonators 50 MHz apart, well within the span, and return their amplitudes."""
+    items = [(10.0 + 0.05 * index, amplitude) for index, amplitude in enumerate(amplitudes)]
+    groups = group_resonators_by_readout_band(
+        items, frequency_of=lambda item: item[0], amplitude_of=lambda item: item[1], **kwargs
+    )
+    return [[amplitude for _frequency, amplitude in group] for group in groups]
+
+
+def test_default_amplitude_cap_is_below_full_scale() -> None:
+    assert 0.9 < DEFAULT_MAX_READOUT_AMPLITUDE_SUM < 1.0
+
+
+@pytest.mark.parametrize(
+    ("amplitudes", "expected"),
+    [
+        ([0.1, 0.2, 0.3, 0.3], [[0.1, 0.2, 0.3, 0.3]]),
+        ([1.0, 0.316, 0.1, 0.1], [[1.0], [0.316, 0.1, 0.1]]),
+        ([0.1, 1.0, 0.316, 0.1], [[0.1], [1.0], [0.316, 0.1]]),
+        ([0.316] * 4, [[0.316] * 3, [0.316]]),
+        ([0.562] * 4, [[0.562]] * 4),
+        ([1.2], [[1.2]]),
+    ],
+    ids=["fits", "full-scale-first", "full-scale-inside", "four-equal", "no-pair", "over-scale"],
+)
+def test_resonator_groups_stay_under_the_amplitude_cap(
+    amplitudes: list[float], expected: list[list[float]]
+) -> None:
+    groups = _group_by_amplitude(amplitudes)
+
+    assert groups == expected
+    assert all(
+        len(group) == 1 or sum(group) <= DEFAULT_MAX_READOUT_AMPLITUDE_SUM for group in groups
+    )
+
+
+def test_resonator_amplitude_cap_is_inclusive_and_can_be_changed_or_disabled() -> None:
+    assert _group_by_amplitude([0.25] * 4, max_amplitude_sum=0.5) == [[0.25] * 2] * 2
+    assert _group_by_amplitude([1.0, 0.316, 0.1, 0.1], max_amplitude_sum=None) == [
+        [1.0, 0.316, 0.1, 0.1]
+    ]
+
+
+def test_amplitude_cap_applies_together_with_span_and_group_size() -> None:
+    assert _group_by_amplitude([0.1] * 4, max_group_size=3) == [[0.1] * 3, [0.1]]
+    assert _group_by_amplitude([0.5, 0.5, 0.1, 0.1], max_span_ghz=0.06) == [
+        [0.5],
+        [0.5, 0.1],
+        [0.1],
+    ]
+
+
+@pytest.mark.parametrize("amplitude", [-0.1, float("nan"), float("inf")])
+def test_invalid_readout_amplitude_is_rejected(amplitude: float) -> None:
+    with pytest.raises(ValueError, match="readout amplitude must be finite and non-negative"):
+        _group_by_amplitude([amplitude])
+    with pytest.raises(ValueError, match="readout amplitude of Q01 must be finite"):
+        group_qubits_by_readout_band(
+            {"Q00": 10.1, "Q01": 10.2}, readout_amplitudes={"Q00": 0.1, "Q01": amplitude}
+        )
+
+
+@pytest.mark.parametrize("cap", [0.0, -0.1, float("nan"), float("inf")])
+def test_invalid_amplitude_cap_is_rejected(cap: float) -> None:
+    with pytest.raises(ValueError, match="max_amplitude_sum must be finite and positive"):
+        _group_by_amplitude([0.1], max_amplitude_sum=cap)
+    with pytest.raises(ValueError, match="max_amplitude_sum must be finite and positive"):
+        group_qubits_by_readout_band({"Q00": 10.1}, max_amplitude_sum=cap)
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "cap", "expected"),
+    [
+        (0.5, 0.4, DEFAULT_MAX_READOUT_AMPLITUDE_SUM, [["Q00", "Q03"]]),
+        (1.0, 0.1, DEFAULT_MAX_READOUT_AMPLITUDE_SUM, [["Q00"], ["Q03"]]),
+        (0.562, 0.562, DEFAULT_MAX_READOUT_AMPLITUDE_SUM, [["Q00"], ["Q03"]]),
+        (1.0, 0.1, None, [["Q00", "Q03"]]),
+    ],
+)
+def test_diagonal_pair_splits_over_the_amplitude_cap(
+    first: float, second: float, cap: float | None, expected: list[list[str]]
+) -> None:
+    groups = group_qubits_by_readout_band(
+        {"Q00": 10.1, "Q03": 10.2},
+        mux_slots={"Q00": 0, "Q03": 3},
+        readout_amplitudes={"Q00": first, "Q03": second},
+        max_amplitude_sum=cap,
+    )
+
+    assert groups == expected
+
+
+def test_adjacent_pairs_replace_diagonal_pairs_over_the_amplitude_cap() -> None:
+    frequencies = {"Q00": 10.10, "Q01": 10.15, "Q02": 10.20, "Q03": 10.25}
+    amplitudes = {"Q00": 0.6, "Q01": 0.3, "Q02": 0.3, "Q03": 0.6}
+
+    assert group_qubits_by_readout_band(frequencies, readout_amplitudes=amplitudes) == [
+        ["Q00"],
+        ["Q03"],
+        ["Q01", "Q02"],
+    ]
+    assert group_qubits_by_readout_band(
+        frequencies, readout_amplitudes=amplitudes, allow_adjacent=True
+    ) == [["Q00", "Q01"], ["Q02", "Q03"]]
+
+
+def test_adjacent_pairs_also_respect_the_amplitude_cap() -> None:
+    frequencies = {"Q00": 10.10, "Q01": 10.15, "Q02": 10.20, "Q03": 10.25}
+
+    groups = group_qubits_by_readout_band(
+        frequencies, readout_amplitudes=dict.fromkeys(frequencies, 0.562), allow_adjacent=True
+    )
+
+    assert groups == [["Q00"], ["Q03"], ["Q01"], ["Q02"]]
+
+
+def test_missing_qubit_readout_amplitude_is_rejected() -> None:
+    with pytest.raises(ValueError, match=r"readout_amplitudes has no amplitude for \['Q01'\]"):
+        group_qubits_by_readout_band({"Q00": 10.1, "Q01": 10.2}, readout_amplitudes={"Q00": 0.1})
 
 
 def test_qubits_use_diagonal_pairs_when_both_fit() -> None:

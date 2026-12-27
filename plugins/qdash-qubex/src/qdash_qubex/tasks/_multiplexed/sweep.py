@@ -34,8 +34,9 @@ modules and their call sites (``CheckResonatorQubitMapping`` with
 and ``CheckControlAmplitude`` with ``multiplex_qubits=True``, and the
 ``bringupv2`` template).
 
-The grouping helpers are chip independent: they look only at frequencies (and,
-for qubits, MUX slots), never at a chip's resonator frequency order.
+The grouping helpers are chip independent: they look only at frequencies,
+readout amplitudes and, for qubits, MUX slots, never at a chip's resonator
+frequency order.
 """
 
 from __future__ import annotations
@@ -74,6 +75,16 @@ QUEL3_MAX_READOUT_SPAN_GHZ = 0.95
 
 With the QuEL-1 limit, a QuEL-3 MUX whose resonators span about 410 MHz splits
 into two readout groups and doubles the multiplexed measurement time.
+"""
+
+DEFAULT_MAX_READOUT_AMPLITUDE_SUM = 0.99
+"""Largest summed readout amplitude (a.u.) of the tones played together on one port.
+
+Simultaneous tones on a MUX's readout port add up, and in the worst case all of
+them peak in phase, so the instantaneous ``|IQ|`` reaches the sum of their
+amplitudes. The DAC full scale is 1.0, and QuEL-3 rejects a waveform above it
+with ``INVALID_ARGUMENT``. Capping the sum at 0.99 keeps the worst case below
+full scale with a small margin.
 """
 
 
@@ -157,14 +168,32 @@ def _validated_frequency(value: float, name: str) -> float:
     return frequency
 
 
+def _validated_amplitude_cap(max_amplitude_sum: float | None) -> float | None:
+    if max_amplitude_sum is None:
+        return None
+    cap = float(max_amplitude_sum)
+    if not math.isfinite(cap) or cap <= 0.0:
+        raise ValueError(f"max_amplitude_sum must be finite and positive, got {max_amplitude_sum}")
+    return cap
+
+
+def _validated_amplitude(value: float, name: str) -> float:
+    amplitude = float(value)
+    if not math.isfinite(amplitude) or amplitude < 0.0:
+        raise ValueError(f"{name} must be finite and non-negative, got {value}")
+    return amplitude
+
+
 def group_resonators_by_readout_band(
     items: Iterable[T],
     *,
     frequency_of: Callable[[T], float],
     max_span_ghz: float = DEFAULT_MAX_READOUT_SPAN_GHZ,
     max_group_size: int | None = None,
+    amplitude_of: Callable[[T], float] | None = None,
+    max_amplitude_sum: float | None = DEFAULT_MAX_READOUT_AMPLITUDE_SUM,
 ) -> list[list[T]]:
-    """Pack items into the fewest groups whose readout frequencies span at most ``max_span_ghz``.
+    """Pack items into groups whose readout frequencies span at most ``max_span_ghz``.
 
     Items are sorted by frequency (stable for ties) and packed greedily from
     the lowest frequency, which gives the minimum number of groups for a span
@@ -172,45 +201,64 @@ def group_resonators_by_readout_band(
     does not depend on the chip's resonator order: a 4-resonator MUX spanning
     526 MHz splits into two groups, one spanning 326 MHz stays a single group.
 
+    With ``amplitude_of``, a group is also closed before its summed readout
+    amplitude would exceed ``max_amplitude_sum``. Groups stay contiguous in
+    frequency, and amplitudes are never scaled down. An item whose own amplitude
+    exceeds the cap is read out alone.
+
     Args:
         items: Objects to group, such as resonator candidates.
         frequency_of: Returns an item's readout frequency in GHz.
         max_span_ghz: Largest ``max(f) - min(f)`` allowed within a group.
         max_group_size: Largest number of items per group, such as the number of
             distinct capture channels; ``None`` leaves the size unlimited.
+        amplitude_of: Returns an item's readout amplitude in a.u.; ``None``
+            groups without an amplitude cap.
+        max_amplitude_sum: Largest summed readout amplitude of a group of two or
+            more items; ``None`` disables the cap.
 
     Returns:
         Groups in ascending frequency, each sorted by frequency.
 
     Raises:
         ValueError: If ``max_span_ghz`` is not finite and positive,
-            ``max_group_size`` is below 1, or a frequency is not finite.
+            ``max_group_size`` is below 1, a frequency is not finite,
+            ``max_amplitude_sum`` is not finite and positive, or an amplitude is
+            not finite and non-negative.
     """
     span = _validated_span(max_span_ghz)
+    amplitude_cap = _validated_amplitude_cap(max_amplitude_sum)
     if max_group_size is not None and max_group_size < 1:
         raise ValueError(f"max_group_size must be at least 1, got {max_group_size}")
     keyed = [
-        (_validated_frequency(frequency_of(item), "readout frequency"), item) for item in items
+        (
+            _validated_frequency(frequency_of(item), "readout frequency"),
+            0.0
+            if amplitude_of is None
+            else _validated_amplitude(amplitude_of(item), "readout amplitude"),
+            item,
+        )
+        for item in items
     ]
-    keyed.sort(key=lambda pair: pair[0])
+    keyed.sort(key=lambda entry: entry[0])
 
     groups: list[list[T]] = []
     group_start = math.nan
-    for frequency, item in keyed:
+    group_amplitude = 0.0
+    for frequency, amplitude, item in keyed:
         if (
             not groups
             or (max_group_size is not None and len(groups[-1]) >= max_group_size)
             or frequency - group_start > span
+            or (amplitude_cap is not None and group_amplitude + amplitude > amplitude_cap)
         ):
             groups.append([item])
             group_start = frequency
+            group_amplitude = amplitude
         else:
             groups[-1].append(item)
+            group_amplitude += amplitude
     return groups
-
-
-def _fits(frequencies: Sequence[float], span: float) -> bool:
-    return max(frequencies) - min(frequencies) <= span
 
 
 def group_qubits_by_readout_band(
@@ -219,6 +267,8 @@ def group_qubits_by_readout_band(
     mux_slots: Mapping[str, int] | None = None,
     max_span_ghz: float = DEFAULT_MAX_READOUT_SPAN_GHZ,
     allow_adjacent: bool = False,
+    readout_amplitudes: Mapping[str, float] | None = None,
+    max_amplitude_sum: float | None = DEFAULT_MAX_READOUT_AMPLITUDE_SUM,
 ) -> list[list[str]]:
     """Group the qubits of one MUX into pairs that can be read out together.
 
@@ -226,8 +276,9 @@ def group_qubits_by_readout_band(
     CheckAdaptiveChevron, CheckControlAmplitude or CheckQubitSpectroscopy).
     The non-adjacent diagonal partition ``{0, 3} | {1, 2}`` of the MUX slots is
     tried first, because diagonal qubits of a 2x2 MUX are not coupled. A
-    diagonal pair whose readout frequencies span more than ``max_span_ghz`` is
-    split into single qubits. With ``allow_adjacent=True``, frequency-sorted
+    diagonal pair whose readout frequencies span more than ``max_span_ghz``, or
+    whose summed ``readout_amplitudes`` exceed ``max_amplitude_sum``, is split
+    into single qubits; amplitudes are never scaled down. With ``allow_adjacent=True``, frequency-sorted
     pairs regardless of slot are also tried when the diagonal partition does not
     fit, and used when they need fewer groups.
 
@@ -237,19 +288,35 @@ def group_qubits_by_readout_band(
             slots in the order of ``readout_frequencies``.
         max_span_ghz: Largest readout frequency span within a group.
         allow_adjacent: Whether qubits outside the diagonal partition may pair.
+        readout_amplitudes: Readout amplitude in a.u. of each qubit label;
+            ``None`` pairs without an amplitude cap.
+        max_amplitude_sum: Largest summed readout amplitude of a pair; ``None``
+            disables the cap. A single qubit is allowed at any amplitude.
 
     Returns:
         Groups of one or two qubit labels covering every qubit once.
 
     Raises:
-        ValueError: If ``max_span_ghz`` or a frequency is invalid, or the slots are
-            missing, duplicated or outside 0-3.
+        ValueError: If ``max_span_ghz``, ``max_amplitude_sum``, a frequency or an
+            amplitude is invalid, a label has no amplitude in
+            ``readout_amplitudes``, or the slots are missing, duplicated or
+            outside 0-3.
     """
     span = _validated_span(max_span_ghz)
+    amplitude_cap = _validated_amplitude_cap(max_amplitude_sum)
     frequencies = {
         label: _validated_frequency(value, f"readout frequency of {label}")
         for label, value in readout_frequencies.items()
     }
+    amplitudes: dict[str, float] | None = None
+    if readout_amplitudes is not None:
+        missing = sorted(set(frequencies) - set(readout_amplitudes))
+        if missing:
+            raise ValueError(f"readout_amplitudes has no amplitude for {missing}")
+        amplitudes = {
+            label: _validated_amplitude(readout_amplitudes[label], f"readout amplitude of {label}")
+            for label in frequencies
+        }
     if mux_slots is None:
         slots = {label: index for index, label in enumerate(frequencies)}
     else:
@@ -262,12 +329,19 @@ def group_qubits_by_readout_band(
     if len(set(slots.values())) != len(slots):
         raise ValueError(f"MUX slots must be distinct, got {slots}")
 
+    def pair_fits(first: str, second: str) -> bool:
+        if abs(frequencies[first] - frequencies[second]) > span:
+            return False
+        if amplitudes is None or amplitude_cap is None:
+            return True
+        return amplitudes[first] + amplitudes[second] <= amplitude_cap
+
     by_slot = {slot: label for label, slot in slots.items()}
     diagonal: list[list[str]] = []
     diagonal_fits = True
     for first, second in ((0, MUX_SLOT_COUNT - 1), (1, MUX_SLOT_COUNT - 2)):
         pair = [by_slot[slot] for slot in (first, second) if slot in by_slot]
-        if len(pair) == 2 and not _fits([frequencies[label] for label in pair], span):
+        if len(pair) == 2 and not pair_fits(*pair):
             diagonal_fits = False
             diagonal.extend([[label] for label in pair])
         elif pair:
@@ -280,7 +354,7 @@ def group_qubits_by_readout_band(
     index = 0
     while index < len(ordered):
         pair = ordered[index : index + 2]
-        if len(pair) == 2 and _fits([frequencies[label] for label in pair], span):
+        if len(pair) == 2 and pair_fits(*pair):
             adjacent.append(pair)
             index += 2
         else:

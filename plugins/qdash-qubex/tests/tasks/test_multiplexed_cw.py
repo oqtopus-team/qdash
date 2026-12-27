@@ -274,6 +274,33 @@ def test_readout_groups_wider_than_the_span_are_scanned_apart() -> None:
     assert drive_contexts == [["Q00"], ["Q03"]]
 
 
+@pytest.mark.parametrize("mux_units", [None, [["Q00", "Q03"]]], ids=["single", "mux-units"])
+def test_readout_pair_over_the_amplitude_cap_is_scanned_apart(
+    mux_units: list[list[str]] | None,
+) -> None:
+    exp = _experiment()
+
+    results = multiplexed_scan_qubit_frequencies(
+        exp,
+        LABELS,
+        frequency_ranges=DRIVE,
+        control_amplitudes=dict.fromkeys(LABELS, 0.05),
+        readout_amplitudes={"Q00": 1.0, "Q03": 0.316},
+        readout_frequencies=READOUT_FREQUENCIES,
+        mux_slots=SLOTS,
+        mux_units=mux_units,
+    )
+
+    schedules = [call["schedule"] for call in exp.ctx.measurement.calls]
+    assert [sorted(schedule.labels) for schedule in schedules] == [["Q00", "RQ00"]] * 6 + [
+        ["Q03", "RQ03"]
+    ] * 4
+    # The split keeps each qubit's own readout amplitude.
+    assert results["Q00"]["readout_amplitude"] == 1.0
+    assert schedules[0].get_sequence("RQ00").values.max().real == pytest.approx(1.0)
+    assert schedules[-1].get_sequence("RQ03").values.max().real == pytest.approx(0.316)
+
+
 def test_simultaneous_drive_false_starts_readout_after_the_drive() -> None:
     exp = _experiment()
 
