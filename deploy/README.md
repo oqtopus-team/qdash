@@ -144,6 +144,26 @@ With `QDASH_VERSION=beta`, pick up newer images with
 `docker compose -f compose.yaml -f compose.<name>-emulator.yaml pull` and then `up -d` with the
 same options.
 
+Use one backend overlay at a time, `compose.qm.yaml` included. Each replaces the `api` image and
+`DEFAULT_BACKEND`, so with two, only the last one's API would run. Docker Compose itself accepts
+the combination; the deploy tasks of a checkout refuse it.
+
+Each file is an identical copy of `plugins/qdash-<name>/deploy/compose.yaml`, which a checkout
+runs from the repository root. To build the rest of the stack from source, put
+`deploy/compose.build.yaml` before the overlay, never after it:
+
+```bash
+docker compose -f compose.yaml -f deploy/compose.build.yaml \
+  -f plugins/qdash-qibocal-emulator/deploy/compose.yaml up -d --build
+```
+
+`api` and the backend's worker still run the published images there. Two variables look alike:
+
+| Variable | Used for | Values |
+| --- | --- | --- |
+| `QDASH_VERSION` | Tag of the published images the overlay pulls | `beta`, `latest` (default), or a release such as `1.13.0` |
+| `QDASH_WHEEL_VERSION` | Optional version of the QDash wheels `deploy/compose.build.yaml` builds | A PEP 440 version such as `1.13.0+local`; unset, the build derives one |
+
 To test changes to a plugin, build its images from a checkout under the names the overlay pulls,
 such as `ghcr.io/oqtopus-team/qdash-qibocal-emulator-worker:beta`, as the plugin's README
 describes (`plugins/qdash-qibocal-emulator/README.md`). `docker compose up -d` runs an image that
@@ -157,7 +177,8 @@ The `compose.qm.yaml` overlay adds the experimental `qm` backend
 Quantum Machines cluster described by a QuAM state. It follows the emulator overlays: it pulls
 `qdash-qm-api` and `qdash-qm-worker` under the same `QDASH_VERSION` tag, makes `qm` the default
 backend, and carries its `app/plugins.yaml` inline, with the backend on the `qm-pool` work pool
-of the `qm-worker` service (Python 3.12, `linux/amd64` and `linux/arm64`).
+of the `qm-worker` service (Python 3.12, `linux/amd64` and `linux/arm64`). That inline file
+replaces `./config.d` as the configuration override directory here too.
 
 The worker needs three settings, which the overlay refuses to start without. Set them in `.env`
 or the environment:
@@ -227,13 +248,15 @@ In a repository checkout, the two stacks share `.env` and the host data director
 switch between them without moving data. Switch in a maintenance window, with the running stack
 stopped and backed up, as
 [System Updates](https://oqtopus-team.github.io/qdash/user-guide/system-updates/#switch-between-source-and-published-images)
-describes. From the repository root, add `-f compose.override.yaml` last when you have that file:
+describes. Set `QDASH_WHEEL_VERSION` to a PEP 440 version such as `1.13.0+local` to
+override the source wheel version. From the repository root, add
+`-f compose.override.yaml` last when you have that file:
 
 ```bash
 # Published images; leave out --profile agent to run without the Agent
 docker compose -f compose.yaml --profile agent pull
 docker compose -f compose.yaml --profile agent up -d
-# Source build; first remove an image tag such as QDASH_VERSION=beta from .env
+# Source build
 docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build
 ```
 

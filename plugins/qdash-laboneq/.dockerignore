@@ -1,7 +1,7 @@
 # The images copy only pyproject.toml, README.md, src/, and examples/; keep caches out of the
 # context.
 tests/
-compose.laboneq.yaml
+deploy/
 **/__pycache__
 **/*.py[cod]
 **/.pytest_cache

@@ -73,7 +73,9 @@ package; reinstall it after each sync. Connecting the backend without the extra 
 ## Container images
 
 QDash publishes two images of this plugin under the same tags as the rest of the stack, for
-`linux/amd64` and `linux/arm64`; `deploy/compose.qm.yaml` runs them, as
+`linux/amd64` and `linux/arm64`. The overlay [`deploy/compose.yaml`](deploy/compose.yaml) in this
+directory runs them; an installation without a checkout downloads its identical copy
+`compose.qm.yaml`, as
 [the deploy guide](../../deploy/README.md#connect-a-quantum-machines-cluster) describes:
 
 | Image | Dockerfile | Contents |
@@ -81,7 +83,24 @@ QDash publishes two images of this plugin under the same tags as the rest of the
 | `qdash-qm-api` | `Dockerfile.api` | `qdash-api` plus the base package (no qm-qua or QuAM), so the API lists the tasks and the Workflow Editor offers the template |
 | `qdash-qm-worker` | `Dockerfile` | `qdash-worker-base-py312` plus the `worker` extra, on the `qm-pool` work pool |
 
-Both build from this directory alone. To run local changes, or to add quam-builder for a state
+In a checkout, run the overlay from the repository root, over the root `compose.yaml`:
+
+```bash
+QM_HOST=qm-server.example QM_CLUSTER_NAME=my_cluster QM_STATE_DIR=./quam_state \
+  docker compose -f compose.yaml -f plugins/qdash-qm/deploy/compose.yaml up -d
+```
+
+To run the rest of the stack from source, name `-f deploy/compose.build.yaml` before the overlay
+and add `--build`; `api` and `qm-worker` still run the published images. Use one backend overlay
+at a time. The overlay's inline `plugins.yaml` replaces `./config.d` as the configuration override
+directory of `api` and the workers, so no file there takes effect on them while the overlay is in
+use.
+
+`QDASH_VERSION` tags the published images, such as `beta`, `latest`, or `1.13.0`. The wheels
+that `deploy/compose.build.yaml` builds take their optional PEP 440 version, such as
+`1.13.0+local`, from `QDASH_WHEEL_VERSION` instead.
+
+Both images build from this directory alone. To run local changes, or to add quam-builder for a state
 built with it, build them from the repository root under the names the overlay pulls:
 
 ```bash

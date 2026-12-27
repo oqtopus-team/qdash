@@ -753,3 +753,111 @@ def test_mise_run_forwards_arguments_to_the_source_stack(checkout: Path) -> None
     assert run("build", "--", "api") == [f"{files} build api"]
     assert run("build", "--", "--no-cache") == [f"{files} build --no-cache"]
     assert run("deploy") == [UP]
+
+
+QM = "plugins/qdash-qm/deploy/compose.yaml"
+QBLOX = "plugins/qdash-qblox/deploy/compose.yaml"
+
+
+@pytest.mark.parametrize(
+    ("arguments", "expected"),
+    [
+        (["-f", "a.yaml", "--file", "b.yaml", "up"], ["a.yaml", "b.yaml"]),
+        (["-f=a.yaml", "--file=b.yaml", "-fc.yaml", "up"], ["a.yaml", "b.yaml", "c.yaml"]),
+        (["--profile", "agent", "-p", "lab", "--dry-run", "-f", "a.yaml", "up"], ["a.yaml"]),
+        # After the subcommand, -f is the subcommand's own flag.
+        (["logs", "-f", "api"], []),
+        (["--profile", "agent", "logs", "-f", "api"], []),
+        (["-f"], []),
+        ([], []),
+    ],
+)
+def test_the_files_named_before_the_subcommand_are_found(
+    monkeypatch: pytest.MonkeyPatch, arguments: list[str], expected: list[str]
+) -> None:
+    assert _load(monkeypatch).argument_files(arguments) == expected
+
+
+BUILD = SOURCE[1]
+TWO = "combine 2 backend overlays"
+LATE = "must precede the backend overlay"
+
+
+@pytest.mark.parametrize(
+    ("compose_file", "arguments", "expected"),
+    [
+        ("compose.yaml", ["up"], "COMPOSE_FILE=compose.yaml selects compose.yaml without"),
+        # -f makes Compose ignore COMPOSE_FILE, so only the -f files count.
+        ("compose.yaml", ["-f", "compose.yaml", "-f", BUILD, "up"], None),
+        ("compose.yaml", ["-f", "site.yaml", "up"], None),
+        (
+            f"compose.yaml:{BUILD}",
+            ["-f", "compose.yaml", "up"],
+            "the -f options select compose.yaml without",
+        ),
+        # Without COMPOSE_FILE the source files come first.
+        ("", ["-f", "site.yaml", "up"], None),
+    ],
+)
+def test_the_warning_follows_the_files_compose_loads(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    compose_file: str,
+    arguments: list[str],
+    expected: str | None,
+) -> None:
+    warning = _load(monkeypatch).bypass_warning(tmp_path, {"COMPOSE_FILE": compose_file}, arguments)
+    assert (warning is None) is (expected is None)
+    if expected is not None and warning is not None:
+        assert expected in warning
+
+
+@pytest.mark.parametrize(
+    ("compose_file", "arguments", "reason"),
+    [
+        (f"compose.yaml:{QM}:{QBLOX}", ["up"], TWO),
+        ("compose.yaml:deploy/compose.qm.yaml:compose.tergite-emulator.yaml", ["up"], TWO),
+        ("", ["-f", QM, "-f", "deploy/compose.qibocal-emulator.yaml", "up"], TWO),
+        (f"compose.yaml:{QM}", ["up"], None),
+        ("", ["-f", QM, "up"], None),
+        ("compose.yaml:deploy/compose.qm.yaml:DEPLOY/COMPOSE.TERGITE-EMULATOR.YAML", ["up"], TWO),
+        (f"compose.yaml:{QM}:{BUILD}", ["up"], LATE),
+        ("", ["-f", QM, "-f", BUILD, "up"], LATE),
+        (
+            "site.yaml",
+            ["-f", "compose.yaml", "-f", QM, "--file=DEPLOY/COMPOSE.BUILD.YAML", "up"],
+            LATE,
+        ),
+        (f"compose.yaml:{BUILD}:{QM}", ["up"], None),
+        # -f makes Compose ignore COMPOSE_FILE.
+        (f"compose.yaml:{QM}", ["-f", "compose.yaml", "-f", QBLOX, "up"], None),
+        (f"compose.yaml:{QM}:{BUILD}", ["-f", "compose.yaml", "-f", BUILD, "up"], None),
+    ],
+)
+def test_misused_backend_overlays_never_reach_docker(
+    checkout: Path, compose_file: str, arguments: list[str], reason: str | None
+) -> None:
+    result = subprocess.run(  # noqa: S603 - the script under test with a stub docker
+        [sys.executable, str(checkout / "scripts/source_compose.py"), *arguments],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=checkout,
+        env={
+            "PATH": f"{checkout.parent / 'bin'}{os.pathsep}/usr/bin:/bin",
+            "COMPOSE_FILE": compose_file,
+        },
+    )
+    assert result.returncode == int(reason is not None), result.stderr
+    assert ("docker compose" in result.stdout) is (reason is None)
+    for message in (TWO, LATE):
+        assert (message in result.stderr) is (message == reason)
+
+
+@pytest.mark.parametrize("name", ["deploy", "deploy-local", "deploy-local-emulator"])
+def test_the_deploy_tasks_refuse_two_backend_overlays(checkout: Path, name: str) -> None:
+    (checkout / ".env").write_text(f"COMPOSE_FILE=compose.yaml:{QM}:{QBLOX}\n")
+    result = _task(checkout, name, {})
+    assert result.returncode != 0
+    assert "combine 2 backend overlays" in result.stderr
+    assert "docker compose" not in result.stdout

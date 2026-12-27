@@ -14,7 +14,9 @@ from task_helpers import StoredCalibration, execute
 from qdash_qblox.backend import QbloxBackend, QbloxBackendOptions
 from qdash_qblox.tasks.one_qubit_coarse import CheckT1
 
-OVERLAY = Path(__file__).resolve().parents[1] / "deploy" / "compose.qblox.yaml"
+PLUGIN_DIR = Path(__file__).resolve().parents[1]
+OVERLAY = PLUGIN_DIR / "deploy" / "compose.yaml"
+ROOT_COMPOSE = PLUGIN_DIR.parents[1] / "compose.yaml"
 # Compose's ${VAR}, ${VAR:-default}, and ${VAR:?error} forms, the only ones the overlay uses.
 _VARIABLE = re.compile(r"\$\{(?P<name>\w+)(?::(?P<op>[-?])(?P<arg>[^}]*))?\}")
 
@@ -32,11 +34,23 @@ def _interpolate(text: str, environment: dict[str, str]) -> str:
     return _VARIABLE.sub(value, text)
 
 
+def load_overlay() -> dict[str, Any]:
+    """The overlay, with its !override mappings read as plain ones."""
+    yaml = pytest.importorskip("yaml")
+
+    class ComposeLoader(yaml.SafeLoader):
+        pass
+
+    ComposeLoader.add_constructor(
+        "!override", lambda loader, node: loader.construct_mapping(node, deep=True)
+    )
+    return yaml.load(OVERLAY.read_text(encoding="utf-8"), Loader=ComposeLoader)
+
+
 def overlay_options(**environment: str) -> dict[str, Any]:
     """The qblox backend options the overlay's plugins.yaml gives under ``environment``."""
     yaml = pytest.importorskip("yaml")
-    overlay = yaml.safe_load(OVERLAY.read_text(encoding="utf-8"))
-    content = _interpolate(overlay["configs"]["qblox-plugins"]["content"], environment)
+    content = _interpolate(load_overlay()["configs"]["qblox-plugins"]["content"], environment)
     options = yaml.safe_load(content)["backends"]["qblox"]["options"]
     # The worker mounts QBLOX_CONFIG_DIR, by default the dummy examples, at /qblox-config.
     for key in ("hardware_config", "quantum_device"):
@@ -79,3 +93,24 @@ def test_a_dummy_cluster_is_opt_in_and_refused_in_hardware_mode():
         QbloxBackendOptions.from_mapping(
             overlay_options(QBLOX_MODE="hardware", QBLOX_DUMMY_CLUSTER="true")
         )
+
+
+def test_the_overlay_s_relative_paths_exist_from_the_repository_root():
+    # Compose resolves them against the directory of the first file, the root compose.yaml.
+    yaml = pytest.importorskip("yaml")
+    root = ROOT_COMPOSE.parent
+    services = load_overlay()["services"]
+
+    extends = services["qblox-worker"]["extends"]
+    base = yaml.safe_load((root / extends["file"]).read_text(encoding="utf-8"))
+    assert extends["service"] in base["services"]
+    for name in ("api", "qblox-worker"):
+        build = services[name]["build"]
+        assert (root / build["context"]).resolve() == PLUGIN_DIR
+        assert (PLUGIN_DIR / build.get("dockerfile", "Dockerfile")).is_file()
+        assert services[name]["pull_policy"] == "build"
+    [config_dir] = [
+        volume for volume in services["qblox-worker"]["volumes"] if "QBLOX_CONFIG_DIR" in volume
+    ]
+    source = _interpolate(config_dir, {}).removesuffix(":/qblox-config:ro")
+    assert (root / source).resolve() == DUMMY_DIR.resolve()

@@ -1,7 +1,8 @@
 # Overlay that adds the experimental laboneq (Zurich Instruments LabOne Q) backend to
-# deploy/compose.yaml; see README.md. Run it from the repository root:
-#   docker compose --env-file deploy/.env -f deploy/compose.yaml \
-#     -f plugins/qdash-laboneq/compose.laboneq.yaml up -d --build
+# the repository-root compose.yaml; see plugins/qdash-laboneq/README.md. Run it from the
+# repository root, after deploy/compose.build.yaml when that is used too:
+#   docker compose -f compose.yaml -f plugins/qdash-laboneq/deploy/compose.yaml up -d --build
+# Use one backend overlay at a time; each replaces the api image and DEFAULT_BACKEND.
 # The images are not published: the overlay builds them from plugins/qdash-laboneq on top of
 # the QDash images under the same QDASH_VERSION tag as the rest of the stack.
 # - api: qdash-api plus the plugin's base package (no laboneq), so the API lists the backend's
@@ -15,18 +16,19 @@
 # start and merges LABONEQ_PLUGINS over its app/plugins.yaml there (mappings by key, the
 # LabOne Q values winning), and api and both workers read that copy. Run
 # `docker compose ... up -d` again after changing either file.
-# Compose resolves the relative paths below, extends included, against deploy/, the first
-# file's directory.
+# Compose resolves the relative paths below, extends included, against the repository root, the
+# directory of the first file.
 
 services:
   laboneq-config:
     # Runs once per `up`: writes the combined override tree, then exits.
     build: &laboneq-api-build
-      context: ../plugins/qdash-laboneq
+      context: ./plugins/qdash-laboneq
       dockerfile: Dockerfile.api
       args:
         QDASH_API_IMAGE: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-api:${QDASH_VERSION:-latest}
     image: qdash-laboneq-api:${QDASH_VERSION:-latest}
+    pull_policy: build
     # Root only to write the fresh volume; the files it writes are world-readable.
     user: "0"
     restart: "no"
@@ -47,8 +49,11 @@ services:
         target: /laboneq/plugins.yaml
 
   api:
-    build: *laboneq-api-build
+    # !override drops the build target and arguments deploy/compose.build.yaml sets for api.
+    build: !override
+      <<: *laboneq-api-build
     image: qdash-laboneq-api:${QDASH_VERSION:-latest}
+    pull_policy: build
     environment: &laboneq-environment
       DEFAULT_BACKEND: laboneq
       QDASH_CONFIG_OVERRIDE_DIR: /app/laboneq-config
@@ -70,17 +75,18 @@ services:
       file: compose.yaml
       service: user-flow-worker
     build:
-      context: ../plugins/qdash-laboneq
+      context: ./plugins/qdash-laboneq
       args:
         QDASH_WORKER_BASE: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-worker-base-py312:${QDASH_VERSION:-latest}
     image: qdash-laboneq-worker:${QDASH_VERSION:-latest}
+    pull_policy: build
     environment: *laboneq-environment
     depends_on: *laboneq-config-ready
     volumes:
       - laboneq-config:/app/laboneq-config:ro
       - laboneq-worker-logs:/app/logs
       # Device setup descriptor and serialized QPU of a lab setup, read-only.
-      - ${LABONEQ_CONFIG_DIR:-../plugins/qdash-laboneq/examples/hardware}:/laboneq_config:ro
+      - ${LABONEQ_CONFIG_DIR:-./plugins/qdash-laboneq/examples/hardware}:/laboneq_config:ro
       # Exported QPU versions and their audit log, kept across container restarts.
       - laboneq-exports:/laboneq_exports
       # The cross-process setup lock; point it at a directory other users of the instruments
@@ -91,7 +97,7 @@ configs:
   # Merged over the deployment's and the image's app/plugins.yaml; keys not set here keep
   # their values.
   laboneq-plugins:
-    file: ${LABONEQ_PLUGINS:-../plugins/qdash-laboneq/examples/emulation/plugins.yaml}
+    file: ${LABONEQ_PLUGINS:-./plugins/qdash-laboneq/examples/emulation/plugins.yaml}
 
 volumes:
   laboneq-config:

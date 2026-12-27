@@ -1,5 +1,6 @@
 # The image copies only pyproject.toml, README.md, and src/; keep caches out of the context.
 tests/
+deploy/
 **/__pycache__
 **/*.py[cod]
 **/.pytest_cache

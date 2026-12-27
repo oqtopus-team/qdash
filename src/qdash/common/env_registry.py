@@ -209,8 +209,10 @@ def _specs() -> tuple[EnvVarSpec, ...]:
         s("METRIC_RUNNER_SOCKET", "api", ("api",), default="/run/metric-runner/metric.sock",
           kind="path", description="Unix socket of the isolated metric script runner"),
         s("QDASH_VERSION", "compose", ("compose",), default="latest",
-          description="Image tag of the published qdash-* images; in a source build, the PEP "
-          "440 version of the wheels"),
+          description="Image tag of the published qdash-* images, such as beta or latest"),
+        s("QDASH_WHEEL_VERSION", "compose", ("compose",),
+          description="PEP 440 version of the qdash wheels deploy/compose.build.yaml builds; "
+          "unset, the build derives one"),
         s("QDASH_LOCAL_IMAGE_TAG", "compose", ("compose",), default="local",
           description="Tag of the images deploy/compose.build.yaml builds from source"),
         s("QDASH_BUILD_REVISION", "compose", ("compose",), default="",

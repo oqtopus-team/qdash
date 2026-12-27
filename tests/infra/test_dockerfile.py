@@ -227,7 +227,7 @@ def test_unset_version_satisfies_the_plugin_sdk_requirement() -> None:
     assert sdk.specifier.contains(version)
     compose = load(BUILD_COMPOSE)["services"]
     for service in COMPOSE_TARGETS:
-        assert compose[service]["build"]["args"]["QDASH_VERSION"] == "${QDASH_VERSION:-}"
+        assert compose[service]["build"]["args"]["QDASH_VERSION"] == "${QDASH_WHEEL_VERSION:-}"
 
 
 @pytest.mark.parametrize("released", ["1.12.3b1", "1.12.3b1859", "1.12.3", "1.13.0", "1.13.1b42"])
@@ -464,7 +464,7 @@ def test_compose_builds_the_root_dockerfile_without_source_mounts(
         "dockerfile": "./Dockerfile",
         "target": target,
         "args": {
-            "QDASH_VERSION": "${QDASH_VERSION:-}",
+            "QDASH_VERSION": "${QDASH_WHEEL_VERSION:-}",
             "QDASH_DEFAULT_BACKEND": "${DEFAULT_BACKEND:-}",
         },
         "labels": {"org.opencontainers.image.revision": "${QDASH_BUILD_REVISION:-}"},

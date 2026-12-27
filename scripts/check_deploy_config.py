@@ -15,6 +15,11 @@
   directory under ``./data``) is absent or empty. Compose would mount the empty new default and
   the stack would start without that data. ``scripts/migrate-layout.sh`` moves the directories;
   setting the variable in ``.env``, even to the legacy path, keeps them where they are.
+- Compose files (``COMPOSE_FILE``, or the ``--file`` options given here) that combine the overlays
+  of two backends. Each replaces the ``api`` image and ``DEFAULT_BACKEND``, so Compose would
+  silently run the API of the last one only.
+- Compose files that name ``deploy/compose.build.yaml`` after a backend overlay, whose API image
+  the source build would replace.
 
 Each value is resolved the way Docker Compose resolves it: a variable set in the shell wins
 over ``.env``, even when it is empty, ``COMPOSE_ENV_FILES`` and ``COMPOSE_DISABLE_ENV_FILE``
@@ -569,6 +574,96 @@ def legacy_layout_errors(
     return [LEGACY_LAYOUT_MESSAGE.format(findings="\n".join(findings), example=example)]
 
 
+# The published overlays, which deploy/ also holds under these names for a standalone directory.
+PUBLISHED_OVERLAYS = {
+    f"compose.{backend}.yaml": backend for backend in ("qm", "qibocal-emulator", "tergite-emulator")
+}
+PLUGIN_PREFIX = "qdash-"
+MULTIPLE_BACKENDS_MESSAGE = (
+    "The Compose files combine {count} backend overlays ({files}), but a stack supports one: each "
+    "overlay replaces the api image and DEFAULT_BACKEND, so only the last one would take effect. "
+    "Keep one of them in COMPOSE_FILE or the -f options and remove the others."
+)
+
+BUILD_OVERLAY = "deploy/compose.build.yaml"
+BUILD_ORDER_MESSAGE = (
+    "{build} comes after the backend overlay {overlay}, so its api build would replace the "
+    "backend's API image. deploy/compose.build.yaml must precede the backend overlay: put it right "
+    "after compose.yaml in COMPOSE_FILE or the -f options."
+)
+
+
+def compose_file_names(settings: Mapping[str, str]) -> list[str]:
+    """The files ``COMPOSE_FILE`` names, split as Compose splits it; empty when it is unset."""
+    separator = settings.get("COMPOSE_PATH_SEPARATOR") or os.pathsep
+    return [name for name in settings.get("COMPOSE_FILE", "").split(separator) if name]
+
+
+def same_file(path: Path, other: Path) -> bool:
+    """Whether both name one file, on a case-insensitive file system and through links too.
+
+    A file that is missing is compared by name, ignoring case.
+    """
+    try:
+        return os.path.samefile(path, other)
+    except OSError:
+        return os.path.normpath(path).casefold() == os.path.normpath(other).casefold()
+
+
+def _backend_by_name(path: Path) -> str | None:
+    """The backend whose overlay has the name of ``path``, ignoring case."""
+    parts = [part.casefold() for part in path.parts[-4:]]
+    if parts[-1] in PUBLISHED_OVERLAYS:
+        return PUBLISHED_OVERLAYS[parts[-1]]
+    match parts:
+        case ["plugins", plugin, "deploy", "compose.yaml"] if plugin.startswith(PLUGIN_PREFIX):
+            return plugin.removeprefix(PLUGIN_PREFIX)
+    return None
+
+
+def overlay_backend(name: str, project_dir: Path) -> str | None:
+    """The backend whose overlay the Compose file ``name`` is, or None for any other file.
+
+    An overlay is ``plugins/qdash-<backend>/deploy/compose.yaml``, or a published overlay under
+    its ``compose.<backend>.yaml`` name in any directory. Another name for one of the project's
+    overlays, such as a link, counts as that overlay.
+    """
+    path = Path(os.path.normpath(project_dir.absolute() / name))
+    backend = _backend_by_name(path) or _backend_by_name(path.resolve())
+    if backend is not None or not path.exists():
+        return backend
+    known = [
+        *project_dir.glob(f"plugins/{PLUGIN_PREFIX}*/deploy/compose.yaml"),
+        *(project_dir / "deploy" / overlay for overlay in PUBLISHED_OVERLAYS),
+    ]
+    return next((_backend_by_name(entry) for entry in known if same_file(path, entry)), None)
+
+
+def is_build_overlay(name: str, project_dir: Path) -> bool:
+    """Whether the Compose file ``name`` is the source-build overlay of the project."""
+    return same_file(project_dir.absolute() / name, project_dir.absolute() / BUILD_OVERLAY)
+
+
+def backend_overlay_errors(project_dir: Path, files: Sequence[str]) -> list[str]:
+    """Return a message for each way ``files``, in Compose's order, misuse backend overlays.
+
+    They hold the overlays of more than one backend, or the source build after an overlay. Both
+    copies of one backend's overlay are identical, so naming both is harmless.
+    """
+    errors: list[str] = []
+    overlays = [(name, overlay_backend(name, project_dir)) for name in files]
+    chosen = [name for name, backend in overlays if backend is not None]
+    count = len({backend for _, backend in overlays if backend is not None})
+    if count > 1:
+        errors.append(MULTIPLE_BACKENDS_MESSAGE.format(count=count, files=", ".join(chosen)))
+    if chosen:
+        after = files[files.index(chosen[0]) + 1 :]
+        late = next((name for name in after if is_build_overlay(name, project_dir)), None)
+        if late is not None:
+            errors.append(BUILD_ORDER_MESSAGE.format(build=late, overlay=chosen[0]))
+    return errors
+
+
 def main(argv: list[str] | None = None) -> int:
     """Exit 1 with a migration hint for each retired setting in effect."""
     parser = argparse.ArgumentParser(
@@ -585,6 +680,13 @@ def main(argv: list[str] | None = None) -> int:
         help="do not check DEFAULT_BACKEND, for a task that sets it itself",
     )
     parser.add_argument("--prebuilt", action="store_true", help="check the standard release images")
+    parser.add_argument(
+        "-f",
+        "--file",
+        action="append",
+        default=[],
+        help="a Compose file the deploy names with -f, which replaces COMPOSE_FILE; repeatable",
+    )
     args = parser.parse_args(argv)
     if args.env_file is None:
         project_dir = Path.cwd()
@@ -600,6 +702,11 @@ def main(argv: list[str] | None = None) -> int:
     settings = compose_environment(env_files, os.environ)
     errors = legacy_tasks_path_errors(project_dir, settings)
     errors += legacy_layout_errors(project_dir, env_files, settings)
+    files = args.file
+    if not files and not args.prebuilt:
+        # `task deploy-image` names its own file with -f, so Compose ignores COMPOSE_FILE there.
+        files = compose_file_names(settings)
+    errors += backend_overlay_errors(project_dir, files)
     if not args.skip_default_backend:
         backend = settings.get("DEFAULT_BACKEND")
         if backend == RETIRED_BACKEND:

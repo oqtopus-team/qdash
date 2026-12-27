@@ -371,3 +371,140 @@ def test_a_missing_named_env_file_stops_the_deploy(
 def test_the_default_env_file_is_optional(tmp_path: Path, shell: dict[str, str]) -> None:
     result = _preflight(tmp_path, shell)
     assert result.returncode == 0, result.stderr
+
+
+QM = "plugins/qdash-qm/deploy/compose.yaml"
+QBLOX = "plugins/qdash-qblox/deploy/compose.yaml"
+
+
+@pytest.mark.parametrize(
+    ("name", "backend"),
+    [
+        (QM, "qm"),
+        (f"./{QBLOX}", "qblox"),
+        ("plugins/qdash-laboneq/deploy/compose.yaml", "laboneq"),
+        ("/srv/qdash/plugins/qdash-tergite-emulator/deploy/compose.yaml", "tergite-emulator"),
+        ("deploy/compose.qm.yaml", "qm"),
+        ("compose.qibocal-emulator.yaml", "qibocal-emulator"),
+        ("/srv/qdash/compose.tergite-emulator.yaml", "tergite-emulator"),
+        ("DEPLOY/COMPOSE.TERGITE-EMULATOR.YAML", "tergite-emulator"),
+        ("Plugins/QDash-QM/deploy/Compose.yaml", "qm"),
+        ("deploy/../plugins/./qdash-qm/deploy/compose.yaml", "qm"),
+        ("compose.yaml", None),
+        ("deploy/compose.yaml", None),
+        ("deploy/compose.build.yaml", None),
+        ("compose.override.yaml", None),
+    ],
+)
+def test_backend_overlays_are_recognized(tmp_path: Path, name: str, backend: str | None) -> None:
+    assert cdc.overlay_backend(name, tmp_path) == backend
+
+
+def test_an_overlay_is_recognized_from_its_own_directory(tmp_path: Path) -> None:
+    project = tmp_path / "plugins/qdash-qm/deploy"
+    assert cdc.overlay_backend("compose.yaml", project) == "qm"
+
+
+@pytest.mark.parametrize(
+    ("files", "refused"),
+    [
+        (["compose.yaml", QM, QBLOX], True),
+        (["compose.yaml", "compose.qm.yaml", "compose.tergite-emulator.yaml"], True),
+        (["compose.yaml", "deploy/compose.qibocal-emulator.yaml", QM], True),
+        (["compose.yaml", "deploy/compose.build.yaml", QM], False),
+        # Two identical copies of one overlay do not conflict.
+        (["compose.yaml", "deploy/compose.qm.yaml", QM], False),
+        (["compose.yaml"], False),
+        ([], False),
+    ],
+)
+@pytest.mark.parametrize("source", ["env", "shell", "option"])
+def test_two_backend_overlays_are_refused(
+    tmp_path: Path, files: list[str], source: str, *, refused: bool
+) -> None:
+    compose_file = f"COMPOSE_FILE={':'.join(files)}\n"
+    (tmp_path / ".env").write_text(compose_file if source == "env" else "")
+    shell = {"COMPOSE_FILE": ":".join(files)} if source == "shell" else {}
+    options = [part for name in files for part in ("-f", name)] if source == "option" else []
+    result = subprocess.run(  # noqa: S603 - the script under test
+        [sys.executable, str(SCRIPT), *options],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=tmp_path,
+        env={"PATH": os.environ["PATH"], **shell},
+    )
+    assert result.returncode == int(refused), result.stderr
+    assert ("combine 2 backend overlays" in result.stderr) is refused
+    if refused:
+        assert all(name in result.stderr for name in files[1:])
+        assert "Keep one of them" in result.stderr
+
+
+def test_the_compose_path_separator_splits_the_files(tmp_path: Path) -> None:
+    settings = {"COMPOSE_FILE": f"compose.yaml,{QM},{QBLOX}", "COMPOSE_PATH_SEPARATOR": ","}
+    files = cdc.compose_file_names(settings)
+    assert files == ["compose.yaml", QM, QBLOX]
+    assert len(cdc.backend_overlay_errors(tmp_path, files)) == 1
+
+
+def test_the_prebuilt_check_ignores_compose_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`task deploy-image` names its own file with -f, so Compose does not read COMPOSE_FILE."""
+    (tmp_path / ".env").write_text(f"COMPOSE_FILE=compose.yaml:{QM}:{QBLOX}\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("COMPOSE_FILE", raising=False)
+    assert cdc.main([]) == 1
+    assert cdc.main(["--prebuilt"]) == 0
+
+
+BUILD = "deploy/compose.build.yaml"
+
+
+@pytest.mark.parametrize(
+    ("files", "refused"),
+    [
+        (["compose.yaml", QM, BUILD], True),
+        (["compose.yaml", "deploy/compose.qm.yaml", "site.yaml", f"./{BUILD}"], True),
+        (["compose.yaml", "compose.qibocal-emulator.yaml", "DEPLOY/COMPOSE.BUILD.YAML"], True),
+        (["compose.yaml", BUILD, QM, BUILD], True),
+        (["compose.yaml", BUILD, QM, "compose.override.yaml"], False),
+        (["compose.yaml", BUILD], False),
+    ],
+)
+@pytest.mark.parametrize("source", ["COMPOSE_FILE", "-f"])
+def test_the_build_overlay_after_a_backend_overlay_is_refused(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    files: list[str],
+    source: str,
+    *,
+    refused: bool,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("COMPOSE_FILE", raising=False)
+    options = [part for name in files for part in ("-f", name)]
+    if source == "COMPOSE_FILE":
+        (tmp_path / ".env").write_text(f"COMPOSE_FILE={os.pathsep.join(files)}\n")
+        options = []
+    assert cdc.main(options) == int(refused)
+    assert ("must precede the backend overlay" in capsys.readouterr().err) is refused
+
+
+def test_links_to_the_overlays_are_recognized(tmp_path: Path) -> None:
+    for name in (QM, "deploy/compose.tergite-emulator.yaml", BUILD):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text("services: {}\n")
+    (tmp_path / "linked.yaml").symlink_to(tmp_path / QM)
+    # A hard link has no other name to resolve to, only the same file.
+    (tmp_path / "hard.yaml").hardlink_to(tmp_path / "deploy/compose.tergite-emulator.yaml")
+    (tmp_path / "source.yaml").symlink_to(tmp_path / BUILD)
+    (tmp_path / "site.yaml").write_text("services: {}\n")
+
+    assert cdc.overlay_backend("linked.yaml", tmp_path) == "qm"
+    assert cdc.overlay_backend("hard.yaml", tmp_path) == "tergite-emulator"
+    assert cdc.overlay_backend("site.yaml", tmp_path) is None
+    assert cdc.is_build_overlay("source.yaml", tmp_path)
+    assert not cdc.is_build_overlay("site.yaml", tmp_path)

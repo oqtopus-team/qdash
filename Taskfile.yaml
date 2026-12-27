@@ -865,7 +865,7 @@ tasks:
         fi
 
   # Refuses DEFAULT_BACKEND=fake, a CALIB_TASKS_PATH that names the old built-in task
-  # directory, and a legacy data directory (./calib_data and so on) that the new ./data
+  # directory, a COMPOSE_FILE with misused backend overlays, and a legacy data directory (./calib_data and so on) that the new ./data
   # defaults would hide, resolving each setting as Compose does: the shell first, then .env
   # with its quoting and ${VAR} interpolation.
   check-env-config:

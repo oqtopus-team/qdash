@@ -167,8 +167,12 @@ def test_image_stacks_follow_the_registry_and_version(stack: str) -> None:
     [
         ({}, "local"),
         ({"QDASH_VERSION": "1.13.0"}, "local"),
+        # Tags of published images; the wheel build rejects the first two as versions.
+        ({"QDASH_VERSION": "beta"}, "local"),
+        ({"QDASH_VERSION": "latest"}, "local"),
         # A PEP 440 local version is a valid wheel version but not a valid image tag.
-        ({"QDASH_VERSION": "1.13.0+local"}, "local"),
+        ({"QDASH_WHEEL_VERSION": "1.13.0+local"}, "local"),
+        ({"QDASH_VERSION": "beta", "QDASH_WHEEL_VERSION": "1.13.0+local"}, "local"),
         ({"QDASH_VERSION": "1.13.0", "QDASH_LOCAL_IMAGE_TAG": "lab"}, "lab"),
     ],
 )
@@ -186,7 +190,7 @@ def test_the_source_stack_builds_local_images_and_never_pulls_them(
         assert services[name]["build"]["context"] == str(REPO_ROOT), name
     for name in ("api", "user-flow-worker"):
         assert services[name]["build"]["args"]["QDASH_VERSION"] == settings.get(
-            "QDASH_VERSION", ""
+            "QDASH_WHEEL_VERSION", ""
         ), name
 
 

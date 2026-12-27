@@ -6,16 +6,20 @@
 #
 # `pull_policy: build` rebuilds on every `up` (cached when unchanged), so the local tags are
 # never pulled and `git pull && up -d` never runs stale code.
-# QDASH_LOCAL_IMAGE_TAG names the local tag; QDASH_VERSION only versions the wheels, because a
-# PEP 440 version such as 1.13.0+local is not a valid image tag.
+# Three variables, all optional:
+# - QDASH_LOCAL_IMAGE_TAG tags the images built here (default local).
+# - QDASH_WHEEL_VERSION versions the qdash wheels inside them, as a PEP 440 version such as
+#   1.13.0+local, which is not a valid image tag. Empty, the build derives one.
+# - QDASH_VERSION is the tag of published images, such as beta, latest, or 1.13.0. Nothing built
+#   here uses it; a backend overlay does, for the images it pulls or builds on.
 #
 # QDASH_BUILD_REVISION is the commit recorded in the images, under the label the published images
 # carry too. scripts/source_compose.py sets it to the checked-out commit; it is empty otherwise.
 #
-# Backend overlays do not combine with this file yet. Until Phase 3 of issue #2709 moves them,
-# layer deploy/compose.qm.yaml, deploy/compose.qibocal-emulator.yaml,
-# deploy/compose.tergite-emulator.yaml, plugins/qdash-laboneq/compose.laboneq.yaml, and
-# plugins/qdash-qblox/deploy/compose.qblox.yaml over deploy/compose.yaml instead.
+# One backend overlay, plugins/qdash-<name>/deploy/compose.yaml, may follow this file. It replaces
+# the api build with the plugin's API image, so the API runs that image and not this checkout's
+# source; the other services keep the builds below.
+
 x-build-labels: &build-labels
   org.opencontainers.image.revision: ${QDASH_BUILD_REVISION:-}
 services:
@@ -39,8 +43,8 @@ services:
       target: api
       labels: *build-labels
       args:
-        # When set, versions the qdash wheels (PEP 440, for example 1.13.0).
-        QDASH_VERSION: ${QDASH_VERSION:-}
+        # PEP 440 only: an image tag such as beta would fail the wheel build.
+        QDASH_VERSION: ${QDASH_WHEEL_VERSION:-}
         QDASH_DEFAULT_BACKEND: ${DEFAULT_BACKEND:-}
     volumes:
       - ./config:/app/config # QDash app/domain/agent config files
@@ -65,7 +69,7 @@ services:
       target: worker
       labels: *build-labels
       args:
-        QDASH_VERSION: ${QDASH_VERSION:-}
+        QDASH_VERSION: ${QDASH_WHEEL_VERSION:-}
         QDASH_DEFAULT_BACKEND: ${DEFAULT_BACKEND:-}
     volumes:
       - ./config:/app/config # QDash app/domain/agent config files

@@ -71,7 +71,10 @@ The build context carries no Git metadata, so the wheel versions come from `QDAS
 packages of the same commit get: `1.13.0` for a release and `1.13.1b42` for a beta. The image
 tags keep the npm spelling, such as `1.13.1-beta.42`, which is not a PEP 440 version.
 
-Left empty, as in `deploy/compose.build.yaml` without `QDASH_VERSION` in `.env`, the build reads the
+`deploy/compose.build.yaml` fills this build argument from `QDASH_WHEEL_VERSION`, not from the
+`QDASH_VERSION` of `.env`, which is the tag of published images and may be `beta` or `latest`.
+
+Left empty, as in `deploy/compose.build.yaml` without `QDASH_WHEEL_VERSION`, the build reads the
 `qdash-plugin-sdk>=` floor from `qdash-app`'s dependencies in `pyproject.toml` and adds a local
 label, for example `1.12.3b0+local`. The floor is a `b0` pre-release, so every one of these
 versions, betas included, satisfies `qdash-app`'s own requirement, and uv keeps the installed SDK
