@@ -26,6 +26,10 @@ vi.mock("@/features/settings/AppearanceSettingsPanel", () => ({
   AppearanceSettingsPanel: () => null,
 }));
 
+vi.mock("@/features/project-import/ProjectExportPanel", () => ({
+  ProjectExportPanel: () => null,
+}));
+
 vi.mock("@/features/project-import/ProjectImportPanel", () => ({
   ProjectImportPanel: () => null,
 }));

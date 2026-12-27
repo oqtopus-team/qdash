@@ -1,10 +1,10 @@
 import type { Control } from "react-hook-form";
 import { useWatch } from "react-hook-form";
 
-import { useListChips } from "@/client/chip/chip";
 import type { ProjectResponse } from "@/schemas";
 
 import { resolveSourceSelection, type ProjectImportFormValues } from "./projectImportForm";
+import { useProjectChipIds } from "./useProjectChipIds";
 
 /**
  * The source the form shows: the user's choice, or the only eligible project or chip when
@@ -22,24 +22,12 @@ export function useProjectImportSource(
     sourceProjects.map((project) => project.project_id),
   );
 
-  // /chips reads the project from X-Project-Id, so the key must carry the source project.
-  const chipsQuery = useListChips({
-    query: {
-      queryKey: ["/chips", "project-import-source", sourceProjectId],
-      enabled: sourceProjectId !== "",
-      retry: false,
-    },
-    request: { headers: { "X-Project-Id": sourceProjectId } },
-  });
-  const chipIds =
-    sourceProjectId === "" ? [] : (chipsQuery.data?.data.chips ?? []).map((chip) => chip.chip_id);
+  const chips = useProjectChipIds(sourceProjectId);
 
   return {
     sourceProjectId,
-    sourceChipId: resolveSourceSelection(chosenChipId, chipIds),
-    chipIds,
-    chipsLoading: chipsQuery.isLoading,
-    chipsError: chipsQuery.isError,
+    sourceChipId: resolveSourceSelection(chosenChipId, chips.chipIds),
+    ...chips,
   };
 }
 

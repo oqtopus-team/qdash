@@ -4,6 +4,7 @@ import { useListProjectImports } from "@/client/projects/projects";
 import { formatDateTime } from "@/lib/utils/datetime";
 
 import { DisclosureButton } from "./DisclosureButton";
+import { importSourceProjectName } from "./projectImportForm";
 
 interface ProjectImportHistoryProps {
   projectId: string;
@@ -66,7 +67,13 @@ export function ProjectImportHistory({
         <>
           {!expanded && (
             <p className="text-xs break-words text-base-content/60">
-              Latest: {projectName(latest.source_project_id)} / {latest.source_chip_id} into{" "}
+              Latest:{" "}
+              {latest.source_kind === "archive" && (
+                <>
+                  <span className="badge badge-outline badge-xs">ZIP</span>{" "}
+                </>
+              )}
+              {importSourceProjectName(latest, projectName)} / {latest.source_chip_id} into{" "}
               {latest.target_chip_id}, {formatDateTime(latest.imported_at)}
             </p>
           )}
@@ -94,8 +101,16 @@ export function ProjectImportHistory({
                   <tr key={record.import_id}>
                     <td className="whitespace-nowrap">{formatDateTime(record.imported_at)}</td>
                     <td>
-                      {projectName(record.source_project_id)} /{" "}
+                      {record.source_kind === "archive" && (
+                        <span className="badge badge-outline badge-sm mr-2">ZIP</span>
+                      )}
+                      {importSourceProjectName(record, projectName)} /{" "}
                       <span className="font-mono">{record.source_chip_id}</span>
+                      {record.exported_at && (
+                        <p className="text-xs text-base-content/60">
+                          Exported {formatDateTime(record.exported_at)}
+                        </p>
+                      )}
                     </td>
                     <td className="font-mono">{record.target_chip_id}</td>
                     <td>{record.actor}</td>

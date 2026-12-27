@@ -3,9 +3,15 @@ import { useState } from "react";
 import { ArrowRight } from "lucide-react";
 
 import { formatParameterValue } from "@/lib/formatParameterValue";
-import type { ProjectImportPreviewItem, ProjectImportPreviewResponse } from "@/schemas";
+import { formatDateTime } from "@/lib/utils/datetime";
+import type {
+  ProjectArchiveImportPreviewResponse,
+  ProjectImportPreviewItem,
+  ProjectImportPreviewResponse,
+} from "@/schemas";
 
 import { DisclosureButton } from "./DisclosureButton";
+import { importSourceProjectName } from "./projectImportForm";
 
 type Action = ProjectImportPreviewItem["action"];
 
@@ -158,9 +164,9 @@ function PreviewDetails({ preview }: { preview: ProjectImportPreviewResponse }) 
 }
 
 interface ProjectImportPreviewProps {
-  preview: ProjectImportPreviewResponse;
-  sourceProjectName: string;
-  destinationProjectName: string;
+  preview: ProjectImportPreviewResponse | ProjectArchiveImportPreviewResponse;
+  /** Name of a project of this deployment. */
+  projectName: (projectId: string) => string;
   /** The form no longer matches the previewed selection. */
   stale: boolean;
   importing: boolean;
@@ -173,12 +179,13 @@ interface ProjectImportPreviewProps {
  */
 export function ProjectImportPreview({
   preview,
-  sourceProjectName,
-  destinationProjectName,
+  projectName,
   stale,
   importing,
   onImport,
 }: ProjectImportPreviewProps) {
+  const archive =
+    "source_kind" in preview && preview.source_kind === "archive" ? preview : undefined;
   const [showDetails, setShowDetails] = useState(false);
   const conflicts = preview.counts.conflict_count ?? 0;
   const overwrite = preview.conflict_policy === "overwrite";
@@ -214,18 +221,26 @@ export function ProjectImportPreview({
           Import preview
         </h3>
         <p className="flex flex-wrap items-center gap-2 text-sm">
+          {archive && <span className="badge badge-outline badge-sm">ZIP</span>}
           <span className="min-w-0 break-words">
-            {sourceProjectName} / <span className="font-mono">{preview.source_chip_id}</span>
+            {importSourceProjectName(preview, projectName)} /{" "}
+            <span className="font-mono">{preview.source_chip_id}</span>
           </span>
           <ArrowRight className="size-4 shrink-0 text-base-content/60" aria-hidden="true" />
           <span className="sr-only">to</span>
           <span className="min-w-0 break-words">
-            {destinationProjectName} / <span className="font-mono">{preview.target_chip_id}</span>
+            {projectName(preview.destination_project_id)} /{" "}
+            <span className="font-mono">{preview.target_chip_id}</span>
           </span>
           {!preview.target_chip_exists && (
             <span className="badge badge-info badge-soft badge-sm">New chip</span>
           )}
         </p>
+        {archive && (
+          <p className="text-sm text-base-content/70">
+            Exported {formatDateTime(archive.exported_at)}
+          </p>
+        )}
         <ul aria-label="Preview counts" className="flex flex-wrap gap-2">
           {ACTIONS.map((action) => {
             const count = itemCount(preview, action);

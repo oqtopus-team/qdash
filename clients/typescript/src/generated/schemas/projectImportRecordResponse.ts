@@ -6,7 +6,11 @@
  * OpenAPI spec version: 0.0.1
  */
 import type { ProjectImportCounts } from './projectImportCounts';
+import type { ProjectImportRecordResponseArchiveDigest } from './projectImportRecordResponseArchiveDigest';
 import type { ProjectImportRecordResponseConflictPolicy } from './projectImportRecordResponseConflictPolicy';
+import type { ProjectImportRecordResponseExportedAt } from './projectImportRecordResponseExportedAt';
+import type { ProjectImportRecordResponseSourceKind } from './projectImportRecordResponseSourceKind';
+import type { ProjectImportRecordResponseSourceNamespace } from './projectImportRecordResponseSourceNamespace';
 import type { ProjectImportRecordResponseStatus } from './projectImportRecordResponseStatus';
 import type { ProjectImportResultItem } from './projectImportResultItem';
 import type { ProjectImportSelection } from './projectImportSelection';
@@ -29,5 +33,13 @@ export interface ProjectImportRecordResponse {
   provenance_activity_id: string;
   /** running while the import writes, failed when it stopped after writing some items */
   status?: ProjectImportRecordResponseStatus;
+  /** project for a local project, archive for an uploaded archive, whose source project and chip IDs belong to the deployment that exported it */
+  source_kind?: ProjectImportRecordResponseSourceKind;
+  /** Deployment an archive was exported from */
+  source_namespace?: ProjectImportRecordResponseSourceNamespace;
+  /** SHA-256 of the imported archive */
+  archive_digest?: ProjectImportRecordResponseArchiveDigest;
+  /** When the archive was exported */
+  exported_at?: ProjectImportRecordResponseExportedAt;
   items: ProjectImportResultItem[];
 }

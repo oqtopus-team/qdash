@@ -10,6 +10,7 @@ from qdash.common.utils.datetime import now
 from qdash.datamodel.project_import import (
     ImportConflictPolicy,
     ImportParameterTargetType,
+    ImportSourceKind,
     ImportStatus,
     ProjectImportCountsModel,
     ProjectImportItemModel,
@@ -54,6 +55,20 @@ class ProjectImportDocument(Document):
             description="running until the import finishes, then completed or failed",
         ),
     ]
+    source_kind: Annotated[
+        ImportSourceKind,
+        Field(default="project", description="Local project or uploaded archive"),
+    ]
+    source_namespace: Annotated[
+        str | None,
+        Field(default=None, description="Deployment an archive was exported from"),
+    ]
+    archive_digest: Annotated[
+        str | None, Field(default=None, description="SHA-256 of the imported archive file")
+    ]
+    exported_at: Annotated[
+        datetime | None, Field(default=None, description="When the archive was exported")
+    ]
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -88,6 +103,14 @@ class ProjectImportLineageDocument(Document):
     lock_epoch: Annotated[
         int | None,
         Field(default=None, description="Epoch of the import lock the lineage was written under"),
+    ]
+    source_kind: Annotated[
+        ImportSourceKind,
+        Field(default="project", description="Local project or uploaded archive"),
+    ]
+    source_namespace: Annotated[
+        str | None,
+        Field(default=None, description="Deployment an archive was exported from"),
     ]
 
     model_config = ConfigDict(from_attributes=True)

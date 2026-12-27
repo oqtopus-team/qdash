@@ -24,7 +24,8 @@ def preview_token(
 ) -> str:
     """SHA-256 over the selection and every value the plan was built from.
 
-    Covers the request, the selected target set, both chips' metadata, the full source and
+    Covers the source's identity (for an archive, its digest and deployment), the request, the
+    selected target set, both chips' metadata, the full source and
     destination parameter of each planned item, its lineage, and the source version it
     links to. Any change between a preview and an import yields a different token, while
     changes to unselected targets do not.
@@ -35,12 +36,19 @@ def preview_token(
             "source_chip_id": ref.source_chip_id,
             "fingerprint": ref.fingerprint,
             "import_id": ref.import_id,
+            "source_kind": ref.source_kind,
+            "source_namespace": ref.source_namespace,
         }
         for item in plan.items
         if (key := item.parameter_key) is not None and (ref := snapshot.lineage.get(key))
     }
     state = {
         "destination_project_id": destination_project_id,
+        "source": {
+            "source_kind": snapshot.source.source_kind,
+            "source_namespace": snapshot.source.source_namespace,
+            "archive_digest": snapshot.source.archive_digest,
+        },
         "request": request.model_dump(mode="json"),
         "source_chip": chip_metadata(snapshot.source_chip),
         "destination_chip": (

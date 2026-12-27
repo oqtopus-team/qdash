@@ -20,4 +20,12 @@ export interface ProjectImportSummary {
     provenance_activity_id: string;
     /** running while the import writes, failed when it stopped after writing some items */
     status?: QDashApi.ProjectImportSummaryStatus | undefined;
+    /** project for a local project, archive for an uploaded archive, whose source project and chip IDs belong to the deployment that exported it */
+    source_kind?: QDashApi.ProjectImportSummarySourceKind | undefined;
+    /** Deployment an archive was exported from */
+    source_namespace?: (string | null) | undefined;
+    /** SHA-256 of the imported archive */
+    archive_digest?: (string | null) | undefined;
+    /** When the archive was exported */
+    exported_at?: (string | null) | undefined;
 }

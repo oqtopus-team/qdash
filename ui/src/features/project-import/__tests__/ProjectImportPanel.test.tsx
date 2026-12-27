@@ -56,6 +56,9 @@ vi.mock("@/client/projects/projects", () => ({
     isLoading: false,
     isError: false,
   }),
+  usePreviewProjectArchiveImport: () => useMutation({ mutationFn: vi.fn() }),
+  useRepreviewProjectArchiveImport: () => useMutation({ mutationFn: vi.fn() }),
+  useApplyProjectArchiveImport: () => useMutation({ mutationFn: vi.fn() }),
   usePreviewProjectImport: () =>
     useMutation({
       mutationFn: (variables: { projectId: string; data: ProjectImportRequest }) =>
@@ -753,7 +756,9 @@ describe("ProjectImportPanel", () => {
     renderPanel();
 
     expect(
-      screen.getByText("Editors and owners of this project can import from other projects."),
+      screen.getByText(
+        "Editors and owners of this project can import from other projects and ZIP files.",
+      ),
     ).toBeInTheDocument();
     expect(screen.queryByRole("form")).not.toBeInTheDocument();
     const history = screen.getByRole("region", { name: "Recent imports" });

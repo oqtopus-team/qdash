@@ -1,37 +1,34 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
-import { getListChipsQueryKey } from "@/client/chip/chip";
-import {
-  getListProjectImportsQueryKey,
-  useApplyProjectImport,
-  usePreviewProjectImport,
-} from "@/client/projects/projects";
 import { useToast } from "@/components/ui/Toast";
 import { useProject } from "@/contexts/ProjectContext";
-import { getApiErrorMessage } from "@/lib/utils/apiError";
 import type { ProjectResponse } from "@/schemas";
 
 import { ProjectImportAdvancedOptions } from "./ProjectImportAdvancedOptions";
+import { ProjectImportArchiveField } from "./ProjectImportArchiveField";
 import { ProjectImportHistory } from "./ProjectImportHistory";
 import { ProjectImportPreview } from "./ProjectImportPreview";
-import { ProjectImportSourceFields } from "./ProjectImportSourceFields";
+import {
+  ProjectImportSourceFields,
+  ProjectImportSourceKindField,
+} from "./ProjectImportSourceFields";
 import {
   defaultProjectImportValues,
   hasAdvancedOptionError,
   projectImportSchema,
-  sameImportRequest,
-  toImportRequest,
+  sameImportSelection,
+  toImportSelection,
   type ProjectImportFormValues,
 } from "./projectImportForm";
+import { useProjectImportRun } from "./useProjectImportRun";
 import { useProjectImportSource } from "./useProjectImportSource";
 
 /**
  * Settings card that previews and runs a one-way import of chip metadata and calibration
- * parameters from another project into the current one.
+ * parameters from another project or a ZIP file into the current one.
  */
 export function ProjectImportPanel() {
   const { projectId, projects, canEdit } = useProject();
@@ -55,76 +52,67 @@ interface ProjectImportCardProps {
 }
 
 function ProjectImportCard({ projectId, projects, canEdit }: ProjectImportCardProps) {
-  const queryClient = useQueryClient();
   const toast = useToast();
+  const sourceProjects = projects.filter((project) => project.project_id !== projectId);
+  const hasSourceProjects = sourceProjects.length > 0;
   const form = useForm<ProjectImportFormValues>({
     resolver: zodResolver(projectImportSchema),
-    defaultValues: defaultProjectImportValues,
+    defaultValues: {
+      ...defaultProjectImportValues,
+      sourceKind: hasSourceProjects ? "project" : "archive",
+    },
   });
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const previewMutation = usePreviewProjectImport();
-  const applyMutation = useApplyProjectImport();
+  const run = useProjectImportRun(projectId);
 
-  const sourceProjects = projects.filter((project) => project.project_id !== projectId);
   const source = useProjectImportSource(form.control, sourceProjects);
   const { sourceProjectId, sourceChipId } = source;
-  const values = { ...useWatch({ control: form.control }), sourceProjectId, sourceChipId };
+  const watched = useWatch({ control: form.control });
+  const sourceKind = hasSourceProjects ? (watched.sourceKind ?? "project") : "archive";
   const projectName = (id: string) =>
     projects.find((project) => project.project_id === id)?.name ?? id;
-  const busy = previewMutation.isPending || applyMutation.isPending;
+  const busy = run.pending !== null;
 
-  const previewed = previewMutation.variables;
-  // A preview describes one destination; never offer it for another, or to a non-editor.
-  const previewValid = canEdit && previewed !== undefined && previewed.projectId === projectId;
-  const preview = previewValid ? previewMutation.data?.data : undefined;
-  const parsed = projectImportSchema.safeParse(values);
+  // Never offer a preview to a non-editor.
+  const previewed = canEdit ? run.previewed : null;
+  const selection = toImportSelection({ ...watched, sourceKind, sourceProjectId, sourceChipId });
   const stale =
-    previewed !== undefined &&
-    (!parsed.success || !sameImportRequest(toImportRequest(parsed.data), previewed.data));
-  const failed = previewMutation.isError || applyMutation.isError;
-  const errorMessage = failed
-    ? getApiErrorMessage(previewMutation.error ?? applyMutation.error, "The import request failed")
-    : null;
-  const result =
-    applyMutation.variables?.projectId === projectId ? applyMutation.data?.data : undefined;
+    previewed !== null &&
+    (selection === null || !sameImportSelection(selection, previewed.selection));
 
-  const runPreview = async (formValues: ProjectImportFormValues) => {
-    if (!canEdit) return;
-    applyMutation.reset();
-    try {
-      await previewMutation.mutateAsync({ projectId, data: toImportRequest(formValues) });
-    } catch {
-      // The alert renders the mutation error.
-    }
+  const selectSourceKind = (kind: ProjectImportFormValues["sourceKind"]) => {
+    form.setValue("sourceKind", kind);
+    form.setValue("archiveFile", null);
+    form.clearErrors(["sourceProjectId", "sourceChipId", "archiveFile"]);
+    run.discard();
+  };
+
+  const selectArchiveFile = (file: File | null) => {
+    form.setValue("sourceKind", "archive");
+    form.setValue("archiveFile", file, { shouldValidate: true });
+    run.discard();
   };
 
   const submitPreview = (event: FormEvent<HTMLFormElement>) => {
     // Commit the source the form shows, which may be an automatic selection.
+    form.setValue("sourceKind", sourceKind);
     form.setValue("sourceProjectId", sourceProjectId);
     form.setValue("sourceChipId", sourceChipId);
-    void form.handleSubmit(runPreview, (errors) => {
-      if (hasAdvancedOptionError(errors)) setAdvancedOpen(true);
-    })(event);
+    void form.handleSubmit(
+      async (values) => {
+        const submitted = toImportSelection(values);
+        if (canEdit && submitted) await run.runPreview(submitted);
+      },
+      (errors) => {
+        if (hasAdvancedOptionError(errors)) setAdvancedOpen(true);
+      },
+    )(event);
   };
 
   const runImport = async () => {
-    if (!previewValid || stale || !previewed || !preview) return;
-    try {
-      // The token makes the server refuse the import if anything changed since this preview.
-      const response = await applyMutation.mutateAsync({
-        projectId,
-        data: { ...previewed.data, preview_token: preview.preview_token },
-      });
-      toast.success(`Imported ${response.data.counts.applied_count ?? 0} item(s)`);
-    } catch {
-      // The alert renders the mutation error.
-    } finally {
-      // Success or failure, the preview no longer describes the destination: a failed import
-      // can still have written values and recorded a failed audit entry.
-      previewMutation.reset();
-      void queryClient.invalidateQueries({ queryKey: getListProjectImportsQueryKey(projectId) });
-      void queryClient.invalidateQueries({ queryKey: getListChipsQueryKey() });
-    }
+    if (!previewed || stale) return;
+    const record = await run.runImport();
+    if (record) toast.success(`Imported ${record.counts.applied_count ?? 0} item(s)`);
   };
 
   return (
@@ -150,10 +138,8 @@ function ProjectImportCard({ projectId, projects, canEdit }: ProjectImportCardPr
 
         {!canEdit ? (
           <p className="text-sm text-base-content/60">
-            Editors and owners of this project can import from other projects.
+            Editors and owners of this project can import from other projects and ZIP files.
           </p>
-        ) : sourceProjects.length === 0 ? (
-          <p className="text-sm text-base-content/60">You have no other project to import from.</p>
         ) : (
           <form
             aria-label="Import calibration data"
@@ -161,12 +147,26 @@ function ProjectImportCard({ projectId, projects, canEdit }: ProjectImportCardPr
             onSubmit={submitPreview}
             noValidate
           >
-            <ProjectImportSourceFields
-              form={form}
-              sourceProjects={sourceProjects}
-              source={source}
+            <ProjectImportSourceKindField
+              value={sourceKind}
+              onChange={selectSourceKind}
+              hasSourceProjects={hasSourceProjects}
               disabled={busy}
             />
+            {sourceKind === "archive" ? (
+              <ProjectImportArchiveField
+                control={form.control}
+                onSelect={selectArchiveFile}
+                disabled={busy}
+              />
+            ) : (
+              <ProjectImportSourceFields
+                form={form}
+                sourceProjects={sourceProjects}
+                source={source}
+                disabled={busy}
+              />
+            )}
             <ProjectImportAdvancedOptions
               form={form}
               expanded={advancedOpen}
@@ -176,39 +176,38 @@ function ProjectImportCard({ projectId, projects, canEdit }: ProjectImportCardPr
             <div className="flex justify-end">
               <button
                 type="submit"
-                className={`btn w-full sm:w-auto ${preview ? "btn-outline" : "btn-primary"}`}
+                className={`btn w-full sm:w-auto ${previewed ? "btn-outline" : "btn-primary"}`}
                 disabled={busy}
               >
-                {previewMutation.isPending ? "Previewing…" : "Preview import"}
+                {run.pending === "preview" ? "Previewing…" : "Preview import"}
               </button>
             </div>
           </form>
         )}
 
-        {errorMessage && (
+        {run.errorMessage && (
           <div role="alert" className="alert alert-error alert-soft text-sm">
-            {errorMessage}
+            {run.errorMessage}
           </div>
         )}
 
-        {result && (
+        {run.result && (
           <div role="status" className="alert alert-success alert-soft text-sm">
-            Imported {result.counts.applied_count ?? 0} item(s) from {result.source_chip_id} into{" "}
-            {result.target_chip_id}
-            {(result.counts.skipped_count ?? 0) > 0 &&
-              `; kept ${result.counts.skipped_count} conflicting destination value(s)`}
+            Imported {run.result.counts.applied_count ?? 0} item(s) from {run.result.source_chip_id}{" "}
+            into {run.result.target_chip_id}
+            {(run.result.counts.skipped_count ?? 0) > 0 &&
+              `; kept ${run.result.counts.skipped_count} conflicting destination value(s)`}
             .
           </div>
         )}
 
-        {preview && (
+        {previewed && (
           <ProjectImportPreview
-            key={preview.preview_token}
-            preview={preview}
-            sourceProjectName={projectName(preview.source_project_id)}
-            destinationProjectName={projectName(preview.destination_project_id)}
+            key={previewed.preview.preview_token}
+            preview={previewed.preview}
+            projectName={projectName}
             stale={stale}
-            importing={applyMutation.isPending}
+            importing={run.pending === "import"}
             onImport={() => void runImport()}
           />
         )}
