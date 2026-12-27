@@ -1,0 +1,241 @@
+---
+title: "Installation"
+description: "Choose a deployment method, install and start QDash, sign in, and pick a calibration backend."
+---
+
+Choose the deployment method that fits your environment, start QDash, and sign in.
+
+## Choose a Deployment Method
+
+| Method | Best for | Requires |
+| --- | --- | --- |
+| **Without Docker** <Badge text="Preview" variant="caution" /> | Trying QDash locally on one machine | Python 3.11–3.13 |
+| **Docker Compose (prebuilt)** <Badge text="Preview" variant="caution" /> | Staged testing or trying emulator plugins without building | Docker with Compose v2.24.4+, `curl` |
+| **Source checkout (Docker)** | Production and laboratory hardware, or building the Qubex emulator | Docker with Compose v2.24.4+, Git |
+
+<Tabs syncKey="deploy-method">
+<TabItem label="Without Docker">
+
+Run a complete single-machine instance with `qdash server start`. The first start downloads
+MongoDB, Caddy, and `qdash-mcp` automatically (macOS arm64/x86_64 and supported Linux
+distributions; on Windows, use WSL with Ubuntu).
+
+<Steps>
+
+1. Try a temporary instance with [uv](https://docs.astral.sh/uv/), or install `qdash-app` into a
+   virtual environment for persistent data:
+
+   <Tabs syncKey="native-install">
+   <TabItem label="Try with uvx (ephemeral)">
+
+   ```bash
+   uvx qdash-app server start --ephemeral
+   ```
+
+   </TabItem>
+   <TabItem label="Install with pip (persistent)">
+
+   ```bash
+   python -m venv ~/.venvs/qdash
+   source ~/.venvs/qdash/bin/activate
+   pip install qdash-app
+   qdash server start
+   ```
+
+   </TabItem>
+   <TabItem label="Qubex emulator demo (checkout)">
+
+   `qubex_emulator` requires the `qubex` library from Git, so run `--demo` from a repository
+   checkout:
+
+   ```bash
+   git clone --branch main https://github.com/oqtopus-team/qdash.git
+   cd qdash
+   uv sync --all-packages --all-extras
+   uv run qdash server start --demo
+   ```
+
+   </TabItem>
+   </Tabs>
+
+2. Copy the `admin` username and generated password printed in the terminal (also saved in
+   `~/.local/share/qdash/config/admin-credentials.json`).
+
+3. Open [http://127.0.0.1:5714](http://127.0.0.1:5714) and sign in as `admin`.
+
+</Steps>
+
+For configuration overrides, named instances, `systemd`, and AI Agent setup, see
+[Run Without Docker](/user-guide/setup/native/).
+
+</TabItem>
+<TabItem label="Docker Compose (prebuilt)">
+
+Start QDash from published container images without cloning the repository. These steps apply to
+releases after v1.12 and the `develop` build; for v1.12, follow
+[the v1.12 deployment guide](https://github.com/oqtopus-team/qdash/blob/v1.12.2/deploy/README.md).
+
+<Steps>
+
+1. Download the deployment files:
+
+   <Tabs syncKey="qdash-build">
+   <TabItem label="Release">
+
+   Pick a release from [GitHub Releases](https://github.com/oqtopus-team/qdash/releases) and replace
+   `X.Y.Z`:
+
+   ```bash
+   release=X.Y.Z
+   base="https://github.com/oqtopus-team/qdash/releases/download/v${release}"
+   curl -fsSLO "${base}/qdash-deploy_${release}.tar.gz"
+   curl -fsSLO "${base}/qdash-deploy_${release}_checksums.txt"
+   sha256sum -c "qdash-deploy_${release}_checksums.txt"
+   tar -xzf "qdash-deploy_${release}.tar.gz"
+   cd qdash-deploy
+   cp .env.example .env
+   ```
+
+   On macOS without `sha256sum`, use `shasum -a 256 -c`.
+
+   </TabItem>
+   <TabItem label="Develop build">
+
+   ```bash
+   mkdir -p ~/qdash && cd ~/qdash
+   curl -fsSLO "https://raw.githubusercontent.com/oqtopus-team/qdash/develop/deploy/compose.yaml"
+   curl -fsSL -o .env "https://raw.githubusercontent.com/oqtopus-team/qdash/develop/deploy/.env.example"
+   ```
+
+   Set `QDASH_VERSION=beta` in `.env`.
+
+   </TabItem>
+   </Tabs>
+
+2. Create the host data directories and replace every `change-me` password in `.env` (for example
+   with `openssl rand -hex 24`):
+
+   ```bash
+   mkdir -p data/mongo data/postgres data/calib data/plugins/qubex config.d
+   ```
+
+3. Pull and start the stack:
+
+   ```bash
+   docker compose config --quiet
+   docker compose pull
+   docker compose up -d
+   ```
+
+4. Check that services are healthy with `docker compose ps --all`, then open
+   [http://localhost:5714/login](http://localhost:5714/login) and sign in with the administrator
+   credentials from `.env`.
+
+</Steps>
+
+For emulator overlays, shared settings, worker tuning, AI, and remote access, see
+[Docker Compose Setup](/user-guide/setup/).
+
+</TabItem>
+<TabItem label="Source checkout (Docker)">
+
+Build and run the Docker stack from a Git checkout. Use this path for production and laboratory
+hardware deployments, or to build the `qubex_emulator` backend into the container images.
+
+<Steps>
+
+1. Clone the repository and create `.env`:
+
+   ```bash
+   git clone --branch main https://github.com/oqtopus-team/qdash.git
+   cd qdash
+   cp .env.example .env
+   ```
+
+2. Edit `.env`: replace every `change-me` password, and set `DEFAULT_BACKEND` to `qubex` (hardware)
+   or `qubex_emulator` (simulation). To keep the source stack selected across `docker compose`
+   commands, also add:
+
+   ```dotenv title=".env"
+   COMPOSE_FILE=compose.yaml:deploy/compose.build.yaml
+   ```
+
+3. Create the host data directories and start the stack:
+
+   ```bash
+   mkdir -p data/mongo data/postgres data/calib data/plugins/qubex config.d
+   docker compose config --quiet
+   docker compose up -d --build
+   ```
+
+4. Open [http://localhost:5714/login](http://localhost:5714/login) and sign in with the
+   administrator credentials from `.env`.
+
+</Steps>
+
+For full deployment options and source-stack operations, see
+[Run from a Source Checkout](/user-guide/setup/#run-from-a-source-checkout). For local code
+development with hot reload, use [Developer Setup](/developer-guide/setup/).
+
+</TabItem>
+</Tabs>
+
+## Choose a Calibration Backend
+
+QDash separates its core platform from control backends. Pick the backend that matches your goal:
+
+<Tabs syncKey="backend">
+<TabItem label="Qubex Emulator (no hardware)">
+
+Simulate a 16-qubit, 4-MUX chip without hardware:
+
+- **Without Docker**: run `uv run qdash server start --demo` from a checkout (the **Local** project
+  already includes `demo-16q`).
+- **Source checkout (Docker)**: set `DEFAULT_BACKEND="qubex_emulator"` in `.env` before building.
+
+See [Qubex Emulator](/user-guide/setup/qubex-emulator/) for details on the simulated chip and
+templates.
+
+</TabItem>
+<TabItem label="Qubex Hardware">
+
+Connect QDash to a Qubex laboratory setup:
+
+1. Keep `DEFAULT_BACKEND="qubex"` in `.env`.
+2. Place your chip configuration tree in `data/plugins/qubex/` (or point `QUBEX_CONFIG_PATH` at it).
+3. Mount QuEL credentials when driving QuEL hardware.
+
+Follow [Qubex Backend Setup](/user-guide/setup/qubex-backend/) before running any hardware task.
+
+</TabItem>
+<TabItem label="Other Emulators (Qibocal / Tergite)">
+
+Try experimental `qibocal_emulator` or `tergite_emulator` backends with a prebuilt Docker Compose
+overlay and no source build:
+
+```bash
+docker compose -f compose.yaml -f compose.qibocal-emulator.yaml up -d
+```
+
+See [Try an Emulator Plugin Backend](/user-guide/setup/#try-an-emulator-plugin-backend) for setup
+and template names.
+
+</TabItem>
+</Tabs>
+
+## Next Steps
+
+<CardGrid>
+  <Card title="Run Your First Calibration" icon="ph:play" href="/user-guide/first-calibration/">
+    Create a chip, run a workflow on the emulator, and inspect a task result.
+  </Card>
+  <Card title="Application Tour" icon="ph:compass" href="/user-guide/application-tour/">
+    Learn where each page lives and how to navigate with the command palette.
+  </Card>
+  <Card title="AI Setup" icon="ph:sparkle" href="/user-guide/setup/ai/">
+    Connect LLM providers to enable the in-app Agent and AI evaluations.
+  </Card>
+  <Card title="Operations" icon="ph:wrench" href="/user-guide/operations/">
+    Inspect logs, back up databases, and maintain a running deployment.
+  </Card>
+</CardGrid>
