@@ -1091,6 +1091,13 @@ def test_the_services_table_lists_what_the_instance_does_not_serve(
     monkeypatch.setenv("METRIC_RUNNER_MODE", "local")
     monkeypatch.setenv("PI_AGENT_RUNTIME_URL", "http://127.0.0.1:8002")
     monkeypatch.setenv("AGENT_RUNTIME_TOKEN", "secret")
+    monkeypatch.delenv("AGENT_SANDBOX_SOCKET", raising=False)
+    monkeypatch.delenv("AGENT_EXEC_SOCKET", raising=False)
+    assert not_available(proxied, LocalOptions()) == (
+        "isolated Agent workspace with shell and file tools (Docker Compose only, or set "
+        "AGENT_SANDBOX_SOCKET)"
+    )
+    monkeypatch.setenv("AGENT_SANDBOX_SOCKET", "/run/sandbox.sock")
     assert not_available(proxied, LocalOptions()) is None
     assert not_available(direct, LocalOptions(proxy=False)) == (
         "remote MCP endpoint (/mcp), Prefect UI at /prefect (needs the proxy)"
@@ -1114,6 +1121,17 @@ def test_an_isolated_demo_drops_the_hosts_metric_script_runner(tmp_path: Path) -
 
     regular = local.service_env(plan.layout, plan.ports, None, inherited)
     assert regular["METRIC_RUNNER_MODE"] == "local"
+
+
+def test_an_isolated_demo_drops_the_hosts_agent_sandbox(tmp_path: Path) -> None:
+    plan = _plan(tmp_path)
+    inherited = {"AGENT_SANDBOX_SOCKET": "/tmp/lab.sock", "AGENT_EXEC_SOCKET": "/tmp/old.sock"}
+
+    demo = local.service_env(plan.layout, plan.ports, None, inherited, isolated_demo=True)
+    assert not inherited.keys() & demo.keys()
+
+    regular = local.service_env(plan.layout, plan.ports, None, inherited)
+    assert inherited.items() <= regular.items()
 
 
 def test_the_api_learns_whether_the_managed_proxy_runs(tmp_path: Path) -> None:

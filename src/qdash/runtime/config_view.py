@@ -439,7 +439,9 @@ def capabilities_section(
 ) -> dict[str, Any]:
     """The features the API would report, and in ``sources`` what decides each of them."""
     from qdash.common.capabilities import (
+        AGENT_EXEC_SOCKET_ENV,
         AGENT_RUNTIME_URL_ENV,
+        AGENT_SANDBOX_SOCKET_ENV,
         MANAGED_MCP_ENV,
         MANAGED_PROXY_ENV,
         MCP_URL_ENV,
@@ -450,6 +452,7 @@ def capabilities_section(
 
     decided_by = {
         "agent_runtime": (AGENT_RUNTIME_URL_ENV,),
+        "agent_sandbox": (AGENT_SANDBOX_SOCKET_ENV, AGENT_EXEC_SOCKET_ENV, AGENT_RUNTIME_URL_ENV),
         "mcp": (
             MCP_URL_ENV,
             AGENT_RUNTIME_URL_ENV,

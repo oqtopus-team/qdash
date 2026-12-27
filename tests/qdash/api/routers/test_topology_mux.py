@@ -239,22 +239,35 @@ def test_static_config_responses_are_cacheable_by_the_browser(
 def test_config_all_tells_which_features_are_available(
     test_client, test_project, auth_headers, monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:
-    for name in ("PI_AGENT_RUNTIME_URL", "METRIC_RUNNER_MODE", "QDASH_UI_DIR"):
+    for name in (
+        "PI_AGENT_RUNTIME_URL",
+        "AGENT_SANDBOX_SOCKET",
+        "AGENT_EXEC_SOCKET",
+        "METRIC_RUNNER_MODE",
+        "QDASH_UI_DIR",
+    ):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("METRIC_RUNNER_SOCKET", str(tmp_path / "none.sock"))
     monkeypatch.setenv("QDASH_MANAGED_PROXY", "true")
 
     native = test_client.get("/config/all", headers=auth_headers).json()["capabilities"]
 
-    assert set(native) == {"agent_runtime", "mcp", "metric_script_runner", "prefect_proxy"}
+    assert set(native) == {
+        "agent_runtime",
+        "agent_sandbox",
+        "mcp",
+        "metric_script_runner",
+        "prefect_proxy",
+    }
     assert native["prefect_proxy"] == {"available": True, "reason": None}
-    for name in ("agent_runtime", "mcp", "metric_script_runner"):
+    for name in ("agent_runtime", "agent_sandbox", "mcp", "metric_script_runner"):
         assert native[name]["available"] is False
         assert native[name]["reason"]
 
     monkeypatch.delenv("QDASH_MANAGED_PROXY")
     monkeypatch.setenv("PI_AGENT_RUNTIME_URL", "http://agent-runtime:8002")
     monkeypatch.setenv("AGENT_RUNTIME_TOKEN", "secret")
+    monkeypatch.setenv("AGENT_SANDBOX_SOCKET", "/run/agent-sandbox/sandbox.sock")
     monkeypatch.setenv("METRIC_RUNNER_MODE", "local")
     compose = test_client.get("/config/all", headers=auth_headers).json()["capabilities"]
     assert all(feature == {"available": True, "reason": None} for feature in compose.values())

@@ -147,7 +147,12 @@ def test_view_shows_the_features_the_api_would_report(
     }
     api_alone = ConfigOptions(external=True, ui=False)
     container = capabilities(api_alone, METRIC_RUNNER_MODE="local", **agent)
-    assert names(container) == set(container)
+    assert names(container) == set(container) - {"agent_sandbox"}
+    assert "AGENT_SANDBOX_SOCKET" in container["agent_sandbox"]["reason"]
+    sandbox = _env(tmp_path, AGENT_SANDBOX_SOCKET="/run/sandbox.sock", **agent)
+    view = _view(capsys, tmp_path, sandbox, ConfigOptions(home="home"), show_sources=True)
+    assert view["capabilities"]["agent_sandbox"] == {"available": True, "reason": None}
+    assert view["sources"]["capabilities.agent_sandbox.available"] == "env"
 
     # An unusable path is reported as a missing feature, not as a crash.
     long_path = _env(tmp_path, METRIC_RUNNER_SOCKET="/tmp/" + "x" * 2048)

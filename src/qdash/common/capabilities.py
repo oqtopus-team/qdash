@@ -1,7 +1,8 @@
 """Which optional features this deployment serves, and why one is not available.
 
-Docker Compose runs a service that ``qdash server start`` does not: the isolated metric script
-runner. A managed instance runs its own Agent Runtime once a model credential is set
+Docker Compose runs services that ``qdash server start`` does not: the isolated metric script
+runner and the agent sandbox, where the Agent's shell and file tools run. A managed instance runs
+its own Agent Runtime once a model credential is set
 (:mod:`qdash.runtime.local.agent_runtime`), or uses one that runs elsewhere, such as its container,
 which ``PI_AGENT_RUNTIME_URL`` names. The remote MCP endpoint is there with either: the Agent
 Runtime serves it in Docker Compose, and the managed Caddy routes ``/mcp`` to the server
@@ -35,6 +36,11 @@ if TYPE_CHECKING:
 AGENT_RUNTIME_URL_ENV = "PI_AGENT_RUNTIME_URL"
 AGENT_RUNTIME_TOKEN_ENV = "AGENT_RUNTIME_TOKEN"  # noqa: S105 - the name of a variable
 AGENT_RUNTIME_TOKEN_FILE_ENV = "AGENT_RUNTIME_TOKEN_FILE"  # noqa: S105 - the name of a variable
+AGENT_SANDBOX_SOCKET_ENV = "AGENT_SANDBOX_SOCKET"
+"""The socket of the agent sandbox, which only the Agent Runtime connects to; empty turns the
+workspace tools off."""
+AGENT_EXEC_SOCKET_ENV = "AGENT_EXEC_SOCKET"
+"""The name of :data:`AGENT_SANDBOX_SOCKET_ENV` before the rename, read when that is unset."""
 METRIC_RUNNER_MODE_ENV = "METRIC_RUNNER_MODE"
 METRIC_RUNNER_SOCKET_ENV = "METRIC_RUNNER_SOCKET"
 MANAGED_PROXY_ENV = "QDASH_MANAGED_PROXY"
@@ -68,6 +74,8 @@ class RuntimeCapabilities(BaseModel):
 
     agent_runtime: FeatureAvailability
     """Agent chat and every other AI feature."""
+    agent_sandbox: FeatureAvailability
+    """The Agent's isolated workspace: its shell and file tools."""
     mcp: FeatureAvailability
     """The remote MCP endpoint at ``/mcp``."""
     metric_script_runner: FeatureAvailability
@@ -85,6 +93,13 @@ AGENT_RUNTIME_REASON = (
 AGENT_CREDENTIAL_REASON = (
     "The Agent Runtime has not been started on this server: its credential is missing. With "
     "Docker Compose, an administrator starts it with the agent profile."
+)
+AGENT_SANDBOX_AGENT_REASON = (
+    "The Agent workspace (shell and file tools) needs the Agent Runtime, which is not set up."
+)
+AGENT_SANDBOX_REASON = (
+    "The isolated Agent workspace (shell and file tools) is not available on this server. It is "
+    "part of the Docker Compose setup, or enabled by setting AGENT_SANDBOX_SOCKET."
 )
 MCP_AGENT_REASON = "The remote MCP endpoint needs the Agent Runtime, which is not set up."
 MCP_PROXY_REASON = (
@@ -287,6 +302,22 @@ def _has_agent_credential(environ: Mapping[str, str]) -> bool:
     return agent_token_file_problem(token_file) is None
 
 
+def _agent_sandbox_feature(environ: Mapping[str, str], *, agent: bool) -> FeatureAvailability:
+    """Whether the Agent has a workspace; ``agent`` is the Agent Runtime's own state.
+
+    The names and their precedence are those of ``sandboxConfigFromEnv`` in
+    ``agent-runtime/src/workspace/sandbox-env.ts``: an empty ``AGENT_SANDBOX_SOCKET`` turns the
+    workspace off, whatever the legacy name holds. The path is not examined, because the socket
+    is mounted into the Agent Runtime only and the API must not reach the sandbox.
+    """
+    if not agent:
+        return _feature(False, AGENT_SANDBOX_AGENT_REASON)
+    name = (
+        AGENT_SANDBOX_SOCKET_ENV if AGENT_SANDBOX_SOCKET_ENV in environ else AGENT_EXEC_SOCKET_ENV
+    )
+    return _feature(bool(_value(environ, name)), AGENT_SANDBOX_REASON)
+
+
 def _metric_runner_available(environ: Mapping[str, str]) -> bool:
     """Whether metric scripts have somewhere to run, by the rules of the metric runtime.
 
@@ -324,6 +355,7 @@ def resolve_runtime_capabilities(
         agent_runtime=_feature(
             agent, AGENT_CREDENTIAL_REASON if addressed else AGENT_RUNTIME_REASON
         ),
+        agent_sandbox=_agent_sandbox_feature(env, agent=agent),
         mcp=_mcp_feature(env, proxied=proxied, agent=agent),
         metric_script_runner=_feature(_metric_runner_available(env), METRIC_SCRIPT_RUNNER_REASON),
         prefect_proxy=_feature(proxied, PREFECT_PROXY_REASON),
@@ -343,6 +375,11 @@ def format_unavailable_features(capabilities: RuntimeCapabilities) -> str | None
             else f"a model credential such as OPENAI_API_KEY, or {AGENT_RUNTIME_URL_ENV}"
         )
         parts.append(f"Agent Runtime (needs {why})")
+    elif not capabilities.agent_sandbox.available:
+        parts.append(
+            "isolated Agent workspace with shell and file tools (Docker Compose only, or set "
+            f"{AGENT_SANDBOX_SOCKET_ENV})"
+        )
     if not capabilities.metric_script_runner.available:
         parts.append("isolated metric script runner (Docker Compose only)")
     needs_proxy = []

@@ -31,6 +31,11 @@ if TYPE_CHECKING:
 
 ADDRESS = {"PI_AGENT_RUNTIME_URL": "http://agent-runtime:8002"}
 AGENT = {**ADDRESS, "AGENT_RUNTIME_TOKEN": "secret"}
+SANDBOX = {"AGENT_SANDBOX_SOCKET": "/run/agent-sandbox/sandbox.sock"}
+SANDBOX_SUMMARY = (
+    "isolated Agent workspace with shell and file tools (Docker Compose only, or set "
+    "AGENT_SANDBOX_SOCKET)"
+)
 
 
 def _available(resolved: RuntimeCapabilities) -> dict[str, bool]:
@@ -67,7 +72,9 @@ def _managed_env(
 
 
 def test_docker_compose_serves_everything(runner_socket: Path) -> None:
-    resolved = resolve_runtime_capabilities({**AGENT, "METRIC_RUNNER_SOCKET": str(runner_socket)})
+    resolved = resolve_runtime_capabilities(
+        {**AGENT, **SANDBOX, "METRIC_RUNNER_SOCKET": str(runner_socket)}
+    )
 
     assert _available(resolved) == dict.fromkeys(RuntimeCapabilities.model_fields, True)
     assert all(feature["reason"] is None for feature in resolved.model_dump().values())
@@ -79,6 +86,7 @@ def test_managed_instance_behind_caddy_serves_prefect_and_mcp(tmp_path: Path) ->
 
     assert _available(resolved) == {
         "agent_runtime": False,
+        "agent_sandbox": False,
         "mcp": True,
         "metric_script_runner": False,
         "prefect_proxy": True,
@@ -322,6 +330,43 @@ def test_the_token_wins_over_its_file(tmp_path: Path) -> None:
     assert resolve_runtime_capabilities(environ).agent_runtime.available
 
 
+@pytest.mark.parametrize(
+    ("sockets", "available"),
+    [
+        ({}, False),
+        (SANDBOX, True),
+        ({"AGENT_SANDBOX_SOCKET": ""}, False),
+        ({"AGENT_SANDBOX_SOCKET": "  "}, False),
+        ({"AGENT_EXEC_SOCKET": "/run/agent-exec/exec.sock"}, True),
+        ({"AGENT_EXEC_SOCKET": ""}, False),
+        # An empty current name turns the workspace off; the legacy one does not bring it back.
+        ({"AGENT_SANDBOX_SOCKET": "", "AGENT_EXEC_SOCKET": "/run/exec.sock"}, False),
+        ({**SANDBOX, "AGENT_EXEC_SOCKET": ""}, True),
+    ],
+)
+def test_the_agent_sandbox_follows_the_socket_of_the_agent_runtime(
+    sockets: dict[str, str], available: bool
+) -> None:
+    """The same names and precedence as ``agent-runtime/test/sandbox-protocol.test.mjs``."""
+    resolved = resolve_runtime_capabilities({**AGENT, **sockets})
+    assert resolved.agent_sandbox.available is available
+    assert resolved.agent_sandbox.reason == (
+        None if available else capabilities.AGENT_SANDBOX_REASON
+    )
+    summary = format_unavailable_features(resolved)
+    assert summary is not None
+    assert (SANDBOX_SUMMARY in summary) is not available
+
+
+def test_the_agent_sandbox_needs_the_agent_runtime() -> None:
+    resolved = resolve_runtime_capabilities(SANDBOX)
+    assert not resolved.agent_sandbox.available
+    assert resolved.agent_sandbox.reason == capabilities.AGENT_SANDBOX_AGENT_REASON
+    summary = format_unavailable_features(resolved)
+    assert summary is not None
+    assert "workspace" not in summary
+
+
 def test_proxy_enabled_wins_over_the_environment() -> None:
     assert resolve_runtime_capabilities(AGENT, proxy_enabled=True).mcp.available
     without = resolve_runtime_capabilities(AGENT, proxy_enabled=False)
@@ -397,7 +442,11 @@ def test_only_the_missing_features_are_listed() -> None:
     present = FeatureAvailability(available=True)
     missing = FeatureAvailability(available=False, reason="why")
     resolved = RuntimeCapabilities(
-        agent_runtime=present, mcp=present, metric_script_runner=missing, prefect_proxy=present
+        agent_runtime=present,
+        agent_sandbox=present,
+        mcp=present,
+        metric_script_runner=missing,
+        prefect_proxy=present,
     )
     assert format_unavailable_features(resolved) == (
         "isolated metric script runner (Docker Compose only)"
@@ -424,6 +473,8 @@ def test_copied_names_match_their_source(monkeypatch: pytest.MonkeyPatch) -> Non
         capabilities.AGENT_RUNTIME_URL_ENV,
         capabilities.AGENT_RUNTIME_TOKEN_ENV,
         capabilities.AGENT_RUNTIME_TOKEN_FILE_ENV,
+        capabilities.AGENT_SANDBOX_SOCKET_ENV,
+        capabilities.AGENT_EXEC_SOCKET_ENV,
         capabilities.MANAGED_MCP_ENV,
         capabilities.MANAGED_PROXY_ENV,
         capabilities.MCP_URL_ENV,

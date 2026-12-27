@@ -1,11 +1,20 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { TooltipProvider } from "@/components/ui/Tooltip";
+import { resetFeatures, setFeatureUnavailable } from "@/test/runtimeCapabilities";
 import { AssistantMessage } from "../ChatMessages";
+
+vi.mock(
+  "@/contexts/RuntimeCapabilitiesContext",
+  async () => (await import("@/test/runtimeCapabilities")).runtimeCapabilitiesMocks,
+);
 
 vi.mock("@/components/charts/ExpandablePlotlyChart", () => ({ ExpandablePlotlyChart: () => null }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  resetFeatures();
+});
 
 const ANSWER = JSON.stringify({
   blocks: [{ type: "text", content: "T1 is 45 us.", chart: null }],
@@ -43,6 +52,14 @@ describe("branching from an answer", () => {
     expect(button).toHaveAccessibleDescription(/only one of the two can answer at a time/);
     fireEvent.click(button);
     expect(onBranch).toHaveBeenCalledTimes(1);
+  });
+
+  it("names no workspace files on a server without the agent sandbox", () => {
+    setFeatureUnavailable("agent_sandbox", "Docker Compose only.");
+    renderAnswer({ canBranch: true });
+    const button = screen.getByRole("button", { name: "Branch from here" });
+    expect(button).toHaveAccessibleDescription(/Only one of the two can answer at a time/);
+    expect(button).not.toHaveAccessibleDescription(/workspace/);
   });
 
   it("shows progress in place while the branch is created, and no action when it cannot branch", () => {

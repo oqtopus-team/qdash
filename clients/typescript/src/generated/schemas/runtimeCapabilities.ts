@@ -12,6 +12,7 @@ import type { FeatureAvailability } from './featureAvailability';
  */
 export interface RuntimeCapabilities {
   agent_runtime: FeatureAvailability;
+  agent_sandbox: FeatureAvailability;
   mcp: FeatureAvailability;
   metric_script_runner: FeatureAvailability;
   prefect_proxy: FeatureAvailability;
