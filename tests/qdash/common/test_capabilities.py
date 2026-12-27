@@ -21,9 +21,10 @@ from qdash.common.capabilities import (
     resolve_runtime_capabilities,
 )
 from qdash.common.env_registry import ENV_VARS
-from qdash.runtime import local_env, web
+from qdash.runtime import web
 from qdash.runtime.instance import InstanceLayout
-from qdash.runtime.local import Ports
+from qdash.runtime.local import env as local_env
+from qdash.runtime.local.runner import Ports
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

@@ -11,21 +11,24 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from qdash.common.capabilities import resolve_runtime_capabilities
-from qdash.runtime import agent_runtime, console, local, local_agent_runtime, mongod, version
+from qdash.runtime import console, version
+from qdash.runtime.binaries import agent_runtime, mongod
 from qdash.runtime.child_env import PROVIDER_NAMES, PROVIDER_PREFIXES
 from qdash.runtime.instance import InstanceLayout, InstanceState, SupervisorError
-from qdash.runtime.local import LocalOptions, Plan, Ports
-from qdash.runtime.local_agent_runtime import (
+from qdash.runtime.local import agent_runtime as local_agent_runtime
+from qdash.runtime.local import runner as local
+from qdash.runtime.local.agent_runtime import (
     AGENT_RUNTIME_SERVICE,
     AgentRuntimePlan,
     has_llm_provider_config,
     load_or_create_agent_token,
     runs_managed_agent_runtime,
 )
-from qdash.runtime.local_caddy import CADDY_SERVICE, PROXIED_API_SERVICE, ProxyPlan
-from qdash.runtime.local_env import service_env
-from qdash.runtime.local_mcp import MCP_SERVICE, McpPlan
-from qdash.runtime.local_mongo import MongoCredentials
+from qdash.runtime.local.caddy import CADDY_SERVICE, PROXIED_API_SERVICE, ProxyPlan
+from qdash.runtime.local.env import service_env
+from qdash.runtime.local.mcp import MCP_SERVICE, McpPlan
+from qdash.runtime.local.mongo import MongoCredentials
+from qdash.runtime.local.runner import LocalOptions, Plan, Ports
 from qdash.runtime.processes import ProcessRecord
 from qdash.runtime.server import ServerOptions
 from qdash.runtime.supervisor import ServiceSpec

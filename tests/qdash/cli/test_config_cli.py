@@ -259,7 +259,7 @@ def test_validate_refuses_a_caddy_path_the_start_refuses(
     value: str,
     reason: str,
 ) -> None:
-    from qdash.runtime import caddy
+    from qdash.runtime.binaries import caddy
 
     def never(*_args: object, **_kwargs: object) -> None:
         pytest.fail("validate downloads nothing")
@@ -314,7 +314,7 @@ def test_view_reports_mcp_as_the_start_would_serve_it(
     available: bool,
 ) -> None:
     from qdash.common.capabilities import MCP_DISABLED_REASON
-    from qdash.runtime import mcp
+    from qdash.runtime.binaries import mcp
 
     monkeypatch.setattr(version, "qdash_version", lambda: installed)
     monkeypatch.setattr(mcp, "resolve_mcp", lambda *_a, **_k: pytest.fail("view resolves nothing"))

@@ -1,8 +1,8 @@
 """Resolve a standalone binary that every QDash release attaches.
 
-``qdash server start`` runs ``qdash-mcp`` (:mod:`qdash.runtime.mcp`) and ``qdash-agent-runtime``
-(:mod:`qdash.runtime.agent_runtime`), each described by a :class:`ReleaseBinary`. The binary
-comes from, in order:
+``qdash server start`` runs ``qdash-mcp`` (:mod:`qdash.runtime.binaries.mcp`) and
+``qdash-agent-runtime`` (:mod:`qdash.runtime.binaries.agent_runtime`), each described by a
+:class:`ReleaseBinary`. The binary comes from, in order:
 
 1. The path the user names, with an option or a variable.
 2. The cache, ``$XDG_CACHE_HOME/qdash/<cache name>/<version>/<target>/`` (``~/.cache`` by
@@ -13,8 +13,8 @@ comes from, in order:
 The version is that of the binary's version variable, else that of the installed ``qdash-app``.
 Only a release ``X.Y.Z`` has a binary: a source checkout or a beta raises
 :class:`UnreleasedVersionError`. The download, the archive checks, and the cancellation are those
-of :mod:`qdash.runtime.mongod`; a file lock serialises concurrent downloads into the same cache
-entry.
+of :mod:`qdash.runtime.binaries.mongod`; a file lock serialises concurrent downloads into the
+same cache entry.
 """
 
 from __future__ import annotations
@@ -30,14 +30,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from qdash.runtime import caddy, mongod, version
+from qdash.runtime import version
+from qdash.runtime.binaries import caddy, mongod
 from qdash.runtime.child_env import os_env
 from qdash.runtime.instance import SupervisorError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
-    from qdash.runtime.mongod import Cancelled, Fetch
+    from qdash.runtime.binaries.mongod import Cancelled, Fetch
 
 DOWNLOAD_BASE_URL = "https://github.com/oqtopus-team/qdash/releases/download"
 
@@ -207,7 +208,7 @@ class ReleaseBinary:
         return mongod.cache_root(environ).with_name(self.cache_name)
 
     def download(self, url: str, destination: Path, cancelled: Cancelled) -> None:
-        """:func:`qdash.runtime.mongod.download`, raising :class:`ReleaseBinaryError`."""
+        """:func:`qdash.runtime.binaries.mongod.download`, raising :class:`ReleaseBinaryError`."""
         options = f"{self.path_option} or {self.off_option}"
         try:
             mongod.download(url, destination, cancelled, path_option=options)

@@ -13,8 +13,9 @@ from typing import TYPE_CHECKING
 import pytest
 import yaml
 
-from qdash.runtime import agent_runtime, mcp, version
-from qdash.runtime.agent_runtime import (
+from qdash.runtime import version
+from qdash.runtime.binaries import agent_runtime, mcp
+from qdash.runtime.binaries.agent_runtime import (
     AgentRuntimeError,
     InvalidAgentRuntimePathError,
     Release,

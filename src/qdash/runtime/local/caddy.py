@@ -1,10 +1,10 @@
 """The Caddy that serves a managed local instance from one public port.
 
-Unless ``--no-proxy``, the local runtime (:mod:`qdash.runtime.local`) runs the official Caddy
-(:mod:`qdash.runtime.caddy`) as its last service before the worker, with the ``config/caddy``
-files of the Docker Compose stack, unchanged. Caddy listens on ``--host`` and the public port
+Unless ``--no-proxy``, the local runtime (:mod:`qdash.runtime.local.runner`) runs the official Caddy
+(:mod:`qdash.runtime.binaries.caddy`) as its last service before the worker, with the
+``config/caddy`` files of the Docker Compose stack, unchanged. Caddy listens on ``--host`` and the public port
 and serves the web UI at ``/``, the API at ``/api``, and Prefect at ``/prefect`` after a QDash
-access check, and the remote MCP endpoint at ``/mcp`` (:mod:`qdash.runtime.local_mcp`); the API,
+access check, and the remote MCP endpoint at ``/mcp`` (:mod:`qdash.runtime.local.mcp`); the API,
 Prefect, ``qdash-mcp``, and the Agent Runtime listen on loopback only. The environment tells the
 Caddyfiles where this instance's upstreams and files are, so instances share nothing.
 
@@ -25,13 +25,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from qdash.runtime import console as ui
-from qdash.runtime.caddy import CaddyError
-from qdash.runtime.local_agent_runtime import AGENT_RUNTIME_SERVICE
-from qdash.runtime.local_env import LOOPBACK, PREFECT_SERVE_BASE
-from qdash.runtime.local_mcp import MCP_PATH, MCP_SERVICE, external_mcp_upstream
+from qdash.runtime.binaries.caddy import CaddyError
+from qdash.runtime.binaries.vite import VITE_SERVICE, WILDCARD_HOSTS
+from qdash.runtime.local.agent_runtime import AGENT_RUNTIME_SERVICE
+from qdash.runtime.local.env import LOOPBACK, PREFECT_SERVE_BASE
+from qdash.runtime.local.mcp import MCP_PATH, MCP_SERVICE, external_mcp_upstream
 from qdash.runtime.port_lock import PortLock
 from qdash.runtime.supervisor import ServiceSpec, StartupError, check_ports
-from qdash.runtime.vite import VITE_SERVICE, WILDCARD_HOSTS
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -48,7 +48,7 @@ DEV_CADDYFILE = "Caddyfile.dev"
 SHARED_CADDYFILE = "Caddyfile.common"
 """The routes both Caddyfiles import from their own directory."""
 
-BUNDLED_CADDY_DIR = Path(__file__).resolve().parents[1] / "_resources" / "caddy"
+BUNDLED_CADDY_DIR = Path(__file__).resolve().parents[2] / "_resources" / "caddy"
 """``Caddyfile`` and ``Caddyfile.common`` in the installed wheel (``hatch_build.py``)."""
 
 RUNTIME_CONFIG_NAME = "runtime-config.js"
@@ -86,7 +86,7 @@ def prepare_proxy(
     caddy_path: str | None, reporter: Reporter, *, dev: bool, cancelled: Callable[[], bool]
 ) -> ProxyPlan:
     """Resolve the Caddyfile and ``caddy``, downloading the pinned release when needed."""
-    from qdash.runtime.caddy import caddy_version, resolve_caddy
+    from qdash.runtime.binaries.caddy import caddy_version, resolve_caddy
 
     caddyfile = resolve_caddyfile(dev=dev)
     reporter.step("Resolving caddy")

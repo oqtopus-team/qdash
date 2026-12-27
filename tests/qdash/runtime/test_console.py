@@ -9,7 +9,7 @@ import pytest
 from typing_extensions import override
 
 from qdash.runtime import console as ui
-from qdash.runtime.local import ConsoleReporter
+from qdash.runtime.local.runner import ConsoleReporter
 
 if TYPE_CHECKING:
     from pathlib import Path

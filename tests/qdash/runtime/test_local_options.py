@@ -15,9 +15,11 @@ import pytest
 
 from qdash.runtime import console as ui
 from qdash.runtime import instance as inst
-from qdash.runtime import local, local_env, mongod
-from qdash.runtime.local import LocalOptions, Plan, Ports
-from qdash.runtime.local_mongo import MongoCredentials
+from qdash.runtime.binaries import mongod
+from qdash.runtime.local import env as local_env
+from qdash.runtime.local import runner as local
+from qdash.runtime.local.mongo import MongoCredentials
+from qdash.runtime.local.runner import LocalOptions, Plan, Ports
 from qdash.runtime.processes import free_port
 from qdash.runtime.server import ServerOptions, ServerOptionsError
 from qdash.runtime.supervisor import ServiceSpec

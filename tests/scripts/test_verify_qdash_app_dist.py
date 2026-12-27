@@ -365,7 +365,7 @@ def _real_status(tmp_path: Path, *, ui: bool, supervisor_alive: bool = True) -> 
     """``qdash server status`` as the runtime prints it for a recorded instance."""
     from qdash.runtime import console as ui_console
     from qdash.runtime.instance import InstanceLayout, InstanceState, write_state
-    from qdash.runtime.local import server_status
+    from qdash.runtime.local.runner import server_status
     from qdash.runtime.processes import ProcessRecord, process_started
 
     pid = os.getpid()

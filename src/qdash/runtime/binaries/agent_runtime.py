@@ -2,15 +2,15 @@
 
 ``qdash server start`` runs the standalone Agent Runtime, the AI features and ``/mcp``, that every
 QDash release attaches (``agent-runtime``, compiled by ``task build-agent-runtime-binary``); see
-:mod:`qdash.runtime.local_agent_runtime`. The binary is ``--agent-path`` or
+:mod:`qdash.runtime.local.agent_runtime`. The binary is ``--agent-path`` or
 ``QDASH_AGENT_RUNTIME_PATH``, else that of the release ``QDASH_AGENT_RUNTIME_VERSION`` or the
 installed ``qdash-app`` names, cached under ``$XDG_CACHE_HOME/qdash/agent-runtime/``, as
-:mod:`qdash.runtime.release_binary` resolves it.
+:mod:`qdash.runtime.binaries.release_binary` resolves it.
 """
 
 from __future__ import annotations
 
-from qdash.runtime.release_binary import (
+from qdash.runtime.binaries.release_binary import (
     TARGETS,
     ChecksumMismatchError,
     DownloadCancelledError,
@@ -21,10 +21,12 @@ from qdash.runtime.release_binary import (
     UnsupportedPlatformError,
     check_executable,
 )
-from qdash.runtime.release_binary import InvalidBinaryPathError as InvalidAgentRuntimePathError
-from qdash.runtime.release_binary import ReleaseBinaryError as AgentRuntimeError
-from qdash.runtime.release_binary import ResolvedBinary as ResolvedAgentRuntime
-from qdash.runtime.release_binary import binary_version as agent_runtime_version
+from qdash.runtime.binaries.release_binary import (
+    InvalidBinaryPathError as InvalidAgentRuntimePathError,
+)
+from qdash.runtime.binaries.release_binary import ReleaseBinaryError as AgentRuntimeError
+from qdash.runtime.binaries.release_binary import ResolvedBinary as ResolvedAgentRuntime
+from qdash.runtime.binaries.release_binary import binary_version as agent_runtime_version
 
 __all__ = [
     "AGENT_RUNTIME_PATH_ENV",

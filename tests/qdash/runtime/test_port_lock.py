@@ -19,11 +19,13 @@ from typing import Any
 
 import pytest
 
-from qdash.runtime import console, local, local_caddy
+from qdash.runtime import console
 from qdash.runtime.instance import InstanceLayout
-from qdash.runtime.local import LocalOptions, Plan, Ports
-from qdash.runtime.local_caddy import CADDY_SERVICE, ProxyPlan
-from qdash.runtime.local_mongo import MongoCredentials
+from qdash.runtime.local import caddy as local_caddy
+from qdash.runtime.local import runner as local
+from qdash.runtime.local.caddy import CADDY_SERVICE, ProxyPlan
+from qdash.runtime.local.mongo import MongoCredentials
+from qdash.runtime.local.runner import LocalOptions, Plan, Ports
 from qdash.runtime.port_lock import (
     LockDirectoryError,
     PortLock,

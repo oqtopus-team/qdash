@@ -33,23 +33,18 @@ from qdash.common.env_registry import (
 from qdash.common.plugins import registry as plugin_registry
 from qdash.common.work_pools import DEFAULT_WORK_POOL
 from qdash.config import Settings
-from qdash.runtime import (
-    agent_runtime,
-    caddy,
-    local,
-    local_agent_runtime,
-    local_caddy,
-    local_env,
-    local_mcp,
-    mcp,
-    server,
-    web,
-)
 from qdash.runtime import paths as runtime_paths
+from qdash.runtime import server, web
+from qdash.runtime.binaries import agent_runtime, caddy, mcp
 from qdash.runtime.config_view import ConfigOptions, resolve_view
 from qdash.runtime.env_file import load_env_file
 from qdash.runtime.instance import InstanceLayout
-from qdash.runtime.local_mongo import MongoCredentials
+from qdash.runtime.local import agent_runtime as local_agent_runtime
+from qdash.runtime.local import caddy as local_caddy
+from qdash.runtime.local import env as local_env
+from qdash.runtime.local import mcp as local_mcp
+from qdash.runtime.local import runner as local
+from qdash.runtime.local.mongo import MongoCredentials
 from qdash.workflow import start_worker
 from qdash.workflow.setup_work_pool import WORK_POOL_ENV
 
@@ -239,7 +234,7 @@ def test_the_native_worker_has_the_compose_worker_defaults(path: Path) -> None:
         if name not in WORKER_ENV_WITHOUT_NATIVE_DEFAULT
     }
     assert defaults == dict(local_env.WORKER_DEFAULT_ENV), (
-        "update qdash.runtime.local_env.WORKER_DEFAULT_ENV, or add the variable to "
+        "update qdash.runtime.local.env.WORKER_DEFAULT_ENV, or add the variable to "
         "WORKER_ENV_WITHOUT_NATIVE_DEFAULT with the reason a native worker needs no default"
     )
     # ${NAME:-default}: a user's value reaches the worker, and an empty one takes the default.
@@ -248,7 +243,7 @@ def test_the_native_worker_has_the_compose_worker_defaults(path: Path) -> None:
         assert _interpolate(environment[name], {name: ""}) == default, name
     for name in WORKER_ENV_EMPTY_BY_DEFAULT:
         assert _interpolate(environment[name], {}) == "", (
-            f"{name} now has a default: move it to qdash.runtime.local_env.WORKER_DEFAULT_ENV"
+            f"{name} now has a default: move it to qdash.runtime.local.env.WORKER_DEFAULT_ENV"
         )
 
 

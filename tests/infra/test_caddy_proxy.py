@@ -37,8 +37,8 @@ from qdash.api.services.flow.execution import _flow_run_url
 from qdash.cli import main as cli
 from qdash.runtime import port_lock
 from qdash.runtime.instance import InstanceLayout
-from qdash.runtime.local import http_ready
-from qdash.runtime.local_caddy import ProxyPlan, caddy_env, caddy_service, write_runtime_config
+from qdash.runtime.local.caddy import ProxyPlan, caddy_env, caddy_service, write_runtime_config
+from qdash.runtime.local.runner import http_ready
 from qdash.runtime.port_lock import PortLock, PortReservedError
 from qdash.runtime.server import gunicorn_argv
 from qdash.runtime.supervisor import ServiceSpec, StartupError

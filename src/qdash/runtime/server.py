@@ -138,7 +138,7 @@ def server_port(options: ServerOptions) -> int:
         ServerOptionsError: ``API_PORT`` is not a port.
     """
     from qdash.config import Settings
-    from qdash.runtime.local_env import api_port_from_env
+    from qdash.runtime.local.env import api_port_from_env
 
     from_env = api_port_from_env()
     if options.port is not None:

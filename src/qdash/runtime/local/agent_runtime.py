@@ -1,15 +1,15 @@
 """The managed Agent Runtime of a local instance: agent chat and every other AI feature.
 
-``qdash server start`` runs ``qdash-agent-runtime`` (:mod:`qdash.runtime.agent_runtime`) on a free
-loopback port as soon as a model credential such as ``OPENAI_API_KEY`` is set, or when
+``qdash server start`` runs ``qdash-agent-runtime`` (:mod:`qdash.runtime.binaries.agent_runtime`) on a
+free loopback port as soon as a model credential such as ``OPENAI_API_KEY`` is set, or when
 ``--agent-path`` or ``QDASH_AGENT_RUNTIME_PATH`` names a binary. ``--no-agent`` leaves it out, and
 an Agent Runtime the user runs elsewhere, ``PI_AGENT_RUNTIME_URL``, takes its place. The API and
 the runtime share a generated secret, ``<home>/config/agent-runtime.token``.
 
 The runtime also serves ``/mcp``, so no ``qdash-mcp`` runs beside it
-(:mod:`qdash.runtime.local_mcp`). It has no shell or files, which need the agent-sandbox container,
+(:mod:`qdash.runtime.local.mcp`). It has no shell or files, which need the agent-sandbox container,
 unless the user sets ``AGENT_SANDBOX_SOCKET``. ``--ephemeral --demo`` drops the host's credentials
-(:func:`qdash.runtime.local_env.instance_environ`), so only ``--agent-path`` starts one there.
+(:func:`qdash.runtime.local.env.instance_environ`), so only ``--agent-path`` starts one there.
 """
 
 from __future__ import annotations
@@ -22,11 +22,11 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from qdash.common.capabilities import AGENT_RUNTIME_URL_ENV
-from qdash.runtime.agent_runtime import AGENT_RUNTIME_PATH_ENV, unreleased_problem
+from qdash.runtime.binaries.agent_runtime import AGENT_RUNTIME_PATH_ENV, unreleased_problem
 from qdash.runtime.child_env import agent_env
 from qdash.runtime.instance import SupervisorError
-from qdash.runtime.local_env import LOOPBACK
-from qdash.runtime.local_mcp import BASE_URL_ENV, WEB_URL_ENV, external_mcp_env
+from qdash.runtime.local.env import LOOPBACK
+from qdash.runtime.local.mcp import BASE_URL_ENV, WEB_URL_ENV, external_mcp_env
 from qdash.runtime.paths import CONFIG_DIR_ENV, CONFIG_OVERRIDE_DIR_ENV
 from qdash.runtime.supervisor import ServiceSpec
 
@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from pathlib import Path
 
-    from qdash.runtime.agent_runtime import UnreleasedVersionError
+    from qdash.runtime.binaries.agent_runtime import UnreleasedVersionError
     from qdash.runtime.instance import InstanceLayout
     from qdash.runtime.supervisor import Reporter
 
@@ -85,7 +85,7 @@ def runs_managed_agent_runtime(
     """Whether an instance with these settings wants an Agent Runtime of its own.
 
     For ``--ephemeral --demo``, ``environ`` is that of
-    :func:`qdash.runtime.local_env.instance_environ`.
+    :func:`qdash.runtime.local.env.instance_environ`.
     """
     if not agent_enabled or environ.get(AGENT_RUNTIME_URL_ENV, "").strip():
         return False
@@ -181,7 +181,7 @@ def prepare_agent_runtime(
     cancelled: Callable[[], bool],
 ) -> AgentRuntimePlan:
     """Resolve ``qdash-agent-runtime``, downloading the binary of this QDash release if needed."""
-    from qdash.runtime.agent_runtime import agent_runtime_version, resolve_agent_runtime
+    from qdash.runtime.binaries.agent_runtime import agent_runtime_version, resolve_agent_runtime
 
     reporter.step("Resolving qdash-agent-runtime")
     resolved = resolve_agent_runtime(

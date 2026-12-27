@@ -1,4 +1,4 @@
-"""The environment of the children of a managed local instance (:mod:`qdash.runtime.local`).
+"""The environment of the children of a managed local instance (:mod:`qdash.runtime.local.runner`).
 
 Every child inherits the shell's environment with the instance's own ports, homes, and Prefect
 database, so it never reaches another instance's services; ``QDASH_PORT`` (or the legacy
@@ -23,8 +23,8 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from qdash.runtime.instance import InstanceLayout
-    from qdash.runtime.local import LocalOptions, Ports
-    from qdash.runtime.local_mongo import MongoCredentials
+    from qdash.runtime.local.mongo import MongoCredentials
+    from qdash.runtime.local.runner import LocalOptions, Ports
     from qdash.runtime.server import ServerOptions
 
 LOOPBACK = "127.0.0.1"

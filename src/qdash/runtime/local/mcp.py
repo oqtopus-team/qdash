@@ -4,15 +4,15 @@ One of these answers ``/mcp``, in this order:
 
 1. ``QDASH_MCP_URL``: an MCP server the user runs.
 2. ``PI_AGENT_RUNTIME_URL``: the Agent Runtime the user connected, which serves ``/mcp`` too.
-3. The managed Agent Runtime (:mod:`qdash.runtime.local_agent_runtime`), when it runs.
-4. The managed ``qdash-mcp`` (:mod:`qdash.runtime.mcp`), a service on a free loopback port that
-   calls this instance's API with each caller's own QDash token.
+3. The managed Agent Runtime (:mod:`qdash.runtime.local.agent_runtime`), when it runs.
+4. The managed ``qdash-mcp`` (:mod:`qdash.runtime.binaries.mcp`), a service on a free loopback port
+   that calls this instance's API with each caller's own QDash token.
 
 ``--no-mcp`` leaves out the last two.
 
 Without any of them, Caddy sends ``/mcp`` to the API, which answers 404. ``--no-proxy`` runs no
 Caddy, so nothing serves ``/mcp``. ``--ephemeral --demo`` ignores both variables, as it does the
-host's other services (:data:`qdash.runtime.local_env.DEMO_DROPPED_NAMES`).
+host's other services (:data:`qdash.runtime.local.env.DEMO_DROPPED_NAMES`).
 """
 
 from __future__ import annotations
@@ -27,8 +27,8 @@ from qdash.common.capabilities import (
     agent_runtime_url_problem,
     mcp_server_upstream,
 )
-from qdash.runtime.caddy import CaddyError
-from qdash.runtime.local_env import LOOPBACK
+from qdash.runtime.binaries.caddy import CaddyError
+from qdash.runtime.local.env import LOOPBACK
 from qdash.runtime.supervisor import ServiceSpec
 
 if TYPE_CHECKING:
@@ -111,7 +111,7 @@ def prepare_mcp(
     mcp_path: str | None, reporter: Reporter, *, cancelled: Callable[[], bool]
 ) -> McpPlan:
     """Resolve ``qdash-mcp``, downloading the binary of this QDash release when needed."""
-    from qdash.runtime.mcp import mcp_version, resolve_mcp
+    from qdash.runtime.binaries.mcp import mcp_version, resolve_mcp
 
     reporter.step("Resolving qdash-mcp")
     resolved = resolve_mcp(

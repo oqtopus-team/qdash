@@ -5,7 +5,7 @@ The configuration is resolved on a copy of the environment, never on ``os.enviro
 ``--no-env-file`` is not given, is read with the precedence of ``qdash server start`` (the
 shell wins), the
 directory options are applied as ``qdash server start`` applies them, and, unless
-``--external``, the result is passed through :func:`qdash.runtime.local_env.service_env`, the
+``--external``, the result is passed through :func:`qdash.runtime.local.env.service_env`, the
 function that builds the environment of a managed instance's services. The values are then
 read with the resolvers the API and the worker use themselves
 (:mod:`qdash.common.config.paths`, :mod:`qdash.dbmodel.mongo_connection`,
@@ -42,7 +42,7 @@ if TYPE_CHECKING:
 
     from qdash.config import Settings
     from qdash.runtime.instance import InstanceLayout
-    from qdash.runtime.local_mongo import MongoCredentials
+    from qdash.runtime.local.mongo import MongoCredentials
 
 MODE_MANAGED = "managed"
 MODE_EXTERNAL = "external"
@@ -247,7 +247,7 @@ def _served_ui(options: ConfigOptions, cwd: Path | None) -> Path | None:
 
 def stored_credentials(layout: InstanceLayout) -> MongoCredentials | None:
     """The managed MongoDB login of ``layout``, when a start has generated it; never creates it."""
-    from qdash.runtime.local_mongo import MongoCredentials
+    from qdash.runtime.local.mongo import MongoCredentials
 
     try:
         raw = json.loads(layout.credentials_file.read_text(encoding="utf-8"))
@@ -265,17 +265,17 @@ def effective_environment(inputs: ConfigInputs) -> dict[str, str]:
     if inputs.mode == MODE_EXTERNAL or inputs.home is None:
         served = {UI_DIR_ENV: str(inputs.served_ui)} if inputs.served_ui is not None else {}
         return {**inputs.environ, **served}
+    from qdash.runtime.binaries.mcp import unreleased_problem
     from qdash.runtime.instance import InstanceLayout
-    from qdash.runtime.local import (
+    from qdash.runtime.local.agent_runtime import agent_serves_mcp, starts_managed_agent_runtime
+    from qdash.runtime.local.env import public_port_from_env, service_env
+    from qdash.runtime.local.mcp import runs_managed_mcp
+    from qdash.runtime.local.runner import (
         DEFAULT_API_PORT,
         DEFAULT_MONGO_PORT,
         DEFAULT_PREFECT_PORT,
         Ports,
     )
-    from qdash.runtime.local_agent_runtime import agent_serves_mcp, starts_managed_agent_runtime
-    from qdash.runtime.local_env import public_port_from_env, service_env
-    from qdash.runtime.local_mcp import runs_managed_mcp
-    from qdash.runtime.mcp import unreleased_problem
     from qdash.runtime.server import ServerOptionsError
 
     try:

@@ -347,7 +347,7 @@ def download(
     """Stream ``url`` into ``destination`` over HTTPS; stop promptly when ``cancelled()``.
 
     ``path_option`` is the option a failed download suggests instead;
-    :mod:`qdash.runtime.caddy` downloads through this function too.
+    :mod:`qdash.runtime.binaries.caddy` downloads through this function too.
 
     The transfer runs in a worker thread while this thread polls ``cancelled``. A server
     that stalls mid-response would otherwise block a socket read for the whole timeout, so

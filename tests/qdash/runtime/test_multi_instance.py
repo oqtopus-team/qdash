@@ -22,7 +22,6 @@ import pytest
 
 from qdash.cli import main as cli
 from qdash.common.config.loader import ConfigLoader
-from qdash.runtime import local
 from qdash.runtime.env_file import load_env_file
 from qdash.runtime.instance import (
     InstanceLayout,
@@ -32,10 +31,11 @@ from qdash.runtime.instance import (
     lock_is_held,
     write_state,
 )
-from qdash.runtime.local import LocalOptions, Plan, Ports
-from qdash.runtime.local_caddy import ProxyPlan
-from qdash.runtime.local_env import service_env
-from qdash.runtime.local_mongo import MongoCredentials
+from qdash.runtime.local import runner as local
+from qdash.runtime.local.caddy import ProxyPlan
+from qdash.runtime.local.env import service_env
+from qdash.runtime.local.mongo import MongoCredentials
+from qdash.runtime.local.runner import LocalOptions, Plan, Ports
 from qdash.runtime.processes import ProcessRecord
 from qdash.runtime.server import ServerOptions
 from tests.qdash.runtime.conftest import wait_dead, wait_started

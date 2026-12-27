@@ -206,6 +206,67 @@ def test_runtime_does_not_import_the_cli() -> None:
     )
 
 
+def test_datamodel_does_not_import_higher_layers() -> None:
+    """`qdash.datamodel` never imports persistence, the API, the workflow, or the runtime."""
+    violations = sorted(
+        _import_counts(
+            ["src/qdash/datamodel"],
+            [
+                "qdash.dbmodel",
+                "qdash.repository",
+                "qdash.api",
+                "qdash.workflow",
+                "qdash.runtime",
+                "qdash.cli",
+            ],
+        )
+    )
+
+    assert not violations, (
+        "The data models must not import a higher layer. Move the code that needs both to "
+        "that layer:\n" + "\n".join(violations)
+    )
+
+
+def test_common_does_not_import_higher_layers() -> None:
+    """`qdash.common` never imports the API, the workflow, the runtime, or the CLI."""
+    violations = sorted(
+        _import_counts(
+            ["src/qdash/common"], ["qdash.api", "qdash.workflow", "qdash.runtime", "qdash.cli"]
+        )
+    )
+
+    assert not violations, (
+        "Shared code must not import a higher layer. Move the code that needs both to that "
+        "layer, or pass in what it needs:\n" + "\n".join(violations)
+    )
+
+
+def test_dbmodel_does_not_import_higher_layers() -> None:
+    """`qdash.dbmodel` never imports repositories, the API, the workflow, or the runtime."""
+    violations = sorted(
+        _import_counts(
+            ["src/qdash/dbmodel"],
+            ["qdash.repository", "qdash.api", "qdash.workflow", "qdash.runtime", "qdash.cli"],
+        )
+    )
+
+    assert not violations, (
+        "The database documents must not import a higher layer. Move queries to "
+        "`qdash.repository` and other code to the layer that needs it:\n" + "\n".join(violations)
+    )
+
+
+def test_runtime_binaries_do_not_import_runtime_local() -> None:
+    """`qdash.runtime.local` starts the programs of `qdash.runtime.binaries`, never the reverse."""
+    violations = sorted(_import_counts(["src/qdash/runtime/binaries"], ["qdash.runtime.local"]))
+
+    assert not violations, (
+        "The binaries must not import the local instance. Move the shared code to "
+        "`qdash.runtime`:\n" + "\n".join(violations)
+    )
+
+
 def test_workflow_backends_do_not_import_calibtasks() -> None:
     """`qdash.workflow.backends` never imports `qdash.workflow.calibtasks`.
 

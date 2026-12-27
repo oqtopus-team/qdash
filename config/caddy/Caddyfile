@@ -3,7 +3,7 @@
 # - Docker Compose, published on UI_PORT. ui/Dockerfile builds both files and the built UI
 #   into the image of the caddy service; config/caddy/entrypoint.sh writes
 #   runtime-config.js before Caddy starts. The defaults below are the image's.
-# - `qdash server start`, whose managed Caddy (src/qdash/runtime/local_caddy.py) sets:
+# - `qdash server start`, whose managed Caddy (src/qdash/runtime/local/caddy.py) sets:
 #   QDASH_LISTEN_ADDR         site address, such as :5715. Leave out a host name, which
 #                             would make Caddy answer only requests for that Host.
 #   QDASH_LISTEN_HOST         interface to bind; empty binds every interface

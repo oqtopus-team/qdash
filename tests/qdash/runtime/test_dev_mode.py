@@ -17,10 +17,12 @@ from typing import Any
 import pytest
 
 from qdash.cli import main as cli
-from qdash.runtime import local, server, vite
+from qdash.runtime import server
+from qdash.runtime.binaries import vite
 from qdash.runtime.instance import InstanceLayout
-from qdash.runtime.local import LocalOptions, Plan, Ports
-from qdash.runtime.local_mongo import MongoCredentials
+from qdash.runtime.local import runner as local
+from qdash.runtime.local.mongo import MongoCredentials
+from qdash.runtime.local.runner import LocalOptions, Plan, Ports
 from qdash.runtime.server import ServerOptions, ServerOptionsError
 from qdash.runtime.supervisor import ServiceSpec
 
