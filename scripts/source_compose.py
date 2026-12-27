@@ -11,7 +11,9 @@ the build overlay runs published images, so it gets a warning.
 A leading ``--add-profile NAME`` enables a profile next to the ones ``COMPOSE_PROFILES`` selects;
 Compose's own ``--profile`` replaces those of ``COMPOSE_PROFILES``. Every other argument goes to
 ``docker compose`` unchanged. ``QDASH_BUILD_REVISION``, unless already set, becomes the commit
-checked out here, which the build overlay records as the revision label of the images. Stdlib
+checked out here, which the build overlay records as the revision label of the images.
+Files that combine the overlays of two backends, or name the build
+overlay after a backend's, are refused, whether ``COMPOSE_FILE`` or ``-f`` names them. Stdlib
 only, because the deploy tasks run it on hosts without the project environment.
 """
 
@@ -23,15 +25,23 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from check_deploy_config import MissingEnvFileError, compose_env_files, compose_environment
+from check_deploy_config import (
+    BUILD_OVERLAY,
+    MissingEnvFileError,
+    backend_overlay_errors,
+    compose_env_files,
+    compose_environment,
+    compose_file_names,
+    is_build_overlay,
+    same_file,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
 ROOT = Path(__file__).resolve().parents[1]
 CANONICAL_FILE = "compose.yaml"
-BUILD_FILE = "deploy/compose.build.yaml"
-SOURCE_FILES = (CANONICAL_FILE, BUILD_FILE)
+SOURCE_FILES = (CANONICAL_FILE, BUILD_OVERLAY)
 # The names Compose loads by itself without -f, in its order; it takes the first one found.
 OVERRIDE_FILES = (
     "compose.override.yml",
@@ -69,9 +79,9 @@ GIT_REPOSITORY_ENVS = frozenset(
     }
 )
 WARNING = (
-    "source_compose.py: warning: COMPOSE_FILE={value} selects compose.yaml without "
+    "source_compose.py: warning: {choice} compose.yaml without "
     "deploy/compose.build.yaml, so this runs the published images instead of building this "
-    "checkout. Add deploy/compose.build.yaml after compose.yaml in COMPOSE_FILE, or unset it."
+    "checkout. Add deploy/compose.build.yaml after compose.yaml in {place}."
 )
 
 
@@ -104,20 +114,6 @@ def project_settings(
     return compose_environment(compose_env_files(project, environ), environ)
 
 
-def bypass_warning(
-    project: Path, environ: Mapping[str, str], arguments: Sequence[str] = ()
-) -> str | None:
-    """A warning when ``COMPOSE_FILE`` selects ``compose.yaml`` without the build overlay."""
-    settings = project_settings(project, environ, arguments)
-    value = settings.get("COMPOSE_FILE", "")
-    separator = settings.get("COMPOSE_PATH_SEPARATOR") or os.pathsep
-    chosen = {(project / name).resolve() for name in value.split(separator) if name}
-    canonical, build = ((project / name).resolve() for name in SOURCE_FILES)
-    if canonical in chosen and build not in chosen:
-        return WARNING.format(value=value)
-    return None
-
-
 def compose_files(
     project: Path, environ: Mapping[str, str], arguments: Sequence[str] = ()
 ) -> list[str]:
@@ -127,6 +123,55 @@ def compose_files(
         return []
     override = [name for name in OVERRIDE_FILES if (project / name).is_file()]
     return [*SOURCE_FILES, *override[:1]]
+
+
+def argument_files(arguments: list[str]) -> list[str]:
+    """The files that ``-f`` or ``--file`` names among Compose's options before the subcommand.
+
+    After the subcommand ``-f`` means something else, such as ``logs -f``.
+    """
+    files: list[str] = []
+    remaining = iter(arguments)
+    for argument in remaining:
+        if not argument.startswith("-"):
+            break
+        name, equals, value = argument.partition("=")
+        if name in VALUE_OPTIONS and not equals:
+            value = next(remaining, "")
+        elif name.startswith("-f") and name != "-f":
+            # The attached short form, -fcompose.yaml.
+            name, value = "-f", argument[2:]
+        if name in ("-f", "--file") and value:
+            files.append(value)
+    return files
+
+
+def effective_files(project: Path, environ: Mapping[str, str], arguments: list[str]) -> list[str]:
+    """The files Compose loads, in order: any ``-f`` makes it ignore ``COMPOSE_FILE``."""
+    named = [*compose_files(project, environ, arguments), *argument_files(arguments)]
+    return named or compose_file_names(project_settings(project, environ, arguments))
+
+
+def bypass_warning(
+    project: Path, environ: Mapping[str, str], arguments: list[str] | None = None
+) -> str | None:
+    """A warning when the operator's files hold ``compose.yaml`` without the build overlay."""
+    arguments = arguments or []
+    files = effective_files(project, environ, arguments)
+    if any(is_build_overlay(name, project) for name in files) or not any(
+        same_file(project / name, project / CANONICAL_FILE) for name in files
+    ):
+        return None
+    if argument_files(arguments):
+        return WARNING.format(choice="the -f options select", place="the -f options")
+    value = project_settings(project, environ, arguments)["COMPOSE_FILE"]
+    return WARNING.format(choice=f"COMPOSE_FILE={value} selects", place="COMPOSE_FILE, or unset it")
+
+
+def overlay_conflict(project: Path, environ: Mapping[str, str], arguments: list[str]) -> str | None:
+    """Why the backend overlays among the files Compose would load cannot work, or None."""
+    errors = backend_overlay_errors(project, effective_files(project, environ, arguments))
+    return "\n".join(errors) or None
 
 
 def compose_command(project: Path, environ: Mapping[str, str], arguments: list[str]) -> list[str]:
@@ -183,9 +228,12 @@ def main() -> None:
             environ = with_profile(ROOT, environ, profile, arguments)
         command = compose_command(ROOT, environ, arguments)
         warning = bypass_warning(ROOT, environ, arguments)
+        conflict = overlay_conflict(ROOT, environ, arguments)
         environ = with_revision(ROOT, environ, arguments)
     except MissingEnvFileError as err:
         sys.exit(str(err))
+    if conflict is not None:
+        sys.exit(conflict)
     if warning is not None:
         sys.stderr.write(warning + "\n")
         sys.stderr.flush()

@@ -1,16 +1,28 @@
 # Overlay that adds the experimental qibocal_emulator backend to compose.yaml; see README.md.
 #   docker compose -f compose.yaml -f compose.qibocal-emulator.yaml up -d
+# In a checkout, run it from the repository root over the root compose.yaml, after
+# deploy/compose.build.yaml when that is used too:
+#   docker compose -f compose.yaml -f plugins/qdash-qibocal-emulator/deploy/compose.yaml up -d
+# plugins/qdash-qibocal-emulator/deploy/compose.yaml is the source of this file, and
+# deploy/compose.qibocal-emulator.yaml is an identical copy: edit the first, then copy it over
+# the second. Use one backend overlay at a time; each replaces the api image and
+# DEFAULT_BACKEND.
 # It needs no checkout and builds nothing: it pulls two images published with QDash, under the
 # same QDASH_VERSION tag as the rest of the stack.
 # - api: qdash-api plus the plugin's base package (no Qibocal), so the API lists the backend's
 #   tasks and the Workflow Editor offers its template.
 # - qibocal-worker: a Python 3.12 worker with Qibocal on qibocal-pool.
-# The plugins.yaml below replaces ./config.d as the configuration override directory. It is
-# not mounted under /app/config.d, the read-only ./config.d mount, where Docker cannot create it.
+# The plugins.yaml below replaces ./config.d as the configuration override directory, so api
+# and the workers read no file of ./config.d while this overlay is in use. It is not mounted
+# under /app/config.d, the read-only ./config.d mount, where Docker cannot create it.
 
 services:
   api:
     image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-qibocal-emulator-api:${QDASH_VERSION:-latest}
+    # An overlay's image does not undo an earlier file's build: clear what
+    # deploy/compose.build.yaml sets, so the published image runs over the source stack too.
+    build: !reset null
+    pull_policy: !reset null
     environment: &emulator-environment
       DEFAULT_BACKEND: qibocal_emulator
       QDASH_CONFIG_OVERRIDE_DIR: /app/emulator-config
@@ -29,6 +41,8 @@ services:
       file: compose.yaml
       service: user-flow-worker
     image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-qibocal-emulator-worker:${QDASH_VERSION:-latest}
+    build: !reset null
+    pull_policy: !reset null
     environment: *emulator-environment
     configs: *emulator-configs
     volumes:

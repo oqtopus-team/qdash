@@ -84,27 +84,35 @@ docker build --build-arg QDASH_WORKER_BASE=ghcr.io/oqtopus-team/qdash-worker-bas
   -t qdash-laboneq-worker plugins/qdash-laboneq
 ```
 
-`compose.laboneq.yaml` is an overlay for `deploy/compose.yaml` that builds both images, makes
-`laboneq` the default backend, and adds a `laboneq-worker` service. Run it from the repository
-root, after setting up `deploy/.env` as [the deploy guide](../../deploy/README.md) describes.
-Without further settings it runs the emulation demo:
+[`deploy/compose.yaml`](deploy/compose.yaml) in this directory is an overlay for the
+repository-root `compose.yaml` that builds both images, makes `laboneq` the default backend, and
+adds a `laboneq-worker` service. Run it from the repository root, after creating `.env` there from
+`.env.example`. Without further settings it runs the emulation demo:
 
 ```bash
-docker compose --env-file deploy/.env -f deploy/compose.yaml \
-  -f plugins/qdash-laboneq/compose.laboneq.yaml up -d --build
+docker compose -f compose.yaml -f plugins/qdash-laboneq/deploy/compose.yaml up -d --build
 ```
 
-For a lab setup, point the overlay at your files (paths relative to `deploy/`, or absolute):
+The plugin images build on the published `qdash-api` and worker base images. To run the rest of
+the stack from source, name `-f deploy/compose.build.yaml` before the overlay. Use one backend
+overlay at a time.
+
+`QDASH_VERSION` tags the published base images, such as `beta`, `latest`, or `1.13.0`. The wheels
+that `deploy/compose.build.yaml` builds take their optional PEP 440 version, such as
+`1.13.0+local`, from `QDASH_WHEEL_VERSION` instead.
+
+For a lab setup, point the overlay at your files (paths relative to the repository root, or
+absolute):
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `LABONEQ_PLUGINS` | `examples/emulation/plugins.yaml` | The backend's options, merged over the deployment's `app/plugins.yaml` |
-| `LABONEQ_CONFIG_DIR` | `examples/hardware` | Mounted read-only at `/laboneq_config`: `device_setup.yaml` and `qpu.json` |
+| `LABONEQ_PLUGINS` | `./plugins/qdash-laboneq/examples/emulation/plugins.yaml` | The backend's options, merged over the deployment's `app/plugins.yaml` |
+| `LABONEQ_CONFIG_DIR` | `./plugins/qdash-laboneq/examples/hardware` | Mounted read-only at `/laboneq_config`: `device_setup.yaml` and `qpu.json` |
 | `LABONEQ_LOCK_DIR` | a named volume | Mounted at `/laboneq_locks`; a directory shared with other users of the instruments |
 
 Exports are kept in the `laboneq-exports` volume, mounted at `/laboneq_exports`.
 
-The deployment's configuration overrides (`QDASH_CONFIG_OVERRIDE_DIR`, `deploy/config.d` by
+The deployment's configuration overrides (`QDASH_CONFIG_OVERRIDE_DIR`, `./config.d` by
 default) stay in effect. QDash reads a single override directory, so before the other services
 start a one-shot `laboneq-config` service (`python -m qdash_laboneq.compose_config`) copies
 that tree into the `laboneq-config` volume and merges `LABONEQ_PLUGINS` over its

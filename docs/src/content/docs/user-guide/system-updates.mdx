@@ -332,9 +332,9 @@ A source build does not reuse the settings of the published images:
 
 <Steps>
 
-1. Remove or comment out `QDASH_VERSION` in `.env`, and unset it in the shell. A source build uses it
-   as the version of the Python packages, so an image tag such as `beta` or `latest` fails the build.
-   Only a PEP 440 version, such as `1.13.0`, is valid.
+1. To override the Python package version, set `QDASH_WHEEL_VERSION` to a PEP 440 version
+   such as `1.13.0+local`. If you build an older checkout that uses `QDASH_VERSION` for its
+   wheel version, remove image tags such as `beta` from that variable in `.env` and the shell.
 2. Check out a source revision that contains `deploy/compose.build.yaml`: the current `develop`
    branch or a release after v1.12. The v1.12 releases do not have this file, and neither does `main`
    until it includes a later release. The revision must also not be older than the release that last
@@ -350,7 +350,6 @@ A source build does not reuse the settings of the published images:
    stack never pulls the QDash images:
 
    ```bash
-   unset QDASH_VERSION
    export QDASH_BUILD_REVISION="$(git rev-parse HEAD)"
    source_stack config --quiet
    source_stack build

@@ -1,7 +1,7 @@
 """Combine a deployment's configuration overrides with the LabOne Q plugin configuration.
 
 QDash reads one override directory (``QDASH_CONFIG_OVERRIDE_DIR``). The Compose overlay
-(``compose.laboneq.yaml``) runs this module once before the services start. It copies the
+(``deploy/compose.yaml`` of this plugin) runs this module once before the services start. It copies the
 deployment's override tree into a separate directory and merges the LabOne Q
 ``plugins.yaml`` over the deployment's ``app/plugins.yaml`` there, with the same rules QDash
 uses between layers: mappings merge by key, and any other value, a list included, replaces

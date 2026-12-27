@@ -17,18 +17,36 @@ package as a source the Agent may read, and contributes the Workflow Editor temp
 
 ## Try it with Docker Compose
 
-`deploy/compose.tergite-emulator.yaml` adds this backend to the prebuilt QDash stack as the
-default, with an API image that lists its template (`qdash-tergite-emulator-api`) and a
-`tergite-worker` service on the published `qdash-tergite-emulator-worker` image. It is `linux/amd64` only and runs under emulation on an arm64 host. It is a
-single file that needs no checkout and builds nothing. Download it next to the stack's
-`compose.yaml` and `.env`, prepared as
-[the deploy guide](../../deploy/README.md#try-an-emulator-plugin-backend) describes
-(`QDASH_VERSION=beta`), and start the stack with it:
+[`deploy/compose.yaml`](deploy/compose.yaml) in this directory adds this backend to the prebuilt
+QDash stack as the default, with an API image that lists its template
+(`qdash-tergite-emulator-api`) and a `tergite-worker` service on the published
+`qdash-tergite-emulator-worker` image. It is `linux/amd64` only and runs under emulation on an
+arm64 host. It is a single file that needs no checkout and builds nothing. Download it next to the
+stack's `compose.yaml` and `.env`, prepared as [the deploy
+guide](../../deploy/README.md#try-an-emulator-plugin-backend) describes (`QDASH_VERSION=beta`),
+and start the stack with it:
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/oqtopus-team/qdash/develop/deploy/compose.tergite-emulator.yaml
 docker compose -f compose.yaml -f compose.tergite-emulator.yaml up -d
 ```
+
+The downloaded file is an identical copy of this directory's overlay. In a checkout, run the
+overlay from the repository root instead, over the root `compose.yaml`:
+
+```bash
+docker compose -f compose.yaml -f plugins/qdash-tergite-emulator/deploy/compose.yaml up -d
+```
+
+To run the rest of the stack from source, name `-f deploy/compose.build.yaml` before the overlay
+and add `--build`; `api` and the backend's worker still run the published images. Use one backend
+overlay at a time. The overlay's inline `plugins.yaml` replaces `./config.d` as the configuration
+override directory of `api` and the workers, so no file there takes effect on them while the
+overlay is in use.
+
+`QDASH_VERSION` tags the published images, such as `beta`, `latest`, or `1.13.0`. The wheels
+that `deploy/compose.build.yaml` builds take their optional PEP 440 version, such as
+`1.13.0+local`, from `QDASH_WHEEL_VERSION` instead.
 
 To run local changes to the plugin, build both images under the names the overlay pulls, from
 the repository root, and start the stack again; `docker compose up -d` uses an image that is
