@@ -30,6 +30,7 @@ import {
   type InteractionState,
 } from "@/features/chat/ChatInteractionCards";
 import { useOptionalChatDock } from "@/contexts/ChatDockContext";
+import { useFeatureAvailability } from "@/contexts/RuntimeCapabilitiesContext";
 import { editTargetCode } from "@/lib/agentEditTarget";
 import { ImagePreviewDialog } from "@/components/ui/ImagePreviewDialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/Tooltip";
@@ -148,6 +149,10 @@ function ActionButton({
 const BRANCH_HINT =
   "Starts a new chat with this conversation up to this answer. It shares this chat's workspace " +
   "files as they are now, not as they were then, and only one of the two can answer at a time.";
+/** The same on a server without the agent sandbox, where chats have no workspace files. */
+const BRANCH_HINT_WITHOUT_SANDBOX =
+  "Starts a new chat with this conversation up to this answer. Only one of the two can answer at " +
+  "a time.";
 
 /** One assistant turn: full-width text, no avatar, like ChatGPT and Claude. */
 function AssistantRow({ className = "", children, ...rest }: React.HTMLAttributes<HTMLDivElement>) {
@@ -577,6 +582,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   onRate: (feedback: AnswerFeedback) => void;
 }) {
   const contentRef = useRef<HTMLDivElement>(null);
+  const hasSandbox = useFeatureAvailability("agent_sandbox").available;
   if (isErrorMessage(message)) {
     return (
       <AssistantRow className="animate-fade-in-up">
@@ -684,7 +690,7 @@ export const AssistantMessage = memo(function AssistantMessage({
         {onBranch && (canBranch || branching) && (
           <ActionButton
             label={branching ? "Creating branch" : "Branch from here"}
-            hint={BRANCH_HINT}
+            hint={hasSandbox ? BRANCH_HINT : BRANCH_HINT_WITHOUT_SANDBOX}
             onClick={onBranch}
             disabled={branching}
           >

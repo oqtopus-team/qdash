@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { expectNoA11yViolations } from "@/test/a11y";
@@ -8,6 +8,8 @@ import { ChatThread } from "../ChatThread";
 
 const mocks = vi.hoisted(() => ({
   messages: [] as object[],
+  branch: null as object | null,
+  send: vi.fn(() => true),
   skillsEnabled: undefined as boolean | undefined,
   contextEnabled: undefined as boolean | undefined,
 }));
@@ -31,14 +33,14 @@ vi.mock("@/client/agent/agent", async () => ({
 vi.mock("@/hooks/useAgentChat", () => ({
   replyAfter: () => undefined,
   useAgentChat: () => ({
-    session: { id: "s1", context: null },
+    session: { id: "s1", context: null, branch: mocks.branch },
     messages: mocks.messages,
     isLoadingMessages: false,
     isStreaming: false,
     liveTurn: null,
     model: { options: [], selected: { key: "default" }, select: vi.fn() },
     thinking: { choice: "auto", select: vi.fn(), modelDefault: null },
-    send: vi.fn(),
+    send: mocks.send,
     stop: vi.fn(),
     steers: [],
     steer: vi.fn(),
@@ -68,6 +70,8 @@ vi.mock("@/features/chat/ChatMessages", () => ({
 
 beforeEach(() => {
   mocks.messages = [];
+  mocks.branch = null;
+  mocks.send.mockClear();
 });
 afterEach(() => {
   cleanup();
@@ -111,5 +115,60 @@ describe("ChatThread without the Agent Runtime", () => {
     expect(screen.getByText("Answer: false,false,false")).toBeInTheDocument();
     // The context lives in the runtime: asking for it would only fail.
     expect(mocks.contextEnabled).toBe(false);
+  });
+});
+
+describe("ChatThread without the agent sandbox", () => {
+  const REASON = "Shell and file tools need Docker Compose.";
+
+  it.each(["page", "panel", "compact"] as const)(
+    "says so on the %s surface and still takes messages",
+    async (variant) => {
+      setFeatureUnavailable("agent_sandbox", REASON);
+      render(<ChatThread variant={variant} />);
+
+      const notice = screen.getByRole("note");
+      expect(notice).toHaveTextContent("Shell and file tools are not available on this server");
+      expect(notice).toHaveTextContent(REASON);
+      expect(screen.getByLabelText("Message")).toBeEnabled();
+      expect(mocks.skillsEnabled).toBe(true);
+      fireEvent.click(screen.getByRole("button", { name: "Summarize the chip" }));
+      expect(mocks.send).toHaveBeenCalledWith("Summarize the chip", []);
+      await expectNoA11yViolations(notice);
+    },
+  );
+
+  it("does not offer to run Python", () => {
+    const { rerender } = render(<ChatThread variant="panel" />);
+    expect(screen.getByText(/run Python/)).toBeInTheDocument();
+    expect(screen.queryByRole("note")).toBeNull();
+
+    setFeatureUnavailable("agent_sandbox", REASON);
+    rerender(<ChatThread variant="panel" />);
+    expect(screen.queryByText(/Python/)).toBeNull();
+    expect(
+      screen.getByText("I can fetch parameters, analyze trends, and plot charts."),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the notice in a started chat and names no workspace files of a branch", () => {
+    mocks.messages = [{ role: "user", content: "Q1" }];
+    mocks.branch = { sessionId: "s0" };
+    const { rerender } = render(<ChatThread variant="page" />);
+    expect(screen.getByText(/shares that chat's workspace files/)).toBeInTheDocument();
+
+    setFeatureUnavailable("agent_sandbox", REASON);
+    rerender(<ChatThread variant="page" />);
+    expect(screen.getByRole("note")).toHaveTextContent(REASON);
+    expect(screen.getByText(/Branched from another chat/)).toBeInTheDocument();
+    expect(screen.queryByText(/workspace files/)).toBeNull();
+  });
+
+  it("shows only the Agent Runtime's notice when both are missing", () => {
+    setFeatureUnavailable("agent_runtime", "Docker Compose only.");
+    setFeatureUnavailable("agent_sandbox", REASON);
+    render(<ChatThread variant="page" />);
+    expect(screen.getByRole("note")).toHaveTextContent("Docker Compose only.");
+    expect(screen.queryByText(REASON)).toBeNull();
   });
 });

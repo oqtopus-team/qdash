@@ -30,6 +30,7 @@ vi.mock("@/client/config/config", () => ({
 const REASON = "The Agent Runtime runs only with Docker Compose.";
 const CAPABILITIES: RuntimeCapabilities = {
   agent_runtime: { available: false, reason: REASON },
+  agent_sandbox: { available: false, reason: "No workspace." },
   mcp: { available: false, reason: null },
   metric_script_runner: { available: true, reason: null },
   prefect_proxy: { available: true, reason: null },
@@ -52,6 +53,7 @@ describe("useFeatureAvailability", () => {
 
   it("gives the server's reason for a feature it lacks", () => {
     expect(availability("agent_runtime")).toEqual({ available: false, reason: REASON });
+    expect(availability("agent_sandbox")).toEqual({ available: false, reason: "No workspace." });
     expect(availability("metric_script_runner")).toEqual({ available: true, reason: null });
   });
 

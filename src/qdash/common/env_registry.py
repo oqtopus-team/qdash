@@ -297,10 +297,10 @@ def _specs() -> tuple[EnvVarSpec, ...]:
           description="Generated model settings"),
         s("AGENT_WORK_DIR", "agent", _AGENT, default="/app/workspace", kind="path",
           description="Working directory of the agent's own process"),
-        s("AGENT_SANDBOX_SOCKET", "agent", (*_AGENT, "compose"), kind="path",
+        s("AGENT_SANDBOX_SOCKET", "agent", ("api", *_AGENT, "compose"), kind="path",
           description="Socket of the agent-sandbox container; without it the agent has no shell "
           "or files"),
-        s("AGENT_EXEC_SOCKET", "agent", (*_AGENT, "compose"), kind="path",
+        s("AGENT_EXEC_SOCKET", "agent", ("api", *_AGENT, "compose"), kind="path",
           description="Legacy name of AGENT_SANDBOX_SOCKET"),
         # Agent models
         s("QDASH_AGENT_PROFILE", "agent", _AGENT),

@@ -307,8 +307,12 @@ def test_agent_runtime_writes_its_own_credential(tmp_path: Path) -> None:
 def _sandbox_settings(tmp_path: Path, compose_file: Path, extra_env: str) -> tuple[Any, ...]:
     services = render(tmp_path, LEGACY_ENV + extra_env, "agent", files=(compose_file,))["services"]
     limits = services["agent-sandbox"]["deploy"]["resources"]["limits"]
+    socket = environment(services["agent-runtime"])["AGENT_SANDBOX_SOCKET"]
+    # The API reports the workspace tools from the same value, without reaching the sandbox.
+    assert environment(services["api"])["AGENT_SANDBOX_SOCKET"] == socket
+    assert not [v for v in services["api"]["volumes"] if v["target"] == "/run/agent-sandbox"]
     return (
-        environment(services["agent-runtime"])["AGENT_SANDBOX_SOCKET"],
+        socket,
         limits["memory"],
         limits["cpus"],
     )

@@ -363,6 +363,13 @@ Database migrations of 1.12.0, including the saved-flow import, are not reversed
   `qdash-mcp` serves both. `qdash server config validate` rejects a `PI_AGENT_RUNTIME_URL` that is not an
   `http://` or `https://` root address and a missing token file, and warns about an address
   without a credential or a credential without an address.
+- `RuntimeCapabilities` (`GET /config/all` and `qdash server config view --json`) now includes
+  `agent_sandbox`, reporting whether the Agent's isolated workspace (shell and file tools) is
+  configured via `AGENT_SANDBOX_SOCKET` (or legacy `AGENT_EXEC_SOCKET`, when `AGENT_SANDBOX_SOCKET`
+  is unset). When the Agent Runtime is available without a sandbox, `qdash server start` lists the
+  missing workspace in its services table, and the Chat UI keeps chat usable while showing an
+  expandable notice above the composer and omitting workspace-only claims from empty-state and
+  branch hints.
 - The API and worker images install same-commit wheels of QDash, built by the root
   `Dockerfile` (`api`, `worker-base`, and `worker` targets), instead of source copies on
   `PYTHONPATH`. The GHCR image names stay `qdash-api`, `qdash-workflow`, and

@@ -787,26 +787,34 @@ Docker Compose layers container isolation and production operations (PostgreSQL,
 
 - **Agent workspace tools (`agent-sandbox`)**: shell and file tools (`bash`, `read`, `write`,
   `edit`) run only in the isolated `agent-sandbox` container. In-app AI Agent chat, evaluations,
-  QDash tools, and read-only Code Mode run natively once a model credential is set.
+  QDash tools, and read-only Code Mode run natively once a model credential is set; chat stays
+  usable and shows a compact notice above the message box explaining that shell and file tools are
+  not available on this server.
 - **Isolated metric script runner (`metric-runner`)**: metric scripts run only in the isolated
   metric runner container. Without it, you can open and copy a script and change its name,
   description, and visibility, but not run it or save changed code.
 
 The services table lists **Agent Runtime** under **Not available** until a model credential is set,
 when started with `--no-agent`, or in an unreleased checkout without `--agent-path`—unless an
-external `PI_AGENT_RUNTIME_URL` and its credential are configured. With `--no-proxy`, the table also lists the Prefect
+external `PI_AGENT_RUNTIME_URL` and its credential are configured. Once the Agent Runtime is
+available, the table lists the isolated Agent workspace with shell and file tools under
+**Not available** unless `AGENT_SANDBOX_SOCKET` is set. With `--no-proxy`, the table also lists the Prefect
 UI at `/prefect` and the remote MCP endpoint at `/mcp`. With `--no-mcp` (or in an unreleased
 source checkout without `--mcp-path`), the table lists `/mcp` unless `QDASH_MCP_URL` or
 `PI_AGENT_RUNTIME_URL` routes it to an external server.
 
 The web UI turns off the controls that need a missing feature and shows the reason. For scripts,
 `capabilities` in the output of `qdash server config view --json` has `available` and `reason`
-for each feature. `capabilities.mcp` is independent of `capabilities.agent_runtime`: it reports
+for each feature (`agent_runtime`, `agent_sandbox`, `mcp`, `metric_script_runner`, and
+`prefect_proxy`). `capabilities.mcp` is independent of `capabilities.agent_runtime`: it reports
 `available: true` whenever the proxy routes `/mcp` to the managed `qdash-mcp` or
 `qdash-agent-runtime` process, `QDASH_MCP_URL`, or `PI_AGENT_RUNTIME_URL`. `capabilities.agent_runtime`
 reports `available: true` when the managed `qdash-agent-runtime` runs, or when the API has both an
 external `PI_AGENT_RUNTIME_URL` and its credential (`AGENT_RUNTIME_TOKEN` or
 `AGENT_RUNTIME_TOKEN_FILE`); QDash does not check that an external runtime is running.
+`capabilities.agent_sandbox` reports `available: true` only when `capabilities.agent_runtime` is
+available and `AGENT_SANDBOX_SOCKET` (or legacy `AGENT_EXEC_SOCKET`, when `AGENT_SANDBOX_SOCKET` is
+unset) is non-empty; QDash does not probe the socket path on disk.
 
 ## Upgrade and Roll Back
 

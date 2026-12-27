@@ -50513,6 +50513,9 @@
           "agent_runtime": {
             "$ref": "#/components/schemas/FeatureAvailability"
           },
+          "agent_sandbox": {
+            "$ref": "#/components/schemas/FeatureAvailability"
+          },
           "mcp": {
             "$ref": "#/components/schemas/FeatureAvailability"
           },
@@ -50526,6 +50529,7 @@
         "type": "object",
         "required": [
           "agent_runtime",
+          "agent_sandbox",
           "mcp",
           "metric_script_runner",
           "prefect_proxy"

@@ -327,7 +327,7 @@ PROJECT_FIELDS = (
 MEMBER_FIELDS = ("project_id", "user_id", "username", "role", "status")
 METRICS_FIELDS = ("qubit_metrics", "coupling_metrics", "color_scale", "cdf_groups")
 TASK_FILE_FIELDS = ("default_backend", "default_view_mode", "sort_order")
-CAPABILITIES = ("agent_runtime", "mcp", "metric_script_runner", "prefect_proxy")
+CAPABILITIES = ("agent_runtime", "agent_sandbox", "mcp", "metric_script_runner", "prefect_proxy")
 
 
 def keep(body: Mapping[str, Json], fields: Iterable[str]) -> dict[str, Json]:

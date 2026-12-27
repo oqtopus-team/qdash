@@ -7,6 +7,7 @@ import type * as QDashApi from "../index.js";
  */
 export interface RuntimeCapabilities {
     agent_runtime: QDashApi.FeatureAvailability;
+    agent_sandbox: QDashApi.FeatureAvailability;
     mcp: QDashApi.FeatureAvailability;
     metric_script_runner: QDashApi.FeatureAvailability;
     prefect_proxy: QDashApi.FeatureAvailability;

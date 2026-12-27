@@ -30,6 +30,7 @@ import { ChatContextBar } from "@/features/chat/ChatContextBar";
 import { ChatContextMeter } from "@/features/chat/ChatContextMeter";
 import { ChatCompactionBoundary, compactionIndex } from "@/features/chat/ChatCompactionBoundary";
 import { ChatHandoffDialog } from "@/features/chat/ChatHandoffDialog";
+import { ChatSandboxNotice } from "@/features/chat/ChatSandboxNotice";
 import { compactCommand, useChatContext } from "@/features/chat/useChatContext";
 import { ChatLinkPreviewProvider } from "@/features/chat/ChatLinkPreview";
 import { ChatNotice, ChatPendingSteers } from "@/features/chat/ChatPendingSteers";
@@ -89,11 +90,14 @@ function ScrollToBottomButton({ followKey }: { followKey: number }) {
 function EmptyState({
   variant,
   context,
+  hasSandbox,
   suggestions,
   onPick,
 }: {
   variant: ChatThreadVariant;
   context: TaskChatContext | null;
+  /** Whether the Agent can run code in its workspace. */
+  hasSandbox: boolean;
   suggestions: ChatSuggestion[];
   onPick: (text: string) => void;
 }) {
@@ -118,7 +122,9 @@ function EmptyState({
       <p className="text-xs text-base-content/50 mb-4 mx-auto max-w-64">
         {context
           ? "The result figures are attached to your first question."
-          : "I can fetch parameters, analyze trends, run Python and plot charts."}
+          : hasSandbox
+            ? "I can fetch parameters, analyze trends, run Python and plot charts."
+            : "I can fetch parameters, analyze trends, and plot charts."}
       </p>
       <div
         className={
@@ -175,13 +181,14 @@ function SuggestionPills({
 }
 
 /** Above a branched chat: where it came from, and what it shares with that chat. */
-function BranchOrigin() {
+function BranchOrigin({ hasSandbox }: { hasSandbox: boolean }) {
   return (
     <p className="flex items-start gap-1.5 text-xs text-base-content/55">
       <GitBranch className="w-3.5 h-3.5 shrink-0 mt-px" aria-hidden="true" />
       <span>
-        Branched from another chat at one of its answers. It shares that chat&apos;s workspace files
-        as they are now, and only one of them answers at a time.
+        {hasSandbox
+          ? "Branched from another chat at one of its answers. It shares that chat's workspace files as they are now, and only one of them answers at a time."
+          : "Branched from another chat at one of its answers. Only one of them answers at a time."}
       </span>
     </p>
   );
@@ -237,6 +244,8 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
   } = useAgentChat(sessionId);
   // Without the runtime a stored chat stays readable, but nothing that starts a turn is offered.
   const agent = useFeatureAvailability("agent_runtime");
+  // Without the sandbox chat works, but the agent has no shell or file tools.
+  const agentSandbox = useFeatureAvailability("agent_sandbox");
   const { data: preferences } = useGetAgentPreferences({ query: { staleTime: 60_000 } });
   // Offered after `/` in the composer; without the runtime the menu simply stays closed.
   const { data: skillList } = useListAgentSkills({
@@ -396,6 +405,9 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
           className="mb-2"
         />
       )}
+      {agent.available && !agentSandbox.available && (
+        <ChatSandboxNotice reason={agentSandbox.reason} />
+      )}
       <div className="flex items-start gap-1">
         <div className="min-w-0 flex-1">
           <ChatContextBar context={context} investigation={session?.investigation} page={page} />
@@ -476,6 +488,7 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
             <EmptyState
               variant={variant}
               context={context}
+              hasSandbox={agentSandbox.available}
               suggestions={suggestions}
               onPick={submit}
             />
@@ -488,6 +501,7 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
               <EmptyState
                 variant={variant}
                 context={context}
+                hasSandbox={agentSandbox.available}
                 suggestions={suggestions}
                 onPick={submit}
               />
@@ -508,7 +522,7 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
           <StickToBottom.Content
             className={`${variant === "page" ? "max-w-3xl mx-auto px-4 pt-6 pb-10 space-y-7" : `${pad} pt-3 pb-6 space-y-5`}`}
           >
-            {session?.branch && <BranchOrigin />}
+            {session?.branch && <BranchOrigin hasSandbox={agentSandbox.available} />}
             {isLoadingMessages && (
               <div className="space-y-6 pt-4" aria-label="Loading messages">
                 <div className="ml-auto h-10 w-1/2 rounded-3xl bg-base-content/5 animate-pulse" />

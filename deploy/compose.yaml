@@ -207,6 +207,9 @@ services:
       API_LOG_LEVEL: ${API_LOG_LEVEL:-info}
       PI_AGENT_RUNTIME_URL: http://agent-runtime:${AGENT_RUNTIME_PORT:-8002}
       AGENT_RUNTIME_TOKEN: ${AGENT_RUNTIME_TOKEN:-}
+      # Only tells the UI whether the Agent has workspace tools, by the value agent-runtime gets;
+      # the API never connects to the sandbox, so its socket is not mounted here.
+      AGENT_SANDBOX_SOCKET: ${AGENT_SANDBOX_SOCKET-${AGENT_EXEC_SOCKET-/run/agent-sandbox/sandbox.sock}}
       # Legacy: replace the built-in tasks with the ./calibtasks mount above.
       # CALIB_TASKS_PATH: /app/source/qdash/workflow/calibtasks
   agent-runtime:
