@@ -7,8 +7,8 @@ from typing import Any
 
 from typing_extensions import override
 
-from qdash.workflow.engine.scheduler.cr_utils import infer_direction_from_design
-from qdash.workflow.engine.scheduler.plugins.base import CRPairFilter, FilterContext
+from qdash.workflow.engine.scheduler.cr.plugins.base import CRPairFilter, FilterContext
+from qdash.workflow.engine.scheduler.cr.utils import infer_direction_from_design
 
 logger = logging.getLogger(__name__)
 

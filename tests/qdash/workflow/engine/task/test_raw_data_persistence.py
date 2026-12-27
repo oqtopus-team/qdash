@@ -28,7 +28,7 @@ from qdash.repository.filesystem import (
 )
 from qdash.repository.inmemory import InMemoryTaskResultHistoryRepository
 from qdash.workflow.engine.execution.record import ExecutionRecord
-from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
+from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
 from qdash.workflow.engine.task.runner import TaskRunner
 from qdash.workflow.engine.task.state import TaskState
 from qdash.workflow.engine.task.types import TaskExecutionError

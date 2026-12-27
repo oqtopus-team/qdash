@@ -21,7 +21,7 @@ from qubex.experiment.models.result import Result
 from qdash.datamodel.task import TaskStatusModel
 from qdash.plugin_sdk import RunResult
 from qdash.workflow.calibtasks.instances import generate_task_instances
-from qdash.workflow.engine.task.result_saver import ResultSaver
+from qdash.workflow.engine.task.results.result_saver import ResultSaver
 from qdash.workflow.engine.task.runner import TaskRunner
 from qdash_qubex.tasks.one_qubit_fine import check_ef_chevron, check_fh_chevron
 

@@ -9,7 +9,7 @@ Key concepts:
 - Relations: wasGeneratedBy, used, wasDerivedFrom
 
 Related modules:
-- workflow/engine/task/provenance_recorder: Records provenance during execution
+- workflow/engine/task/results/provenance_recorder: Records provenance during execution
 - repository/provenance_repository: Repository for provenance queries
 """
 

@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from qdash.plugin_sdk import ProgressPlan, ProgressReporter, TaskProgress
-    from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
+    from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
     from qdash.workflow.engine.task.state import TaskState
     from qdash.workflow.engine.task.types import BackendProtocol, TaskProtocol
 

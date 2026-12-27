@@ -1,8 +1,7 @@
 """Type definitions for the task execution layer.
 
 This module defines the protocols, models, and exceptions used across
-the task execution components (runner, result_saver, mux_distributor,
-result_pipeline).
+the task execution components (the runner, ``inputs``, ``results``, and ``state``).
 
 Centralising these definitions avoids circular imports between modules
 that need to reference TaskProtocol or TaskExecutionResult.

@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any, Final, Protocol
 from qdash.datamodel.task import TaskResultOutputParameter, TaskStatusModel
 from qdash.plugin_sdk import CalibrationNoteCapability, TaskWarning
 from qdash.workflow.backends.adapters import backend_params_updater, resolve_backend_capability
-from qdash.workflow.engine.task.publication import (
+from qdash.workflow.engine.task.results.publication import (
     OutputParameterMap,
     PublishTargets,
     expand_publish_targets,

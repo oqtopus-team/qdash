@@ -11,7 +11,7 @@ from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.task import QubitTaskModel, TaskStatusModel
 from qdash.dbmodel.provenance import ProvenanceRelationType
 from qdash.plugin_sdk import ParameterModel
-from qdash.workflow.engine.task.provenance_recorder import ProvenanceRecorder
+from qdash.workflow.engine.task.results.provenance_recorder import ProvenanceRecorder
 
 
 class TestProvenanceRecorder:
@@ -549,7 +549,7 @@ class TestTaskHistoryRecorderWithProvenance:
         sample_execution_model,
     ):
         """Test record_task_result calls provenance recorder when provided."""
-        from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
+        from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
 
         recorder = TaskHistoryRecorder(
             task_result_history_repo=mock_task_repos["task_result_history"],
@@ -570,7 +570,7 @@ class TestTaskHistoryRecorderWithProvenance:
         sample_execution_model,
     ):
         """Test record_task_result does not call provenance when not provided."""
-        from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
+        from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
 
         recorder = TaskHistoryRecorder(
             task_result_history_repo=mock_task_repos["task_result_history"],
@@ -591,7 +591,7 @@ class TestTaskHistoryRecorderWithProvenance:
         sample_execution_model,
     ):
         """Test record_task_result continues even if provenance fails."""
-        from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
+        from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
 
         mock_provenance_recorder.record_from_task.side_effect = Exception("Provenance Error")
 
@@ -691,7 +691,7 @@ class TestTerminalOnlyProvenance:
     def test_provenance_follows_terminal_status(
         self, status: TaskStatusModel, recorded: bool
     ) -> None:
-        from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
+        from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
 
         task_result_history = MagicMock()
         provenance = MagicMock()
@@ -742,7 +742,7 @@ class TestTerminalOnlyProvenance:
 
     def _record(self, db: Any, tasks: list[QubitTaskModel], *, every_write: bool) -> Any:
         from qdash.repository.provenance import MongoParameterVersionRepository
-        from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
+        from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
 
         for name in ("provenance_activities", "parameter_versions", "provenance_relations"):
             db[name].delete_many({})

@@ -13,7 +13,7 @@ from qdash.workflow.engine.execution.record import ExecutionRecord
 
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
-    from qdash.workflow.engine.task.snapshot_loader import SnapshotParameterLoader
+    from qdash.workflow.engine.task.inputs.snapshot_loader import SnapshotParameterLoader
     from qdash.workflow.service._internal.settings import RuntimeSettings
 
 logger = logging.getLogger(__name__)
@@ -72,7 +72,7 @@ def build_snapshot_loader(settings: RuntimeSettings) -> SnapshotParameterLoader 
     snapshot = settings.snapshot
     if not snapshot.active:
         return None
-    from qdash.workflow.engine.task.snapshot_loader import SnapshotParameterLoader
+    from qdash.workflow.engine.task.inputs.snapshot_loader import SnapshotParameterLoader
 
     loader = SnapshotParameterLoader(
         source_execution_id=snapshot.execution_id,

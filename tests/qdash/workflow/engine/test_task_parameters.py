@@ -10,7 +10,7 @@ import pytest
 from qdash.workflow import sweep
 from qdash.workflow.engine.config import ExecutionConfig
 from qdash.workflow.engine.runner import ExecutionRunner
-from qdash.workflow.engine.task.parameter_resolver import TaskParameterResolver
+from qdash.workflow.engine.task.inputs.parameter_resolver import TaskParameterResolver
 from qdash.workflow.engine.task.runner import TaskRunner
 from qdash.workflow.engine.task_parameters import (
     merge_task_parameters,

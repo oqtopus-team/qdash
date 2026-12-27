@@ -11,10 +11,10 @@ from qdash.datamodel.task import CalibDataModel, TaskResultModel
 from qdash.plugin_sdk import TaskTypes
 from qdash.repository import FilesystemCalibDataSaver
 from qdash.workflow.calibtasks.raw_data import to_raw_data_artifacts
-from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
-from qdash.workflow.engine.task.result_processor import TaskResultProcessor
+from qdash.workflow.engine.task.inputs.snapshot_loader import SnapshotParameterLoader
+from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
+from qdash.workflow.engine.task.results.result_processor import TaskResultProcessor
 from qdash.workflow.engine.task.runner import TaskRunner
-from qdash.workflow.engine.task.snapshot_loader import SnapshotParameterLoader
 from qdash.workflow.engine.task.state import TaskState
 
 if TYPE_CHECKING:

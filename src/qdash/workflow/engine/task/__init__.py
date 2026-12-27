@@ -1,44 +1,23 @@
-"""Task Execution Layer - Individual task lifecycle management.
+"""Task execution: one calibration task on one target or batch, from inputs to stored results.
 
-This module provides components for executing individual calibration tasks
-with proper state management, validation, and persistence.
+Package map, in the order a task goes through it
+------------------------------------------------
+- :mod:`.context`: ``TaskRunContext``, the task state of a set of targets and the ``TaskRunner``
+  that works on it
+- :mod:`.runner`: ``TaskRunner``, which owns the order of the lifecycle: start, resolve inputs,
+  run, postprocess, end
+- :mod:`.inputs`: resolves calibration inputs and run parameters before the measurement
+- :mod:`.completion`: takes each measured qid through :mod:`.results`: accept its outputs, save
+  artifacts and parameters, record history, and share a MUX result
+- :mod:`.outcomes`: records each qid's terminal outcome in the state, events, and history
+- :mod:`.state`: ``TaskState``, the in-memory task results and calibration data
 
-Components
-----------
-TaskRunContext
-    Container for task execution state and results.
-    Holds task_result (qubit/coupling/global tasks), calib_data,
-    for an execution session.
+:mod:`.events` runs the plugin hooks, :mod:`.errors` classifies failures, and :mod:`.types` holds
+the shared protocols and result types.
 
-TaskRunner
-    Executes tasks with full lifecycle management:
-    1. ensure_task_exists() - Register task in state
-    2. start_task() - Set status to RUNNING
-    3. resolve_inputs() - Resolve calibration inputs from the backend
-    4. run() - Execute hardware measurement
-    5. postprocess() - Extract output parameters, generate figures
-    6. validate_r2() - Check R² threshold
-    7. save_artifacts() - Save figures and raw data
-    8. end_task() - Record end time
+``runner`` and ``completion`` drive ``inputs`` and ``results``, which never import them.
 
-TaskState
-    Manages task state transitions (SCHEDULED → RUNNING → COMPLETED/FAILED)
-    and stores input/output parameters.
-
-TaskResultProcessor
-    Validates task results:
-    - R² threshold validation (rejects fitting failures)
-    - Fidelity validation (rejects values > 100%)
-
-ResultSaver
-    Persists accepted results to the calibration database and backend parameter
-    files, and records a rejected result's calibration note.
-
-TaskHistoryRecorder
-    Records task results to MongoDB for history tracking
-    and creates chip history snapshots.
-
-State Transitions
+State transitions
 -----------------
 ::
 
@@ -46,10 +25,10 @@ State Transitions
                      │
                      └──────► FAILED
 
-Usage Example
+Usage example
 -------------
 >>> from qdash.workflow.engine.task import TaskRunContext, TaskRunner, TaskState
->>> state = TaskState(task_result, calib_data)
+>>> state = TaskState(task_result=task_result, calib_data=calib_data)
 >>> runner = TaskRunner(
 ...     state=state,
 ...     calib_dir="/path/to/calib",
@@ -72,13 +51,13 @@ FidelityValidationError
 
 from qdash.plugin_sdk import TaskType, TaskTypes
 from qdash.workflow.engine.task.context import TaskRunContext
-from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
-from qdash.workflow.engine.task.result_processor import (
+from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
+from qdash.workflow.engine.task.results.result_processor import (
     FidelityValidationError,
     R2ValidationError,
     TaskResultProcessor,
 )
-from qdash.workflow.engine.task.result_saver import ResultSaver
+from qdash.workflow.engine.task.results.result_saver import ResultSaver
 from qdash.workflow.engine.task.runner import TaskRunner
 from qdash.workflow.engine.task.state import TaskState
 from qdash.workflow.engine.task.types import TaskExecutionError

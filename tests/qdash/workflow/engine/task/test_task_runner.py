@@ -26,8 +26,8 @@ from qdash.plugin_sdk import (
     TaskCompletedEvent,
     TaskFailedEvent,
 )
-from qdash.workflow.engine.task.parameter_resolver import TaskParameterResolver
-from qdash.workflow.engine.task.result_processor import (
+from qdash.workflow.engine.task.inputs.parameter_resolver import TaskParameterResolver
+from qdash.workflow.engine.task.results.result_processor import (
     FidelityValidationError,
     OutputValueValidationError,
     R2ValidationError,

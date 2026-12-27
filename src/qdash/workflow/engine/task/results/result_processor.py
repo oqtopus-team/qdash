@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from typing import TypeVar
 
 from qdash.plugin_sdk import ParameterModel
-from qdash.workflow.engine.task.measurement_values import (
+from qdash.workflow.engine.task.results.measurement_values import (
     invalid_measured_field,
     is_invalid_measurement,
 )

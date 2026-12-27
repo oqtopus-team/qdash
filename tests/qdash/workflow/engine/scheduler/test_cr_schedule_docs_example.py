@@ -18,18 +18,18 @@ import pytest
 import yaml
 
 from qdash.common.mux_mapping import MuxMapping
-from qdash.workflow.engine.scheduler.cr_scheduler import CRScheduler
-from qdash.workflow.engine.scheduler.cr_utils import (
+from qdash.workflow.engine.scheduler.cr.plugins import (
+    IntraThenInterMuxScheduler,
+    MuxConflictScheduler,
+)
+from qdash.workflow.engine.scheduler.cr.plugins.base import ScheduleContext
+from qdash.workflow.engine.scheduler.cr.scheduler import CRScheduler
+from qdash.workflow.engine.scheduler.cr.utils import (
     build_mux_conflict_map,
     build_qubit_to_mux_map,
     group_cr_pairs_by_conflict,
     split_fast_slow_pairs,
 )
-from qdash.workflow.engine.scheduler.plugins import (
-    IntraThenInterMuxScheduler,
-    MuxConflictScheduler,
-)
-from qdash.workflow.engine.scheduler.plugins.base import ScheduleContext
 
 if TYPE_CHECKING:
     from types import ModuleType

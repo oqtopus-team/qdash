@@ -26,7 +26,7 @@ VALIDATION_TRACE = (
 # What MuxDistributor records for a MUX member whose postprocess rejected the result.
 MUX_VALIDATION_TRACE = (
     "Traceback (most recent call last):\n"
-    '  File "qdash/workflow/engine/task/mux_distributor.py", line 228, in _distribute_to_qid\n'
+    '  File "qdash/workflow/engine/task/results/mux_distributor.py", line 228, in _distribute_to_qid\n'
     "    raise PostprocessValidationError(validation_error)\n"
     "qdash.workflow.engine.task.types.PostprocessValidationError: "
     "no resonator candidate left for qid=46\n"

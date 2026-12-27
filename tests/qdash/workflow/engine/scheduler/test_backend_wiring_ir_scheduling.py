@@ -18,18 +18,18 @@ from typing_extensions import override
 
 from qdash.common.mux_mapping import MuxMapping
 from qdash.plugin_sdk import BaseBackend, WiringIR
-from qdash.workflow.engine.scheduler.cr_scheduler import CRScheduler
-from qdash.workflow.engine.scheduler.cr_utils import (
+from qdash.workflow.engine.scheduler.cr.scheduler import CRScheduler
+from qdash.workflow.engine.scheduler.cr.utils import (
     build_qubit_conflict_map,
     group_cr_pairs_by_conflict,
 )
-from qdash.workflow.engine.scheduler.one_qubit_grouping import (
+from qdash.workflow.engine.scheduler.one_qubit.grouping import (
     partition_muxes_by_conflict_map,
     wiring_ir_mux_box_map,
     wiring_ir_mux_conflicts,
 )
-from qdash.workflow.engine.scheduler.one_qubit_scheduler import OneQubitScheduler
-from qdash.workflow.engine.scheduler.one_qubit_types import BOX_A, BOX_B, BOX_MIXED
+from qdash.workflow.engine.scheduler.one_qubit.scheduler import OneQubitScheduler
+from qdash.workflow.engine.scheduler.one_qubit.types import BOX_A, BOX_B, BOX_MIXED
 
 if TYPE_CHECKING:
     from collections.abc import Callable

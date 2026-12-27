@@ -17,7 +17,7 @@ from qubex.measurement.classifiers import (
 from qdash.datamodel.task import QubitTaskModel, TaskStatusModel
 from qdash.plugin_sdk import RunResult
 from qdash.repository import FilesystemCalibDataSaver
-from qdash.workflow.engine.task.artifacts import TaskArtifactSaver, extract_raw_data
+from qdash.workflow.engine.task.results.artifacts import TaskArtifactSaver, extract_raw_data
 from qdash_qubex.tasks._runtime.raw_data import (
     StateClassifierRawData,
     extract_state_classifier_raw_data,

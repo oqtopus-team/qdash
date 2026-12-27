@@ -34,16 +34,19 @@ from qdash.plugin_sdk import (
     PostProcessResult,
     RunResult,
 )
-from qdash.workflow.engine.task.parameter_resolver import TaskParameterResolver
-from qdash.workflow.engine.task.postprocess_policy import evaluate_r2, store_output_parameters
-from qdash.workflow.engine.task.result_processor import (
+from qdash.workflow.engine.task.inputs.parameter_resolver import TaskParameterResolver
+from qdash.workflow.engine.task.results.postprocess_policy import (
+    evaluate_r2,
+    store_output_parameters,
+)
+from qdash.workflow.engine.task.results.result_processor import (
     FidelityValidationError,
     OutputValueValidationError,
     R2ValidationError,
     TaskResultProcessor,
     is_invalid_measurement,
 )
-from qdash.workflow.engine.task.result_saver import ResultSaver
+from qdash.workflow.engine.task.results.result_saver import ResultSaver
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

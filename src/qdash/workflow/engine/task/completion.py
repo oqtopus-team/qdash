@@ -13,16 +13,16 @@ from qdash.workflow.engine.task.errors import (
     is_persistence_failure,
     is_qid_validation_failure,
 )
-from qdash.workflow.engine.task.postprocess_policy import postprocess_r2
+from qdash.workflow.engine.task.results.postprocess_policy import postprocess_r2
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from qdash.plugin_sdk import BaseBackend, BatchRunner, PostProcessResult, RunResult
     from qdash.workflow.engine.execution.record import ExecutionRecord
-    from qdash.workflow.engine.task.mux_distributor import MuxDistributor
     from qdash.workflow.engine.task.outcomes import TaskOutcomeRecorder
-    from qdash.workflow.engine.task.postprocess_policy import PostprocessApplier
+    from qdash.workflow.engine.task.results.mux_distributor import MuxDistributor
+    from qdash.workflow.engine.task.results.postprocess_policy import PostprocessApplier
     from qdash.workflow.engine.task.types import (
         BackendProtocol,
         TaskExecutionResult,

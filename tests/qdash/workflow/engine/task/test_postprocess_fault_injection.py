@@ -38,10 +38,13 @@ from qdash.plugin_sdk import (
 from qdash.repository.filesystem import FIGURE_SAVE_FAILED
 from qdash.repository.inmemory import InMemoryExecutionRepository
 from qdash.workflow.engine.execution.record import ExecutionRecord
-from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
-from qdash.workflow.engine.task.provenance_recorder import ProvenanceRecorder
-from qdash.workflow.engine.task.result_processor import TaskResultProcessor
-from qdash.workflow.engine.task.result_saver import BACKEND_PARAMS_EXPORT_FAILED, ResultSaver
+from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
+from qdash.workflow.engine.task.results.provenance_recorder import ProvenanceRecorder
+from qdash.workflow.engine.task.results.result_processor import TaskResultProcessor
+from qdash.workflow.engine.task.results.result_saver import (
+    BACKEND_PARAMS_EXPORT_FAILED,
+    ResultSaver,
+)
 from qdash.workflow.engine.task.runner import TaskRunner
 from qdash.workflow.engine.task.state import TaskState
 from qdash.workflow.engine.task.types import TaskExecutionError, TaskExecutionResult

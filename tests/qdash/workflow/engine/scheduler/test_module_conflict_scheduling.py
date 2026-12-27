@@ -15,13 +15,13 @@ import yaml
 
 from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
-from qdash.workflow.engine.scheduler.one_qubit_grouping import (
+from qdash.workflow.engine.scheduler.one_qubit.grouping import (
     build_mux_module_map,
     channel_physical_module,
     partition_muxes_by_module_conflict,
 )
-from qdash.workflow.engine.scheduler.one_qubit_scheduler import OneQubitScheduler
-from qdash.workflow.engine.scheduler.one_qubit_types import (
+from qdash.workflow.engine.scheduler.one_qubit.scheduler import OneQubitScheduler
+from qdash.workflow.engine.scheduler.one_qubit.types import (
     BOX_A,
     BOX_B,
     BOX_MIXED,

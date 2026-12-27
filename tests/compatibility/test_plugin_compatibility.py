@@ -87,7 +87,7 @@ from qdash.workflow.backends.registry import build_backend
 from qdash.workflow.calibtasks.instances import generate_task_instances
 from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
 from qdash.workflow.engine.config import ExecutionConfig
-from qdash.workflow.engine.task.result_processor import TaskResultProcessor
+from qdash.workflow.engine.task.results.result_processor import TaskResultProcessor
 from qdash.workflow.engine.task.runner import TaskRunner
 from qdash.workflow.engine.task.state.state import TaskState
 from qdash.workflow.engine.task.types import PostprocessValidationError

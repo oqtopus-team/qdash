@@ -1864,7 +1864,7 @@ def test_workers_apply_the_inherited_snapshot(mock_flow_session_deps, monkeypatc
             loaders.append(kwargs)
 
     monkeypatch.setattr(
-        "qdash.workflow.engine.task.snapshot_loader.SnapshotParameterLoader", RecordingLoader
+        "qdash.workflow.engine.task.inputs.snapshot_loader.SnapshotParameterLoader", RecordingLoader
     )
     spec = WorkerSpec(
         settings=_rerun_settings().for_worker(),
@@ -1894,7 +1894,7 @@ def test_workers_apply_the_inherited_snapshot(mock_flow_session_deps, monkeypatc
 def test_without_a_snapshot_no_loader_is_created(mock_flow_session_deps, monkeypatch):
     loader = MagicMock()
     monkeypatch.setattr(
-        "qdash.workflow.engine.task.snapshot_loader.SnapshotParameterLoader", loader
+        "qdash.workflow.engine.task.inputs.snapshot_loader.SnapshotParameterLoader", loader
     )
 
     _worker(["0"])

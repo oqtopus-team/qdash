@@ -14,8 +14,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from qdash.common.config.topology import QubitPosition
-from qdash.workflow.engine.scheduler.cr_scheduler import CRScheduler, CRScheduleResult
-from qdash.workflow.engine.scheduler.cr_utils import (
+from qdash.workflow.engine.scheduler.cr.scheduler import CRScheduler, CRScheduleResult
+from qdash.workflow.engine.scheduler.cr.utils import (
     build_mux_conflict_map,
     build_qubit_to_mux_map,
     extract_qubit_frequency,
