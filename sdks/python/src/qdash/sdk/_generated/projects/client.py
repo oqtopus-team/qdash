@@ -2,9 +2,11 @@
 
 import typing
 
+from .. import core
 from ..core.client_wrapper import AsyncClientWrapper, SyncClientWrapper
 from ..core.request_options import RequestOptions
 from ..types.member_response import MemberResponse
+from ..types.project_archive_import_preview_response import ProjectArchiveImportPreviewResponse
 from ..types.project_import_list_response import ProjectImportListResponse
 from ..types.project_import_preview_response import ProjectImportPreviewResponse
 from ..types.project_import_record_response import ProjectImportRecordResponse
@@ -13,6 +15,8 @@ from ..types.project_role import ProjectRole
 from ..types.qdash_api_schemas_project_member_list_response import QdashApiSchemasProjectMemberListResponse
 from ..types.qdash_api_schemas_project_project_list_response import QdashApiSchemasProjectProjectListResponse
 from .raw_client import AsyncRawProjectsClient, RawProjectsClient
+from .types.project_archive_import_apply_request_conflict_policy import ProjectArchiveImportApplyRequestConflictPolicy
+from .types.project_archive_import_options_conflict_policy import ProjectArchiveImportOptionsConflictPolicy
 from .types.project_import_apply_request_conflict_policy import ProjectImportApplyRequestConflictPolicy
 from .types.project_import_request_conflict_policy import ProjectImportRequestConflictPolicy
 
@@ -655,6 +659,304 @@ class ProjectsClient:
             parameter_names=parameter_names,
             conflict_policy=conflict_policy,
             preview_token=preview_token,
+            request_options=request_options,
+        )
+        return _response.data
+
+    def export_project_calibration(
+        self,
+        project_id: str,
+        *,
+        chip_id: str,
+        include_chip_metadata: typing.Optional[bool] = OMIT,
+        include_parameters: typing.Optional[bool] = OMIT,
+        qids: typing.Optional[typing.Sequence[str]] = OMIT,
+        coupling_ids: typing.Optional[typing.Sequence[str]] = OMIT,
+        parameter_names: typing.Optional[typing.Sequence[str]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> typing.Iterator[bytes]:
+        """
+        Download a ZIP file another QDash deployment can import.
+
+        Holds one chip's size, topology, and selected current calibration parameters, and no
+        users, roles, configuration, or history. The project is only read.
+
+        Parameters
+        ----------
+        project_id : str
+            Project identifier
+
+        chip_id : str
+            Chip to export
+
+        include_chip_metadata : typing.Optional[bool]
+            Include chip size and topology
+
+        include_parameters : typing.Optional[bool]
+            Include calibration parameters
+
+        qids : typing.Optional[typing.Sequence[str]]
+            Qubit IDs to include
+
+        coupling_ids : typing.Optional[typing.Sequence[str]]
+            Coupling IDs to include
+
+        parameter_names : typing.Optional[typing.Sequence[str]]
+            Parameter names to include
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration. You can pass in configuration such as `chunk_size`, and more to customize the request and response.
+
+        Returns
+        -------
+        typing.Iterator[bytes]
+            The calibration archive
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.projects.export_project_calibration(
+            project_id="project_id",
+            chip_id="x",
+        )
+        """
+        with self._raw_client.export_project_calibration(
+            project_id,
+            chip_id=chip_id,
+            include_chip_metadata=include_chip_metadata,
+            include_parameters=include_parameters,
+            qids=qids,
+            coupling_ids=coupling_ids,
+            parameter_names=parameter_names,
+            request_options=request_options,
+        ) as r:
+            yield from r.data
+
+    def preview_project_archive_import(
+        self,
+        project_id: str,
+        *,
+        file: core.File,
+        options: typing.Optional[str] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> ProjectArchiveImportPreviewResponse:
+        """
+        Validate and stage an archive, and classify each selected item; no data is imported.
+
+        The returned ``archive_id`` lets the same user preview the archive again or import it for
+        30 minutes. Requires editor access to the destination project.
+
+        Parameters
+        ----------
+        project_id : str
+            Project identifier
+
+        file : core.File
+            See core.File for more documentation
+
+        options : typing.Optional[str]
+            JSON-encoded ProjectArchiveImportOptions; defaults when omitted
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ProjectArchiveImportPreviewResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.projects.preview_project_archive_import(
+            project_id="project_id",
+        )
+        """
+        _response = self._raw_client.preview_project_archive_import(
+            project_id, file=file, options=options, request_options=request_options
+        )
+        return _response.data
+
+    def repreview_project_archive_import(
+        self,
+        project_id: str,
+        archive_id: str,
+        *,
+        include_chip_metadata: typing.Optional[bool] = OMIT,
+        include_parameters: typing.Optional[bool] = OMIT,
+        qids: typing.Optional[typing.Sequence[str]] = OMIT,
+        coupling_ids: typing.Optional[typing.Sequence[str]] = OMIT,
+        parameter_names: typing.Optional[typing.Sequence[str]] = OMIT,
+        target_chip_id: typing.Optional[str] = OMIT,
+        conflict_policy: typing.Optional[ProjectArchiveImportOptionsConflictPolicy] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> ProjectArchiveImportPreviewResponse:
+        """
+        Preview an archive the caller uploaded earlier without uploading it again.
+
+        Parameters
+        ----------
+        project_id : str
+            Project identifier
+
+        archive_id : str
+
+        include_chip_metadata : typing.Optional[bool]
+            Include chip size and topology
+
+        include_parameters : typing.Optional[bool]
+            Include calibration parameters
+
+        qids : typing.Optional[typing.Sequence[str]]
+            Qubit IDs to include
+
+        coupling_ids : typing.Optional[typing.Sequence[str]]
+            Coupling IDs to include
+
+        parameter_names : typing.Optional[typing.Sequence[str]]
+            Parameter names to include
+
+        target_chip_id : typing.Optional[str]
+            Destination chip; defaults to the archive's chip ID
+
+        conflict_policy : typing.Optional[ProjectArchiveImportOptionsConflictPolicy]
+            Whether to overwrite destination values that differ
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ProjectArchiveImportPreviewResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.projects.repreview_project_archive_import(
+            project_id="project_id",
+            archive_id="archive_id",
+        )
+        """
+        _response = self._raw_client.repreview_project_archive_import(
+            project_id,
+            archive_id,
+            include_chip_metadata=include_chip_metadata,
+            include_parameters=include_parameters,
+            qids=qids,
+            coupling_ids=coupling_ids,
+            parameter_names=parameter_names,
+            target_chip_id=target_chip_id,
+            conflict_policy=conflict_policy,
+            request_options=request_options,
+        )
+        return _response.data
+
+    def apply_project_archive_import(
+        self,
+        project_id: str,
+        *,
+        archive_id: str,
+        preview_token: str,
+        include_chip_metadata: typing.Optional[bool] = OMIT,
+        include_parameters: typing.Optional[bool] = OMIT,
+        qids: typing.Optional[typing.Sequence[str]] = OMIT,
+        coupling_ids: typing.Optional[typing.Sequence[str]] = OMIT,
+        parameter_names: typing.Optional[typing.Sequence[str]] = OMIT,
+        target_chip_id: typing.Optional[str] = OMIT,
+        conflict_policy: typing.Optional[ProjectArchiveImportApplyRequestConflictPolicy] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> ProjectImportRecordResponse:
+        """
+        Import the selected items of an archive the caller uploaded, then discard the archive.
+
+        Conflicts, the ``preview_token``, and concurrent imports are handled as for an import from
+        a local project.
+
+        Parameters
+        ----------
+        project_id : str
+            Project identifier
+
+        archive_id : str
+            The archive_id of the preview
+
+        preview_token : str
+            The preview_token of the reviewed preview; the import is refused with 409 when the selection or destination has changed since
+
+        include_chip_metadata : typing.Optional[bool]
+            Include chip size and topology
+
+        include_parameters : typing.Optional[bool]
+            Include calibration parameters
+
+        qids : typing.Optional[typing.Sequence[str]]
+            Qubit IDs to include
+
+        coupling_ids : typing.Optional[typing.Sequence[str]]
+            Coupling IDs to include
+
+        parameter_names : typing.Optional[typing.Sequence[str]]
+            Parameter names to include
+
+        target_chip_id : typing.Optional[str]
+            Destination chip; defaults to the archive's chip ID
+
+        conflict_policy : typing.Optional[ProjectArchiveImportApplyRequestConflictPolicy]
+            Whether to overwrite destination values that differ
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ProjectImportRecordResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.projects.apply_project_archive_import(
+            project_id="project_id",
+            archive_id="archive_id",
+            preview_token="preview_token",
+        )
+        """
+        _response = self._raw_client.apply_project_archive_import(
+            project_id,
+            archive_id=archive_id,
+            preview_token=preview_token,
+            include_chip_metadata=include_chip_metadata,
+            include_parameters=include_parameters,
+            qids=qids,
+            coupling_ids=coupling_ids,
+            parameter_names=parameter_names,
+            target_chip_id=target_chip_id,
+            conflict_policy=conflict_policy,
             request_options=request_options,
         )
         return _response.data
@@ -1471,6 +1773,337 @@ class AsyncProjectsClient:
             parameter_names=parameter_names,
             conflict_policy=conflict_policy,
             preview_token=preview_token,
+            request_options=request_options,
+        )
+        return _response.data
+
+    async def export_project_calibration(
+        self,
+        project_id: str,
+        *,
+        chip_id: str,
+        include_chip_metadata: typing.Optional[bool] = OMIT,
+        include_parameters: typing.Optional[bool] = OMIT,
+        qids: typing.Optional[typing.Sequence[str]] = OMIT,
+        coupling_ids: typing.Optional[typing.Sequence[str]] = OMIT,
+        parameter_names: typing.Optional[typing.Sequence[str]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> typing.AsyncIterator[bytes]:
+        """
+        Download a ZIP file another QDash deployment can import.
+
+        Holds one chip's size, topology, and selected current calibration parameters, and no
+        users, roles, configuration, or history. The project is only read.
+
+        Parameters
+        ----------
+        project_id : str
+            Project identifier
+
+        chip_id : str
+            Chip to export
+
+        include_chip_metadata : typing.Optional[bool]
+            Include chip size and topology
+
+        include_parameters : typing.Optional[bool]
+            Include calibration parameters
+
+        qids : typing.Optional[typing.Sequence[str]]
+            Qubit IDs to include
+
+        coupling_ids : typing.Optional[typing.Sequence[str]]
+            Coupling IDs to include
+
+        parameter_names : typing.Optional[typing.Sequence[str]]
+            Parameter names to include
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration. You can pass in configuration such as `chunk_size`, and more to customize the request and response.
+
+        Returns
+        -------
+        typing.AsyncIterator[bytes]
+            The calibration archive
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.projects.export_project_calibration(
+                project_id="project_id",
+                chip_id="x",
+            )
+
+
+        asyncio.run(main())
+        """
+        async with self._raw_client.export_project_calibration(
+            project_id,
+            chip_id=chip_id,
+            include_chip_metadata=include_chip_metadata,
+            include_parameters=include_parameters,
+            qids=qids,
+            coupling_ids=coupling_ids,
+            parameter_names=parameter_names,
+            request_options=request_options,
+        ) as r:
+            async for _chunk in r.data:
+                yield _chunk
+
+    async def preview_project_archive_import(
+        self,
+        project_id: str,
+        *,
+        file: core.File,
+        options: typing.Optional[str] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> ProjectArchiveImportPreviewResponse:
+        """
+        Validate and stage an archive, and classify each selected item; no data is imported.
+
+        The returned ``archive_id`` lets the same user preview the archive again or import it for
+        30 minutes. Requires editor access to the destination project.
+
+        Parameters
+        ----------
+        project_id : str
+            Project identifier
+
+        file : core.File
+            See core.File for more documentation
+
+        options : typing.Optional[str]
+            JSON-encoded ProjectArchiveImportOptions; defaults when omitted
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ProjectArchiveImportPreviewResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.projects.preview_project_archive_import(
+                project_id="project_id",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.preview_project_archive_import(
+            project_id, file=file, options=options, request_options=request_options
+        )
+        return _response.data
+
+    async def repreview_project_archive_import(
+        self,
+        project_id: str,
+        archive_id: str,
+        *,
+        include_chip_metadata: typing.Optional[bool] = OMIT,
+        include_parameters: typing.Optional[bool] = OMIT,
+        qids: typing.Optional[typing.Sequence[str]] = OMIT,
+        coupling_ids: typing.Optional[typing.Sequence[str]] = OMIT,
+        parameter_names: typing.Optional[typing.Sequence[str]] = OMIT,
+        target_chip_id: typing.Optional[str] = OMIT,
+        conflict_policy: typing.Optional[ProjectArchiveImportOptionsConflictPolicy] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> ProjectArchiveImportPreviewResponse:
+        """
+        Preview an archive the caller uploaded earlier without uploading it again.
+
+        Parameters
+        ----------
+        project_id : str
+            Project identifier
+
+        archive_id : str
+
+        include_chip_metadata : typing.Optional[bool]
+            Include chip size and topology
+
+        include_parameters : typing.Optional[bool]
+            Include calibration parameters
+
+        qids : typing.Optional[typing.Sequence[str]]
+            Qubit IDs to include
+
+        coupling_ids : typing.Optional[typing.Sequence[str]]
+            Coupling IDs to include
+
+        parameter_names : typing.Optional[typing.Sequence[str]]
+            Parameter names to include
+
+        target_chip_id : typing.Optional[str]
+            Destination chip; defaults to the archive's chip ID
+
+        conflict_policy : typing.Optional[ProjectArchiveImportOptionsConflictPolicy]
+            Whether to overwrite destination values that differ
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ProjectArchiveImportPreviewResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.projects.repreview_project_archive_import(
+                project_id="project_id",
+                archive_id="archive_id",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.repreview_project_archive_import(
+            project_id,
+            archive_id,
+            include_chip_metadata=include_chip_metadata,
+            include_parameters=include_parameters,
+            qids=qids,
+            coupling_ids=coupling_ids,
+            parameter_names=parameter_names,
+            target_chip_id=target_chip_id,
+            conflict_policy=conflict_policy,
+            request_options=request_options,
+        )
+        return _response.data
+
+    async def apply_project_archive_import(
+        self,
+        project_id: str,
+        *,
+        archive_id: str,
+        preview_token: str,
+        include_chip_metadata: typing.Optional[bool] = OMIT,
+        include_parameters: typing.Optional[bool] = OMIT,
+        qids: typing.Optional[typing.Sequence[str]] = OMIT,
+        coupling_ids: typing.Optional[typing.Sequence[str]] = OMIT,
+        parameter_names: typing.Optional[typing.Sequence[str]] = OMIT,
+        target_chip_id: typing.Optional[str] = OMIT,
+        conflict_policy: typing.Optional[ProjectArchiveImportApplyRequestConflictPolicy] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> ProjectImportRecordResponse:
+        """
+        Import the selected items of an archive the caller uploaded, then discard the archive.
+
+        Conflicts, the ``preview_token``, and concurrent imports are handled as for an import from
+        a local project.
+
+        Parameters
+        ----------
+        project_id : str
+            Project identifier
+
+        archive_id : str
+            The archive_id of the preview
+
+        preview_token : str
+            The preview_token of the reviewed preview; the import is refused with 409 when the selection or destination has changed since
+
+        include_chip_metadata : typing.Optional[bool]
+            Include chip size and topology
+
+        include_parameters : typing.Optional[bool]
+            Include calibration parameters
+
+        qids : typing.Optional[typing.Sequence[str]]
+            Qubit IDs to include
+
+        coupling_ids : typing.Optional[typing.Sequence[str]]
+            Coupling IDs to include
+
+        parameter_names : typing.Optional[typing.Sequence[str]]
+            Parameter names to include
+
+        target_chip_id : typing.Optional[str]
+            Destination chip; defaults to the archive's chip ID
+
+        conflict_policy : typing.Optional[ProjectArchiveImportApplyRequestConflictPolicy]
+            Whether to overwrite destination values that differ
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ProjectImportRecordResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.projects.apply_project_archive_import(
+                project_id="project_id",
+                archive_id="archive_id",
+                preview_token="preview_token",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.apply_project_archive_import(
+            project_id,
+            archive_id=archive_id,
+            preview_token=preview_token,
+            include_chip_metadata=include_chip_metadata,
+            include_parameters=include_parameters,
+            qids=qids,
+            coupling_ids=coupling_ids,
+            parameter_names=parameter_names,
+            target_chip_id=target_chip_id,
+            conflict_policy=conflict_policy,
             request_options=request_options,
         )
         return _response.data

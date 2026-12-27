@@ -21,15 +21,12 @@ from qdash.repository.provenance import (
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from qdash.api.schemas.project_import import ProjectImportRequest
     from qdash.api.services.project_import.plan import ImportPlan
+    from qdash.api.services.project_import.source import ImportSource, SourceEntities
 
 logger = logging.getLogger(__name__)
 
 TASK_NAME = "ProjectImport"
-
-# (qid, parameter name) -> the source's current version entity, or None when unknown.
-SourceEntities = dict[tuple[str, str], str | None]
 
 
 class ImportProvenance:
@@ -45,8 +42,8 @@ class ImportProvenance:
         self._versions = versions or MongoParameterVersionRepository()
         self._relations = relations or MongoProvenanceRelationRepository()
 
-    def source_entities(self, request: ProjectImportRequest, plan: ImportPlan) -> SourceEntities:
-        """The source's current version of each planned parameter, read but never changed.
+    def source_entities(self, source: ImportSource, plan: ImportPlan) -> SourceEntities:
+        """A local source's current version of each planned parameter, read but never changed.
 
         Read together with the source values, and kept only when the version records the
         value the plan imports: a source recalibrated between the two reads never links an
@@ -59,8 +56,8 @@ class ImportProvenance:
         }
         current: dict[tuple[str, str], list[ParameterVersionEntity]] = defaultdict(list)
         for version in self._versions.get_current_many(
-            request.source_project_id,
-            keys=[(request.source_chip_id, name, qid) for qid, name in planned],
+            source.source_project_id,
+            keys=[(source.source_chip_id, name, qid) for qid, name in planned],
         ):
             current[(version.qid, version.parameter_name)].append(version)
         entities: SourceEntities = {}

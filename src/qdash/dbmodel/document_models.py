@@ -28,6 +28,7 @@ from qdash.dbmodel.coupling import CouplingDocument
 from qdash.dbmodel.coupling_history import CouplingHistoryDocument
 from qdash.dbmodel.cryostat import CryostatDocument
 from qdash.dbmodel.dashboard import DashboardDocument
+from qdash.dbmodel.deployment import DeploymentDocument
 from qdash.dbmodel.evaluation import EvaluationDocument
 from qdash.dbmodel.evaluation_asset import EvaluationAssetDocument
 from qdash.dbmodel.evaluation_run import EvaluationRunDocument
@@ -98,6 +99,7 @@ def document_models() -> list[Any]:
         ProjectImportDocument,
         ProjectImportLineageDocument,
         ProjectImportLockDocument,
+        DeploymentDocument,
         UserDocument,
         UserAvatarDocument,
         ExecutionCounterDocument,

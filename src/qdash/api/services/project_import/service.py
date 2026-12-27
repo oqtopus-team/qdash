@@ -1,8 +1,9 @@
-"""Selective one-way import of chip metadata and calibration parameters between projects.
+"""Selective one-way import of chip metadata and calibration parameters into a project.
 
-The source project is only read. Imported values land in the destination project's
-calibration database with a provenance activity, per-parameter lineage, and an audit record.
-An import never writes backend configuration files, classifiers, or hardware state.
+The source is a local project or an uploaded calibration archive, and is only read. Imported
+values land in the destination project's calibration database with a provenance activity,
+per-parameter lineage, and an audit record. An import never writes backend configuration
+files, classifiers, or hardware state.
 """
 
 from __future__ import annotations
@@ -11,10 +12,14 @@ import logging
 import uuid
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, BinaryIO
 
 from qdash.api.schemas.project_import import (
     MAX_IMPORT_ITEMS,
+    ProjectArchiveImportApplyRequest,
+    ProjectArchiveImportOptions,
+    ProjectArchiveImportPreviewResponse,
+    ProjectExportRequest,
     ProjectImportApplyRequest,
     ProjectImportListResponse,
     ProjectImportPreviewResponse,
@@ -22,18 +27,23 @@ from qdash.api.schemas.project_import import (
     ProjectImportRequest,
 )
 from qdash.api.services.chip.initializer import ChipInitializer
+from qdash.api.services.project_import.archive import (
+    archive_source,
+    build_payload,
+    write_archive,
+)
+from qdash.api.services.project_import.archive_models import entity_key
 from qdash.api.services.project_import.plan import (
     ImportPlan,
     ImportSnapshot,
-    LineageRef,
     PlannedItem,
-    as_datetime,
+    as_parameter,
     build_plan,
     parameter_fingerprint,
     require_compatible_chips,
 )
 from qdash.api.services.project_import.preview_token import preview_token
-from qdash.api.services.project_import.provenance import ImportProvenance, SourceEntities
+from qdash.api.services.project_import.provenance import ImportProvenance
 from qdash.api.services.project_import.records import (
     ApplyProgress,
     ImportActivity,
@@ -43,7 +53,19 @@ from qdash.api.services.project_import.records import (
     to_summary,
 )
 from qdash.api.services.project_import.repairs import Repair, find_repairs
-from qdash.api.services.project_import.values import validate_values
+from qdash.api.services.project_import.source import (
+    ImportSource,
+    LineageRef,
+    LoadedSource,
+    SourceEntities,
+    TargetData,
+)
+from qdash.api.services.project_import.staging import ArchiveStagingStore, StagedArchive
+from qdash.api.services.project_import.values import (
+    as_datetime,
+    portable_parameter,
+    validate_values,
+)
 from qdash.common.config.topology import load_topology
 from qdash.common.errors import (
     AppError,
@@ -60,9 +82,11 @@ from qdash.datamodel.project_import import (
     ProjectImportItemModel,
     ProjectImportLineageModel,
     ProjectImportRecordModel,
+    ProjectImportSelectionModel,
 )
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.repository.chip import MongoChipRepository
+from qdash.repository.deployment import MongoDeploymentRepository
 from qdash.repository.project_import import IMPORT_LOCK_TTL, MongoProjectImportRepository
 
 if TYPE_CHECKING:
@@ -90,6 +114,7 @@ class _ImportRun:
     import_id: str
     destination_project_id: str
     request: ProjectImportRequest
+    load_source: Callable[[], LoadedSource]
     actor: str
     actor_user_id: str | None
     lock_epoch: int
@@ -100,23 +125,34 @@ class _ImportRun:
 
 
 class ProjectImportService:
-    """Preview and run selective imports from one project into another."""
+    """Preview and run selective imports into a project, and export calibration archives."""
 
     def __init__(
         self,
         repository: MongoProjectImportRepository | None = None,
         chip_repository: MongoChipRepository | None = None,
         provenance: ImportProvenance | None = None,
+        staging: ArchiveStagingStore | None = None,
+        deployment: MongoDeploymentRepository | None = None,
     ) -> None:
         self._repo = repository or MongoProjectImportRepository()
         self._chips = chip_repository or MongoChipRepository()
         self._provenance = provenance or ImportProvenance()
+        self._staging = staging or ArchiveStagingStore()
+        self._deployment = deployment or MongoDeploymentRepository()
 
     def preview(
         self, *, destination_project_id: str, request: ProjectImportRequest
     ) -> ProjectImportPreviewResponse:
         """Classify every selected item without writing anything."""
-        prepared = self._prepare(destination_project_id, request)
+        return self._preview(
+            destination_project_id, request, self._load_project(destination_project_id, request)
+        )
+
+    def _preview(
+        self, destination_project_id: str, request: ProjectImportRequest, loaded: LoadedSource
+    ) -> ProjectImportPreviewResponse:
+        prepared = self._prepare_from_source(destination_project_id, request, loaded)
         repairs = find_repairs(
             repository=self._repo,
             provenance=self._provenance,
@@ -165,8 +201,28 @@ class ProjectImportService:
                 state no longer matches ``preview_token``.
         """
         selection = request.selection()
+        return self._run_import(
+            destination_project_id=destination_project_id,
+            request=selection,
+            load_source=lambda: self._load_project(destination_project_id, selection),
+            token=request.preview_token,
+            actor=actor,
+            actor_user_id=actor_user_id,
+        )
+
+    def _run_import(
+        self,
+        *,
+        destination_project_id: str,
+        request: ProjectImportRequest,
+        load_source: Callable[[], LoadedSource],
+        token: str | None,
+        actor: str,
+        actor_user_id: str | None,
+    ) -> ProjectImportRecordResponse:
+        """Import from a source of either kind while holding the destination chip's lock."""
         import_id = uuid.uuid4().hex
-        chip_id = selection.resolved_target_chip_id
+        chip_id = request.resolved_target_chip_id
         epoch = self._repo.acquire_import_lock(
             project_id=destination_project_id, chip_id=chip_id, import_id=import_id
         )
@@ -177,13 +233,14 @@ class ProjectImportService:
         run = _ImportRun(
             import_id=import_id,
             destination_project_id=destination_project_id,
-            request=selection,
+            request=request,
+            load_source=load_source,
             actor=actor,
             actor_user_id=actor_user_id,
             lock_epoch=epoch,
         )
         try:
-            return self._apply_locked(run, request.preview_token)
+            return self._apply_locked(run, token)
         finally:
             self._repo.release_import_lock(
                 project_id=destination_project_id,
@@ -191,6 +248,187 @@ class ProjectImportService:
                 import_id=import_id,
                 epoch=epoch,
             )
+
+    def export_calibration_archive(
+        self, *, project_id: str, request: ProjectExportRequest
+    ) -> tuple[str, bytes]:
+        """A file name and the bytes of an archive of the chip's selected calibration data.
+
+        The project is only read. The archive holds the parameters an import of the same
+        selection would plan, checked the same way, so an export this returns can be imported.
+
+        Raises:
+            NotFoundError: The project has no such chip.
+            ValidationError: A selected qubit or coupling does not exist, a selected value
+                is not valid, the chip's topology is unavailable, or the selection is too large.
+        """
+        selection = request.to_import_request(project_id)
+        chip = self._find_source_chip(selection)
+        stored = self._read_targets(project_id, request.chip_id, request.include_parameters)
+        selected: dict[ImportParameterTargetType, list[str]] = {
+            "qubit": request.qids,
+            "coupling": request.coupling_ids,
+        }
+        targets: dict[ImportParameterTargetType, TargetData] = {}
+        for target_type in _TARGET_TYPES:
+            targets[target_type] = {
+                qid: {
+                    name: portable_parameter(parameter)
+                    for name, value in data.items()
+                    if (parameter := as_parameter(value)) is not None
+                }
+                for qid, data in stored[target_type].items()
+                if qid in selected[target_type] or not (request.qids or request.coupling_ids)
+            }
+            missing = [qid for qid in selected[target_type] if qid not in targets[target_type]]
+            if missing and request.include_parameters:
+                raise ValidationError(
+                    f"Chip '{request.chip_id}' has no {target_type} '{missing[0]}'",
+                    status_code=422,
+                )
+        source = ImportSource(
+            source_kind="project", source_project_id=project_id, source_chip_id=request.chip_id
+        )
+        # Planning against an empty destination applies the import's own selection rules.
+        plan = build_plan(
+            selection,
+            ImportSnapshot(
+                source=source,
+                source_chip=chip,
+                destination_chip=None,
+                source_targets=targets,
+                destination_targets={"qubit": {}, "coupling": {}},
+                lineage={},
+            ),
+            max_items=MAX_IMPORT_ITEMS,
+        )
+        validate_values(plan.items)
+        entities = self._provenance.source_entities(source, plan)
+        exported: dict[ImportParameterTargetType, TargetData] = {
+            target_type: {qid: {} for qid in targets[target_type]} for target_type in _TARGET_TYPES
+        }
+        entity_ids: dict[str, str] = {}
+        for item in plan.items:
+            key = item.parameter_key
+            if key is None or item.source_parameter is None:
+                continue
+            target_type, qid, name = key
+            exported[target_type][qid][name] = item.source_parameter
+            entity_id = entities.get((qid, name))
+            if entity_id is not None:
+                entity_ids[entity_key(target_type, qid, name)] = entity_id
+        content = write_archive(
+            build_payload(
+                chip=chip,
+                qubits=exported["qubit"],
+                couplings=exported["coupling"],
+                source_entities=entity_ids,
+            ),
+            source_project_id=project_id,
+            source_namespace=self._deployment.namespace(),
+            selection=ProjectImportSelectionModel.model_validate(
+                request.model_dump(exclude={"chip_id"})
+            ),
+        )
+        return f"{request.chip_id}.qdash.zip", content
+
+    def preview_archive(
+        self,
+        *,
+        destination_project_id: str,
+        stream: BinaryIO,
+        filename: str,
+        options: ProjectArchiveImportOptions,
+        actor: str,
+        actor_user_id: str | None,
+    ) -> ProjectArchiveImportPreviewResponse:
+        """Stage an uploaded archive for its uploader and preview importing it."""
+        staged = self._staging.stage(
+            project_id=destination_project_id,
+            actor=actor,
+            actor_user_id=actor_user_id,
+            stream=stream,
+            filename=filename,
+        )
+        try:
+            return self._preview_staged(destination_project_id, staged, options)
+        except Exception:
+            # The caller never learns the archive's ID, so nothing could use it.
+            self._staging.delete(project_id=destination_project_id, archive_id=staged.archive_id)
+            raise
+
+    def repreview_archive(
+        self,
+        *,
+        destination_project_id: str,
+        archive_id: str,
+        options: ProjectArchiveImportOptions,
+        actor: str,
+        actor_user_id: str | None,
+    ) -> ProjectArchiveImportPreviewResponse:
+        """Preview an archive the same user staged earlier, with other options."""
+        staged = self._staging.load(
+            project_id=destination_project_id,
+            archive_id=archive_id,
+            actor=actor,
+            actor_user_id=actor_user_id,
+        )
+        return self._preview_staged(destination_project_id, staged, options)
+
+    def apply_archive(
+        self,
+        *,
+        destination_project_id: str,
+        request: ProjectArchiveImportApplyRequest,
+        actor: str,
+        actor_user_id: str | None,
+    ) -> ProjectImportRecordResponse:
+        """Import from an archive the same user staged, then remove it.
+
+        ``preview_token`` is required, so an archive import never writes something its caller
+        did not review. The archive stays staged when the import is refused or fails, so it can
+        be previewed again and retried.
+
+        Raises:
+            ConflictError: As for ``apply``.
+            NotFoundError: The archive expired, was imported already, or belongs to another
+                user or project.
+        """
+        staged = self._staging.load(
+            project_id=destination_project_id,
+            archive_id=request.archive_id,
+            actor=actor,
+            actor_user_id=actor_user_id,
+        )
+        selection = _archive_selection(staged, request)
+        record = self._run_import(
+            destination_project_id=destination_project_id,
+            request=selection,
+            load_source=lambda: _load_staged(staged, selection),
+            token=request.preview_token,
+            actor=actor,
+            actor_user_id=actor_user_id,
+        )
+        self._staging.delete(project_id=destination_project_id, archive_id=staged.archive_id)
+        return record
+
+    def _preview_staged(
+        self,
+        destination_project_id: str,
+        staged: StagedArchive,
+        options: ProjectArchiveImportOptions,
+    ) -> ProjectArchiveImportPreviewResponse:
+        selection = _archive_selection(staged, options)
+        preview = self._preview(destination_project_id, selection, _load_staged(staged, selection))
+        manifest = staged.archive.manifest
+        return ProjectArchiveImportPreviewResponse(
+            **dict(preview),
+            archive_id=staged.archive_id,
+            source_namespace=manifest.source_namespace,
+            archive_digest=staged.digest,
+            exported_at=manifest.exported_at,
+            source_qdash_version=manifest.qdash_version,
+        )
 
     def list_imports(self, *, project_id: str, limit: int) -> ProjectImportListResponse:
         """The destination project's recent imports, newest first."""
@@ -224,7 +462,7 @@ class ProjectImportService:
 
     def _apply_locked(self, run: _ImportRun, token: str | None) -> ProjectImportRecordResponse:
         request = run.request
-        prepared = self._prepare(run.destination_project_id, request)
+        prepared = self._prepare_from_source(run.destination_project_id, request, run.load_source())
         if token is not None and token != prepared.token:
             raise ConflictError(
                 "The source or destination changed since the preview; preview again"
@@ -251,6 +489,7 @@ class ProjectImportService:
                 import_id=run.import_id,
                 destination_project_id=run.destination_project_id,
                 request=request,
+                source=snapshot.source,
                 plan=plan,
                 progress=progress,
                 actor=run.actor,
@@ -270,7 +509,9 @@ class ProjectImportService:
             self._apply_chip(run, snapshot, progress)
             if progress.activity is not None:
                 self._apply_parameters(run, to_apply, progress, snapshot, prepared.source_entities)
-                self._apply_repairs(run, repairs, progress, prepared.source_entities)
+                self._apply_repairs(
+                    run, repairs, progress, snapshot.source, prepared.source_entities
+                )
             final = record("completed")
             stored = self._repo.finish_record(final) if writes else self._repo.insert_record(final)
         except AppError:
@@ -279,8 +520,9 @@ class ProjectImportService:
         except Exception as exc:
             self._record_failure(record, progress, run.import_id)
             logger.exception(
-                "Import %s from project %s chip %s into project %s failed",
+                "Import %s from %s source %s chip %s into project %s failed",
                 run.import_id,
+                snapshot.source.source_kind,
                 request.source_project_id,
                 request.source_chip_id,
                 run.destination_project_id,
@@ -290,8 +532,9 @@ class ProjectImportService:
             ) from exc
         self._provenance.finish_activity(progress.activity, "completed")
         logger.info(
-            "Imported %d item(s) from project %s chip %s into project %s chip %s (user %s)",
+            "Imported %d item(s) from %s source %s chip %s into project %s chip %s (user %s)",
             stored.counts.applied_count,
+            snapshot.source.source_kind,
             request.source_project_id,
             request.source_chip_id,
             run.destination_project_id,
@@ -300,18 +543,17 @@ class ProjectImportService:
         )
         return to_record_response(stored)
 
-    def _prepare(self, destination_project_id: str, request: ProjectImportRequest) -> _Prepared:
-        snapshot = self._snapshot(destination_project_id, request)
+    def _prepare_from_source(
+        self, destination_project_id: str, request: ProjectImportRequest, loaded: LoadedSource
+    ) -> _Prepared:
+        snapshot = self._snapshot(destination_project_id, request, loaded)
         require_compatible_chips(snapshot, request.resolved_target_chip_id)
-        plan = build_plan(request, snapshot)
-        if len(plan.items) > MAX_IMPORT_ITEMS:
-            raise ValidationError(
-                f"The selection expands to {len(plan.items)} items, more than the "
-                f"{MAX_IMPORT_ITEMS} one import may hold; select fewer qubits, couplings, or "
-                "parameters",
-                status_code=422,
-            )
-        source_entities = self._provenance.source_entities(request, plan)
+        plan = build_plan(request, snapshot, max_items=MAX_IMPORT_ITEMS)
+        source_entities = (
+            self._provenance.source_entities(snapshot.source, plan)
+            if loaded.external_entities is None
+            else _planned_entities(loaded.external_entities, plan)
+        )
         token = preview_token(
             destination_project_id=destination_project_id,
             request=request,
@@ -321,39 +563,54 @@ class ProjectImportService:
         )
         return _Prepared(snapshot=snapshot, plan=plan, source_entities=source_entities, token=token)
 
-    def _snapshot(
+    def _load_project(
         self, destination_project_id: str, request: ProjectImportRequest
-    ) -> ImportSnapshot:
+    ) -> LoadedSource:
+        """Read the source chip and its parameters from a local project."""
         if request.source_project_id == destination_project_id:
             raise ValidationError("The source and destination projects must differ")
+        return LoadedSource(
+            source=ImportSource(
+                source_kind="project",
+                source_project_id=request.source_project_id,
+                source_chip_id=request.source_chip_id,
+            ),
+            chip=self._find_source_chip(request),
+            targets=self._read_targets(
+                request.source_project_id, request.source_chip_id, request.include_parameters
+            ),
+        )
+
+    def _find_source_chip(self, request: ProjectImportRequest) -> ChipModel:
         source_chip = self._chips.find_by_id(request.source_project_id, request.source_chip_id)
         if source_chip is None:
             raise NotFoundError(
                 f"Chip '{request.source_chip_id}' not found in project "
                 f"'{request.source_project_id}'"
             )
+        return source_chip
+
+    def _read_targets(
+        self, project_id: str, chip_id: str, include_parameters: bool
+    ) -> dict[ImportParameterTargetType, TargetData]:
+        return {
+            target_type: (
+                self._repo.get_target_data(
+                    project_id=project_id, chip_id=chip_id, target_type=target_type
+                )
+                if include_parameters
+                else {}
+            )
+            for target_type in _TARGET_TYPES
+        }
+
+    def _snapshot(
+        self, destination_project_id: str, request: ProjectImportRequest, loaded: LoadedSource
+    ) -> ImportSnapshot:
         target_chip_id = request.resolved_target_chip_id
-        source_targets: dict[ImportParameterTargetType, dict[str, dict[str, Any]]] = {}
-        destination_targets: dict[ImportParameterTargetType, dict[str, dict[str, Any]]] = {}
-        for target_type in _TARGET_TYPES:
-            source_targets[target_type] = (
-                self._repo.get_target_data(
-                    project_id=request.source_project_id,
-                    chip_id=request.source_chip_id,
-                    target_type=target_type,
-                )
-                if request.include_parameters
-                else {}
-            )
-            destination_targets[target_type] = (
-                self._repo.get_target_data(
-                    project_id=destination_project_id,
-                    chip_id=target_chip_id,
-                    target_type=target_type,
-                )
-                if request.include_parameters
-                else {}
-            )
+        destination_targets = self._read_targets(
+            destination_project_id, target_chip_id, request.include_parameters
+        )
         lineage = {
             key: LineageRef(
                 source_project_id=doc.source_project_id,
@@ -361,15 +618,18 @@ class ProjectImportService:
                 fingerprint=doc.fingerprint,
                 import_id=doc.import_id,
                 imported_at=doc.imported_at,
+                source_kind=doc.source_kind,
+                source_namespace=doc.source_namespace,
             )
             for key, doc in self._repo.get_lineage(
                 project_id=destination_project_id, chip_id=target_chip_id
             ).items()
         }
         return ImportSnapshot(
-            source_chip=source_chip,
+            source=loaded.source,
+            source_chip=loaded.chip,
             destination_chip=self._chips.find_by_id(destination_project_id, target_chip_id),
-            source_targets=source_targets,
+            source_targets=loaded.targets,
             destination_targets=destination_targets,
             lineage=lineage,
         )
@@ -544,12 +804,13 @@ class ProjectImportService:
             )
             for name in sorted(written, key=list(parameters).index):
                 parameter = parameters[name]
-                self._save_lineage(run, target_type, qid, name, parameter)
+                self._save_lineage(run, snapshot.source, target_type, qid, name, parameter)
                 self._record_version(run, target_type, qid, name, parameter, activity)
 
     def _save_lineage(
         self,
         run: _ImportRun,
+        source: ImportSource,
         target_type: ImportParameterTargetType,
         qid: str,
         name: str,
@@ -568,11 +829,13 @@ class ProjectImportService:
                 target_type=target_type,
                 qid=qid,
                 parameter_name=name,
-                source_project_id=run.request.source_project_id,
-                source_chip_id=run.request.source_chip_id,
+                source_project_id=source.source_project_id,
+                source_chip_id=source.source_chip_id,
                 fingerprint=parameter_fingerprint(parameter),
                 import_id=run.import_id,
                 lock_epoch=run.lock_epoch,
+                source_kind=source.source_kind,
+                source_namespace=source.source_namespace,
             )
         )
         if not saved:
@@ -586,6 +849,7 @@ class ProjectImportService:
         run: _ImportRun,
         repairs: list[Repair],
         progress: ApplyProgress,
+        source: ImportSource,
         source_entities: SourceEntities,
     ) -> None:
         activity = progress.activity
@@ -628,7 +892,7 @@ class ProjectImportService:
             if not self._still_written(run, repair):
                 continue
             if repair.lineage:
-                self._save_lineage(run, target_type, qid, name, parameter)
+                self._save_lineage(run, source, target_type, qid, name, parameter)
             if repair.version:
                 self._record_version(run, target_type, qid, name, parameter, activity)
 
@@ -709,3 +973,27 @@ class ProjectImportService:
             source_entity_id=source_entities.get((preview.qid, preview.parameter_name)),
             written_fingerprint=parameter_fingerprint(parameter),
         )
+
+
+def _archive_selection(
+    staged: StagedArchive, options: ProjectArchiveImportOptions
+) -> ProjectImportRequest:
+    manifest = staged.archive.manifest
+    return options.to_import_request(
+        source_project_id=manifest.source_project_id, source_chip_id=manifest.source_chip_id
+    )
+
+
+def _load_staged(staged: StagedArchive, request: ProjectImportRequest) -> LoadedSource:
+    return archive_source(
+        staged.archive, staged.digest, include_parameters=request.include_parameters
+    )
+
+
+def _planned_entities(entities: SourceEntities, plan: ImportPlan) -> SourceEntities:
+    """The external version ID of each planned parameter."""
+    return {
+        (key[1], key[2]): entities.get((key[1], key[2]))
+        for item in plan.items
+        if (key := item.parameter_key) is not None and item.source_parameter is not None
+    }

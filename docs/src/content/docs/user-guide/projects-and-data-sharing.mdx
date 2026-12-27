@@ -1,6 +1,6 @@
 ---
 title: "Projects and Data Sharing"
-description: "How projects organize a team's chips and data, and how roles, members, and sharing work."
+description: "How projects organize a team's chips and data, and how roles, members, export, and import work."
 ---
 
 A project holds a team's chips, calibration values, workflows, results, and discussions.
@@ -82,14 +82,46 @@ Share a result link with someone who belongs to the same project. Accepted calib
 are shared within that project and chip. Removing a member revokes access but preserves their
 records. See [handing off a result](/user-guide/reviewing-results/#share-and-hand-off-a-result).
 
+## Export Calibration Data
+
+Export a chip's metadata and current calibration parameters as a portable ZIP file to move
+calibration values between QDash deployments or back up a chip snapshot. Every member of the
+project—**Viewer**, **Editor**, and **Owner**—can export. Exporting only reads the project and
+never modifies it.
+
+A version 1 calibration archive (`<chip_id>.qdash.zip`) contains the chip's size and topology
+metadata, the selected current calibration parameters, and provenance references for those
+parameters. It excludes historical executions, time-series and measurement artifacts, workflows,
+dashboards, schedules, backend configuration files, users, roles, and secrets. Archives are
+limited to 20 MB compressed and 50 MB uncompressed.
+
+1. Open **Settings → Project** in the source project. Under **Export calibration data** (above
+   **Import calibration data**), confirm the **Project: `<project>`** badge names the project
+   you want to export from.
+2. Choose a chip in **Chip**. When the project has only one chip, QDash selects it
+   automatically; when it has none, the selector shows **No chips available** and **Download
+   ZIP** is disabled.
+3. Optionally expand **Advanced options** (collapsed by default) to narrow the export:
+   - **Calibration parameters**: Checked by default. Uncheck it to export chip metadata only;
+     while collapsed, QDash shows **Calibration parameters excluded**. Chip size and topology
+     metadata are always included in the ZIP archive so the destination can verify compatibility.
+   - **Qubit IDs**, **Coupling IDs**, and **Parameter names**: Available while **Calibration
+     parameters** is checked. Separate entries with commas or spaces. Leave both ID fields empty
+     to select every qubit and coupling; entering IDs in either selects only those.
+   - **Reset to defaults**: Resets all advanced options while keeping the chosen **Chip**.
+4. Select **Download ZIP** to download `<chip_id>.qdash.zip`.
+
 <a id="import-from-another-project"></a>
 
 ## Import Calibration Data
 
-Import a chip's metadata and current calibration parameters from another project when a team
-starts from values measured elsewhere. You need Viewer access to the source project and Editor
-access to the destination. The import is one way: it never changes the source project, and it
-writes only the destination's calibration records, never hardware or backend configuration.
+Import a chip's metadata and current calibration parameters from another project on the same
+deployment or from an exported calibration ZIP file. Only **Editors** and **Owners** of the
+destination project can run an import; **Viewers** see
+`Editors and owners of this project can import from other projects and ZIP files.` and can still
+inspect **Recent imports**. Importing from another project also requires **Viewer** access to
+the source project. The import is one way: it never changes the source project, and it writes
+only the destination's calibration records, never hardware or backend configuration.
 
 The import copies only the calibration parameters QDash stores in its database. Shared backend
 configuration, such as `qubex-config`, and the execution lock of a physical QPU are not
@@ -97,29 +129,45 @@ separated by project, so projects that run on the same hardware still share them
 
 1. Open **Settings → Project** in the destination project. Under **Import calibration data**,
    confirm the **Destination: `<project>`** badge names the project you want to update.
-2. Choose **Source project** and **Source chip**. When only one eligible source project or chip
-   exists, QDash selects it automatically. By default, the import copies chip metadata and all
-   calibration parameters to the same chip ID and skips conflicting destination values.
-3. Select **Preview import**. **Import preview** shows the transfer summary
-   (`<source project> / <source chip> → <destination project> / <destination chip>`), a
-   **New chip** badge when the destination chip will be created, counts for **Import**,
-   **Conflict**, **Unchanged**, and **Missing**, and the active policy
-   (**Policy: Skip conflicting values** or **Policy: Overwrite conflicting values**).
-4. Review any warnings shown in the preview. To inspect individual entries, expand
-   **View detailed changes**, filter by action, and move through pages of 50 items with
-   **Previous** and **Next**.
+2. Choose **Source**:
+   - **Another project**: Choose **Source project** and **Source chip**. When only one eligible
+     source project or chip exists, QDash selects it automatically. If you belong to no other
+     readable project, QDash defaults to **ZIP file** and disables **Another project** with
+     `You have no other project to import from.`
+   - **ZIP file**: Choose a `.qdash.zip` file (up to 20 MB compressed and 50 MB uncompressed) in
+     **Calibration ZIP file**.
+   By default, the import copies chip metadata and all calibration parameters to the same chip
+   ID and skips conflicting destination values.
+3. Select **Preview import**. For a **ZIP file**, QDash validates the archive and stages a
+   private copy for your account in the destination project for 30 minutes. Changing **Advanced
+   options** and previewing again re-previews the staged copy without re-uploading; if the
+   staged copy expired, QDash uploads the selected file again automatically.
+4. Review **Import preview**:
+   - Transfer summary: `<source project> / <source chip> → <destination project> / <destination chip>`
+     for a local project, or a **ZIP** badge, `<source project ID> / <source chip> → <destination project> / <destination chip>`,
+     and `Exported <date/time>` for a ZIP file.
+   - A **New chip** badge when the destination chip will be created, counts for **Import**,
+     **Conflict**, **Unchanged**, and **Missing**, and the active policy (**Policy: Skip
+     conflicting values** or **Policy: Overwrite conflicting values**).
+   - Any warnings shown outside **View detailed changes**. Expand **View detailed changes** to
+     inspect individual entries, filter by action, and move through pages of 50 items with
+     **Previous** and **Next**.
 5. Select **Import 1 item** or **Import N items** to apply the preview (the button reads
    **Nothing to import** when nothing would change, or **Run import again** when only
    unfinished records from an earlier interrupted import need to be completed). If you edit the
    form after previewing, QDash marks the preview stale and requires a new preview. If the source
    or destination changed after the preview, the import is refused and nothing is written; preview
-   again. A destination value edited while the import runs is kept under either policy.
+   again. If a staged ZIP file expired before you confirm, QDash refuses the import with
+   `The uploaded ZIP file has expired. Preview the ZIP file again before importing.` A
+   destination value edited while the import runs is kept under either policy.
 
 A missing destination chip is created with a row for every qubit and coupling of its topology.
 An existing destination chip must have the same size and topology as the source chip; otherwise
-the import is refused, and the destination chip is never changed. One import holds at most
-10,000 items, and only one import into a destination chip runs at a time; a second one is
-refused until the first finishes.
+the import is refused, and the destination chip is never changed. For a ZIP file, the
+destination deployment must also define the exact same topology (ID, qubit count, and qubit,
+coupling, and MUX layout) as the archive; otherwise QDash refuses the archive with HTTP 422
+before importing. One import holds at most 10,000 items, and only one import into a destination
+chip runs at a time; a second one is refused until the first finishes.
 
 ### Advanced Options
 
@@ -139,21 +187,29 @@ policy, or selection:
   leaving the other kind out. Leave **Parameter names** empty to select every parameter of the
   selected targets.
 - **Reset to defaults**: Resets all advanced options to their defaults while keeping the chosen
-  **Source project** and **Source chip**.
+  source (**Source project** and **Source chip**, or the selected **Calibration ZIP file**).
 
 While **Advanced options** is collapsed, QDash displays a badge next to it for each option that
 differs from the default.
 
-### Conflicts, Units, Invalid Values, and Repairs
+### Conflicts, Lineage, Units, Invalid Values, and Repairs
 
 Warnings for conflicts, incompatible units, invalid source values, stale selections, and
 partial-import repairs always appear in **Import preview** outside **View detailed changes**.
 
-- **Repeated imports**: Import again to pull newer source values. A parameter that nobody
-  changed in the destination since its last import is updated without a conflict; one that was
-  recalibrated or edited locally is reported as a conflict. An imported parameter that was later
-  deleted in the destination is also a conflict, so **Skip conflicting values** does not bring
-  it back.
+- **Repeated imports and archive lineage**: Import again to pull newer source values. A
+  parameter that nobody changed in the destination since its last import from the same source is
+  updated without a conflict; one that was recalibrated or edited locally is reported as a
+  conflict. An imported parameter that was later deleted in the destination is also a conflict,
+  so **Skip conflicting values** does not bring it back.
+  - For ZIP files, lineage is scoped by the exporting deployment's `source_namespace`, source
+    project ID, and source chip ID. Projects with the same ID on different deployments never
+    share lineage, archives without a `source_namespace` treat differing destination values as
+    conflicts, and local project imports never share lineage with ZIP imports.
+  - Lineage checks whether the destination value is untouched since the last import, not whether
+    the archive is newer. An older archive from the same deployment namespace, project, and chip
+    still classifies untouched destination values as **Import** (`import`), so check
+    `Exported <date/time>` in **Import preview** before confirming.
 - **Incompatible units**: A value whose unit cannot replace the destination's, such as a time in
   place of a frequency, is always kept, whatever the policy. Units of one dimension, such as GHz
   and MHz, can replace each other.
@@ -177,12 +233,16 @@ count and any **Failed** or **Running** badges reflect those recent records; whi
 toggle the audit table. The table starts collapsed for Editors and Owners and expanded for
 Viewers.
 
+Archive imports display a **ZIP** badge, the external `<source project ID> / <source chip>`, and
+`Exported <date/time>` in the **Source** column (and a **ZIP** badge in the collapsed `Latest:`
+summary).
+
 The record of a value the import kept lists the destination value only. It never shows the
 source value, so members who cannot view the source project do not see it.
 
 ## Programmatic Access
 
 Select the project in a [client profile](/reference/clients/python/#connect-to-a-deployment).
-Imports between projects use the same preview and apply operations as the page above. Pass the
-preview's `preview_token` to the apply operation to have a changed source or destination refused;
-see the [API reference](/api/).
+Calibration exports, local project imports, and staged ZIP archive imports use the same
+operations as the page above. Pass the preview's `preview_token` to the apply operation to have
+a changed source or destination refused; see the [API reference](/api/).

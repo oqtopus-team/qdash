@@ -1406,6 +1406,23 @@ class BodyLogin(BaseModel):
     password: Annotated[str, Field(title="Password")]
 
 
+class BodyPreviewProjectArchiveImport(BaseModel):
+    file: Annotated[
+        bytes,
+        Field(
+            json_schema_extra={"contentMediaType": "application/octet-stream"},
+            title="File",
+        ),
+    ]
+    """
+    Archive written by a calibration export
+    """
+    options: Annotated[str | None, Field(title="Options")] = None
+    """
+    JSON-encoded ProjectArchiveImportOptions; defaults when omitted
+    """
+
+
 class CalibrationSessionId(RootModel[str]):
     root: Annotated[str, Field(max_length=200, min_length=1, title="Calibration Session Id")]
     """
@@ -5722,6 +5739,124 @@ class Position(BaseModel):
     y: Annotated[float, Field(title="Y")]
 
 
+class TargetChipId(RootModel[str]):
+    root: Annotated[
+        str,
+        Field(
+            max_length=128,
+            min_length=1,
+            pattern="^[A-Za-z0-9_.-]+$",
+            title="Target Chip Id",
+        ),
+    ]
+    """
+    Destination chip; defaults to the archive's chip ID
+    """
+
+
+class ConflictPolicy(StrEnum):
+    """
+    Whether to overwrite destination values that differ
+    """
+
+    skip = "skip"
+    overwrite = "overwrite"
+
+
+class ProjectArchiveImportApplyRequest(BaseModel):
+    """
+    An import of a previewed archive, bound to the reviewed preview.
+    """
+
+    include_chip_metadata: Annotated[bool, Field(title="Include Chip Metadata")] = True
+    """
+    Include chip size and topology
+    """
+    include_parameters: Annotated[bool, Field(title="Include Parameters")] = True
+    """
+    Include calibration parameters
+    """
+    qids: Annotated[list[str] | None, Field(max_length=2048, title="Qids")] = None
+    """
+    Qubit IDs to include
+    """
+    coupling_ids: Annotated[list[str] | None, Field(max_length=2048, title="Coupling Ids")] = None
+    """
+    Coupling IDs to include
+    """
+    parameter_names: Annotated[
+        list[str] | None, Field(max_length=2048, title="Parameter Names")
+    ] = None
+    """
+    Parameter names to include
+    """
+    target_chip_id: Annotated[TargetChipId | None, Field(title="Target Chip Id")] = None
+    """
+    Destination chip; defaults to the archive's chip ID
+    """
+    conflict_policy: Annotated[ConflictPolicy, Field(title="Conflict Policy")] = ConflictPolicy.skip
+    """
+    Whether to overwrite destination values that differ
+    """
+    archive_id: Annotated[str, Field(max_length=64, min_length=1, title="Archive Id")]
+    """
+    The archive_id of the preview
+    """
+    preview_token: Annotated[str, Field(max_length=128, min_length=1, title="Preview Token")]
+    """
+    The preview_token of the reviewed preview; the import is refused with 409 when the selection or destination has changed since
+    """
+
+
+class ProjectArchiveImportOptions(BaseModel):
+    """
+    What to import from an uploaded archive, and how to treat conflicts.
+
+    Empty lists select everything the archive holds.
+    """
+
+    include_chip_metadata: Annotated[bool, Field(title="Include Chip Metadata")] = True
+    """
+    Include chip size and topology
+    """
+    include_parameters: Annotated[bool, Field(title="Include Parameters")] = True
+    """
+    Include calibration parameters
+    """
+    qids: Annotated[list[str] | None, Field(max_length=2048, title="Qids")] = None
+    """
+    Qubit IDs to include
+    """
+    coupling_ids: Annotated[list[str] | None, Field(max_length=2048, title="Coupling Ids")] = None
+    """
+    Coupling IDs to include
+    """
+    parameter_names: Annotated[
+        list[str] | None, Field(max_length=2048, title="Parameter Names")
+    ] = None
+    """
+    Parameter names to include
+    """
+    target_chip_id: Annotated[TargetChipId | None, Field(title="Target Chip Id")] = None
+    """
+    Destination chip; defaults to the archive's chip ID
+    """
+    conflict_policy: Annotated[ConflictPolicy, Field(title="Conflict Policy")] = ConflictPolicy.skip
+    """
+    Whether to overwrite destination values that differ
+    """
+
+
+class ConflictPolicy2(StrEnum):
+    skip = "skip"
+    overwrite = "overwrite"
+
+
+class SourceKind(StrEnum):
+    project = "project"
+    archive = "archive"
+
+
 class Description4(RootModel[str]):
     root: Annotated[str, Field(max_length=500, title="Description")]
     """
@@ -5748,7 +5883,47 @@ class ProjectCreate(BaseModel):
     """
 
 
-class TargetChipId(RootModel[str]):
+class ProjectExportRequest(BaseModel):
+    """
+    What to export from the project in the path as a calibration archive.
+
+    Empty ``qids`` and ``coupling_ids`` select every qubit and coupling of the chip; an empty
+    ``parameter_names`` selects every current parameter of each selected target. The archive
+    always names the chip's size and topology, which an import needs to check compatibility.
+    """
+
+    include_chip_metadata: Annotated[bool, Field(title="Include Chip Metadata")] = True
+    """
+    Include chip size and topology
+    """
+    include_parameters: Annotated[bool, Field(title="Include Parameters")] = True
+    """
+    Include calibration parameters
+    """
+    qids: Annotated[list[str] | None, Field(max_length=2048, title="Qids")] = None
+    """
+    Qubit IDs to include
+    """
+    coupling_ids: Annotated[list[str] | None, Field(max_length=2048, title="Coupling Ids")] = None
+    """
+    Coupling IDs to include
+    """
+    parameter_names: Annotated[
+        list[str] | None, Field(max_length=2048, title="Parameter Names")
+    ] = None
+    """
+    Parameter names to include
+    """
+    chip_id: Annotated[
+        str,
+        Field(max_length=128, min_length=1, pattern="^[A-Za-z0-9_.-]+$", title="Chip Id"),
+    ]
+    """
+    Chip to export
+    """
+
+
+class TargetChipId2(RootModel[str]):
     root: Annotated[
         str,
         Field(
@@ -5763,7 +5938,7 @@ class TargetChipId(RootModel[str]):
     """
 
 
-class ConflictPolicy(StrEnum):
+class ConflictPolicy3(StrEnum):
     """
     Whether to overwrite destination values that differ
     """
@@ -5800,7 +5975,7 @@ class ProjectImportApplyRequest(BaseModel):
     """
     Source chip
     """
-    target_chip_id: Annotated[TargetChipId | None, Field(title="Target Chip Id")] = None
+    target_chip_id: Annotated[TargetChipId2 | None, Field(title="Target Chip Id")] = None
     """
     Destination chip; defaults to the source chip ID
     """
@@ -5826,7 +6001,9 @@ class ProjectImportApplyRequest(BaseModel):
     """
     Parameter names to import
     """
-    conflict_policy: Annotated[ConflictPolicy, Field(title="Conflict Policy")] = ConflictPolicy.skip
+    conflict_policy: Annotated[ConflictPolicy3, Field(title="Conflict Policy")] = (
+        ConflictPolicy3.skip
+    )
     """
     Whether to overwrite destination values that differ
     """
@@ -5901,7 +6078,7 @@ class ProjectImportPreviewItem(BaseModel):
     """
 
 
-class ConflictPolicy1(StrEnum):
+class ConflictPolicy4(StrEnum):
     skip = "skip"
     overwrite = "overwrite"
 
@@ -5916,7 +6093,7 @@ class ProjectImportPreviewResponse(BaseModel):
     source_chip_id: Annotated[str, Field(title="Source Chip Id")]
     target_chip_id: Annotated[str, Field(title="Target Chip Id")]
     target_chip_exists: Annotated[bool, Field(title="Target Chip Exists")]
-    conflict_policy: Annotated[ConflictPolicy1, Field(title="Conflict Policy")]
+    conflict_policy: Annotated[ConflictPolicy4, Field(title="Conflict Policy")]
     counts: ProjectImportCounts
     items: Annotated[list[ProjectImportPreviewItem], Field(title="Items")]
     repair_count: Annotated[int, Field(title="Repair Count")] = 0
@@ -5939,7 +6116,16 @@ class Status16(StrEnum):
     failed = "failed"
 
 
-class ConflictPolicy3(StrEnum):
+class SourceKind1(StrEnum):
+    """
+    project for a local project, archive for an uploaded archive, whose source project and chip IDs belong to the deployment that exported it
+    """
+
+    project = "project"
+    archive = "archive"
+
+
+class ConflictPolicy6(StrEnum):
     """
     Whether to overwrite destination values that differ
     """
@@ -5972,7 +6158,7 @@ class ProjectImportRequest(BaseModel):
     """
     Source chip
     """
-    target_chip_id: Annotated[TargetChipId | None, Field(title="Target Chip Id")] = None
+    target_chip_id: Annotated[TargetChipId2 | None, Field(title="Target Chip Id")] = None
     """
     Destination chip; defaults to the source chip ID
     """
@@ -5998,8 +6184,8 @@ class ProjectImportRequest(BaseModel):
     """
     Parameter names to import
     """
-    conflict_policy: Annotated[ConflictPolicy3, Field(title="Conflict Policy")] = (
-        ConflictPolicy3.skip
+    conflict_policy: Annotated[ConflictPolicy6, Field(title="Conflict Policy")] = (
+        ConflictPolicy6.skip
     )
     """
     Whether to overwrite destination values that differ
@@ -6048,7 +6234,7 @@ class ProjectImportSelection(BaseModel):
     parameter_names: Annotated[list[str], Field(title="Parameter Names")]
 
 
-class ConflictPolicy4(StrEnum):
+class ConflictPolicy7(StrEnum):
     skip = "skip"
     overwrite = "overwrite"
 
@@ -6065,7 +6251,7 @@ class ProjectImportSummary(BaseModel):
     target_chip_id: Annotated[str, Field(title="Target Chip Id")]
     actor: Annotated[str, Field(title="Actor")]
     imported_at: Annotated[AwareDatetime, Field(title="Imported At")]
-    conflict_policy: Annotated[ConflictPolicy4, Field(title="Conflict Policy")]
+    conflict_policy: Annotated[ConflictPolicy7, Field(title="Conflict Policy")]
     selection: ProjectImportSelection
     counts: ProjectImportCounts
     chip_created: Annotated[bool, Field(title="Chip Created")]
@@ -6073,6 +6259,22 @@ class ProjectImportSummary(BaseModel):
     status: Annotated[Status16, Field(title="Status")] = Status16.completed
     """
     running while the import writes, failed when it stopped after writing some items
+    """
+    source_kind: Annotated[SourceKind1, Field(title="Source Kind")] = SourceKind1.project
+    """
+    project for a local project, archive for an uploaded archive, whose source project and chip IDs belong to the deployment that exported it
+    """
+    source_namespace: Annotated[str | None, Field(title="Source Namespace")] = None
+    """
+    Deployment an archive was exported from
+    """
+    archive_digest: Annotated[str | None, Field(title="Archive Digest")] = None
+    """
+    SHA-256 of the imported archive
+    """
+    exported_at: Annotated[AwareDatetime | None, Field(title="Exported At")] = None
+    """
+    When the archive was exported
     """
 
 
@@ -11792,6 +11994,49 @@ class ParameterHistoryResponse(BaseModel):
     total_versions: Annotated[int, Field(title="Total Versions")]
 
 
+class ProjectArchiveImportPreviewResponse(BaseModel):
+    """
+    A preview of an archive import; the archive stays staged for a short time.
+
+    The source project and chip IDs belong to the deployment that exported the archive.
+    """
+
+    destination_project_id: Annotated[str, Field(title="Destination Project Id")]
+    source_project_id: Annotated[str, Field(title="Source Project Id")]
+    source_chip_id: Annotated[str, Field(title="Source Chip Id")]
+    target_chip_id: Annotated[str, Field(title="Target Chip Id")]
+    target_chip_exists: Annotated[bool, Field(title="Target Chip Exists")]
+    conflict_policy: Annotated[ConflictPolicy2, Field(title="Conflict Policy")]
+    counts: ProjectImportCounts
+    items: Annotated[list[ProjectImportPreviewItem], Field(title="Items")]
+    repair_count: Annotated[int, Field(title="Repair Count")] = 0
+    """
+    Unchanged values whose records an earlier interrupted import left unfinished; an import completes them
+    """
+    preview_token: Annotated[str, Field(title="Preview Token")]
+    """
+    Digest of the previewed state; pass it to apply to detect changes
+    """
+    archive_id: Annotated[str, Field(title="Archive Id")]
+    """
+    Identifies the staged archive to preview again or apply
+    """
+    source_kind: Annotated[SourceKind, Field(title="Source Kind")] = SourceKind.archive
+    source_namespace: Annotated[str | None, Field(title="Source Namespace")] = None
+    """
+    Deployment the archive was exported from
+    """
+    archive_digest: Annotated[str, Field(title="Archive Digest")]
+    """
+    SHA-256 of the uploaded archive
+    """
+    exported_at: Annotated[AwareDatetime, Field(title="Exported At")]
+    source_qdash_version: Annotated[str, Field(title="Source Qdash Version")]
+    """
+    QDash version that wrote the archive
+    """
+
+
 class ProjectImportListResponse(BaseModel):
     """
     Recent imports into a project, newest first.
@@ -11813,7 +12058,7 @@ class ProjectImportRecordResponse(BaseModel):
     target_chip_id: Annotated[str, Field(title="Target Chip Id")]
     actor: Annotated[str, Field(title="Actor")]
     imported_at: Annotated[AwareDatetime, Field(title="Imported At")]
-    conflict_policy: Annotated[ConflictPolicy1, Field(title="Conflict Policy")]
+    conflict_policy: Annotated[ConflictPolicy4, Field(title="Conflict Policy")]
     selection: ProjectImportSelection
     counts: ProjectImportCounts
     chip_created: Annotated[bool, Field(title="Chip Created")]
@@ -11821,6 +12066,22 @@ class ProjectImportRecordResponse(BaseModel):
     status: Annotated[Status16, Field(title="Status")] = Status16.completed
     """
     running while the import writes, failed when it stopped after writing some items
+    """
+    source_kind: Annotated[SourceKind1, Field(title="Source Kind")] = SourceKind1.project
+    """
+    project for a local project, archive for an uploaded archive, whose source project and chip IDs belong to the deployment that exported it
+    """
+    source_namespace: Annotated[str | None, Field(title="Source Namespace")] = None
+    """
+    Deployment an archive was exported from
+    """
+    archive_digest: Annotated[str | None, Field(title="Archive Digest")] = None
+    """
+    SHA-256 of the imported archive
+    """
+    exported_at: Annotated[AwareDatetime | None, Field(title="Exported At")] = None
+    """
+    When the archive was exported
     """
     items: Annotated[list[ProjectImportResultItem], Field(title="Items")]
 

@@ -7,7 +7,11 @@
  */
 import type { ProjectImportCounts } from './projectImportCounts';
 import type { ProjectImportSelection } from './projectImportSelection';
+import type { ProjectImportSummaryArchiveDigest } from './projectImportSummaryArchiveDigest';
 import type { ProjectImportSummaryConflictPolicy } from './projectImportSummaryConflictPolicy';
+import type { ProjectImportSummaryExportedAt } from './projectImportSummaryExportedAt';
+import type { ProjectImportSummarySourceKind } from './projectImportSummarySourceKind';
+import type { ProjectImportSummarySourceNamespace } from './projectImportSummarySourceNamespace';
 import type { ProjectImportSummaryStatus } from './projectImportSummaryStatus';
 
 /**
@@ -28,4 +32,12 @@ export interface ProjectImportSummary {
   provenance_activity_id: string;
   /** running while the import writes, failed when it stopped after writing some items */
   status?: ProjectImportSummaryStatus;
+  /** project for a local project, archive for an uploaded archive, whose source project and chip IDs belong to the deployment that exported it */
+  source_kind?: ProjectImportSummarySourceKind;
+  /** Deployment an archive was exported from */
+  source_namespace?: ProjectImportSummarySourceNamespace;
+  /** SHA-256 of the imported archive */
+  archive_digest?: ProjectImportSummaryArchiveDigest;
+  /** When the archive was exported */
+  exported_at?: ProjectImportSummaryExportedAt;
 }
