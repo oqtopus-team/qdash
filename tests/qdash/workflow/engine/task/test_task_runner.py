@@ -397,8 +397,7 @@ class TestTaskRunnerExecuteTask:
         backend.name = "qubex_emulator"
 
         with (
-            patch("qdash.repository.MongoQubitCalibrationRepository") as qubit_repo,
-            patch("qdash.repository.MongoCouplingCalibrationRepository"),
+            patch("qdash.repository.calibration_state.MongoCalibrationStateStore") as store_cls,
             patch.object(backend, "create_params_updater"),
         ):
             task: Any = MockTask()
@@ -415,7 +414,7 @@ class TestTaskRunnerExecuteTask:
         # record and the artifacts are saved either way.
         assert history_recorder.record_task_result.call_count == 3
         mock_data_saver.save_figures.assert_called_once()
-        assert qubit_repo.return_value.update_calib_data.called is update_calibration_parameters
+        assert store_cls.return_value.apply_parameters.called is update_calibration_parameters
         if not update_calibration_parameters:
             assert model.output_parameters["qubit_frequency"]["database_updated"] is False
 

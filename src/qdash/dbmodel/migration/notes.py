@@ -269,7 +269,7 @@ def migrate_legacy_target_notes_to_comments(dry_run: bool = True) -> dict[str, A
             if changed and not dry_run:
                 doc.note = NoteModel()
                 doc.system_info.update_time()
-                doc.save()
+                doc.set({"note": doc.note, "system_info.updated_at": doc.system_info.updated_at})
                 target_note.system_info.update_time()
                 target_note.save()
                 stats["notes_cleared"] += 1
@@ -428,7 +428,12 @@ def migrate_metric_notes_to_target_notes(dry_run: bool = True) -> dict[str, Any]
                 updated_at=last_note.note.updated_at or now(),
             )
             target_doc.system_info.update_time()
-            target_doc.save()
+            target_doc.set(
+                {
+                    "note": target_doc.note,
+                    "system_info.updated_at": target_doc.system_info.updated_at,
+                }
+            )
         stats["targets_updated"] += 1
         stats["targets"].append(target_info)
 

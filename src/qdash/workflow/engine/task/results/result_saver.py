@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Final, Protocol
+from typing import TYPE_CHECKING, Any, Final
 
 from qdash.datamodel.task import TaskResultOutputParameter, TaskStatusModel
 from qdash.plugin_sdk import CalibrationNoteCapability, TaskWarning
@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 
     from qdash.datamodel.task import BaseTaskResultModel
     from qdash.plugin_sdk import BaseBackend
+    from qdash.repository.calibration_state import CalibrationStateStore, CalibrationTargetType
     from qdash.workflow.engine.execution.record import ExecutionRecord
     from qdash.workflow.engine.task.state import TaskState
     from qdash.workflow.engine.task.types import TaskProtocol
@@ -37,24 +38,6 @@ logger = logging.getLogger(__name__)
 
 BACKEND_PARAMS_EXPORT_FAILED: Final = "backend_params_export_failed"
 """``TaskWarning`` code for published outputs the backend parameter files did not receive."""
-
-
-class _CalibrationRepository(Protocol):
-    """The calibration-database operations shared by qubit and coupling repositories."""
-
-    def get_calibration_data_for_update(
-        self, *, username: str, project_id: str | None, chip_id: str, qid: str
-    ) -> dict[str, Any]: ...
-
-    def update_calib_data(
-        self,
-        *,
-        username: str,
-        qid: str,
-        chip_id: str,
-        output_parameters: dict[str, Any],
-        project_id: str | None,
-    ) -> object: ...
 
 
 @dataclass(frozen=True)
@@ -113,7 +96,7 @@ class ResultSaver:
 
     Responsibilities:
     - Persisting results only for tasks the backend accepts
-    - Saving calibration data to MongoDB (qubit and coupling repositories)
+    - Saving calibration data through the calibration state store
     - Updating calibration notes on the backend
     - Updating backend parameter files (e.g. Qubex YAML)
 
@@ -133,6 +116,8 @@ class ResultSaver:
     update_calibration_parameters : bool, default=True
         Whether validated outputs replace the current calibration values in the
         database and backend. Task history, figures and raw data are saved either way.
+    calibration_state : CalibrationStateStore | None, default=None
+        The store the outputs are written to; None writes to MongoDB.
     """
 
     def __init__(
@@ -142,12 +127,14 @@ class ResultSaver:
         calib_dir: str,
         task_manager_id: str,
         update_calibration_parameters: bool = True,
+        calibration_state: CalibrationStateStore | None = None,
     ) -> None:
         self._state = state
         self._username = username
         self._calib_dir = calib_dir
         self._task_manager_id = task_manager_id
         self._update_calibration_parameters = update_calibration_parameters
+        self._calibration_state = calibration_state
 
     def save(
         self,
@@ -245,43 +232,53 @@ class ResultSaver:
             or not _is_publishable_task(task_model)
         ):
             return
-        repository = self._calibration_repository_for(task)
-        if repository is None:
+        target_type = self._calibration_target_type(task)
+        if target_type is None:
             return
-        previous_data = self._write_calibration_db(repository, execution_record, qid, plan)
-        self._attach_previous_database_values(task_model, plan, previous_data)
+        previous_values = self._write_calibration_db(target_type, execution_record, qid, plan)
+        self._attach_previous_database_values(task_model, plan, previous_values)
 
     @staticmethod
-    def _calibration_repository_for(task: TaskProtocol) -> _CalibrationRepository | None:
-        """Return the repository owning the task's calibration data, if any."""
-        from qdash.repository import (
-            MongoCouplingCalibrationRepository,
-            MongoQubitCalibrationRepository,
-        )
-
+    def _calibration_target_type(task: TaskProtocol) -> CalibrationTargetType | None:
+        """Whether the task's outputs belong to a qubit or a coupling, if either."""
         if task.is_qubit_task():
-            return MongoQubitCalibrationRepository()
+            return "qubit"
         if task.is_coupling_task():
-            return MongoCouplingCalibrationRepository()
+            return "coupling"
         return None
+
+    def _calibration_store(self) -> CalibrationStateStore:
+        if self._calibration_state is not None:
+            return self._calibration_state
+        from qdash.repository.calibration_state import MongoCalibrationStateStore
+
+        return MongoCalibrationStateStore()
 
     def _write_calibration_db(
         self,
-        repository: _CalibrationRepository,
+        target_type: CalibrationTargetType,
         execution_record: ExecutionRecord,
         qid: str,
         plan: PersistencePlan,
     ) -> dict[str, Any]:
-        """Write published outputs and return the calibration data they replaced."""
-        previous_data = self._get_previous_calibration_data(repository, execution_record, qid)
-        repository.update_calib_data(
-            username=self._username,
-            qid=qid,
-            chip_id=execution_record.chip_id,
-            output_parameters=plan.persisted_parameters,
-            project_id=execution_record.project_id,
+        """Write published outputs and return the stored values they replaced.
+
+        The replaced values come from the write itself, so a concurrent writer between a
+        read and the write can never be reported as the previous value.
+        """
+        from qdash.repository.calibration_state import CalibrationTarget, CalibrationWriteOptions
+
+        result = self._calibration_store().apply_parameters(
+            CalibrationTarget(
+                project_id=execution_record.project_id,
+                chip_id=execution_record.chip_id,
+                qid=qid,
+                target_type=target_type,
+            ),
+            plan.persisted_parameters,
+            CalibrationWriteOptions(username=self._username, source="workflow"),
         )
-        return previous_data
+        return result.previous_values
 
     def _maybe_update_backend_params(
         self,
@@ -428,17 +425,3 @@ class ResultSaver:
             staged_parameters[name] = current
 
         task_model.output_parameters = staged_parameters
-
-    def _get_previous_calibration_data(
-        self,
-        repository: _CalibrationRepository,
-        execution_record: ExecutionRecord,
-        qid: str,
-    ) -> dict[str, Any]:
-        """Load pre-update calibration data for project-scoped and legacy executions."""
-        return repository.get_calibration_data_for_update(
-            username=self._username,
-            project_id=execution_record.project_id,
-            chip_id=execution_record.chip_id,
-            qid=qid,
-        )

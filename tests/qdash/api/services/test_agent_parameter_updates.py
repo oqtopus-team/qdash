@@ -63,6 +63,11 @@ from qdash.dbmodel.chip import ChipDocument
 from qdash.dbmodel.evaluation import EvaluationDocument
 from qdash.dbmodel.qubit import QubitDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.repository.calibration_state import (
+    CalibrationTarget,
+    CalibrationWriteOptions,
+    MongoCalibrationStateStore,
+)
 
 if TYPE_CHECKING:
     from qdash.api.services.flow import FlowService
@@ -1470,12 +1475,10 @@ def test_an_action_without_a_recorded_baseline_is_not_committed_autonomously(
 
 def _external_write(value: float) -> None:
     """Another writer (a workflow result, a manual edit) saves the qubit's frequency."""
-    QubitDocument.update_calib_data(
-        username="bob",
-        qid="Q00",
-        chip_id="chip-001",
-        output_parameters={"qubit_frequency": {"value": value, "unit": "GHz"}},
-        project_id=PROJECT,
+    MongoCalibrationStateStore().apply_parameters(
+        CalibrationTarget(PROJECT, "chip-001", "Q00", "qubit"),
+        {"qubit_frequency": {"value": value, "unit": "GHz"}},
+        CalibrationWriteOptions(username="bob", source="workflow"),
     )
 
 
@@ -1506,7 +1509,7 @@ def test_an_external_write_after_validation_is_never_overwritten(
 def test_a_reviewed_commit_also_writes_with_compare_and_set(
     service: AgentSessionService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from qdash.dbmodel.agent_parameter_state import read_parameter as read
+    from qdash.repository.agent_parameter_state import read_parameter as read
 
     session_id = _session(service, updates=None)
     chevron = _measure(service, session_id, "CheckChevron")

@@ -26,6 +26,7 @@ from qdash.datamodel.qubit import QubitModel
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.coupling import CouplingDocument
 from qdash.dbmodel.coupling_history import CouplingHistoryDocument
+from qdash.dbmodel.daily_history import SnapshotSource
 from qdash.dbmodel.odm import encode_bson
 from qdash.dbmodel.project_import import (
     ProjectImportDocument,
@@ -38,6 +39,7 @@ from qdash.dbmodel.qubit_history import QubitHistoryDocument
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
     from datetime import datetime
+
 
 LineageKey = tuple[ImportParameterTargetType, str, str]
 
@@ -116,7 +118,14 @@ class MongoProjectImportRepository:
                         "user_id": user_id,
                         "username": username,
                         "system_info.updated_at": now(),
-                    }
+                    },
+                    # Revisions order this write against calibration state store writes, so
+                    # their rollbacks and daily history snapshots never undo it. The import is
+                    # settled at once and is the latest value, so it supersedes the writes of
+                    # the parameter still awaiting their history snapshot; dropping their
+                    # bookkeeping in this same update keeps their rollbacks off the value.
+                    "$inc": {"data_revision": 1, f"data_revisions.{name}": 1},
+                    "$unset": {f"data_unsettled.{name}": ""},
                 },
             )
             if result.matched_count:
@@ -137,14 +146,20 @@ class MongoProjectImportRepository:
         """Record the target's daily history snapshot from its current stored state.
 
         The snapshot carries the destination target's own status; the history models
-        default to ``pending``, which would misreport an active target.
+        default to ``pending``, which would misreport an active target. It carries the
+        target document and its ``data_revision`` too, so it never replaces a newer snapshot.
         """
         document = QubitDocument if target_type == "qubit" else CouplingDocument
         doc = document.find_one({"project_id": project_id, "chip_id": chip_id, "qid": qid}).run()
         if doc is None:
             return
+        source = SnapshotSource(
+            document_id=str(doc.id),
+            created_at=doc.system_info.created_at,
+            revision=doc.data_revision,
+        )
         if target_type == "qubit":
-            QubitHistoryDocument.create_history(
+            QubitHistoryDocument.create_history_at_revision(
                 QubitModel(
                     project_id=project_id,
                     user_id=user_id,
@@ -153,10 +168,11 @@ class MongoProjectImportRepository:
                     status=doc.status,
                     data=doc.data,
                     username=username,
-                )
+                ),
+                source=source,
             )
         else:
-            CouplingHistoryDocument.create_history(
+            CouplingHistoryDocument.create_history_at_revision(
                 CouplingModel(
                     project_id=project_id,
                     user_id=user_id,
@@ -165,7 +181,8 @@ class MongoProjectImportRepository:
                     status=doc.status,
                     data=doc.data,
                     username=username,
-                )
+                ),
+                source=source,
             )
 
     def get_lineage(

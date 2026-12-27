@@ -740,19 +740,17 @@ def test_a_commit_reserved_before_the_pause_finishes_and_blocks_resume_meanwhile
     session_id = _session(sessions)
     action_id = _authorize_run(sessions, session_id)
     _completed_with_candidate(session_id, action_id)
-    from qdash.dbmodel.agent_parameter_state import compare_and_set_parameter as write
+    from qdash.repository.calibration_state import MongoCalibrationStateStore
 
+    write = MongoCalibrationStateStore.apply_parameters
     seen: list[list[str]] = []
 
-    def pause_during_write(**kwargs: Any) -> Any:
+    def pause_during_write(self: MongoCalibrationStateStore, *args: Any) -> Any:
         iid = _pause(interventions, session_id)
         seen.append(_blockers(interventions, session_id, iid))
-        return write(**kwargs)
+        return write(self, *args)
 
-    monkeypatch.setattr(
-        "qdash.api.services.agent.candidate_commit.compare_and_set_parameter",
-        pause_during_write,
-    )
+    monkeypatch.setattr(MongoCalibrationStateStore, "apply_parameters", pause_during_write)
     committed = sessions.commit_action_candidate(
         project_id=PROJECT,
         session_id=session_id,

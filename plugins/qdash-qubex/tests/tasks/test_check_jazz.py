@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import numpy as np
 import plotly.graph_objects as go
@@ -10,6 +10,7 @@ import pytest
 
 from qdash.datamodel.task import TaskStatusModel
 from qdash.plugin_sdk import RunResult
+from qdash.repository.calibration_state import CalibrationTarget, InMemoryCalibrationStateStore
 from qdash.workflow.calibtasks.instances import generate_task_instances
 from qdash.workflow.engine.task.results.result_saver import ResultSaver
 from qdash_qubex.tasks.two_qubit.check_jazz import CheckJAZZ
@@ -105,17 +106,17 @@ def test_registered_task_saves_static_zz_to_coupling_metric() -> None:
     execution = SimpleNamespace(execution_id="exec-1", chip_id="chip-1", project_id="proj-1")
     backend = MagicMock(name="backend")
     backend.name = "qubex"
-    saver = ResultSaver(state, "alice", "/tmp/calib", "tm-1")
+    target = CalibrationTarget("proj-1", "chip-1", "0-1", "coupling")
+    store = InMemoryCalibrationStateStore()
+    store.seed(target, {})
+    saver = ResultSaver(state, "alice", "/tmp/calib", "tm-1", calibration_state=store)
 
-    with patch("qdash.repository.MongoCouplingCalibrationRepository") as repository:
-        repository.return_value.get_calibration_data_for_update.return_value = {}
-        saver.save(task, cast("Any", execution), "0-1", backend)
+    saver.save(task, cast("Any", execution), "0-1", backend)
 
-    saved = repository.return_value.update_calib_data.call_args.kwargs
-    assert saved["qid"] == "0-1"
-    assert saved["project_id"] == "proj-1"
-    assert saved["output_parameters"]["static_zz_interaction"].value == pytest.approx(-20.0)
-    assert saved["output_parameters"]["static_zz_interaction"].unit == "kHz"
+    saved = store.read_parameters(target)
+    assert saved is not None
+    assert saved["static_zz_interaction"]["value"] == pytest.approx(-20.0)
+    assert saved["static_zz_interaction"]["unit"] == "kHz"
 
 
 @pytest.mark.parametrize("r2", [None, np.nan])

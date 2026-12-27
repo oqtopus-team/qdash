@@ -500,6 +500,68 @@ def test_direct_persistence_imports_do_not_grow() -> None:
     )
 
 
+_CALIBRATION_STATE_WRITERS = frozenset(
+    {
+        "update_calib_data",
+        "delete_calib_parameter",
+        "upsert_parameters",
+        "compare_and_set_parameter",
+        "update_qubit_parameters",
+    }
+)
+_CALIBRATION_STATE_CHECKED_ROOTS = ("src/qdash/workflow", "src/qdash/api/services")
+
+
+def _calibration_state_writer_calls(source: str) -> list[str]:
+    """The names of direct calibration-state writer calls in Python source."""
+    names: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        name = (
+            func.attr
+            if isinstance(func, ast.Attribute)
+            else func.id
+            if isinstance(func, ast.Name)
+            else None
+        )
+        if name in _CALIBRATION_STATE_WRITERS:
+            names.append(name)
+    return names
+
+
+def test_calibration_state_is_written_only_through_the_store() -> None:
+    """The workflow and API services change ``qubit.data`` / ``coupling.data`` only via the store."""
+    violations = [
+        f"{_relative(path)}: {', '.join(names)}"
+        for path in _iter_sources(_CALIBRATION_STATE_CHECKED_ROOTS, frozenset({".py"}))
+        if (names := _calibration_state_writer_calls(path.read_text(encoding="utf-8")))
+    ]
+
+    assert not violations, (
+        "Write calibration parameters through "
+        "`qdash.repository.calibration_state.CalibrationStateStore` (`apply_parameters` / "
+        "`delete_parameter`), which validates them, writes only the touched fields "
+        "atomically, and records history:\n" + "\n".join(violations)
+    )
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("repo.update_calib_data(qid='0')", ["update_calib_data"]),
+        ("QubitDocument.delete_calib_parameter()", ["delete_calib_parameter"]),
+        ("upsert_parameters(project_id='p')", ["upsert_parameters"]),
+        ("store.apply_parameters(target, {}, options)", []),
+        ("update_calib_data = None", []),
+    ],
+)
+def test_calibration_state_writer_scanner(source: str, expected: list[str]) -> None:
+    """Calls of the retired writers are flagged; the store and plain names are not."""
+    assert _calibration_state_writer_calls(source) == expected
+
+
 # A `/` after one of these tokens starts a regex literal; anywhere else it is division.
 _REGEX_PRECEDING_PUNCTUATION = frozenset("(,=:[!&|?{};+-*%~^>")
 _REGEX_PRECEDING_KEYWORDS = frozenset(

@@ -16,7 +16,7 @@ checks are what keeps that authority narrow:
   bounds: without them the task's own checks are the numeric criterion;
 - the stored value must still be the one recorded when the measurement was proposed, and the
   commit writes with a compare-and-set against exactly that value
-  (``qdash.dbmodel.agent_parameter_state``).
+  (``qdash.repository.calibration_state``).
 
 Unresolved evidence stops the session. A run of the session that settled without
 completing, a result any decision assessed ``fail`` or ``inconclusive``, an evaluation that

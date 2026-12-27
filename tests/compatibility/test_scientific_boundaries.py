@@ -34,6 +34,7 @@ from qdash.plugin_sdk import (
     PostProcessResult,
     RunResult,
 )
+from qdash.repository.calibration_state import CalibrationTarget, InMemoryCalibrationStateStore
 from qdash.workflow.engine.task.inputs.parameter_resolver import TaskParameterResolver
 from qdash.workflow.engine.task.results.postprocess_policy import (
     evaluate_r2,
@@ -466,22 +467,18 @@ class TestResultSaverPublication:
         backend = MagicMock()
         # The mock serves as each of its own capabilities, so it records the note update.
         backend.get_capability.side_effect = lambda _capability_type: backend
+        target = CalibrationTarget("proj-1", "chip-1", "0", "qubit")
+        store = InMemoryCalibrationStateStore()
+        store.seed(target, {})
         saver = ResultSaver(
             state=state,
             username="alice",
             calib_dir="/tmp/calib",
             task_manager_id="tm-1",
+            calibration_state=store,
         )
-        with (
-            patch("qdash.repository.MongoQubitCalibrationRepository") as qubit_repo,
-            patch("qdash.repository.MongoCouplingCalibrationRepository") as coupling_repo,
-        ):
-            saver.save(_probe_task(), execution_record, "0", backend)
-        return SimpleNamespace(
-            backend=backend,
-            qubit_repo=qubit_repo.return_value,
-            coupling_repo=coupling_repo.return_value,
-        )
+        saver.save(_probe_task(), execution_record, "0", backend)
+        return SimpleNamespace(backend=backend, stored=store.read_parameters(target))
 
     @pytest.mark.parametrize("shape", ["model", "dict"])
     @pytest.mark.parametrize("field", FIELDS)
@@ -514,10 +511,9 @@ class TestResultSaverPublication:
         written = self._save(outputs)
 
         written.backend.update_note.assert_called_once()
-        [call] = written.qubit_repo.update_calib_data.call_args_list
-        published = call.kwargs["output_parameters"]
+        published = written.stored
         assert published["qubit_frequency"]["value"] == 0.0
-        assert published["t1"].value is None
+        assert published["t1"]["value"] is None
 
 
 class TestHistoricalCalibrationRecords:

@@ -505,7 +505,7 @@ def test_history_failure_still_audits_the_stored_parameters(
     target_type: str,
     qid: str,
 ) -> None:
-    monkeypatch.setattr(history, "create_history", _fail)
+    monkeypatch.setattr(history, "create_history_at_revision", _fail)
 
     response = test_client.post(
         "/projects/dst/imports/apply", headers=auth("alice-token"), json=body()
@@ -736,7 +736,7 @@ def test_repeated_history_failure_stays_retryable(
     # Selecting one target makes the second attempt a pure repair, so its history failure
     # happens inside the repair rather than while writing another target.
     with monkeypatch.context() as patch:
-        patch.setattr(history, "create_history", _fail)
+        patch.setattr(history, "create_history_at_revision", _fail)
         for _ in range(2):
             failed = test_client.post(
                 "/projects/dst/imports/apply",

@@ -47,10 +47,12 @@ from qdash.repository.agent_candidate_commit import (
 )
 from qdash.repository.agent_parameter_state import (
     StoredParameter,
-    compare_and_set_parameter,
+    qubit_target,
     read_parameter,
-    read_qubit_data,
-    update_qubit_parameters,
+)
+from qdash.repository.calibration_state import (
+    CalibrationWriteOptions,
+    MongoCalibrationStateStore,
 )
 
 if TYPE_CHECKING:
@@ -59,6 +61,7 @@ if TYPE_CHECKING:
 
     from qdash.api.schemas.agent_session import ListAgentCandidatesResponse
     from qdash.repository.agent_session import AgentSessionRecord
+    from qdash.repository.calibration_state import CalibrationStateStore
 
 CommitT = TypeVar("CommitT", CandidateCommitRecord, CandidateSetCommitRecord)
 _T = TypeVar("_T")
@@ -164,9 +167,17 @@ class _CandidateSessionView(Protocol):
 class AgentCandidateCommitService:
     """Reserve, persist, and audit candidate commits of one agent session service."""
 
-    def __init__(self, sessions: _CandidateSessionView) -> None:
-        """Read sessions, actions, candidates, and evaluations through ``sessions``."""
+    def __init__(
+        self,
+        sessions: _CandidateSessionView,
+        calibration_state: CalibrationStateStore | None = None,
+    ) -> None:
+        """Read sessions, actions, candidates, and evaluations through ``sessions``.
+
+        Committed values are written to ``calibration_state``; None writes to MongoDB.
+        """
         self._sessions = sessions
+        self._calibration_state = calibration_state or MongoCalibrationStateStore()
 
     @staticmethod
     def _reserve_commit(
@@ -354,16 +365,16 @@ class AgentCandidateCommitService:
             commit.before_snapshot = (
                 before if isinstance(before, dict) or before is None else {"value": before}
             )
-            after = compare_and_set_parameter(
-                project_id=project_id,
-                chip_id=session.chip_id,
-                qid=candidate.qid,
-                name=candidate.parameter_name,
-                expected=expected,
-                snapshot=_parameter_snapshot(candidate, timestamp),
-                username=username,
+            written = self._calibration_state.apply_parameters(
+                qubit_target(project_id, session.chip_id, candidate.qid),
+                {candidate.parameter_name: _parameter_snapshot(candidate, timestamp)},
+                CalibrationWriteOptions(
+                    username=username,
+                    source="agent_commit",
+                    expected_parameters={candidate.parameter_name: expected},
+                ),
             )
-            if after is None:
+            if not written.applied:
                 stale_detail = (
                     f"The stored {candidate.parameter_name} of {candidate.qid} changed before "
                     "the commit could write it; nothing was written. Read the session again "
@@ -371,7 +382,7 @@ class AgentCandidateCommitService:
                 )
                 # Settle the audit record in the shared failure handler below.
                 raise ValueError(stale_detail)  # noqa: TRY301
-            commit.after_snapshot = deepcopy(after)
+            commit.after_snapshot = deepcopy(written.updated_values[candidate.parameter_name])
             commit.status = "committed"
             commit.reason = "Candidate committed to authoritative QDash calibration state"
             commit.committed_at = now()
@@ -401,7 +412,7 @@ class AgentCandidateCommitService:
         username: str,
         body: CommitAgentCandidateSetRequest,
     ) -> AgentCandidateSetCommitResponse:
-        """Commit one revalidated same-qubit candidate set in a single Qubit save."""
+        """Commit one revalidated same-qubit candidate set in a single atomic qubit write."""
         request_hash = candidate_set_commit_request_hash(body)
         release_abandoned_reservations(project_id, session_id)
         existing = commit_repo.find_by_key(
@@ -486,27 +497,23 @@ class AgentCandidateCommitService:
             return _set_commit_response(replay)
         commit.reason = "Candidate set passed deterministic gates; persistence reserved"
 
+        names = [candidate.parameter_name for candidate in resolved]
         try:
-            stored_data = _require_qubit(
-                read_qubit_data(project_id, session.chip_id, qid), qid, session.chip_id
-            )
-            commit.before_snapshot = {
-                candidate.parameter_name: deepcopy(stored_data.get(candidate.parameter_name))
-                for candidate in resolved
-            }
-            updated_data = update_qubit_parameters(
-                project_id=project_id,
-                chip_id=session.chip_id,
-                qid=qid,
-                parameters={
+            # One atomic write sets every parameter of the set and reports the values it
+            # replaced, so the audit's before snapshot is exactly what was overwritten.
+            written = self._calibration_state.apply_parameters(
+                qubit_target(project_id, session.chip_id, qid),
+                {
                     candidate.parameter_name: _parameter_snapshot(candidate, timestamp)
                     for candidate in resolved
                 },
-                username=username,
+                CalibrationWriteOptions(username=username, source="agent_commit"),
             )
+            commit.before_snapshot = {
+                name: deepcopy(written.previous_values.get(name)) for name in names
+            }
             commit.after_snapshot = {
-                candidate.parameter_name: deepcopy(updated_data.get(candidate.parameter_name))
-                for candidate in resolved
+                name: deepcopy(written.updated_values.get(name)) for name in names
             }
             commit.status = "committed"
             commit.reason = "Candidate set committed to authoritative QDash state"

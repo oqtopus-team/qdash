@@ -14,98 +14,17 @@ logger = logging.getLogger(__name__)
 
 
 class MongoCouplingCalibrationRepository:
-    """MongoDB implementation of CouplingCalibrationRepository.
+    """MongoDB reads of coupling calibration data.
 
-    This class encapsulates all MongoDB-specific logic for coupling calibration,
-    delegating to the existing CouplingDocument methods.
-
-    Note
-    ----
-        Currently delegates to CouplingDocument.update_calib_data() which handles:
-        - Data merging
-        - Chip document synchronization
-        - History recording
-
-        In future refactoring, these concerns may be separated into
-        domain services for better testability.
+    The current parameters are written only through
+    ``qdash.repository.calibration_state.CalibrationStateStore``.
 
     Example
     -------
         >>> repo = MongoCouplingCalibrationRepository()
-        >>> updated = repo.update_calib_data(
-        ...     username="alice",
-        ...     qid="0-1",
-        ...     chip_id="64Qv3",
-        ...     output_parameters={"zx90_gate_fidelity": {"value": 0.99}},
-        ...     project_id="proj-1",
-        ... )
+        >>> data = repo.get_calibration_data(project_id="proj-1", chip_id="64Qv3", qid="0-1")
 
     """
-
-    def update_calib_data(
-        self,
-        *,
-        username: str,
-        qid: str,
-        chip_id: str,
-        output_parameters: dict[str, Any],
-        project_id: str | None,
-    ) -> CouplingModel:
-        """Update coupling calibration data with new measurement results.
-
-        Parameters
-        ----------
-        username : str
-            The username performing the update
-        qid : str
-            The coupling identifier (e.g., "0-1")
-        chip_id : str
-            The chip identifier
-        output_parameters : dict[str, Any]
-            The new calibration parameters to merge
-        project_id : str
-            The project identifier
-
-        Returns
-        -------
-        CouplingModel
-            The updated coupling model
-
-        Raises
-        ------
-        ValueError
-            If the coupling or chip is not found
-
-        """
-        # Delegate to existing CouplingDocument method
-        doc = CouplingDocument.update_calib_data(
-            username=username,
-            qid=qid,
-            chip_id=chip_id,
-            output_parameters=output_parameters,
-            project_id=project_id,
-        )
-
-        return self._to_model(doc, project_id)
-
-    def delete_calib_parameter(
-        self,
-        *,
-        username: str,
-        qid: str,
-        chip_id: str,
-        parameter_name: str,
-        project_id: str | None,
-    ) -> CouplingModel:
-        """Delete one current calibration parameter."""
-        doc = CouplingDocument.delete_calib_parameter(
-            username=username,
-            qid=qid,
-            chip_id=chip_id,
-            parameter_name=parameter_name,
-            project_id=project_id,
-        )
-        return self._to_model(doc, project_id)
 
     def find_one(
         self,
@@ -176,22 +95,6 @@ class MongoCouplingCalibrationRepository:
             return {}
 
         return dict(doc.data)
-
-    def get_calibration_data_for_update(
-        self,
-        *,
-        username: str,
-        project_id: str | None,
-        chip_id: str,
-        qid: str,
-    ) -> dict[str, Any]:
-        """Get the data from the same document resolution path used by updates."""
-        if project_id is not None:
-            query = {"project_id": project_id, "chip_id": chip_id, "qid": qid}
-        else:
-            query = {"username": username, "chip_id": chip_id, "qid": qid}
-        doc = CouplingDocument.find_one(query).run()
-        return dict(doc.data) if doc is not None else {}
 
     def _to_model(self, doc: CouplingDocument, project_id: str | None) -> CouplingModel:
         """Convert a document to a domain model.

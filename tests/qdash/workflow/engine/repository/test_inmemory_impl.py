@@ -485,62 +485,15 @@ class TestInMemoryChipHistoryRepository:
 class TestInMemoryQubitCalibrationRepository:
     """Test InMemoryQubitCalibrationRepository."""
 
-    def test_update_calib_data_creates_new(self):
-        """Test updating creates new qubit if not exists."""
-        from qdash.repository.inmemory import InMemoryQubitCalibrationRepository
-
-        repo = InMemoryQubitCalibrationRepository()
-
-        result = repo.update_calib_data(
-            username="alice",
-            qid="0",
-            chip_id="chip_1",
-            output_parameters={"qubit_frequency": {"value": 5.0}},
-            project_id="proj-1",
-        )
-
-        assert result is not None
-        assert result.qid == "0"
-        assert result.data["qubit_frequency"]["value"] == 5.0
-
-    def test_update_calib_data_merges_existing(self):
-        """Test updating merges into existing qubit."""
-        from qdash.repository.inmemory import InMemoryQubitCalibrationRepository
-
-        repo = InMemoryQubitCalibrationRepository()
-
-        # First update
-        repo.update_calib_data(
-            username="alice",
-            qid="0",
-            chip_id="chip_1",
-            output_parameters={"qubit_frequency": {"value": 5.0}},
-            project_id="proj-1",
-        )
-
-        # Second update
-        result = repo.update_calib_data(
-            username="alice",
-            qid="0",
-            chip_id="chip_1",
-            output_parameters={"t1": {"value": 100.0}},
-            project_id="proj-1",
-        )
-
-        assert result.data["qubit_frequency"]["value"] == 5.0
-        assert result.data["t1"]["value"] == 100.0
-
     def test_find_one(self):
         """Test finding qubit by identifiers."""
+        from qdash.datamodel.qubit import QubitModel
         from qdash.repository.inmemory import InMemoryQubitCalibrationRepository
 
         repo = InMemoryQubitCalibrationRepository()
-        repo.update_calib_data(
-            username="alice",
-            qid="0",
-            chip_id="chip_1",
-            output_parameters={"qubit_frequency": {"value": 5.0}},
-            project_id="proj-1",
+        repo.add_qubit(
+            "alice",
+            QubitModel(qid="0", chip_id="chip_1", data={"qubit_frequency": {"value": 5.0}}),
         )
 
         found = repo.find_one(username="alice", qid="0", chip_id="chip_1")
@@ -548,20 +501,16 @@ class TestInMemoryQubitCalibrationRepository:
 
         assert found is not None
         assert found.qid == "0"
+        assert found.data["qubit_frequency"]["value"] == 5.0
         assert not_found is None
 
     def test_clear(self):
         """Test clearing repository."""
+        from qdash.datamodel.qubit import QubitModel
         from qdash.repository.inmemory import InMemoryQubitCalibrationRepository
 
         repo = InMemoryQubitCalibrationRepository()
-        repo.update_calib_data(
-            username="alice",
-            qid="0",
-            chip_id="chip_1",
-            output_parameters={"qubit_frequency": {"value": 5.0}},
-            project_id="proj-1",
-        )
+        repo.add_qubit("alice", QubitModel(qid="0", chip_id="chip_1", data={}))
 
         repo.clear()
 
@@ -571,62 +520,17 @@ class TestInMemoryQubitCalibrationRepository:
 class TestInMemoryCouplingCalibrationRepository:
     """Test InMemoryCouplingCalibrationRepository."""
 
-    def test_update_calib_data_creates_new(self):
-        """Test updating creates new coupling if not exists."""
-        from qdash.repository.inmemory import InMemoryCouplingCalibrationRepository
-
-        repo = InMemoryCouplingCalibrationRepository()
-
-        result = repo.update_calib_data(
-            username="alice",
-            qid="0-1",
-            chip_id="chip_1",
-            output_parameters={"zx90_gate_fidelity": {"value": 0.99}},
-            project_id="proj-1",
-        )
-
-        assert result is not None
-        assert result.qid == "0-1"
-        assert result.data["zx90_gate_fidelity"]["value"] == 0.99
-
-    def test_update_calib_data_merges_existing(self):
-        """Test updating merges into existing coupling."""
-        from qdash.repository.inmemory import InMemoryCouplingCalibrationRepository
-
-        repo = InMemoryCouplingCalibrationRepository()
-
-        # First update
-        repo.update_calib_data(
-            username="alice",
-            qid="0-1",
-            chip_id="chip_1",
-            output_parameters={"zx90_gate_fidelity": {"value": 0.99}},
-            project_id="proj-1",
-        )
-
-        # Second update
-        result = repo.update_calib_data(
-            username="alice",
-            qid="0-1",
-            chip_id="chip_1",
-            output_parameters={"cr_amplitude": {"value": 0.5}},
-            project_id="proj-1",
-        )
-
-        assert result.data["zx90_gate_fidelity"]["value"] == 0.99
-        assert result.data["cr_amplitude"]["value"] == 0.5
-
     def test_find_one(self):
         """Test finding coupling by identifiers."""
+        from qdash.datamodel.coupling import CouplingModel
         from qdash.repository.inmemory import InMemoryCouplingCalibrationRepository
 
         repo = InMemoryCouplingCalibrationRepository()
-        repo.update_calib_data(
-            username="alice",
-            qid="0-1",
-            chip_id="chip_1",
-            output_parameters={"zx90_gate_fidelity": {"value": 0.99}},
-            project_id="proj-1",
+        repo.add_coupling(
+            "alice",
+            CouplingModel(
+                qid="0-1", chip_id="chip_1", data={"zx90_gate_fidelity": {"value": 0.99}}
+            ),
         )
 
         found = repo.find_one(username="alice", qid="0-1", chip_id="chip_1")
@@ -634,20 +538,16 @@ class TestInMemoryCouplingCalibrationRepository:
 
         assert found is not None
         assert found.qid == "0-1"
+        assert found.data["zx90_gate_fidelity"]["value"] == 0.99
         assert not_found is None
 
     def test_clear(self):
         """Test clearing repository."""
+        from qdash.datamodel.coupling import CouplingModel
         from qdash.repository.inmemory import InMemoryCouplingCalibrationRepository
 
         repo = InMemoryCouplingCalibrationRepository()
-        repo.update_calib_data(
-            username="alice",
-            qid="0-1",
-            chip_id="chip_1",
-            output_parameters={"zx90_gate_fidelity": {"value": 0.99}},
-            project_id="proj-1",
-        )
+        repo.add_coupling("alice", CouplingModel(qid="0-1", chip_id="chip_1", data={}))
 
         repo.clear()
 

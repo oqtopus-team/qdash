@@ -38,6 +38,12 @@ from qdash.api.services.task_file_service import TaskFileService
 from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.metrics import load_metrics_config, metric_storage_units
 from qdash.common.utils.datetime import now
+from qdash.repository.calibration_state import (
+    CalibrationStateStore,
+    CalibrationTarget,
+    CalibrationWriteOptions,
+    MongoCalibrationStateStore,
+)
 from qdash.repository.provenance import (
     MongoActivityRepository,
     MongoParameterVersionRepository,
@@ -45,7 +51,6 @@ from qdash.repository.provenance import (
     ProvenanceRelationType,
 )
 from qdash.repository.qubit import MongoQubitCalibrationRepository
-from qdash.repository.user import MongoUserRepository
 
 if TYPE_CHECKING:
     from qdash.plugin_sdk import SeedImportSpec
@@ -115,8 +120,8 @@ class SeedImportService:
         activity_repo: MongoActivityRepository | None = None,
         param_version_repo: MongoParameterVersionRepository | None = None,
         relation_repo: MongoProvenanceRelationRepository | None = None,
-        user_repository: MongoUserRepository | None = None,
         qubit_repo: MongoQubitCalibrationRepository | None = None,
+        calibration_state: CalibrationStateStore | None = None,
         config_base: pathlib.Path | None = None,
         backend: str | None = None,
     ) -> None:
@@ -131,8 +136,8 @@ class SeedImportService:
         self._activity_repo = activity_repo or MongoActivityRepository()
         self._param_version_repo = param_version_repo or MongoParameterVersionRepository()
         self._relation_repo = relation_repo or MongoProvenanceRelationRepository()
-        self._user_repository = user_repository or MongoUserRepository()
         self._qubit_repo = qubit_repo or MongoQubitCalibrationRepository()
+        self._calibration_state = calibration_state or MongoCalibrationStateStore()
         self._importable_parameters = _load_importable_parameter_names()
 
     def _validate_importable_parameters(self, parameters: set[str]) -> None:
@@ -191,10 +196,6 @@ class SeedImportService:
         if self._config_base is not None:
             return pathlib.Path(self._config_base)
         return get_backend_manifest(self._backend).config_tree_base()
-
-    def _user_id_for_username(self, username: str) -> str | None:
-        user = self._user_repository.find_by_username(username)
-        return user.user_id if user is not None else None
 
     def _canonical_units(self) -> dict[str, str]:
         """The storage unit of each parameter, read once from tasks and metrics.
@@ -645,14 +646,19 @@ class SeedImportService:
             }
         }
 
-        created = self._qubit_repo.upsert_parameters(
-            project_id=project_id,
-            chip_id=chip_id,
-            qid=normalized_qid,
-            user_id=self._user_id_for_username(username),
-            username=username,
-            parameters=param_data,
-        )
+        # A seed import writes no history snapshot and does not require the chip to exist.
+        created = self._calibration_state.apply_parameters(
+            CalibrationTarget(
+                project_id=project_id, chip_id=chip_id, qid=normalized_qid, target_type="qubit"
+            ),
+            param_data,
+            CalibrationWriteOptions(
+                username=username,
+                source="seed_import",
+                record_history=False,
+                create_if_missing=True,
+            ),
+        ).created
         if created:
             logger.info("Created new QubitDocument for %s/%s", chip_id, normalized_qid)
         else:
