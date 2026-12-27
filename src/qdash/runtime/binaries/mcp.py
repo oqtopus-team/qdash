@@ -3,14 +3,14 @@
 ``qdash server start`` serves the remote MCP endpoint, ``/mcp``, with the standalone
 ``qdash-mcp`` executable that every QDash release attaches (``packages/qdash-mcp``, compiled by
 ``task build-mcp-binary``), unless its Agent Runtime serves it
-(:mod:`qdash.runtime.local_mcp`). The binary is ``--mcp-path`` or ``QDASH_MCP_PATH``, else that
+(:mod:`qdash.runtime.local.mcp`). The binary is ``--mcp-path`` or ``QDASH_MCP_PATH``, else that
 of the release ``QDASH_MCP_VERSION`` or the installed ``qdash-app`` names, cached under
-``$XDG_CACHE_HOME/qdash/mcp/``, as :mod:`qdash.runtime.release_binary` resolves it.
+``$XDG_CACHE_HOME/qdash/mcp/``, as :mod:`qdash.runtime.binaries.release_binary` resolves it.
 """
 
 from __future__ import annotations
 
-from qdash.runtime.release_binary import (
+from qdash.runtime.binaries.release_binary import (
     TARGETS,
     ChecksumMismatchError,
     DownloadCancelledError,
@@ -21,10 +21,10 @@ from qdash.runtime.release_binary import (
     UnsupportedPlatformError,
     check_executable,
 )
-from qdash.runtime.release_binary import InvalidBinaryPathError as InvalidMcpPathError
-from qdash.runtime.release_binary import ReleaseBinaryError as McpError
-from qdash.runtime.release_binary import ResolvedBinary as ResolvedMcp
-from qdash.runtime.release_binary import binary_version as mcp_version
+from qdash.runtime.binaries.release_binary import InvalidBinaryPathError as InvalidMcpPathError
+from qdash.runtime.binaries.release_binary import ReleaseBinaryError as McpError
+from qdash.runtime.binaries.release_binary import ResolvedBinary as ResolvedMcp
+from qdash.runtime.binaries.release_binary import binary_version as mcp_version
 
 __all__ = [
     "BINARY",

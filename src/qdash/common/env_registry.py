@@ -3,7 +3,7 @@
 Each :class:`EnvVarSpec` records who reads the variable (``owners``), the default its owner
 applies, and whether its value is a secret. ``tests/infra/test_runtime_parity.py`` checks that
 every variable of ``.env.example``, ``deploy/.env.example``, :class:`qdash.config.Settings`,
-and :func:`qdash.runtime.local_env.service_env` is registered here, so a new variable cannot
+and :func:`qdash.runtime.local.env.service_env` is registered here, so a new variable cannot
 reach one deployment (Docker Compose or ``qdash server start``) without the other being
 considered.
 

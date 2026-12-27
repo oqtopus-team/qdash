@@ -364,7 +364,7 @@ def test_named_instances_shared_with_server(
         lab.main(["--list"])
     for action in ("status", "stop"):
         handler = Mock(return_value=0)
-        monkeypatch.setattr(f"qdash.runtime.local.server_{action}", handler)
+        monkeypatch.setattr(f"qdash.runtime.local.runner.server_{action}", handler)
         assert cli.main(["server", action, "--name", "second"]) == 0
         assert handler.call_args.args[0] == home.parent / "second"
 

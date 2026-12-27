@@ -20,7 +20,7 @@ from qdash.cli import main as cli
 from qdash.runtime import instance
 from qdash.runtime import version as runtime_version
 from qdash.runtime.instance import InstanceLayout, instance_lock
-from qdash.runtime.local import LocalOptions
+from qdash.runtime.local.runner import LocalOptions
 from qdash.runtime.server import ServerName, ServerOptions
 from qdash.runtime.worker import WorkerOptions
 from qdash.workflow import start_worker
@@ -261,7 +261,7 @@ def test_external_never_starts_the_local_runtime(monkeypatch: pytest.MonkeyPatch
     def local(*_args: Any, **_kwargs: Any) -> int:
         pytest.fail("--external must not start MongoDB or Prefect")
 
-    monkeypatch.setattr("qdash.runtime.local.run_local_server", local)
+    monkeypatch.setattr("qdash.runtime.local.runner.run_local_server", local)
     monkeypatch.setattr("qdash.runtime.server.start_server", lambda _options: None)
     assert cli.main(["server", "start", "--external", "--no-banner"]) == 0
 
@@ -276,7 +276,7 @@ def _record_local(monkeypatch: pytest.MonkeyPatch) -> list[tuple[ServerOptions, 
     def external(_options: ServerOptions) -> None:
         pytest.fail("the default mode is the managed local runtime")
 
-    monkeypatch.setattr("qdash.runtime.local.run_local_server", run)
+    monkeypatch.setattr("qdash.runtime.local.runner.run_local_server", run)
     monkeypatch.setattr("qdash.runtime.server.start_server", external)
     return calls
 
@@ -467,7 +467,7 @@ def test_local_option_errors_are_usage_errors(
     def invalid(*_args: Any, **_kwargs: Any) -> int:
         raise ServerOptionsError("--reload runs a single process")
 
-    monkeypatch.setattr("qdash.runtime.local.run_local_server", invalid)
+    monkeypatch.setattr("qdash.runtime.local.runner.run_local_server", invalid)
     assert cli.main(["server", "start"]) == cli.EXIT_USAGE
     assert "--reload" in capsys.readouterr().err
 
@@ -485,8 +485,8 @@ def test_status_and_stop_use_the_home(
 
         return handler
 
-    monkeypatch.setattr("qdash.runtime.local.server_status", record("status", 3))
-    monkeypatch.setattr("qdash.runtime.local.server_stop", record("stop", 0))
+    monkeypatch.setattr("qdash.runtime.local.runner.server_status", record("status", 3))
+    monkeypatch.setattr("qdash.runtime.local.runner.server_stop", record("stop", 0))
     expected = 3 if action == "status" else 0
     assert cli.main(["server", action, "--home", str(tmp_path)]) == expected
     assert received[0][:2] == (action, tmp_path.resolve())
@@ -713,7 +713,7 @@ def test_a_missing_env_file_is_a_usage_error(
     def never(*_args: Any, **_kwargs: Any) -> int:
         pytest.fail("nothing starts without the env file")
 
-    monkeypatch.setattr("qdash.runtime.local.run_local_server", never)
+    monkeypatch.setattr("qdash.runtime.local.runner.run_local_server", never)
     monkeypatch.setattr("qdash.runtime.server.start_server", never)
     monkeypatch.setattr("qdash.runtime.worker.start_worker", never)
 
@@ -758,7 +758,7 @@ def test_an_env_file_in_an_unsearchable_directory_is_a_usage_error(
     def never(*_args: Any, **_kwargs: Any) -> int:
         pytest.fail("nothing starts without the env file")
 
-    monkeypatch.setattr("qdash.runtime.local.run_local_server", never)
+    monkeypatch.setattr("qdash.runtime.local.runner.run_local_server", never)
     monkeypatch.setattr("qdash.runtime.worker.start_worker", never)
     locked = tmp_path / "locked"
     locked.mkdir()

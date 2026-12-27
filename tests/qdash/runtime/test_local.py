@@ -16,13 +16,15 @@ import pytest
 from typing_extensions import override
 
 from qdash.runtime import console as ui
-from qdash.runtime import local, local_env, local_mongo
 from qdash.runtime.bootstrap import AdminCredentials, write_admin_credentials
 from qdash.runtime.instance import InstanceLayout, read_state
-from qdash.runtime.local import LocalOptions, Plan, Ports
-from qdash.runtime.local_caddy import ProxyPlan
-from qdash.runtime.local_mcp import McpPlan
-from qdash.runtime.local_mongo import MongoCredentials
+from qdash.runtime.local import env as local_env
+from qdash.runtime.local import mongo as local_mongo
+from qdash.runtime.local import runner as local
+from qdash.runtime.local.caddy import ProxyPlan
+from qdash.runtime.local.mcp import McpPlan
+from qdash.runtime.local.mongo import MongoCredentials
+from qdash.runtime.local.runner import LocalOptions, Plan, Ports
 from qdash.runtime.processes import pid_alive
 from qdash.runtime.server import ServerOptions
 from qdash.runtime.supervisor import ServiceSpec, Step

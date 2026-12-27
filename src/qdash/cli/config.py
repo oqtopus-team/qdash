@@ -513,7 +513,7 @@ def _public_port_findings(
 
 def _caddy_findings(inputs: ConfigInputs) -> Iterator[Finding]:
     """A ``QDASH_CADDY_PATH`` that ``qdash server start`` would refuse; nothing is downloaded."""
-    from qdash.runtime.caddy import CADDY_PATH_ENV, InvalidCaddyPathError, check_executable
+    from qdash.runtime.binaries.caddy import CADDY_PATH_ENV, InvalidCaddyPathError, check_executable
 
     value = inputs.environ.get(CADDY_PATH_ENV, "").strip()
     if inputs.mode != MODE_MANAGED or not inputs.proxy or not value:
@@ -532,20 +532,20 @@ def _caddy_findings(inputs: ConfigInputs) -> Iterator[Finding]:
 def _mcp_findings(inputs: ConfigInputs) -> Iterator[Finding]:
     """The ``/mcp`` settings ``qdash server start`` would refuse; nothing is downloaded."""
     from qdash.common.capabilities import MCP_URL_ENV
-    from qdash.runtime.local_agent_runtime import starts_managed_agent_runtime
-    from qdash.runtime.local_mcp import (
-        InvalidMcpUrlError,
-        external_mcp_env,
-        external_mcp_upstream,
-        runs_managed_mcp,
-    )
-    from qdash.runtime.mcp import (
+    from qdash.runtime.binaries.mcp import (
         MCP_PATH_ENV,
         MCP_VERSION_ENV,
         InvalidMcpPathError,
         McpError,
         check_executable,
         release_version,
+    )
+    from qdash.runtime.local.agent_runtime import starts_managed_agent_runtime
+    from qdash.runtime.local.mcp import (
+        InvalidMcpUrlError,
+        external_mcp_env,
+        external_mcp_upstream,
+        runs_managed_mcp,
     )
 
     if inputs.mode != MODE_MANAGED or not inputs.proxy:
@@ -581,7 +581,7 @@ def _mcp_findings(inputs: ConfigInputs) -> Iterator[Finding]:
 
 def _managed_agent_findings(inputs: ConfigInputs) -> Iterator[Finding]:
     """The settings of the managed Agent Runtime ``qdash server start`` would refuse."""
-    from qdash.runtime.agent_runtime import (
+    from qdash.runtime.binaries.agent_runtime import (
         AGENT_RUNTIME_PATH_ENV,
         AGENT_RUNTIME_VERSION_ENV,
         AgentRuntimeError,
@@ -589,7 +589,7 @@ def _managed_agent_findings(inputs: ConfigInputs) -> Iterator[Finding]:
         check_executable,
         release_version,
     )
-    from qdash.runtime.local_agent_runtime import runs_managed_agent_runtime
+    from qdash.runtime.local.agent_runtime import runs_managed_agent_runtime
 
     if inputs.mode != MODE_MANAGED or not runs_managed_agent_runtime(
         inputs.environ, agent_enabled=inputs.agent

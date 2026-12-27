@@ -1,10 +1,11 @@
 name: Release
 
 # Creates a draft GitHub Release for a QDash tag, with the standalone qdash-mcp and
-# qdash-agent-runtime binaries that `qdash server start` downloads (src/qdash/runtime/mcp.py and
-# agent_runtime.py). publish-images.yml pushes the release's images to GHCR in parallel, so the
-# release stays a draft until a maintainer has confirmed that every image is published, then
-# publishes it, so GitHub never lists a release as latest before its images can be pulled.
+# qdash-agent-runtime binaries that `qdash server start` downloads (mcp.py and agent_runtime.py in
+# src/qdash/runtime/binaries/). publish-images.yml pushes the release's images to GHCR in
+# parallel, so the release stays a draft until a maintainer has confirmed that every image is
+# published, then publishes it, so GitHub never lists a release as latest before its images can be
+# pulled.
 on:
   push:
     tags:

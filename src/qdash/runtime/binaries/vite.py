@@ -1,6 +1,6 @@
 """The web UI's Vite dev server that ``qdash server start --dev`` runs from a source checkout.
 
-The local runtime (:mod:`qdash.runtime.local`) runs it as one more supervised service, after
+The local runtime (:mod:`qdash.runtime.local.runner`) runs it as one more supervised service, after
 the API: ``bun run --cwd <checkout>/ui dev`` on the instance's own port, with ``API_URL``
 pointing ``/runtime-config.js`` at that instance's API, so instances in separate worktrees
 never call each other. Behind the managed Caddy, Vite listens on loopback and the UI calls

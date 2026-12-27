@@ -13,8 +13,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from qdash.runtime import caddy, mongod
-from qdash.runtime.caddy import CaddyError, Release, ResolvedCaddy, UnsupportedPlatformError
+from qdash.runtime.binaries import caddy, mongod
+from qdash.runtime.binaries.caddy import (
+    CaddyError,
+    Release,
+    ResolvedCaddy,
+    UnsupportedPlatformError,
+)
 from qdash.runtime.instance import SupervisorError
 
 if TYPE_CHECKING:

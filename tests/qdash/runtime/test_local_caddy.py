@@ -15,14 +15,17 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from qdash.runtime import caddy, console, local, local_caddy, server, vite
-from qdash.runtime.caddy import CaddyError
+from qdash.runtime import console, server
+from qdash.runtime.binaries import caddy, vite
+from qdash.runtime.binaries.caddy import CaddyError
 from qdash.runtime.config_view import settings_from
 from qdash.runtime.instance import InstanceLayout, InstanceState, SupervisorError
-from qdash.runtime.local import LocalOptions, Plan, Ports
-from qdash.runtime.local_caddy import CADDY_SERVICE, PROXIED_API_SERVICE, ProxyPlan
-from qdash.runtime.local_mcp import McpPlan
-from qdash.runtime.local_mongo import MongoCredentials
+from qdash.runtime.local import caddy as local_caddy
+from qdash.runtime.local import runner as local
+from qdash.runtime.local.caddy import CADDY_SERVICE, PROXIED_API_SERVICE, ProxyPlan
+from qdash.runtime.local.mcp import McpPlan
+from qdash.runtime.local.mongo import MongoCredentials
+from qdash.runtime.local.runner import LocalOptions, Plan, Ports
 from qdash.runtime.processes import ProcessRecord
 from qdash.runtime.server import ServerOptions
 from qdash.runtime.supervisor import ServiceSpec, StartupError
@@ -351,7 +354,7 @@ def test_prepare_proxy_runs_the_caddy_the_user_names(tmp_path: Path) -> None:
 @pytest.fixture
 def prepared(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str | None]:
     """``local.prepare`` with a fake mongod; the list records each request for a Caddy."""
-    from qdash.runtime import mongod
+    from qdash.runtime.binaries import mongod
 
     requests: list[str | None] = []
 

@@ -11,9 +11,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from qdash.runtime import mcp, mongod, version
+from qdash.runtime import version
+from qdash.runtime.binaries import mcp, mongod
+from qdash.runtime.binaries.mcp import McpError, Release, ResolvedMcp, UnsupportedPlatformError
 from qdash.runtime.instance import SupervisorError
-from qdash.runtime.mcp import McpError, Release, ResolvedMcp, UnsupportedPlatformError
 
 if TYPE_CHECKING:
     from collections.abc import Callable

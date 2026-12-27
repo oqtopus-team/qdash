@@ -2,11 +2,11 @@
 
 Docker Compose runs a service that ``qdash server start`` does not: the isolated metric script
 runner. A managed instance runs its own Agent Runtime once a model credential is set
-(:mod:`qdash.runtime.local_agent_runtime`), or uses one that runs elsewhere, such as its container,
+(:mod:`qdash.runtime.local.agent_runtime`), or uses one that runs elsewhere, such as its container,
 which ``PI_AGENT_RUNTIME_URL`` names. The remote MCP endpoint is there with either: the Agent
 Runtime serves it in Docker Compose, and the managed Caddy routes ``/mcp`` to the server
 ``QDASH_MCP_URL`` names, that Agent Runtime, or a managed ``qdash-mcp``
-(:mod:`qdash.runtime.local_mcp`). :func:`resolve_runtime_capabilities`
+(:mod:`qdash.runtime.local.mcp`). :func:`resolve_runtime_capabilities`
 is the one place that decides, from the environment of the API, which of them are there. The
 API publishes the result with ``GET /config/all`` so the web UI can explain a missing feature
 instead of offering a control that fails, ``qdash server config view`` shows it, and
@@ -209,7 +209,7 @@ def _mcp_feature(environ: Mapping[str, str], *, proxied: bool, agent: bool) -> F
     """Whether a proxy routes ``/mcp`` to a server; ``agent`` is the Agent Runtime's own state.
 
     The managed Caddy prefers ``QDASH_MCP_URL``, then ``PI_AGENT_RUNTIME_URL``, to its own
-    Agent Runtime or ``qdash-mcp`` (:mod:`qdash.runtime.local_mcp`). The credential of the Agent
+    Agent Runtime or ``qdash-mcp`` (:mod:`qdash.runtime.local.mcp`). The credential of the Agent
     Runtime does not matter there: MCP clients send their own QDash tokens. The managed Agent
     Runtime serves ``/mcp`` unless ``QDASH_MANAGED_MCP`` says that ``--no-mcp`` left it out.
     """

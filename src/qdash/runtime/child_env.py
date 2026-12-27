@@ -61,7 +61,7 @@ def is_provider_env(name: str) -> bool:
     """Whether ``name`` is a credential, an address, or a setting of a model provider.
 
     The managed Agent Runtime inherits these, and ``--ephemeral --demo`` drops the same ones
-    (:func:`qdash.runtime.local_env.instance_environ`).
+    (:func:`qdash.runtime.local.env.instance_environ`).
     """
     return name in PROVIDER_NAMES or name.startswith(PROVIDER_PREFIXES)
 

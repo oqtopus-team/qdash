@@ -15,7 +15,7 @@ import pytest
 
 from qdash.runtime import port_lock, processes
 from qdash.runtime.instance import InstanceLayout
-from qdash.runtime.local_agent_runtime import has_llm_provider_config
+from qdash.runtime.local.agent_runtime import has_llm_provider_config
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

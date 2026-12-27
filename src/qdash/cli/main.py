@@ -5,7 +5,7 @@
   once a model credential is set (``--no-agent`` leaves it out), the remote MCP server
   (``--no-mcp`` leaves it out), Caddy in front of the web UI, the API, Prefect, and ``/mcp`` (``--no-proxy``
   leaves it out), and the worker, stopped in reverse order on
-  Ctrl-C (``qdash.runtime.local``). ``--ephemeral`` runs it in a temporary home deleted on
+  Ctrl-C (``qdash.runtime.local.runner``). ``--ephemeral`` runs it in a temporary home deleted on
   exit; ``--external`` serves only the API and UI against the MongoDB and Prefect the
   environment names, and starts or stops neither; the API image runs it with
   ``--server gunicorn``. A managed instance creates a local admin on its first start
@@ -383,7 +383,7 @@ def _server_start(args: argparse.Namespace) -> int:
 
 def _server_start_local(args: argparse.Namespace, options: ServerOptions) -> int:
     from qdash.runtime.console import make_console
-    from qdash.runtime.local import LocalOptions, run_local_server
+    from qdash.runtime.local.runner import LocalOptions, run_local_server
     from qdash.runtime.server import ServerOptionsError
 
     if args.demo:
@@ -430,8 +430,8 @@ def _print_external_banner(options: ServerOptions) -> None:
         print_summary,
         redact,
     )
-    from qdash.runtime.local import url_host
-    from qdash.runtime.local_env import api_port_from_env
+    from qdash.runtime.local.env import api_port_from_env
+    from qdash.runtime.local.runner import url_host
     from qdash.runtime.server import ServerOptionsError
 
     try:
@@ -457,14 +457,14 @@ def _print_external_banner(options: ServerOptions) -> None:
 
 def _server_status(args: argparse.Namespace) -> int:
     from qdash.runtime.console import make_console
-    from qdash.runtime.local import server_status
+    from qdash.runtime.local.runner import server_status
 
     return server_status(_home(args), make_console())
 
 
 def _server_stop(args: argparse.Namespace) -> int:
     from qdash.runtime.console import make_console
-    from qdash.runtime.local import server_stop
+    from qdash.runtime.local.runner import server_stop
 
     return server_stop(_home(args), make_console(), timeout=args.timeout)
 

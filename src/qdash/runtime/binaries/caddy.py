@@ -11,7 +11,7 @@ Compose stack does. The binary comes from, in order:
 
 The pinned release is the one ``ui/Dockerfile`` builds on, so both deployments run the same
 Caddy with the same ``config/caddy`` files. The download, the archive checks, and the
-cancellation are those of :mod:`qdash.runtime.mongod`; a file lock serialises concurrent
+cancellation are those of :mod:`qdash.runtime.binaries.mongod`; a file lock serialises concurrent
 downloads into the same cache entry.
 """
 
@@ -27,13 +27,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from qdash.runtime import mongod
+from qdash.runtime.binaries import mongod
 from qdash.runtime.instance import SupervisorError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
-    from qdash.runtime.mongod import Cancelled, Fetch
+    from qdash.runtime.binaries.mongod import Cancelled, Fetch
 
 CADDY_VERSION = "2.11.9"
 """The Caddy release the local runtime downloads; the tag of the image in ``ui/Dockerfile``."""
@@ -141,7 +141,7 @@ def cache_root(environ: Mapping[str, str] | None = None) -> Path:
 
 
 def download(url: str, destination: Path, cancelled: Cancelled) -> None:
-    """:func:`qdash.runtime.mongod.download`, raising :class:`CaddyError`."""
+    """:func:`qdash.runtime.binaries.mongod.download`, raising :class:`CaddyError`."""
     try:
         mongod.download(url, destination, cancelled, path_option="--caddy-path or --no-proxy")
     except mongod.DownloadCancelledError as exc:

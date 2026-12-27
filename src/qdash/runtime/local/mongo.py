@@ -20,7 +20,12 @@ import secrets
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from qdash.runtime.mongod import DataMarker, MongodError, read_data_marker, write_data_marker
+from qdash.runtime.binaries.mongod import (
+    DataMarker,
+    MongodError,
+    read_data_marker,
+    write_data_marker,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path

@@ -10,12 +10,15 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from qdash.common.capabilities import resolve_runtime_capabilities
-from qdash.runtime import console, local, local_mcp, mcp, mongod, version
+from qdash.runtime import console, version
+from qdash.runtime.binaries import mcp, mongod
 from qdash.runtime.instance import InstanceLayout, InstanceState
-from qdash.runtime.local import LocalOptions, Plan, Ports
-from qdash.runtime.local_caddy import CADDY_SERVICE, PROXIED_API_SERVICE, ProxyPlan
-from qdash.runtime.local_mcp import MCP_SERVICE, InvalidMcpUrlError, McpPlan
-from qdash.runtime.local_mongo import MongoCredentials
+from qdash.runtime.local import mcp as local_mcp
+from qdash.runtime.local import runner as local
+from qdash.runtime.local.caddy import CADDY_SERVICE, PROXIED_API_SERVICE, ProxyPlan
+from qdash.runtime.local.mcp import MCP_SERVICE, InvalidMcpUrlError, McpPlan
+from qdash.runtime.local.mongo import MongoCredentials
+from qdash.runtime.local.runner import LocalOptions, Plan, Ports
 from qdash.runtime.processes import ProcessRecord
 from qdash.runtime.server import ServerOptions
 

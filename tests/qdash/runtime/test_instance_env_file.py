@@ -17,11 +17,12 @@ from qdash.cli import main as cli
 from qdash.cli.config import run_validate, run_view
 from qdash.cli.init import InitOptions, next_commands, resolve_settings, run_init
 from qdash.config import Settings
-from qdash.runtime import local, local_env
 from qdash.runtime.config_view import ConfigOptions
 from qdash.runtime.env_file import EnvFileError, load_instance_env_file
 from qdash.runtime.instance import InstanceLayout
-from qdash.runtime.local import LocalOptions
+from qdash.runtime.local import env as local_env
+from qdash.runtime.local import runner as local
+from qdash.runtime.local.runner import LocalOptions
 from qdash.runtime.server import ServerOptions
 
 if TYPE_CHECKING:
@@ -74,7 +75,7 @@ def _record_local(monkeypatch: pytest.MonkeyPatch) -> list[tuple[ServerOptions, 
         calls.append((server, options))
         return 0
 
-    monkeypatch.setattr("qdash.runtime.local.run_local_server", run)
+    monkeypatch.setattr("qdash.runtime.local.runner.run_local_server", run)
     monkeypatch.setattr("qdash.runtime.server.start_server", lambda _options: None)
     monkeypatch.setattr("qdash.runtime.bootstrap.demo_backend_problem", lambda: None)
     return calls
@@ -84,7 +85,7 @@ def _never_start(monkeypatch: pytest.MonkeyPatch) -> None:
     def never(*_args: Any, **_kwargs: Any) -> int:
         pytest.fail("nothing starts with a broken settings file")
 
-    monkeypatch.setattr("qdash.runtime.local.run_local_server", never)
+    monkeypatch.setattr("qdash.runtime.local.runner.run_local_server", never)
     monkeypatch.setattr("qdash.runtime.server.start_server", never)
 
 

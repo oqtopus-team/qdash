@@ -7,9 +7,14 @@ from typing import Any
 
 import pytest
 
-from qdash.runtime import local_mongo
-from qdash.runtime.local_mongo import MongoCredentials
-from qdash.runtime.mongod import DATA_MARKER_NAME, DataMarker, MongodError, read_data_marker
+from qdash.runtime.binaries.mongod import (
+    DATA_MARKER_NAME,
+    DataMarker,
+    MongodError,
+    read_data_marker,
+)
+from qdash.runtime.local import mongo as local_mongo
+from qdash.runtime.local.mongo import MongoCredentials
 
 PASSWORD = "pa55-Wo4d-never-printed"  # noqa: S105 - a test value checked to stay hidden
 CREDENTIALS = MongoCredentials("qdash-local", PASSWORD)

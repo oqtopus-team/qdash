@@ -15,8 +15,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from typing_extensions import override
 
-from qdash.runtime import mongod
-from qdash.runtime.mongod import (
+from qdash.runtime.binaries import mongod
+from qdash.runtime.binaries.mongod import (
     ChecksumMismatchError,
     DataMarker,
     HostPlatform,

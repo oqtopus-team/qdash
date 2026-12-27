@@ -15,11 +15,11 @@ from typing import Any
 
 import pytest
 
-from qdash.runtime import local
 from qdash.runtime.config_view import settings_from
 from qdash.runtime.instance import InstanceLayout
-from qdash.runtime.local import LocalOptions, Plan, Ports
-from qdash.runtime.local_mongo import MongoCredentials
+from qdash.runtime.local import runner as local
+from qdash.runtime.local.mongo import MongoCredentials
+from qdash.runtime.local.runner import LocalOptions, Plan, Ports
 from qdash.runtime.server import ServerOptions
 
 CREDENTIALS = MongoCredentials("qdash-local", "not-a-real-password")

@@ -495,8 +495,8 @@ def test_identity_lost_before_sigkill_is_not_a_successful_stop(
     import functools
     import io
 
-    from qdash.runtime import local
     from qdash.runtime.console import make_console
+    from qdash.runtime.local import runner as local
 
     real = wait_started(term_ignorer)
     record = ProcessRecord("API", term_ignorer, real)

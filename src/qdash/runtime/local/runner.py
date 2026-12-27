@@ -3,9 +3,9 @@
 Without Docker, the command runs every dependency itself, as children of one supervisor
 (:mod:`qdash.runtime.supervisor`), in this order:
 
-1. ``mongod``, the official MongoDB Community build (:mod:`qdash.runtime.mongod`), on a
+1. ``mongod``, the official MongoDB Community build (:mod:`qdash.runtime.binaries.mongod`), on a
    loopback port with access control and generated credentials
-   (:mod:`qdash.runtime.local_mongo`).
+   (:mod:`qdash.runtime.local.mongo`).
 2. ``prefect server start`` with its own ``PREFECT_HOME`` and SQLite database.
 3. The database migrations, ``python -m qdash.dbmodel.migration run --execute``.
 4. The first-run setup, ``python -m qdash.runtime.bootstrap`` (:mod:`qdash.runtime.bootstrap`):
@@ -14,11 +14,11 @@ Without Docker, the command runs every dependency itself, as children of one sup
 5. ``qdash server start --external`` for the API, on a free loopback port.
 6. With ``--dev`` in a source checkout, unless ``--no-ui`` or ``--ui-dir``: the Vite dev server
    (``bun run --cwd ui dev``) with hot reload, on a loopback port.
-7. ``qdash-mcp`` (:mod:`qdash.runtime.local_mcp`), the remote MCP server, on a free loopback
+7. ``qdash-mcp`` (:mod:`qdash.runtime.local.mcp`), the remote MCP server, on a free loopback
    port, unless ``--no-mcp``, an external MCP server or Agent Runtime, or the next service.
-8. ``qdash-agent-runtime`` (:mod:`qdash.runtime.local_agent_runtime`), the AI features and
+8. ``qdash-agent-runtime`` (:mod:`qdash.runtime.local.agent_runtime`), the AI features and
    ``/mcp``, on a free loopback port, once a model credential is set and unless ``--no-agent``.
-9. Caddy (:mod:`qdash.runtime.local_caddy`), the public port: the web UI at ``/``, the API at
+9. Caddy (:mod:`qdash.runtime.local.caddy`), the public port: the web UI at ``/``, the API at
    ``/api``, Prefect at ``/prefect``, and the remote MCP endpoint at ``/mcp``, with the routes
    of the Docker Compose stack.
 10. ``qdash worker start``, unless ``--no-worker``.
@@ -30,7 +30,7 @@ the API allows (CORS).
 Ctrl-C or SIGTERM stops them in reverse order. ``--ephemeral`` runs the same stack in a new
 temporary home that is deleted on exit and, by default, on free ports chosen by the OS.
 ``--ephemeral --demo`` also keeps the host's hardware configuration and credentials (see
-:data:`qdash.runtime.local_env.DEMO_DROPPED_PREFIXES`) out of every child. Every service listens
+:data:`qdash.runtime.local.env.DEMO_DROPPED_PREFIXES`) out of every child. Every service listens
 on ``127.0.0.1`` except Caddy, or the API and the Vite dev server with ``--no-proxy``, which
 follow ``--host``.
 """
@@ -53,6 +53,14 @@ from typing import TYPE_CHECKING
 
 from qdash.common.capabilities import AGENT_RUNTIME_URL_ENV
 from qdash.runtime import console as ui
+from qdash.runtime.binaries.vite import (
+    VITE_SERVICE,
+    api_env_for_vite,
+    check_vite_tools,
+    managed_ui_checkout,
+    validate_vite_options,
+    vite_service,
+)
 from qdash.runtime.dev_reload import WorkerReload
 from qdash.runtime.instance import (
     InstanceLayout,
@@ -65,7 +73,7 @@ from qdash.runtime.instance import (
     read_state,
     write_state,
 )
-from qdash.runtime.local_agent_runtime import (
+from qdash.runtime.local.agent_runtime import (
     AGENT_RUNTIME_SERVICE,
     AgentRuntimePlan,
     agent_runtime_service,
@@ -76,14 +84,14 @@ from qdash.runtime.local_agent_runtime import (
     starts_managed_agent_runtime,
     unreleased_agent_runtime,
 )
-from qdash.runtime.local_caddy import (
+from qdash.runtime.local.caddy import (
     PROXIED_API_SERVICE,
     ProxyPlan,
     caddy_service,
     prepare_proxy,
     proxied_endpoints,
 )
-from qdash.runtime.local_env import (
+from qdash.runtime.local.env import (
     DEMO_BACKEND,
     LOOPBACK,
     explicit_ports,
@@ -93,7 +101,7 @@ from qdash.runtime.local_env import (
     ui_dev_port_from_env,
     worker_env,
 )
-from qdash.runtime.local_mcp import (
+from qdash.runtime.local.mcp import (
     MCP_SERVICE,
     McpPlan,
     external_mcp_env,
@@ -113,14 +121,6 @@ from qdash.runtime.supervisor import (
     service_states,
     stop_instance,
 )
-from qdash.runtime.vite import (
-    VITE_SERVICE,
-    api_env_for_vite,
-    check_vite_tools,
-    managed_ui_checkout,
-    validate_vite_options,
-    vite_service,
-)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping
@@ -128,7 +128,7 @@ if TYPE_CHECKING:
     from rich.console import Console
     from rich.progress import Progress
 
-    from qdash.runtime.local_mongo import MongoCredentials
+    from qdash.runtime.local.mongo import MongoCredentials
     from qdash.runtime.server import ServerOptions
 
 DEFAULT_API_PORT = 5714
@@ -581,8 +581,8 @@ class Plan:
 
 def build_steps(plan: Plan, server: ServerOptions, local: LocalOptions) -> list[Step]:
     """The startup steps, in order."""
-    from qdash.runtime.local_mongo import bootstrap_auth, mongo_ping, mongod_argv
-    from qdash.runtime.mongod import DATA_MARKER_NAME
+    from qdash.runtime.binaries.mongod import DATA_MARKER_NAME
+    from qdash.runtime.local.mongo import bootstrap_auth, mongo_ping, mongod_argv
 
     layout, ports = plan.layout, plan.ports
     vite_port = ports.ui_dev if plan.ui_checkout is not None else None
@@ -830,7 +830,7 @@ def _prepare_managed_mcp(
     A source checkout or a beta has no binary to download. Only ``/mcp`` is missing then, so the
     start goes on, unless ``--mcp-port`` asked for the server.
     """
-    from qdash.runtime.mcp import unreleased_problem
+    from qdash.runtime.binaries.mcp import unreleased_problem
 
     problem = unreleased_problem(local.mcp_path, os.environ)
     if problem is None:
@@ -924,8 +924,7 @@ def prepare(
 
     ``cancelled`` is the stop request (Ctrl-C): a download stops at the next chunk.
     """
-    from qdash.runtime.local_mongo import load_or_create_credentials
-    from qdash.runtime.mongod import (
+    from qdash.runtime.binaries.mongod import (
         DATA_MARKER_NAME,
         DataMarker,
         check_data_compatibility,
@@ -935,6 +934,7 @@ def prepare(
         resolve_mongod,
         write_data_marker,
     )
+    from qdash.runtime.local.mongo import load_or_create_credentials
     from qdash.runtime.server import resolve_ui_dir, validate_options
 
     validate_options(server)
@@ -1119,7 +1119,7 @@ def run_local_server(
     Raises :class:`qdash.runtime.server.ServerOptionsError` for invalid options. Any other
     startup failure is reported, rolled back, and returned as status 1.
     """
-    from qdash.runtime.mongod import MongodError
+    from qdash.runtime.binaries.mongod import MongodError
     from qdash.runtime.server import validate_managed_options
 
     validate_managed_options(server)

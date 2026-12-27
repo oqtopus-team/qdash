@@ -62,7 +62,7 @@ DEFAULT_STOP_TIMEOUT = 15.0
 
 
 class Reporter(Protocol):
-    """Where the supervisor reports progress; :mod:`qdash.runtime.local` prints it."""
+    """Where the supervisor reports progress; :mod:`qdash.runtime.local.runner` prints it."""
 
     def step(self, message: str) -> None:
         """A step has begun."""
