@@ -4,9 +4,9 @@ Each role installs wheels of the workspace projects into /app/.venv, with every 
 package pinned by `uv export --locked`, so nothing imports from a source copy or PYTHONPATH.
 The API carries the qubex manifests without the qubex library; worker-base carries QDash core
 without any workspace plugin, and a custom backend's image starts FROM it and installs its
-plugin with uv; worker adds the workspace plugins. compose.yaml builds the api and worker
-targets, and publish-images.yml publishes them with worker-base as qdash-api, qdash-workflow,
-and qdash-worker-base.
+plugin with uv; worker adds the workspace plugins. deploy/compose.build.yaml builds the api and
+worker targets, and publish-images.yml publishes them with worker-base as qdash-api,
+qdash-workflow, and qdash-worker-base.
 """
 
 from __future__ import annotations
@@ -28,6 +28,7 @@ from packaging.version import Version
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DOCKERFILE = REPO_ROOT / "Dockerfile"
 ROOT_COMPOSE = REPO_ROOT / "compose.yaml"
+BUILD_COMPOSE = REPO_ROOT / "deploy" / "compose.build.yaml"
 
 COMPOSE_TARGETS = {"api": "api", "user-flow-worker": "worker"}
 CORE_PROJECTS = (".", "sdks/python", "sdks/plugin-python")
@@ -224,7 +225,7 @@ def test_unset_version_satisfies_the_plugin_sdk_requirement() -> None:
     (floor,) = [str(spec.version) for spec in sdk.specifier if spec.operator == ">="]
     assert str(version) == f"{floor}+local"
     assert sdk.specifier.contains(version)
-    compose = load(ROOT_COMPOSE)["services"]
+    compose = load(BUILD_COMPOSE)["services"]
     for service in COMPOSE_TARGETS:
         assert compose[service]["build"]["args"]["QDASH_VERSION"] == "${QDASH_VERSION:-}"
 
@@ -435,8 +436,15 @@ def test_api_plugin_images_bring_their_own_uv() -> None:
         assert "uv pip install " in text, dockerfile
 
 
+class ComposeLoader(yaml.SafeLoader):
+    """SafeLoader that reads Compose's ``!reset`` tag, which drops a value, as None."""
+
+
+ComposeLoader.add_constructor("!reset", lambda _loader, _node: None)
+
+
 def load(path: Path) -> dict[str, Any]:
-    document: dict[str, Any] = yaml.safe_load(path.read_text())
+    document: dict[str, Any] = yaml.load(path.read_text(), Loader=ComposeLoader)  # noqa: S506
     return document
 
 
@@ -444,10 +452,11 @@ def load(path: Path) -> dict[str, Any]:
 def test_compose_builds_the_root_dockerfile_without_source_mounts(
     service: str, target: str
 ) -> None:
-    spec = load(ROOT_COMPOSE)["services"][service]
+    spec = load(BUILD_COMPOSE)["services"][service]
+    volumes = [*load(ROOT_COMPOSE)["services"][service]["volumes"], *spec["volumes"]]
     targets = [
         volume.split(":")[-2] if volume.endswith(":ro") else volume.split(":")[-1]
-        for volume in spec["volumes"]
+        for volume in volumes
     ]
 
     assert spec["build"] == {
@@ -462,13 +471,33 @@ def test_compose_builds_the_root_dockerfile_without_source_mounts(
     assert not [t for t in targets if t.startswith(LEGACY_SOURCE_DIRS)], service
 
 
-def test_compose_commands_run_the_installed_entry_points() -> None:
-    services = load(ROOT_COMPOSE)["services"]
-    api_command = services["api"]["command"]
+def test_compose_leaves_the_commands_to_the_images() -> None:
+    for compose in (ROOT_COMPOSE, BUILD_COMPOSE):
+        services = load(compose)["services"]
+        for service in COMPOSE_TARGETS:
+            assert not {"command", "entrypoint"} & set(services[service]), (compose.name, service)
+    worker = json.loads(stage("worker").lines("CMD")[-1].removeprefix("CMD "))
+    assert worker == ["qdash", "worker", "start"]
 
-    assert services["user-flow-worker"]["command"] == ["qdash", "worker", "start"]
-    assert api_command[:4] == ["qdash", "server", "start", "--external"]
-    assert "--skip-migrations" not in api_command
+
+PLUGIN_DOCKERFILES = sorted(REPO_ROOT.glob("plugins/qdash-*/Dockerfile*"))
+
+
+@pytest.mark.parametrize(
+    "dockerfile", PLUGIN_DOCKERFILES, ids=lambda path: f"{path.parent.name}/{path.name}"
+)
+def test_plugin_images_inherit_the_command_of_their_base(dockerfile: Path) -> None:
+    """Compose sets no command, so a plugin image must keep the CMD of the image it starts FROM."""
+    lines = dockerfile.read_text(encoding="utf-8").splitlines()
+    overrides = [line for line in lines if line.split(" ")[0].upper() in {"CMD", "ENTRYPOINT"}]
+    assert overrides == []
+    base = "QDASH_API_IMAGE" if dockerfile.name == "Dockerfile.api" else "QDASH_WORKER_BASE"
+    (last_from,) = [line for line in lines if line.startswith("FROM ")][-1:]
+    assert last_from.endswith(f"${{{base}}}")
+
+
+def test_every_plugin_dockerfile_is_checked() -> None:
+    assert len(PLUGIN_DOCKERFILES) >= 10
 
 
 @pytest.mark.parametrize("role", ["api", "worker"])

@@ -1,7 +1,7 @@
 # QDash from prebuilt images. Copy this directory to the host, copy .env.example to
 # .env, and run `docker compose up -d`; see README.md. It needs no repository
-# checkout and builds nothing. The repository-root compose.yaml is the development
-# stack (source mounts and reloading servers) and is not used here.
+# checkout and builds nothing. It runs the same services as the repository-root
+# compose.yaml, which is not used here.
 name: ${ENV:-qdash}
 
 x-qdash-service: &qdash-service
@@ -69,7 +69,9 @@ services:
     env_file: []
     environment:
       QDASH_API_UPSTREAM: api:${API_PORT:-5715}
-      # Its scheme and host tell Caddy which browser requests use HTTPS.
+      # The Agent Runtime (--profile agent) serves the remote MCP endpoint at /mcp.
+      QDASH_AGENT_RUNTIME_UPSTREAM: agent-runtime:${AGENT_RUNTIME_PORT:-8002}
+      # The scheme and host of CLIENT_URL tell Caddy which browser requests use HTTPS.
       CLIENT_URL: ${CLIENT_URL:-}
       # Read when the container starts: change them in .env and run `docker compose up -d caddy`.
       ENV: ${ENV:-qdash}
@@ -88,6 +90,11 @@ services:
     image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-api:${QDASH_VERSION:-latest}
     environment:
       <<: *workflow-environment
+      # Interpolated, so a shell value wins over .env here as it does for Caddy's upstream and
+      # the health check. API_LOG_LEVEL is gunicorn's own level; LOG_LEVEL sets the QDash logs.
+      API_PORT: ${API_PORT:-5715}
+      API_WORKERS: ${API_WORKERS:-4}
+      API_LOG_LEVEL: ${API_LOG_LEVEL:-info}
       PI_AGENT_RUNTIME_URL: http://agent-runtime:${AGENT_RUNTIME_PORT:-8002}
       AGENT_RUNTIME_TOKEN: ${AGENT_RUNTIME_TOKEN:-}
       # Legacy: replace the built-in tasks with the ./calibtasks mount below.

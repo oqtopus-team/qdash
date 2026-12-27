@@ -17,9 +17,10 @@
   setting the variable in ``.env``, even to the legacy path, keeps them where they are.
 
 Each value is resolved the way Docker Compose resolves it: a variable set in the shell wins
-over ``.env``, even when it is empty, and ``.env`` values are read with Compose's quoting,
-comment, and ``${VAR}`` interpolation rules. A relative path is relative to the project
-directory, the directory of the ``.env`` file. Stdlib only, so the Taskfile can call it with any
+over ``.env``, even when it is empty, ``COMPOSE_ENV_FILES`` and ``COMPOSE_DISABLE_ENV_FILE``
+select the env files, and their values are read with Compose's quoting, comment, and ``${VAR}``
+interpolation rules. A relative path is relative to the project directory: the current directory,
+or that of the file ``--env-file`` names. Stdlib only, so the Taskfile can call it with any
 ``python3`` before ``uv`` syncs anything, and without Docker.
 """
 
@@ -36,7 +37,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Mapping, Sequence
 
 RETIRED_BACKEND = "fake"
 MESSAGE = (
@@ -251,36 +252,72 @@ def scan_env_entries(text: str) -> list[EnvEntry]:
     return entries
 
 
-def read_env_file(text: str, environ: Mapping[str, str]) -> dict[str, str]:
+def read_env_file(
+    text: str, environ: Mapping[str, str], inherited: Mapping[str, str] | None = None
+) -> dict[str, str]:
     """Return the assignments of a ``.env`` file, interpolated as Compose interpolates them.
 
-    A reference resolves from the shell environment first, then from earlier assignments.
+    A reference resolves from the shell environment first, then from earlier assignments,
+    which ``inherited`` holds for the env files read before this one. ``NAME=value`` and
+    ``NAME: value`` both assign, and a leading byte order mark is ignored.
     """
-    values: dict[str, str] = {}
+    values: dict[str, str] = dict(inherited or {})
 
     def lookup(name: str) -> str | None:
         if name in environ:
             return environ[name]
         return values.get(name)
 
-    for entry in scan_env_entries(text):
-        if entry.separator == "=":
-            values[entry.name] = parse_value(entry.raw, lookup)
+    for entry in scan_env_entries(text.removeprefix("\ufeff")):
+        values[entry.name] = parse_value(entry.raw, lookup)
     return values
 
 
-def effective_value(name: str, env_file: Path, environ: Mapping[str, str]) -> str | None:
-    """Return ``name`` as Compose sees it, or None when it is not set anywhere."""
-    if name in environ:
-        return environ[name]
-    if not env_file.is_file():
-        return None
-    return read_env_file(env_file.read_text(encoding="utf-8"), environ).get(name)
+# The spellings of true that Compose accepts (Go's strconv.ParseBool); it rejects others.
+TRUE_VALUES = frozenset({"1", "t", "T", "true", "TRUE", "True"})
 
 
-def effective_backend(env_file: Path, environ: Mapping[str, str]) -> str | None:
-    """Return ``DEFAULT_BACKEND`` as Compose sees it, or None when it is not set anywhere."""
-    return effective_value("DEFAULT_BACKEND", env_file, environ)
+def _is_readable_env_file(path: Path) -> bool:
+    """Whether ``path`` exists and is no directory; ``/dev/null`` is a valid, empty env file."""
+    return path.exists() and not path.is_dir()
+
+
+class MissingEnvFileError(ValueError):
+    """``COMPOSE_ENV_FILES`` names a file that Compose cannot read."""
+
+
+def compose_env_files(project_dir: Path, environ: Mapping[str, str]) -> list[Path]:
+    """The env files Compose reads, in order; both variables count only in the shell.
+
+    ``COMPOSE_ENV_FILES`` replaces ``.env``, and ``COMPOSE_DISABLE_ENV_FILE`` drops only ``.env``.
+
+    Raises:
+        MissingEnvFileError: ``COMPOSE_ENV_FILES`` names a missing file, which Compose refuses
+            too. Only the default ``.env`` may be missing.
+    """
+    named = [name for name in environ.get("COMPOSE_ENV_FILES", "").split(",") if name]
+    if named:
+        missing = [name for name in named if not _is_readable_env_file(project_dir / name)]
+        if missing:
+            msg = (
+                f"COMPOSE_ENV_FILES names {', '.join(map(repr, missing))}, which is not a file in "
+                f"{project_dir.resolve()}. Create it, or remove it from COMPOSE_ENV_FILES; the "
+                "names are separated by commas without spaces."
+            )
+            raise MissingEnvFileError(msg)
+        return [project_dir / name for name in named]
+    if environ.get("COMPOSE_DISABLE_ENV_FILE") in TRUE_VALUES:
+        return []
+    return [project_dir / ".env"]
+
+
+def compose_environment(env_files: Sequence[Path], environ: Mapping[str, str]) -> dict[str, str]:
+    """The variables Compose sees: the env files, a later one winning, then the shell."""
+    values: dict[str, str] = {}
+    for path in env_files:
+        if _is_readable_env_file(path):
+            values = read_env_file(path.read_text(encoding="utf-8"), environ, values)
+    return {**values, **environ}
 
 
 def resolve_tasks_path(value: str, project_dir: Path) -> Path:
@@ -364,7 +401,7 @@ def unusable_tasks_path_error(name: str, value: str, project_dir: Path) -> str |
     return None
 
 
-def legacy_tasks_path_errors(env_file: Path, environ: Mapping[str, str]) -> list[str]:
+def legacy_tasks_path_errors(project_dir: Path, settings: Mapping[str, str]) -> list[str]:
     """Return a message when the task directory Compose mounts would hide the built-in tasks.
 
     That is the legacy ``src/qdash/workflow/calibtasks``, or a directory that is missing or
@@ -373,10 +410,8 @@ def legacy_tasks_path_errors(env_file: Path, environ: Mapping[str, str]) -> list
     Compose mounts ``${CALIB_TASKS_PATH:-${CALIBTASKS_PATH:-...}}``, so ``CALIBTASKS_PATH``
     counts only while ``CALIB_TASKS_PATH`` is unset or empty.
     """
-    # The project directory is where .env sits, even when .env links elsewhere.
-    project_dir = env_file.parent.resolve()
     for name in TASKS_PATH_VARIABLES:
-        value = effective_value(name, env_file, environ)
+        value = settings.get(name)
         if value is None or value == "":
             continue
         if is_legacy_tasks_path(value, project_dir):
@@ -477,51 +512,44 @@ LAYOUT_VARIABLES = frozenset(name for entry in LEGACY_DIRECTORIES for name in en
 UNSUPPORTED_SYNTAX_MESSAGE = (
     "{env_file} line {number}: {problem}, which this check cannot read the way Docker Compose "
     "does, so it cannot tell whether {name} keeps a directory of the layout before data/. "
-    "Write it as {name}=VALUE on one line, without a byte order mark."
+    "Write it as {name}=VALUE on one line."
 )
 
 
 def unsupported_layout_syntax_errors(env_file: Path) -> list[str]:
-    """Return a message for each layout variable that ``.env`` sets in a form not parsed here.
+    """Return a message for each layout variable that an env file sets in a form not parsed here.
 
-    That is a byte order mark before it, the YAML-like ``NAME: value`` form, or a quoted value
-    that spans lines. Other variables may use any of them: :func:`scan_env_entries` skips the
-    lines inside a multi-line value.
+    That is a quoted value that spans lines. Other variables may use one:
+    :func:`scan_env_entries` skips the lines inside it.
     """
     if not env_file.is_file():
         return []
-    text = env_file.read_text(encoding="utf-8")
-    bom = text.startswith("\ufeff")
-    errors: list[str] = []
-    for entry in scan_env_entries(text.removeprefix("\ufeff")):
-        if entry.name not in LAYOUT_VARIABLES:
-            continue
-        if bom and entry.number == 1:
-            problem = "a UTF-8 byte order mark precedes it"
-        elif entry.separator == ":":
-            problem = "it uses the NAME: value form"
-        elif entry.multiline:
-            problem = "its quoted value continues on the next line"
-        else:
-            continue
-        errors.append(
-            UNSUPPORTED_SYNTAX_MESSAGE.format(
-                env_file=env_file, number=entry.number, problem=problem, name=entry.name
-            )
+    text = env_file.read_text(encoding="utf-8").removeprefix("\ufeff")
+    return [
+        UNSUPPORTED_SYNTAX_MESSAGE.format(
+            env_file=env_file,
+            number=entry.number,
+            problem="its quoted value continues on the next line",
+            name=entry.name,
         )
-    return errors
+        for entry in scan_env_entries(text)
+        if entry.name in LAYOUT_VARIABLES and entry.multiline
+    ]
 
 
-def legacy_layout_errors(env_file: Path, environ: Mapping[str, str]) -> list[str]:
+def legacy_layout_errors(
+    project_dir: Path, env_files: Sequence[Path], settings: Mapping[str, str]
+) -> list[str]:
     """Return a message when a legacy data directory would be shadowed by its new default."""
-    syntax_errors = unsupported_layout_syntax_errors(env_file)
+    syntax_errors = [
+        error for path in env_files for error in unsupported_layout_syntax_errors(path)
+    ]
     if syntax_errors:
         return syntax_errors
-    project_dir = env_file.parent.resolve()
     findings: list[str] = []
     example: str | None = None
     for entry in LEGACY_DIRECTORIES:
-        if any(effective_value(name, env_file, environ) for name in entry.variables):
+        if any(settings.get(name) for name in entry.variables):
             continue
         target_occupied, _ = _occupied(project_dir / entry.target)
         if target_occupied:
@@ -530,7 +558,7 @@ def legacy_layout_errors(env_file: Path, environ: Mapping[str, str]) -> list[str
             occupied, unreadable = _occupied(project_dir / legacy)
             if not occupied:
                 continue
-            state = f" (cannot be read: {unreadable})" if unreadable else ""
+            state = f" (cannot be read: {unreadable})" if unreadable is not None else ""
             unset = " and ".join(entry.variables)
             findings.append(f"  ./{legacy}{state} -> ./{entry.target} ({unset} not set)")
             if example is None:
@@ -546,7 +574,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("--env-file", type=Path, default=Path(".env"))
+    parser.add_argument(
+        "--env-file",
+        type=Path,
+        help="read only this file, in its directory (default: the env files Compose reads here)",
+    )
     parser.add_argument(
         "--skip-default-backend",
         action="store_true",
@@ -554,10 +586,22 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--prebuilt", action="store_true", help="check the standard release images")
     args = parser.parse_args(argv)
-    errors = legacy_tasks_path_errors(args.env_file, os.environ)
-    errors += legacy_layout_errors(args.env_file, os.environ)
+    if args.env_file is None:
+        project_dir = Path.cwd()
+        try:
+            env_files = compose_env_files(project_dir, os.environ)
+        except MissingEnvFileError as err:
+            sys.stderr.write(f"{err}\n")
+            return 1
+    else:
+        # The project directory is where .env sits, even when .env links elsewhere.
+        project_dir = args.env_file.parent.resolve()
+        env_files = [args.env_file]
+    settings = compose_environment(env_files, os.environ)
+    errors = legacy_tasks_path_errors(project_dir, settings)
+    errors += legacy_layout_errors(project_dir, env_files, settings)
     if not args.skip_default_backend:
-        backend = effective_backend(args.env_file, os.environ)
+        backend = settings.get("DEFAULT_BACKEND")
         if backend == RETIRED_BACKEND:
             errors.insert(0, MESSAGE)
         elif args.prebuilt and backend == "qubex_emulator":

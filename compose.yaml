@@ -1,9 +1,16 @@
+# The shared QDash runtime topology: published images, no builds, and no source mounts.
+# deploy/compose.build.yaml layers the source builds and the checkout-only mounts over it; the
+# source tasks (`task deploy-local`, `task deploy`) run both:
+#   docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build
 name: ${ENV:-default}
 # Services that read .env and join custom_net (not caddy, the isolated runners, or tunnel).
 x-qdash-service: &qdash-service
   restart: always
+  # Optional so Compose can render the stack before .env exists; the stack itself needs .env
+  # for MONGO_VERSION, the administrator account, and integrations.
   env_file:
-    - .env
+    - path: .env
+      required: false
   networks:
     - custom_net
 x-mongo-credentials: &mongo-credentials
@@ -22,8 +29,7 @@ x-workflow-environment: &workflow-environment
   CALIB_DATA_PATH: /app/calib_data
   QDASH_CONFIG_DIR: /app/config
   # Files under the host QDASH_CONFIG_OVERRIDE_DIR (default ./config.d, git-ignored; the
-  # legacy QDASH_CONFIG_OVERRIDE_PATH still works) are merged over ./config, as
-  # deploy/compose.yaml merges them over the image's config.
+  # legacy QDASH_CONFIG_OVERRIDE_PATH still works) are merged over the image's /app/config.
   QDASH_CONFIG_OVERRIDE_DIR: /app/config.d
   # .env names the host Qubex tree in QUBEX_CONFIG_PATH (or the legacy CONFIG_PATH), mounted
   # here; the legacy name is blanked so neither host path reaches the containers.
@@ -54,11 +60,7 @@ services:
   caddy:
     # The only published port: / UI, /api API, /prefect Prefect. The image holds the built
     # UI and config/caddy/Caddyfile (ui/Dockerfile).
-    build:
-      context: .
-      dockerfile: ./ui/Dockerfile
-    # Rebuild on every `up` so `git pull && up -d` never serves a stale UI (cached when unchanged).
-    pull_policy: build
+    image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-ui:${QDASH_VERSION:-latest}
     restart: always
     environment:
       QDASH_API_UPSTREAM: api:${API_PORT:-5715}
@@ -127,16 +129,8 @@ services:
         condition: service_healthy
   user-flow-worker:
     <<: *qdash-service
-    # The worker target of the root Dockerfile: the installed qdash wheels with the workspace
-    # plugins; no source is mounted, so a source change needs `docker compose up -d --build`.
-    # QDASH_VERSION, when set, versions the qdash wheels (PEP 440, for example 1.13.0).
-    build:
-      context: .
-      dockerfile: ./Dockerfile
-      target: worker
-      args:
-        QDASH_VERSION: ${QDASH_VERSION:-}
-        QDASH_DEFAULT_BACKEND: ${DEFAULT_BACKEND:-}
+    # The image's CMD (`qdash worker start`) runs the Prefect worker that executes calibrations.
+    image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-workflow:${QDASH_VERSION:-latest}
     depends_on:
       prefect-server:
         condition: service_started
@@ -149,11 +143,8 @@ services:
       # - ./plugins/calibtasks:/app/plugins/calibtasks:ro
       - ${CALIB_DATA_PATH:-./data/calib}:/app/calib_data
       - ${QUBEX_CONFIG_PATH:-${CONFIG_PATH:-./data/plugins/qubex}}:/app/config/qubex-config # Qubex backend configuration repository/data
-      - ./config:/app/config # QDash app/domain/agent config files
       - ${QDASH_CONFIG_OVERRIDE_DIR:-${QDASH_CONFIG_OVERRIDE_PATH:-./config.d}}:/app/config.d:ro # Site config overrides
-      - ${QUELWARE_CLIENT_PATH:-${HOME}/.config/quelware-client}:/root/.config/quelware-client # quelware-client PAT path
       - worker-logs:/app/logs
-    command: ["qdash", "worker", "start"]
     # Cap the container's memory so a runaway parallel step is OOM-killed inside the
     # container instead of exhausting the host. Compose rejects an empty value, so set a
     # size here only when you need one (for example 48g on a 64 GB host):
@@ -175,35 +166,19 @@ services:
       QDASH_MONGO_MAX_POOL_SIZE: ${QDASH_MONGO_MAX_POOL_SIZE:-10}
   api:
     <<: *qdash-service
-    # The api target of the root Dockerfile: the installed qdash wheels; no source is mounted,
-    # so a source change needs `docker compose up -d --build`.
-    build:
-      context: .
-      dockerfile: ./Dockerfile
-      target: api
-      args:
-        QDASH_VERSION: ${QDASH_VERSION:-}
-        QDASH_DEFAULT_BACKEND: ${DEFAULT_BACKEND:-}
+    # The image's CMD (`qdash server start --external --server gunicorn`) applies pending
+    # migrations, then runs gunicorn; API_PORT, API_WORKERS, and API_LOG_LEVEL below configure it.
+    image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-api:${QDASH_VERSION:-latest}
     volumes:
-      - ./config:/app/config # QDash app/domain/agent config files
       - ${QDASH_CONFIG_OVERRIDE_DIR:-${QDASH_CONFIG_OVERRIDE_PATH:-./config.d}}:/app/config.d:ro # Site config overrides
       - ${CALIB_DATA_PATH:-./data/calib}:/app/calib_data
       - ${QUBEX_CONFIG_PATH:-${CONFIG_PATH:-./data/plugins/qubex}}:/app/config/qubex-config # Qubex backend configuration repository/data
       - api-logs:/app/logs
       - agent-runtime-auth:/run/agent-runtime-auth:ro # Written by agent-runtime
       - metric-runner-socket:/run/metric-runner:ro
-      # Read-only source the Agent searches when investigating a failure. The API serves
-      # built-in task metadata from its packaged catalog manifest and reads task sources
-      # only from a custom CALIB_TASKS_PATH, through this mount (see environment below).
-      - ./src/qdash:/app/source/qdash:ro
-      - ${CALIB_TASKS_PATH:-${CALIBTASKS_PATH:-./src/qdash/workflow/calibtasks}}:/app/source/qdash/workflow/calibtasks:ro
       # Custom calibration tasks the catalog lists next to the built-in ones (also in
       # user-flow-worker); set CALIB_TASKS_EXTRA_PATHS=/app/plugins/calibtasks in .env:
       # - ./plugins/calibtasks:/app/plugins/calibtasks:ro
-    # Migrations first, then gunicorn, as in the image's CMD; trust Caddy's X-Forwarded-Proto.
-    # New code needs a rebuild (`task restart-api`); for hot reload, run the API on the host
-    # (`mise run dev`).
-    command: ["qdash", "server", "start", "--external", "--no-ui", "--no-banner", "--server", "gunicorn", "--host", "0.0.0.0", "--port", "${API_PORT:-5715}", "--workers", "${API_WORKERS:-4}", "--forwarded-allow-ips", "*", "--log-level", "${API_LOG_LEVEL:-info}"]
     # GET /health answers only after migrations; start_period allows a long migration.
     # ProxyHandler({}) ignores HTTP(S)_PROXY from .env, which would route 127.0.0.1 away.
     healthcheck:
@@ -221,22 +196,19 @@ services:
         condition: service_started
     environment:
       <<: *workflow-environment
+      # Interpolated, so a shell value wins over .env here as it does for Caddy's upstream and
+      # the health check. API_LOG_LEVEL is gunicorn's own level; LOG_LEVEL sets the QDash logs.
+      API_PORT: ${API_PORT:-5715}
+      API_WORKERS: ${API_WORKERS:-4}
+      API_LOG_LEVEL: ${API_LOG_LEVEL:-info}
       PI_AGENT_RUNTIME_URL: http://agent-runtime:${AGENT_RUNTIME_PORT:-8002}
       AGENT_RUNTIME_TOKEN: ${AGENT_RUNTIME_TOKEN:-}
-      # Point the task catalog at the mounted custom task directory only when one is set;
-      # empty, the API uses its built-in manifest. CALTASKS_PATH carries the legacy name.
-      CALIB_TASKS_PATH: ${CALIB_TASKS_PATH:+/app/source/qdash/workflow/calibtasks}
-      CALTASKS_PATH: ${CALIBTASKS_PATH:+/app/source/qdash/workflow/calibtasks}
   agent-runtime:
-    # Pi Agent Runtime backing Agent chat and figure analysis.
+    # --profile agent: the Pi Agent Runtime backing Agent chat and figure analysis.
     <<: *qdash-service
-    build:
-      context: .
-      dockerfile: ./agent-runtime/Dockerfile
+    image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-agent-runtime:${QDASH_VERSION:-latest}
+    profiles: [agent]
     volumes:
-      - ./agent-runtime/src:/app/agent-runtime/src
-      - ./agent-runtime/sandbox:/app/agent-runtime/sandbox # Hello protocol shared with agent-sandbox
-      - ./config:/app/config # Read for agent language and model settings only
       - ${QDASH_CONFIG_OVERRIDE_DIR:-${QDASH_CONFIG_OVERRIDE_PATH:-./config.d}}:/app/config.d:ro # Site config overrides
       - agent-runtime-state:/app/state
       - agent-runtime-auth:/run/agent-runtime-auth # Writable: the runtime creates the credential
@@ -282,9 +254,8 @@ services:
   agent-sandbox:
     # Agent workspace: no network, no credentials (developer-guide/agent/workspace.mdx).
     <<: *isolated-runner
-    build:
-      context: .
-      dockerfile: ./agent-runtime/sandbox/Dockerfile
+    image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-agent-sandbox:${QDASH_VERSION:-latest}
+    profiles: [agent]
     tmpfs:
       - /tmp
     volumes:
@@ -299,16 +270,12 @@ services:
   metric-runner:
     # API metric scripts: no network, no credentials (architecture/metric-scripts.mdx).
     <<: *isolated-runner
-    build:
-      context: .
-      dockerfile: ./agent-runtime/metric-runner/Dockerfile
+    image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-metric-runner:${QDASH_VERSION:-latest}
     # Job directories; tmpfs pages count against the memory limit.
     tmpfs:
       - /tmp:size=${METRIC_RUNNER_TMPFS_SIZE:-256m}
     volumes:
       - metric-runner-socket:/run/metric-runner
-      # Live metric worker source; production images build it in.
-      - ./src/qdash/api/metric_runtime:/app/metric-runtime/qdash/api/metric_runtime:ro
     environment:
       # Budget: CONCURRENCY x (MAX_MEMORY_MB + 128) + 128 + TMPFS_SIZE <= MEMORY_LIMIT (MiB).
       - METRIC_RUNNER_CONCURRENCY=${METRIC_RUNNER_CONCURRENCY:-2}
@@ -326,7 +293,8 @@ services:
     image: cloudflare/cloudflared:2026.10.3
     restart: unless-stopped
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
       QDASH_PORT: ${QDASH_PORT:-${UI_PORT:-5714}}
     command:

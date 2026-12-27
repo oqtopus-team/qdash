@@ -1,5 +1,5 @@
 """publish-images.yml builds exactly the images deploy/compose.yaml runs, from the Dockerfiles
-and targets the development compose.yaml builds them with, and the worker bases a custom
+and targets deploy/compose.build.yaml builds them with, and the worker bases a custom
 backend's worker starts FROM, on each supported Python, for linux/amd64 and linux/arm64. The
 root Dockerfile builds qdash-api, qdash-workflow, and the worker bases from wheels versioned
 with the run's PEP 440 version.
@@ -45,8 +45,15 @@ PLUGIN_BASE_ARG = re.compile(
 )
 
 
+class ComposeLoader(yaml.SafeLoader):
+    """SafeLoader that reads Compose's ``!reset`` tag, which drops a value, as None."""
+
+
+ComposeLoader.add_constructor("!reset", lambda _loader, _node: None)
+
+
 def _load(path: Path) -> dict[Any, Any]:
-    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    data = yaml.load(path.read_text(encoding="utf-8"), Loader=ComposeLoader)  # noqa: S506
     assert isinstance(data, dict), path
     return data
 
@@ -75,9 +82,9 @@ def _build_matrix() -> dict[str, tuple[str, str | None]]:
 
 
 def _published_dockerfiles() -> dict[str, tuple[str, str | None]]:
-    """Each QDash image of deploy/compose.yaml and the Dockerfile and target compose.yaml builds."""
+    """Each QDash image of deploy/compose.yaml, with the Dockerfile and target that build it."""
     deployed = _load(REPO_ROOT / "deploy/compose.yaml")["services"]
-    built = _load(REPO_ROOT / "compose.yaml")["services"]
+    built = _load(REPO_ROOT / "deploy/compose.build.yaml")["services"]
     result: dict[str, tuple[str, str | None]] = {}
     for service, spec in deployed.items():
         match = IMAGE_NAME.search(str(spec.get("image", "")))

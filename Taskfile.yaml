@@ -16,13 +16,14 @@ tasks:
     cmds:
       - task -l
 
+  # The source tasks run Compose through scripts/source_compose.py: compose.yaml with
+  # deploy/compose.build.yaml, then compose.override.yaml when present; COMPOSE_FILE wins.
   restart-api:
-    dir: "{{.USER_WORKING_DIR}}"
     cmds:
       - echo "Rebuilding and restarting API service..."
       # The image carries the installed qdash wheel, so new code needs a rebuild.
       # --force-recreate also restarts it when only mounted settings changed.
-      - docker compose up -d --build --force-recreate api
+      - python3 "{{.ROOT_DIR}}/scripts/source_compose.py" up -d --build --force-recreate api
     desc: Rebuild and restart the API service
 
   generate:
@@ -110,47 +111,13 @@ tasks:
 
   knowledge-pull:
     desc: Pull task-knowledge.json from the knowledge repository (KNOWLEDGE_REPO_URL)
-    dotenv: [.env]
     cmds:
-      - |
-        KNOWLEDGE_DIR="config/task-knowledge"
-        if [ -z "$KNOWLEDGE_REPO_URL" ]; then
-          echo "KNOWLEDGE_REPO_URL not set, skipping pull"
-          exit 0
-        fi
-        # Credentials go through a one-shot credential helper, never into the
-        # remote URL: a URL with a token embedded is written to .git/config and
-        # stays there in plain text.
-        git_auth() {
-          if [ -n "$GITHUB_USER" ] && [ -n "$GITHUB_TOKEN" ]; then
-            git -c credential.helper= \
-              -c "credential.helper=!f() { echo username=$GITHUB_USER; echo password=$GITHUB_TOKEN; }; f" "$@"
-          else
-            git "$@"
-          fi
-        }
-        # Clone or pull
-        if [ -d "$KNOWLEDGE_DIR/.git" ]; then
-          echo "Pulling latest from $KNOWLEDGE_REPO_URL..."
-          # Also scrubs a token that an earlier version of this task embedded.
-          git -C "$KNOWLEDGE_DIR" remote set-url origin "$KNOWLEDGE_REPO_URL"
-          git_auth -C "$KNOWLEDGE_DIR" fetch origin && git -C "$KNOWLEDGE_DIR" reset --hard origin/main || {
-            echo "Pull failed, re-cloning..."
-            rm -rf "$KNOWLEDGE_DIR"
-            git_auth clone --depth 1 "$KNOWLEDGE_REPO_URL" "$KNOWLEDGE_DIR"
-          }
-        else
-          echo "Cloning $KNOWLEDGE_REPO_URL..."
-          rm -rf "$KNOWLEDGE_DIR"
-          mkdir -p config
-          git_auth clone --depth 1 "$KNOWLEDGE_REPO_URL" "$KNOWLEDGE_DIR"
-        fi
-        # Verify JSON exists in the cloned repo
-        if [ -f "$KNOWLEDGE_DIR/task-knowledge.json" ]; then
-          echo "task-knowledge.json ready ($(du -h "$KNOWLEDGE_DIR/task-knowledge.json" | cut -f1))"
-        else
-          echo "WARNING: task-knowledge.json not found in repo; it will be generated on next PR merge" >&2
-        fi
+      # Not dotenv: Task cannot read an .env with a byte order mark, and would ignore
+      # COMPOSE_ENV_FILES and COMPOSE_DISABLE_ENV_FILE.
+      - >-
+        python3 "{{.ROOT_DIR}}/scripts/run_with_compose_env.py"
+        KNOWLEDGE_REPO_URL GITHUB_USER GITHUB_TOKEN --
+        sh "{{.ROOT_DIR}}/scripts/knowledge-pull.sh"
 
   docs:
     dir: docs
@@ -864,12 +831,12 @@ tasks:
   build-api:
     cmds:
       - task: check-locks
-      - docker compose build --no-cache api
+      - python3 "{{.ROOT_DIR}}/scripts/source_compose.py" build --no-cache api
 
   build-workflow:
     cmds:
       - task: check-locks
-      - docker compose build --no-cache user-flow-worker
+      - python3 "{{.ROOT_DIR}}/scripts/source_compose.py" build --no-cache user-flow-worker
 
   migrate-layout:
     desc: >-
@@ -918,7 +885,7 @@ tasks:
       - task: check-deploy-config
       - task: knowledge-pull
       # --remove-orphans stops the containers of services a release renamed or removed.
-      - docker compose up -d --build --remove-orphans
+      - python3 "{{.ROOT_DIR}}/scripts/source_compose.py" up -d --build --remove-orphans
     desc: Deploy the full Docker Compose stack from source
 
   deploy-image:
@@ -940,7 +907,7 @@ tasks:
       - task: check-plugins-config
       - task: check-calib-tasks-path
       - task: knowledge-pull
-      - docker compose up -d --build --remove-orphans
+      - python3 "{{.ROOT_DIR}}/scripts/source_compose.py" up -d --build --remove-orphans
     desc: Deploy the application locally with the Qubex emulator backend
 
   deploy-local-emulator-down:
@@ -948,7 +915,7 @@ tasks:
       # The same Compose project as deploy-local-emulator, so this stops that stack.
       ENV: dev-fake
     cmds:
-      - docker compose down
+      - python3 "{{.ROOT_DIR}}/scripts/source_compose.py" down
     desc: Stop the local Qubex emulator Docker Compose stack
 
   dev-ui:
@@ -957,14 +924,14 @@ tasks:
     cmds:
       - bun run dev
 
+  # No dotenv here: it would put .env into the shell, where it wins over the env files that
+  # COMPOSE_ENV_FILES or COMPOSE_DISABLE_ENV_FILE select.
   deploy:
-    dotenv: [.env]
     cmds:
       - task: check-deploy-config
       - task: knowledge-pull
       # The API applies migrations before it reports healthy and the worker waits for it,
       # so no restart follows; one would run the migrations again.
-      - |
-        COMPOSE_PROFILES="${COMPOSE_PROFILES:+${COMPOSE_PROFILES},}tunnel" \
-          docker compose up -d --build --remove-orphans
+      # --add-profile keeps the operator's COMPOSE_PROFILES, which Compose's --profile replaces.
+      - python3 "{{.ROOT_DIR}}/scripts/source_compose.py" --add-profile tunnel up -d --build --remove-orphans
     desc: Deploy the application with Docker Compose

@@ -66,7 +66,7 @@ def test_the_container_path_is_read_from_a_legacy_root(
 
 
 def test_the_compose_source_mount_is_a_default_legacy_root() -> None:
-    """compose.yaml mounts src/qdash only at /app/source/qdash once the API runs a wheel."""
+    """deploy/compose.build.yaml mounts src/qdash only at /app/source/qdash once the API runs a wheel."""
     assert [root.as_posix() for root in LEGACY_USER_FLOW_ROOTS] == [
         "/app/qdash/workflow/user_flows",
         "/app/source/qdash/workflow/user_flows",

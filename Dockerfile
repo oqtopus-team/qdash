@@ -225,8 +225,9 @@ ENV QDASH_SOURCE_ROOT=/app/source/qdash
 ENV AGENT_RUNTIME_TOKEN_FILE=/run/agent-runtime-auth/token
 
 # Pending database migrations run first, once; `qdash` then execs gunicorn, which binds API_PORT
-# (default 5715) with API_WORKERS workers (default 4). This is CMD, not an ENTRYPOINT, so one-off
-# commands (`docker compose run --rm api ...`) skip the migrations.
+# (default 5715) with API_WORKERS workers (default 4) and logs at API_LOG_LEVEL (default info).
+# This is CMD, not an ENTRYPOINT, so one-off commands (`docker compose run --rm api ...`) skip the
+# migrations.
 CMD ["qdash", "server", "start", "--external", "--no-ui", "--no-banner", "--server", "gunicorn", "--host", "0.0.0.0", "--forwarded-allow-ips", "*"]
 
 # worker-base: QDash core, the SDKs, and the default config without the workspace plugins.

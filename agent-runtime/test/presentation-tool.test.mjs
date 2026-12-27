@@ -185,7 +185,11 @@ test("compose hardcodes no classifier endpoint: its URL and token come from .env
   const compose = readFileSync(new URL("../../compose.yaml", import.meta.url), "utf8");
   // Resolve `<<: *qdash-service` the way Compose does, so the inherited env_file counts.
   const services = parse(compose, { merge: true }).services;
-  assert.ok(services["agent-runtime"].env_file.includes(".env"));
+  // An entry is a path or `{ path, required }`.
+  const envFiles = [services["agent-runtime"].env_file]
+    .flat()
+    .map((entry) => (typeof entry === "string" ? entry : entry?.path));
+  assert.ok(envFiles.includes(".env"));
   for (const [name, service] of Object.entries(services)) {
     const environment = Array.isArray(service.environment)
       ? service.environment.map((entry) => String(entry).split("=", 1)[0])

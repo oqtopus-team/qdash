@@ -39,6 +39,7 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Any]]:
     )
     monkeypatch.delenv("API_PORT", raising=False)
     monkeypatch.delenv("API_WORKERS", raising=False)
+    monkeypatch.delenv("API_LOG_LEVEL", raising=False)
     # start_server exports QDASH_UI_DIR; setenv first so the variable is restored.
     monkeypatch.setenv("QDASH_UI_DIR", "")
     monkeypatch.delenv("QDASH_UI_DIR")
@@ -289,7 +290,53 @@ def test_an_invalid_api_workers_fails_before_migrations(
     assert calls == []
 
 
-def test_gunicorn_options_are_passed_only_when_given() -> None:
+@pytest.mark.parametrize(
+    ("log_level", "environ", "expected"),
+    [
+        (None, {}, None),
+        (None, {"API_LOG_LEVEL": "debug"}, "debug"),
+        (None, {"API_LOG_LEVEL": " warning "}, "warning"),
+        (None, {"API_LOG_LEVEL": ""}, None),
+        (None, {"API_LOG_LEVEL": "  "}, None),
+        ("error", {"API_LOG_LEVEL": "debug"}, "error"),
+        ("error", {}, "error"),
+        # LOG_LEVEL is the level of the QDash logs, not gunicorn's.
+        (None, {"LOG_LEVEL": "DEBUG"}, None),
+        (None, {"LOG_LEVEL": "DEBUG", "API_LOG_LEVEL": "warning"}, "warning"),
+    ],
+)
+def test_gunicorn_log_level(
+    monkeypatch: pytest.MonkeyPatch,
+    log_level: str | None,
+    environ: dict[str, str],
+    expected: str | None,
+) -> None:
+    """--log-level, else API_LOG_LEVEL, else gunicorn's own default."""
+    options = _gunicorn(log_level=log_level)
+    assert server.gunicorn_log_level(options, environ) == expected
+
+    for name in ("API_LOG_LEVEL", "LOG_LEVEL"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in environ.items():
+        monkeypatch.setenv(name, value)
+    argv = server.gunicorn_argv(options)
+    passed = argv[argv.index("--log-level") + 1] if "--log-level" in argv else None
+    assert passed == expected
+
+
+def test_uvicorn_ignores_api_log_level(
+    calls: list[tuple[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Compose's API_LOG_LEVEL in a shared .env neither fails nor changes the native server."""
+    monkeypatch.setenv("API_LOG_LEVEL", "debug")
+    server.start_server(ServerOptions())
+    (_app, kwargs) = calls[-1][1]
+    assert calls[-1][0] == "uvicorn"
+    assert "log_level" not in kwargs
+
+
+def test_gunicorn_options_are_passed_only_when_given(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("API_LOG_LEVEL", raising=False)
     argv = server.gunicorn_argv(_gunicorn())
     assert not [arg for arg in argv if arg.startswith(("--forwarded-allow-ips", "--log-level"))]
     argv = server.gunicorn_argv(_gunicorn(log_level="debug"))
@@ -345,7 +392,7 @@ def test_bad_numbers_are_usage_errors_before_migrations(
     variable: str,
     value: str,
 ) -> None:
-    """compose.yaml passes the variables as options and the image reads them: one rule."""
+    """The options and the variables compose.yaml passes to the image follow one rule."""
     if source == "environment" and variable == "API_WORKERS" and not server_args:
         pytest.skip("uvicorn does not read API_WORKERS")
     argv = ["server", "start", "--external", "--no-ui", "--no-banner", *server_args]

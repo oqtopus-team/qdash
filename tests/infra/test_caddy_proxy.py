@@ -3,7 +3,7 @@
 Most tests run Caddyfile.dev, whose UI is a proxy, so a mock UI server sees what reaches
 it; the routes they check come from Caddyfile.common, which the production Caddyfile
 imports too. Mock UI, API and Prefect servers check routing and the Prefect access gate.
-The QDash API, served by the gunicorn command of compose.yaml, checks the redirects
+The QDash API, served by the gunicorn command of the API image, checks the redirects
 browsers get. The production Caddyfile serves a stand-in build of the UI from a local
 directory. These tests need a Caddy executable (``CADDY_BIN`` or ``caddy`` on ``PATH``)
 and skip without one. The Caddyfiles run unchanged, as in the image and in
@@ -342,12 +342,36 @@ def compose_defaults(argument: str) -> str:
     return re.sub(r"\$\{\w+:-([^}]*)\}", r"\1", argument)
 
 
+API_SERVER_ENVS = ("API_PORT", "API_WORKERS", "API_LOG_LEVEL")
+
+
+def image_api_command() -> list[str]:
+    """The ``CMD`` of the Dockerfile's ``api`` stage, which compose.yaml does not replace."""
+    text = (REPO_ROOT / "Dockerfile").read_text()
+    stage = re.search(r"^FROM \S+ AS api$(.*?)(?=^FROM )", text, flags=re.MULTILINE | re.DOTALL)
+    assert stage is not None
+    (command,) = re.findall(r"^CMD (\[.*\])$", stage.group(1), flags=re.MULTILINE)
+    return [str(argument) for argument in json.loads(command)]
+
+
+def api_server_argv(environ: dict[str, str]) -> list[str]:
+    """The gunicorn command the API image execs with only these API server variables set."""
+    program, *arguments = image_api_command()
+    assert program == "qdash"
+    options = cli_server._server_options(cli._parser().parse_args(arguments))
+    with pytest.MonkeyPatch.context() as patch:
+        for name in API_SERVER_ENVS:
+            patch.delenv(name, raising=False)
+        for name, value in environ.items():
+            patch.setenv(name, value)
+        return gunicorn_argv(options)
+
+
 def compose_server_argv() -> list[str]:
     """The gunicorn command compose.yaml's api service execs, with unset variables at defaults."""
     compose = yaml.safe_load((REPO_ROOT / "compose.yaml").read_text())
-    program, *arguments = [compose_defaults(a) for a in compose["services"]["api"]["command"]]
-    assert program == "qdash"
-    return gunicorn_argv(cli_server._server_options(cli._parser().parse_args(arguments)))
+    settings = compose_environment(compose["services"]["api"])
+    return api_server_argv({name: compose_defaults(settings[name]) for name in API_SERVER_ENVS})
 
 
 def compose_api_command(module: str, port: int) -> list[str]:
@@ -372,14 +396,23 @@ def test_compose_api_command_runs_one_local_gunicorn_worker() -> None:
 def test_compose_api_server_runs_without_reload_at_info_level() -> None:
     """The deployed API neither watches files nor logs at debug unless configured to."""
     compose = yaml.safe_load((REPO_ROOT / "compose.yaml").read_text())
-    raw = compose["services"]["api"]["command"]
+    api = compose["services"]["api"]
+    settings = compose_environment(api)
     command = compose_server_argv()
 
-    assert "--reload" not in raw
-    assert raw[raw.index("--workers") + 1] == "${API_WORKERS:-4}"
-    assert raw[raw.index("--log-level") + 1] == "${API_LOG_LEVEL:-info}"
+    assert "command" not in api
+    assert "--reload" not in image_api_command()
+    assert settings["API_WORKERS"] == "${API_WORKERS:-4}"
+    assert settings["API_LOG_LEVEL"] == "${API_LOG_LEVEL:-info}"
     assert command[command.index("--workers") + 1] == "4"
     assert command[command.index("--log-level") + 1] == "info"
+
+
+def test_api_log_level_sets_the_level_of_the_image_command() -> None:
+    """Without API_LOG_LEVEL, gunicorn keeps its own default, which is info too."""
+    assert "--log-level" not in api_server_argv({})
+    command = api_server_argv({"API_LOG_LEVEL": "debug"})
+    assert command[command.index("--log-level") + 1] == "debug"
 
 
 def test_compose_defaults_resolves_unset_variables() -> None:
@@ -425,7 +458,7 @@ app.router.lifespan_context = no_database
 
 @pytest.fixture(scope="module")
 def api_server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[int]:
-    """Serve the QDash API with the server command and options of compose.yaml."""
+    """Serve the QDash API with the image's server command and the settings of compose.yaml."""
     caddy_executable()
     tmp_path = tmp_path_factory.mktemp("api")
     (tmp_path / "caddy_test_api.py").write_text(API_MODULE)

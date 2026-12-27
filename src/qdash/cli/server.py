@@ -752,7 +752,10 @@ def add_server_parser(commands: argparse._SubParsersAction[Any]) -> None:
     server_start.add_argument(
         "--log-level",
         metavar="LEVEL",
-        help="log level of gunicorn itself; needs --server gunicorn (default: info)",
+        help=(
+            "log level of gunicorn itself; needs --server gunicorn "
+            "(default: $API_LOG_LEVEL or info)"
+        ),
     )
     server_start.add_argument(
         "--reload",

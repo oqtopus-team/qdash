@@ -90,6 +90,7 @@ interactive check, [install pi](/reference/pi-qdash/#configuration), run `task b
 and launch `pi -e ./packages/pi-qdash` or `pi -e ./packages/pi-qcaleval` (`task pi-local` selects
 the configured Agent chat model).
 
-Rebuild the web runtime with `docker compose up -d --build agent-runtime`. Verify tool exposure,
+Rebuild the web runtime with
+`docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build agent-runtime`. Verify tool exposure,
 argument validation, project scope, approvals, and result rendering in the affected hosts.
 [Pi Packages](/developer-guide/agent/packages/) covers packaging and releases.
