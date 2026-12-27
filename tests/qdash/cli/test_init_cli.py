@@ -11,11 +11,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from qdash.runtime import cli
-from qdash.runtime.config_cli import run_validate
-from qdash.runtime.config_view import ConfigOptions
-from qdash.runtime.env_file import load_env_file
-from qdash.runtime.init_cli import (
+from qdash.cli import main as cli
+from qdash.cli.config import run_validate
+from qdash.cli.init import (
     EXIT_OK,
     EXIT_USAGE,
     InitOptions,
@@ -25,6 +23,8 @@ from qdash.runtime.init_cli import (
     run_init,
     scaffold,
 )
+from qdash.runtime.config_view import ConfigOptions
+from qdash.runtime.env_file import load_env_file
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -410,7 +410,7 @@ def test_the_command_line_parses_every_option(
         seen.append(options)
         return EXIT_OK
 
-    monkeypatch.setattr("qdash.runtime.init_cli.run_init", record)
+    monkeypatch.setattr("qdash.cli.init.run_init", record)
     argv = [
         "server", "init", "--home", "h", "--env-file", "e", "--port", "1", "--backend", "b",
         "--env", "x", "--client-url", "http://u", "--force", "-y",
@@ -563,7 +563,7 @@ def test_a_failed_write_leaves_no_partial_file(
     def fail(_descriptor: int, _data: object) -> int:
         raise OSError(28, "No space left on device")
 
-    monkeypatch.setattr("qdash.runtime.init_cli.os.write", fail)
+    monkeypatch.setattr("qdash.cli.init.os.write", fail)
     for force in (False, True):
         status, _out, err = _init(tmp_path, InitOptions(home="home", force=force))
         assert status == 1

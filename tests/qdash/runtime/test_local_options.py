@@ -125,7 +125,7 @@ def test_an_invalid_api_port_is_an_options_error(value: str, ephemeral: bool) ->
 def test_an_invalid_api_port_is_a_usage_error_on_the_command_line(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from qdash.runtime import cli
+    from qdash.cli import main as cli
 
     monkeypatch.setenv("API_PORT", "invalid")
     assert cli.main(["server", "start", "--home", str(tmp_path)]) == cli.EXIT_USAGE
@@ -172,7 +172,7 @@ def test_an_ipv6_api_host_gets_a_bracketed_url_but_a_bare_bind_address(
 def test_the_external_banner_brackets_an_ipv6_host(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from qdash.runtime import cli
+    from qdash.cli import main as cli
 
     monkeypatch.setattr("qdash.runtime.server.start_server", lambda _options: None)
     assert cli.main(["server", "start", "--external", "--host", "::1", "--port", "8080"]) == 0

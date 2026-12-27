@@ -20,6 +20,8 @@ from typing import TYPE_CHECKING
 import pytest
 import yaml
 
+from qdash.cli import init as init_cli
+from qdash.cli.config import run_validate
 from qdash.common.config.agent_profile import AGENT_CONFIG_DIRNAME, LEGACY_AGENT_CONFIG_DIRNAME
 from qdash.common.config.loader import PLUGIN_OVERRIDE_DIR, ConfigLoader
 from qdash.common.config.topology import (
@@ -29,9 +31,7 @@ from qdash.common.config.topology import (
     load_topology,
 )
 from qdash.common.env_registry import ENV_VARS, legacy_env_names
-from qdash.runtime import init_cli
 from qdash.runtime.child_env import is_provider_env
-from qdash.runtime.config_cli import run_validate
 from qdash.runtime.config_view import ConfigOptions
 
 if TYPE_CHECKING:
@@ -153,7 +153,8 @@ def test_importing_the_scaffold_loads_no_configuration_code() -> None:
     """
     code = (
         "import json, sys\n"
-        "from qdash.runtime import init_cli, named_instances\n"
+        "from qdash.cli import init\n"
+        "from qdash.runtime import named_instances\n"
         "heavy = ('qdash.common.config', 'pydantic', 'yaml')\n"
         "print(json.dumps([name for name in heavy if name in sys.modules]))\n"
     )
@@ -165,7 +166,7 @@ def test_importing_the_scaffold_loads_no_configuration_code() -> None:
 
 def test_every_overridable_config_directory_is_scaffolded() -> None:
     assert _unscaffolded(CONFIG_DIR) == [], (
-        "add the directory to qdash.runtime.init_cli.SCAFFOLD_OVERRIDE_SUBDIRS, or to "
+        "add the directory to qdash.cli.init.SCAFFOLD_OVERRIDE_SUBDIRS, or to "
         "NOT_SCAFFOLDED with the reason users do not override it in config.d/"
     )
 
@@ -299,7 +300,7 @@ def test_the_env_template_covers_the_compose_example(tmp_path: Path) -> None:
     example = _env_names((REPO_ROOT / ".env.example").read_text(encoding="utf-8"))
     template = _env_names(_template(tmp_path))
     assert sorted(example - template) == sorted(EXAMPLE_ONLY_ENVS), (
-        "add the variable of .env.example to qdash.runtime.init_cli.render_env_file, or to "
+        "add the variable of .env.example to qdash.cli.init.render_env_file, or to "
         "EXAMPLE_ONLY_ENVS with the reason a native instance does not use it"
     )
     assert sorted(template - example) == sorted(TEMPLATE_ONLY_ENVS)

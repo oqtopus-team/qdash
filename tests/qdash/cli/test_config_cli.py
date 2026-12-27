@@ -10,10 +10,11 @@ from typing import Any
 
 import pytest
 
+from qdash.cli import main as cli
+from qdash.cli.config import run_validate, run_view
 from qdash.common.env_registry import REDACTED
 from qdash.plugin_sdk import resolve_plugin_data_dir
-from qdash.runtime import cli
-from qdash.runtime.config_cli import run_validate, run_view
+from qdash.runtime import version
 from qdash.runtime.config_view import ConfigOptions
 from qdash.runtime.instance import InstanceLayout
 
@@ -23,7 +24,7 @@ SECRETS = ("hunter2-secret", "prefect-secret", "client-secret", "stored-secret",
 @pytest.fixture(autouse=True)
 def _released(monkeypatch: pytest.MonkeyPatch) -> None:
     """The features of an instance depend on whether its QDash is a release."""
-    monkeypatch.setattr(cli, "qdash_version", lambda: "1.12.0")
+    monkeypatch.setattr(version, "qdash_version", lambda: "1.12.0")
 
 
 def _env(tmp_path: Path, **extra: str) -> dict[str, str]:
@@ -212,7 +213,7 @@ def test_external_view_agrees_with_the_server_it_describes(
 def test_the_ui_options_need_external_and_a_built_ui(
     capsys: pytest.CaptureFixture[str], tmp_path: Path, action: str
 ) -> None:
-    from qdash.runtime import cli
+    from qdash.cli import main as cli
 
     argv = ["server", "config", action, "--home", str(tmp_path / "home"), "--json"]
     for option in (["--no-ui"], ["--ui-dir", str(tmp_path)]):
@@ -315,7 +316,7 @@ def test_view_reports_mcp_as_the_start_would_serve_it(
     from qdash.common.capabilities import MCP_DISABLED_REASON
     from qdash.runtime import mcp
 
-    monkeypatch.setattr(cli, "qdash_version", lambda: installed)
+    monkeypatch.setattr(version, "qdash_version", lambda: installed)
     monkeypatch.setattr(mcp, "resolve_mcp", lambda *_a, **_k: pytest.fail("view resolves nothing"))
     view = _view(capsys, tmp_path, _env(tmp_path, **extra), ConfigOptions(home="home"))
     reason = None if available else MCP_DISABLED_REASON
@@ -418,7 +419,7 @@ def test_view_reports_the_managed_agent_runtime_as_the_start_would_run_it(
     agent: bool,
     mcp: bool,
 ) -> None:
-    monkeypatch.setattr(cli, "qdash_version", lambda: installed)
+    monkeypatch.setattr(version, "qdash_version", lambda: installed)
     view = _view(capsys, tmp_path, _env(tmp_path, **extra), options)
     assert view["capabilities"]["agent_runtime"]["available"] is agent
     assert view["capabilities"]["mcp"]["available"] is mcp
@@ -482,7 +483,7 @@ def test_a_service_left_out_is_an_option_of_the_command_but_not_with_external(
         seen.append(options)
         return 0
 
-    monkeypatch.setattr(f"qdash.runtime.config_cli.run_{action}", record)
+    monkeypatch.setattr(f"qdash.cli.config.run_{action}", record)
     assert cli.main(["server", "config", action, flag]) == 0
     assert seen == [expected]
     argv = ["server", "config", action, flag, "--external"]
@@ -497,7 +498,7 @@ def test_the_command_takes_no_proxy_but_not_with_external(
     tmp_path: Path,
     action: str,
 ) -> None:
-    from qdash.runtime import cli
+    from qdash.cli import main as cli
 
     for name in ("QDASH_PREFECT_PUBLIC_URL", "CLIENT_URL", "UI_PORT", "API_PORT"):
         monkeypatch.delenv(name, raising=False)

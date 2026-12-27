@@ -64,8 +64,8 @@ dependencies = [
 # no console script of its own. qdash-app is the same command under the distribution's name,
 # so `uvx qdash-app ...` works as well as `uvx --from qdash-app qdash ...`.
 [project.scripts]
-qdash = "qdash.runtime.cli:entrypoint"
-qdash-app = "qdash.runtime.cli:entrypoint"
+qdash = "qdash.cli.main:entrypoint"
+qdash-app = "qdash.cli.main:entrypoint"
 
 [project.urls]
 Homepage = "https://github.com/oqtopus-team/qdash"
@@ -126,6 +126,7 @@ exclude = [
 only-include = [
     "src/qdash/agent",
     "src/qdash/api",
+    "src/qdash/cli",
     "src/qdash/common",
     "src/qdash/config.py",
     "src/qdash/datamodel",
@@ -145,6 +146,7 @@ sources = ["src"]
 only-include = [
     "src/qdash/agent",
     "src/qdash/api",
+    "src/qdash/cli",
     "src/qdash/common",
     "src/qdash/config.py",
     "src/qdash/datamodel",

@@ -45,6 +45,7 @@ TYPECHECK_ROOTS = (
     "src/qdash/dbmodel",
     "src/qdash/repository",
     "src/qdash/runtime",
+    "src/qdash/cli",
     "src/qdash/api",
     "src/qdash/workflow",
     "clients/python/src/qdash/client",
@@ -415,7 +416,10 @@ def push_area(path: str) -> str | None:
     if path.endswith(".py") and not path.endswith("/conftest.py"):
         if path.startswith(("src/qdash/common/plugins/", "src/qdash/workflow/backends/")):
             return None
-        if path.startswith(("src/qdash/runtime/", "tests/qdash/runtime/")):
+        # The command and the runtime tests exercise each other, so either change runs both.
+        if path.startswith(
+            ("src/qdash/runtime/", "tests/qdash/runtime/", "src/qdash/cli/", "tests/qdash/cli/")
+        ):
             return "runtime"
         if path.startswith(API_SERVICES) and not path.endswith("/__init__.py"):
             return path
@@ -544,7 +548,14 @@ def python_suites(areas: set[str]) -> list[str]:
         if suites:
             suites.append("tests/infra/test_xdist_groups.py")
         if "runtime" in areas:
-            suites.append("tests/infra/test_runtime_parity.py")
+            suites.extend(
+                (
+                    "tests/qdash/cli",
+                    "tests/infra/test_architecture_boundaries.py",
+                    "tests/infra/test_runtime_config_scaffold_parity.py",
+                    "tests/infra/test_runtime_parity.py",
+                )
+            )
         if "api" in areas:
             suites.append("tests/infra/test_api_import_boundaries.py")
         if "workflow" in areas:

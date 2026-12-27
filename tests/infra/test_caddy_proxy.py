@@ -34,7 +34,8 @@ from typing_extensions import override
 
 from qdash.api.lib.prefect_access import is_prefect_read_request
 from qdash.api.services.flow.execution import _flow_run_url
-from qdash.runtime import cli, port_lock
+from qdash.cli import main as cli
+from qdash.runtime import port_lock
 from qdash.runtime.instance import InstanceLayout
 from qdash.runtime.local import http_ready
 from qdash.runtime.local_caddy import ProxyPlan, caddy_env, caddy_service, write_runtime_config

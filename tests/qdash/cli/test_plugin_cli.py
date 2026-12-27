@@ -10,8 +10,9 @@ from unittest.mock import Mock
 
 import pytest
 
+from qdash.cli import main as cli
+from qdash.cli import plugin as plugin_cli
 from qdash.common.plugins import catalog as plugin_catalog
-from qdash.runtime import cli, plugin_cli
 
 
 @pytest.fixture

@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import contextlib
 import os
-import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -24,6 +23,7 @@ from typing import TYPE_CHECKING, TextIO
 from urllib.parse import urlsplit
 
 from qdash.runtime.env_file import INSTANCE_ENV_FILE_NAME as ENV_FILE_NAME
+from qdash.runtime.instance_settings import DEFAULT_PORT, InitError, parse_name, parse_port
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -32,7 +32,6 @@ EXIT_OK = 0
 EXIT_FAILURE = 1
 EXIT_USAGE = 2
 
-DEFAULT_PORT = 5714
 DEFAULT_BACKEND = "qubex_emulator"
 DEFAULT_ENV = "local"
 QUBEX_BACKEND = "qubex"
@@ -52,13 +51,8 @@ SCAFFOLD_OVERRIDE_SUBDIRS = (_PLUGINS_SUBDIR, _APP_SUBDIR, _TOPOLOGIES_SUBDIR, _
 ``qdash.common.config``.
 """
 
-_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
 _UNQUOTABLE = ('"', "\\", "$", "\n", "\r", "`")
 """Characters a dotenv value cannot carry here: ``qdash.runtime.env_file`` expands ``$``."""
-
-
-class InitError(ValueError):
-    """An option of ``qdash server init`` that cannot be used; the message is for the user."""
 
 
 @dataclass(frozen=True)
@@ -127,34 +121,6 @@ def _absolute(flag: str, value: str, cwd: Path, *, keep_name: bool = False) -> P
     except (OSError, ValueError) as exc:  # such as a symbolic link loop
         msg = f"{flag} {value!r} cannot be resolved: {exc}"
         raise InitError(msg) from exc
-
-
-_MAX_PORT_DIGITS = 5
-
-
-def parse_port(raw: str) -> int:
-    """``raw`` as a port between 1 and 65535; raise :class:`InitError` otherwise."""
-    text = raw.strip()
-    valid = (
-        text.isascii()
-        and text.isdecimal()
-        and len(text) <= _MAX_PORT_DIGITS
-        and 0 < int(text) < 65536
-    )
-    if not valid:
-        shown = raw if len(raw) <= 20 else f"{raw[:20]}..."
-        msg = f"--port must be a port between 1 and 65535, not {shown!r}"
-        raise InitError(msg)
-    return int(text)
-
-
-def parse_name(flag: str, raw: str) -> str:
-    """``raw`` as a backend or environment name: a letter, then letters, digits, _ or -."""
-    text = raw.strip()
-    if not _NAME.match(text):
-        msg = f"{flag} must start with a letter and hold only letters, digits, _ and -"
-        raise InitError(msg)
-    return text
 
 
 def parse_client_url(raw: str) -> str | None:

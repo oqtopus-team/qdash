@@ -11,7 +11,8 @@ from typing import Any
 
 import pytest
 
-from qdash.runtime import cli, server
+from qdash.cli import main as cli
+from qdash.runtime import server
 from qdash.runtime.server import ServerOptions, ServerOptionsError
 
 

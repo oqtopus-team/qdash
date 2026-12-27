@@ -21,6 +21,8 @@ import pytest
 import yaml
 from typing_extensions import override
 
+from qdash.cli import main as cli
+from qdash.cli.config import DEPRECATED_ENVS, view_json
 from qdash.common.capabilities import MCP_URL_ENV
 from qdash.common.config import paths as common_paths
 from qdash.common.env_registry import (
@@ -34,7 +36,6 @@ from qdash.config import Settings
 from qdash.runtime import (
     agent_runtime,
     caddy,
-    cli,
     local,
     local_agent_runtime,
     local_caddy,
@@ -45,7 +46,6 @@ from qdash.runtime import (
     web,
 )
 from qdash.runtime import paths as runtime_paths
-from qdash.runtime.config_cli import DEPRECATED_ENVS, view_json
 from qdash.runtime.config_view import ConfigOptions, resolve_view
 from qdash.runtime.env_file import load_env_file
 from qdash.runtime.instance import InstanceLayout

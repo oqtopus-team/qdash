@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 import pytest
 import yaml
 
-from qdash.runtime import agent_runtime, cli, mcp
+from qdash.runtime import agent_runtime, mcp, version
 from qdash.runtime.agent_runtime import (
     AgentRuntimeError,
     InvalidAgentRuntimePathError,
@@ -42,7 +42,7 @@ def _isolated_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     for name in (agent_runtime.AGENT_RUNTIME_PATH_ENV, agent_runtime.AGENT_RUNTIME_VERSION_ENV):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
-    monkeypatch.setattr(cli, "qdash_version", lambda: "1.12.0")
+    monkeypatch.setattr(version, "qdash_version", lambda: "1.12.0")
 
 
 @pytest.fixture
@@ -171,7 +171,7 @@ def test_the_version_probe_inherits_no_credentials(
 
 def test_a_build_without_a_release_names_the_ways_on(monkeypatch: pytest.MonkeyPatch) -> None:
     assert agent_runtime.unreleased_problem() is None
-    monkeypatch.setattr(cli, "qdash_version", lambda: "0.0.0")
+    monkeypatch.setattr(version, "qdash_version", lambda: "0.0.0")
     problem = agent_runtime.unreleased_problem()
     assert problem is not None
     for way in WAYS:

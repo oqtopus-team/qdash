@@ -59,8 +59,8 @@ FILE_PREFIX = "qdash_app"
 SDK_WHEELS = ("qdash_sdk", "qdash_plugin_sdk")
 COMMANDS = ("qdash", "qdash-app")
 ENTRY_POINTS = (
-    "qdash = qdash.runtime.cli:entrypoint",
-    "qdash-app = qdash.runtime.cli:entrypoint",
+    "qdash = qdash.cli.main:entrypoint",
+    "qdash-app = qdash.cli.main:entrypoint",
 )
 
 WEB_PREFIX = "qdash/web/"
@@ -72,7 +72,8 @@ REQUIRED_WHEEL_FILES = (
     "qdash/_resources/config/app/plugins.yaml",
     "qdash/_resources/caddy/Caddyfile",
     "qdash/_resources/caddy/Caddyfile.common",
-    "qdash/runtime/cli.py",
+    "qdash/cli/main.py",
+    "qdash/runtime/server.py",
 )
 REQUIRED_WHEEL_PREFIXES = ("qdash/web/assets/", CONFIG_PREFIX)
 PLUGIN_PACKAGES = re.compile(r"qdash_(?:demo_emulator|qubex|qubex_emulator|slack)/")

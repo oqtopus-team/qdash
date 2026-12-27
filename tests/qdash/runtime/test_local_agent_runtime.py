@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from qdash.common.capabilities import resolve_runtime_capabilities
-from qdash.runtime import agent_runtime, cli, console, local, local_agent_runtime, mongod
+from qdash.runtime import agent_runtime, console, local, local_agent_runtime, mongod, version
 from qdash.runtime.child_env import PROVIDER_NAMES, PROVIDER_PREFIXES
 from qdash.runtime.instance import InstanceLayout, InstanceState, SupervisorError
 from qdash.runtime.local import LocalOptions, Plan, Ports
@@ -50,7 +50,7 @@ INHERITED = (
 def _isolated_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in INHERITED:
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setattr(cli, "qdash_version", lambda: "1.12.0")
+    monkeypatch.setattr(version, "qdash_version", lambda: "1.12.0")
 
 
 @pytest.fixture
@@ -146,7 +146,7 @@ def test_the_agent_runtime_takes_the_place_of_qdash_mcp(
 def test_a_build_without_a_release_keeps_the_qdash_mcp_the_user_names(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(cli, "qdash_version", lambda: "0.0.0")
+    monkeypatch.setattr(version, "qdash_version", lambda: "0.0.0")
     environ = KEY | {"QDASH_MCP_PATH": "/m/qdash-mcp"}
     ports = local.resolve_ports(ServerOptions(), LocalOptions(), environ)
     assert ports.agent_internal is None
@@ -442,7 +442,7 @@ def test_prepare_starts_no_runtime_without_a_reason(
 def test_a_source_checkout_starts_without_the_runtime(
     prepare: Callable[..., tuple[Plan, str]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(cli, "qdash_version", lambda: "0.0.0")
+    monkeypatch.setattr(version, "qdash_version", lambda: "0.0.0")
     monkeypatch.setenv("OPENAI_API_KEY", "fake-model-key")
     plan, output = prepare(LocalOptions(mcp=False))
     assert plan.agent is None
@@ -459,7 +459,7 @@ def test_a_source_checkout_starts_without_the_runtime(
 def test_an_ephemeral_source_checkout_only_notes_the_missing_runtime(
     prepare: Callable[..., tuple[Plan, str]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(cli, "qdash_version", lambda: "0.0.0")
+    monkeypatch.setattr(version, "qdash_version", lambda: "0.0.0")
     options = LocalOptions(ephemeral=True, mcp=False)
     note = "[..] Optional Agent Runtime is off for this build (use --agent-path to enable it)"
     assert "Agent Runtime" not in prepare(options)[1], "nothing asks for one"

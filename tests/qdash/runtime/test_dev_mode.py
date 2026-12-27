@@ -16,7 +16,8 @@ from typing import Any
 
 import pytest
 
-from qdash.runtime import cli, local, server, vite
+from qdash.cli import main as cli
+from qdash.runtime import local, server, vite
 from qdash.runtime.instance import InstanceLayout
 from qdash.runtime.local import LocalOptions, Plan, Ports
 from qdash.runtime.local_mongo import MongoCredentials

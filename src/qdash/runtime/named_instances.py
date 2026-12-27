@@ -8,7 +8,6 @@ import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from qdash.runtime import init_cli
 from qdash.runtime.env_file import load_env_file
 from qdash.runtime.instance import (
     VENV_READY,
@@ -16,6 +15,7 @@ from qdash.runtime.instance import (
     lock_is_held,
     read_venv_metadata,
 )
+from qdash.runtime.instance_settings import DEFAULT_PORT, parse_name, parse_port
 from qdash.runtime.paths import qdash_home
 from qdash.runtime.port_lock import port_reserved
 from qdash.runtime.processes import port_in_use
@@ -112,8 +112,8 @@ def _saved_instance(home: Path) -> NamedInstance | None:
             port = None
         else:
             raw_backend = env.get("DEFAULT_BACKEND", "default")
-            port = init_cli.parse_port(env.get("QDASH_PORT", str(init_cli.DEFAULT_PORT)))
-        backend = init_cli.parse_name("backend", raw_backend)
+            port = parse_port(env.get("QDASH_PORT", str(DEFAULT_PORT)))
+        backend = parse_name("backend", raw_backend)
     except (OSError, ValueError):
         backend, port = "check settings", None
     return NamedInstance(home, backend, port, _instance_state(layout), kind)
@@ -165,7 +165,7 @@ def list_instances(*, include_all: bool = False) -> int:
 def suggest_port() -> int:
     """Keep inactive instances' saved ports available for the next start."""
     saved = {item.port for item in saved_instances().values()}
-    for port in range(init_cli.DEFAULT_PORT, 65536):
+    for port in range(DEFAULT_PORT, 65536):
         if port not in saved and not port_in_use(port) and not port_reserved(port):
             return port
     raise ValueError("No available browser port. Specify --port.")

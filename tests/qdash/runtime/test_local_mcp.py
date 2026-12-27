@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from qdash.common.capabilities import resolve_runtime_capabilities
-from qdash.runtime import cli, console, local, local_mcp, mcp, mongod
+from qdash.runtime import console, local, local_mcp, mcp, mongod, version
 from qdash.runtime.instance import InstanceLayout, InstanceState
 from qdash.runtime.local import LocalOptions, Plan, Ports
 from qdash.runtime.local_caddy import CADDY_SERVICE, PROXIED_API_SERVICE, ProxyPlan
@@ -267,7 +267,7 @@ def test_prepare_resolves_qdash_mcp_only_when_it_runs(
 def test_a_source_checkout_starts_without_mcp(
     prepare: Callable[..., tuple[Plan, str]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(cli, "qdash_version", lambda: "0.0.0")
+    monkeypatch.setattr(version, "qdash_version", lambda: "0.0.0")
     plan, output = prepare(LocalOptions())
     assert plan.mcp is None
     assert plan.ports.mcp_internal is None

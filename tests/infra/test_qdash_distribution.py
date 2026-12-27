@@ -36,6 +36,7 @@ SDK_PROJECTS = ("sdks/python/pyproject.toml", "sdks/plugin-python/pyproject.toml
 OWNED_MODULES = (
     "qdash/agent/",
     "qdash/api/",
+    "qdash/cli/",
     "qdash/common/",
     "qdash/config.py",
     "qdash/datamodel/",
@@ -248,7 +249,8 @@ def test_wheel_exposes_the_qdash_command(
 ) -> None:
     assert "qdash/common/plugins/catalog/plugins.json" in wheel_entries
     assert "qdash/common/plugins/catalog/schema.json" in wheel_entries
-    assert "qdash/runtime/cli.py" in wheel_entries
+    assert "qdash/cli/main.py" in wheel_entries
+    assert "qdash/cli/__main__.py" in wheel_entries
     assert "qdash/runtime/__main__.py" in wheel_entries
     (entry_points_file,) = [
         entry for entry in wheel_entries if entry.endswith(".dist-info/entry_points.txt")
@@ -256,16 +258,16 @@ def test_wheel_exposes_the_qdash_command(
     with zipfile.ZipFile(built_distributions[1]) as wheel:
         text = wheel.read(entry_points_file).decode("utf-8")
     assert "[console_scripts]" in text
-    assert "qdash = qdash.runtime.cli:entrypoint" in text
-    assert "qdash-app = qdash.runtime.cli:entrypoint" in text
+    assert "qdash = qdash.cli.main:entrypoint" in text
+    assert "qdash-app = qdash.cli.main:entrypoint" in text
     assert "[qdash.plugins]" not in text, "core registers no plugin of its own"
 
 
 def test_only_the_qdash_app_distribution_declares_the_qdash_command() -> None:
     """``uvx qdash-app`` and ``uvx --from qdash-app qdash`` run the same command."""
     assert _pyproject()["project"]["scripts"] == {
-        "qdash": "qdash.runtime.cli:entrypoint",
-        "qdash-app": "qdash.runtime.cli:entrypoint",
+        "qdash": "qdash.cli.main:entrypoint",
+        "qdash-app": "qdash.cli.main:entrypoint",
     }
     for path in (*SDK_PROJECTS, "clients/python/pyproject.toml"):
         scripts = _pyproject(path)["project"].get("scripts", {})
