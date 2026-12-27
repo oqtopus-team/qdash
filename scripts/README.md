@@ -26,5 +26,6 @@ utilities that talk to a deployment or a chip belong in [`src/tools/`](../src/to
 | `generate_topology.py` | Topology files ([square lattice topology](../docs/src/content/docs/developer-guide/architecture/square-lattice-topology.mdx)) |
 | `fetch_task_figures.py`, `export_issue_knowledge.py` | Documentation and knowledge exports, run by hand |
 | `benchmark_chip_queries.py` | Query performance benchmarks, run by hand |
+| `benchmarks/asgi_server/` | ASGI server comparison on a temporary database, run by hand ([README](benchmarks/asgi_server/README.md)) |
 
 Tests for these scripts live in `tests/scripts/`.

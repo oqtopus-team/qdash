@@ -57,7 +57,7 @@ if TYPE_CHECKING:
     from qdash.runtime.instance import InstanceLayout
     from qdash.runtime.server import ServerOptions
 
-SERVERS = ("uvicorn", "gunicorn")
+SERVERS = ("uvicorn", "gunicorn", "granian")
 """The ``ServerName`` values of ``qdash.runtime.server``, repeated so ``--help`` does not import it."""
 
 
@@ -729,7 +729,10 @@ def add_server_parser(commands: argparse._SubParsersAction[Any]) -> None:
     )
     server_start.add_argument(
         "--workers",
-        help="number of server processes (default: 1; with --server gunicorn, $API_WORKERS or 4)",
+        help=(
+            "number of server processes (default: 1; with --external and --server gunicorn or "
+            "granian, $API_WORKERS or 4)"
+        ),
     )
     server_start.add_argument(
         "--server",
@@ -737,7 +740,8 @@ def add_server_parser(commands: argparse._SubParsersAction[Any]) -> None:
         default="uvicorn",
         help=(
             "server that runs the API (default: uvicorn); gunicorn, which the API image uses, "
-            "needs --external and serves no web UI"
+            "needs --external and serves no web UI; granian, which needs qdash-app[granian], "
+            "serves no web UI either, so it runs behind the managed Caddy or with --external"
         ),
     )
     server_start.add_argument(
@@ -752,8 +756,8 @@ def add_server_parser(commands: argparse._SubParsersAction[Any]) -> None:
         "--log-level",
         metavar="LEVEL",
         help=(
-            "log level of gunicorn itself; needs --server gunicorn "
-            "(default: $API_LOG_LEVEL or info)"
+            "log level of gunicorn or granian itself; needs --external and --server gunicorn or "
+            "granian (default: $API_LOG_LEVEL or info)"
         ),
     )
     server_start.add_argument(

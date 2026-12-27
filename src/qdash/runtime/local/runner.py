@@ -602,7 +602,7 @@ def run_local_server(
     from qdash.runtime.binaries.mongod import MongodError
     from qdash.runtime.server import validate_managed_options
 
-    validate_managed_options(server)
+    validate_managed_options(server, proxy=local.proxy)
     event = stop_event or threading.Event()
     mode = ui.MODE_EPHEMERAL if local.ephemeral else ui.MODE_PERSISTENT
     if local.ephemeral:

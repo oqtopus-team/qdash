@@ -88,6 +88,10 @@ emulator = ["qdash-qubex-emulator"]
 # Posts calibration, Forum, and agent events to Slack through the qdash.plugins event hooks,
 # with an incoming webhook or, through the bot extra, a bot token.
 slack = ["qdash-slack[bot]"]
+# The Granian ASGI server that `qdash server start --server granian` runs, as an opt-in
+# alternative to uvicorn and gunicorn. Pinned, because qdash.runtime.granian_app relies on its
+# proxy header wrapper and qdash.runtime.server on its command line.
+granian = ["granian==2.8.10"]
 
 [build-system]
 requires = ["hatchling", "hatch-vcs"]
@@ -361,6 +365,13 @@ invalid-super-argument = "ignore"
 invalid-argument-type = "ignore"
 incompatible-method-override = "ignore"
 no-matching-overload = "ignore"
+
+# The granian extra; an environment synced without it has no such package.
+[[tool.ty.overrides]]
+include = ["src/qdash/runtime/granian_app.py"]
+
+[tool.ty.overrides.rules]
+import-not-found = "ignore"
 
 # The task result models narrow ``task_type`` to a ``Literal`` per subclass by design (an
 # intentional Liskov violation), so the mutable-override check is scoped off here.

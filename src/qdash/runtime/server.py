@@ -12,6 +12,13 @@ stop signal itself. It serves the API alone, because Caddy serves the UI there, 
 ``API_LOG_LEVEL``, else gunicorn's own default; uvicorn ignores both variables and keeps one
 process.
 
+``--server granian`` is an opt-in alternative that needs the ``granian`` extra. Like gunicorn it
+replaces this process, serves the API alone, and takes ``--workers`` and ``--log-level`` from the
+same variables. Its workers load ``qdash.runtime.granian_app``, which applies
+``FORWARDED_ALLOW_IPS``. It also runs in a managed instance behind Caddy, with one worker unless
+``--workers`` is given. On SIGTERM its workers get ``GRANIAN_WORKERS_KILL_TIMEOUT`` seconds to
+finish open responses, such as an SSE stream, before they are killed.
+
 When a built web UI is available, the server also serves it from the same origin through
 ``qdash.runtime.web`` (the UI at ``/``, the API at ``/api``), as Caddy does in the Docker
 Compose stack. The UI is the one ``--ui-dir`` names, else the one bundled in the installed
@@ -25,6 +32,7 @@ the Vite dev server's origin call the API.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import os
@@ -63,12 +71,23 @@ UI_DEV_PORT = 5713
 ``UI_DEV_PORT`` overrides it, there and here."""
 CORS_ORIGINS_ENV = "API_CORS_ORIGINS"
 
-ServerName = Literal["uvicorn", "gunicorn"]
+ServerName = Literal["uvicorn", "gunicorn", "granian"]
 GUNICORN_WORKER_CLASS = "uvicorn.workers.UvicornWorker"
 API_WORKERS_ENV = "API_WORKERS"
 DEFAULT_GUNICORN_WORKERS = 4
+"""The worker processes of gunicorn and Granian without ``--workers`` and ``API_WORKERS``."""
 API_LOG_LEVEL_ENV = "API_LOG_LEVEL"
-"""The level of gunicorn's own logs; ``LOG_LEVEL`` is the level of the QDash logs."""
+"""The level of gunicorn's or Granian's own logs; ``LOG_LEVEL`` is the level of the QDash logs."""
+FORWARDED_ALLOW_IPS_ENV = "FORWARDED_ALLOW_IPS"
+
+GRANIAN_APP_FACTORY = "qdash.runtime.granian_app:create_granian_app"
+GRANIAN_ENV_PREFIX = "GRANIAN_"
+"""Granian reads every option of its command from a variable with this prefix."""
+GRANIAN_WORKERS_KILL_TIMEOUT = 30
+"""Seconds a stop waits for open responses, as gunicorn's graceful timeout does by default.
+
+Granian itself sets no limit, so an SSE stream whose client stays would hold the stop forever."""
+GRANIAN_LOG_LEVELS = ("critical", "error", "warning", "warn", "info", "debug", "notset")
 
 logger = logging.getLogger(__name__)
 
@@ -84,7 +103,7 @@ class ServerOptions:
     host: str = DEFAULT_HOST
     port: int | None = None
     workers: int | None = None
-    """None is 1 with uvicorn, and ``API_WORKERS`` (default 4) with gunicorn."""
+    """None is 1 with uvicorn, and ``API_WORKERS`` (default 4) with gunicorn and Granian."""
     reload: bool = False
     skip_migrations: bool = False
     ui: bool | None = None
@@ -97,7 +116,7 @@ class ServerOptions:
     forwarded_allow_ips: str | None = None
     """Peers whose X-Forwarded headers are trusted; None leaves ``FORWARDED_ALLOW_IPS``."""
     log_level: str | None = None
-    """The ``--log-level`` of gunicorn; None is ``API_LOG_LEVEL``, else gunicorn's own default."""
+    """The ``--log-level`` of gunicorn or Granian; None is ``API_LOG_LEVEL``, else its default."""
 
 
 def is_decimal(text: str) -> bool:
@@ -185,12 +204,12 @@ def worker_count(options: ServerOptions, environ: Mapping[str, str] | None = Non
     """The number of server processes: ``--workers``, else the default of ``options.server``.
 
     Raises:
-        ServerOptionsError: gunicorn takes the number from ``API_WORKERS``, which is not an
-            integer of at least 1.
+        ServerOptionsError: gunicorn or Granian takes the number from ``API_WORKERS``, which
+            is not an integer of at least 1.
     """
     if options.workers is not None:
         return options.workers
-    if options.server != "gunicorn":
+    if options.server == "uvicorn":
         return 1
     env = os.environ if environ is None else environ
     value = env.get(API_WORKERS_ENV, "")
@@ -208,6 +227,32 @@ def gunicorn_log_level(
         return options.log_level
     env = os.environ if environ is None else environ
     return env.get(API_LOG_LEVEL_ENV, "").strip() or None
+
+
+def server_log_level(
+    options: ServerOptions, environ: Mapping[str, str] | None = None
+) -> str | None:
+    """The log level of the server itself: ``--log-level``, else ``API_LOG_LEVEL``, else None.
+
+    None leaves the server's own default; uvicorn reads neither.
+
+    Raises:
+        ServerOptionsError: Granian has no such level.
+    """
+    if options.server == "uvicorn":
+        return None
+    level = gunicorn_log_level(options, environ)
+    if options.server == "gunicorn" or level is None:
+        return level
+    normalized = level.strip().lower()
+    if normalized not in GRANIAN_LOG_LEVELS:
+        name = API_LOG_LEVEL_ENV if options.log_level is None else "--log-level"
+        msg = (
+            f"{name} must be one of {', '.join(GRANIAN_LOG_LEVELS)} with --server granian, "
+            f"not {level!r}"
+        )
+        raise ServerOptionsError(msg)
+    return normalized
 
 
 def gunicorn_argv(options: ServerOptions) -> list[str]:
@@ -244,12 +289,93 @@ def gunicorn_executable() -> str:
     return found
 
 
-def _exec(executable: str, argv: list[str]) -> NoReturn:
-    """Replace this process with ``executable``."""
+def granian_host(host: str) -> str:
+    """``host`` as Granian binds it: an IP address, without the brackets of an IPv6 literal.
+
+    Granian resolves no names and knows no IPv6 scopes (``fe80::1%en0``), and would only fail
+    after the migrations.
+
+    Raises:
+        ServerOptionsError: It is anything else.
+    """
+    bracketed = host.startswith("[") and host.endswith("]")
+    address = host[1:-1] if bracketed else host
+    try:
+        parsed = ipaddress.ip_address(address)
+    except ValueError:
+        parsed = None
+    if parsed is None or "%" in address or (bracketed and parsed.version != 6):
+        msg = f"--host must be an IP address without a scope with --server granian, not {host!r}"
+        raise ServerOptionsError(msg)
+    return address
+
+
+def granian_argv(options: ServerOptions) -> list[str]:
+    """The Granian command line that serves the API with ``options``.
+
+    The API sets its own ``root_path``, so no ``--url-path-prefix`` is passed: it would add the
+    ``/api`` prefix twice.
+
+    Raises:
+        ServerOptionsError: The host is not an IP address, or a number or level is invalid.
+    """
+    argv = [
+        "granian", GRANIAN_APP_FACTORY, "--factory", "--interface", "asgi",
+        "--host", granian_host(options.host), "--port", str(server_port(options)),
+        "--workers", str(worker_count(options)),
+        "--workers-kill-timeout", str(GRANIAN_WORKERS_KILL_TIMEOUT),
+    ]  # fmt: skip
+    log_level = server_log_level(options)
+    if log_level is not None:
+        argv += ["--log-level", log_level]
+    return argv
+
+
+def granian_executable() -> str:
+    """The granian command next to the running interpreter, else the one on ``PATH``.
+
+    Raises:
+        ServerOptionsError: There is no executable granian command.
+    """
+    script = Path(sys.executable).with_name("granian")
+    found = shutil.which(str(script)) or shutil.which("granian")
+    if found is None:
+        msg = (
+            "--server granian needs the granian command, but there is no executable one in "
+            f"{script.parent} or on PATH; install the granian extra: qdash-app[granian], or "
+            "`uv sync --extra granian` in a source checkout"
+        )
+        raise ServerOptionsError(msg)
+    return found
+
+
+def granian_env(options: ServerOptions, environ: Mapping[str, str] | None = None) -> dict[str, str]:
+    """The environment of Granian: ``environ`` without the variables that would set its options.
+
+    ``--forwarded-allow-ips`` becomes ``FORWARDED_ALLOW_IPS``, which the workers read in
+    ``qdash.runtime.granian_app``.
+
+    Raises:
+        ServerOptionsError: The trusted peers, given either way, are not addresses or networks.
+    """
+    from qdash.runtime.granian_app import parse_forwarded_allow_ips
+
+    source = os.environ if environ is None else environ
+    env = {name: value for name, value in source.items() if not name.startswith(GRANIAN_ENV_PREFIX)}
+    if options.forwarded_allow_ips is not None:
+        env[FORWARDED_ALLOW_IPS_ENV] = options.forwarded_allow_ips
+    parse_forwarded_allow_ips(env.get(FORWARDED_ALLOW_IPS_ENV))
+    return env
+
+
+def _exec(executable: str, argv: list[str], env: Mapping[str, str] | None = None) -> NoReturn:
+    """Replace this process with ``executable``, in ``env`` or else this environment."""
     # exec discards what Python has buffered.
     sys.stdout.flush()
     sys.stderr.flush()
-    os.execv(executable, argv)  # noqa: S606 - no shell wanted
+    if env is None:
+        os.execv(executable, argv)  # noqa: S606 - no shell wanted
+    os.execve(executable, argv, env)  # noqa: S606 - no shell wanted
 
 
 def _outermost(paths: list[Path]) -> list[Path]:
@@ -312,7 +438,7 @@ def validate_options(options: ServerOptions) -> None:
     if options.port is not None and not 0 < options.port < 65536:
         msg = "--port must be between 1 and 65535"
         raise ServerOptionsError(msg)
-    if options.server == "gunicorn":
+    if options.server != "uvicorn":
         given = [
             flag
             for flag, value in (
@@ -324,18 +450,27 @@ def validate_options(options: ServerOptions) -> None:
             if value
         ]
         if given:
-            msg = f"{', '.join(given)} cannot be combined with --server gunicorn"
+            msg = f"{', '.join(given)} cannot be combined with --server {options.server}"
             raise ServerOptionsError(msg)
     elif options.log_level is not None:
-        msg = "--log-level needs --server gunicorn; LOG_LEVEL sets the level of the QDash logs"
+        msg = (
+            "--log-level needs --server gunicorn or --server granian; LOG_LEVEL sets the level "
+            "of the QDash logs"
+        )
         raise ServerOptionsError(msg)
+    if options.server == "granian" and options.forwarded_allow_ips is not None:
+        from qdash.runtime.granian_app import parse_forwarded_allow_ips
+
+        parse_forwarded_allow_ips(options.forwarded_allow_ips)
 
 
-def validate_managed_options(options: ServerOptions) -> None:
-    """Raise :class:`ServerOptionsError` for options only ``--external`` honors.
+def validate_managed_options(options: ServerOptions, *, proxy: bool = True) -> None:
+    """Raise :class:`ServerOptionsError` for options a managed instance cannot honor.
 
-    A managed instance always runs uvicorn and trusts only its own Caddy, so these would be
-    silently ignored.
+    A managed instance runs uvicorn or Granian and trusts only its own Caddy, so the options
+    only ``--external`` honors would be silently ignored. Granian serves the API alone, so it
+    needs that Caddy (``proxy``) for the web UI. What would stop the Granian child is checked
+    here too, before MongoDB, Prefect, and the migrations run.
     """
     given = [
         flag
@@ -349,6 +484,16 @@ def validate_managed_options(options: ServerOptions) -> None:
     if given:
         msg = f"{', '.join(given)} can only be used with --external"
         raise ServerOptionsError(msg)
+    if options.server == "granian":
+        if not proxy:
+            msg = (
+                "--server granian serves no web UI, so it cannot be combined with --no-proxy; "
+                "use the managed Caddy or --external"
+            )
+            raise ServerOptionsError(msg)
+        validate_options(options)
+        server_log_level(options)
+        granian_executable()
 
 
 def hmr_command(api_url: str) -> str:
@@ -502,8 +647,8 @@ def _migrate(options: ServerOptions) -> None:
 def start_server(options: ServerOptions) -> None:
     """Run the migrations unless skipped, then serve the API until the server stops.
 
-    uvicorn handles SIGINT and SIGTERM and shuts down gracefully; gunicorn replaces this
-    process, so this function does not return. A failed migration raises before the server
+    uvicorn handles SIGINT and SIGTERM and shuts down gracefully; gunicorn and Granian replace
+    this process, so this function does not return. A failed migration raises before the server
     starts, so the API never serves a database it has not migrated.
     """
     validate_options(options)
@@ -513,6 +658,10 @@ def start_server(options: ServerOptions) -> None:
         argv, executable = gunicorn_argv(options), gunicorn_executable()
         _migrate(options)
         _exec(executable, argv)
+    if options.server == "granian":
+        argv, executable, env = granian_argv(options), granian_executable(), granian_env(options)
+        _migrate(options)
+        _exec(executable, argv, env)
     ui_dir = resolve_ui_dir(options)
     kwargs = uvicorn_options(options)
     _migrate(options)

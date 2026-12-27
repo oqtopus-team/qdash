@@ -570,6 +570,8 @@ def test_servers_match_the_server_names() -> None:
         (["--external", "--server", "gunicorn", "--ui"], "--ui cannot be combined"),
         (["--external", "--server", "gunicorn", "--ui-dir", "d"], "--ui-dir cannot be combined"),
         (["--external", "--log-level", "debug"], "--log-level needs --server gunicorn"),
+        (["--external", "--server", "granian", "--dev"], "--dev cannot be combined"),
+        (["--server", "granian", "--no-proxy"], "cannot be combined with --no-proxy"),
         (["--server", "gunicorn"], "--server gunicorn can only be used with --external"),
         (["--ephemeral", "--server", "gunicorn"], "--server gunicorn can only be used"),
         (["--forwarded-allow-ips", "*"], "--forwarded-allow-ips can only be used with --external"),

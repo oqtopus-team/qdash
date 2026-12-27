@@ -56,6 +56,8 @@ def api_argv(server: ServerOptions, ui_dir: Path | None, port: int) -> list[str]
         "--skip-migrations", "--no-banner", "--host", server.host, "--port", str(port),
         "--workers", str(server.workers or 1),
     ]  # fmt: skip
+    if server.server == "granian":
+        argv += ["--server", "granian"]
     if server.dev:
         argv.append("--dev")
     elif server.reload:
