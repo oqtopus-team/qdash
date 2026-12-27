@@ -266,6 +266,8 @@ extend-immutable-calls = [
 "scripts/codegen/python_options.py" = ["S603"]
 # Runs uv, the installed qdash command, and the built wheel in a clean virtual environment.
 "scripts/verify_qdash_app_dist.py" = ["S603"]
+# Runs the QDash server of this checkout with fixed arguments and without a shell.
+"scripts/generate_demo_snapshot.py" = ["S603"]
 "tests/**" = [
     "ANN",  # Test functions and fixtures stay unannotated
     "S101",

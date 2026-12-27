@@ -2,6 +2,7 @@ import { Braces, Gauge } from "lucide-react";
 
 import { CommandGroup } from "@/components/ui/Command";
 import { useMetricsConfig } from "@/hooks/useMetricsConfig";
+import { currentSearch } from "@/lib/navigation";
 
 import { PaletteItem, type PaletteActions } from "./PaletteItem";
 import type { PageScope } from "./paletteState";
@@ -14,7 +15,7 @@ function TaskScopeGroup({ actions }: { actions: PaletteActions }) {
 
   const taskHref = (taskName: string) => {
     // Keep the project and chip filters, but drop the previous task's execution selection.
-    const params = new URLSearchParams(window.location.search);
+    const params = new URLSearchParams(currentSearch());
     params.set("backend", backend);
     params.set("task", taskName);
     params.delete("execution");
@@ -55,7 +56,7 @@ function MetricScopeGroup({
   const isMetrics = scope === "metrics";
 
   const metricsHref = (metricType: MetricType, metricKey: string) => {
-    const params = new URLSearchParams(window.location.search);
+    const params = new URLSearchParams(currentSearch());
     if (metricType === "qubit") params.delete("type");
     else params.set("type", "coupling");
     if (metricKey === "t1") params.delete("metric");

@@ -8,6 +8,8 @@
 **/.env.bak.*
 **/.env.migrate-layout.tmp.*
 **/dist
+# Snapshot of the static demo (scripts/generate_demo_snapshot.py).
+**/.demo-data
 **/build
 **/*.log
 **/__pycache__

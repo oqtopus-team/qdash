@@ -14,6 +14,7 @@ import { useToast } from "@/components/ui/Toast";
 import { useChatDock } from "@/contexts/ChatDockContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { copyText } from "@/lib/utils/clipboard";
+import { currentSearch } from "@/lib/navigation";
 
 import { PaletteItem, type PaletteActions } from "./PaletteItem";
 
@@ -22,7 +23,7 @@ import { PaletteItem, type PaletteActions } from "./PaletteItem";
  * Thread button does, so the created thread links back to the same list.
  */
 function newThreadHref(pathname: string): string {
-  const listQuery = pathname === "/forum" ? window.location.search.replace(/^\?/, "") : "";
+  const listQuery = pathname === "/forum" ? currentSearch().replace(/^\?/, "") : "";
   return listQuery ? `/forum/new?from=${encodeURIComponent(listQuery)}` : "/forum/new";
 }
 

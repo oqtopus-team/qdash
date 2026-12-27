@@ -3,10 +3,11 @@ import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode }
 import { ExternalLink, Pause, Play, X } from "lucide-react";
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
+import { publicAssetUrl } from "@/lib/publicAsset";
 
 const DOCS_BASE_URL = "https://oqtopus-team.github.io/qdash/";
 // Generated with the docs GIFs by docs/demos/*.py; see docs/demos/README.md.
-const MEDIA_BASE_PATH = "/images/execution-help/";
+const MEDIA_BASE_PATH = publicAssetUrl("images/execution-help/");
 
 type HelpTopic = "one-qubit" | "two-qubit";
 

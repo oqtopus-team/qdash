@@ -20,6 +20,7 @@ import { PageFiltersBar } from "@/components/ui/PageFiltersBar";
 import { TimeRangeSelector } from "@/components/ui/TimeRangeSelector";
 import { useQubitDetailUrlState } from "@/hooks/url-state";
 import { dateToDateTimeLocal, toIsoSeconds } from "@/lib/utils/datetime";
+import { navigateTo } from "@/lib/navigation";
 
 /**
  * Qubit detail page with dashboard, history, and time-series views for a single qubit
@@ -121,7 +122,7 @@ export function QubitDetailPageContent({ chipId, qubitId }: { chipId: string; qu
                 <ChipSelector
                   selectedChip={chipId}
                   onChipSelect={(newChipId) => {
-                    window.location.href = `/chip/${newChipId}/qubit/${qubitId}`;
+                    navigateTo(`/chip/${newChipId}/qubit/${qubitId}`);
                   }}
                 />
               </PageFiltersBar.Item>

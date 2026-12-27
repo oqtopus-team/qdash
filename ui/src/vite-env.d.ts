@@ -6,6 +6,8 @@ interface ImportMetaEnv {
   readonly VITE_TIMEZONE?: string;
   readonly VITE_ENV?: string;
   readonly VITE_DEFAULT_THEME?: string;
+  /** `"true"` builds the read-only static demo; see `lib/demo/demoMode.ts`. */
+  readonly VITE_DEMO_MODE?: string;
   /** Set by Vitest while tests run. */
   readonly VITEST?: boolean | string;
 }

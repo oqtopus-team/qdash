@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useState, useEffect, useMemo } 
 import { useQueryClient } from "@tanstack/react-query";
 
 import type { Query, QueryClient } from "@tanstack/react-query";
-import { useLocation } from "@tanstack/react-router";
+import { useLocation, useRouter } from "@tanstack/react-router";
 
 import { useAuth } from "./AuthContext";
 
@@ -12,6 +12,7 @@ import type { ProjectResponse, ProjectRole } from "@/schemas";
 
 import { useListProjects } from "@/client/projects/projects";
 import { getProjectId, getStoredProjectId, setActiveProjectId } from "@/lib/auth/session";
+import { currentSearch, urlWithSearch } from "@/lib/navigation";
 
 interface ProjectContextType {
   currentProject: ProjectResponse | null;
@@ -85,6 +86,7 @@ function resetProjectScopedQueries(queryClient: QueryClient) {
 export function ProjectProvider({ children }: { children: ReactNode }) {
   const { user, accessToken, loading: authLoading, userLoading } = useAuth();
   const queryClient = useQueryClient();
+  const { history } = useRouter();
   const pathname = useLocation({ select: (location) => location.pathname });
   const searchStr = useLocation({ select: (location) => location.searchStr });
   const [urlProjectId, setUrlProjectId] = useState<string | null>(null);
@@ -117,12 +119,15 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       options: { clearProjectScopedParams?: boolean } = {},
     ) => {
       try {
-        const url = new URL(window.location.href);
-        url.searchParams.set("project", nextProjectId);
+        // The router writes a navigation to the URL a moment later. Without the flush, a page that
+        // has just put its default chip in the URL would lose it to the older URL read here.
+        history.flush();
+        const params = new URLSearchParams(currentSearch());
+        params.set("project", nextProjectId);
         if (options.clearProjectScopedParams) {
-          for (const key of PROJECT_SCOPED_QUERY_PARAMS) url.searchParams.delete(key);
+          for (const key of PROJECT_SCOPED_QUERY_PARAMS) params.delete(key);
         }
-        const nextUrl = `${url.pathname}?${url.searchParams.toString()}${url.hash}`;
+        const nextUrl = urlWithSearch(params);
         if (mode === "push") {
           window.history.pushState(null, "", nextUrl);
         } else {
@@ -133,24 +138,23 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
         console.warn("Failed to update project URL state:", error);
       }
     },
-    [],
+    [history],
   );
 
   const clearProjectFromUrl = useCallback(() => {
     try {
-      const url = new URL(window.location.href);
-      url.searchParams.delete("project");
-      const query = url.searchParams.toString();
-      const nextUrl = `${url.pathname}${query ? `?${query}` : ""}${url.hash}`;
-      window.history.replaceState(null, "", nextUrl);
+      history.flush();
+      const params = new URLSearchParams(currentSearch());
+      params.delete("project");
+      window.history.replaceState(null, "", urlWithSearch(params));
       setUrlProjectId(null);
     } catch (error) {
       console.warn("Failed to clear project URL state:", error);
     }
-  }, []);
+  }, [history]);
 
   const readProjectFromUrl = useCallback(() => {
-    const nextUrlProjectId = new URLSearchParams(window.location.search).get("project");
+    const nextUrlProjectId = new URLSearchParams(currentSearch()).get("project");
     setUrlProjectId(nextUrlProjectId);
     setUrlProjectInitialized(true);
     return nextUrlProjectId;
@@ -175,7 +179,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   // reload or a copied link stays in it; a URL naming another project is left to the selection.
   useEffect(() => {
     if (!projectId) return;
-    if (!new URLSearchParams(window.location.search).has("project")) {
+    if (!new URLSearchParams(currentSearch()).has("project")) {
       writeProjectToUrl(projectId);
     }
   }, [searchStr, projectId, writeProjectToUrl]);

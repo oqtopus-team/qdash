@@ -9,6 +9,7 @@ import { Sidebar } from "./Sidebar";
 import { AGENT_TAB_WIDTH, AgentDockSidebar, useAgentTabShown } from "./AgentDockSidebar";
 import { MiniChatWindow } from "./MiniChatWindow";
 import { MobileTabBar } from "./MobileTabBar";
+import { DemoBanner } from "./DemoBanner";
 
 import { ChatNotifier } from "@/features/chat/ChatNotifier";
 
@@ -20,6 +21,7 @@ import { ChatDockProvider } from "@/contexts/ChatDockContext";
 import { AgentChatSessionProvider } from "@/contexts/AgentChatSessionContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { useProject } from "@/contexts/ProjectContext";
+import { IS_DEMO_MODE } from "@/lib/demo/demoMode";
 import { canCreateProjects } from "@/lib/utils/projectAccess";
 
 interface AuthenticatedShellProps {
@@ -142,6 +144,7 @@ export function AuthenticatedShell({ children }: AuthenticatedShellProps) {
           <div className="flex w-full h-dvh overflow-hidden pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pt-[env(safe-area-inset-top)]">
             <Sidebar />
             <div className="flex-1 flex flex-col h-full w-0 min-w-0 transition-[flex] duration-300 ease-in-out">
+              {IS_DEMO_MODE && <DemoBanner />}
               <Navbar />
               {!showProjectAccessState && <FirstCalibrationBanner />}
               <AppMain>

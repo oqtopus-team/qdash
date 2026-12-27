@@ -2,6 +2,7 @@ import { useEffect } from "react";
 
 import { Link } from "@tanstack/react-router";
 import type { ErrorComponentProps } from "@tanstack/react-router";
+import { publicAssetUrl } from "@/lib/publicAsset";
 
 /** Shown in place of a page that threw while rendering or loading. */
 export function RouteErrorPage({ error, reset }: ErrorComponentProps) {
@@ -14,7 +15,7 @@ export function RouteErrorPage({ error, reset }: ErrorComponentProps) {
       <div className="hero-content flex-col text-center px-4">
         <div className="mb-6 opacity-60">
           <img
-            src="/oqtopus_logo.svg"
+            src={publicAssetUrl("oqtopus_logo.svg")}
             alt="Oqtopus Logo"
             width={160}
             height={160}

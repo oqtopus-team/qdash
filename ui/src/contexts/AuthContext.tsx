@@ -6,6 +6,8 @@ import type { User } from "@/schemas";
 
 import { useGetCurrentUser, useLogin, useLogout } from "@/client/auth/auth";
 import { startAvatarSpecSession } from "@/lib/avatar/avatarSpecs";
+import { useToast } from "@/components/ui/Toast";
+import { IS_DEMO_MODE } from "@/lib/demo/demoMode";
 import { getAccessToken } from "@/lib/auth/session";
 import { forgetChatTabState } from "@/lib/agentChat/agentTurnStore";
 import { getApiErrorStatus, isApiCancellation } from "@/lib/utils/apiError";
@@ -34,6 +36,7 @@ function isAuthenticationError(error: unknown): boolean {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
+  const toast = useToast();
   const [user, setUser] = useState<User | null>(null);
   const [username, setUsername] = useState<string | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
@@ -141,6 +144,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(async () => {
+    if (IS_DEMO_MODE) {
+      toast.info("The demo has no accounts, so you stay signed in.", { id: "demo-logout" });
+      return;
+    }
     try {
       // Call logout API first
       await logoutAsync();
@@ -158,7 +165,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       removeAuth();
       window.location.href = "/login";
     }
-  }, [logoutAsync, removeAuth, resetLogin, resetLogout]);
+  }, [logoutAsync, removeAuth, resetLogin, resetLogout, toast]);
 
   // The user is stored by an effect after the answer arrives, so it is still loading until then.
   const userLoading = !!accessToken && user === null && !userError;
