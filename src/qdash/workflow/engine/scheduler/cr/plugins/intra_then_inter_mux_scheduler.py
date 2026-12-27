@@ -7,8 +7,8 @@ from typing import Any
 
 from typing_extensions import override
 
-from qdash.workflow.engine.scheduler.cr_utils import split_fast_slow_pairs
-from qdash.workflow.engine.scheduler.plugins.base import CRSchedulingStrategy, ScheduleContext
+from qdash.workflow.engine.scheduler.cr.plugins.base import CRSchedulingStrategy, ScheduleContext
+from qdash.workflow.engine.scheduler.cr.utils import split_fast_slow_pairs
 
 logger = logging.getLogger(__name__)
 

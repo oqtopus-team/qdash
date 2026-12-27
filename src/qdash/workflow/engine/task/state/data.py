@@ -5,7 +5,7 @@ from typing import Any
 
 from qdash.datamodel.task import CalibDataModel
 from qdash.plugin_sdk import ParameterModel
-from qdash.workflow.engine.task.publication import expand_publish_targets
+from qdash.workflow.engine.task.results.publication import expand_publish_targets
 
 CalibDataSection = dict[str, dict[str, ParameterModel]]
 """The qubit or coupling section of ``CalibDataModel``, keyed by qid then parameter name."""

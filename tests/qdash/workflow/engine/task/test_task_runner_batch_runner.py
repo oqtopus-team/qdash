@@ -19,7 +19,7 @@ from qdash.plugin_sdk import (
     RunParameterModel,
     RunResult,
 )
-from qdash.workflow.engine.task.artifacts import extract_batch_raw_data
+from qdash.workflow.engine.task.results.artifacts import extract_batch_raw_data
 from qdash.workflow.engine.task.runner import TaskRunner
 from qdash.workflow.engine.task.types import TaskExecutionError
 

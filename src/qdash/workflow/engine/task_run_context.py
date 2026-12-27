@@ -13,8 +13,8 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from qdash.workflow.engine.config import ExecutionConfig
-    from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
-    from qdash.workflow.engine.task.snapshot_loader import SnapshotParameterLoader
+    from qdash.workflow.engine.task.inputs.snapshot_loader import SnapshotParameterLoader
+    from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
 
 
 def relevant_qubit_ids(qid: str) -> list[str]:

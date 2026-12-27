@@ -601,7 +601,7 @@ def test_parallel_batch_preflight_rejects_input_overrides() -> None:
 def test_parallel_batch_stage_runner_runs_each_stage_chunks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from qdash.workflow.engine.scheduler.one_qubit_types import (
+    from qdash.workflow.engine.scheduler.one_qubit.types import (
         ParallelBatchChunk,
         ParallelBatchScheduleResult,
         ParallelBatchStage,

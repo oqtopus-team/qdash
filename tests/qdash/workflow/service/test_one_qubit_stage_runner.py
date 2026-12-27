@@ -5,7 +5,7 @@ import pytest
 
 from qdash.common.mux_mapping import MuxMapping, MuxMappingSnapshot
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
-from qdash.workflow.engine.scheduler.one_qubit_types import (
+from qdash.workflow.engine.scheduler.one_qubit.types import (
     MuxBatchScheduleResult,
     MuxBatchStepInfo,
     OneQubitScheduleResult,

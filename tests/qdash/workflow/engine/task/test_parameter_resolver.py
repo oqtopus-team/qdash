@@ -4,7 +4,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 from qdash.plugin_sdk import InputParameterModel, RunParameterModel
-from qdash.workflow.engine.task.parameter_resolver import TaskParameterResolver
+from qdash.workflow.engine.task.inputs.parameter_resolver import TaskParameterResolver
 from tests.qdash.workflow.engine.task.batch_fakes import MethodBatchRunner
 from tests.qdash.workflow.engine.task.test_task_runner import MockTask
 

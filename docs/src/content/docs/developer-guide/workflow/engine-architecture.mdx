@@ -72,7 +72,7 @@ loading into four subpackages:
 | Subpackage | Owns | Entry points |
 | --- | --- | --- |
 | `service/` | Public workflow API (`CalibrationSession`, `@calibration_flow`, steps, targets) and `_internal/` execution helpers, runtime, reservations, and worker leases | `calibration_session.py`, `steps/`, `_internal/execution/`, `_internal/runtime/runtime.py` |
-| `engine/` | Execution runner, Prefect task wrappers, Execution records and state, task runner and state, and 1Q/CR schedulers | `runner.py`, `prefect_tasks.py`, `execution/record.py`, `execution/state.py`, `task/context.py`, `task/runner.py`, `task/state/`, `scheduler/` |
+| `engine/` | Execution runner, Prefect task wrappers, Execution records and state, task runner/inputs/state/results, and 1Q/CR schedulers | `runner.py`, `prefect_tasks.py`, `execution/record.py`, `execution/state.py`, `task/context.py`, `task/runner.py`, `task/{inputs,state,results}/`, `scheduler/{cr,one_qubit}/` |
 | `backends/` | Backend registry, execution factory, capability adapters, and stored calibration reader | `registry.py`, `factory.py`, `adapters.py`, `calibration_data.py` |
 | `calibtasks/` | Lazy plugin task loader, `CALIB_TASKS_EXTRA_PATHS` extension loader, task instantiation, and raw-data helpers | `loader.py`, `extensions.py`, `instances.py`, `raw_data.py` |
 

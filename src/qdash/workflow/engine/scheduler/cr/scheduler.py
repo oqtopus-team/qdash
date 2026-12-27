@@ -33,13 +33,13 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from qdash.common.mux_mapping import MuxMapping, resolve_topology_mux_mapping
-from qdash.workflow.engine.scheduler.cr_types import (
+from qdash.workflow.engine.scheduler.cr.types import (
     CRScheduleResult,
     MuxContext,
     log_schedule,
     pair_count_metadata,
 )
-from qdash.workflow.engine.scheduler.cr_utils import (
+from qdash.workflow.engine.scheduler.cr.utils import (
     build_mux_conflict_map,
     build_qubit_conflict_map,
     build_qubit_to_mux_map,
@@ -405,7 +405,7 @@ class CRScheduler:
 
         Example:
             ```python
-            from qdash.workflow.engine.scheduler.plugins import (
+            from qdash.workflow.engine.scheduler.cr.plugins import (
                 CandidateQubitFilter,
                 FrequencyDirectionalityFilter,
                 FidelityFilter,
@@ -428,7 +428,7 @@ class CRScheduler:
             schedule = cr_scheduler.generate_with_plugins(filters=filters, scheduler=scheduler)
             ```
         """
-        from qdash.workflow.engine.scheduler.plugins import (
+        from qdash.workflow.engine.scheduler.cr.plugins import (
             FilterContext,
             FrequencyDirectionalityFilter,
             IntraThenInterMuxScheduler,

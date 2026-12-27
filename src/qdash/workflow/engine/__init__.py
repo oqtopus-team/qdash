@@ -93,15 +93,15 @@ from qdash.workflow.engine.execution.state import ExecutionState
 from qdash.workflow.engine.runner import ExecutionRunner
 
 # Scheduler components
-from qdash.workflow.engine.scheduler.cr_scheduler import CRScheduler, CRScheduleResult
-from qdash.workflow.engine.scheduler.one_qubit_plugins import (
+from qdash.workflow.engine.scheduler.cr.scheduler import CRScheduler, CRScheduleResult
+from qdash.workflow.engine.scheduler.one_qubit.plugins import (
     CheckerboardOrderingStrategy,
     DefaultOrderingStrategy,
     MuxOrderingStrategy,
     OrderingContext,
 )
-from qdash.workflow.engine.scheduler.one_qubit_scheduler import OneQubitScheduler
-from qdash.workflow.engine.scheduler.one_qubit_types import (
+from qdash.workflow.engine.scheduler.one_qubit.scheduler import OneQubitScheduler
+from qdash.workflow.engine.scheduler.one_qubit.types import (
     BOX_A,
     BOX_B,
     BOX_MIXED,
@@ -116,8 +116,8 @@ from qdash.workflow.engine.scheduler.one_qubit_types import (
 
 # Task components
 from qdash.workflow.engine.task.context import TaskRunContext
-from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
-from qdash.workflow.engine.task.result_processor import (
+from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
+from qdash.workflow.engine.task.results.result_processor import (
     FidelityValidationError,
     R2ValidationError,
     TaskResultProcessor,

@@ -7,6 +7,52 @@ repository-root `AGENTS.md` for shared policies, checks, and commits. Read
 [workflow testing](../../../docs/src/content/docs/developer-guide/workflow/testing.mdx) before changing tasks or
 the engine.
 
+## Architecture & Directory Map
+
+A calibration goes down four layers. Each one owns a smaller unit of work and never imports the
+layer above it:
+
+| Layer | Owns | Defined in |
+| --- | --- | --- |
+| `CalibrationSession` | The launch: `run(targets, steps)`, called once or more by a flow | `service/calibration_session.py` |
+| `CalibrationRuntime` | One run: its Executions (one for each step), hardware reservation, and publication | `service/_internal/runtime/runtime.py` |
+| `ExecutionRunner` | One Execution: the backend connection and its Prefect task runs | `engine/runner.py` |
+| `TaskRunner` | One task on a qubit, coupling, or batch: inputs, measurement, results | `engine/task/runner.py` |
+
+System flows (a calibration spec or a single task) enter at `CalibrationRuntime` through
+`service/_internal/runs.py`, as `CalibrationSession` does.
+
+```text
+workflow/
+├── service/       public worker API: session, flow decorator, targets, and steps/
+│   └── _internal/ flows/ (system flows), runs.py, execution/ (steps to calls), runtime/
+├── engine/        runner.py, execution/ (records), and what they run:
+│   ├── task/      inputs/ -> runner.py -> results/, with state/
+│   └── scheduler/ one_qubit/, cr/ (two-qubit), registry.py, wiring.py
+├── backends/      backend registry, factory, and capability adapters
+├── calibtasks/    loader of the tasks that plugins and extra paths provide
+└── *.py           worker and Prefect entrypoints
+```
+
+`service/` imports `engine/`, and both import `backends/` and `calibtasks/`; nothing imports back up at
+run time. The docstring of each package holds its own map.
+
+The entrypoints stay at the root because the CLI, the worker's startup, and stored Prefect
+deployments name them by module path: `start_worker.py`, `setup_work_pool.py`, `register_system_flows.py`,
+`setup_automations.py`, and `user_flow_storage.py` (the pull step that loads a saved flow).
+
+| To change | Start in |
+| --- | --- |
+| What a step does, or its options | `service/steps/` |
+| How a step's targets are grouped, retried, or run in parallel | `service/_internal/execution/` |
+| The reservation, Execution lifecycle, or publication of a run | `service/_internal/runtime/` |
+| How a calibration spec becomes steps | `service/_internal/spec_builder.py` |
+| Which qubits or pairs may run together | `engine/scheduler/one_qubit/`, `engine/scheduler/cr/` |
+| Input parameters, overrides, or snapshot re-execution | `engine/task/inputs/` |
+| Result validation, saving, history, or provenance | `engine/task/results/` |
+| Task status transitions and stored task data | `engine/task/state/` |
+| A calibration task or a backend | The plugin that ships it, under `plugins/` |
+
 ## Calibration tasks
 
 - The API serves task metadata from the catalogs the plugins ship:
@@ -35,7 +81,7 @@ the engine.
   backend and its tasks live in the `qdash-qubex` plugin (`plugins/qdash-qubex/`), and the
   `qubex_emulator` backend in the `qdash-qubex-emulator` plugin (`plugins/qdash-qubex-emulator/`).
   The engine and `calibtasks/` depend on `backends/`; it never imports `calibtasks/`, and
-  `engine/`, `service/`, and `worker/` never import a concrete backend or its tasks
+  `engine/` and `service/` never import a concrete backend or its tasks
   (`tests/infra/test_architecture_boundaries.py`). Put backend-specific behavior behind a
   `BaseBackend` class hook read through `backend_class(name)`, not a backend-name branch.
 - A backend loads through an `adapter` in `config/app/plugins.yaml` or a `qdash.plugins`

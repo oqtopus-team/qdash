@@ -27,7 +27,7 @@ from qdash.plugin_sdk import (
 )
 from qdash.repository.filesystem import FIGURE_SAVE_FAILED, FilesystemCalibDataSaver
 from qdash.workflow.engine.execution.record import ExecutionRecord
-from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
+from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
 from qdash.workflow.engine.task.runner import TaskRunner
 from qdash.workflow.engine.task.state import TaskState
 from tests.qdash.workflow.engine.execution.test_record import MockExecutionRepository

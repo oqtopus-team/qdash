@@ -1,74 +1,32 @@
-"""Scheduling Layer - Parallel task coordination.
+"""Scheduling: which calibrations can run in parallel without a hardware conflict.
 
-This module provides schedulers for coordinating parallel calibration tasks,
-avoiding hardware conflicts (MUX sharing, qubit reuse).
+Package map
+-----------
+- :mod:`.one_qubit`: ``OneQubitScheduler``, box-aware stages, rounds, and MUX batches
+- :mod:`.cr`: ``CRScheduler``, conflict-free groups of two-qubit (Cross-Resonance) pairs, and
+  its filter and strategy plugins
+- :mod:`.registry`: resolves the scheduler plugin that plans rounds from a backend's
+  hardware-neutral ``WiringIR``: an explicit plugin name, then the backend's default, then the
+  generic ``ResourceConflict*`` scheduler of ``qdash.plugin_sdk``
+- :mod:`.wiring`: loads the wiring configuration both schedulers read, and builds the
+  ``WiringIR`` a plugin plans from
 
-Components
-----------
-CRScheduler (2-Qubit)
-    Schedules Cross-Resonance (2-qubit) calibration tasks.
-    Uses graph coloring to find conflict-free parallel groups.
+``one_qubit`` and ``cr`` build on ``wiring``. ``one_qubit`` also uses the MUX mapping of
+``cr.utils``; ``cr`` never imports ``one_qubit``.
 
-    Features:
-    - MUX-aware conflict detection (qubits sharing a MUX cannot run together)
-    - Qubit reuse detection (qubit in multiple pairs cannot run together)
-    - Multiple coloring strategies (largest_first, smallest_last, saturation)
-    - Design-based direction inference from chip topology
-
-CRScheduleResult
-    Result of CR scheduling containing grouped pairs and metadata.
-
-OneQubitScheduler (1-Qubit)
-    Schedules 1-qubit calibration tasks with Box-aware grouping.
-
-    Features:
-    - Box classification (BOX_A, BOX_B, BOX_MIXED, BOX_STANDALONE)
-    - Rounds for the parallel_by_round execution mode
-    - Pluggable ordering strategies
-
-OneQubitScheduleResult
-    Result of 1-qubit scheduling with stage information.
-
-OneQubitRoundScheduleResult
-    Rounds of the parallel_by_round execution mode (OneQubitRound entries).
-
-Scheduler plugins
------------------
-The scheduler registry (``registry.py``) resolves a plugin that plans rounds
-from a backend's hardware-neutral ``WiringIR``: an explicit plugin name, then the
-backend's default plugin, then the generic ``ResourceConflictOneQubitScheduler`` or
-``ResourceConflictTwoQubitScheduler`` from ``qdash.plugin_sdk``. ``load_backend_wiring_ir``
-builds the ``WiringIR`` a plugin plans from.
-
-Conflict Types
+Conflict types
 --------------
-1. **MUX Conflict**: Two qubits share the same MUX (multiplexer)
-2. **Qubit Conflict**: Same qubit appears in multiple CR pairs
-3. **Box Conflict**: Qubits of different box types are placed in separate stages
+1. **MUX conflict**: two qubits share the same MUX (multiplexer)
+2. **Qubit conflict**: the same qubit appears in multiple CR pairs
+3. **Box conflict**: qubits of different box types are placed in separate stages
 
-Scheduling Example
-------------------
+Example
+-------
 >>> from qdash.workflow.engine.scheduler import CRScheduler
->>> scheduler = CRScheduler(
-...     username="alice",
-...     chip_id="64Qv3",
-... )
->>> result = scheduler.generate(
-...     candidate_qubits=["0", "1", "2", "3"],
-... )
->>> for group in result.groups:
+>>> scheduler = CRScheduler(username="alice", chip_id="64Qv3")
+>>> result = scheduler.generate(candidate_qubits=["0", "1", "2", "3"])
+>>> for group in result.parallel_groups:
 ...     print(f"Parallel group: {group}")
-
-Box Constants
--------------
-BOX_A : str
-    Identifier for Box A hardware group.
-BOX_B : str
-    Identifier for Box B hardware group.
-BOX_MIXED : str
-    Identifier for mixed Box A/B configuration.
-BOX_STANDALONE : str
-    Identifier for qubits outside every MUX (run one at a time).
 """
 
 from qdash.plugin_sdk import (
@@ -81,9 +39,8 @@ from qdash.plugin_sdk import (
     TwoQubitSchedulerPlugin,
     WiringIR,
 )
-from qdash.workflow.engine.scheduler.cr_scheduler import CRScheduler, CRScheduleResult
-from qdash.workflow.engine.scheduler.one_qubit_scheduler import OneQubitScheduler
-from qdash.workflow.engine.scheduler.one_qubit_types import (
+from qdash.workflow.engine.scheduler.cr import CRScheduler, CRScheduleResult
+from qdash.workflow.engine.scheduler.one_qubit import (
     BOX_A,
     BOX_B,
     BOX_MIXED,
@@ -92,6 +49,7 @@ from qdash.workflow.engine.scheduler.one_qubit_types import (
     MuxBatchStepInfo,
     OneQubitRound,
     OneQubitRoundScheduleResult,
+    OneQubitScheduler,
     OneQubitScheduleResult,
     OneQubitStageInfo,
 )

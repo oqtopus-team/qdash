@@ -10,9 +10,9 @@ These tests verify the OneQubitScheduler functionality including:
 import pytest
 import yaml
 
-from qdash.workflow.engine.scheduler.one_qubit_grouping import build_mux_module_map
-from qdash.workflow.engine.scheduler.one_qubit_scheduler import OneQubitScheduler
-from qdash.workflow.engine.scheduler.one_qubit_types import (
+from qdash.workflow.engine.scheduler.one_qubit.grouping import build_mux_module_map
+from qdash.workflow.engine.scheduler.one_qubit.scheduler import OneQubitScheduler
+from qdash.workflow.engine.scheduler.one_qubit.types import (
     BOX_A,
     BOX_B,
     BOX_MIXED,
@@ -585,7 +585,7 @@ class TestIntegration:
 
     def test_checkerboard_ordering_strategy(self, scheduler_simple):
         """Test scheduler with CheckerboardOrderingStrategy."""
-        from qdash.workflow.engine.scheduler.one_qubit_plugins import (
+        from qdash.workflow.engine.scheduler.one_qubit.plugins import (
             CheckerboardOrderingStrategy,
         )
 
@@ -615,7 +615,7 @@ class TestIntegration:
 
     def test_generate_from_mux_with_ordering_strategy(self, scheduler_simple):
         """Test generate_from_mux with ordering strategy."""
-        from qdash.workflow.engine.scheduler.one_qubit_plugins import (
+        from qdash.workflow.engine.scheduler.one_qubit.plugins import (
             CheckerboardOrderingStrategy,
         )
 

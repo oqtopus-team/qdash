@@ -15,7 +15,7 @@ from collections import deque
 from typing import TYPE_CHECKING, Any
 
 from qdash.plugin_sdk.wiring import channel_module_id, mux_box_types
-from qdash.workflow.engine.scheduler.one_qubit_types import BOX_A, BOX_B, BOX_MIXED
+from qdash.workflow.engine.scheduler.one_qubit.types import BOX_A, BOX_B, BOX_MIXED
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping

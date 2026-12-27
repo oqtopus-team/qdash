@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import ValidationError
 
 from qdash.plugin_sdk import InputParameterModel, ParameterModel
-from qdash.workflow.engine.task import snapshot_parameters
+from qdash.workflow.engine.task.inputs import snapshot_parameters
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
         BatchRunner,
         RunParameterModel,
     )
-    from qdash.workflow.engine.task.snapshot_loader import SnapshotParameterLoader
+    from qdash.workflow.engine.task.inputs.snapshot_loader import SnapshotParameterLoader
     from qdash.workflow.engine.task.state import TaskState
     from qdash.workflow.engine.task.types import BackendProtocol, TaskProtocol
 

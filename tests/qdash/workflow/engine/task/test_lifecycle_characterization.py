@@ -42,9 +42,9 @@ from qdash.plugin_sdk import (
 from qdash.repository.inmemory import InMemoryExecutionRepository
 from qdash.workflow.engine.execution.record import ExecutionRecord
 from qdash.workflow.engine.task.errors import aborts_batch_retry
-from qdash.workflow.engine.task.parameter_resolver import TaskParameterResolver
-from qdash.workflow.engine.task.result_processor import TaskResultProcessor
-from qdash.workflow.engine.task.result_saver import ResultSaver
+from qdash.workflow.engine.task.inputs.parameter_resolver import TaskParameterResolver
+from qdash.workflow.engine.task.results.result_processor import TaskResultProcessor
+from qdash.workflow.engine.task.results.result_saver import ResultSaver
 from qdash.workflow.engine.task.runner import TaskRunner
 from qdash.workflow.engine.task.state import TaskState
 from qdash.workflow.engine.task.types import (

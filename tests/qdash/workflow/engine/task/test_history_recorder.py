@@ -7,7 +7,7 @@ import pytest
 from qdash.datamodel.execution import ExecutionModel, ExecutionStatusModel
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.task import QubitTaskModel, TaskStatusModel
-from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
+from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
 
 
 class TestTaskHistoryRecorder:

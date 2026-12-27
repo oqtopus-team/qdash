@@ -20,8 +20,8 @@ from qdash.plugin_sdk import (
     Unit,
     inputs,
 )
-from qdash.workflow.engine.task import plugin_overrides
-from qdash.workflow.engine.task.plugin_overrides import apply_task_overrides
+from qdash.workflow.engine.task.inputs import plugin_overrides
+from qdash.workflow.engine.task.inputs.plugin_overrides import apply_task_overrides
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

@@ -13,8 +13,11 @@ from qubex.experiment.models import Result
 from qdash.common.config.metrics import load_metrics_config
 from qdash.common.config.plugins import get_tasks
 from qdash.plugin_sdk import BaseTask
-from qdash.workflow.engine.task.parameter_resolver import TaskParameterResolver
-from qdash.workflow.engine.task.result_processor import R2ValidationError, TaskResultProcessor
+from qdash.workflow.engine.task.inputs.parameter_resolver import TaskParameterResolver
+from qdash.workflow.engine.task.results.result_processor import (
+    R2ValidationError,
+    TaskResultProcessor,
+)
 from qdash_qubex.tasks.benchmark import (
     paired_interleaved_randomized_benchmarking as irb,
 )

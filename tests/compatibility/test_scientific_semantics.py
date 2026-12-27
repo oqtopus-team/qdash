@@ -38,12 +38,12 @@ from qdash.plugin_sdk import (
 )
 from qdash.repository.chip import MongoChipRepository
 from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
-from qdash.workflow.engine.task.postprocess_policy import (
+from qdash.workflow.engine.task.results.postprocess_policy import (
     R2_PASSED,
     evaluate_r2,
     store_output_parameters,
 )
-from qdash.workflow.engine.task.result_processor import (
+from qdash.workflow.engine.task.results.result_processor import (
     FidelityValidationError,
     OutputValueValidationError,
     R2ValidationError,

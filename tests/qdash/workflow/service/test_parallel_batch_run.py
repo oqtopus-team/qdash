@@ -13,7 +13,7 @@ import yaml
 
 from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.task_call import TaskCall
-from qdash.workflow.engine.scheduler.one_qubit_scheduler import OneQubitScheduler
+from qdash.workflow.engine.scheduler.one_qubit.scheduler import OneQubitScheduler
 from qdash.workflow.service._internal.execution import (
     mux_execution,
     one_qubit_stage_runner,

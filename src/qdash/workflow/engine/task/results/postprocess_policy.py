@@ -17,13 +17,13 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
 from qdash.datamodel.quality_metrics import QUALITY_METRIC_R2
-from qdash.workflow.engine.task.measurement_values import is_invalid_measurement
-from qdash.workflow.engine.task.publication import (
+from qdash.workflow.engine.task.results.measurement_values import is_invalid_measurement
+from qdash.workflow.engine.task.results.publication import (
     PublishTargets,
     expand_publish_targets,
     resolve_publish_targets,
 )
-from qdash.workflow.engine.task.result_processor import (
+from qdash.workflow.engine.task.results.result_processor import (
     R2ValidationError,
     TaskResultProcessingError,
 )
@@ -34,9 +34,9 @@ if TYPE_CHECKING:
 
     from qdash.plugin_sdk import BaseBackend, OutputParameterModel, PostProcessResult, RunResult
     from qdash.workflow.engine.execution.record import ExecutionRecord
-    from qdash.workflow.engine.task.artifacts import TaskArtifactSaver
-    from qdash.workflow.engine.task.mux_distributor import MuxDistributor
-    from qdash.workflow.engine.task.result_processor import TaskResultProcessor
+    from qdash.workflow.engine.task.results.artifacts import TaskArtifactSaver
+    from qdash.workflow.engine.task.results.mux_distributor import MuxDistributor
+    from qdash.workflow.engine.task.results.result_processor import TaskResultProcessor
     from qdash.workflow.engine.task.state import TaskState
     from qdash.workflow.engine.task.types import TaskProtocol
 

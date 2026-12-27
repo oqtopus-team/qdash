@@ -14,13 +14,13 @@ from qdash.datamodel.execution import ExecutionModel, ExecutionStatusModel
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.provenance import ProvenanceRelationType
 from qdash.plugin_sdk import InputParameterModel, PostProcessResult, RunResult
-from qdash.workflow.engine.task.artifacts import TaskArtifactSaver
-from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
-from qdash.workflow.engine.task.mux_distributor import MuxDistributor
-from qdash.workflow.engine.task.parameter_resolver import TaskParameterResolver
-from qdash.workflow.engine.task.postprocess_policy import PostprocessApplier
-from qdash.workflow.engine.task.provenance_recorder import ProvenanceRecorder
-from qdash.workflow.engine.task.result_processor import TaskResultProcessor
+from qdash.workflow.engine.task.inputs.parameter_resolver import TaskParameterResolver
+from qdash.workflow.engine.task.results.artifacts import TaskArtifactSaver
+from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
+from qdash.workflow.engine.task.results.mux_distributor import MuxDistributor
+from qdash.workflow.engine.task.results.postprocess_policy import PostprocessApplier
+from qdash.workflow.engine.task.results.provenance_recorder import ProvenanceRecorder
+from qdash.workflow.engine.task.results.result_processor import TaskResultProcessor
 from qdash.workflow.engine.task.state import TaskState
 from qdash_qubex.tasks.cw.check_resonator_qubit_mapping import (
     CheckResonatorQubitMapping,

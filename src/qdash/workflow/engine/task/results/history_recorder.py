@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from qdash.datamodel.execution import ExecutionModel
     from qdash.datamodel.task import BaseTaskResultModel
     from qdash.plugin_sdk import TaskProgress
-    from qdash.workflow.engine.task.provenance_recorder import ProvenanceRecorder
+    from qdash.workflow.engine.task.results.provenance_recorder import ProvenanceRecorder
 
 logger = logging.getLogger(__name__)
 

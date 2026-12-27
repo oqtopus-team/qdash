@@ -12,8 +12,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from qdash.common.mux_mapping import MuxMappingError, canonical_qid, normalize_qid
-from qdash.workflow.engine.scheduler.cr_utils import build_qubit_to_mux_map
-from qdash.workflow.engine.scheduler.one_qubit_grouping import (
+from qdash.workflow.engine.scheduler.cr.utils import build_qubit_to_mux_map
+from qdash.workflow.engine.scheduler.one_qubit.grouping import (
     build_mux_box_map,
     build_mux_module_map,
     classify_qubits,

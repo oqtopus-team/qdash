@@ -63,7 +63,7 @@ from typing import TYPE_CHECKING, Any
 
 from qdash.common.mux_mapping import MuxMapping
 from qdash.plugin_sdk.wiring import channel_box_type
-from qdash.workflow.engine.scheduler.one_qubit_grouping import (
+from qdash.workflow.engine.scheduler.one_qubit.grouping import (
     box_atomic_blocks,
     build_mux_port_map,
     group_by_local_slot,
@@ -72,8 +72,8 @@ from qdash.workflow.engine.scheduler.one_qubit_grouping import (
     partition_muxes_by_conflict_map,
     partition_muxes_by_module_conflict,
 )
-from qdash.workflow.engine.scheduler.one_qubit_targets import OneQubitTargetResolver, Targets
-from qdash.workflow.engine.scheduler.one_qubit_types import (
+from qdash.workflow.engine.scheduler.one_qubit.targets import OneQubitTargetResolver, Targets
+from qdash.workflow.engine.scheduler.one_qubit.types import (
     BOX_A,
     BOX_B,
     BOX_MIXED,
@@ -93,7 +93,7 @@ from qdash.workflow.engine.scheduler.wiring import WiringResourceCache
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from qdash.workflow.engine.scheduler.one_qubit_plugins import (
+    from qdash.workflow.engine.scheduler.one_qubit.plugins import (
         MuxOrderingStrategy,
         OrderingContext,
     )
@@ -202,7 +202,7 @@ class OneQubitScheduler:
         return 12 if "144" in self.chip_id else 8
 
     def _ordering_context(self, qid_to_mux: dict[str, int]) -> OrderingContext:
-        from qdash.workflow.engine.scheduler.one_qubit_plugins import OrderingContext
+        from qdash.workflow.engine.scheduler.one_qubit.plugins import OrderingContext
 
         grid_size = self._grid_size()
         return OrderingContext(
@@ -536,7 +536,7 @@ class OneQubitScheduler:
                 execute_parallel(round_.parallel_qids)
             ```
         """
-        from qdash.workflow.engine.scheduler.one_qubit_plugins import (
+        from qdash.workflow.engine.scheduler.one_qubit.plugins import (
             CheckerboardOrderingStrategy,
             DefaultOrderingStrategy,
         )

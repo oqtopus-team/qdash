@@ -9,7 +9,7 @@ import asyncio
 import concurrent.futures
 import logging
 
-from qdash.workflow.engine.task.result_processor import TaskResultProcessingError
+from qdash.workflow.engine.task.results.result_processor import TaskResultProcessingError
 from qdash.workflow.engine.task.types import TaskPersistenceError
 
 logger = logging.getLogger(__name__)

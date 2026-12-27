@@ -21,7 +21,7 @@ from qdash.plugin_sdk import (
     TaskCompletedEvent,
     TaskFailedEvent,
 )
-from qdash.workflow.engine.task.mux_distributor import MuxDistributor
+from qdash.workflow.engine.task.results.mux_distributor import MuxDistributor
 from qdash.workflow.engine.task.runner import TaskRunner
 from tests.qdash.workflow.engine.task.batch_fakes import MethodBatchRunner
 

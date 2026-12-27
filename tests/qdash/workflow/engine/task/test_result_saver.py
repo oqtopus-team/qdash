@@ -6,8 +6,11 @@ import pytest
 
 from qdash.datamodel.task import TaskStatusModel
 from qdash.plugin_sdk import OutputParameterSpec, ParameterModel, TaskWarning
-from qdash.workflow.engine.task.publication import resolve_publish_targets
-from qdash.workflow.engine.task.result_saver import BACKEND_PARAMS_EXPORT_FAILED, ResultSaver
+from qdash.workflow.engine.task.results.publication import resolve_publish_targets
+from qdash.workflow.engine.task.results.result_saver import (
+    BACKEND_PARAMS_EXPORT_FAILED,
+    ResultSaver,
+)
 from qdash_qubex_emulator.backend import QubexEmulatorBackend
 
 if TYPE_CHECKING:

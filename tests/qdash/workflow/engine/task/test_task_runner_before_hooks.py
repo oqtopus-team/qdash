@@ -18,7 +18,7 @@ from qdash.plugin_sdk import (
     RunParameterModel,
     TaskFailedEvent,
 )
-from qdash.workflow.engine.task import plugin_overrides
+from qdash.workflow.engine.task.inputs import plugin_overrides
 from qdash.workflow.engine.task.runner import TaskRunner
 from qdash.workflow.engine.task.types import TaskExecutionError
 from tests.qdash.workflow.engine.task.test_task_runner import MockSession, MockTask

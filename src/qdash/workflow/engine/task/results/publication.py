@@ -12,7 +12,10 @@ from typing import TYPE_CHECKING, TypeVar
 
 from qdash.datamodel.task import TaskResultOutputParameter
 from qdash.plugin_sdk import OutputParameterSpec
-from qdash.workflow.engine.task.measurement_values import invalid_measured_field, measured_fields
+from qdash.workflow.engine.task.results.measurement_values import (
+    invalid_measured_field,
+    measured_fields,
+)
 
 if TYPE_CHECKING:
     from qdash.workflow.engine.task.types import TaskProtocol

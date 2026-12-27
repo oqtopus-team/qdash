@@ -11,7 +11,7 @@ Architecture:
 Example:
     ```python
     from qdash.workflow.engine.scheduler import CRScheduler
-    from qdash.workflow.engine.scheduler.plugins import (
+    from qdash.workflow.engine.scheduler.cr.plugins import (
         CandidateQubitFilter,
         FrequencyDirectionalityFilter,
         FidelityFilter,
@@ -39,22 +39,22 @@ Example:
     ```
 """
 
-from qdash.workflow.engine.scheduler.plugins.base import (
+from qdash.workflow.engine.scheduler.cr.plugins.base import (
     CRPairFilter,
     CRSchedulingStrategy,
     FilterContext,
     ScheduleContext,
 )
-from qdash.workflow.engine.scheduler.plugins.candidate_qubit_filter import CandidateQubitFilter
-from qdash.workflow.engine.scheduler.plugins.fidelity_filter import FidelityFilter
-from qdash.workflow.engine.scheduler.plugins.frequency_directionality_filter import (
+from qdash.workflow.engine.scheduler.cr.plugins.candidate_qubit_filter import CandidateQubitFilter
+from qdash.workflow.engine.scheduler.cr.plugins.fidelity_filter import FidelityFilter
+from qdash.workflow.engine.scheduler.cr.plugins.frequency_directionality_filter import (
     FrequencyDirectionalityFilter,
 )
-from qdash.workflow.engine.scheduler.plugins.intra_then_inter_mux_scheduler import (
+from qdash.workflow.engine.scheduler.cr.plugins.intra_then_inter_mux_scheduler import (
     IntraThenInterMuxScheduler,
 )
-from qdash.workflow.engine.scheduler.plugins.mux_conflict_scheduler import MuxConflictScheduler
-from qdash.workflow.engine.scheduler.plugins.mux_membership_filter import MuxMembershipFilter
+from qdash.workflow.engine.scheduler.cr.plugins.mux_conflict_scheduler import MuxConflictScheduler
+from qdash.workflow.engine.scheduler.cr.plugins.mux_membership_filter import MuxMembershipFilter
 
 __all__ = [
     "CRPairFilter",

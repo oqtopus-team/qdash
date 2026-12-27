@@ -15,7 +15,7 @@ from qdash.common.config.metrics import load_metrics_config
 from qdash.datamodel.task import TaskStatusModel
 from qdash.plugin_sdk import InputParameterModel, RunResult
 from qdash.workflow.calibtasks.instances import generate_task_instances
-from qdash.workflow.engine.task.result_saver import ResultSaver
+from qdash.workflow.engine.task.results.result_saver import ResultSaver
 from qdash_qubex.config.params_updater import resolve_param_yaml_file_names
 from qdash_qubex.tasks.one_qubit_fine import efh_chevron
 from qdash_qubex.tasks.one_qubit_fine.check_adaptive_fh_chevron import (

@@ -8,7 +8,7 @@ from typing import Any
 
 from typing_extensions import override
 
-from qdash.workflow.engine.scheduler.cr_utils import (
+from qdash.workflow.engine.scheduler.cr.utils import (
     convert_to_parallel_groups,
     group_cr_pairs_by_conflict,
     split_fast_slow_pairs,

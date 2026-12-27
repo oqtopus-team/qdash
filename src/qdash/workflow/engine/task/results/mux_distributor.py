@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from qdash.common.mux_mapping import MuxMappingError, canonical_qid
 from qdash.workflow.engine.task.errors import ends_batch, is_persistence_failure
-from qdash.workflow.engine.task.parameter_resolver import TaskParameterResolver
+from qdash.workflow.engine.task.inputs.parameter_resolver import TaskParameterResolver
 from qdash.workflow.engine.task.types import (
     PostprocessValidationError,
     TaskPersistenceError,
@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from qdash.datamodel.task_invocation import TaskInvocation
     from qdash.plugin_sdk import BaseBackend, PostProcessResult, RunResult
     from qdash.workflow.engine.execution.record import ExecutionRecord
-    from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
+    from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
     from qdash.workflow.engine.task.state import TaskState
     from qdash.workflow.engine.task.types import TaskProtocol
 

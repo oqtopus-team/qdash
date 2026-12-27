@@ -33,7 +33,7 @@ from qdash.workflow.engine.run_tracking import (
     PublishedParameterTracker,
 )
 from qdash.workflow.engine.task.context import TaskRunContext
-from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
+from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
 from qdash.workflow.engine.task.state.lookup import ensure_planned_call
 from qdash.workflow.engine.task_parameters import (
     resolve_task_instance_params,
@@ -50,7 +50,7 @@ if TYPE_CHECKING:
     from qdash.datamodel.task_invocation import TaskInvocation
     from qdash.plugin_sdk import BaseBackend, BaseTask
     from qdash.workflow.engine.config import ExecutionConfig
-    from qdash.workflow.engine.task.snapshot_loader import SnapshotParameterLoader
+    from qdash.workflow.engine.task.inputs.snapshot_loader import SnapshotParameterLoader
 
 logger = logging.getLogger(__name__)
 
@@ -159,7 +159,7 @@ class ExecutionRunner:
         """Create a TaskHistoryRecorder, with provenance tracking when the config enables it."""
         provenance_recorder = None
         if self.config.enable_provenance_tracking:
-            from qdash.workflow.engine.task.provenance_recorder import (
+            from qdash.workflow.engine.task.results.provenance_recorder import (
                 ProvenanceRecorder,
             )
 

@@ -87,7 +87,7 @@ def test_backend_without_wiring_claims_the_whole_chip_for_mux_targets() -> None:
 
 @pytest.mark.parametrize("grouped", [False, True])
 def test_module_conflicts_match_cr_scheduler(wiring_file: Path, grouped: bool) -> None:
-    from qdash.workflow.engine.scheduler.cr_utils import build_mux_conflict_map
+    from qdash.workflow.engine.scheduler.cr.utils import build_mux_conflict_map
 
     entries = [
         {"mux": 0, "ctrl": ["R21B-5"], "read_out": "Q73A-1"},
@@ -117,7 +117,7 @@ def test_module_conflicts_match_cr_scheduler(wiring_file: Path, grouped: bool) -
 def test_colon_modules_preserve_parallelism_and_shared_conflicts(
     wiring_file: Path, shared_resource: str
 ) -> None:
-    from qdash.workflow.engine.scheduler.cr_utils import (
+    from qdash.workflow.engine.scheduler.cr.utils import (
         build_mux_conflict_map,
         build_qubit_to_mux_map,
         group_cr_pairs_by_conflict,
@@ -156,7 +156,7 @@ def test_colon_modules_preserve_parallelism_and_shared_conflicts(
 
 
 def test_shared_box_b_module_is_locked_across_one_qubit_groups(wiring_file: Path) -> None:
-    from qdash.workflow.engine.scheduler.one_qubit_scheduler import OneQubitScheduler
+    from qdash.workflow.engine.scheduler.one_qubit.scheduler import OneQubitScheduler
 
     entries = [
         {"mux": 0, "ctrl": ["R21B-5"], "read_out": "Q73A-1"},

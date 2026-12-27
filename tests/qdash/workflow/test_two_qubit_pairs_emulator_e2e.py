@@ -198,7 +198,7 @@ def _assert_hardware_safe(groups: list[list[str]]) -> None:
     """No group may run pairs that share a qubit, a MUX, or a conflicting MUX module."""
     import yaml
 
-    from qdash.workflow.engine.scheduler.cr_utils import (
+    from qdash.workflow.engine.scheduler.cr.utils import (
         build_mux_conflict_map,
         build_qubit_to_mux_map,
     )

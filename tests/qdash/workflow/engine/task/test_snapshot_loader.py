@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from qdash.datamodel.task_invocation import TaskInvocation
-from qdash.workflow.engine.task.snapshot_loader import (
+from qdash.workflow.engine.task.inputs.snapshot_loader import (
     DEFAULT_SNAPSHOT_LIMIT,
     SnapshotAmbiguityError,
     SnapshotParameterLoader,

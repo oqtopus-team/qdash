@@ -17,8 +17,8 @@ from qdash.common.plugins import clear_event_bus
 from qdash.datamodel.quality_metrics import QUALITY_METRIC_R2
 from qdash.datamodel.task import TaskStatusModel
 from qdash.plugin_sdk import PostProcessResult
-from qdash.workflow.engine.task.postprocess_policy import R2_PASSED, evaluate_r2
-from qdash.workflow.engine.task.result_processor import TaskResultProcessor
+from qdash.workflow.engine.task.results.postprocess_policy import R2_PASSED, evaluate_r2
+from qdash.workflow.engine.task.results.result_processor import TaskResultProcessor
 from tests.qdash.workflow.engine.task.test_postprocess_fault_injection import (
     _Harness,
     _result,

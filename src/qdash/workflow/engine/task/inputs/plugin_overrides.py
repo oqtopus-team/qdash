@@ -29,7 +29,10 @@ from typing import TYPE_CHECKING, Any, Final
 from qdash.common.plugins import thaw_override
 from qdash.plugin_sdk import BaseTask, InputParameterSpec, ParameterModel, RunParameterModel
 from qdash.plugin_sdk.parameters import SWEEP_OVERRIDE_VALUE_TYPES
-from qdash.workflow.engine.task.measurement_values import has_non_finite_float, is_finite_number
+from qdash.workflow.engine.task.results.measurement_values import (
+    has_non_finite_float,
+    is_finite_number,
+)
 
 if TYPE_CHECKING:
     from qdash.workflow.engine.task.types import TaskProtocol

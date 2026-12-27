@@ -7,13 +7,13 @@ from unittest.mock import MagicMock
 import pytest
 
 from qdash.plugin_sdk import OutputParameterModel, OutputParameterSpec, ParameterModel
-from qdash.workflow.engine.task.postprocess_policy import validate_output_parameters
-from qdash.workflow.engine.task.result_processor import (
+from qdash.workflow.engine.task.results.postprocess_policy import validate_output_parameters
+from qdash.workflow.engine.task.results.result_processor import (
     OutputValueValidationError,
     TaskResultProcessor,
     invalid_measured_field,
 )
-from qdash.workflow.engine.task.result_saver import ResultSaver
+from qdash.workflow.engine.task.results.result_saver import ResultSaver
 
 if TYPE_CHECKING:
     from qdash.workflow.engine.task.state import TaskState
