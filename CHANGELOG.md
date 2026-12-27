@@ -123,9 +123,10 @@ To relocate `data/` and `config.d/` together to another host directory, set `QDA
 `${QDASH_HOME:-.}/data/...` and `${QDASH_HOME:-.}/config.d`, while any individual path variable
 still wins over `QDASH_HOME`. Every `.env`-reading container blanks `QDASH_HOME` inside the
 container. Do not point a Compose stack at the `QDASH_HOME` of a `qdash server start` instance,
-because the two store MongoDB files in different layouts (`data/mongo/` vs `data/mongo/db/`). If
-`QDASH_HOME` is already exported in the shell for a local instance, unset it or override it in `.env`
-before running Compose.
+because the two store MongoDB files in different layouts (`data/mongo/` vs `data/mongo/db/`). The
+shell wins over `.env`, so when the shell exports `QDASH_HOME` for a local instance, setting it in
+`.env` has no effect on Compose. Before running Compose, unset it in the shell and set the
+deployment's home in `.env` if it needs one, or export the deployment's own home instead.
 
 #### `QUBEX_CONFIG_PATH` and `config.d/plugins/qubex.yaml`
 

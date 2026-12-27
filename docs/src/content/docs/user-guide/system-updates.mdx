@@ -53,9 +53,16 @@ stack() { docker compose -f compose.yaml -f compose.<backend>.yaml -f compose.ov
 Add the `--profile` options you use, unless `COMPOSE_PROFILES` in `.env` sets them.
 
 1. Check that `stack config --services` lists every service you run, the backend's worker included.
-   Stop the stack with `stack down`, and copy the database directory to a backup location. It is
-   the `source` that `stack config | grep -B1 'target: /data/db$'` prints: `data/mongo/` by
-   default, under `QDASH_HOME` when that is set, or `mongo_data/data/db/` before the `data/` layout.
+   Print the database directory, which is `data/mongo/` by default, under `QDASH_HOME` when that is
+   set, or `mongo_data/data/db/` before the `data/` layout. The last `sed` expression decodes the
+   `$$` that Compose prints for a literal `$`:
+
+   ```bash
+   mongo_data="$(stack config | grep -B1 'target: /data/db$' | sed -n 's/^ *source: //p' | sed 's:/*$::; s:\$\$:$:g')"
+   echo "${mongo_data:?Cannot determine MongoDB data directory}"
+   ```
+
+   Stop the stack with `stack down`, and copy that directory to a backup location.
 2. Keep copies of `.env` and the Compose files, then extract the target release's bundle over the
    installation. The bundle replaces `compose.yaml` and every backend overlay, so repeat an edit you
    made in an overlay from its copy. Keep other local Compose changes in `compose.override.yaml`.

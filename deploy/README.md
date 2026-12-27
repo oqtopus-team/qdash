@@ -375,11 +375,11 @@ set `COMPOSE_FILE=compose.yaml:compose.qm.yaml:compose.override.yaml` in `.env` 
 
 Stop the stack, back up the database directory, and keep copies of `.env` and the Compose files.
 `mongo_data` is the host directory the stack mounts, wherever `MONGO_DATA_PATH` or `QDASH_HOME`
-places it; continue only when `ls` lists its `WiredTiger` file:
+places it (`sed` also turns the `$$` that Compose prints for a literal `$` back into `$`). Continue only when `ls` lists its `WiredTiger` file:
 
 ```bash
 stack config --services
-mongo_data="$(stack config | grep -B1 'target: /data/db$' | sed -n 's/^ *source: //p' | sed 's:/*$::')"
+mongo_data="$(stack config | grep -B1 'target: /data/db$' | sed -n 's/^ *source: //p' | sed 's:/*$::; s:\$\$:$:g')"
 : "${mongo_data:?Cannot determine MongoDB data directory}"
 echo "$mongo_data"
 ls "$mongo_data/WiredTiger"
@@ -435,7 +435,7 @@ check that its backup is next to it:
 ```bash
 stack down
 cp -p previous/.env previous/compose*.yaml .
-mongo_data="$(stack config | grep -B1 'target: /data/db$' | sed -n 's/^ *source: //p' | sed 's:/*$::')"
+mongo_data="$(stack config | grep -B1 'target: /data/db$' | sed -n 's/^ *source: //p' | sed 's:/*$::; s:\$\$:$:g')"
 : "${mongo_data:?Cannot determine MongoDB data directory}"
 ls -d "$mongo_data.backup-YYYYMMDD"
 mv "$mongo_data" "$mongo_data.failed"

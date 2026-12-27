@@ -27,7 +27,7 @@ LAYOUT_VARIABLES = (
 # What the script runs, for a PATH without docker.
 TOOLS = (
     "cat", "cp", "date", "dirname", "find", "grep", "head", "ls", "mkdir", "mktemp", "mv", "od",
-    "printenv", "rm", "rmdir", "sed", "tail", "tr",
+    "printenv", "readlink", "rm", "rmdir", "sed", "tail", "tr",
 )  # fmt: skip
 non_root = pytest.mark.skipif(
     os.name != "posix" or os.geteuid() == 0, reason="root ignores permissions"
@@ -368,6 +368,201 @@ def test_a_home_elsewhere_keeps_a_path_set_in_env_movable(tmp_path: Path) -> Non
     assert tree(tmp_path) == {"data/calib/file", ".env", ".env.bak"}
     env = (tmp_path / ".env").read_text()
     assert env == "QDASH_HOME=/srv/qdash\nCALIB_DATA_PATH=./data/calib\n"
+
+
+LEGACY_SOURCES = [
+    ("QDASH_CONFIG_OVERRIDE_DIR", "config.local", "config.d"),
+    ("CALIB_DATA_PATH", "calib_data", "data/calib"),
+    ("MONGO_DATA_PATH", "mongo_data/data/db", "data/mongo"),
+    ("POSTGRES_DATA_PATH", "postgres_data", "data/postgres"),
+    ("QUBEX_CONFIG_PATH", "config/qubex-config", "data/plugins/qubex"),
+    ("QUBEX_CONFIG_PATH", "qubex-config", "data/plugins/qubex"),
+]
+
+
+@pytest.mark.parametrize(("variable", "legacy", "target"), LEGACY_SOURCES)
+@pytest.mark.parametrize(
+    "home",
+    [
+        "{project}/{legacy}",
+        "{project}/{legacy}/site",
+        "./{legacy}/site/",
+        "{project}/other/../{legacy}/site",
+        "{project}/{legacy}/not-created/yet",
+        "{outside}/source-alias/site",
+        "{outside}/home-alias",
+        "{outside}/home-alias/not-created",
+    ],
+)
+@pytest.mark.parametrize("source", ["env-file", "shell"])
+def test_a_directory_that_contains_the_home_is_never_moved(
+    tmp_path: Path, variable: str, legacy: str, target: str, home: str, source: str
+) -> None:
+    """The variable places the category, but the move would take the other data away with it."""
+    project, outside = tmp_path / "project", tmp_path / "outside"
+    fill(project / legacy)
+    fill(project / legacy / "site/data/postgres")
+    outside.mkdir()
+    (outside / "source-alias").symlink_to(project / legacy)
+    (outside / "home-alias").symlink_to(project / legacy / "site")
+    value = home.format(project=project, legacy=legacy, outside=outside)
+    env = f"{variable}=./{legacy}\n" + (f"QDASH_HOME={value}\n" if source == "env-file" else "")
+    (project / ".env").write_text(env)
+    before = tree(project)
+
+    shell = {"QDASH_HOME": value} if source == "shell" else {}
+    result = run(project, "--execute", "--skip-running-check", shell=shell)
+
+    assert_refused(result, f"names {value}, inside ./{legacy}")
+    assert tree(project) == before
+    assert not (project / target).exists()
+    assert (project / ".env").read_text() == env
+
+
+@pytest.mark.parametrize(("variable", "legacy", "target"), LEGACY_SOURCES)
+@pytest.mark.parametrize(
+    "home",
+    [
+        "./{legacy}/link",
+        "./{legacy}/link/sub",
+        "./{legacy}/link/not-created",
+        "{project}/{legacy}/link",
+        "{outside}/source-alias/link/sub",
+        # Neither this path nor its target is in the source, but the link between them is.
+        "{outside}/chain/sub",
+    ],
+)
+def test_a_directory_with_a_symlink_to_the_home_is_never_moved(
+    tmp_path: Path, variable: str, legacy: str, target: str, home: str
+) -> None:
+    """The home is elsewhere, but its path would break once the symlink moves."""
+    project, outside = tmp_path / "project", tmp_path / "outside"
+    fill(project / legacy)
+    fill(outside / "site/sub")
+    (project / legacy / "link").symlink_to(
+        os.path.relpath(outside / "site", project / legacy), target_is_directory=True
+    )
+    (outside / "source-alias").symlink_to(project / legacy)
+    (outside / "chain").symlink_to(project / legacy / "link")
+    value = home.format(project=project, legacy=legacy, outside=outside)
+    env = f"QDASH_HOME={value}\n{variable}=./{legacy}\n"
+    (project / ".env").write_text(env)
+    before = tree(project)
+
+    result = run(project, "--execute", "--skip-running-check")
+
+    assert_refused(result, f"names {value}, inside ./{legacy} or reached through it")
+    assert tree(project) == before
+    assert not (project / target).exists()
+    assert (project / ".env").read_text() == env
+
+
+@pytest.mark.parametrize(("variable", "legacy", "target"), LEGACY_SOURCES)
+@pytest.mark.parametrize(
+    "link_target",
+    [
+        "{legacy}/{up}/site",
+        "{project}/{legacy}/{up}/site",
+        "./other/../{legacy}/sub/../{up}/site",
+        # The .. follows another symlink, so it leaves the directory that one names.
+        "alias/{up}/site",
+        "nested",
+    ],
+)
+@pytest.mark.parametrize("home", ["./via", "./via/sub", "./via/not-created"])
+def test_a_symlink_target_that_leaves_the_source_again_still_needs_it(
+    tmp_path: Path, variable: str, legacy: str, target: str, link_target: str, home: str
+) -> None:
+    """The kernel enters the source before the .. leaves it, so the move would break the link."""
+    fill(tmp_path / legacy)
+    fill(tmp_path / legacy / "sub")
+    fill(tmp_path / "site/sub")
+    (tmp_path / "other").mkdir()
+    up = "/".join([".."] * len(Path(legacy).parts))
+    (tmp_path / "alias").symlink_to(legacy)
+    (tmp_path / "nested").symlink_to(f"{legacy}/{up}/site")
+    (tmp_path / "via").symlink_to(link_target.format(legacy=legacy, project=tmp_path, up=up))
+    assert (tmp_path / "via/sub/file").is_file()
+    env = f"QDASH_HOME={home}\n{variable}=./{legacy}\n"
+    (tmp_path / ".env").write_text(env)
+    before = tree(tmp_path)
+
+    for mode in ("--dry-run", "--execute"):
+        result = run(tmp_path, mode, "--skip-running-check")
+        assert_refused(result, f"names {home}, inside ./{legacy} or reached through it")
+
+    assert tree(tmp_path) == before
+    assert not (tmp_path / target).exists()
+    assert (tmp_path / ".env").read_text() == env
+
+
+def test_a_symlink_target_with_dot_dot_outside_the_source_keeps_it_movable(tmp_path: Path) -> None:
+    fill(tmp_path / "calib_data")
+    fill(tmp_path / "site")
+    (tmp_path / "other").mkdir()
+    (tmp_path / "via").symlink_to("other/../site")
+    (tmp_path / ".env").write_text("QDASH_HOME=./via\nCALIB_DATA_PATH=./calib_data\n")
+
+    result = run(tmp_path, "--execute", "--skip-running-check")
+
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "data/calib/file").is_file()
+    assert (tmp_path / "via/file").is_file()
+
+
+@pytest.mark.parametrize("home", ["./loop", "./loop/site"])
+def test_a_symlink_loop_in_the_home_stops_an_explicit_move(tmp_path: Path, home: str) -> None:
+    fill(tmp_path / "calib_data")
+    (tmp_path / "loop").symlink_to("loop")
+    (tmp_path / ".env").write_text(f"QDASH_HOME={home}\nCALIB_DATA_PATH=./calib_data\n")
+    before = tree(tmp_path)
+
+    result = run(tmp_path, "--execute", "--skip-running-check")
+
+    assert_refused(result, f"QDASH_HOME (.env) is {home}, which this script cannot resolve")
+    assert tree(tmp_path) == before
+
+
+@pytest.mark.parametrize(("variable", "legacy", "target"), LEGACY_SOURCES)
+@pytest.mark.parametrize(
+    "home",
+    [
+        "{outside}/site",
+        "{outside}/site-alias",
+        "{outside}/not-created",
+        # A name that only starts with the source's name, and a path that leaves the source.
+        "{project}/{legacy}-site",
+        "{project}/{legacy}/../site",
+    ],
+)
+def test_a_home_outside_the_source_keeps_an_explicit_path_movable(
+    tmp_path: Path, variable: str, legacy: str, target: str, home: str
+) -> None:
+    project, outside = tmp_path / "project", tmp_path / "outside"
+    fill(project / legacy)
+    (outside / "site").mkdir(parents=True)
+    (outside / "site-alias").symlink_to(outside / "site")
+    value = home.format(project=project, legacy=legacy, outside=outside)
+    (project / ".env").write_text(f"QDASH_HOME={value}\n{variable}=./{legacy}\n")
+
+    result = run(project, "--execute", "--skip-running-check")
+
+    assert result.returncode == 0, result.stderr
+    assert tree(project) == {f"{target}/file", ".env", ".env.bak"}
+    assert (project / ".env").read_text() == f"QDASH_HOME={value}\n{variable}=./{target}\n"
+
+
+@pytest.mark.parametrize("home", ["$HOME/qdash", "./dangling", "./dangling/site"])
+def test_a_home_that_cannot_be_resolved_stops_an_explicit_move(tmp_path: Path, home: str) -> None:
+    fill(tmp_path / "calib_data")
+    (tmp_path / "dangling").symlink_to(tmp_path / "calib_data/missing")
+    (tmp_path / ".env").write_text(f"QDASH_HOME={home}\nCALIB_DATA_PATH=./calib_data\n")
+    before = tree(tmp_path)
+
+    result = run(tmp_path, "--execute", "--skip-running-check")
+
+    assert_refused(result, f"QDASH_HOME (.env) is {home}, which this script cannot resolve")
+    assert tree(tmp_path) == before
 
 
 @pytest.mark.parametrize("home", ["", ".", "./", "{project}"])
