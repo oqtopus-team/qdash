@@ -118,6 +118,15 @@ to `./config.d` by hand. The script needs only bash, so a prebuilt installation 
 to `compose.yaml`. The checkout no longer tracks `calib_data/.gitkeep` and
 `mongo_data/**/.gitkeep`.
 
+To relocate `data/` and `config.d/` together to another host directory, set `QDASH_HOME` in `.env`
+(or the shell) to an absolute path such as `QDASH_HOME=/srv/qdash`: all five bind mounts default to
+`${QDASH_HOME:-.}/data/...` and `${QDASH_HOME:-.}/config.d`, while any individual path variable
+still wins over `QDASH_HOME`. Every `.env`-reading container blanks `QDASH_HOME` inside the
+container. Do not point a Compose stack at the `QDASH_HOME` of a `qdash server start` instance,
+because the two store MongoDB files in different layouts (`data/mongo/` vs `data/mongo/db/`). If
+`QDASH_HOME` is already exported in the shell for a local instance, unset it or override it in `.env`
+before running Compose.
+
 #### `QUBEX_CONFIG_PATH` and `config.d/plugins/qubex.yaml`
 
 `QUBEX_CONFIG_PATH` names the Qubex configuration tree in `.env`, for Docker Compose, and for
