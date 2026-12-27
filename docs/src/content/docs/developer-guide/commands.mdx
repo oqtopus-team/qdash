@@ -13,7 +13,8 @@ Run `mise run check` or `task check-affected` in the DevContainer and require ex
 ## Setup and Services
 
 ```bash
-./scripts/bootstrap.sh   # after cloning or pulling on the host
+./scripts/bootstrap.sh   # first-time setup after cloning or creating a worktree
+mise run sync            # sync pinned tools, workspace plugins/extras, and Git hooks after pulling
 mise run dev             # hot reload and the Qubex emulator, no Docker or .env
 mise run dev-core        # start without the demo chip or emulator dependencies
 task -l                  # list tasks
