@@ -1,7 +1,8 @@
-"""Size-bounded copies of task result figures, kept in a bounded in-memory cache."""
+"""Size-bounded copies of task result figures, kept in bounded memory and disk caches."""
 
 from __future__ import annotations
 
+import hashlib
 import io
 import logging
 import stat
@@ -17,6 +18,10 @@ from qdash.api.lib.figure_media import (
     SVG_MEDIA_TYPE,
     figure_media_type,
     figure_security_headers,
+)
+from qdash.api.services.task_result_figure_disk_cache import (
+    RenderedFigure,
+    get_disk_preview_cache,
 )
 from qdash.common.config.path_resolver import (
     PathOutsideCalibData,
@@ -38,6 +43,10 @@ VARIANT_MAX_SIZES: dict[FigureVariant, tuple[int, int]] = {
 CACHE_MAX_BYTES = 128 * 1024 * 1024
 CACHE_MAX_ENTRIES = 1024
 
+# Part of every disk cache key: raise it when ``_resize`` or ``_encode`` changes its output in a
+# way the other parts of the key do not show.
+_DISK_CACHE_FORMAT_VERSION = 2
+
 _WEBP_QUALITY = 80
 # Pillow's default is 4. A faster method makes a figure this small only a little larger.
 _WEBP_METHOD = 1
@@ -50,14 +59,6 @@ _CACHE_HEADERS = {
     "Vary": "Authorization, X-Project-Id",
     "X-Content-Type-Options": "nosniff",
 }
-
-
-@dataclass(frozen=True, slots=True)
-class RenderedFigure:
-    """The bytes of one figure variant and the media type to serve them with."""
-
-    content: bytes
-    media_type: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,8 +146,10 @@ def open_figure(stored_path: str) -> FigureFile:
 def render_figure(figure: FigureFile, variant: FigureVariant) -> RenderedFigure:
     """Return a figure at the size of ``variant``.
 
-    ``full`` and SVG files are read from disk as stored. The cache holds only resized
-    copies, so a few large originals cannot push out a page of thumbnails.
+    ``full`` and SVG files are read from disk as stored. The caches hold only resized
+    copies, so a few large originals cannot push out a page of thumbnails. A copy missing in
+    memory is read from the disk cache, which outlives the process and is shared by the API
+    workers, before the figure is resized again.
     """
     media_type = figure_media_type(figure.path)
     max_size = VARIANT_MAX_SIZES.get(variant)
@@ -160,6 +163,14 @@ def render_figure(figure: FigureFile, variant: FigureVariant) -> RenderedFigure:
     cached = preview_cache.get(key)
     if cached is not None:
         return cached
+
+    disk_cache = get_disk_preview_cache()
+    digest = _disk_cache_digest(figure, variant, max_size)
+    if disk_cache is not None:
+        stored = disk_cache.get(digest)
+        if stored is not None:
+            preview_cache.put(key, stored)
+            return stored
     try:
         rendered = _resize(figure.path, max_size)
     except (OSError, SyntaxError, ValueError, Image.DecompressionBombError) as err:
@@ -167,7 +178,30 @@ def render_figure(figure: FigureFile, variant: FigureVariant) -> RenderedFigure:
         logger.warning("Cannot render a %s of figure %s: %s", variant, figure.path, err)
         raise NotFoundError("Figure preview is not available") from err
     preview_cache.put(key, rendered)
+    if disk_cache is not None:
+        disk_cache.put(digest, rendered)
     return rendered
+
+
+def _disk_cache_digest(
+    figure: FigureFile, variant: FigureVariant, max_size: tuple[int, int]
+) -> str:
+    """Name a resized copy by everything its bytes depend on.
+
+    Unlike the memory cache, the disk cache outlives a release that changes these settings.
+    """
+    parts = (
+        _DISK_CACHE_FORMAT_VERSION,
+        str(figure.path),
+        figure.mtime_ns,
+        figure.size,
+        variant,
+        *max_size,
+        _WEBP_QUALITY,
+        _WEBP_METHOD,
+    )
+    # repr() escapes the surrogates of a file name that is not valid UTF-8.
+    return hashlib.sha256(repr(parts).encode()).hexdigest()
 
 
 def _resize(path: Path, max_size: tuple[int, int]) -> RenderedFigure:
