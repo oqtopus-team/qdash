@@ -17,12 +17,16 @@ from typing import Any
 import pytest
 
 from qdash.cli import main as cli
+from qdash.cli import server as cli_server
 from qdash.runtime import server
 from qdash.runtime.binaries import vite
 from qdash.runtime.instance import InstanceLayout
+from qdash.runtime.local import plan as local_plan
 from qdash.runtime.local import runner as local
 from qdash.runtime.local.mongo import MongoCredentials
-from qdash.runtime.local.runner import LocalOptions, Plan, Ports
+from qdash.runtime.local.plan import Plan
+from qdash.runtime.local.ports import Ports
+from qdash.runtime.local.runner import LocalOptions
 from qdash.runtime.server import ServerOptions, ServerOptionsError
 from qdash.runtime.supervisor import ServiceSpec
 
@@ -141,7 +145,7 @@ def test_dev_start_exports_the_cors_origins(monkeypatch: pytest.MonkeyPatch) -> 
 def test_the_cli_passes_dev_to_the_server(monkeypatch: pytest.MonkeyPatch) -> None:
     received: list[ServerOptions] = []
     monkeypatch.setattr(server, "start_server", received.append)
-    monkeypatch.setattr(cli, "_print_external_banner", lambda _options: None)
+    monkeypatch.setattr(cli_server, "_print_external_banner", lambda _options: None)
 
     assert cli.main(["server", "start", "--external", "--dev", "--no-banner"]) == 0
     assert received[0].dev is True
@@ -158,7 +162,7 @@ def test_demo_is_a_local_option(capsys: pytest.CaptureFixture[str]) -> None:
 
 
 def test_the_managed_api_child_runs_in_dev_mode(tmp_path: Path) -> None:
-    argv = local.api_argv(ServerOptions(dev=True), None, 15715)
+    argv = local_plan.api_argv(ServerOptions(dev=True), None, 15715)
     assert "--dev" in argv
     assert "--reload" not in argv
 
@@ -315,7 +319,7 @@ def test_the_vite_step_runs_bun_on_the_chosen_port_against_this_api(
     tmp_path: Path, no_cors_env: None
 ) -> None:
     checkout = _checkout(tmp_path / "checkout")
-    steps = local.build_steps(
+    steps = local_plan.build_steps(
         _vite_plan(tmp_path, checkout=checkout), ServerOptions(dev=True), LocalOptions()
     )
     names = [step.name for step in steps]
@@ -343,7 +347,7 @@ def test_the_vite_step_runs_bun_on_the_chosen_port_against_this_api(
 
 
 def test_without_a_checkout_no_vite_step_runs(tmp_path: Path, no_cors_env: None) -> None:
-    steps = local.build_steps(
+    steps = local_plan.build_steps(
         _vite_plan(tmp_path, checkout=None), ServerOptions(dev=True), LocalOptions()
     )
     assert "Vite dev server" not in [step.name for step in steps]
@@ -380,7 +384,7 @@ def test_a_wildcard_host_with_dev_is_a_usage_error(
 
 def test_a_lan_host_is_allowed_as_a_vite_origin(tmp_path: Path, no_cors_env: None) -> None:
     checkout = _checkout(tmp_path / "checkout")
-    steps = local.build_steps(
+    steps = local_plan.build_steps(
         _vite_plan(tmp_path, checkout=checkout), ServerOptions(dev=True, host="192.0.2.5"),
         LocalOptions(),
     )  # fmt: skip

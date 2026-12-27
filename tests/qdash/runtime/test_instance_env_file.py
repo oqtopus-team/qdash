@@ -21,7 +21,7 @@ from qdash.runtime.config_view import ConfigOptions
 from qdash.runtime.env_file import EnvFileError, load_instance_env_file
 from qdash.runtime.instance import InstanceLayout
 from qdash.runtime.local import env as local_env
-from qdash.runtime.local import runner as local
+from qdash.runtime.local import ports as local_ports
 from qdash.runtime.local.runner import LocalOptions
 from qdash.runtime.server import ServerOptions
 
@@ -381,7 +381,7 @@ def test_validate_reads_the_settings_file(
 def test_the_managed_default_port_is_5714(
     capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
-    assert local.DEFAULT_API_PORT == 5714
+    assert local_ports.DEFAULT_API_PORT == 5714
     view = _view(capsys, tmp_path, _env(tmp_path), ConfigOptions())
     assert view["ports"] == {"api_port": 5714, "public_port": 5714, "ui_port": 5714}
     assert view["public"]["public_url"] == "http://127.0.0.1:5714"
@@ -410,17 +410,17 @@ def test_external_keeps_the_api_port_5715(
 )
 def test_managed_port_precedence(port: int | None, environ: dict[str, str], expected: int) -> None:
     pick = iter([1, 2]).__next__
-    ports = local.resolve_ports(ServerOptions(port=port), LocalOptions(), environ, pick=pick)
+    ports = local_ports.resolve_ports(ServerOptions(port=port), LocalOptions(), environ, pick=pick)
     assert ports.api == expected
 
 
 def test_an_ephemeral_instance_picks_a_free_public_port() -> None:
     picked = iter(range(20000, 20010))
-    ports = local.resolve_ports(
+    ports = local_ports.resolve_ports(
         ServerOptions(), LocalOptions(ephemeral=True), {}, pick=lambda: next(picked)
     )
     assert ports.api == 20000
-    assert ports.api != local.DEFAULT_API_PORT
+    assert ports.api != local_ports.DEFAULT_API_PORT
 
 
 def test_a_new_instance_uses_the_qubex_plugin_directory(
@@ -453,7 +453,7 @@ def test_a_named_config_tree_wins_over_the_default(
 
 def test_services_use_the_qubex_plugin_directory(tmp_path: Path) -> None:
     layout = InstanceLayout(tmp_path / "home")
-    ports = local.Ports(api=5714, prefect=4200, mongo=27018)
+    ports = local_ports.Ports(api=5714, prefect=4200, mongo=27018)
     env = local_env.service_env(layout, ports, None, {})
     assert env["QUBEX_CONFIG_PATH"] == env["CONFIG_PATH"] == str(layout.qubex_config_dir)
 

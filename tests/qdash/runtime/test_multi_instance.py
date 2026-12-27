@@ -31,11 +31,13 @@ from qdash.runtime.instance import (
     lock_is_held,
     write_state,
 )
-from qdash.runtime.local import runner as local
+from qdash.runtime.local import plan as local_plan
 from qdash.runtime.local.caddy import ProxyPlan
 from qdash.runtime.local.env import service_env
 from qdash.runtime.local.mongo import MongoCredentials
-from qdash.runtime.local.runner import LocalOptions, Plan, Ports
+from qdash.runtime.local.plan import Plan
+from qdash.runtime.local.ports import Ports
+from qdash.runtime.local.runner import LocalOptions
 from qdash.runtime.processes import ProcessRecord
 from qdash.runtime.server import ServerOptions
 from tests.qdash.runtime.conftest import wait_dead, wait_started
@@ -284,7 +286,7 @@ def test_plans_start_every_service_inside_their_own_instance(
         with monkeypatch.context() as patch:
             for name, value in instance.file_env().items():
                 patch.setenv(name, value)
-            steps[instance.name] = local.build_steps(
+            steps[instance.name] = local_plan.build_steps(
                 _plan(instance, proxy=proxy),
                 ServerOptions(),
                 LocalOptions(home=instance.layout.home, proxy=proxy),

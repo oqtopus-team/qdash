@@ -73,6 +73,8 @@ REQUIRED_WHEEL_FILES = (
     "qdash/_resources/caddy/Caddyfile",
     "qdash/_resources/caddy/Caddyfile.common",
     "qdash/cli/main.py",
+    "qdash/runtime/binaries/caddy.py",
+    "qdash/runtime/local/runner.py",
     "qdash/runtime/server.py",
 )
 REQUIRED_WHEEL_PREFIXES = ("qdash/web/assets/", CONFIG_PREFIX)

@@ -16,6 +16,8 @@ from qdash.runtime.binaries import agent_runtime, mongod
 from qdash.runtime.child_env import PROVIDER_NAMES, PROVIDER_PREFIXES
 from qdash.runtime.instance import InstanceLayout, InstanceState, SupervisorError
 from qdash.runtime.local import agent_runtime as local_agent_runtime
+from qdash.runtime.local import plan as local_plan
+from qdash.runtime.local import ports as local_ports
 from qdash.runtime.local import runner as local
 from qdash.runtime.local.agent_runtime import (
     AGENT_RUNTIME_SERVICE,
@@ -28,7 +30,9 @@ from qdash.runtime.local.caddy import CADDY_SERVICE, PROXIED_API_SERVICE, ProxyP
 from qdash.runtime.local.env import service_env
 from qdash.runtime.local.mcp import MCP_SERVICE, McpPlan
 from qdash.runtime.local.mongo import MongoCredentials
-from qdash.runtime.local.runner import LocalOptions, Plan, Ports
+from qdash.runtime.local.plan import Plan
+from qdash.runtime.local.ports import Ports
+from qdash.runtime.local.runner import LocalOptions
 from qdash.runtime.processes import ProcessRecord
 from qdash.runtime.server import ServerOptions
 from qdash.runtime.supervisor import ServiceSpec
@@ -73,7 +77,7 @@ def plan(tmp_path: Path) -> Plan:
 
 
 def _steps(plan: Plan, options: LocalOptions | None = None) -> dict[str, Any]:
-    steps = local.build_steps(plan, ServerOptions(), options or LocalOptions())
+    steps = local_plan.build_steps(plan, ServerOptions(), options or LocalOptions())
     return {step.name: step for step in steps}
 
 
@@ -140,7 +144,7 @@ def test_runs_managed_agent_runtime(
 def test_the_agent_runtime_takes_the_place_of_qdash_mcp(
     environ: dict[str, str], options: LocalOptions, agent: bool, mcp: bool
 ) -> None:
-    ports = local.resolve_ports(ServerOptions(), options, environ)
+    ports = local_ports.resolve_ports(ServerOptions(), options, environ)
     assert (ports.agent_internal is not None) is agent
     assert (ports.mcp_internal is not None) is mcp
     assert ("agent_internal" in ports.by_name()) is agent
@@ -151,7 +155,7 @@ def test_a_build_without_a_release_keeps_the_qdash_mcp_the_user_names(
 ) -> None:
     monkeypatch.setattr(version, "qdash_version", lambda: "0.0.0")
     environ = KEY | {"QDASH_MCP_PATH": "/m/qdash-mcp"}
-    ports = local.resolve_ports(ServerOptions(), LocalOptions(), environ)
+    ports = local_ports.resolve_ports(ServerOptions(), LocalOptions(), environ)
     assert ports.agent_internal is None
     assert ports.mcp_internal is not None
 
@@ -159,7 +163,7 @@ def test_a_build_without_a_release_keeps_the_qdash_mcp_the_user_names(
 def test_the_agent_port_is_explicit_and_never_shared() -> None:
     options = LocalOptions(agent_port=6000)
     picks = iter([6000, 7000])
-    ports = local.resolve_ports(ServerOptions(), options, KEY, pick=picks.__next__)
+    ports = local_ports.resolve_ports(ServerOptions(), options, KEY, pick=picks.__next__)
     assert (ports.agent_internal, ports.api_internal) == (6000, 7000)
     assert "agent_internal" in local.explicit_ports(ServerOptions(), options, {})
 
@@ -173,7 +177,7 @@ def test_the_agent_runtime_runs_on_loopback_between_the_api_and_caddy(
         checked.append(url)
         return lambda: True
 
-    monkeypatch.setattr(local, "http_ready", http_ready)
+    monkeypatch.setattr(local_plan, "http_ready", http_ready)
     steps = _steps(plan)
     names = list(steps)
     order = [names.index(n) for n in (PROXIED_API_SERVICE, AGENT_RUNTIME_SERVICE, CADDY_SERVICE)]
@@ -390,7 +394,7 @@ def prepare(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[..., tu
         stream = io.StringIO()
         reporter = local.ConsoleReporter(console.make_console(stream, colour=False))
         server = ServerOptions(ui=False)
-        ports = local.resolve_ports(server, options)
+        ports = local_ports.resolve_ports(server, options)
         layout = InstanceLayout(tmp_path / "home")
         plan = local.prepare(server, options, layout, ports, reporter)
         return plan, " ".join(stream.getvalue().split())
@@ -481,7 +485,9 @@ def test_an_ephemeral_source_checkout_only_notes_the_missing_runtime(
 def test_dev_reloads_the_caddy_routes_and_keeps_mcp_with_the_runtime(plan: Plan) -> None:
     steps = {
         step.name: step
-        for step in local.build_steps(plan, ServerOptions(dev=True), LocalOptions(ephemeral=True))
+        for step in local_plan.build_steps(
+            plan, ServerOptions(dev=True), LocalOptions(ephemeral=True)
+        )
     }
     caddy = steps[CADDY_SERVICE]
     assert isinstance(caddy, ServiceSpec)
@@ -571,4 +577,4 @@ def test_the_summary_shows_the_runtime_and_the_mcp_address_it_serves(agent_mcp: 
 
 
 def test_the_service_name_is_the_one_of_the_port_checks() -> None:
-    assert local.PORT_NAMES["agent_internal"] == local_agent_runtime.AGENT_RUNTIME_SERVICE
+    assert local_ports.PORT_NAMES["agent_internal"] == local_agent_runtime.AGENT_RUNTIME_SERVICE

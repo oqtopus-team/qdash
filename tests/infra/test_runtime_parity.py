@@ -22,6 +22,7 @@ import yaml
 from typing_extensions import override
 
 from qdash.cli import main as cli
+from qdash.cli import server as cli_server
 from qdash.cli.config import DEPRECATED_ENVS, view_json
 from qdash.common.capabilities import MCP_URL_ENV
 from qdash.common.config import paths as common_paths
@@ -43,7 +44,8 @@ from qdash.runtime.local import agent_runtime as local_agent_runtime
 from qdash.runtime.local import caddy as local_caddy
 from qdash.runtime.local import env as local_env
 from qdash.runtime.local import mcp as local_mcp
-from qdash.runtime.local import runner as local
+from qdash.runtime.local import plan as local_plan
+from qdash.runtime.local import ports as local_ports
 from qdash.runtime.local.mongo import MongoCredentials
 from qdash.workflow import start_worker
 from qdash.workflow.setup_work_pool import WORK_POOL_ENV
@@ -220,7 +222,7 @@ def test_copied_runtime_constants_match_their_source() -> None:
     assert runtime_paths.CALIB_DATA_PATH_ENV == common_paths.CALIB_DATA_PATH_ENV
     assert runtime_paths.LOG_DIR_ENV == start_worker.LOG_DIR_ENV
     assert local_env.PREFECT_PUBLIC_URL_ENV.lower() in Settings.model_fields
-    assert local.DEFAULT_WORK_POOL == DEFAULT_WORK_POOL
+    assert local_plan.DEFAULT_WORK_POOL == DEFAULT_WORK_POOL
     assert worker_resource_defaults() == start_worker.RESOURCE_DEFAULTS
 
 
@@ -263,10 +265,10 @@ def _example_names(path: Path) -> set[str]:
 
 def _service_env_names(tmp_path: Path) -> set[str]:
     layout = InstanceLayout(tmp_path / "home")
-    ports = local.Ports(api=5715, prefect=4200, mongo=27018)
+    ports = local_ports.Ports(api=5715, prefect=4200, mongo=27018)
     credentials = MongoCredentials("qdash", "pw")
     proxied = local_env.service_env(layout, ports, credentials, {}, proxy=True)
-    with_agent = local.Ports(api=5715, prefect=4200, mongo=27018, agent_internal=8002)
+    with_agent = local_ports.Ports(api=5715, prefect=4200, mongo=27018, agent_internal=8002)
     variants = (
         local_env.service_env(layout, with_agent, credentials, {}),
         local_env.service_env(layout, ports, credentials, {}),
@@ -322,7 +324,7 @@ def test_legacy_aliases_are_registered_with_their_replacements() -> None:
         assert ENV_VARS[name].description.startswith("Legacy"), name
         assert replacement in ENV_VARS[name].description, name
     assert ENV_VARS["QDASH_PORT"].kind == "port"
-    assert ENV_VARS["QDASH_PORT"].default == str(local.DEFAULT_API_PORT)
+    assert ENV_VARS["QDASH_PORT"].default == str(local_ports.DEFAULT_API_PORT)
     assert ENV_VARS["QDASH_CONFIG_OVERRIDE_PATH"].default == "./config.d"
 
 
@@ -390,7 +392,7 @@ def test_the_managed_prefect_uses_the_compose_proxy_settings(tmp_path: Path) -> 
     if isinstance(environment, list):
         environment = dict(item.split("=", 1) for item in environment)
     env = local_env.service_env(
-        InstanceLayout(tmp_path), local.Ports(5715, 4200, 27018), None, {}, proxy=True
+        InstanceLayout(tmp_path), local_ports.Ports(5715, 4200, 27018), None, {}, proxy=True
     )
     for name in (
         "PREFECT_SERVER_UI_SERVE_BASE",
@@ -493,7 +495,7 @@ def _compose_api_command(environ: Mapping[str, str]) -> list[str]:
 
 def _container_options(command: list[str]) -> server.ServerOptions:
     assert command[0] == "qdash"
-    options = cli._server_options(cli._parser().parse_args(command[1:]))
+    options = cli_server._server_options(cli._parser().parse_args(command[1:]))
     server.validate_options(options)
     return options
 

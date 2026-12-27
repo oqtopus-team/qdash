@@ -24,7 +24,8 @@ if TYPE_CHECKING:
 
     from qdash.runtime.instance import InstanceLayout
     from qdash.runtime.local.mongo import MongoCredentials
-    from qdash.runtime.local.runner import LocalOptions, Ports
+    from qdash.runtime.local.ports import Ports
+    from qdash.runtime.local.runner import LocalOptions
     from qdash.runtime.server import ServerOptions
 
 LOOPBACK = "127.0.0.1"

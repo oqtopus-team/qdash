@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, get_args
 import pytest
 
 from qdash.cli import main as cli
+from qdash.cli import server as cli_server
 from qdash.runtime import instance
 from qdash.runtime import version as runtime_version
 from qdash.runtime.instance import InstanceLayout, instance_lock
@@ -232,7 +233,7 @@ def test_external_server_start_defaults(
 ) -> None:
     started: list[ServerOptions] = []
     monkeypatch.setattr("qdash.runtime.server.start_server", started.append)
-    monkeypatch.setattr(cli, "qdash_version", lambda: "9.8.7")
+    monkeypatch.setattr(cli_server, "qdash_version", lambda: "9.8.7")
     assert cli.main(["server", "start", "--external"]) == 0
     assert started == [ServerOptions()]
     assert started[0].host == "127.0.0.1"
@@ -558,7 +559,7 @@ def test_server_start_gunicorn_options(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_servers_match_the_server_names() -> None:
-    assert get_args(ServerName) == cli.SERVERS
+    assert get_args(ServerName) == cli_server.SERVERS
 
 
 @pytest.mark.parametrize(
@@ -809,7 +810,7 @@ def _record_exec(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, list[str], 
         calls.append((path, argv, env))
         raise SystemExit(0)
 
-    monkeypatch.setattr(cli.os, "execve", execve)
+    monkeypatch.setattr(cli_server.os, "execve", execve)
     return calls
 
 
@@ -864,7 +865,7 @@ def test_unusable_instance_environment_is_reported(
     named_venv: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     calls = _record_local(monkeypatch)
-    monkeypatch.setattr(cli.os, "execve", _raise_permission_error)
+    monkeypatch.setattr(cli_server.os, "execve", _raise_permission_error)
     assert cli.main(["server", "start", "--name", "bench"]) == cli.EXIT_FAILURE
     assert "cannot run the Python environment of the instance" in capsys.readouterr().err
     assert calls == []
@@ -948,7 +949,7 @@ def test_instance_environment_is_checked_and_entered_under_the_lock(
         held.append(instance.lock_is_held(layout))
         raise SystemExit(0)
 
-    monkeypatch.setattr(cli.os, "execve", execve)
+    monkeypatch.setattr(cli_server.os, "execve", execve)
     argv = ["server", "start", "--name", "bench"]
     with pytest.raises(SystemExit):
         cli.main(argv)
