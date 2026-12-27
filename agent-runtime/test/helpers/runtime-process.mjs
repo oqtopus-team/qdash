@@ -108,12 +108,44 @@ export function fakeQDash() {
   });
 }
 
-/** An OpenAI Chat Completions endpoint that answers with `turns` in order and records requests. */
+/**
+ * Whether a Chat Completions request asks for a compaction summary, by the QDash hook
+ * (`src/chat/compaction.ts`) or pi-durable's built-in summarizer: neither offers tools.
+ */
+function isSummaryRequest({ messages, tools }) {
+  if (tools?.length) return false;
+  return messages.some(({ role, content }) => {
+    const text =
+      typeof content === "string"
+        ? content
+        : (content ?? []).map((part) => part.text ?? "").join("");
+    if (role === "user") return text.startsWith("<conversation>\n");
+    return (
+      (role === "system" || role === "developer") &&
+      text.includes("context summarization assistant")
+    );
+  });
+}
+
+/**
+ * An OpenAI Chat Completions endpoint that answers chat requests with `turns` in order and
+ * records them in `requests`. Background compaction runs beside a chat turn, so its summary
+ * requests arrive at any point: they get a fixed summary, take no turn, and are recorded in
+ * `summaryRequests`.
+ */
 export async function fakeModel(turns) {
   const requests = [];
+  const summaryRequests = [];
   const server = await fakeServer((_req, body, res) => {
-    requests.push(JSON.parse(body));
-    const turn = turns[requests.length - 1] ?? { content: "no more turns" };
+    const request = JSON.parse(body);
+    let turn;
+    if (isSummaryRequest(request)) {
+      summaryRequests.push(request);
+      turn = { content: "## Goal\n- Test summary." };
+    } else {
+      requests.push(request);
+      turn = turns[requests.length - 1] ?? { content: "no more turns" };
+    }
     const chunk = (delta, finish_reason = null) =>
       res.write(
         `data: ${JSON.stringify({ id: "fake", object: "chat.completion.chunk", created: 1, model: "fake", choices: [{ index: 0, delta, finish_reason }] })}\n\n`,
@@ -135,5 +167,5 @@ export async function fakeModel(turns) {
     chunk({}, turn.tools ? "tool_calls" : "stop");
     res.end("data: [DONE]\n\n");
   });
-  return { ...server, baseUrl: `${server.url}/v1`, requests };
+  return { ...server, baseUrl: `${server.url}/v1`, requests, summaryRequests };
 }
