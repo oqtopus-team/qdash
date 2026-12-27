@@ -26,6 +26,8 @@ from qdash.workflow.engine.run_results import (
     TaskRunResult,
     add_batch_status,
     attach_task_ids,
+    extract_run_result,
+    merge_calib_data,
 )
 from qdash.workflow.engine.run_tracking import (
     DistributedRun,
@@ -46,7 +48,6 @@ if TYPE_CHECKING:
 
     from prefect import Task
 
-    from qdash.datamodel.task import BaseTaskResultModel
     from qdash.datamodel.task_invocation import TaskInvocation
     from qdash.plugin_sdk import BaseBackend, BaseTask
     from qdash.workflow.engine.config import ExecutionConfig
@@ -316,14 +317,7 @@ class ExecutionRunner:
                 task_instance, exec_context, qid
             ),
         )
-        return self._merge_and_extract_results(
-            run.executed_context,
-            task_name,
-            run.task_type,
-            qid,
-            update_calibration_parameters=run.update_calibration_parameters,
-            invocation=invocation,
-        )
+        return self._merge_run(run, task_name, [qid], invocation)[qid]
 
     def run_task_batch(
         self,
@@ -358,14 +352,7 @@ class ExecutionRunner:
                 task_instance, exec_context, qids, mux_fanout=mux_fanout
             ),
         )
-        return self._merge_and_extract_batch_results(
-            run.executed_context,
-            task_name,
-            run.task_type,
-            qids,
-            update_calibration_parameters=run.update_calibration_parameters,
-            invocation=invocation,
-        )
+        return self._merge_run(run, task_name, qids, invocation, with_status=True)
 
     def _execute_planned_run(
         self,
@@ -587,92 +574,40 @@ class ExecutionRunner:
         self._execution_record = execution_record
         return executed_context
 
-    def _merge_and_extract_results(
+    def _merge_run(
         self,
-        executed_context: TaskRunContext,
+        run: _ExecutedRun,
         task_name: str,
-        task_type: str,
-        qid: str,
-        *,
-        update_calibration_parameters: bool = True,
-        invocation: TaskInvocation | None = None,
-    ) -> TaskRunResult:
-        """Merge execution results back to main context and extract output."""
-        self._merge_calib_data(executed_context, update_calibration_parameters)
-        _, result = self._track_and_extract(
-            executed_context, task_name, task_type, qid, update_calibration_parameters
-        )
-        self._track_distributed_runs(executed_context, task_name, task_type, [qid], invocation)
-        return result
-
-    def _merge_and_extract_batch_results(
-        self,
-        executed_context: TaskRunContext,
-        task_name: str,
-        task_type: str,
         qids: list[str],
+        invocation: TaskInvocation | None,
         *,
-        update_calibration_parameters: bool = True,
-        invocation: TaskInvocation | None = None,
+        with_status: bool = False,
     ) -> BatchTaskRunResults:
-        """Merge batch execution results back to main context and extract outputs."""
-        self._merge_calib_data(executed_context, update_calibration_parameters)
+        """Merge an executed run into the session and return each qid's result.
+
+        ``with_status`` adds the run's status to each result, as a batch reports it.
+        """
+        executed_context, task_type = run.executed_context, run.task_type
+        if run.update_calibration_parameters:
+            merge_calib_data(self.task_context.state.calib_data, executed_context.calib_data)
 
         results: BatchTaskRunResults = {}
         for qid in qids:
-            executed_task, result = self._track_and_extract(
-                executed_context, task_name, task_type, qid, update_calibration_parameters
+            executed_task = executed_context.get_task(
+                task_name=task_name, task_type=task_type, qid=qid
             )
-            add_batch_status(result, executed_task)
+            if run.update_calibration_parameters and executed_task.status.value == "completed":
+                self._reconcile_published_parameters(executed_context, task_name, task_type, qid)
+            # Keyed by canonical_qid so "Q01", "1" and MUX-distributed "1" share one
+            # history; coupling IDs such as "0-1" are left unchanged by it.
+            self._last_executed_task_id_by_qid[canonical_qid(qid)] = executed_task.task_id
+            result = extract_run_result(executed_context, executed_task, task_name, task_type, qid)
+            if with_status:
+                add_batch_status(result, executed_task)
             results[qid] = result
 
         self._track_distributed_runs(executed_context, task_name, task_type, qids, invocation)
         return results
-
-    def _merge_calib_data(
-        self, executed_context: TaskRunContext, update_calibration_parameters: bool
-    ) -> None:
-        """Copy the executed context's calibration data into the session context.
-
-        Merged per parameter, so a qid's values that the executed context did not
-        carry, such as ones another call published meanwhile, are kept.
-        """
-        if not update_calibration_parameters:
-            return
-        session = self.task_context.state.calib_data
-        executed = executed_context.calib_data
-        for target, source in (
-            (session.qubit, executed.qubit),
-            (session.coupling, executed.coupling),
-        ):
-            for qid, params in source.items():
-                target.setdefault(qid, {}).update(params)
-
-    def _track_and_extract(
-        self,
-        executed_context: TaskRunContext,
-        task_name: str,
-        task_type: str,
-        qid: str,
-        update_calibration_parameters: bool,
-    ) -> tuple[BaseTaskResultModel, TaskRunResult]:
-        """Track one executed run for upstream dependency and extract its outputs.
-
-        Returns:
-            The executed task and its output parameters with ``task_id``.
-        """
-        executed_task = executed_context.get_task(task_name=task_name, task_type=task_type, qid=qid)
-        if update_calibration_parameters and executed_task.status.value == "completed":
-            self._reconcile_published_parameters(executed_context, task_name, task_type, qid)
-        # Keyed by canonical_qid so "Q01", "1" and MUX-distributed "1" share one
-        # history; coupling IDs such as "0-1" are left unchanged by it.
-        self._last_executed_task_id_by_qid[canonical_qid(qid)] = executed_task.task_id
-
-        result = executed_context.state.get_output_parameter_by_task_name(
-            task_name, task_type=task_type, qid=qid
-        )
-        result["task_id"] = executed_task.task_id
-        return executed_task, dict(result)
 
     def _track_distributed_runs(
         self,

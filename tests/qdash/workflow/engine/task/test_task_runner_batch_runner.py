@@ -19,6 +19,7 @@ from qdash.plugin_sdk import (
     RunParameterModel,
     RunResult,
 )
+from qdash.workflow.engine.task.batch import prepare_batch_mux_participants
 from qdash.workflow.engine.task.results.artifacts import extract_batch_raw_data
 from qdash.workflow.engine.task.runner import TaskRunner
 from qdash.workflow.engine.task.types import TaskExecutionError
@@ -260,10 +261,10 @@ def test_each_qid_records_the_run_parameters_its_own_snapshot_replays(
 def test_mux_participants_go_to_the_runner_with_each_representative_first() -> None:
     task = RunnerTask()
 
-    TaskRunner._prepare_batch_mux_participants(task.batch_runner, {"0": ["1", "2"], "4": []})
+    prepare_batch_mux_participants(task.batch_runner, {"0": ["1", "2"], "4": []})
     assert task.batch_runner.participants == {"0": ["0", "1", "2"], "4": ["4"]}
 
-    TaskRunner._prepare_batch_mux_participants(task.batch_runner, None)
+    prepare_batch_mux_participants(task.batch_runner, None)
     assert task.batch_runner.participants == {}
     assert "legacy:prepare_batch_mux_participants" not in task.events
 
