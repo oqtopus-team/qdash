@@ -196,7 +196,7 @@ def test_api_argv(
     options: ServerOptions, ui_dir: Path | None, expected: list[str], absent: list[str]
 ) -> None:
     argv = local_plan.api_argv(options, ui_dir, 15715)
-    assert argv[:5] == [sys.executable, "-m", "qdash.runtime", "server", "start"]
+    assert argv[:5] == [sys.executable, "-m", "qdash.cli", "server", "start"]
     for item in expected:
         assert item in argv
     for item in absent:

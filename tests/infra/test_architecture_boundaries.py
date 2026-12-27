@@ -194,15 +194,26 @@ def test_api_and_workflow_do_not_import_the_runtime() -> None:
 
 
 def test_runtime_does_not_import_the_cli() -> None:
-    """``qdash.cli`` builds on ``qdash.runtime``, never the reverse.
+    """``qdash.cli`` builds on ``qdash.runtime``, never the reverse."""
+    violations = sorted(_import_counts(["src/qdash/runtime"], ["qdash.cli"]))
 
-    ``python -m qdash.runtime`` is a compatibility entry point that only delegates to the CLI.
-    """
-    violations = set(_import_counts(["src/qdash/runtime"], ["qdash.cli"]))
-    violations.discard("src/qdash/runtime/__main__.py")
     assert not violations, (
         "The runtime must not import the CLI. Move the shared code to `qdash.runtime`:\n"
-        + "\n".join(sorted(violations))
+        + "\n".join(violations)
+    )
+
+
+def test_agent_does_not_import_app_layers() -> None:
+    """`qdash.agent` never imports the API, the workflow, the runtime, or the CLI."""
+    violations = sorted(
+        _import_counts(
+            ["src/qdash/agent"], ["qdash.api", "qdash.workflow", "qdash.runtime", "qdash.cli"]
+        )
+    )
+
+    assert not violations, (
+        "The agent context must not import an application layer. Move the code that needs both "
+        "to that layer, or pass in what it needs:\n" + "\n".join(violations)
     )
 
 

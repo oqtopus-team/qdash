@@ -164,8 +164,7 @@ def _enter_instance_venv(args: argparse.Namespace, environ: dict[str, str]) -> N
                 return
             python = str(layout.venv_python)
             env = {**environ, "VIRTUAL_ENV": str(layout.venv_dir), _REEXECED_VENV_ENV: str(venv)}
-            # Not qdash.cli: the environment may hold a QDash release from before that package.
-            os.execve(python, [python, "-m", "qdash.runtime", *args.argv], env)  # noqa: S606 - the instance's own interpreter
+            os.execve(python, [python, "-m", "qdash.cli", *args.argv], env)  # noqa: S606 - the instance's own interpreter
     except InstanceLockedError as exc:
         msg = (
             f"the instance in {layout.home} is already running, or its Python environment is "

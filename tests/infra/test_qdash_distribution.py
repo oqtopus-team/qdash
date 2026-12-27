@@ -251,7 +251,6 @@ def test_wheel_exposes_the_qdash_command(
     assert "qdash/common/plugins/catalog/schema.json" in wheel_entries
     assert "qdash/cli/main.py" in wheel_entries
     assert "qdash/cli/__main__.py" in wheel_entries
-    assert "qdash/runtime/__main__.py" in wheel_entries
     (entry_points_file,) = [
         entry for entry in wheel_entries if entry.endswith(".dist-info/entry_points.txt")
     ]

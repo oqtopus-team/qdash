@@ -13,6 +13,8 @@ QDash organizes application code, plugins, SDKs, and generated artifacts into th
 | API | `src/qdash/api/` | FastAPI routers, services, schemas, middleware |
 | Agent context | `src/qdash/agent/` | Task-context loaders, prompts, configuration, and shared API contracts |
 | Workflow | `src/qdash/workflow/` | Prefect flows, user flow worker and MongoDB pull step, scheduler, engine (`engine/`), built-in tasks (`calibtasks/`), and backend adapters (`backends/`) |
+| CLI | `src/qdash/cli/` | The `qdash` command: argument parsing and subcommands, built on the runtime |
+| Runtime | `src/qdash/runtime/` | Server and worker startup, the external programs it runs (`binaries/`), and the managed local instance (`local/`) |
 | Shared data layer | `src/qdash/common/`, `src/qdash/datamodel/`, `src/qdash/dbmodel/`, `src/qdash/repository/` | Shared config, domain models, MongoDB documents, repositories |
 | Plugin SDK | `sdks/plugin-python/` | `qdash-plugin-sdk`: versioned backend, task, and event-hook contract |
 | Qubex plugin | `plugins/qdash-qubex/` | Default workspace plugin providing the `qubex` backend, tasks, config rules, and flow templates; see [Plugins](/developer-guide/workflow/plugins/) |
@@ -42,7 +44,7 @@ install. See [Pi Packages](/developer-guide/agent/packages/) for package setup a
 
 | Distribution | Project file | Owns |
 | --- | --- | --- |
-| `qdash-app` | `pyproject.toml` | `qdash/agent`, `api`, `common`, `config.py`, `datamodel`, `dbmodel`, `repository`, `runtime`, `workflow`, and the `qdash` and `qdash-app` commands |
+| `qdash-app` | `pyproject.toml` | `qdash/agent`, `api`, `cli`, `common`, `config.py`, `datamodel`, `dbmodel`, `repository`, `runtime`, `workflow`, and the `qdash` and `qdash-app` commands |
 | `qdash-sdk` | `sdks/python/pyproject.toml` | `qdash/sdk`, `qdash/calibration`, and the `qdash config` subcommands, which the `qdash` command runs |
 | `qdash-plugin-sdk` | `sdks/plugin-python/pyproject.toml` | `qdash/plugin_sdk` |
 | `qdash-client` (legacy) | `clients/python/pyproject.toml` | `qdash/client` |
