@@ -1174,6 +1174,32 @@ def test_assigned_channels_are_distinct_for_duplicate_sources() -> None:
     assert [readout.readout_qubit_label for _c, readout in groups[0]] == ["Q01", "Q00", "Q02"]
 
 
+def test_readout_groups_split_over_the_amplitude_cap(caplog) -> None:
+    amplitudes = [1.0, 0.316, 0.1, 0.1]
+    candidates = [
+        ResonatorCandidate(index, str(index), 10.1 + 0.05 * index, amplitude, None)
+        for index, amplitude in enumerate(amplitudes)
+    ]
+    labels = {"0": "Q00", "1": "Q01", "2": "Q02", "3": "Q03"}
+
+    with caplog.at_level("INFO"):
+        groups = assign_readout_groups(candidates, labels, max_span_ghz=0.95)
+
+    assert [
+        [(readout.resonator_label, readout.readout_amplitude) for _c, readout in group]
+        for group in groups
+    ] == [[("RQ00", 1.0)], [("RQ01", 0.316), ("RQ02", 0.1), ("RQ03", 0.1)]]
+    assert "splits the candidates into 2 readout groups instead of 1" in caplog.text
+
+    caplog.clear()
+    with caplog.at_level("INFO"):
+        uncapped = assign_readout_groups(
+            candidates, labels, max_span_ghz=0.95, max_amplitude_sum=None
+        )
+    assert [len(group) for group in uncapped] == [4]
+    assert "readout amplitude cap" not in caplog.text
+
+
 def test_multiplex_readout_retries_lower_power_like_pairs(monkeypatch) -> None:
     legacy_task, legacy_backend = _make_task(monkeypatch, CrosstalkAmbiguousExperiment())
     legacy = legacy_task.run(legacy_backend, "0").raw_result

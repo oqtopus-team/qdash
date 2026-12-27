@@ -319,6 +319,7 @@ def _for_each_scan_unit(
         mux_slots=None if mux_slots is None else {label: mux_slots[label] for label in labels},
         max_span_ghz=max_readout_span_ghz,
         allow_adjacent=allow_adjacent,
+        readout_amplitudes={label: readout_amplitudes[label] for label in labels},
     )
     for group in groups:
         group_readouts = [float(readout_frequencies[label]) for label in group]
@@ -376,6 +377,7 @@ def _for_each_multi_mux_wave(
             ),
             max_span_ghz=max_readout_span_ghz,
             allow_adjacent=allow_adjacent,
+            readout_amplitudes={label: readout_amplitudes[label] for label in unit},
         )
         for unit in mux_units
     ]

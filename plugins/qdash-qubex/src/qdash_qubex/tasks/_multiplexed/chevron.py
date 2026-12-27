@@ -638,6 +638,7 @@ def multiplexed_adaptive_chevron(
             mux_slots=_unit_slots(unit, mux_slots, single_mux=mux_units is None),
             max_span_ghz=max_readout_span_ghz,
             allow_adjacent=allow_adjacent,
+            readout_amplitudes={label: readout_amplitudes[label] for label in unit},
         )
         for unit in units
     ]
