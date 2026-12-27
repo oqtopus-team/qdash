@@ -7,7 +7,7 @@ import logging
 from datetime import datetime  # noqa: TC003
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Body, HTTPException, Query
+from fastapi import APIRouter, Body, Header, HTTPException, Query, Response, status
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
@@ -19,6 +19,7 @@ from qdash.api.dependencies.aliases import (
 )
 from qdash.api.lib.backend_manifest import get_backend_manifest
 from qdash.api.lib.project import EditorProjectContextDep, ProjectContextDep
+from qdash.api.schemas.error import Detail
 from qdash.api.schemas.flow import ExecuteFlowResponse
 from qdash.api.schemas.task_result import (
     DownloadFiguresAsZipRequest,
@@ -35,6 +36,11 @@ from qdash.api.schemas.task_result import (
 from qdash.api.services.calibration_run_launch import launch_run
 from qdash.api.services.catalog_task_run import resolve_catalog_task, validate_overrides
 from qdash.api.services.task_file_service import TaskFileService
+from qdash.api.services.task_result_figure_preview import (
+    FigureVariant,
+    etag_matches,
+    render_figure,
+)
 from qdash.api.services.task_result_service import TaskResultService
 from qdash.datamodel.run import RunIdentity, RunKind
 
@@ -106,6 +112,7 @@ def _reexecution_run_parameters(
     operation_id="listTaskResults",
     response_model=TaskResultListResponse,
     response_model_exclude_none=True,
+    responses={400: {"model": Detail, "description": "The cursor is invalid"}},
 )
 def list_task_results(
     ctx: ProjectContextDep,
@@ -133,6 +140,9 @@ def list_task_results(
         call_id=filters.call_id,
         skip=page.skip,
         limit=page.limit,
+        include_counts=page.include_counts,
+        sort_order=page.sort_order,
+        cursor=page.cursor,
     )
 
 
@@ -733,7 +743,52 @@ def set_task_result_excluded(
     )
 
 
-# Figure Download
+# Figures
+
+
+@router.get(
+    "/task-results/{task_id}/figures/{figure_index}",
+    summary="Get a figure of a task result",
+    operation_id="getTaskResultFigure",
+    response_class=Response,
+    responses={
+        200: {
+            "description": "The figure at the requested size",
+            "content": {
+                media_type: {"schema": {"type": "string", "format": "binary"}}
+                for media_type in ("image/webp", "image/png", "image/jpeg", "image/svg+xml")
+            },
+        },
+        304: {"description": "The figure still matches If-None-Match"},
+        404: {"model": Detail},
+    },
+)
+def get_task_result_figure(
+    task_id: str,
+    figure_index: int,
+    ctx: ProjectContextDep,
+    service: TaskResultServiceDep,
+    variant: Annotated[
+        FigureVariant,
+        Query(
+            description=(
+                "Size to return: thumbnail fits 192x144 pixels, preview fits 840x630, and "
+                "full is the stored file. An SVG is always returned as stored."
+            )
+        ),
+    ] = "thumbnail",
+    if_none_match: Annotated[str | None, Header(alias="If-None-Match")] = None,
+) -> Response:
+    """Get one figure of a task result in the current project.
+
+    ``figure_index`` counts from 0 up to the ``figure_count`` of the task result list.
+    """
+    figure = service.get_figure(ctx.project_id, task_id, figure_index)
+    headers = figure.response_headers(variant)
+    if etag_matches(if_none_match, figure.etag(variant)):
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+    rendered = render_figure(figure, variant)
+    return Response(content=rendered.content, media_type=rendered.media_type, headers=headers)
 
 
 @router.post(

@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createDemoAdapter } from "./demoAdapter";
+import { filterTaskResults } from "./demoTaskResults";
 import { DEMO_READ_ONLY_MESSAGE } from "./demoMode";
 
 vi.mock("sonner", () => ({ toast: { info: vi.fn() } }));
@@ -34,9 +35,30 @@ const FILES: Record<string, string> = {
   "data/rabi.json": '{"name":"rabi"}',
   "data/results.json": JSON.stringify({
     items: [
-      { task_id: "1", task_name: "CheckRabi", qid: "0", status: "completed", message: "Rabi OK" },
-      { task_id: "2", task_name: "CheckT1", qid: "0", status: "failed", message: "T1 fit" },
-      { task_id: "3", task_name: "CheckT1", qid: "1", status: "completed", message: "T1 OK" },
+      {
+        task_id: "1",
+        task_name: "CheckRabi",
+        qid: "0",
+        status: "completed",
+        message: "Rabi OK",
+        start_at: "2026-10-31T03:00:00Z",
+      },
+      {
+        task_id: "2",
+        task_name: "CheckT1",
+        qid: "0",
+        status: "failed",
+        message: "T1 fit",
+        start_at: "2026-10-31T02:00:00Z",
+      },
+      {
+        task_id: "3",
+        task_name: "CheckT1",
+        qid: "1",
+        status: "completed",
+        message: "T1 OK",
+        start_at: "2026-10-31T01:00:00Z",
+      },
     ],
     total: 3,
   }),
@@ -150,11 +172,29 @@ describe("demo adapter reads", () => {
     ["?message_contains=t1", ["2", "3"], 2],
     ["?limit=1&skip=1", ["2"], 3],
     ["?username=nobody", [], 0],
+    ["?sort_order=desc&limit=2", ["1", "2"], 3],
+    ["?sort_order=asc&limit=2", ["3", "2"], 3],
+    ["?sort_order=asc&limit=2&skip=2", ["1"], 3],
   ])("filters and pages Task Results for %j", async (query, ids, total) => {
     const { data } = await client().get(`/task-results${query}`);
 
     expect(data.items.map((item: { task_id: string }) => item.task_id)).toEqual(ids);
     expect(data.total).toBe(total);
+  });
+
+  it("orders Task Results that started together or not at all like the API in both directions", () => {
+    const start_at = "2026-10-31T03:00:00Z";
+    const item = { task_name: "", qid: "", chip_id: "", status: "completed", execution_id: "" };
+    const items = [
+      ...["a", "b"].map((task_id) => ({ ...item, task_id, start_at })),
+      { ...item, task_id: "undated", start_at: null },
+    ];
+    const recorded = { items, total: 3, skip: 0, limit: 50, status_counts: {} };
+    const ids = (query: string) =>
+      filterTaskResults(recorded, new URLSearchParams(query)).items.map(({ task_id }) => task_id);
+
+    expect(ids("sort_order=desc")).toEqual(["a", "b", "undated"]);
+    expect(ids("sort_order=asc")).toEqual(["undated", "b", "a"]);
   });
 
   it("counts every status of the other Task Results filters", async () => {

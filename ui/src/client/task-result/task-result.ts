@@ -26,6 +26,7 @@ import type {
 
 import type {
   BodyReExecuteTaskResult,
+  Detail,
   DownloadFiguresAsZipRequest,
   ExecuteFlowResponse,
   GetCouplingTaskHistoryParams,
@@ -34,6 +35,7 @@ import type {
   GetLatestCouplingTaskResultsParams,
   GetLatestQubitTaskResultsParams,
   GetQubitTaskHistoryParams,
+  GetTaskResultFigureParams,
   GetTimeseriesTaskResultsParams,
   HTTPValidationError,
   LatestTaskResultResponse,
@@ -97,7 +99,7 @@ export const getListTaskResultsQueryKey = (params?: ListTaskResultsParams,) => {
     }
 
 
-export const getListTaskResultsQueryOptions = <TData = Awaited<ReturnType<typeof listTaskResults>>, TError = HTTPValidationError>(params?: ListTaskResultsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTaskResults>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+export const getListTaskResultsQueryOptions = <TData = Awaited<ReturnType<typeof listTaskResults>>, TError = Detail | HTTPValidationError>(params?: ListTaskResultsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTaskResults>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -116,10 +118,10 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type ListTaskResultsQueryResult = NonNullable<Awaited<ReturnType<typeof listTaskResults>>>
-export type ListTaskResultsQueryError = HTTPValidationError
+export type ListTaskResultsQueryError = Detail | HTTPValidationError
 
 
-export function useListTaskResults<TData = Awaited<ReturnType<typeof listTaskResults>>, TError = HTTPValidationError>(
+export function useListTaskResults<TData = Awaited<ReturnType<typeof listTaskResults>>, TError = Detail | HTTPValidationError>(
  params: undefined |  ListTaskResultsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTaskResults>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof listTaskResults>>,
@@ -129,7 +131,7 @@ export function useListTaskResults<TData = Awaited<ReturnType<typeof listTaskRes
       >, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListTaskResults<TData = Awaited<ReturnType<typeof listTaskResults>>, TError = HTTPValidationError>(
+export function useListTaskResults<TData = Awaited<ReturnType<typeof listTaskResults>>, TError = Detail | HTTPValidationError>(
  params?: ListTaskResultsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTaskResults>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof listTaskResults>>,
@@ -139,7 +141,7 @@ export function useListTaskResults<TData = Awaited<ReturnType<typeof listTaskRes
       >, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListTaskResults<TData = Awaited<ReturnType<typeof listTaskResults>>, TError = HTTPValidationError>(
+export function useListTaskResults<TData = Awaited<ReturnType<typeof listTaskResults>>, TError = Detail | HTTPValidationError>(
  params?: ListTaskResultsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTaskResults>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
@@ -147,7 +149,7 @@ export function useListTaskResults<TData = Awaited<ReturnType<typeof listTaskRes
  * @summary List task results
  */
 
-export function useListTaskResults<TData = Awaited<ReturnType<typeof listTaskResults>>, TError = HTTPValidationError>(
+export function useListTaskResults<TData = Awaited<ReturnType<typeof listTaskResults>>, TError = Detail | HTTPValidationError>(
  params?: ListTaskResultsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listTaskResults>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
@@ -1177,6 +1179,117 @@ export const useSetTaskResultExcluded = <TError = HTTPValidationError,
       return useMutation(getSetTaskResultExcludedMutationOptions(options), queryClient);
     }
     /**
+ * Get one figure of a task result in the current project.
+ *
+ * ``figure_index`` counts from 0 up to the ``figure_count`` of the task result list.
+ * @summary Get a figure of a task result
+ */
+export const getTaskResultFigure = (
+    taskId: string,
+    figureIndex: number,
+    params?: GetTaskResultFigureParams,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<Blob>(
+      {url: `/task-results/${taskId}/figures/${figureIndex}`, method: 'GET',
+        params,
+        responseType: 'blob', signal
+    },
+      options);
+    }
+
+
+
+
+export const getGetTaskResultFigureQueryKey = (taskId: string,
+    figureIndex: number,
+    params?: GetTaskResultFigureParams,) => {
+    return [
+    `/task-results/${taskId}/figures/${figureIndex}`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetTaskResultFigureQueryOptions = <TData = Awaited<ReturnType<typeof getTaskResultFigure>>, TError = void | Detail | HTTPValidationError>(taskId: string,
+    figureIndex: number,
+    params?: GetTaskResultFigureParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTaskResultFigure>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetTaskResultFigureQueryKey(taskId,figureIndex,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getTaskResultFigure>>> = ({ signal }) => getTaskResultFigure(taskId,figureIndex,params, requestOptions, signal);
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: taskId !== null && taskId !== undefined && figureIndex !== null && figureIndex !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getTaskResultFigure>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetTaskResultFigureQueryResult = NonNullable<Awaited<ReturnType<typeof getTaskResultFigure>>>
+export type GetTaskResultFigureQueryError = void | Detail | HTTPValidationError
+
+
+export function useGetTaskResultFigure<TData = Awaited<ReturnType<typeof getTaskResultFigure>>, TError = void | Detail | HTTPValidationError>(
+ taskId: string,
+    figureIndex: number,
+    params: undefined |  GetTaskResultFigureParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTaskResultFigure>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getTaskResultFigure>>,
+          TError,
+          Awaited<ReturnType<typeof getTaskResultFigure>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetTaskResultFigure<TData = Awaited<ReturnType<typeof getTaskResultFigure>>, TError = void | Detail | HTTPValidationError>(
+ taskId: string,
+    figureIndex: number,
+    params?: GetTaskResultFigureParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTaskResultFigure>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getTaskResultFigure>>,
+          TError,
+          Awaited<ReturnType<typeof getTaskResultFigure>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetTaskResultFigure<TData = Awaited<ReturnType<typeof getTaskResultFigure>>, TError = void | Detail | HTTPValidationError>(
+ taskId: string,
+    figureIndex: number,
+    params?: GetTaskResultFigureParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTaskResultFigure>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get a figure of a task result
+ */
+
+export function useGetTaskResultFigure<TData = Awaited<ReturnType<typeof getTaskResultFigure>>, TError = void | Detail | HTTPValidationError>(
+ taskId: string,
+    figureIndex: number,
+    params?: GetTaskResultFigureParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getTaskResultFigure>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetTaskResultFigureQueryOptions(taskId,figureIndex,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+/**
  * Download multiple calibration figures as a ZIP file.
  *
  * Creates a ZIP archive on temporary storage and serves it without retaining

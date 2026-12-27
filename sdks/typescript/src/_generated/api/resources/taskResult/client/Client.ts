@@ -31,6 +31,7 @@ export class TaskResultClient {
      * @param {QDashApi.ListTaskResultsRequest} request
      * @param {TaskResultClient.RequestOptions} requestOptions - Request-specific configuration.
      *
+     * @throws {@link QDashApi.BadRequestError}
      * @throws {@link QDashApi.UnprocessableEntityError}
      * @throws {@link errors.ApiError}
      * @throws {@link errors.ApiTimeoutError}
@@ -63,6 +64,9 @@ export class TaskResultClient {
             call_id: callId,
             skip,
             limit,
+            include_counts: includeCounts,
+            sort_order: sortOrder,
+            cursor,
         } = request;
         const _queryParams: Record<string, unknown> = {
             status,
@@ -78,6 +82,9 @@ export class TaskResultClient {
             call_id: callId,
             skip,
             limit,
+            include_counts: includeCounts,
+            sort_order: sortOrder != null ? sortOrder : undefined,
+            cursor,
         };
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
@@ -111,6 +118,8 @@ export class TaskResultClient {
 
         if (_response.error.reason === "status-code") {
             switch (_response.error.statusCode) {
+                case 400:
+                    throw new QDashApi.BadRequestError(_response.error.body as unknown, _response.rawResponse);
                 case 422:
                     throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
                 default:
@@ -1067,6 +1076,88 @@ export class TaskResultClient {
             _response.rawResponse,
             "POST",
             "/task-results/{task_id}/exclude",
+        );
+    }
+
+    /**
+     * Get one figure of a task result in the current project.
+     *
+     * ``figure_index`` counts from 0 up to the ``figure_count`` of the task result list.
+     *
+     * @throws {@link QDashApi.NotFoundError}
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     */
+    public getTaskResultFigure(
+        request: QDashApi.GetTaskResultFigureRequest,
+        requestOptions?: TaskResultClient.RequestOptions,
+    ): core.HttpResponsePromise<core.BinaryResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__getTaskResultFigure(request, requestOptions));
+    }
+
+    private async __getTaskResultFigure(
+        request: QDashApi.GetTaskResultFigureRequest,
+        requestOptions?: TaskResultClient.RequestOptions,
+    ): Promise<core.WithRawResponse<core.BinaryResponse>> {
+        const { task_id: taskId, figure_index: figureIndex, variant, "If-None-Match": ifNoneMatch } = request;
+        const _queryParams: Record<string, unknown> = {
+            variant: variant != null ? variant : undefined,
+        };
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({
+                "If-None-Match": ifNoneMatch ?? undefined,
+                "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId,
+            }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher<core.BinaryResponse>({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                `task-results/${core.url.encodePathParam(taskId, errors.ApiError)}/figures/${core.url.encodePathParam(figureIndex, errors.ApiError)}`,
+            ),
+            method: "GET",
+            headers: _headers,
+            queryString: core.url
+                .queryBuilder()
+                .addMany(_queryParams)
+                .mergeAdditional(requestOptions?.queryParams)
+                .build(),
+            responseType: "binary-response",
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return { data: _response.body, rawResponse: _response.rawResponse };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 404:
+                    throw new QDashApi.NotFoundError(_response.error.body as unknown, _response.rawResponse);
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(
+            _response.error,
+            _response.rawResponse,
+            "GET",
+            "/task-results/{task_id}/figures/{figure_index}",
         );
     }
 

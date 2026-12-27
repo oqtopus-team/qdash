@@ -12,8 +12,9 @@ import tempfile
 import zipfile
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
+from qdash.api.lib.errors import NotFoundError
 from qdash.api.schemas.task_result import (
     LatestTaskResultResponse,
     TaskHistoryResponse,
@@ -24,6 +25,8 @@ from qdash.api.schemas.task_result import (
     TimeSeriesProjection,
 )
 from qdash.api.services.reanalysis.resolution import ReanalyzabilityLookup
+from qdash.api.services.task_result_cursor import decode_cursor, encode_cursor
+from qdash.api.services.task_result_figure_preview import FigureFile, open_figure
 from qdash.common.config.metrics import get_metric_storage_unit
 from qdash.common.config.path_resolver import (
     PathOutsideCalibData,
@@ -39,7 +42,10 @@ from qdash.common.utils.datetime import (
 )
 from qdash.plugin_sdk import ParameterModel
 from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
-from qdash.repository.task_result_record import MongoTaskResultRecordRepository
+from qdash.repository.task_result_record import (
+    MongoTaskResultRecordRepository,
+    TaskResultPosition,
+)
 from qdash.repository.types import SortDirection
 
 if TYPE_CHECKING:
@@ -68,6 +74,25 @@ def _to_metric_unit(param: ParameterModel, target_unit: Unit | None) -> Paramete
             "unit": target_unit.value,
         }
     )
+
+
+def _listed_figures(figure_paths: list[str] | None) -> list[str]:
+    """The figures a result counts and serves by index: its paths that are not blank, in order.
+
+    ``TaskResultListRow`` counts the same ones inside MongoDB.
+    """
+    return [path for path in figure_paths or [] if path and path.strip()]
+
+
+def _next_cursor(rows: list[TaskResultListRow], limit: int) -> str | None:
+    """The cursor of the page after ``rows``, or None when they end the list.
+
+    A result without a start time has no position to continue from, so a page that ends with
+    one is followed with ``skip``.
+    """
+    if len(rows) < limit or rows[-1].start_at is None:
+        return None
+    return encode_cursor(TaskResultPosition(start_at=rows[-1].start_at, task_id=rows[-1].task_id))
 
 
 def _document_to_task_result(
@@ -130,12 +155,24 @@ class TaskResultService:
         call_id: str | None = None,
         skip: int = 0,
         limit: int = 50,
+        include_counts: bool = True,
+        sort_order: Literal["desc", "asc"] = "desc",
+        cursor: str | None = None,
     ) -> TaskResultListResponse:
         """List task results for cross-task investigation.
 
         ``step_id`` and ``call_id`` select the results of one planned call, for
         example the fine ``CheckRamsey`` of a step that also runs a coarse one.
+
+        Without ``include_counts`` the matches are not counted: ``status_counts`` is empty
+        and ``total`` is the number of returned items. ``sort_order`` orders by start time.
+
+        ``cursor`` is the ``next_cursor`` of the page before and replaces ``skip``. The counts
+        still cover every match. Raises ``ValidationError`` when it is not a valid cursor.
         """
+        after = decode_cursor(cursor) if cursor is not None and cursor != "" else None
+        if after is not None:
+            skip = 0
         query: dict[str, Any] = {"project_id": project_id}
         if status is not None and status != "":
             query["status"] = status
@@ -163,7 +200,20 @@ class TaskResultService:
         if message_contains is not None and message_contains != "":
             query["message"] = {"$regex": re.escape(message_contains), "$options": "i"}
 
-        rows = self._task_result_records.list_rows(query, skip=skip, limit=limit)
+        rows = self._task_result_records.list_rows(
+            query, skip=skip, limit=limit, sort_order=sort_order, after=after
+        )
+        items = [self._row_to_list_item(row) for row in rows]
+        next_cursor = _next_cursor(rows, limit)
+        if not include_counts:
+            return TaskResultListResponse(
+                items=items,
+                total=len(items),
+                skip=skip,
+                limit=limit,
+                status_counts={},
+                next_cursor=next_cursor,
+            )
 
         count_query = {key: value for key, value in query.items() if key != "status"}
         counts_by_status = self._task_result_records.count_by_status(count_query)
@@ -178,11 +228,12 @@ class TaskResultService:
                 total += count
 
         return TaskResultListResponse(
-            items=[self._row_to_list_item(row) for row in rows],
+            items=items,
             total=total,
             skip=skip,
             limit=limit,
             status_counts=dict(sorted(status_counts.items())),
+            next_cursor=next_cursor,
         )
 
     @staticmethod
@@ -197,7 +248,14 @@ class TaskResultService:
             user_id=row.user_id,
             username=row.username,
             message=row.message or "",
-            has_stack_trace=bool(row.stack_trace),
+            has_stack_trace=(
+                bool(row.stack_trace) if row.has_stack_trace is None else row.has_stack_trace
+            ),
+            figure_count=(
+                len(_listed_figures(row.figure_path))
+                if row.figure_count is None
+                else row.figure_count
+            ),
             source_task_id=row.source_task_id,
             invocation=row.invocation,
             warnings=list(row.warnings or []),
@@ -212,6 +270,22 @@ class TaskResultService:
         return MongoTaskResultHistoryRepository().find_by_task_id(
             project_id=project_id, task_id=task_id
         )
+
+    def get_figure(self, project_id: str, task_id: str, figure_index: int) -> FigureFile:
+        """Locate one figure of a project's task result by its index.
+
+        Raises ``NotFoundError`` when the project has no such task result, the index is out
+        of range, or the file is missing or outside the calibration data tree.
+        """
+        figure_paths = self._task_result_records.get_figure_paths(
+            project_id=project_id, task_id=task_id
+        )
+        if figure_paths is None:
+            raise NotFoundError(f"Task result '{task_id}' not found")
+        figures = _listed_figures(figure_paths)
+        if not 0 <= figure_index < len(figures):
+            raise NotFoundError(f"Task result '{task_id}' has no figure {figure_index}")
+        return open_figure(figures[figure_index])
 
     def set_excluded(
         self,

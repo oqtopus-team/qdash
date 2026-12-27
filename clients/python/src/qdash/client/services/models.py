@@ -12355,6 +12355,10 @@ class TaskResultListItem(BaseModel):
     username: Annotated[str, Field(title="Username")] = ""
     message: Annotated[str, Field(title="Message")] = ""
     has_stack_trace: Annotated[bool, Field(title="Has Stack Trace")] = False
+    figure_count: Annotated[int, Field(title="Figure Count")] = 0
+    """
+    Number of figures; each index below it names one under /task-results/{task_id}/figures/{figure_index}
+    """
     source_task_id: Annotated[str | None, Field(title="Source Task Id")] = None
     invocation: TaskInvocation | None = None
     """
@@ -12376,9 +12380,19 @@ class TaskResultListResponse(BaseModel):
 
     items: Annotated[list[TaskResultListItem], Field(title="Items")]
     total: Annotated[int, Field(title="Total")]
+    """
+    Number of matching results; the number of returned items when include_counts is false
+    """
     skip: Annotated[int, Field(title="Skip")]
     limit: Annotated[int, Field(title="Limit")]
     status_counts: Annotated[dict[str, int], Field(title="Status Counts")]
+    """
+    Matching results by status; empty when include_counts is false
+    """
+    next_cursor: Annotated[str | None, Field(title="Next Cursor")] = None
+    """
+    Cursor of the page that follows this one; absent when the page is not full or ends with a result that has no start time
+    """
 
 
 class TaskResultResponse(BaseModel):

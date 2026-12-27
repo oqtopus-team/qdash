@@ -349,6 +349,20 @@ describe("page route loaders", () => {
     ]);
   });
 
+  it("leaves the Classic list out when the Task results URL opens the compact view", async () => {
+    const { queryClient, router } = setup();
+
+    await router.navigate({ href: "/task-results?view=compact&qid=1" });
+    await router.navigate({ href: "/task-results?view=compact&qid=12" });
+    await settled(queryClient);
+
+    expectCached(queryClient, [
+      getGetTaskFileSettingsQueryKey(),
+      getListTaskInfoQueryKey({ backend: "qubex" }),
+    ]);
+    expect(requests.filter((request) => request.url === "/task-results")).toEqual([]);
+  });
+
   it("serves the pages' own queries from the prefetched cache without a second request", async () => {
     const { queryClient, router } = setup();
     const search = new URLSearchParams("status=failed&skip=50");

@@ -47,11 +47,30 @@ ProjectionT = TypeVar("ProjectionT")
 TaskResultHistoryRecord: TypeAlias = TaskResultHistoryDocument
 
 
+# Counts the figures the API serves by index: the paths that are not blank.
+_COUNT_FIGURES = {
+    "$size": {
+        "$filter": {
+            "input": {"$ifNull": ["$figure_path", []]},
+            "as": "p",
+            "cond": {
+                "$and": [
+                    {"$eq": [{"$type": "$$p"}, "string"]},
+                    {"$gt": [{"$strLenCP": {"$trim": {"input": "$$p"}}}, 0]},
+                ]
+            },
+        }
+    }
+}
+
+
 class TaskResultListRow(BaseModel):
     """Projection of a task result to the fields an investigation list row shows.
 
-    Parameters, notes, figures and system info are left in MongoDB: a list page reads only
-    these, and the full document is read when one result is opened.
+    Parameters, notes, raw data and system info are left in MongoDB: a list page reads only
+    these, and the full document is read when one result is opened. MongoDB also reduces the
+    stack trace and the figure paths to what the row shows of them; ``stack_trace`` and
+    ``figure_path`` are set only on a row built from a full document.
     """
 
     task_id: str
@@ -63,10 +82,13 @@ class TaskResultListRow(BaseModel):
     user_id: str | None = None
     username: str = ""
     message: str | None = ""
+    has_stack_trace: bool | None = None
+    figure_count: int | None = None
     stack_trace: str | None = ""
     source_task_id: str | None = None
     invocation: TaskInvocation | None = None
     warnings: Annotated[list[TaskWarning] | None, Field(default_factory=list)]
+    figure_path: Annotated[list[str] | None, Field(default_factory=list)]
     start_at: TimezoneAwareDatetime = None
     end_at: TimezoneAwareDatetime = None
     elapsed_time: ElapsedSeconds = None
@@ -74,7 +96,7 @@ class TaskResultListRow(BaseModel):
     class Settings:
         """Read only the list fields."""
 
-        projection: ClassVar[dict[str, int]] = {
+        projection: ClassVar[dict[str, Any]] = {
             "_id": 0,
             "task_id": 1,
             "name": 1,
@@ -85,7 +107,8 @@ class TaskResultListRow(BaseModel):
             "user_id": 1,
             "username": 1,
             "message": 1,
-            "stack_trace": 1,
+            "has_stack_trace": {"$gt": [{"$strLenCP": {"$ifNull": ["$stack_trace", ""]}}, 0]},
+            "figure_count": _COUNT_FIGURES,
             "source_task_id": 1,
             "invocation": 1,
             "warnings": 1,
