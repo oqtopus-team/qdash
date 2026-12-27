@@ -1,5 +1,6 @@
 import { useCustomAvatarSpec } from "@/lib/avatar/avatarSpecs";
 import { glyphAvatarDataUri, resolveAvatarSpec } from "@/lib/avatar/glyphAvatar";
+import { publicAssetUrl } from "@/lib/publicAsset";
 
 /**
  * A glyph avatar rendered locally from a spec, shown as a `data:` URI image.
@@ -91,7 +92,7 @@ export function QdashBotAvatar({
       title="QDash"
     >
       <img
-        src={unframed ? "/oqtopus_logo.svg" : "/oqtopus_logo.png"}
+        src={publicAssetUrl(unframed ? "oqtopus_logo.svg" : "oqtopus_logo.png")}
         alt="OQTOPUS"
         width={size}
         height={size}

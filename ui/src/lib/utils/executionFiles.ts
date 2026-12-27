@@ -1,10 +1,15 @@
+import { demoFileUrl } from "@/lib/demo/demoFiles";
+import { IS_DEMO_MODE } from "@/lib/demo/demoMode";
+
 /** URL that serves a calibration figure (image or Plotly JSON) by its stored path. */
 export function executionFigureUrl(path: string): string {
+  if (IS_DEMO_MODE) return demoFileUrl(path);
   return `/api/executions/figure?path=${encodeURIComponent(path)}`;
 }
 
 /** URL that serves any execution artifact file, such as raw data, by its stored path. */
 export function executionArtifactUrl(path: string): string {
+  if (IS_DEMO_MODE) return demoFileUrl(path);
   return `/api/executions/artifact?path=${encodeURIComponent(path)}`;
 }
 

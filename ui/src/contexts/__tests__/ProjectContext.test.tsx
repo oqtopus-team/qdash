@@ -1,5 +1,7 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import { act, cleanup, screen, waitFor } from "@testing-library/react";
+import { useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ProjectProvider, useProject } from "@/contexts/ProjectContext";
@@ -162,6 +164,32 @@ describe("ProjectProvider project switch", () => {
     answer("project-2", "chips of project-2");
     await waitFor(() => expect(screen.getByTestId("chips").textContent).toBe("chips of project-2"));
     expect(query().get("chip")).toBe("chip-b");
+  });
+
+  it("writes a navigation still waiting for the URL before it adds the project", async () => {
+    window.history.replaceState(null, "", "/overview");
+    // The browser history delays its URL writes; the test's memory history has none to delay.
+    function PendingDefaultChip() {
+      const { history } = useRouter();
+      useLayoutEffect(() => {
+        vi.spyOn(history, "flush").mockImplementationOnce(() => {
+          window.history.replaceState(null, "", "/overview?chip=chip-a");
+        });
+      }, [history]);
+      return null;
+    }
+    renderWithRouter(
+      <QueryClientProvider client={new QueryClient()}>
+        <PendingDefaultChip />
+        <ProjectProvider>
+          <Probe />
+        </ProjectProvider>
+      </QueryClientProvider>,
+      { url: "/overview" },
+    );
+
+    await waitFor(() => expect(query().get("project")).toBe("project-1"));
+    expect(query().get("chip")).toBe("chip-a");
   });
 
   it("clears the previous project's records from the URL and the cache on an explicit switch", async () => {

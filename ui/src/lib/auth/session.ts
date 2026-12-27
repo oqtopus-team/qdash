@@ -1,3 +1,5 @@
+import { DEMO_ACCESS_TOKEN, IS_DEMO_MODE } from "@/lib/demo/demoMode";
+
 const ACCESS_TOKEN_COOKIE = "access_token";
 const PROJECT_STORAGE_KEY = "qdash_current_project_id";
 
@@ -22,7 +24,9 @@ function readCookie(name: string): string | null {
   }
 }
 
+/** The session's token; the static demo is always signed in. */
 export function getAccessToken(): string | null {
+  if (IS_DEMO_MODE) return DEMO_ACCESS_TOKEN;
   return readCookie(ACCESS_TOKEN_COOKIE);
 }
 

@@ -239,6 +239,8 @@ log/
 qpu_data/
 ui/.vite/
 ui/tsconfig.tsbuildinfo
+# Snapshot of the static demo (scripts/generate_demo_snapshot.py).
+ui/.demo-data/
 src/qdash/workflow/images/*
 src/qdash/workflow/.system_note.json
 src/qdash/workflow/*.json

@@ -13,6 +13,7 @@ import { SelectedLabel } from "@/components/ui/SelectedLabel";
 import { useAuth } from "@/contexts/AuthContext";
 import { useFeatureAvailability } from "@/contexts/RuntimeCapabilitiesContext";
 import { useSettingsUrlState } from "@/hooks/url-state";
+import { IS_DEMO_MODE } from "@/lib/demo/demoMode";
 import { useChatModelSelection } from "@/hooks/useChatModelSelection";
 
 import { AgentInstructionsSettings } from "./AgentInstructionsSettings";
@@ -111,7 +112,9 @@ function AgentSettingsPanel() {
 
 export function SettingsPageContent() {
   const { user } = useAuth();
-  const { tab: activeTab, setTab: setActiveTab } = useSettingsUrlState();
+  const { tab, setTab: setActiveTab } = useSettingsUrlState();
+  // The demo has no API to call: its panel would send the test request to the host of the page.
+  const activeTab = IS_DEMO_MODE && tab === "api" ? "appearance" : tab;
   const mustChangePassword = user?.must_change_password === true;
 
   // A temporary password sends the user to the Account tab first.
@@ -123,7 +126,11 @@ export function SettingsPageContent() {
     <PageContainer>
       <PageHeader
         title="Settings"
-        description="Appearance, project, Agent, account and API tokens"
+        description={
+          IS_DEMO_MODE
+            ? "Appearance, project, Agent and account"
+            : "Appearance, project, Agent, account and API tokens"
+        }
       />
       {mustChangePassword && (
         <div role="alert" className="alert alert-warning sm:alert-horizontal mb-4 sm:mb-6 text-sm">
@@ -164,12 +171,14 @@ export function SettingsPageContent() {
           >
             Account
           </a>
-          <a
-            className={`tab ${activeTab === "api" ? "tab-active" : ""}`}
-            onClick={() => setActiveTab("api")}
-          >
-            API Token
-          </a>
+          {!IS_DEMO_MODE && (
+            <a
+              className={`tab ${activeTab === "api" ? "tab-active" : ""}`}
+              onClick={() => setActiveTab("api")}
+            >
+              API Token
+            </a>
+          )}
         </div>
         <div className="w-full h-full space-y-6">
           {activeTab === "appearance" ? (

@@ -8,6 +8,13 @@ import { SETTINGS_SEARCH_DEFAULTS, settingsSearchSchema } from "@/hooks/url-stat
 import { expectNoA11yViolations } from "@/test/a11y";
 import { renderAtRoute } from "@/test/router";
 
+const demo = vi.hoisted(() => ({ on: false }));
+vi.mock("@/lib/demo/demoMode", () => ({
+  get IS_DEMO_MODE() {
+    return demo.on;
+  },
+}));
+
 const session = vi.hoisted(() => ({ mustChangePassword: false }));
 
 vi.mock("@/contexts/AuthContext", () => ({
@@ -67,6 +74,28 @@ beforeEach(() => {
 });
 
 afterEach(cleanup);
+
+describe("SettingsPageContent API token tab", () => {
+  afterEach(() => {
+    demo.on = false;
+  });
+
+  it("opens from the URL on a server", async () => {
+    await renderSettings("/settings?tab=api");
+
+    expect(headings()).toEqual(["API token panel"]);
+    expect(screen.getByText("API Token", { selector: ".tab" })).toBeTruthy();
+  });
+
+  it("is missing in the static demo, also when the URL names it", async () => {
+    demo.on = true;
+    await renderSettings("/settings?tab=api");
+
+    expect(screen.queryByText("API token panel")).toBeNull();
+    expect(screen.queryByText("API Token", { selector: ".tab" })).toBeNull();
+    expect(headings()).toEqual(["Appearance panel"]);
+  });
+});
 
 describe("SettingsPageContent with a temporary password", () => {
   beforeEach(() => {

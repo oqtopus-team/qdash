@@ -16,6 +16,7 @@ import { MarkdownContent } from "@/components/ui/MarkdownContent";
 import { MarkdownEditor, type MentionCandidate } from "@/components/ui/MarkdownEditor";
 import { useForumLabels } from "@/hooks/useForumLabels";
 import { formatDateTime } from "@/lib/utils/datetime";
+import { useNoteSave } from "@/hooks/useNoteSave";
 
 import { formatForumPostTitle, getForumLabel } from "../forum/categories";
 import { ForumLabelBadge } from "../forum/ForumLabelBadge";
@@ -88,6 +89,7 @@ export function MetricNotePanel({
   const upsertCoupling = useUpsertCouplingNote();
   const deleteQubit = useDeleteQubitNote();
   const deleteCoupling = useDeleteCouplingNote();
+  const noteSave = useNoteSave();
   const mutationPending = isCoupling
     ? upsertCoupling.isPending || deleteCoupling.isPending
     : upsertQubit.isPending || deleteQubit.isPending;
@@ -112,65 +114,67 @@ export function MetricNotePanel({
       queryKey: getGetChipNotesSummaryQueryKey(chipId, noteScopeParams),
     });
 
-  const handleSave = async () => {
-    const trimmed = draft.trim();
-    if (draft.length > 5000) {
-      return;
-    }
-    if (!trimmed) {
-      if (!localExisting) return;
+  const handleSave = () =>
+    noteSave.run(async () => {
+      const trimmed = draft.trim();
+      if (draft.length > 5000) {
+        return;
+      }
+      if (!trimmed) {
+        if (!localExisting) return;
+        if (isCoupling) {
+          await deleteCoupling.mutateAsync({
+            chipId,
+            couplingId: targetId,
+            params: noteScopeParams,
+          });
+        } else {
+          await deleteQubit.mutateAsync({
+            chipId,
+            qid: targetId,
+            params: noteScopeParams,
+          });
+        }
+        setLocalExisting(undefined);
+        setDraft("");
+        setMode("view");
+        await invalidate();
+        return;
+      }
       if (isCoupling) {
-        await deleteCoupling.mutateAsync({
+        const saved = await upsertCoupling.mutateAsync({
           chipId,
           couplingId: targetId,
+          data: { content: draft },
           params: noteScopeParams,
+        });
+        setLocalExisting({
+          targetId,
+          content: saved.data.content ?? trimmed,
+          username: saved.data.updated_by ?? "",
+          updatedAt: saved.data.updated_at ?? "",
         });
       } else {
-        await deleteQubit.mutateAsync({
+        const saved = await upsertQubit.mutateAsync({
           chipId,
           qid: targetId,
+          data: { content: draft },
           params: noteScopeParams,
         });
+        setLocalExisting({
+          targetId,
+          content: saved.data.content ?? trimmed,
+          username: saved.data.updated_by ?? "",
+          updatedAt: saved.data.updated_at ?? "",
+        });
       }
-      setLocalExisting(undefined);
-      setDraft("");
+      setDraft(trimmed);
       setMode("view");
       await invalidate();
-      return;
-    }
-    if (isCoupling) {
-      const saved = await upsertCoupling.mutateAsync({
-        chipId,
-        couplingId: targetId,
-        data: { content: draft },
-        params: noteScopeParams,
-      });
-      setLocalExisting({
-        targetId,
-        content: saved.data.content ?? trimmed,
-        username: saved.data.updated_by ?? "",
-        updatedAt: saved.data.updated_at ?? "",
-      });
-    } else {
-      const saved = await upsertQubit.mutateAsync({
-        chipId,
-        qid: targetId,
-        data: { content: draft },
-        params: noteScopeParams,
-      });
-      setLocalExisting({
-        targetId,
-        content: saved.data.content ?? trimmed,
-        username: saved.data.updated_by ?? "",
-        updatedAt: saved.data.updated_at ?? "",
-      });
-    }
-    setDraft(trimmed);
-    setMode("view");
-    await invalidate();
-  };
+    });
 
   const handleCancel = () => {
+    noteSave.clearError();
     setDraft(localExisting?.content ?? "");
     setMode("view");
   };
@@ -215,6 +219,11 @@ export function MetricNotePanel({
             mutationPending={mutationPending}
             mentionCandidates={mentionCandidates}
           />
+        )}
+        {noteSave.error && (
+          <p role="alert" className="text-xs text-error">
+            {noteSave.error}
+          </p>
         )}
 
         <div className="rounded-md bg-base-100 border border-base-300 p-3 space-y-2">

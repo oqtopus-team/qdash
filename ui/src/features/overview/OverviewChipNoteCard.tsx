@@ -14,6 +14,7 @@ import {
 import type { GetChipNoteParams } from "@/schemas";
 import { MarkdownContent } from "@/components/ui/MarkdownContent";
 import { MarkdownEditor } from "@/components/ui/MarkdownEditor";
+import { useNoteSave } from "@/hooks/useNoteSave";
 import { formatDateTime } from "@/lib/utils/datetime";
 
 interface OverviewChipNoteCardProps {
@@ -26,6 +27,7 @@ export function OverviewChipNoteCard({ chipId, noteScopeParams }: OverviewChipNo
   const { data: noteData, isLoading } = useGetChipNote(chipId, noteScopeParams);
   const upsertChipNote = useUpsertChipNote();
   const deleteChipNote = useDeleteChipNote();
+  const noteSave = useNoteSave();
   const note = noteData?.data;
   const hasNote = Boolean(note?.content?.trim());
   const isPending = upsertChipNote.isPending || deleteChipNote.isPending;
@@ -49,23 +51,25 @@ export function OverviewChipNoteCard({ chipId, noteScopeParams }: OverviewChipNo
     queryClient.invalidateQueries({ queryKey: getGetChipQueryKey(chipId) });
   };
 
-  const handleSave = async () => {
-    if (draft.trim()) {
-      await upsertChipNote.mutateAsync({
-        chipId,
-        data: { content: draft },
-        params: noteScopeParams,
-      });
-    } else if (hasNote) {
-      await deleteChipNote.mutateAsync({ chipId, params: noteScopeParams });
-    } else {
-      return;
-    }
-    invalidate();
-    setMode(draft.trim() ? "view" : "edit");
-  };
+  const handleSave = () =>
+    noteSave.run(async () => {
+      if (draft.trim()) {
+        await upsertChipNote.mutateAsync({
+          chipId,
+          data: { content: draft },
+          params: noteScopeParams,
+        });
+      } else if (hasNote) {
+        await deleteChipNote.mutateAsync({ chipId, params: noteScopeParams });
+      } else {
+        return;
+      }
+      invalidate();
+      setMode(draft.trim() ? "view" : "edit");
+    });
 
   const handleCancel = () => {
+    noteSave.clearError();
     setDraft(note?.content ?? "");
     setMode("view");
   };
@@ -139,6 +143,11 @@ export function OverviewChipNoteCard({ chipId, noteScopeParams }: OverviewChipNo
                 </span>
               )}
             </div>
+            {noteSave.error && (
+              <p role="alert" className="text-xs text-error">
+                {noteSave.error}
+              </p>
+            )}
             <div className="flex justify-end gap-2">
               <button className="btn btn-sm btn-ghost" onClick={handleCancel} type="button">
                 <X data-icon="inline-start" />

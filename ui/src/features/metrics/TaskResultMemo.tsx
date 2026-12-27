@@ -11,7 +11,7 @@ import {
   useUpsertTaskNote,
 } from "@/client/note/note";
 import { MarkdownContent } from "@/components/ui/MarkdownContent";
-import { getApiErrorMessage } from "@/lib/utils/apiError";
+import { useNoteSave } from "@/hooks/useNoteSave";
 import { formatDateTime } from "@/lib/utils/datetime";
 
 interface TaskResultMemoProps {
@@ -40,6 +40,7 @@ export function TaskResultMemo({ taskId, chipId, hideWhenEmpty = false }: TaskRe
   const noteContent = stripAiGeneratedNoteSections(note?.content ?? "");
   const upsertMutation = useUpsertTaskNote();
   const deleteMutation = useDeleteTaskNote();
+  const noteSave = useNoteSave();
 
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState(noteContent);
@@ -58,20 +59,22 @@ export function TaskResultMemo({ taskId, chipId, hideWhenEmpty = false }: TaskRe
     }
   };
 
-  const handleSave = async () => {
-    await upsertMutation.mutateAsync({
-      taskId,
-      data: { content: draft },
+  const handleSave = () =>
+    noteSave.run(async () => {
+      await upsertMutation.mutateAsync({
+        taskId,
+        data: { content: draft },
+      });
+      await invalidate();
+      setIsEditing(false);
     });
-    await invalidate();
-    setIsEditing(false);
-  };
 
-  const handleDelete = async () => {
-    await deleteMutation.mutateAsync({ taskId });
-    await invalidate();
-    setIsEditing(false);
-  };
+  const handleDelete = () =>
+    noteSave.run(async () => {
+      await deleteMutation.mutateAsync({ taskId });
+      await invalidate();
+      setIsEditing(false);
+    });
 
   const hasNoteContent = noteContent.trim().length > 0;
   const showNotFound = !isLoading && !hasNoteContent && !isEditing;
@@ -127,6 +130,7 @@ export function TaskResultMemo({ taskId, chipId, hideWhenEmpty = false }: TaskRe
                   className="btn btn-xs btn-ghost"
                   onClick={() => {
                     setDraft(noteContent);
+                    noteSave.clearError();
                     setIsEditing(false);
                   }}
                 >
@@ -143,12 +147,9 @@ export function TaskResultMemo({ taskId, chipId, hideWhenEmpty = false }: TaskRe
                 </button>
               </div>
             </div>
-            {(upsertMutation.error || deleteMutation.error) && (
-              <div className="text-xs text-error mt-1">
-                {getApiErrorMessage(
-                  upsertMutation.error ?? deleteMutation.error,
-                  "Failed to save note.",
-                )}
+            {noteSave.error && (
+              <div role="alert" className="text-xs text-error mt-1">
+                {noteSave.error}
               </div>
             )}
           </>

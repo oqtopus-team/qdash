@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 
 import { GoBackButton } from "@/components/ui/GoBackButton";
+import { publicAssetUrl } from "@/lib/publicAsset";
 
 /** Shown for a URL that matches no page. */
 export function NotFoundPage() {
@@ -10,7 +11,7 @@ export function NotFoundPage() {
         {/* Logo with lost animation */}
         <div className="not-found-logo mb-6">
           <img
-            src="/oqtopus_logo.svg"
+            src={publicAssetUrl("oqtopus_logo.svg")}
             alt="Oqtopus Logo"
             className="w-32 h-32 lg:w-40 lg:h-40 object-contain opacity-60"
           />

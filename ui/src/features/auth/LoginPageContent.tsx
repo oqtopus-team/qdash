@@ -12,6 +12,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useRuntimeConfig } from "@/contexts/RuntimeConfigContext";
 import { useTheme } from "@/contexts/ThemeContext";
 import { navigateTo } from "@/lib/navigation";
+import { publicAssetUrl } from "@/lib/publicAsset";
 
 const loginSchema = z.object({
   username: z.string().trim().min(1, "User ID is required"),
@@ -111,7 +112,7 @@ export function LoginPageContent() {
               Calibration workflows for superconducting qubit chips
             </p>
             <img
-              src="/oqtopus_logo.svg"
+              src={publicAssetUrl("oqtopus_logo.svg")}
               alt="Oqtopus"
               width={320}
               height={320}

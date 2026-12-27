@@ -10,6 +10,7 @@ import {
   formatByteSize,
   isNetcdfArtifact,
 } from "@/lib/utils/executionFiles";
+import { IS_DEMO_MODE } from "@/lib/demo/demoMode";
 
 const ARCHIVE_PATH_LIMIT = 100;
 
@@ -164,7 +165,8 @@ export function TaskArtifactDownloads({
           ))}
         </div>
       )}
-      {archivePaths.length > 1 && (
+      {/* The static demo has no server to build an archive; each file downloads on its own. */}
+      {archivePaths.length > 1 && !IS_DEMO_MODE && (
         <div className="flex flex-wrap items-center justify-end gap-2">
           {archiveImageCount > 0 && !archiveLimitExceeded && (
             <span className="text-xs text-base-content/60">
