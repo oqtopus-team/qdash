@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     from collections.abc import Generator
 
     from qdash.datamodel.one_qubit_execution_mode import OneQubitExecutionMode
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import CalibrationRuntime
 
 
 def _one_qubit(ctx: StepContext, step_id: str) -> OneQubitResult:
@@ -143,7 +143,7 @@ def _worker_spec() -> Any:
     )
 
 
-def _session(parent: RecordingSession | None = None) -> ExecutionRuntime:
+def _session(parent: RecordingSession | None = None) -> CalibrationRuntime:
     """The step's session; with ``parent``, its in-session task calls go to ``parent``."""
     session = SimpleNamespace(
         username="alice",
@@ -161,7 +161,7 @@ def _session(parent: RecordingSession | None = None) -> ExecutionRuntime:
         session.execute_task = parent.execute_task
         session.execute_task_batch = parent.execute_task_batch
         session.distributed_task_run = parent.distributed_task_run
-    return cast("ExecutionRuntime", session)
+    return cast("CalibrationRuntime", session)
 
 
 @pytest.fixture

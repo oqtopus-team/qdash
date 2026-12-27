@@ -3,7 +3,7 @@
 The flow is saved and executed through the API exactly as the workflow editor does: the template
 source comes from the template catalog, and the saved default parameters hold only the username
 and chip ID. The test records the parameters and run context the API hands to Prefect, then runs
-the saved flow, materialized by the worker's MongoDB pull step, with exactly those values. CalibService, the target override, the CR
+the saved flow, materialized by the worker's MongoDB pull step, with exactly those values. CalibrationSession, the target override, the CR
 scheduler on the wiring of a emulator chip created through the API and the TwoQubit step all run
 for real, with the in-memory MongoDB of ``tests/conftest.py``.
 

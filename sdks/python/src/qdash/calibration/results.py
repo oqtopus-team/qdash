@@ -53,7 +53,7 @@ class CalibrationResult:
         return self.status.lower() == "completed"
 
     def __getitem__(self, key: str) -> Any:
-        """Read the workflow's result dictionary, as ``CalibService.run`` returned it."""
+        """Read a key of the workflow's result dictionary."""
         if isinstance(self.details, Mapping):
             return self.details[key]
         raise KeyError(key)

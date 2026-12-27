@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from qdash.workflow.engine.task.context import TaskContext
+from qdash.workflow.engine.task.context import TaskRunContext
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -17,7 +17,7 @@ def test_a_relative_savedir_is_recorded_as_an_absolute_path(
 ) -> None:
     """A relative path in a record means the calibration data root, not the working directory."""
     monkeypatch.chdir(tmp_path)
-    context = TaskContext(
+    context = TaskRunContext(
         username="alice", execution_id="20261226-001", qids=["0"], calib_dir=str(tmp_path / "run")
     )
     context.state.ensure_task_exists("CheckRabi", "qubit", "0")

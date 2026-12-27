@@ -1,13 +1,4 @@
-"""TaskContext - Lightweight task context without facade bloat.
-
-This module provides the TaskContext class that directly holds TaskStateManager
-and TaskExecutor without the sync overhead of the old TaskManager facade.
-
-The key difference from TaskManager:
-- No bidirectional sync (_sync_to/_sync_from) on every method call
-- Direct property access to state (no copying)
-- Cleaner, more traceable code path
-"""
+"""TaskRunContext: the task state of a set of targets and the executor that runs on it."""
 
 import json
 import logging
@@ -32,11 +23,11 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-class TaskContext:
-    """Lightweight task context without facade bloat.
+class TaskRunContext:
+    """The task state and executor for runs on ``qids`` within one Execution.
 
-    This class directly holds TaskStateManager and TaskExecutor,
-    eliminating the sync overhead of the old TaskManager.
+    ExecutionRunner keeps one for the whole Execution and builds a fresh one for each
+    task call (see :func:`~qdash.workflow.engine.task_run_context.build_task_run_context`).
 
     Attributes
     ----------
@@ -56,7 +47,7 @@ class TaskContext:
     -------
     Production usage::
 
-        session = TaskContext(
+        session = TaskRunContext(
             username="alice",
             execution_id="20240101-001",
             qids=["0", "1"],
@@ -70,7 +61,7 @@ class TaskContext:
 
         mock_state = MagicMock(spec=TaskStateManager)
         mock_executor = MagicMock(spec=TaskExecutor)
-        session = TaskContext(
+        session = TaskRunContext(
             username="test",
             execution_id="test-001",
             qids=["0"],

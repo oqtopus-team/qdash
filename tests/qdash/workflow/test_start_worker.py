@@ -54,7 +54,6 @@ def test_the_entrypoint_replaces_itself_with_the_prefect_worker(
     assert calls == [
         ("run", "setup_work_pool.py"),
         ("run", "register_system_flows.py"),
-        ("run", "relocate_user_flow_deployments.py"),
         ("run", "setup_automations.py"),
         ("exec", ("prefect", ["prefect", "worker", "start", "--pool", "user-flows-pool"])),
     ]

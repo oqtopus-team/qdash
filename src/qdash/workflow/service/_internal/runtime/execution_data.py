@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 class ExecutionDataAccess:
     """Read and write the open Execution's calib_data and recorded stage results.
 
-    :class:`~qdash.workflow.service._internal.runtime.runtime.ExecutionRuntime`
+    :class:`~qdash.workflow.service._internal.runtime.runtime.CalibrationRuntime`
     provides :attr:`_record`, the Execution it has open.
     """
 

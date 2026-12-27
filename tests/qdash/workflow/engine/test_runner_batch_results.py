@@ -12,7 +12,7 @@ from qdash.workflow.engine.runner import ExecutionRunner
 from qdash.workflow.engine.task.state_manager import TaskStateManager
 
 if TYPE_CHECKING:
-    from qdash.workflow.engine.task.context import TaskContext
+    from qdash.workflow.engine.task.context import TaskRunContext
 
 
 def test_merge_and_extract_batch_results_includes_failed_task_status() -> None:
@@ -22,7 +22,7 @@ def test_merge_and_extract_batch_results_includes_failed_task_status() -> None:
     runner._published_parameters = PublishedParameterTracker()
     runner._execution_record = None
     runner._task_context = cast(
-        "TaskContext",
+        "TaskRunContext",
         SimpleNamespace(state=SimpleNamespace(calib_data=CalibDataModel(qubit={}, coupling={}))),
     )
 
@@ -62,7 +62,7 @@ def test_merge_and_extract_batch_results_includes_failed_task_status() -> None:
     )
 
     results = runner._merge_and_extract_batch_results(
-        cast("TaskContext", executed_context),
+        cast("TaskRunContext", executed_context),
         "CheckSimultaneousQubitSpectroscopy",
         "qubit",
         ["0", "4"],
@@ -88,7 +88,7 @@ def test_measurement_only_batch_does_not_update_workflow_calibration_state() -> 
     runner._execution_record = None
     original = {"qubit_frequency": ParameterModel(value=5.0)}
     runner._task_context = cast(
-        "TaskContext",
+        "TaskRunContext",
         SimpleNamespace(
             state=SimpleNamespace(
                 calib_data=CalibDataModel(qubit={"0": original.copy()}, coupling={})
@@ -112,7 +112,7 @@ def test_measurement_only_batch_does_not_update_workflow_calibration_state() -> 
     )
 
     results = runner._merge_and_extract_batch_results(
-        cast("TaskContext", executed_context),
+        cast("TaskRunContext", executed_context),
         "CheckChevron",
         "qubit",
         ["0"],
@@ -131,7 +131,7 @@ def test_successful_rerun_removes_only_aliases_still_owned_by_task(batch: bool) 
     runner._distributed_runs = DistributedRunTracker()
     runner._published_parameters = PublishedParameterTracker()
     parent_state = TaskStateManager(qids=["0"])
-    runner._task_context = cast("TaskContext", SimpleNamespace(state=parent_state))
+    runner._task_context = cast("TaskRunContext", SimpleNamespace(state=parent_state))
     execution_data = CalibDataModel(qubit={"0": {}}, coupling={})
     runner._execution_record = cast("Any", SimpleNamespace(calib_data=execution_data))
 
@@ -148,7 +148,7 @@ def test_successful_rerun_removes_only_aliases_still_owned_by_task(batch: bool) 
         child_state.update_task_status_to_completed(task_name, "Completed", "qubit", "0")
         execution_data.qubit["0"].update(child_state.calib_data.qubit["0"])
         child_context = cast(
-            "TaskContext",
+            "TaskRunContext",
             SimpleNamespace(
                 state=child_state,
                 calib_data=child_state.calib_data,
@@ -183,7 +183,7 @@ def test_merge_calib_data_merges_per_parameter() -> None:
         coupling={"0-1": {"zx90_gate_fidelity": ParameterModel(value=0.9)}},
     )
     runner._task_context = cast(
-        "TaskContext", SimpleNamespace(state=SimpleNamespace(calib_data=session))
+        "TaskRunContext", SimpleNamespace(state=SimpleNamespace(calib_data=session))
     )
     executed = SimpleNamespace(
         calib_data=CalibDataModel(
@@ -195,7 +195,7 @@ def test_merge_calib_data_merges_per_parameter() -> None:
         )
     )
 
-    runner._merge_calib_data(cast("TaskContext", executed), update_calibration_parameters=True)
+    runner._merge_calib_data(cast("TaskRunContext", executed), update_calibration_parameters=True)
 
     assert {k: v.value for k, v in session.qubit["0"].items()} == {
         "t1": 30.0,
@@ -209,12 +209,12 @@ def test_merge_calib_data_skips_staged_runs() -> None:
     runner = object.__new__(ExecutionRunner)
     session = CalibDataModel(qubit={"0": {"qubit_frequency": ParameterModel(value=4.9)}})
     runner._task_context = cast(
-        "TaskContext", SimpleNamespace(state=SimpleNamespace(calib_data=session))
+        "TaskRunContext", SimpleNamespace(state=SimpleNamespace(calib_data=session))
     )
     executed = SimpleNamespace(
         calib_data=CalibDataModel(qubit={"0": {"qubit_frequency": ParameterModel(value=5.1)}})
     )
 
-    runner._merge_calib_data(cast("TaskContext", executed), update_calibration_parameters=False)
+    runner._merge_calib_data(cast("TaskRunContext", executed), update_calibration_parameters=False)
 
     assert session.qubit["0"]["qubit_frequency"].value == 4.9

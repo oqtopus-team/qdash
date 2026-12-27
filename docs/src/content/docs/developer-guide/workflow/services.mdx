@@ -14,7 +14,7 @@ Workflow services save project flows, register Prefect deployments, and connect 
 | API `PrefectDeploymentClient` | Source inspection and Prefect registration of saved flows |
 | Prefect server and worker | Queuing runs, pulling saved flow source, and running entrypoints |
 | `CalibrationSession` | Checked author context and grouped calibration execution |
-| `ExecutionRuntime` | Runtime lifecycle and reservations |
+| `CalibrationRuntime` | Runtime lifecycle and reservations |
 
 ## Workflow Author Contract
 
@@ -104,12 +104,6 @@ run's temporary working directory: it reads the source from MongoDB, writes `<na
 and returns the directory, from which Prefect loads the entrypoint. A run therefore uses the
 source stored when it starts. A flow without stored source fails in the pull step with a message
 to save it again.
-
-Releases before this one stored sources as `workflow/user_flows/<project>/<name>.py` files on a
-volume shared by the API and the worker. Upgrading needs no file moves. The database migration
-`import-user-flows-to-mongodb-v1` reads each legacy file where it is and stores its text, and
-`relocate_user_flow_deployments.py` runs at worker startup to update each legacy deployment in
-place to the pull step, keeping its ID, schedules, parameters, and run history.
 
 ## Dispatch a Run
 

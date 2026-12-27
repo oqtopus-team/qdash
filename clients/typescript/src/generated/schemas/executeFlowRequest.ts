@@ -15,7 +15,7 @@ import type { ExecuteFlowRequestTriage } from './executeFlowRequestTriage';
  * Request to execute a Flow.
  */
 export interface ExecuteFlowRequest {
-  /** Targets for this run, overriding the initial targets of every CalibrationSession.run (or legacy CalibService.run) and pipeline */
+  /** Targets for this run, overriding the initial targets of every CalibrationSession.run and pipeline */
   target_override?: ExecuteFlowRequestTargetOverride;
   /** Execution parameters (overrides default_parameters) */
   parameters?: ExecuteFlowRequestParameters;

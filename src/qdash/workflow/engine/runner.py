@@ -2,10 +2,10 @@
 
 :class:`ExecutionRunner` creates the Execution's directories, opens its
 :class:`~qdash.workflow.engine.execution.record.ExecutionRecord`, builds the
-session :class:`~qdash.workflow.engine.task.context.TaskContext` and backend, runs
+session :class:`~qdash.workflow.engine.task.context.TaskRunContext` and backend, runs
 each task as a Prefect task, and merges the results back into the session context.
 Hardware reservation, worker borrowing and publication belong to
-``ExecutionRuntime`` in the service layer.
+``CalibrationRuntime`` in the service layer.
 """
 
 from __future__ import annotations
@@ -21,7 +21,6 @@ from qdash.common.mux_mapping import MuxMappingError, canonical_qid
 from qdash.workflow.backends.adapters import backend_shared_resource
 from qdash.workflow.backends.factory import create_backend_for_execution
 from qdash.workflow.engine.execution.record import ExecutionRecord
-from qdash.workflow.engine.execution_context import build_execution_context
 from qdash.workflow.engine.run_results import (
     BatchTaskRunResults,
     TaskRunResult,
@@ -33,13 +32,14 @@ from qdash.workflow.engine.run_tracking import (
     DistributedRunTracker,
     PublishedParameterTracker,
 )
-from qdash.workflow.engine.task.context import TaskContext
+from qdash.workflow.engine.task.context import TaskRunContext
 from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
 from qdash.workflow.engine.task.state_manager.lookup import ensure_planned_call
 from qdash.workflow.engine.task_parameters import (
     resolve_task_instance_params,
     should_update_calibration_parameters,
 )
+from qdash.workflow.engine.task_run_context import build_task_run_context
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -65,7 +65,7 @@ __all__ = [
 class _ExecutedRun(NamedTuple):
     """A planned call that ran to completion, ready to be merged into the session."""
 
-    executed_context: TaskContext
+    executed_context: TaskRunContext
     task_type: str
     update_calibration_parameters: bool
 
@@ -74,7 +74,7 @@ class ExecutionRunner:
     """Run calibration tasks inside one Execution.
 
     :meth:`initialize` creates the directory structure, the ExecutionRecord, the session
-    TaskContext and the backend. :meth:`run_task` and :meth:`run_task_batch` then run each
+    TaskRunContext and the backend. :meth:`run_task` and :meth:`run_task_batch` then run each
     call as a Prefect task on a fresh context and merge its results back.
     """
 
@@ -103,7 +103,7 @@ class ExecutionRunner:
 
         # Set by initialize().
         self._execution_record: ExecutionRecord | None = None
-        self._task_context: TaskContext | None = None
+        self._task_context: TaskRunContext | None = None
         self._backend: BaseBackend | None = None
         self._initialized = False
         self._last_executed_task_id_by_qid: dict[str, str] = {}
@@ -118,8 +118,8 @@ class ExecutionRunner:
         return self._execution_record
 
     @property
-    def task_context(self) -> TaskContext:
-        """Get the TaskContext instance."""
+    def task_context(self) -> TaskRunContext:
+        """Get the TaskRunContext instance."""
         if self._task_context is None:
             raise RuntimeError("Session not initialized. Call initialize() first.")
         return self._task_context
@@ -141,8 +141,8 @@ class ExecutionRunner:
         self._execution_record = record
 
     @property
-    def current_task_context(self) -> TaskContext | None:
-        """The session TaskContext, or ``None`` before :meth:`initialize` creates it."""
+    def current_task_context(self) -> TaskRunContext | None:
+        """The session TaskRunContext, or ``None`` before :meth:`initialize` creates it."""
         return self._task_context
 
     @property
@@ -168,7 +168,7 @@ class ExecutionRunner:
         return TaskHistoryRecorder(provenance_recorder=provenance_recorder)
 
     def initialize(self) -> None:
-        """Create the directories, ExecutionRecord, session TaskContext, and backend.
+        """Create the directories, ExecutionRecord, session TaskRunContext, and backend.
 
         Pulls the config from GitHub first when enabled, and connects the backend only when
         this session executes hardware tasks. Calling it again does nothing.
@@ -203,7 +203,7 @@ class ExecutionRunner:
             logger.info("Isolated session: ExecutionRecord created (no save/start)")
 
         try:
-            self._task_context = TaskContext(
+            self._task_context = TaskRunContext(
                 username=config.username,
                 execution_id=config.execution_id,
                 qids=config.qids,
@@ -276,9 +276,9 @@ class ExecutionRunner:
             self.config.note["config_commit_id"] = commit_id
 
     def _create_backend(self) -> BaseBackend:
-        """Create the session backend; requires an initialized TaskContext."""
+        """Create the session backend; requires an initialized TaskRunContext."""
         if self._task_context is None:
-            raise RuntimeError("TaskContext must be initialized first")
+            raise RuntimeError("TaskRunContext must be initialized first")
         return create_backend_for_execution(self.config, self._task_context.id)
 
     def run_task(
@@ -374,7 +374,7 @@ class ExecutionRunner:
         parameters: Mapping[str, Any] | None,
         upstream_id: str | None,
         invocation: TaskInvocation | None,
-        execute: Callable[[BaseTask, TaskContext], TaskContext],
+        execute: Callable[[BaseTask, TaskRunContext], TaskRunContext],
     ) -> _ExecutedRun:
         """Plan the call on ``qids``, run it with ``execute``, and return the executed context.
 
@@ -388,7 +388,7 @@ class ExecutionRunner:
         task_instance, task_type, update_calibration_parameters = self._plan_task_run(
             task_name, qids, parameters, invocation
         )
-        exec_context = self._prepare_execution_context(
+        exec_context = self._prepare_task_run_context(
             qids,
             upstream_id,
             update_calibration_parameters=update_calibration_parameters,
@@ -431,7 +431,7 @@ class ExecutionRunner:
 
     @staticmethod
     def _register_planned_runs(
-        exec_context: TaskContext,
+        exec_context: TaskRunContext,
         task_name: str,
         task_type: str,
         qids: list[str],
@@ -486,15 +486,15 @@ class ExecutionRunner:
             parameters=parameters,
         )
 
-    def _prepare_execution_context(
+    def _prepare_task_run_context(
         self,
         qids: list[str],
         upstream_id: str | None,
         *,
         update_calibration_parameters: bool,
-    ) -> TaskContext:
-        """Prepare a fresh TaskContext for ``qids``; see :func:`build_execution_context`."""
-        return build_execution_context(
+    ) -> TaskRunContext:
+        """Prepare a fresh TaskRunContext for ``qids``; see :func:`build_task_run_context`."""
+        return build_task_run_context(
             self.config,
             self.task_context,
             qids,
@@ -508,7 +508,7 @@ class ExecutionRunner:
 
     def _fail_running_tasks(
         self,
-        exec_context: TaskContext,
+        exec_context: TaskRunContext,
         task_name: str,
         task_type: str,
         qids: list[str],
@@ -541,41 +541,37 @@ class ExecutionRunner:
     def _run_prefect_task(
         self,
         task_instance: BaseTask,
-        exec_context: TaskContext,
+        exec_context: TaskRunContext,
         qid: str,
-    ) -> TaskContext:
+    ) -> TaskRunContext:
         """Execute task via Prefect and return executed context."""
-        from qdash.workflow.engine.task_runner import execute_dynamic_task_by_qid_service
+        from qdash.workflow.engine.prefect_tasks import run_task_for_qid
 
-        return self._invoke_prefect_task(
-            execute_dynamic_task_by_qid_service, task_instance, exec_context, qid=qid
-        )
+        return self._invoke_prefect_task(run_task_for_qid, task_instance, exec_context, qid=qid)
 
     def _run_prefect_batch_task(
         self,
         task_instance: BaseTask,
-        exec_context: TaskContext,
+        exec_context: TaskRunContext,
         qids: list[str],
         *,
         mux_fanout: Mapping[str, Sequence[str]] | None = None,
-    ) -> TaskContext:
+    ) -> TaskRunContext:
         """Execute a batch task via Prefect and return executed context."""
-        from qdash.workflow.engine.task_runner import execute_dynamic_task_batch_service
+        from qdash.workflow.engine.prefect_tasks import run_task_batch
 
         targets: dict[str, Any] = {"qids": qids}
         if mux_fanout is not None:
             targets["mux_fanout"] = {rep: list(members) for rep, members in mux_fanout.items()}
-        return self._invoke_prefect_task(
-            execute_dynamic_task_batch_service, task_instance, exec_context, **targets
-        )
+        return self._invoke_prefect_task(run_task_batch, task_instance, exec_context, **targets)
 
     def _invoke_prefect_task(
         self,
-        prefect_task: Task[..., tuple[ExecutionRecord, TaskContext]],
+        prefect_task: Task[..., tuple[ExecutionRecord, TaskRunContext]],
         task_instance: BaseTask,
-        exec_context: TaskContext,
+        exec_context: TaskRunContext,
         **targets: Any,
-    ) -> TaskContext:
+    ) -> TaskRunContext:
         """Run a Prefect task runner and adopt the execution record it returns."""
         execution_record, executed_context = prefect_task.with_options(
             timeout_seconds=task_instance.timeout,
@@ -593,7 +589,7 @@ class ExecutionRunner:
 
     def _merge_and_extract_results(
         self,
-        executed_context: TaskContext,
+        executed_context: TaskRunContext,
         task_name: str,
         task_type: str,
         qid: str,
@@ -611,7 +607,7 @@ class ExecutionRunner:
 
     def _merge_and_extract_batch_results(
         self,
-        executed_context: TaskContext,
+        executed_context: TaskRunContext,
         task_name: str,
         task_type: str,
         qids: list[str],
@@ -634,7 +630,7 @@ class ExecutionRunner:
         return results
 
     def _merge_calib_data(
-        self, executed_context: TaskContext, update_calibration_parameters: bool
+        self, executed_context: TaskRunContext, update_calibration_parameters: bool
     ) -> None:
         """Copy the executed context's calibration data into the session context.
 
@@ -654,7 +650,7 @@ class ExecutionRunner:
 
     def _track_and_extract(
         self,
-        executed_context: TaskContext,
+        executed_context: TaskRunContext,
         task_name: str,
         task_type: str,
         qid: str,
@@ -680,7 +676,7 @@ class ExecutionRunner:
 
     def _track_distributed_runs(
         self,
-        executed_context: TaskContext,
+        executed_context: TaskRunContext,
         task_name: str,
         task_type: str,
         qids: list[str],
@@ -740,7 +736,7 @@ class ExecutionRunner:
         return run if run is not None and run.failed else None
 
     def _reconcile_published_parameters(
-        self, executed_context: TaskContext, task_name: str, task_type: str, qid: str
+        self, executed_context: TaskRunContext, task_name: str, task_type: str, qid: str
     ) -> None:
         """Remove aliases dropped by a rerun if the same task still owns them."""
         calib_data = [self.task_context.state.calib_data]

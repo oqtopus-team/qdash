@@ -16,7 +16,7 @@ from qdash.workflow.service._internal.call_runner import (
 )
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import CalibrationRuntime
 
 
 class HardwareStateUnknown(RuntimeError):
@@ -107,7 +107,7 @@ def test_a_single_target_call_raises_a_hardware_state_error_even_when_best_effor
 
     with pytest.raises(type(error)):
         run_target_calls(
-            cast("ExecutionRuntime", session), "0", _plan("first", "breaks", "last"), logger
+            cast("CalibrationRuntime", session), "0", _plan("first", "breaks", "last"), logger
         )
 
     assert session.calls == ["first", "breaks"]
@@ -118,7 +118,10 @@ def test_an_ordinary_single_target_failure_is_still_recorded() -> None:
     session = _AbortingSession(ValueError("fit failed"))
 
     result = run_target_calls(
-        cast("ExecutionRuntime", session), "0", _plan("first", "breaks", "last"), RecordingLogger()
+        cast("CalibrationRuntime", session),
+        "0",
+        _plan("first", "breaks", "last"),
+        RecordingLogger(),
     )
 
     assert [call["status"] for call in result["calls"]] == ["success", "failed", "success"]
@@ -282,7 +285,7 @@ def test_a_dask_worker_that_dies_mid_task_is_not_replayed(
 def test_a_batch_whose_results_cannot_be_saved_is_never_measured_again() -> None:
     from types import SimpleNamespace
 
-    from qdash.workflow.engine import task_runner
+    from qdash.workflow.engine import prefect_tasks
 
     measured: list[list[str]] = []
 
@@ -299,9 +302,9 @@ def test_a_batch_whose_results_cannot_be_saved_is_never_measured_again() -> None
     task = SimpleNamespace(get_name=lambda: "CheckResonatorSpectroscopy")
 
     with pytest.raises(
-        task_runner.TaskPersistenceError, match="saving its results failed"
+        prefect_tasks.TaskPersistenceError, match="saving its results failed"
     ) as raised:
-        task_runner.execute_dynamic_task_batch_service(
+        prefect_tasks.run_task_batch(
             cast("Any", None),
             cast("Any", object()),
             cast("Any", context),

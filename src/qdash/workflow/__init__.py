@@ -8,7 +8,6 @@ Public API:
     TaskCall: One call of a task inside a step (the worker's validated subclass of
         ``qdash.calibration.TaskCall``)
     sweep: Declarative sweep values for run parameters
-    CalibService: Legacy entry point, kept for saved flows
 
 Targets and steps come from :mod:`qdash.calibration`, the definitions the SDK sends too.
 
@@ -41,7 +40,6 @@ from qdash.workflow.service import (
     CalibContext,
     CalibContextError,
     CalibrationSession,
-    CalibService,
     ConfigFileType,
     GitHubIntegration,
     GitHubPushConfig,
@@ -53,7 +51,6 @@ from qdash.workflow.service import (
 __all__ = [
     "CalibContext",
     "CalibContextError",
-    "CalibService",
     "CalibrationResult",
     "CalibrationSession",
     "CalibrationValidation",

@@ -22,7 +22,7 @@ from qdash_qubex.backend.session_options import resolve_readout_duration
 from qdash_qubex.config.constants import DEFAULT_READOUT_DURATION
 
 if TYPE_CHECKING:
-    from qdash.workflow.engine.task.context import TaskContext
+    from qdash.workflow.engine.task.context import TaskRunContext
 
 # The Qubex emulator backend routes "CheckRabi" to the qubex implementation
 TASK_NAME = "CheckRabi"
@@ -42,7 +42,7 @@ def test_shared_readout_duration_configures_backend_session(monkeypatch: Any) ->
         default_run_parameters={"readout_duration": 2048},
     )
     runner = ExecutionRunner(config)
-    runner._task_context = cast("TaskContext", SimpleNamespace(id="manager-1"))
+    runner._task_context = cast("TaskRunContext", SimpleNamespace(id="manager-1"))
     factory = MagicMock(return_value=MagicMock())
     monkeypatch.setattr("qdash.workflow.backends.factory.create_backend", factory)
 
@@ -70,7 +70,7 @@ def test_missing_shared_readout_duration_uses_task_default_for_session(
         default_run_parameters={"shots": 1024},
     )
     runner = ExecutionRunner(config)
-    runner._task_context = cast("TaskContext", SimpleNamespace(id="manager-1"))
+    runner._task_context = cast("TaskRunContext", SimpleNamespace(id="manager-1"))
     factory = MagicMock(return_value=MagicMock())
     monkeypatch.setattr("qdash.workflow.backends.factory.create_backend", factory)
 
@@ -91,7 +91,7 @@ def test_coupling_qid_configures_coupling_backend_session(monkeypatch: Any) -> N
         backend_name="qubex_emulator",
     )
     runner = ExecutionRunner(config)
-    runner._task_context = cast("TaskContext", SimpleNamespace(id="manager-1"))
+    runner._task_context = cast("TaskRunContext", SimpleNamespace(id="manager-1"))
     factory = MagicMock(return_value=MagicMock())
     monkeypatch.setattr("qdash.workflow.backends.factory.create_backend", factory)
 
@@ -118,7 +118,7 @@ def test_invalid_shared_readout_duration_is_rejected_by_the_qubex_session(
         },
     )
     runner = ExecutionRunner(config)
-    runner._task_context = cast("TaskContext", SimpleNamespace(id="manager-1"))
+    runner._task_context = cast("TaskRunContext", SimpleNamespace(id="manager-1"))
     factory = MagicMock(return_value=MagicMock())
     monkeypatch.setattr("qdash.workflow.backends.factory.create_backend", factory)
 
@@ -612,7 +612,7 @@ class TestTaskCalibrationParameterUpdates:
         merge_results = MagicMock(return_value={})
         monkeypatch.setattr(runner, "_create_task_instance", create_task)
         monkeypatch.setattr(runner, "_ensure_task_in_workflow", ensure_task)
-        monkeypatch.setattr(runner, "_prepare_execution_context", prepare_context)
+        monkeypatch.setattr(runner, "_prepare_task_run_context", prepare_context)
         monkeypatch.setattr(runner, "_run_prefect_task", run_task)
         monkeypatch.setattr(runner, "_merge_and_extract_results", merge_results)
 
@@ -655,7 +655,7 @@ class TestTaskCalibrationParameterUpdates:
         merge_results = MagicMock(return_value={})
         monkeypatch.setattr(runner, "_create_task_instance", create_task)
         monkeypatch.setattr(runner, "_ensure_task_in_workflow", ensure_task)
-        monkeypatch.setattr(runner, "_prepare_execution_context", prepare_context)
+        monkeypatch.setattr(runner, "_prepare_task_run_context", prepare_context)
         monkeypatch.setattr(runner, "_run_prefect_batch_task", run_task)
         monkeypatch.setattr(runner, "_merge_and_extract_batch_results", merge_results)
 

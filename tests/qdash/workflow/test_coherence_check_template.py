@@ -26,12 +26,12 @@ from tests.qdash.workflow.task_call_helpers import (
 coherence_check_module = importlib.import_module("qdash_qubex.templates.coherence_check")
 
 
-FakeCalibService = fake_session_class()
+FakeSession = fake_session_class()
 
 
 @pytest.fixture(autouse=True)
 def fake_calibration_service(monkeypatch: pytest.MonkeyPatch) -> None:
-    install_fake_session(monkeypatch, coherence_check_module, FakeCalibService)
+    install_fake_session(monkeypatch, coherence_check_module, FakeSession)
 
 
 def test_coherence_check_runs_expected_calls_in_one_step() -> None:

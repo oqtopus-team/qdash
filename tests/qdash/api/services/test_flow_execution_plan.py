@@ -40,10 +40,8 @@ MODEL = ChipRoundModel(wiring=WIRING, coupling_ids=frozenset({"0-1", "4-5", "8-9
 
 HEADER = """
 from prefect import flow
-from qdash.workflow import TaskCall
-from qdash.workflow.service import CalibService
-from qdash.workflow.service.steps import *
-from qdash.workflow.service.targets import MuxTargets, QubitTargets
+from qdash.calibration import *
+from qdash.workflow import CalibrationSession, resolve_calib_context
 """
 
 MANUAL = (
@@ -54,7 +52,7 @@ ROUNDS = [["0", "8"], ["1", "9"]]
 
 @flow
 def my_flow(username, chip_id, project_id=None, flow_name=None, use_pairs=True):
-    cal = CalibService(username, chip_id, project_id=project_id, flow_name=flow_name)
+    session = CalibrationSession.from_context(resolve_calib_context(username, chip_id, project_id=project_id))
     one = OneQubit(
         step_id="rabi",
         execution_mode="manual",
@@ -72,7 +70,7 @@ def my_flow(username, chip_id, project_id=None, flow_name=None, use_pairs=True):
                 tasks=[TaskCall(name="CheckCrossResonance")],
             ),
         ]
-    return cal.run(QubitTargets(["0", "8", "1", "9"]), steps=steps)
+    return session.run(QubitTargets(["0", "8", "1", "9"]), steps=steps)
 """
 )
 
@@ -157,8 +155,8 @@ def test_the_bundled_fast_template_previews_both_configure_all_steps() -> None:
 def test_automatic_steps_are_described_not_computed() -> None:
     code = _source(
         """
-cal = CalibService(username, chip_id)
-cal.run(MuxTargets([0, 1]), steps=[
+session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))
+session.run(MuxTargets([0, 1]), steps=[
     OneQubit(step_id="one_qubit_check", tasks=[TaskCall(name="CheckRabi")]),
     FilterByStatus(),
     OneQubit(step_id="ramsey", tasks=[TaskCall(name="CheckRamsey")], execution_mode="parallel_by_mux"),
@@ -186,32 +184,32 @@ cal.run(MuxTargets([0, 1]), steps=[
     ("body", "signature", "reason"),
     [
         (
-            "cal = CalibService(username, chip_id)\nif flag:\n    cal.run(QubitTargets(['0']), [OneQubit(tasks=[TaskCall(name='CheckRabi')])])",
+            "session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))\nif flag:\n    session.run(QubitTargets(['0']), [OneQubit(tasks=[TaskCall(name='CheckRabi')])])",
             "username, chip_id, flag",
             "if statement whose condition is only known at run time",
         ),
         (
-            "cal = CalibService(username, chip_id)\nfor qid in ['0', '1']:\n    cal.run(QubitTargets([qid]), [OneQubit(tasks=[TaskCall(name='CheckRabi')])])",
+            "session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))\nfor qid in ['0', '1']:\n    session.run(QubitTargets([qid]), [OneQubit(tasks=[TaskCall(name='CheckRabi')])])",
             "username, chip_id",
             "inside a for block",
         ),
         (
-            "cal = CalibService(username, chip_id)\nsteps = [OneQubit(tasks=[TaskCall(name='CheckRabi')])]\nsteps.append(OneQubit(step_id='fine_tune', tasks=[TaskCall(name='CheckT1')]))\ncal.run(QubitTargets(['0']), steps)",
+            "session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))\nsteps = [OneQubit(tasks=[TaskCall(name='CheckRabi')])]\nsteps.append(OneQubit(step_id='fine_tune', tasks=[TaskCall(name='CheckT1')]))\nsession.run(QubitTargets(['0']), steps)",
             "username, chip_id",
             "step list 'steps' is built or changed at run time",
         ),
         (
-            "cal = CalibService(username, chip_id)\ncal.run(QubitTargets(['0']), make_steps())",
+            "session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))\nsession.run(QubitTargets(['0']), make_steps())",
             "username, chip_id",
             "calls make_steps(), which is not followed",
         ),
         (
-            "cal = CalibService(username, chip_id)\ncal.run(QubitTargets(['0']), [OneQubit(tasks=[], execution_mode=mode)])",
+            "session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))\nsession.run(QubitTargets(['0']), [OneQubit(tasks=[], execution_mode=mode)])",
             "username, chip_id, mode",
             "execution_mode of OneQubit(...) is not a literal value",
         ),
         (
-            "cal = CalibService(username, chip_id)\n[cal.run(QubitTargets([q]), [OneQubit(tasks=[TaskCall(name='CheckRabi')])]) for q in '01']",
+            "session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))\n[session.run(QubitTargets([q]), [OneQubit(tasks=[TaskCall(name='CheckRabi')])]) for q in '01']",
             "username, chip_id",
             "comprehension",
         ),
@@ -227,112 +225,112 @@ def test_dynamic_sources_are_unresolved_without_a_partial_plan(
     assert plan.runs == []
 
 
-RUN = "cal.run(QubitTargets(['0']), [OneQubit(tasks=[TaskCall(name='CheckRabi')])])"
-RUN_TWO = "cal.run(QubitTargets(['1']), [OneQubit(step_id='fine_tune', tasks=[TaskCall(name='CheckT1')])])"
+RUN = "session.run(QubitTargets(['0']), [OneQubit(tasks=[TaskCall(name='CheckRabi')])])"
+RUN_TWO = "session.run(QubitTargets(['1']), [OneQubit(step_id='fine_tune', tasks=[TaskCall(name='CheckT1')])])"
 
 
 @pytest.mark.parametrize(
     ("body", "signature", "parameters", "reason"),
     [
-        # A return on a runtime value may end a successful run before cal.run.
+        # A return on a runtime value may end a successful run before session.run.
         (
-            f"cal = CalibService(username, chip_id)\nif stop:\n    return None\n{RUN}",
+            f"session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))\nif stop:\n    return None\n{RUN}",
             "username, chip_id, stop",
             {},
             "the return at line",
         ),
         (
-            f"cal = CalibService(username, chip_id)\nif stop:\n    pass\nelse:\n    return None\n{RUN}",
+            f"session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))\nif stop:\n    pass\nelse:\n    return None\n{RUN}",
             "username, chip_id, stop",
             {},
             "on a condition only known at run time",
         ),
         # Between two runs, the second one is uncertain: no partial plan.
         (
-            f"cal = CalibService(username, chip_id)\n{RUN}\nif stop:\n    return None\n{RUN_TWO}",
+            f"session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))\n{RUN}\nif stop:\n    return None\n{RUN_TWO}",
             "username, chip_id, stop",
             {},
             "the return at line",
         ),
         # Nested inside a known branch, a loop, or a try block.
         (
-            f"cal = CalibService(username, chip_id)\nif True:\n    if stop:\n        return None\n{RUN}",
+            f"session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))\nif True:\n    if stop:\n        return None\n{RUN}",
             "username, chip_id, stop",
             {},
             "the return at line",
         ),
         (
-            f"cal = CalibService(username, chip_id)\nfor q in qids:\n    if q == '0':\n        return None\n{RUN}",
+            f"session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))\nfor q in qids:\n    if q == '0':\n        return None\n{RUN}",
             "username, chip_id, qids",
             {},
             "from inside a for block",
         ),
         (
-            f"cal = CalibService(username, chip_id)\ntry:\n    x = int(value)\nexcept ValueError:\n    return None\n{RUN}",
+            f"session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))\ntry:\n    x = int(value)\nexcept ValueError:\n    return None\n{RUN}",
             "username, chip_id, value",
             {},
             "from inside a try block",
         ),
         (
-            f"cal = CalibService(username, chip_id)\ntry:\n    pass\nfinally:\n    return None\n{RUN}",
+            f"session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))\ntry:\n    pass\nfinally:\n    return None\n{RUN}",
             "username, chip_id",
             {},
             "from inside a try block",
         ),
         # An exception a with block may suppress can skip the run inside it.
         (
-            f"cal = CalibService(username, chip_id)\nwith guard:\n    if stop:\n        raise ValueError('x')\n    {RUN}",
+            f"session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))\nwith guard:\n    if stop:\n        raise ValueError('x')\n    {RUN}",
             "username, chip_id, stop, guard",
             {},
             "may be suppressed by a with block",
         ),
         # A known condition decides; a known return before any run leaves nothing to show.
         (
-            f"cal = CalibService(username, chip_id)\nif stop:\n    return None\n{RUN}",
+            f"session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))\nif stop:\n    return None\n{RUN}",
             "username, chip_id, stop",
             {"stop": True},
             "returns at line",
         ),
         (
-            f"cal = CalibService(username, chip_id)\nreturn None\n{RUN}",
+            f"session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))\nreturn None\n{RUN}",
             "username, chip_id",
             {},
             "returns at line",
         ),
         # A raise reached with the saved parameters fails the run there.
         (
-            f"cal = CalibService(username, chip_id)\nraise RuntimeError('disabled')\n{RUN}",
+            f"session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))\nraise RuntimeError('disabled')\n{RUN}",
             "username, chip_id",
             {},
             "raises an exception at line",
         ),
         (
-            f"cal = CalibService(username, chip_id)\nif stop:\n    raise RuntimeError('x')\n{RUN}",
+            f"session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))\nif stop:\n    raise RuntimeError('x')\n{RUN}",
             "username, chip_id, stop=True",
             {},
             "raises an exception at line",
         ),
         (
-            f"cal = CalibService(username, chip_id)\n{RUN}\nraise RuntimeError('after')",
+            f"session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))\n{RUN}\nraise RuntimeError('after')",
             "username, chip_id",
             {},
             "raises an exception at line",
         ),
         (
-            f"cal = CalibService(username, chip_id)\nassert stop\n{RUN}",
+            f"session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))\nassert stop\n{RUN}",
             "username, chip_id, stop=False",
             {},
             "raises an exception at line",
         ),
         # Calls that may end the entrypoint or run elsewhere are not followed.
         (
-            f"import sys\ncal = CalibService(username, chip_id)\nif stop:\n    sys.exit(0)\n{RUN}",
+            f"import sys\ncal = CalibrationSession.from_context(resolve_calib_context(username, chip_id))\nif stop:\n    sys.exit(0)\n{RUN}",
             "username, chip_id, stop",
             {},
             "sys.exit(), which is not followed",
         ),
         (
-            "cal = CalibService(username, chip_id)\nother = cal\nother.run(QubitTargets(['0']), [OneQubit(tasks=[TaskCall(name='CheckRabi')])])",
+            "session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))\nother = session\nother.run(QubitTargets(['0']), [OneQubit(tasks=[TaskCall(name='CheckRabi')])])",
             "username, chip_id",
             {},
             "other.run(), which is not a CalibrationSession",
@@ -351,20 +349,21 @@ def test_early_exits_never_leave_an_exact_plan(
 def test_known_and_final_exits_keep_the_plan_exact() -> None:
     # A known false condition skips the return; the run happens.
     code = _source(
-        f"cal = CalibService(username, chip_id)\nif stop:\n    return None\n{RUN}",
+        f"session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))\nif stop:\n    return None\n{RUN}",
         "username, chip_id, stop=False",
     )
     assert [len(run.steps) for run in _plan(code).runs] == [1]
     # Code after an unconditional return never runs.
     code = _source(
-        f"cal = CalibService(username, chip_id)\nreturn {RUN}\n{RUN_TWO}", "username, chip_id"
+        f"session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))\nreturn {RUN}\n{RUN_TWO}",
+        "username, chip_id",
     )
     plan = _plan(code)
     assert plan.status == "resolved"
     assert [run.targets.qids for run in plan.runs] == [["0"]]
     # A return on a runtime value after the last run cannot skip a run.
     code = _source(
-        f"cal = CalibService(username, chip_id)\nresult = {RUN}\nif not result:\n    return None\nreturn result",
+        f"session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))\nresult = {RUN}\nif not result:\n    return None\nreturn result",
         "username, chip_id",
     )
     assert _plan(code).status == "resolved"
@@ -377,8 +376,8 @@ def test_checks_that_may_raise_fail_the_run_without_changing_its_steps() -> None
 if not qids:
     raise ValueError("qids is required")
 assert len(qids) < 64
-cal = CalibService(username, chip_id)
-cal.run(QubitTargets(qids), [OneQubit(step_id='one_qubit_check', tasks=[TaskCall(name='CheckRabi')])])
+session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))
+session.run(QubitTargets(qids), [OneQubit(step_id='one_qubit_check', tasks=[TaskCall(name='CheckRabi')])])
 """,
         "username, chip_id, qids",
     )
@@ -395,8 +394,8 @@ def test_targets_the_dialog_may_override_are_not_read_from_saved_parameters() ->
         """
 if qids is None:
     raise ValueError("qids is required")
-cal = CalibService(username, chip_id)
-cal.run(QubitTargets(qids), [OneQubit(step_id='one_qubit_check', tasks=[TaskCall(name='CheckRabi')])])
+session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))
+session.run(QubitTargets(qids), [OneQubit(step_id='one_qubit_check', tasks=[TaskCall(name='CheckRabi')])])
 """,
         "username, chip_id, qids=None",
     )
@@ -453,8 +452,8 @@ def test_round_conflicts_make_the_plan_invalid() -> None:
 def test_candidates_are_checked_only_while_the_targets_are_still_the_candidates() -> None:
     code = _source(
         """
-cal = CalibService(username, chip_id)
-cal.run(QubitTargets(["0", "8", "4"]), steps=[
+session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))
+session.run(QubitTargets(["0", "8", "4"]), steps=[
     OneQubit(step_id="a", tasks=[TaskCall(name="CheckRabi")], execution_mode="manual", rounds=[["0", "8"]]),
     FilterByStatus(),
     OneQubit(step_id="b", tasks=[TaskCall(name="CheckT1")], execution_mode="manual", rounds=[["0"]]),
@@ -472,8 +471,8 @@ cal.run(QubitTargets(["0", "8", "4"]), steps=[
 def test_mux_targets_use_the_wiring_and_missing_wiring_is_reported() -> None:
     code = _source(
         """
-cal = CalibService(username, chip_id)
-cal.run(MuxTargets([0, 2], exclude_qids=["2", "3", "10", "11"]), steps=[
+session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))
+session.run(MuxTargets([0, 2], exclude_qids=["2", "3", "10", "11"]), steps=[
     OneQubit(tasks=[TaskCall(name="CheckRabi")], execution_mode="manual", rounds=[["0", "8"], ["1", "9"]]),
 ])
 """
@@ -487,10 +486,10 @@ cal.run(MuxTargets([0, 2], exclude_qids=["2", "3", "10", "11"]), steps=[
 def test_known_invalid_manual_literals_block_an_unresolved_plan() -> None:
     code = _source(
         """
-cal = CalibService(username, chip_id)
+session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))
 steps = [TwoQubit(tasks=[TaskCall(name="CheckCrossResonance")], execution_mode="manual", rounds=[[("0", "0")]], max_parallel_ops=4)]
 steps.append(OneQubit(tasks=[TaskCall(name='CheckRabi')]))
-cal.run(QubitTargets(["0"]), steps)
+session.run(QubitTargets(["0"]), steps)
 """
     )
     plan = _plan(code)
@@ -610,8 +609,8 @@ SPARSE_MODEL = ChipRoundModel(
 def _sparse_source(rounds: str) -> str:
     return _source(
         f"""
-cal = CalibService(username, chip_id)
-cal.run(MuxTargets([9, 2], exclude_qids=["38"]), steps=[
+session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))
+session.run(MuxTargets([9, 2], exclude_qids=["38"]), steps=[
     OneQubit(tasks=[TaskCall(name="CheckRabi")], execution_mode="manual", rounds={rounds}),
 ])
 """
@@ -711,7 +710,7 @@ def test_service_preview_uses_the_topology_of_the_chip_it_read(
 def test_automatic_preview_distinguishes_pair_selection(target):
     plan = _plan(
         _source(
-            f"cal = CalibService(username, chip_id)\ncal.run({target}, [TwoQubit(tasks=[TaskCall(name='CheckCrossResonance')], max_parallel_ops=2)])"
+            f"session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))\nsession.run({target}, [TwoQubit(tasks=[TaskCall(name='CheckCrossResonance')], max_parallel_ops=2)])"
         )
     )
     assert plan.status == "resolved"

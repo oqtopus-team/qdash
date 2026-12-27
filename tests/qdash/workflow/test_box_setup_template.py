@@ -18,12 +18,12 @@ from tests.qdash.workflow.task_call_helpers import effective_settings, names
 box_setup_module = importlib.import_module("qdash_qubex.templates.box_setup")
 
 
-FakeCalibService = fake_session_class()
+FakeSession = fake_session_class()
 
 
 @pytest.fixture(autouse=True)
 def fake_calibration_service(monkeypatch: pytest.MonkeyPatch) -> None:
-    install_fake_session(monkeypatch, box_setup_module, FakeCalibService)
+    install_fake_session(monkeypatch, box_setup_module, FakeSession)
 
 
 def test_box_setup_configures_muxes_before_correcting_each() -> None:

@@ -19,7 +19,7 @@ from qdash.workflow.service._internal.mux_execution import (
 )
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import CalibrationRuntime
     from qdash.workflow.service._internal.types import TargetCallSummaryDict
 
 MUX_TASK = "CheckResonatorQubitMapping"
@@ -90,7 +90,7 @@ def _chevron(multiplex: bool | None = True, **settings: Any) -> TaskCall:
 
 def _run(session: FakeSession, plan: StepCalls, qids: list[str] | None = None) -> dict[str, Any]:
     return execute_mux_qubits_with_session(
-        cast("ExecutionRuntime", session), qids or QIDS, plan, FakeLogger()
+        cast("CalibrationRuntime", session), qids or QIDS, plan, FakeLogger()
     )
 
 
@@ -141,11 +141,11 @@ def test_batch_results_match_the_per_qubit_result_shape() -> None:
     # The same calls run one qubit at a time give the same per-qubit results.
     expected = {
         qid: run_target_calls(
-            cast("ExecutionRuntime", FakeSession(fail_on=session.fail_on)),
+            cast("CalibrationRuntime", FakeSession(fail_on=session.fail_on)),
             qid,
             plan,
             FakeLogger(),
-            skip_call=mux_skip(cast("ExecutionRuntime", session)),
+            skip_call=mux_skip(cast("CalibrationRuntime", session)),
         )
         for qid in QIDS
     }
@@ -320,7 +320,7 @@ def test_batch_cancellation_stops_a_best_effort_step(error_type: type[Exception]
 
     with pytest.raises(error_type):
         run_batch_calls(
-            cast("ExecutionRuntime", session),
+            cast("CalibrationRuntime", session),
             ["0", "1"],
             _plan(TaskCall(name="CheckRabi"), TaskCall(name="CheckT1"), continue_on_failure=True),
             FakeLogger(),
@@ -340,7 +340,7 @@ def test_skip_check_cancellation_stops_the_multiplexed_group(
 
     with pytest.raises(error_type):
         run_multiplexed_mux_calls(
-            cast("ExecutionRuntime", session),
+            cast("CalibrationRuntime", session),
             ["0", "1"],
             _plan(_chevron(), continue_on_failure=True),
             FakeLogger(),

@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 import plotly.io as pio
 import pytest
 
-from qdash.workflow.service._internal.runtime.headless import (
+from qdash.workflow.service._internal.runtime.runtime import (
     PLOTLY_RENDERER_ENV,
     disable_interactive_plotly,
 )

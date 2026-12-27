@@ -161,11 +161,11 @@ def test_prefixed_representative_gets_no_second_result(representative: str) -> N
 
 
 def test_execution_mapping_reaches_the_distributor_without_a_chip_lookup() -> None:
-    """The runner's mapping flows TaskContext -> TaskExecutor -> MuxDistributor."""
-    from qdash.workflow.engine.task.context import TaskContext
+    """The runner's mapping flows TaskRunContext -> TaskExecutor -> MuxDistributor."""
+    from qdash.workflow.engine.task.context import TaskRunContext
 
     mapping = MuxMapping.from_groups({9: ["12", "3"]})
-    context = TaskContext(
+    context = TaskRunContext(
         username="alice",
         execution_id="exec-1",
         qids=["12"],

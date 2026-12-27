@@ -2,8 +2,8 @@
 
 A saved flow's source lives in MongoDB. Its deployment carries a pull step that writes the
 source into the flow run's working directory, and an entrypoint relative to that directory.
-The API registers deployments in this shape and the worker relocates legacy ones to it, so
-both sides build the step here rather than repeating the workflow module path.
+The API registers deployments with this pull step and entrypoint; building them here keeps the
+workflow module path out of the API.
 """
 
 from __future__ import annotations

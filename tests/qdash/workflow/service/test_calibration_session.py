@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import Any, cast
+from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from typing_extensions import override
@@ -29,9 +29,13 @@ from qdash.workflow.service._internal.lifecycle import (
     on_flow_crashed,
     on_flow_failure,
 )
+from qdash.workflow.service._internal.settings import GitHubPolicy, RuntimeSettings
 from qdash.workflow.service.calibration_flow import SESSION_NAME_ATTRIBUTE, session_name_of
 from qdash.workflow.service.steps.base import TransformStep
 from tests.qdash.workflow.context_helpers import granted_context
+
+if TYPE_CHECKING:
+    from qdash.workflow.service.context import CalibContext
 
 
 @dataclass
@@ -276,6 +280,124 @@ def test_calibration_flow_sets_qdash_hooks_and_the_session_name(
             calibration_flow(session_name=bad)
     with pytest.raises(TypeError, match="session_name"):
         calibration_flow(session_name=cast("Any", 3))
+
+
+# --- Deployment GitHub policy ----------------------------------------------------------------
+
+
+def _deployment_github(monkeypatch: pytest.MonkeyPatch, github: dict[str, Any]) -> None:
+    monkeypatch.setattr(
+        "qdash.common.config.loader.ConfigLoader.load_workflow", lambda: {"github": github}
+    )
+
+
+def _context_on(backend: str) -> CalibContext:
+    # Backends listed in the deployment depend on the host; pin the one under test.
+    return replace(granted_context(project_id="project-1"), backend_name=backend)
+
+
+def test_run_settings_carry_the_context_and_the_deployment_github_policy(
+    runs: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _deployment_github(monkeypatch, {"enabled": True, "branch": "calibration"})
+
+    CalibrationSession.from_context(_context_on("qubex")).run(QubitTargets(["0"]), [])
+
+    settings = runs[0]["settings"]
+    assert (settings.username, settings.chip_id, settings.project_id, settings.backend_name) == (
+        "alice",
+        "chip-1",
+        "project-1",
+        "qubex",
+    )
+    # Per-task defaults and snapshots are not workflow settings.
+    assert settings.task_defaults == {}
+    assert settings.snapshot.active is False
+    assert settings.github == GitHubPolicy.pull_and_push(branch="calibration")
+
+
+@pytest.mark.parametrize(
+    ("github", "backend"),
+    [
+        ({"enabled": False}, "qubex"),
+        ({"enabled": "true"}, "qubex"),
+        ({"enabled": True}, "qubex_emulator"),
+    ],
+)
+def test_a_disabled_deployment_or_a_backend_without_a_config_repository_never_syncs(
+    runs: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    github: dict[str, Any],
+    backend: str,
+) -> None:
+    _deployment_github(monkeypatch, github)
+
+    CalibrationSession.from_context(_context_on(backend)).run(QubitTargets(["0"]), [])
+
+    assert runs[0]["settings"].github == GitHubPolicy.disabled()
+
+
+def test_deployment_policy_defaults_to_enabled_on_main(monkeypatch: pytest.MonkeyPatch) -> None:
+    _deployment_github(monkeypatch, {})
+
+    assert GitHubPolicy.from_deployment("qubex") == GitHubPolicy.pull_and_push(branch="main")
+
+
+def test_raw_runtime_settings_never_sync_github() -> None:
+    settings = RuntimeSettings(
+        username="alice", chip_id="chip-1", project_id="project-1", backend_name="qubex"
+    )
+
+    assert settings.github == GitHubPolicy.disabled()
+
+
+def test_run_metadata_is_copied(runs: list[dict[str, Any]]) -> None:
+    note = {"nested": {"value": 1}}
+    tags = ["a"]
+
+    _session().run(QubitTargets(["0"]), [], tags=tags, note=note)
+    note["nested"]["value"] = 2
+    tags.append("b")
+
+    settings = runs[0]["settings"]
+    assert (settings.tags, settings.note) == (["a"], {"nested": {"value": 1}})
+
+
+def test_internal_runs_keep_an_explicit_operational_policy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``run_calibration`` runs the settings it is given; it does not reapply defaults."""
+    from qdash.workflow.service._internal import runs as internal_runs
+
+    _deployment_github(monkeypatch, {"enabled": True})
+    monkeypatch.setattr(
+        "qdash.workflow.service._internal.flow_targets.read_target_override", lambda: None
+    )
+    runtimes: list[Any] = []
+
+    class RecordingRuntime:
+        def __init__(self, settings: Any, repositories: Any = None) -> None:
+            self.settings = settings
+            runtimes.append(self)
+
+    monkeypatch.setattr(internal_runs, "CalibrationRuntime", RecordingRuntime)
+    monkeypatch.setattr(
+        "qdash.workflow.service._internal.pipeline_runner.run_pipeline",
+        lambda runtime, targets, steps: {},
+    )
+    settings = internal_runs.workflow_settings(
+        _context_on("qubex"),
+        flow_name="maintenance",
+        tags=None,
+        note=None,
+        default_run_parameters={"interval": 1},
+    ).model_copy(update={"github": GitHubPolicy.disabled(), "configuration_mode": "ge-ef-cr"})
+
+    internal_runs.run_calibration(settings, runtime_targets.QubitTargets(["0"]), [])
+
+    [used] = runtimes
+    assert used.settings.github == GitHubPolicy.disabled()
+    assert used.settings.configuration_mode == "ge-ef-cr"
 
 
 # --- Run name and saved defaults from the launch ---------------------------------------------

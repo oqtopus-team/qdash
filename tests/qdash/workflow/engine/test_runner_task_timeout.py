@@ -22,7 +22,7 @@ from qdash.workflow.engine.runner import ExecutionRunner
 from qdash.workflow.engine.task.executor import TaskExecutor
 
 if TYPE_CHECKING:
-    from qdash.workflow.engine.task.context import TaskContext
+    from qdash.workflow.engine.task.context import TaskRunContext
 
 QIDS = ["0", "1", "2", "3"]
 TASK = "CheckQubitSpectroscopy"
@@ -40,7 +40,7 @@ class TimedOutRun:
         self.runner = runner
         self.outcomes: dict[str, TaskStatusModel] = {}
         self.history = MagicMock()
-        self.context: TaskContext | None = None
+        self.context: TaskRunContext | None = None
         monkeypatch.setattr(
             runner,
             "_plan_task_run",
@@ -49,7 +49,7 @@ class TimedOutRun:
         monkeypatch.setattr(runner, "_run_prefect_task", self._run_single)
         monkeypatch.setattr(runner, "_run_prefect_batch_task", self._run_batch)
 
-    def _run(self, context: "TaskContext", qids: list[str]) -> None:
+    def _run(self, context: "TaskRunContext", qids: list[str]) -> None:
         self.context = context
         # The real recorder writes to MongoDB.
         context.executor.history_recorder = self.history
@@ -62,13 +62,13 @@ class TimedOutRun:
                 context.state.update_task_status_to_failed(TASK, "own error", "qubit", qid)
         raise TaskRunTimeoutError(TIMEOUT_MESSAGE)
 
-    def _run_single(self, _task: Any, context: "TaskContext", qid: str) -> "TaskContext":
+    def _run_single(self, _task: Any, context: "TaskRunContext", qid: str) -> "TaskRunContext":
         self._run(context, [qid])
         raise AssertionError("unreachable")
 
     def _run_batch(
-        self, _task: Any, context: "TaskContext", qids: list[str], *, mux_fanout: Any = None
-    ) -> "TaskContext":
+        self, _task: Any, context: "TaskRunContext", qids: list[str], *, mux_fanout: Any = None
+    ) -> "TaskRunContext":
         self._run(context, qids)
         raise AssertionError("unreachable")
 
@@ -129,7 +129,7 @@ def run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record: MagicMock) -> T
     )
     runner = ExecutionRunner(config)
     runner._task_context = cast(
-        "TaskContext",
+        "TaskRunContext",
         SimpleNamespace(
             calib_dir=str(tmp_path),
             calib_data=CalibDataModel(qubit={q: {} for q in QIDS}, coupling={}),

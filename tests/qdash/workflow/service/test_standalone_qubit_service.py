@@ -19,7 +19,7 @@ from qdash.workflow.service.targets import (
 )
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import CalibrationRuntime
 
 GROUPS = {9: ["0", "17", "5", "2"], 4: ["12", "3"]}
 KNOWN = ["0", "1", "2", "3", "5", "6", "12", "17", "20"]
@@ -37,7 +37,7 @@ def _no_mux_mapping() -> MuxMapping:
 
 
 def test_mux_task_on_a_standalone_qubit_is_rejected_not_skipped() -> None:
-    session = cast("ExecutionRuntime", SimpleNamespace(mux_mapping=_mapping()))
+    session = cast("CalibrationRuntime", SimpleNamespace(mux_mapping=_mapping()))
 
     with patch("qdash.workflow.calibtasks.instances.is_mux_task", return_value=True):
         with pytest.raises(MuxMappingError, match="cannot run on standalone qubit 6"):
@@ -53,12 +53,14 @@ def _plan() -> StepCalls:
     return StepCalls(step_id="check", calls=(TaskCall(name="CheckRabi"),))
 
 
-def _session(mapping: MuxMapping | None, backend_name: str = "qubex_emulator") -> ExecutionRuntime:
+def _session(
+    mapping: MuxMapping | None, backend_name: str = "qubex_emulator"
+) -> CalibrationRuntime:
     """An owner runtime; ``None`` leaves the MUX mapping to be resolved on first use."""
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import CalibrationRuntime
     from qdash.workflow.service._internal.settings import GitHubPolicy, RuntimeSettings
 
-    return ExecutionRuntime(
+    return CalibrationRuntime(
         RuntimeSettings(
             username="alice",
             chip_id="chip-x",
@@ -167,7 +169,7 @@ def test_workers_never_resolve_a_mapping_of_their_own() -> None:
     """A worker without its owner's mapping is refused before any backend exists."""
     from pydantic import ValidationError
 
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import CalibrationRuntime
     from qdash.workflow.service._internal.settings import (
         GitHubPolicy,
         RuntimeSettings,
@@ -187,10 +189,10 @@ def test_workers_never_resolve_a_mapping_of_their_own() -> None:
     with pytest.raises(ValidationError, match="mux_mapping"):
         WorkerSpec(settings=settings, lease=lease)  # ty: ignore[missing-argument]
     with pytest.raises(ValueError, match="MUX mapping its owner resolved"):
-        ExecutionRuntime(settings, lease=lease)
+        CalibrationRuntime(settings, lease=lease)
 
 
-def _reserved_session(mapping: MuxMapping) -> tuple[ExecutionRuntime, MagicMock]:
+def _reserved_session(mapping: MuxMapping) -> tuple[CalibrationRuntime, MagicMock]:
     """A session holding a whole-chip reservation, with a mocked runner."""
     from qdash.common.execution_resources import ExecutionResourceScope
 
@@ -403,7 +405,7 @@ def test_all_mux_targets_select_only_declared_muxes() -> None:
 def test_qubit_targets_pass_standalone_qubits_to_the_strategy() -> None:
     from qdash.workflow.service.steps.one_qubit import _execute_scheduled_one_qubit
 
-    session = cast("ExecutionRuntime", SimpleNamespace(mux_mapping=_mapping()))
+    session = cast("CalibrationRuntime", SimpleNamespace(mux_mapping=_mapping()))
     strategy = MagicMock()
     strategy.execute.return_value = {}
 
@@ -480,7 +482,7 @@ def test_configure_all_refuses_to_derive_muxes_from_standalone_qubits() -> None:
     from qdash.workflow.service.steps.box_setup import ConfigureAll
 
     service = cast(
-        "ExecutionRuntime",
+        "CalibrationRuntime",
         SimpleNamespace(chip_id="chip-x", backend_name="qubex", mux_mapping=_mapping()),
     )
 

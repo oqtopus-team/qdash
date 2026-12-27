@@ -128,12 +128,10 @@ API dispatches to the copy on the run's backend pool; until that pool's worker h
 answers HTTP 503 and names the pool.
 
 Start the backend's worker with `qdash worker start` (`qdash.workflow.start_worker`) in the
-`backend` role. It
-creates the pool, registers the two system deployments on it, and becomes
-`prefect worker start --pool <pool>`; it skips the saved-flow relocation and the automations,
-which the main worker owns, and refuses to start on `user-flows-pool`. The `default` role refuses
-any other pool, because the API reaches the agent candidate apply deployment it registers on
-`user-flows-pool` only.
+`backend` role. It creates the pool, registers the two system deployments on it, and becomes
+`prefect worker start --pool <pool>`; it skips the automations, which the main worker owns, and
+refuses to start on `user-flows-pool`. The `default` role refuses any other pool, because the API
+reaches the agent candidate apply deployment it registers on `user-flows-pool` only.
 
 | Setting | Variable | Argument | Default |
 | --- | --- | --- | --- |

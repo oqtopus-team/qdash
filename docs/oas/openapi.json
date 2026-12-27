@@ -36390,7 +36390,7 @@
                 "type": "null"
               }
             ],
-            "description": "Targets for this run, overriding the initial targets of every CalibrationSession.run (or legacy CalibService.run) and pipeline"
+            "description": "Targets for this run, overriding the initial targets of every CalibrationSession.run and pipeline"
           },
           "parameters": {
             "additionalProperties": true,
@@ -37844,7 +37844,7 @@
           "steps"
         ],
         "title": "ExecutionPlanRun",
-        "description": "One CalibrationSession.run (or legacy CalibService.run) call of the entrypoint."
+        "description": "One CalibrationSession.run call of the entrypoint."
       },
       "ExecutionPlanStep": {
         "properties": {

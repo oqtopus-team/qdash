@@ -1,4 +1,4 @@
-"""The MUX topology an ``ExecutionRuntime`` schedules against, and the targets it admits.
+"""The MUX topology a ``CalibrationRuntime`` schedules against, and the targets it admits.
 
 The chip topology is resolved at most once per runtime (or pinned by the owner for
 its workers), so the plan, the reservation, the workers and MUX result fan-out all

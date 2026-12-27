@@ -2,8 +2,8 @@
 
 :func:`run_pipeline` validates and records the plan, reserves its hardware once, and
 opens a fresh Execution for every step it reaches: calibration steps through
-:meth:`ExecutionRuntime.owned_execution`, transform steps through
-:meth:`ExecutionRuntime.transform_execution`. The runtime keeps the reservation and
+:meth:`CalibrationRuntime.owned_execution`, transform steps through
+:meth:`CalibrationRuntime.transform_execution`. The runtime keeps the reservation and
 run identity across steps and is restored to its own settings when the pipeline ends.
 """
 
@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from qdash.workflow.service._internal.plan_approval import ApprovedPlanCheck
-    from qdash.workflow.service._internal.runtime.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime.runtime import CalibrationRuntime
     from qdash.workflow.service._internal.types import CalibrationPlanDict, PipelineResultsDict
     from qdash.workflow.service.steps.base import Step, TransformStep
     from qdash.workflow.service.steps.context import StepContext
@@ -48,7 +48,7 @@ def configured_layout(step: Any) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
-def calibration_plan(runtime: ExecutionRuntime, steps: Sequence[Step]) -> CalibrationPlanDict:
+def calibration_plan(runtime: CalibrationRuntime, steps: Sequence[Step]) -> CalibrationPlanDict:
     """The validated plan recorded in every step Execution's note.
 
     Lists each step's step_id and its resolved calls together with the
@@ -89,7 +89,7 @@ def calibration_plan(runtime: ExecutionRuntime, steps: Sequence[Step]) -> Calibr
 
 
 def run_transform_step(
-    runtime: ExecutionRuntime, step: TransformStep, targets: Target, ctx: StepContext
+    runtime: CalibrationRuntime, step: TransformStep, targets: Target, ctx: StepContext
 ) -> tuple[StepContext, dict[str, Any]]:
     """Run a transform step in its own Execution and record its outcome there.
 
@@ -155,7 +155,7 @@ def _pipeline_results(
 
 
 def run_pipeline(
-    runtime: ExecutionRuntime,
+    runtime: CalibrationRuntime,
     targets: Target,
     steps: Sequence[Step],
     *,
@@ -167,8 +167,8 @@ def run_pipeline(
     targets and steps are resolved, before anything is reserved or measured.
 
     Calibration steps open their Execution with
-    :meth:`ExecutionRuntime.owned_execution`; transform steps with
-    :meth:`ExecutionRuntime.transform_execution`, which records the step's outcome
+    :meth:`CalibrationRuntime.owned_execution`; transform steps with
+    :meth:`CalibrationRuntime.transform_execution`, which records the step's outcome
     without hardware. The first step, of either kind, keeps the execution ID adopted
     while reserving. A step the run never reaches gets no Execution.
 

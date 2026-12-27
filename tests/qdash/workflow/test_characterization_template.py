@@ -26,12 +26,12 @@ from tests.qdash.workflow.task_call_helpers import effective_settings, names, se
 characterization_module = importlib.import_module("qdash_qubex.templates.characterization")
 
 
-FakeCalibService = fake_session_class()
+FakeSession = fake_session_class()
 
 
 @pytest.fixture(autouse=True)
 def fake_calibration_service(monkeypatch: pytest.MonkeyPatch) -> None:
-    install_fake_session(monkeypatch, characterization_module, FakeCalibService)
+    install_fake_session(monkeypatch, characterization_module, FakeSession)
 
 
 def test_characterization_builds_full_pipeline_in_dependency_order() -> None:

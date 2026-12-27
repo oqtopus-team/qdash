@@ -46,7 +46,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from qdash.datamodel.one_qubit_execution_mode import OneQubitStepExecutionMode
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import CalibrationRuntime
 
 
 def _quel3_mux(mux_id: int, box: str, base: int) -> dict[str, Any]:
@@ -94,14 +94,14 @@ def chunk_calls(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[list[li
 
     def run_chunks(*, mux_chunks: Any, plan: Any, worker: Any) -> dict[str, Any]:
         calls.append(mux_chunks)
-        session = cast("ExecutionRuntime", sessions["current"])
+        session = cast("CalibrationRuntime", sessions["current"])
         results: dict[str, Any] = {}
         for chunk in mux_chunks:
             results.update(execute_mux_chunk_with_session(session, chunk, plan, FakeLogger()))
         return results
 
     def run_muxes(*, mux_groups: Any, plan: Any, worker: Any) -> dict[str, Any]:
-        session = cast("ExecutionRuntime", sessions["current"])
+        session = cast("CalibrationRuntime", sessions["current"])
         results: dict[str, Any] = {}
         for group in mux_groups:
             results.update(execute_mux_qubits_with_session(session, group, plan, FakeLogger()))
@@ -131,7 +131,7 @@ def test_a_broken_mux_fails_bringup_batch_alone_and_bringup_mux_still_runs(
     monkeypatch: pytest.MonkeyPatch, chunk_calls: list[Any]
 ) -> None:
     session = PipelineSession(broken_batch_qids={"4"})
-    runtime = cast("ExecutionRuntime", session)
+    runtime = cast("CalibrationRuntime", session)
     targets = MuxTargets(mux_ids=[0, 1, 2])
     batch = _step(
         monkeypatch,
@@ -182,7 +182,7 @@ def test_parallel_batch_strategy_checks_the_plan_before_scheduling(
 
     # MAPPING has no batch execution in this module's capability fixture.
     with pytest.raises(ValueError, match="parallel_batch cannot run this step"):
-        OneQubitParallelBatchStrategy().execute(cast("ExecutionRuntime", session), config)
+        OneQubitParallelBatchStrategy().execute(cast("CalibrationRuntime", session), config)
     assert chunk_calls == []
     assert session.events == []
 
@@ -206,7 +206,7 @@ def test_parallel_batch_strategy_packs_for_the_effective_worker_count(
         max_parallel_workers=requested,
     )
 
-    results = OneQubitParallelBatchStrategy().execute(cast("ExecutionRuntime", session), config)
+    results = OneQubitParallelBatchStrategy().execute(cast("CalibrationRuntime", session), config)
 
     assert chunk_calls == [expected_chunks]
     assert set(results["Box_MIXED"]) == set(MUX0 + MUX1 + MUX2)
@@ -220,7 +220,9 @@ def test_parallel_batch_strategy_skips_a_step_without_candidates(
         mux_ids=[0, 1, 2], exclude_qids=[], plan=_plan(TaskCall(name=RESO)), qids=["999"]
     )
 
-    assert OneQubitParallelBatchStrategy().execute(cast("ExecutionRuntime", session), config) == {}
+    assert (
+        OneQubitParallelBatchStrategy().execute(cast("CalibrationRuntime", session), config) == {}
+    )
     assert chunk_calls == []
     assert session.stage_records == []
 
@@ -277,7 +279,7 @@ def test_bringup_preflight_targets_rejects_a_dropped_representative(
         ),
     )
     step = _step(monkeypatch, BringUp(execution_mode="parallel_batch", tasks=[TaskCall(name=RESO)]))
-    runtime = cast("ExecutionRuntime", session)
+    runtime = cast("CalibrationRuntime", session)
 
     step.preflight_targets(runtime, MuxTargets(mux_ids=[9, 10], exclude_qids=["37"]))
     with pytest.raises(ValueError, match=r"MUX 9 .* excludes its representative 36"):
@@ -295,7 +297,7 @@ def test_a_filter_that_drops_a_representative_stops_a_mux_level_batch_step(
     monkeypatch.setattr(filters, "get_run_logger", FakeLogger)
     # Qubit 0, the representative of MUX 0, fails the first step.
     session = PipelineSession(batch_status={"0": "failed"})
-    runtime = cast("ExecutionRuntime", session)
+    runtime = cast("CalibrationRuntime", session)
     targets = QubitTargets([str(qid) for qid in range(8)])
     later = one_qubit.OneQubit(
         step_id="later", tasks=[TaskCall(name=RESO)], execution_mode="parallel_batch"
@@ -344,7 +346,9 @@ def test_a_one_qubit_step_caps_its_parallel_batch_workers(
         max_parallel_workers=requested,
     )
 
-    ctx = step.execute(cast("ExecutionRuntime", session), targets, StepContext(candidate_qids=qids))
+    ctx = step.execute(
+        cast("CalibrationRuntime", session), targets, StepContext(candidate_qids=qids)
+    )
 
     assert chunk_calls == [expected_chunks]
     result = ctx.get_step_result("one_qubit")

@@ -19,7 +19,7 @@ class TestGenerateExecutionIdWithInMemory:
 
     def test_generate_execution_id_increments(self):
         """Test that execution IDs increment correctly."""
-        from qdash.workflow.service.calib_service import generate_execution_id
+        from qdash.workflow.service import generate_execution_id
 
         counter_repo = InMemoryExecutionCounterRepository()
 
@@ -50,7 +50,7 @@ class TestGenerateExecutionIdWithInMemory:
 
     def test_generate_execution_id_different_users_share_project_chip_counter(self):
         """Project collaborators share one execution counter for a chip."""
-        from qdash.workflow.service.calib_service import generate_execution_id
+        from qdash.workflow.service import generate_execution_id
 
         counter_repo = InMemoryExecutionCounterRepository()
 

@@ -1,4 +1,4 @@
-"""Check the saved-flow pull step and deployment payloads against real Prefect.
+"""Check the saved-flow pull step and deployment payload against real Prefect.
 
 The pytest process replaces ``prefect`` with a stub (``tests/conftest.py``), so
 ``test_user_flow_storage.py`` runs this file in a separate interpreter. It needs no Prefect
@@ -10,8 +10,7 @@ It goes through what a worker and the API do, in order:
    the process worker runs them before a flow run;
 2. ``load_flow_from_entrypoint`` with the registered entrypoint, from the directory the
    step returned, as the flow engine loads the flow;
-3. the ``DeploymentCreate`` and ``DeploymentUpdate`` payloads the API and the worker's
-   relocation send to the Prefect server.
+3. the ``DeploymentCreate`` payload the API sends to the Prefect server.
 
 It prints one JSON object with what it observed.
 """
@@ -31,10 +30,6 @@ from prefect.flows import load_flow_from_entrypoint
 
 from qdash.common.user_flows import user_flow_entrypoint, user_flow_pull_steps
 from qdash.repository import MongoFlowRepository
-from qdash.workflow.relocate_user_flow_deployments import (
-    LegacyUserFlowDeployment,
-    relocation_update,
-)
 
 SOURCE = """\
 from prefect import flow
@@ -76,11 +71,7 @@ def main() -> None:
         path=None,
         pull_steps=pull_steps,
     ).model_dump(mode="json")
-    update = relocation_update(
-        LegacyUserFlowDeployment(project_id="project-1", name="my_flow", flow_function_name="f")
-    ).model_dump(mode="json", exclude_unset=True, exclude={"name", "flow_name", "triggers"})
     observed["create"] = {key: create[key] for key in ("entrypoint", "path", "pull_steps")}
-    observed["update"] = update
     print(json.dumps(observed))
 
 

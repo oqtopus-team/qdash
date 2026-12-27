@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 import pytest
 from typing_extensions import override
 
-from qdash.workflow.service._internal.runtime import ExecutionRuntime
+from qdash.workflow.service._internal.runtime import CalibrationRuntime
 from tests.qdash.workflow.context_helpers import grant_all_contexts
 
 
@@ -24,8 +24,8 @@ class TerminationSignal(ExternalSignal):
     """Stand-in for prefect.exceptions.TerminationSignal."""
 
 
-class RecordingSession(ExecutionRuntime):
-    """A real ExecutionRuntime lifecycle with hardware, database and handlers stubbed."""
+class RecordingSession(CalibrationRuntime):
+    """A real CalibrationRuntime lifecycle with hardware, database and handlers stubbed."""
 
     instances: ClassVar[list[RecordingSession]] = []
     error: BaseException | None = None
@@ -69,7 +69,9 @@ def sessions(monkeypatch: pytest.MonkeyPatch) -> type[RecordingSession]:
     RecordingSession.error = None
     RecordingSession.failing_handler = None
     grant_all_contexts(monkeypatch)
-    monkeypatch.setattr("qdash.workflow.service._internal.runs.ExecutionRuntime", RecordingSession)
+    monkeypatch.setattr(
+        "qdash.workflow.service._internal.runs.CalibrationRuntime", RecordingSession
+    )
     monkeypatch.setattr(
         "qdash.workflow.service._internal.flows.single_task_flow.get_run_logger", MagicMock
     )
@@ -252,7 +254,7 @@ def test_single_task_executor_rejects_an_unauthorized_context(monkeypatch):
         "qdash.workflow.service.context.MongoProjectAccessDirectory", DenyingDirectory
     )
     opened = MagicMock()
-    monkeypatch.setattr("qdash.workflow.service._internal.runs.ExecutionRuntime", opened)
+    monkeypatch.setattr("qdash.workflow.service._internal.runs.CalibrationRuntime", opened)
 
     with pytest.raises(CalibContextError, match="editor or owner"):
         single_task_executor(username="mallory", chip_id="chip-1", qid="0", task_name="CheckRabi")

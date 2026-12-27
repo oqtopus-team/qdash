@@ -1,4 +1,4 @@
-"""Tests for the Prefect terminal hooks in calib_service (Issues #1270 / #1111).
+"""Tests for the Prefect terminal hooks of a calibration flow (Issues #1270 / #1111).
 
 When a flow run ends via cancellation, failure, or an infrastructure crash,
 Prefect fires the corresponding ``on_*`` hook registered on the ``@flow``
@@ -23,7 +23,7 @@ from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 from qdash.dbmodel.execution_lock import ExecutionLockDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
-from qdash.workflow.service.calib_service import (
+from qdash.workflow.service._internal.lifecycle import (
     on_flow_cancellation,
     on_flow_crashed,
     on_flow_failure,
@@ -238,7 +238,7 @@ def test_single_task_terminal_hooks_release_preparing_reservation(
     with patch("prefect.flow", capture_flow):
         runpy.run_path(single_task_flow.__file__)
 
-    # The API reserved hardware, but CalibService construction never completed.
+    # The API reserved hardware, but the flow never resolved its calibration context.
     _make_execution(status="scheduled")
     assert ExecutionLockDocument.try_lock(
         PROJECT_ID, execution_id="exec-1", chip_id="chip-1", resources=("S137R",), exclusive=False

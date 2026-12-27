@@ -23,8 +23,8 @@ from qdash.workflow.engine.runner import DistributedRun, ExecutionRunner
 from qdash.workflow.engine.task.state_manager import TaskStateManager
 
 if TYPE_CHECKING:
-    from qdash.workflow.engine.task.context import TaskContext
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.engine.task.context import TaskRunContext
+    from qdash.workflow.service._internal.runtime import CalibrationRuntime
 
 MUX_MEMBERS = ["0", "1", "2", "3"]
 
@@ -54,7 +54,7 @@ class FakeRun:
     def _plan(self, task_name: str, *_args: Any) -> tuple[Any, str, bool]:
         return SimpleNamespace(name=task_name), self.task_type, False
 
-    def _execute(self, task_instance: Any, context: "TaskContext", qids: list[str]) -> None:
+    def _execute(self, task_instance: Any, context: "TaskRunContext", qids: list[str]) -> None:
         state = context.state
         mux_level = self.mux_level or task_instance.name in self.mux_tasks
         failed = self.failed_per_run.pop(0) if mux_level and self.failed_per_run else self.failed
@@ -79,7 +79,9 @@ class FakeRun:
                         )
         self.last_context = context
 
-    def _run_single(self, task_instance: Any, context: "TaskContext", qid: str) -> "TaskContext":
+    def _run_single(
+        self, task_instance: Any, context: "TaskRunContext", qid: str
+    ) -> "TaskRunContext":
         invocation = context.state.get_task(task_instance.name, self.task_type, qid).invocation
         call_id = invocation.call_id if invocation is not None else task_instance.name
         self.ran.append((call_id, qid))
@@ -95,11 +97,11 @@ class FakeRun:
     def _run_batch(
         self,
         task_instance: Any,
-        context: "TaskContext",
+        context: "TaskRunContext",
         qids: list[str],
         *,
         mux_fanout: Any = None,
-    ) -> "TaskContext":
+    ) -> "TaskRunContext":
         self._execute(task_instance, context, qids)
         return context
 
@@ -125,7 +127,7 @@ def fake(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FakeRun:
     )
     runner = ExecutionRunner(config)
     runner._task_context = cast(
-        "TaskContext",
+        "TaskRunContext",
         SimpleNamespace(
             calib_dir=str(tmp_path),
             calib_data=CalibDataModel(qubit={q: {} for q in MUX_MEMBERS}, coupling={}),
@@ -270,7 +272,7 @@ def test_rerun_that_fails_before_distributing_forgets_stale_failures(
     fake.failed = {"2"}
     run_mux(fake, "CheckResonatorQubitMapping")
 
-    def raise_before_distribution(*_args: Any) -> "TaskContext":
+    def raise_before_distribution(*_args: Any) -> "TaskRunContext":
         raise RuntimeError("hardware error")
 
     monkeypatch.setattr(fake.runner, "_run_prefect_task", raise_before_distribution)
@@ -346,7 +348,7 @@ def test_a_crash_before_distribution_keeps_another_calls_runs(fake: FakeRun) -> 
 
 
 class _RunnerSession:
-    """The slice of ExecutionRuntime that ``run_target_calls`` uses, over a real runner."""
+    """The slice of CalibrationRuntime that ``run_target_calls`` uses, over a real runner."""
 
     backend_name = "qubex"
     mux_mapping = MuxMapping.legacy()
@@ -381,7 +383,7 @@ def _run_mux_group(
         calls=normalize_calls(calls),
         continue_on_failure=continue_on_failure,
     )
-    session = cast("ExecutionRuntime", _RunnerSession(fake.runner))
+    session = cast("CalibrationRuntime", _RunnerSession(fake.runner))
     return dict(execute_mux_qubits_with_session(session, qids or MUX_MEMBERS, plan, MagicMock()))
 
 
