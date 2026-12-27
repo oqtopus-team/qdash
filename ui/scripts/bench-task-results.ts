@@ -8,17 +8,17 @@
  */
 import { arch, cpus, release, totalmem, type } from "node:os";
 
-import {
-  FigurePreviewCache,
-  type FigurePreviewVariant,
-  figureVersion,
-} from "../src/features/task-results/browse/figurePreviewCache";
 import { type LoadedPage, mergeFreshest } from "../src/features/task-results/browse/loadedResults";
 import {
   DEFAULT_CRITERIA,
   type TaskResultsCriteria,
   filterTaskResultsWithCounts,
 } from "../src/features/task-results/browse/taskResultsFilter";
+import {
+  FigurePreviewCache,
+  type FigurePreviewVariant,
+  figureVersion,
+} from "../src/lib/browse/figureRenditionCache";
 import type { TaskResultListItem } from "../src/schemas";
 
 const DATASET_SIZES = [10_000, 100_000];
