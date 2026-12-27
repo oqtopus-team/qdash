@@ -3,6 +3,11 @@ import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "re
 import type { TaskResultListItem } from "@/schemas";
 
 const STORAGE_PREFIX = "qdash_task_results_position:";
+/**
+ * Pages loaded in search of a stored row beyond those its old place needs. The row may be further
+ * down now, or gone, and looking for it must not load a whole large project.
+ */
+const EXTRA_RESTORE_PAGES = 5;
 
 /** A scroll position as the first row in view and how far that row is scrolled out. */
 interface ScrollPosition {
@@ -86,6 +91,11 @@ interface BrowsePositionOptions {
   rowHeight: number;
   /** No further rows are on their way, so a longer list need not be waited for. */
   settled: boolean;
+  /** Whether `loadMore` can bring further rows; false at the end of the list or after an error. */
+  canLoadMore: boolean;
+  /** The most rows `loadMore` brings at once. */
+  pageSize: number;
+  loadMore: () => void;
   selectedTaskId: string | null;
   onSelect: (taskId: string) => void;
 }
@@ -94,7 +104,8 @@ interface BrowsePositionOptions {
  * Keeps the rows in view where they are when an update adds or removes rows above them; a list
  * at its top stays there and shows what is new. It also remembers the position and the
  * previewed result of a list for this tab, and brings both back when the user returns to it,
- * such as from a result's full page. Returns the table's scroll handler.
+ * such as from a result's full page, loading further pages when the position lies beyond the
+ * first. Returns the table's scroll handler.
  */
 export function useBrowsePosition({
   listKey,
@@ -102,12 +113,18 @@ export function useBrowsePosition({
   items,
   rowHeight,
   settled,
+  canLoadMore,
+  pageSize,
+  loadMore,
   selectedTaskId,
   onSelect,
 }: BrowsePositionOptions): () => void {
   const [stored] = useState(() => readPosition(listKey));
   // The position to return to once enough rows have loaded; null after that.
   const pending = useRef<ScrollPosition | null>(stored.scrollTop > 0 ? stored : null);
+  const restorePages = useRef(
+    Math.ceil(stored.scrollTop / rowHeight / pageSize) + EXTRA_RESTORE_PAGES,
+  );
   const latest = useRef({ listKey, taskId: selectedTaskId, items, scrollTop: 0 });
 
   useLayoutEffect(() => {
@@ -124,27 +141,37 @@ export function useBrowsePosition({
       moveTo(0);
       return;
     }
-    if (!scroller) {
-      // The table is not on screen; it comes back at its top.
-      latest.current.scrollTop = 0;
-      return;
-    }
     if (pending.current) {
       const { scrollTop, anchorId, anchorOffset } = pending.current;
       const index = anchorId ? items.findIndex((item) => item.task_id === anchorId) : -1;
       const target = index === -1 ? scrollTop : index * rowHeight + anchorOffset;
       const found = index !== -1 || !anchorId;
-      const reachable = items.length * rowHeight >= target + scroller.clientHeight;
-      if (!settled && !(found && reachable)) return;
-      pending.current = null;
-      moveTo(target);
+      // Without a match so far there is no table, though a further page may bring the row.
+      const reachable = !!scroller && items.length * rowHeight >= target + scroller.clientHeight;
+      if (!(found && reachable)) {
+        if (!settled) return;
+        if (canLoadMore && restorePages.current > 0) {
+          restorePages.current -= 1;
+          loadMore();
+          return;
+        }
+      }
+      if (scroller) {
+        pending.current = null;
+        moveTo(target);
+        return;
+      }
+    }
+    if (!scroller) {
+      // The table is not on screen; it comes back at its top.
+      latest.current.scrollTop = 0;
       return;
     }
     if (previous.items === items || previous.scrollTop === 0) return;
     const first = Math.floor(previous.scrollTop / rowHeight);
     const shift = rowShift(previous.items, items, first);
     if (shift !== 0) moveTo(Math.max(0, previous.scrollTop + shift * rowHeight));
-  }, [listKey, selectedTaskId, items, rowHeight, settled, scrollRef]);
+  }, [listKey, selectedTaskId, items, rowHeight, settled, canLoadMore, loadMore, scrollRef]);
 
   useEffect(() => {
     if (stored.taskId && !selectedTaskId) onSelect(stored.taskId);

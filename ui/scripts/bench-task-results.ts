@@ -149,16 +149,25 @@ function heapUsed(): number {
   return process.memoryUsage().heapUsed;
 }
 
-/** The heap that parsed rows, their merged map, and their prepared filter text take. */
+/**
+ * The heap that parsed rows, their merged map, and their prepared filter text take. The report
+ * reads each of them after the second measurement, so none is collected before it; the JSON must
+ * stay as well, as it is part of the first.
+ */
 function reportHeap(label: string, results: TaskResultListItem[]): void {
   const body = JSON.stringify(pagesOf(results));
   const before = heapUsed();
   const pages = JSON.parse(body) as LoadedPage[];
-  const rows = Array.from(mergeFreshest(pages).values(), ({ item }) => item);
+  const merged = mergeFreshest(pages);
+  // The prepared filter text lives as long as this array.
+  const rows = Array.from(merged.values(), ({ item }) => item);
   const shown = filterTaskResultsWithCounts(rows, DEFAULT_CRITERIA).items;
   const after = heapUsed();
+  const held = [merged.size, rows.length, shown.length].map((count) =>
+    count.toLocaleString("en-US"),
+  );
   console.log(
-    `  ${label.padEnd(34)} ${mib(after - before).padStart(11)}   ${shown.length.toLocaleString("en-US")} rows held`,
+    `  ${label.padEnd(34)} ${mib(after - before).padStart(11)}   ${held[0]} merged, ${held[1]} prepared, and ${held[2]} shown rows held from ${pages.length} pages (${size(body.length)} of JSON)`,
   );
 }
 

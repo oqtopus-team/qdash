@@ -36,9 +36,9 @@ export function usePreviewPrefetch(
 ): void {
   useEffect(() => {
     if (!target) return;
-    prefetch(scopeKey, target.item, target.figureIndex + 1, "preview");
-    const row = items.findIndex((item) => item.task_id === target.item.task_id);
+    const row = items.findIndex((item) => item.task_id === target.taskId);
     if (row === -1) return;
+    prefetch(scopeKey, items[row], target.figureIndex + 1, "preview");
     for (const offset of NEIGHBOR_OFFSETS) prefetch(scopeKey, items[row + offset], 0, "preview");
   }, [scopeKey, items, target]);
 }

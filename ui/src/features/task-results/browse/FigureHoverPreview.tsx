@@ -6,6 +6,7 @@ import { FigureImage } from "@/features/task-results/browse/FigureImage";
 import type { FigurePreviewTarget } from "@/features/task-results/browse/FigureThumbnailStrip";
 import { useFigurePreviewUrl } from "@/features/task-results/browse/useFigurePreviewUrl";
 import { useEscapeLayer } from "@/hooks/useFullscreenPanel";
+import type { TaskResultListItem } from "@/schemas";
 
 const MAX_WIDTH = 520;
 const MAX_HEIGHT = 440;
@@ -37,8 +38,9 @@ export function placePreview(
   };
 }
 
-interface FigureHoverPreviewProps {
-  target: FigurePreviewTarget;
+interface FigureHoverPreviewProps extends Omit<FigurePreviewTarget, "taskId"> {
+  /** The result as the list has it now. */
+  item: TaskResultListItem;
   scopeKey: string;
   onDismiss: () => void;
 }
@@ -47,8 +49,13 @@ interface FigureHoverPreviewProps {
  * The enlarged figure of the thumbnail under the pointer or the focus, over the page so nothing
  * moves. The thumbnail stands in until the larger image arrives; both come from the figure cache.
  */
-export function FigureHoverPreview({ target, scopeKey, onDismiss }: FigureHoverPreviewProps) {
-  const { item, figureIndex, anchor } = target;
+export function FigureHoverPreview({
+  item,
+  figureIndex,
+  anchor,
+  scopeKey,
+  onDismiss,
+}: FigureHoverPreviewProps) {
   const figure = { scopeKey, item, figureIndex };
   const enlarged = useFigurePreviewUrl({ ...figure, variant: "preview" });
   const thumbnail = useFigurePreviewUrl({ ...figure, variant: "thumbnail" });

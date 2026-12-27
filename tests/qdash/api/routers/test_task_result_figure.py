@@ -240,3 +240,24 @@ def test_list_accepts_500_rows_and_skips_counts_on_request(test_client: TestClie
     assert without_counts.json()["status_counts"] == {}
     assert default.json()["status_counts"] == {"completed": 1}
     assert too_many.status_code == 422
+
+
+@pytest.mark.parametrize(("sort_order", "other"), [("desc", "asc"), ("asc", "desc")])
+def test_list_cursor_works_only_in_its_own_order(
+    test_client: TestClient, sort_order: str, other: str
+) -> None:
+    for task_id in ("task-1", "task-2"):
+        _insert([], task_id=task_id)
+
+    def page(**params: str) -> Any:
+        return test_client.get("/task-results", headers=HEADERS, params={"limit": "1", **params})
+
+    first = page(sort_order=sort_order).json()
+    following = page(sort_order=sort_order, cursor=first["next_cursor"])
+    reversed_order = page(sort_order=other, cursor=first["next_cursor"])
+
+    assert following.status_code == 200
+    listed = {item["task_id"] for item in first["items"] + following.json()["items"]}
+    assert listed == {"task-1", "task-2"}
+    assert reversed_order.status_code == 400
+    assert reversed_order.json() == {"detail": "Invalid cursor"}

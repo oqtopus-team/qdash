@@ -14,7 +14,12 @@ export function readTaskResultsViewMode(searchParams: SearchParamReader): TaskRe
   const fromUrl = parseViewMode(searchParams.get(VIEW_PARAM));
   if (fromUrl) return fromUrl;
   if (typeof window === "undefined") return "classic";
-  return parseViewMode(window.localStorage.getItem(VIEW_STORAGE_KEY)) ?? "classic";
+  try {
+    return parseViewMode(window.localStorage.getItem(VIEW_STORAGE_KEY)) ?? "classic";
+  } catch {
+    // The browser denies storage.
+    return "classic";
+  }
 }
 
 /** Remember the view for links that name none, and return the query string that names it. */
@@ -22,7 +27,11 @@ export function selectTaskResultsViewMode(
   searchParams: SearchParamReader,
   mode: TaskResultsViewMode,
 ): string {
-  window.localStorage.setItem(VIEW_STORAGE_KEY, mode);
+  try {
+    window.localStorage.setItem(VIEW_STORAGE_KEY, mode);
+  } catch {
+    // Denied or full: the choice is not remembered, but the URL still names it.
+  }
   const next = new URLSearchParams(searchParams.toString());
   next.set(VIEW_PARAM, mode);
   return next.toString();

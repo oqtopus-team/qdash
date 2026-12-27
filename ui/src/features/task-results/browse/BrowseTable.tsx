@@ -1,5 +1,5 @@
 import { observeElementRect, useVirtualizer } from "@tanstack/react-virtual";
-import { type RefObject, useCallback, useEffect, useState } from "react";
+import { type RefObject, useCallback, useEffect, useMemo, useState } from "react";
 
 import { BrowseTableRow } from "@/features/task-results/browse/BrowseTableRow";
 import { FigureHoverPreview } from "@/features/task-results/browse/FigureHoverPreview";
@@ -49,10 +49,16 @@ export function BrowseTable({
   onEndInView,
 }: BrowseTableProps) {
   const [preview, setPreview] = useState<FigurePreviewTarget | null>(null);
+  const previewTaskId = preview?.taskId;
+  const previewedItem = useMemo(
+    () => (previewTaskId ? items.find((item) => item.task_id === previewTaskId) : undefined),
+    [items, previewTaskId],
+  );
+  // An update removed the result or this figure of it, which reports no leave or blur.
+  if (preview && preview.figureIndex >= (previewedItem?.figure_count ?? 0)) setPreview(null);
   const closePreview = useCallback(() => setPreview(null), []);
   const endPreview = useCallback(
-    (taskId: string) =>
-      setPreview((current) => (current?.item.task_id === taskId ? null : current)),
+    (taskId: string) => setPreview((current) => (current?.taskId === taskId ? null : current)),
     [],
   );
   const open = useCallback(
@@ -132,8 +138,14 @@ export function BrowseTable({
           </tbody>
         </table>
       </div>
-      {preview && (
-        <FigureHoverPreview target={preview} scopeKey={scopeKey} onDismiss={closePreview} />
+      {preview && previewedItem && (
+        <FigureHoverPreview
+          item={previewedItem}
+          figureIndex={preview.figureIndex}
+          anchor={preview.anchor}
+          scopeKey={scopeKey}
+          onDismiss={closePreview}
+        />
       )}
     </>
   );

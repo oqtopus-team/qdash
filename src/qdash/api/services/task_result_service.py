@@ -84,7 +84,9 @@ def _listed_figures(figure_paths: list[str] | None) -> list[str]:
     return [path for path in figure_paths or [] if path and path.strip()]
 
 
-def _next_cursor(rows: list[TaskResultListRow], limit: int) -> str | None:
+def _next_cursor(
+    rows: list[TaskResultListRow], limit: int, sort_order: Literal["desc", "asc"]
+) -> str | None:
     """The cursor of the page after ``rows``, or None when they end the list.
 
     A result without a start time has no position to continue from, so a page that ends with
@@ -92,7 +94,8 @@ def _next_cursor(rows: list[TaskResultListRow], limit: int) -> str | None:
     """
     if len(rows) < limit or rows[-1].start_at is None:
         return None
-    return encode_cursor(TaskResultPosition(start_at=rows[-1].start_at, task_id=rows[-1].task_id))
+    position = TaskResultPosition(start_at=rows[-1].start_at, task_id=rows[-1].task_id)
+    return encode_cursor(position, sort_order=sort_order)
 
 
 def _document_to_task_result(
@@ -168,10 +171,12 @@ class TaskResultService:
         and ``total`` is the number of returned items. ``sort_order`` orders by start time.
 
         ``cursor`` is the ``next_cursor`` of the page before and replaces ``skip``. The counts
-        still cover every match. Raises ``ValidationError`` when it is not a valid cursor.
+        still cover every match. Raises ``ValidationError`` when it is not a valid cursor or
+        comes from a list in the other ``sort_order``.
         """
-        after = decode_cursor(cursor) if cursor is not None and cursor != "" else None
-        if after is not None:
+        after: TaskResultPosition | None = None
+        if cursor is not None and cursor != "":
+            after = decode_cursor(cursor, expected_sort_order=sort_order)
             skip = 0
         query: dict[str, Any] = {"project_id": project_id}
         if status is not None and status != "":
@@ -204,7 +209,7 @@ class TaskResultService:
             query, skip=skip, limit=limit, sort_order=sort_order, after=after
         )
         items = [self._row_to_list_item(row) for row in rows]
-        next_cursor = _next_cursor(rows, limit)
+        next_cursor = _next_cursor(rows, limit, sort_order)
         if not include_counts:
             return TaskResultListResponse(
                 items=items,

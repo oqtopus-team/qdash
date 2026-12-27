@@ -8,9 +8,12 @@ import type { TaskResultListItem } from "@/schemas";
 const STRIP_WIDTH = 224;
 const THUMBNAIL_PITCH = 68;
 
-/** The figure the enlarged preview shows and the thumbnail it opens beside. */
+/**
+ * The figure the enlarged preview shows and the thumbnail it opens beside. It names the result
+ * instead of holding it, as a refresh may replace the result while the preview is open.
+ */
 export interface FigurePreviewTarget {
-  item: TaskResultListItem;
+  taskId: string;
   figureIndex: number;
   anchor: HTMLElement;
 }
@@ -47,7 +50,7 @@ const FigureThumbnail = memo(function FigureThumbnail({
     variant: "thumbnail",
     enabled: inView,
   });
-  const preview = (anchor: HTMLElement) => onPreview({ item, figureIndex, anchor });
+  const preview = (anchor: HTMLElement) => onPreview({ taskId: item.task_id, figureIndex, anchor });
 
   return (
     <button

@@ -10,6 +10,7 @@ import { BrowseStatusBar } from "@/features/task-results/browse/BrowseStatusBar"
 import { BROWSE_ROW_HEIGHT, BrowseTable } from "@/features/task-results/browse/BrowseTable";
 import { figurePreviewCache } from "@/features/task-results/browse/figureLoader";
 import { DEFAULT_CRITERIA } from "@/features/task-results/browse/taskResultsFilter";
+import { INDEX_CHUNK_SIZE } from "@/features/task-results/browse/taskResultsQueries";
 import { useBrowsePosition } from "@/features/task-results/browse/useBrowsePosition";
 import {
   useFigureCacheScope,
@@ -41,12 +42,17 @@ export function TaskResultsBrowseView({ selectedTaskId, onSelect }: TaskResultsB
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const filtersKey = criteriaKey(criteria);
+  // A failed page is asked for again by its Retry button only.
+  const canLoadMore = index.hasMore && !index.isRefreshError;
   const onScroll = useBrowsePosition({
     listKey: `${scopeKey}?${filtersKey}`,
     scrollRef,
     items,
     rowHeight: BROWSE_ROW_HEIGHT,
-    settled: index.source !== "loading" && !index.isLoading,
+    settled: index.source !== "loading" && !index.isLoading && !index.isLoadingMore,
+    canLoadMore,
+    pageSize: INDEX_CHUNK_SIZE,
+    loadMore,
     selectedTaskId,
     onSelect,
   });
@@ -59,10 +65,9 @@ export function TaskResultsBrowseView({ selectedTaskId, onSelect }: TaskResultsB
 
   const hasFilters =
     filtersKey !== criteriaKey({ ...DEFAULT_CRITERIA, sortOrder: criteria.sortOrder });
-  // A failed page is asked for again by its Retry button, not by scrolling. Neither is a page the
-  // text filters may leave empty, or a rare word would load the whole project unasked.
-  const loadsOnScroll =
-    index.hasMore && !index.isLoadingMore && !index.isRefreshError && !index.refinesText;
+  // Scrolling asks for no page the text filters may leave empty, or a rare word would load the
+  // whole project unasked.
+  const loadsOnScroll = canLoadMore && !index.isLoadingMore && !index.refinesText;
 
   return (
     <section aria-label="Compact preview">

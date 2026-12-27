@@ -127,16 +127,15 @@ export function useTaskResultsIndex(
   }, [loadedChunks, wantsIndex, indexHasNext, indexFetching, indexChunkFailed, fetchNextChunk]);
   const indexPages = indexData?.pages;
   const indexResults = useMemo(() => mergeFreshest(indexPages ?? NO_PAGES), [indexPages]);
-  // A short chunk is the end of the list. An index that stopped at its size limit instead is
-  // complete only if it still covers the whole project.
+  // Only a short chunk is the end of the list. An index that stopped at its size limit instead
+  // may lack results whatever the project's size was, as that was counted before the chunks.
   const indexEnded =
     !!indexPages &&
     !indexHasNext &&
-    (indexPages[indexPages.length - 1].items.length < INDEX_CHUNK_SIZE ||
-      indexResults.size >= (scopeTotal ?? 0));
+    indexPages[indexPages.length - 1].items.length < INDEX_CHUNK_SIZE;
   const indexComplete = wantsIndex && indexEnded;
   const indexFailed = indexChunkFailed || (index.isError && !indexData);
-  // Stopped at its size limit, short of the whole project.
+  // Stopped at its size limit, with possibly more results beyond.
   const indexCut = !!indexData && !indexHasNext && !indexEnded;
 
   // The complete list as it was before the last refresh. When the project has grown by a chunk
@@ -306,7 +305,8 @@ export function useTaskResultsIndex(
   // While the index loads, it brings the remaining rows itself.
   const hasMore = source === "server" && hasNextPage && answered;
   const loadMore = useCallback(() => {
-    if (hasMore && !serverFetching) void fetchNextPage();
+    // Scrolling and a returning position may both ask at once, which is still one request.
+    if (hasMore && !serverFetching) void fetchNextPage({ cancelRefetch: false });
   }, [hasMore, serverFetching, fetchNextPage]);
 
   const local = firstPageIsAll || !indexData ? scope : index;

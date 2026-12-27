@@ -830,6 +830,45 @@ describe("figure previews", () => {
     expect(figureRequests.filter((name) => name === "task-0000/0/thumbnail")).toHaveLength(2);
   });
 
+  it.each([
+    ["pointer", (element: HTMLElement) => fireEvent.mouseEnter(element)],
+    ["focus", (element: HTMLElement) => fireEvent.focus(element)],
+  ])("updates the figure enlarged by %s with its result", async (_label, enlarge) => {
+    results[0] = result(0, { figure_count: 2, status: "running" });
+    await renderPage();
+    enlarge(thumbnails("task-0000")[1]);
+    await advance();
+    const preview = () => screen.getByTestId("figure-hover-preview");
+    const src = () => within(preview()).getByRole("img").getAttribute("src");
+    const earlier = src();
+
+    const ended = { status: "completed", end_at: "2026-10-31T10:01:00Z" };
+    results = [result(0, { figure_count: 3, ...ended }), ...results.slice(1)];
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await advance(1);
+    expect(preview()).toHaveTextContent("2 / 3");
+    expect(src()).not.toBe(earlier);
+    expect(figureRequests.filter((name) => name === "task-0000/1/preview")).toHaveLength(2);
+
+    // The first figure stays, but the enlarged one is gone.
+    results = [result(0, { figure_count: 1, ...ended }), ...results.slice(1)];
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await advance(1);
+    expect(thumbnails("task-0000")).toHaveLength(1);
+    expect(screen.queryByTestId("figure-hover-preview")).not.toBeInTheDocument();
+  });
+
+  it("closes the enlarged figure when its result leaves the list", async () => {
+    await renderPage();
+    fireEvent.mouseEnter(thumbnails("task-0000")[0]);
+    expect(screen.getByTestId("figure-hover-preview")).toBeInTheDocument();
+    results = results.slice(1);
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await advance(1);
+    expect(shownTasks()).not.toContain("task-0000");
+    expect(screen.queryByTestId("figure-hover-preview")).not.toBeInTheDocument();
+  });
+
   it("does not load the full result while the pointer is on its link", async () => {
     const { router } = await renderPage();
     const preload = vi.spyOn(router, "preloadRoute").mockResolvedValue(undefined);
@@ -1049,6 +1088,118 @@ describe("browsing position", () => {
     for (let chunk = 0; chunk < 3; chunk += 1) await advance(1);
     expect(screen.queryByText(/Could not refresh task results/)).not.toBeInTheDocument();
     expect(screen.getByText("Local index · 499 results")).toBeInTheDocument();
+  });
+
+  it("does not call an index that stopped at its size limit complete", async () => {
+    results = Array.from({ length: 5_000 }, (_, index) => result(index));
+    await renderPage();
+    for (let chunk = 0; chunk < 11; chunk += 1) await advance(1);
+    expect(screen.getByText("Local index · 5,000 results")).toBeInTheDocument();
+
+    // The project is counted at 9,900 results and grows past the limit while the chunks load.
+    results = Array.from({ length: 10_050 }, (_, index) => result(index));
+    reportedTotal = 9_900;
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    for (let chunk = 0; chunk < 22; chunk += 1) await advance(1);
+    expect(listRequests.filter(({ cursor }) => cursor === "after:task-9499")).toHaveLength(1);
+    expect(listRequests.filter(({ cursor }) => cursor === "after:task-9999")).toEqual([]);
+    expect(screen.queryByText(/^Local index/)).not.toBeInTheDocument();
+    expect(
+      screen.getByText("Server filtered · showing 50 of 9,900 (provisional)"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Load more results" })).toBeInTheDocument();
+  });
+
+  describe("beyond the first page of a server list", () => {
+    /** Leave the list scrolled to row 1,200, which takes three further pages to reach. */
+    async function leaveAtRow1200(search?: string) {
+      results = Array.from({ length: 6_000 }, (_, index) => result(index));
+      const { unmount } = await renderPage(search);
+      for (let page = 0; page < 3; page += 1) {
+        fireEvent.click(screen.getByRole("button", { name: "Load more results" }));
+        await advance(1);
+      }
+      await scrollTo(1_200 * 56 + 8);
+      unmount();
+      listRequests = [];
+    }
+    const furtherPages = () => listRequests.filter(({ limit }) => limit === 500).length;
+    const settlePages = async () => {
+      for (let page = 0; page < 15; page += 1) await advance(1);
+      // A browser reports the restored position as a scroll; happy-dom does not.
+      fireEvent.scroll(scroller());
+      await advance();
+    };
+
+    it("loads the pages up to the row it returns to", async () => {
+      await leaveAtRow1200();
+      results = [result(-1, { task_id: "new-1" }), ...results];
+      await renderPage();
+      await settlePages();
+      expect(scroller().scrollTop).toBe(1_201 * 56 + 8);
+      expect(shownTasks()).toContain("task-1200");
+      expect(furtherPages()).toBe(3);
+    });
+
+    it("loads them although the text filter leaves the first page empty", async () => {
+      const older = (index: number) => ({ message: index >= 1_000 ? "older" : "" });
+      results = Array.from({ length: 6_000 }, (_, index) => result(index, older(index)));
+      const search = "view=compact&include=older";
+      const { unmount } = await renderPage(search);
+      for (let page = 0; page < 3; page += 1) {
+        fireEvent.click(screen.getByRole("button", { name: "Load more results" }));
+        await advance(1);
+      }
+      await scrollTo(100 * 56);
+      unmount();
+
+      await renderPage(search);
+      await settlePages();
+      expect(scroller().scrollTop).toBe(100 * 56);
+      expect(shownTasks()).toContain("task-1100");
+    });
+
+    it("falls back to the stored offset when the list ends without the row", async () => {
+      await leaveAtRow1200();
+      results = results.filter(({ task_id }, index) => task_id !== "task-1200" && index < 1_500);
+      reportedTotal = 6_000;
+      await renderPage();
+      await settlePages();
+      expect(scroller().scrollTop).toBe(1_200 * 56 + 8);
+      expect(furtherPages()).toBe(3);
+    });
+
+    it("gives up on a row that is gone before it loads the whole project", async () => {
+      await leaveAtRow1200();
+      results = results.filter(({ task_id }) => task_id !== "task-1200");
+      await renderPage();
+      await settlePages();
+      expect(scroller().scrollTop).toBe(1_200 * 56 + 8);
+      // Three pages reach the stored offset; five more look for the row.
+      expect(furtherPages()).toBe(8);
+    });
+
+    it("stops at a page that fails", async () => {
+      await leaveAtRow1200();
+      failingSkips.add(550);
+      await renderPage();
+      await settlePages();
+      expect(screen.getByText(/Could not refresh task results/)).toBeInTheDocument();
+      expect(furtherPages()).toBe(2);
+      expect(scroller().scrollTop).toBe(1_200 * 56 + 8);
+    });
+
+    it("stops once the user scrolls", async () => {
+      await leaveAtRow1200();
+      let release: () => void = () => undefined;
+      laterChunks = new Promise((resolve) => (release = resolve));
+      await renderPage();
+      await scrollTo(56);
+      release();
+      await settlePages();
+      expect(scroller().scrollTop).toBe(56);
+      expect(furtherPages()).toBe(1);
+    });
   });
 
   it("stays at the top of the list to show what is new there", async () => {
