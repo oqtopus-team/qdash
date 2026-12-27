@@ -11,8 +11,10 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING
 
+from qdash.common.env_registry import worker_resource_defaults
 from qdash.runtime.child_env import is_provider_env
 from qdash.runtime.env_file import API_PORT_ENV, PUBLIC_PORT_ENV, normalize_api_port
 from qdash.runtime.paths import CONFIG_OVERRIDE_DIR_ENV, CONFIG_TREE_ENVS, select_config_tree
@@ -42,6 +44,17 @@ MANAGED_AGENT_RUNTIME_ENV = "QDASH_MANAGED_AGENT_RUNTIME"
 """Tells the API whether the managed Agent Runtime runs, as in ``qdash.common.capabilities``."""
 PREFECT_SERVE_BASE = "/prefect"
 """Where Caddy serves Prefect; ``compose.yaml`` sets the same base path."""
+
+WORKER_DEFAULT_ENV: Mapping[str, str] = MappingProxyType(
+    {
+        **worker_resource_defaults(),
+        "QDASH_MAX_PARALLEL_WORKERS": "16",
+        "QDASH_SKIP_FIGURE_PNG_EXPORT": "false",
+    }
+)
+"""The defaults ``compose.yaml`` gives ``user-flow-worker``: thread caps and resource limits.
+
+``tests/infra/test_runtime_parity.py`` checks them against the Compose files."""
 
 DEMO_DROPPED_PREFIXES = (
     "QUBEX_", "QIBOLAB_", "QDASH_SLACK_", "SLACK_", "METRIC_RUNNER_", "AGENT_RUNTIME_",
@@ -239,6 +252,19 @@ def service_env(
     if credentials is not None:
         env["MONGO_INITDB_ROOT_USERNAME"] = credentials.username
         env["MONGO_INITDB_ROOT_PASSWORD"] = credentials.password
+    return env
+
+
+def worker_env(db_env: Mapping[str, str]) -> dict[str, str]:
+    """The environment of the worker: ``db_env`` with :data:`WORKER_DEFAULT_ENV`.
+
+    A default applies only to a variable that is unset or blank (empty or only whitespace); any
+    other value from the shell or ``.env`` wins.
+    """
+    env = dict(db_env)
+    for name, value in WORKER_DEFAULT_ENV.items():
+        if not env.get(name, "").strip():
+            env[name] = value
     return env
 
 

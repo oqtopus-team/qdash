@@ -91,6 +91,7 @@ from qdash.runtime.local_env import (
     public_port_from_env,
     service_env,
     ui_dev_port_from_env,
+    worker_env,
 )
 from qdash.runtime.local_mcp import (
     MCP_SERVICE,
@@ -758,12 +759,13 @@ def build_steps(plan: Plan, server: ServerOptions, local: LocalOptions) -> list[
             )
         )
     if local.worker:
+        w_env = worker_env(db_env)
         steps.append(
             ServiceSpec(
                 name="QDash worker",
-                reload_requested=WorkerReload(db_env) if server.dev else None,
+                reload_requested=WorkerReload(w_env) if server.dev else None,
                 argv=[sys.executable, "-m", "qdash.runtime", "worker", "start"],
-                env=db_env,
+                env=w_env,
                 # The worker writes its own worker.log there (RotatingFileHandler).
                 log_name="worker-stdout.log",
                 ready=lambda: True,

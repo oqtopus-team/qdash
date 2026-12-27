@@ -228,8 +228,9 @@ def test_setup_summary_shows_the_config_locations_before_confirming(
     assert lab.main(["--home", str(home), "--backend", backend, "--init-only"]) == 1
     assert not home.exists()
     summary = capsys.readouterr().out.split("Install and save settings?")[0]
-    assert f"Settings: {home}/.env\n" in summary
-    assert f"Topologies: {home}/config.d/domain/topologies\n" in summary
+    assert f"Settings:     {home}/.env\n" in summary
+    assert f"App config:   {home}/config.d/app\n" in summary
+    assert f"Topologies:   {home}/config.d/domain/topologies\n" in summary
     assert f"Agent config: {home}/config.d/agent (API keys in .env)\n" in summary
     assert (f"Qubex config: {chips}\n" in summary) is qubex
 

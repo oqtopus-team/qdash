@@ -39,12 +39,13 @@ QUBEX_BACKEND = "qubex"
 """The backend whose workflow settings ``config.d/plugins/qubex.yaml`` holds."""
 
 _PLUGINS_SUBDIR = "plugins"
+_APP_SUBDIR = "app"
 _TOPOLOGIES_SUBDIR = "domain/topologies"
 _AGENT_SUBDIR = "agent"
 LEGACY_AGENT_SUBDIR = "copilot"
 """Copies of constants of ``qdash.common.config``, whose import would slow ``qdash server list``."""
 
-SCAFFOLD_OVERRIDE_SUBDIRS = (_PLUGINS_SUBDIR, _TOPOLOGIES_SUBDIR, _AGENT_SUBDIR)
+SCAFFOLD_OVERRIDE_SUBDIRS = (_PLUGINS_SUBDIR, _APP_SUBDIR, _TOPOLOGIES_SUBDIR, _AGENT_SUBDIR)
 """The directories created in ``<home>/config.d``, one per kind of override users add files to.
 
 ``tests/infra/test_runtime_config_scaffold_parity.py`` checks them against ``config/`` and
@@ -388,23 +389,77 @@ DEFAULT_BACKEND="{settings.backend}"
 QDASH_PORT={settings.port}
 # Browser-facing URL, when a reverse proxy or tunnel serves QDash at another address.
 {client_url}
+# DEFAULT_THEME=light
+
+# Application settings, such as settings.yaml and workflow.yaml: a file in config.d/{_APP_SUBDIR}/
+# replaces only the keys it sets.
 
 # Qubex configuration tree (chip directories) of the qubex backend.
 {config_line}
+# Qubex Experiment configuration mode; unset uses the qubex default.
+# QUBEX_CONFIGURATION_MODE=ge-ef-cr
+# Directories of custom calibration tasks, separated by ":".
+# CALIB_TASKS_EXTRA_PATHS=/path/to/calibtasks
 
 # Custom chip topologies: add <topology_id>.yaml files to config.d/{_TOPOLOGIES_SUBDIR}/.
 
-# Model credentials: with one of them, `qdash server start` runs the Agent Runtime for agent chat
-# and the other AI features. --no-agent leaves it out. Override the Agent's models and settings
-# with chat.yaml, config.yaml, and profiles/ in config.d/{_AGENT_SUBDIR}/.
+# AI Agent. With a model credential or endpoint, `qdash server start` runs the Agent Runtime for
+# agent chat and the other AI features; --no-agent leaves it out. Override the Agent's models and
+# settings with chat.yaml, config.yaml, and profiles/ in config.d/{_AGENT_SUBDIR}/.
 # OPENAI_API_KEY=
 # ANTHROPIC_API_KEY=
 # GEMINI_API_KEY=
-
+# Deployment profile, a directory in agent/profiles/.
+# QDASH_AGENT_PROFILE=oqtopus
+# OpenAI-compatible endpoint (the base URL includes /v1). Duplicate the pair with any suffix and
+# use the same names in the Agent's YAML files.
+# OPENAI_COMPATIBLE_BASE_URL_CHAT=
+# OPENAI_COMPATIBLE_API_KEY_CHAT=
+# Classifier; off until both are set.
+# CLASSIFIER_BASE_URL=
+# CLASSIFIER_API_KEY=
+# Cloudflare Access service token for the endpoints above: set both or neither.
+# CF_ACCESS_CLIENT_ID=
+# CF_ACCESS_CLIENT_SECRET=
+# Bedrock
+# AWS_REGION=
+# AWS_BASE_URL=
+# AWS_BEARER_TOKEN_BEDROCK=
 # External Agent Runtime, such as the agent-runtime container, instead of the managed one. Set
 # both; the token file holds the runtime's credential.
 # PI_AGENT_RUNTIME_URL=http://127.0.0.1:8002
 # AGENT_RUNTIME_TOKEN_FILE=/path/to/agent-runtime-token
+
+# Slack notifications, with the qdash-slack plugin: a webhook URL, or a bot token with a channel.
+# QDASH_SLACK_WEBHOOK_URL=
+# QDASH_SLACK_BOT_TOKEN=
+# QDASH_SLACK_CHANNEL_ID=
+# QDASH_SLACK_AGENT_CHANNEL_ID=
+# QDASH_SLACK_EVENTS=task.failed,parameters.updated,forum.post.created,forum.reply.created,forum.status.changed,agent.intervention,agent.session
+
+# Tuning. The values shown are the defaults, except for the memory limit.
+# Log a warning for an API request slower than this many milliseconds; 0 turns it off.
+# QDASH_SLOW_REQUEST_MS=500
+# Most worker processes one parallel calibration step starts.
+# QDASH_MAX_PARALLEL_WORKERS=16
+# Save Plotly figures as JSON only, without the PNG export.
+# QDASH_SKIP_FIGURE_PNG_EXPORT=false
+# Memory limit of each parallel worker process; unset keeps Dask's default.
+# QDASH_DASK_WORKER_MEMORY_LIMIT=2GiB
+# MongoDB connections, and BLAS and OpenMP threads, of each worker process.
+# QDASH_MONGO_MAX_POOL_SIZE=10
+# OMP_NUM_THREADS=1
+# OPENBLAS_NUM_THREADS=1
+# MKL_NUM_THREADS=1
+# NUMEXPR_NUM_THREADS=1
+
+# Integrations
+# Qubex configuration repository for the Config page's pull and pull-request actions.
+# CONFIG_REPO_URL=
+# GITHUB_TOKEN=
+# GITHUB_USER=
+# Task knowledge repository.
+# KNOWLEDGE_REPO_URL=
 """
 
 
@@ -497,18 +552,21 @@ def _effective_qubex_config(settings: InitSettings, environ: Mapping[str, str]) 
 
 
 def config_summary(settings: InitSettings, environ: Mapping[str, str] | None = None) -> str:
-    """Where the configuration of ``settings`` lives, one ``label: path`` per line."""
+    """Where the configuration of ``settings`` lives, one aligned ``label: path`` per line."""
     from qdash.runtime.instance import InstanceLayout
 
-    lines = [f"Settings: {settings.env_file}"]
+    override_dir = InstanceLayout(settings.home).config_override_dir
+    rows = [("Settings", str(settings.env_file))]
     tree = _effective_qubex_config(settings, os.environ if environ is None else environ)
     if tree is not None:
-        lines.append(f"Qubex config: {tree}")
-    topologies = InstanceLayout(settings.home).config_override_dir / _TOPOLOGIES_SUBDIR
-    lines.append(f"Topologies: {topologies}")
+        rows.append(("Qubex config", tree))
     agent = _agent_override_dir(settings.home)
-    lines.append(f"Agent config: {agent} (API keys in {settings.env_file.name})")
-    return "".join(f"{line}\n" for line in lines)
+    rows += [
+        ("App config", str(override_dir / _APP_SUBDIR)),
+        ("Topologies", str(override_dir / _TOPOLOGIES_SUBDIR)),
+        ("Agent config", f"{agent} (API keys in {settings.env_file.name})"),
+    ]
+    return "".join(f"{label + ':':<13} {value}\n" for label, value in rows)
 
 
 def scaffold(

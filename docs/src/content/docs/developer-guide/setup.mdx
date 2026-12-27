@@ -83,14 +83,20 @@ packages and the selected editable plugin with its worker dependencies into `<ho
    a different name.
 2. Type to filter the backends. Use the arrow keys and Enter to select one. For Qubex,
    press Enter to accept the suggested directory or enter the parent of your chip directories.
-   The suggestion checks `QUBEX_CONFIG_PATH` or `CONFIG_PATH`, the lab home, a sibling
-   `qubex-config/`, and the checkout's `data/plugins/qubex/`. If no tree is available,
-   accepting the defaults creates `data/plugins/qubex/` under the instance home. You can open the UI
-   immediately and add chip settings before running hardware tasks.
+   The suggestion checks `QUBEX_CONFIG_PATH` or `CONFIG_PATH`, `<home>/data/plugins/qubex/`,
+   `<repo>/config/qubex-config/`, a sibling `../qubex-config/`, and `<repo>/data/plugins/qubex/`
+   in that order (suggesting the checkout and sibling paths only when they contain a non-hidden
+   chip directory). If no tree exists, accepting the default creates `<home>/data/plugins/qubex/`.
+   You can open the UI immediately and add chip settings before running hardware tasks.
 3. Accept the suggested port (starting at `5714`, skipping ports used or saved by other named
-   instances) or enter your own. Press Enter to confirm, or enter `n` to cancel. Lab saves
-   `.env` first, then installs the locked core packages and the selected editable plugin with
-   its worker dependencies into `<home>/venv/`. The first install may download Python and
+   instances) or enter your own. Lab prints the configuration summary (`Settings`, `Qubex config`
+   for `qubex`, `App config`, `Topologies`, and `Agent config`). Press Enter to confirm, or enter
+   `n` to cancel. Lab writes `.env` and scaffolds the instance override directories
+   (`config.d/plugins/`, `config.d/app/`, `config.d/domain/topologies/`, and `config.d/agent/`,
+   preserving an existing legacy `config.d/copilot/` instead of creating `config.d/agent/`), plus
+   `config.d/plugins/qubex.yaml` and `<home>/data/plugins/qubex/` when `backend=qubex` uses the
+   default local path. It then installs the locked core packages and the selected editable plugin
+   with its worker dependencies into `<home>/venv/`. The first install may download Python and
    dependencies.
    If the first-time install is interrupted, the instance appears in `incomplete` state. Select
    it in the Lab picker or run `mise run lab -- --name <name>` to resume installing without
