@@ -270,7 +270,7 @@ def effective_environment(inputs: ConfigInputs) -> dict[str, str]:
     from qdash.runtime.local.agent_runtime import agent_serves_mcp, starts_managed_agent_runtime
     from qdash.runtime.local.env import public_port_from_env, service_env
     from qdash.runtime.local.mcp import runs_managed_mcp
-    from qdash.runtime.local.runner import (
+    from qdash.runtime.local.ports import (
         DEFAULT_API_PORT,
         DEFAULT_MONGO_PORT,
         DEFAULT_PREFECT_PORT,

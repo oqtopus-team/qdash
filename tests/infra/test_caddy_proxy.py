@@ -35,10 +35,11 @@ from typing_extensions import override
 from qdash.api.lib.prefect_access import is_prefect_read_request
 from qdash.api.services.flow.execution import _flow_run_url
 from qdash.cli import main as cli
+from qdash.cli import server as cli_server
 from qdash.runtime import port_lock
 from qdash.runtime.instance import InstanceLayout
 from qdash.runtime.local.caddy import ProxyPlan, caddy_env, caddy_service, write_runtime_config
-from qdash.runtime.local.runner import http_ready
+from qdash.runtime.local.plan import http_ready
 from qdash.runtime.port_lock import PortLock, PortReservedError
 from qdash.runtime.server import gunicorn_argv
 from qdash.runtime.supervisor import ServiceSpec, StartupError
@@ -346,7 +347,7 @@ def compose_server_argv() -> list[str]:
     compose = yaml.safe_load((REPO_ROOT / "compose.yaml").read_text())
     program, *arguments = [compose_defaults(a) for a in compose["services"]["api"]["command"]]
     assert program == "qdash"
-    return gunicorn_argv(cli._server_options(cli._parser().parse_args(arguments)))
+    return gunicorn_argv(cli_server._server_options(cli._parser().parse_args(arguments)))
 
 
 def compose_api_command(module: str, port: int) -> list[str]:

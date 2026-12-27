@@ -14,11 +14,15 @@ from qdash.runtime import console, version
 from qdash.runtime.binaries import mcp, mongod
 from qdash.runtime.instance import InstanceLayout, InstanceState
 from qdash.runtime.local import mcp as local_mcp
+from qdash.runtime.local import plan as local_plan
+from qdash.runtime.local import ports as local_ports
 from qdash.runtime.local import runner as local
 from qdash.runtime.local.caddy import CADDY_SERVICE, PROXIED_API_SERVICE, ProxyPlan
 from qdash.runtime.local.mcp import MCP_SERVICE, InvalidMcpUrlError, McpPlan
 from qdash.runtime.local.mongo import MongoCredentials
-from qdash.runtime.local.runner import LocalOptions, Plan, Ports
+from qdash.runtime.local.plan import Plan
+from qdash.runtime.local.ports import Ports
+from qdash.runtime.local.runner import LocalOptions
 from qdash.runtime.processes import ProcessRecord
 from qdash.runtime.server import ServerOptions
 
@@ -59,7 +63,7 @@ def plan(tmp_path: Path) -> Plan:
 
 
 def _steps(plan: Plan, options: LocalOptions | None = None) -> dict[str, Any]:
-    steps = local.build_steps(plan, ServerOptions(), options or LocalOptions())
+    steps = local_plan.build_steps(plan, ServerOptions(), options or LocalOptions())
     return {step.name: step for step in steps}
 
 
@@ -76,7 +80,7 @@ def test_qdash_mcp_runs_on_loopback_before_caddy(
         checked.append(url)
         return lambda: True
 
-    monkeypatch.setattr(local, "http_ready", http_ready)
+    monkeypatch.setattr(local_plan, "http_ready", http_ready)
     steps = _steps(plan)
     names = list(steps)
     assert names.index(PROXIED_API_SERVICE) < names.index(MCP_SERVICE) < names.index(CADDY_SERVICE)
@@ -188,14 +192,14 @@ def test_an_address_caddy_cannot_use_is_refused_without_repeating_it(name: str, 
 def test_only_a_managed_mcp_gets_a_port(
     environ: dict[str, str], options: LocalOptions, managed: bool
 ) -> None:
-    ports = local.resolve_ports(ServerOptions(), options, environ)
+    ports = local_ports.resolve_ports(ServerOptions(), options, environ)
     assert (ports.mcp_internal is not None) is managed
     assert ("mcp_internal" in ports.by_name()) is managed
 
 
 def test_picked_ports_of_a_persistent_instance_never_collide() -> None:
     def resolve(options: LocalOptions, picks: list[int]) -> Ports:
-        return local.resolve_ports(ServerOptions(), options, {}, pick=iter(picks).__next__)
+        return local_ports.resolve_ports(ServerOptions(), options, {}, pick=iter(picks).__next__)
 
     picks = [5714, 4200, 27018, 6000, 6000, 7000]
     ports = resolve(LocalOptions(), picks)
@@ -207,7 +211,7 @@ def test_picked_ports_of_a_persistent_instance_never_collide() -> None:
 @pytest.mark.parametrize("ephemeral", [True, False])
 def test_the_mcp_port_option_is_explicit(ephemeral: bool) -> None:
     options = LocalOptions(mcp_port=18003, ephemeral=ephemeral)
-    assert local.resolve_ports(ServerOptions(), options, {}).mcp_internal == 18003
+    assert local_ports.resolve_ports(ServerOptions(), options, {}).mcp_internal == 18003
     assert "mcp_internal" in local.explicit_ports(ServerOptions(), options, {})
 
 
@@ -239,7 +243,7 @@ def prepare(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[..., tu
     def run(options: LocalOptions) -> tuple[Plan, str]:
         stream, reporter = _reporter()
         server = ServerOptions(ui=False)
-        ports = local.resolve_ports(server, options)
+        ports = local_ports.resolve_ports(server, options)
         layout = InstanceLayout(tmp_path / "home")
         return local.prepare(server, options, layout, ports, reporter), stream.getvalue()
 

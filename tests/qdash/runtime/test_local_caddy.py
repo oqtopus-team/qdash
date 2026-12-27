@@ -21,11 +21,15 @@ from qdash.runtime.binaries.caddy import CaddyError
 from qdash.runtime.config_view import settings_from
 from qdash.runtime.instance import InstanceLayout, InstanceState, SupervisorError
 from qdash.runtime.local import caddy as local_caddy
+from qdash.runtime.local import plan as local_plan
+from qdash.runtime.local import ports as local_ports
 from qdash.runtime.local import runner as local
 from qdash.runtime.local.caddy import CADDY_SERVICE, PROXIED_API_SERVICE, ProxyPlan
 from qdash.runtime.local.mcp import McpPlan
 from qdash.runtime.local.mongo import MongoCredentials
-from qdash.runtime.local.runner import LocalOptions, Plan, Ports
+from qdash.runtime.local.plan import Plan
+from qdash.runtime.local.ports import Ports
+from qdash.runtime.local.runner import LocalOptions
 from qdash.runtime.processes import ProcessRecord
 from qdash.runtime.server import ServerOptions
 from qdash.runtime.supervisor import ServiceSpec, StartupError
@@ -67,7 +71,9 @@ def plan(tmp_path: Path) -> Plan:
 def _steps(
     plan: Plan, options: ServerOptions | None = None, local_options: LocalOptions | None = None
 ) -> dict[str, Any]:
-    steps = local.build_steps(plan, options or ServerOptions(), local_options or LocalOptions())
+    steps = local_plan.build_steps(
+        plan, options or ServerOptions(), local_options or LocalOptions()
+    )
     return {step.name: step for step in steps}
 
 
@@ -373,7 +379,7 @@ def prepared(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str | None
 
 
 def _prepare(tmp_path: Path, options: LocalOptions) -> Plan:
-    ports = local.resolve_ports(ServerOptions(ui=False), options, {})
+    ports = local_ports.resolve_ports(ServerOptions(ui=False), options, {})
     layout = InstanceLayout(tmp_path / "home")
     return local.prepare(ServerOptions(ui=False), options, layout, ports, _reporter()[1])
 
@@ -552,7 +558,7 @@ def test_caddy_listens_on_qdash_port_and_links_follow_it(
     environ = {"QDASH_PORT": "15800", "API_PORT": "15715", "UI_PORT": "8080"}
     for name, value in environ.items():
         monkeypatch.setenv(name, value)
-    ports = local.resolve_ports(ServerOptions(), LocalOptions(), environ)
+    ports = local_ports.resolve_ports(ServerOptions(), LocalOptions(), environ)
     assert ports.api == 15800
     steps = _steps(replace(plan, ports=replace(PORTS, api=ports.api)))
     assert steps[CADDY_SERVICE].env["QDASH_LISTEN_ADDR"] == ":15800"
@@ -567,7 +573,7 @@ def test_the_port_option_prepares_an_instance_despite_an_invalid_qdash_port(
     monkeypatch.setenv("QDASH_PORT", "invalid")
     server = ServerOptions(ui=False, port=7777)
     options = LocalOptions()
-    ports = local.resolve_ports(server, options)
+    ports = local_ports.resolve_ports(server, options)
     assert local.explicit_ports(server, options) == {"api"}
     layout = InstanceLayout(tmp_path / "home")
     plan = local.prepare(server, options, layout, ports, _reporter()[1])

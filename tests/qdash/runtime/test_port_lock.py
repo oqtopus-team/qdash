@@ -22,10 +22,14 @@ import pytest
 from qdash.runtime import console
 from qdash.runtime.instance import InstanceLayout
 from qdash.runtime.local import caddy as local_caddy
+from qdash.runtime.local import plan as local_plan
+from qdash.runtime.local import ports as local_ports
 from qdash.runtime.local import runner as local
 from qdash.runtime.local.caddy import CADDY_SERVICE, ProxyPlan
 from qdash.runtime.local.mongo import MongoCredentials
-from qdash.runtime.local.runner import LocalOptions, Plan, Ports
+from qdash.runtime.local.plan import Plan
+from qdash.runtime.local.ports import Ports
+from qdash.runtime.local.runner import LocalOptions
 from qdash.runtime.port_lock import (
     LockDirectoryError,
     PortLock,
@@ -53,7 +57,7 @@ def _plan(home: Path, port: int) -> Plan:
 
 
 def _caddy(plan: Plan) -> ServiceSpec:
-    steps = local.build_steps(plan, ServerOptions(ui=False), LocalOptions())
+    steps = local_plan.build_steps(plan, ServerOptions(ui=False), LocalOptions())
     return next(s for s in steps if s.name == CADDY_SERVICE and isinstance(s, ServiceSpec))
 
 
@@ -203,7 +207,7 @@ def test_a_port_reserved_by_a_starting_instance_is_busy(
     tmp_path: Path, seen: list[tuple[int, bool]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     port = free_port()
-    monkeypatch.setattr(local, "DEFAULT_API_PORT", port)
+    monkeypatch.setattr(local_ports, "DEFAULT_API_PORT", port)
     with PortLock(port):
         status, output = _run(tmp_path / "home", port)
         assert status == 1
@@ -217,7 +221,7 @@ def test_a_port_reserved_by_a_starting_instance_is_busy(
 @pytest.fixture
 def _lost_race(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every port looks free until it is reserved, as when two instances check together."""
-    monkeypatch.setattr(local, "port_reserved", lambda _port: False)
+    monkeypatch.setattr(local_ports, "port_reserved", lambda _port: False)
 
 
 @pytest.mark.usefixtures("_lost_race")
@@ -225,12 +229,12 @@ def _lost_race(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_a_default_port_lost_after_the_check_moves_on(name: str) -> None:
     ports = Ports(*(free_port() for _ in range(3)), api_internal=free_port())
     lost = ports.by_name()[name]
-    with PortLock(lost), local.reserve_ports(ports, set()) as (moved, notices, api_lock):
+    with PortLock(lost), local_ports.reserve_ports(ports, set()) as (moved, notices, api_lock):
         # The next free port may be the default of a later service, which then moves too.
         assert lost not in moved.by_name().values()
         assert len(set(moved.by_name().values())) == 4
         assert notices[0] == (
-            f"Port {lost} for {local.PORT_NAMES[name]} is in use; "
+            f"Port {lost} for {local_ports.PORT_NAMES[name]} is in use; "
             f"using {moved.by_name()[name]} instead."
         )
         assert api_lock.port == moved.api
@@ -249,13 +253,13 @@ def test_a_port_the_last_selection_dropped_is_released(monkeypatch: pytest.Monke
             return True
         return False
 
-    monkeypatch.setattr(local, "port_in_use", port_in_use)
+    monkeypatch.setattr(local_ports, "port_in_use", port_in_use)
     defaults = Ports(api=35000, prefect=36000, mongo=37000)
-    with PortLock(36000), local.reserve_ports(defaults, set()) as (ports, _notices, api_lock):
+    with PortLock(36000), local_ports.reserve_ports(defaults, set()) as (ports, _notices, api_lock):
         assert ports == Ports(api=35000, prefect=36001, mongo=37000)
         assert api_lock.port == 35000
         assert not port_reserved(35001), "the first selection's stand-in for 35000"
-        with local.reserve_ports(Ports(35001, 38000, 39000), {"api"}) as (other, _, _):
+        with local_ports.reserve_ports(Ports(35001, 38000, 39000), {"api"}) as (other, _, _):
             assert other.api == 35001
         assert all(port_reserved(port) for port in ports.by_name().values())
 
@@ -266,7 +270,7 @@ def test_an_explicit_port_lost_after_the_check_fails_and_releases_the_others() -
     with (
         PortLock(ports.mongo),
         pytest.raises(PortReservedError, match=f"port {ports.mongo} "),
-        local.reserve_ports(ports, {"mongo"}),
+        local_ports.reserve_ports(ports, {"mongo"}),
     ):
         pytest.fail("the block must not run")
     assert not any(port_reserved(port) for port in ports.by_name().values())
@@ -277,7 +281,7 @@ def test_a_start_that_loses_the_default_port_uses_the_next(
     tmp_path: Path, seen: list[tuple[int, bool]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     port = free_port()
-    monkeypatch.setattr(local, "DEFAULT_API_PORT", port)
+    monkeypatch.setattr(local_ports, "DEFAULT_API_PORT", port)
     with PortLock(port):
         _status, output = _run(tmp_path / "home", None)
     assert seen[0][0] != port
@@ -290,7 +294,7 @@ def test_instances_that_choose_together_get_different_ports(
     """Both read the defaults as free before either reserves one."""
     defaults = Ports(free_port(), free_port(), free_port())
     checked = threading.Barrier(2, timeout=10)
-    original = local.avoid_busy_defaults
+    original = local_ports.avoid_busy_defaults
     first_choice = threading.local()
 
     def together(*args: Any, **kwargs: Any) -> Any:
@@ -300,11 +304,11 @@ def test_instances_that_choose_together_get_different_ports(
             checked.wait()
         return result
 
-    monkeypatch.setattr(local, "avoid_busy_defaults", together)
+    monkeypatch.setattr(local_ports, "avoid_busy_defaults", together)
     done = threading.Barrier(2, timeout=30)
 
     def start() -> set[int]:
-        with local.reserve_ports(defaults, set()) as (ports, _notices, _lock):
+        with local_ports.reserve_ports(defaults, set()) as (ports, _notices, _lock):
             done.wait()  # both hold their ports at the same time
             return set(ports.by_name().values())
 

@@ -20,11 +20,15 @@ from qdash.runtime.bootstrap import AdminCredentials, write_admin_credentials
 from qdash.runtime.instance import InstanceLayout, read_state
 from qdash.runtime.local import env as local_env
 from qdash.runtime.local import mongo as local_mongo
+from qdash.runtime.local import plan as local_plan
+from qdash.runtime.local import ports as local_ports
 from qdash.runtime.local import runner as local
 from qdash.runtime.local.caddy import ProxyPlan
 from qdash.runtime.local.mcp import McpPlan
 from qdash.runtime.local.mongo import MongoCredentials
-from qdash.runtime.local.runner import LocalOptions, Plan, Ports
+from qdash.runtime.local.plan import Plan
+from qdash.runtime.local.ports import Ports
+from qdash.runtime.local.runner import LocalOptions
 from qdash.runtime.processes import pid_alive
 from qdash.runtime.server import ServerOptions
 from qdash.runtime.supervisor import ServiceSpec, Step
@@ -69,12 +73,14 @@ def _plan(tmp_path: Path, ui_dir: Path | None = None) -> Plan:
 
 def test_persistent_ports_use_defaults_and_api_port() -> None:
     direct = LocalOptions(proxy=False)
-    assert local.resolve_ports(ServerOptions(), direct, {}) == Ports(5714, 4200, 27018)
+    assert local_ports.resolve_ports(ServerOptions(), direct, {}) == Ports(5714, 4200, 27018)
     pick = iter([6715, 8003]).__next__
-    proxied = local.resolve_ports(ServerOptions(), LocalOptions(), {}, pick=pick)
+    proxied = local_ports.resolve_ports(ServerOptions(), LocalOptions(), {}, pick=pick)
     assert proxied == Ports(5714, 4200, 27018, api_internal=6715, mcp_internal=8003)
-    assert local.resolve_ports(ServerOptions(), LocalOptions(), {"API_PORT": "6000"}).api == 6000
-    assert local.resolve_ports(
+    assert (
+        local_ports.resolve_ports(ServerOptions(), LocalOptions(), {"API_PORT": "6000"}).api == 6000
+    )
+    assert local_ports.resolve_ports(
         ServerOptions(port=1),
         LocalOptions(mongo_port=2, prefect_port=3, proxy=False),
         {"MONGO_PORT": "9"},
@@ -83,11 +89,11 @@ def test_persistent_ports_use_defaults_and_api_port() -> None:
 
 def test_ephemeral_ports_are_free_and_distinct() -> None:
     picks = iter([5000, 5000, 5000, 6000, 7000, 6000, 8000, 5000, 9000])
-    ports = local.resolve_ports(
+    ports = local_ports.resolve_ports(
         ServerOptions(), LocalOptions(ephemeral=True), {}, pick=lambda: next(picks)
     )
     assert ports == Ports(api=5000, prefect=6000, mongo=7000, api_internal=8000, mcp_internal=9000)
-    explicit = local.resolve_ports(
+    explicit = local_ports.resolve_ports(
         ServerOptions(port=8000),
         LocalOptions(ephemeral=True, proxy=False),
         {},
@@ -132,7 +138,7 @@ def test_service_env_keeps_explicit_directories(tmp_path: Path) -> None:
 
 
 def test_steps_run_in_dependency_order(tmp_path: Path) -> None:
-    steps = local.build_steps(_plan(tmp_path), ServerOptions(), LocalOptions())
+    steps = local_plan.build_steps(_plan(tmp_path), ServerOptions(), LocalOptions())
     assert [step.name for step in steps] == [
         "MongoDB", "Prefect server", "Database migrations", "First-run setup", "QDash API/UI",
         "QDash worker",
@@ -162,13 +168,13 @@ def test_steps_run_in_dependency_order(tmp_path: Path) -> None:
 def test_only_ephemeral_dev_demos_with_a_worker_deploy_a_workflow(
     tmp_path: Path, dev: bool, options: LocalOptions, expected: bool
 ) -> None:
-    steps = local.build_steps(_plan(tmp_path), ServerOptions(dev=dev), options)
+    steps = local_plan.build_steps(_plan(tmp_path), ServerOptions(dev=dev), options)
     setup = next(step for step in steps if step.name == "First-run setup")
     assert ("--demo-workflow" in setup.argv) is expected
 
 
 def test_steps_without_worker_or_migrations(tmp_path: Path) -> None:
-    steps = local.build_steps(
+    steps = local_plan.build_steps(
         _plan(tmp_path), ServerOptions(skip_migrations=True), LocalOptions(worker=False)
     )
     assert [step.name for step in steps] == [
@@ -189,7 +195,7 @@ def test_steps_without_worker_or_migrations(tmp_path: Path) -> None:
 def test_api_argv(
     options: ServerOptions, ui_dir: Path | None, expected: list[str], absent: list[str]
 ) -> None:
-    argv = local.api_argv(options, ui_dir, 15715)
+    argv = local_plan.api_argv(options, ui_dir, 15715)
     assert argv[:5] == [sys.executable, "-m", "qdash.runtime", "server", "start"]
     for item in expected:
         assert item in argv
@@ -601,8 +607,8 @@ def test_stop_on_signals_restores_the_handlers() -> None:
 
 
 def test_connect_host() -> None:
-    assert local.connect_host("0.0.0.0") == "127.0.0.1"  # noqa: S104
-    assert local.connect_host("192.0.2.1") == "192.0.2.1"
+    assert local_ports.connect_host("0.0.0.0") == "127.0.0.1"  # noqa: S104
+    assert local_ports.connect_host("192.0.2.1") == "192.0.2.1"
 
 
 INHERITED_PREFECT = {
@@ -625,7 +631,7 @@ def test_inherited_prefect_database_never_reaches_the_managed_server(
         monkeypatch.setenv(name, value)
     plan = _plan(tmp_path)
     sqlite = f"sqlite+aiosqlite:///{plan.layout.prefect_dir / 'prefect.db'}"
-    steps = local.build_steps(plan, ServerOptions(), LocalOptions(ephemeral=ephemeral))
+    steps = local_plan.build_steps(plan, ServerOptions(), LocalOptions(ephemeral=ephemeral))
     for step in steps:
         env = step.env
         assert env["PREFECT_SERVER_DATABASE_CONNECTION_URL"] == sqlite
@@ -690,7 +696,7 @@ def _busy(*ports: int) -> Any:
 
 
 def test_busy_defaults_move_to_the_next_free_port() -> None:
-    ports, notices = local.avoid_busy_defaults(
+    ports, notices = local_ports.avoid_busy_defaults(
         Ports(5715, 4200, 27018), set(), in_use=_busy(5715, 5716, 27018)
     )
     assert ports == Ports(api=5717, prefect=4200, mongo=27019)
@@ -701,7 +707,7 @@ def test_busy_defaults_move_to_the_next_free_port() -> None:
 
 
 def test_fallbacks_never_collide_with_other_services() -> None:
-    ports, notices = local.avoid_busy_defaults(
+    ports, notices = local_ports.avoid_busy_defaults(
         Ports(api=4201, prefect=4200, mongo=4200), {"api"}, in_use=_busy(4200)
     )
     assert ports == Ports(api=4201, prefect=4202, mongo=4203)
@@ -709,7 +715,7 @@ def test_fallbacks_never_collide_with_other_services() -> None:
 
 
 def test_explicit_ports_are_never_moved() -> None:
-    ports, notices = local.avoid_busy_defaults(
+    ports, notices = local_ports.avoid_busy_defaults(
         Ports(5715, 4200, 27018), {"api", "prefect", "mongo"}, in_use=_busy(5715, 4200, 27018)
     )
     assert ports == Ports(5715, 4200, 27018)
@@ -736,7 +742,7 @@ def test_a_busy_default_port_falls_back_and_says_so(
 ) -> None:
     listener, busy = _listener()
     with listener:
-        monkeypatch.setattr(local, "DEFAULT_PREFECT_PORT", busy)
+        monkeypatch.setattr(local_ports, "DEFAULT_PREFECT_PORT", busy)
         home = tmp_path / "home"
         status, out, seen = _run_until_ready(
             monkeypatch, home, ServerOptions(), LocalOptions(home=home), _set
@@ -771,7 +777,7 @@ def test_an_explicit_busy_port_still_fails(tmp_path: Path, option: str) -> None:
 
 def test_ephemeral_dev_picks_a_distinct_free_vite_port() -> None:
     picks = iter([5000, 6000, 5000, 7000, 6000, 8000, 8000, 9000, 9500])
-    ports = local.resolve_ports(
+    ports = local_ports.resolve_ports(
         ServerOptions(dev=True),
         LocalOptions(ephemeral=True, demo=True),
         {"UI_DEV_PORT": ""},
@@ -786,7 +792,7 @@ def test_ephemeral_dev_picks_a_distinct_free_vite_port() -> None:
 
 def test_the_vite_port_follows_the_option_then_ui_dev_port() -> None:
     def resolve(options: LocalOptions, env: dict[str, str]) -> int | None:
-        return local.resolve_ports(
+        return local_ports.resolve_ports(
             ServerOptions(dev=True), options, env, pick=iter([1, 2, 3, 4, 5]).__next__, ui_dev=True
         ).ui_dev
 
@@ -801,7 +807,7 @@ def test_the_vite_port_follows_the_option_then_ui_dev_port() -> None:
 
 
 def test_without_vite_no_port_is_reserved() -> None:
-    ports = local.resolve_ports(
+    ports = local_ports.resolve_ports(
         ServerOptions(dev=True, ui=False), LocalOptions(ui_dev_port=6000), {}, ui_dev=False
     )
     assert ports.ui_dev is None
@@ -809,7 +815,7 @@ def test_without_vite_no_port_is_reserved() -> None:
 
 
 def test_a_busy_vite_default_moves_to_the_next_free_port() -> None:
-    ports, notices = local.avoid_busy_defaults(
+    ports, notices = local_ports.avoid_busy_defaults(
         Ports(5715, 4200, 27018, ui_dev=5713), set(), in_use=_busy(5713)
     )
     assert ports.ui_dev == 5714
@@ -820,8 +826,13 @@ def test_an_invalid_ui_dev_port_is_an_options_error() -> None:
     from qdash.runtime.server import ServerOptionsError
 
     with pytest.raises(ServerOptionsError, match="UI_DEV_PORT must be a port"):
-        local.resolve_ports(ServerOptions(), LocalOptions(), {"UI_DEV_PORT": "x"}, ui_dev=True)
-    assert local.resolve_ports(ServerOptions(), LocalOptions(), {"UI_DEV_PORT": "x"}).ui_dev is None
+        local_ports.resolve_ports(
+            ServerOptions(), LocalOptions(), {"UI_DEV_PORT": "x"}, ui_dev=True
+        )
+    assert (
+        local_ports.resolve_ports(ServerOptions(), LocalOptions(), {"UI_DEV_PORT": "x"}).ui_dev
+        is None
+    )
 
 
 HOST_HARDWARE_ENV = {
@@ -850,7 +861,9 @@ def test_an_ephemeral_demo_inherits_no_hardware_config_or_credentials(
     monkeypatch.setenv("CALIB_DATA_PATH", "/lab/calib")
     monkeypatch.setenv("QDASH_LOG_DIR", "/lab/logs")
     plan = _plan(tmp_path)
-    steps = local.build_steps(plan, ServerOptions(dev=dev), LocalOptions(ephemeral=True, demo=True))
+    steps = local_plan.build_steps(
+        plan, ServerOptions(dev=dev), LocalOptions(ephemeral=True, demo=True)
+    )
     for step in steps:
         for name in HOST_HARDWARE_ENV:
             if name not in {
@@ -875,7 +888,7 @@ def test_a_persistent_demo_keeps_an_explicit_default_backend(
     for name, value in HOST_HARDWARE_ENV.items():
         monkeypatch.setenv(name, value)
     plan = replace(_plan(tmp_path), default_backend="qubex")
-    steps = local.build_steps(plan, ServerOptions(), LocalOptions(demo=True))
+    steps = local_plan.build_steps(plan, ServerOptions(), LocalOptions(demo=True))
     api = next(step for step in steps if step.name == "QDash API/UI")
     assert api.env["DEFAULT_BACKEND"] == "qubex"
     assert api.env["QUBEX_CONFIGURATION_MODE"] == "ge-ef-cr"
@@ -985,13 +998,13 @@ def test_an_isolated_demo_links_to_its_prefect_and_reads_no_override_dir(
 
 
 def test_every_step_links_flow_runs_to_the_managed_prefect(tmp_path: Path) -> None:
-    steps = local.build_steps(_plan(tmp_path), ServerOptions(), LocalOptions())
+    steps = local_plan.build_steps(_plan(tmp_path), ServerOptions(), LocalOptions())
     for step in steps:
         assert step.env["QDASH_PREFECT_PUBLIC_URL"] == "http://127.0.0.1:14200", step.name
 
 
 def test_the_worker_output_log_leaves_worker_log_to_the_worker(tmp_path: Path) -> None:
-    steps = local.build_steps(_plan(tmp_path), ServerOptions(), LocalOptions())
+    steps = local_plan.build_steps(_plan(tmp_path), ServerOptions(), LocalOptions())
     worker = next(step for step in steps if step.name == "QDash worker")
     assert isinstance(worker, ServiceSpec)
     assert worker.log_name == "worker-stdout.log"
@@ -1007,7 +1020,7 @@ def test_only_the_worker_gets_the_compose_worker_defaults(
             monkeypatch.delenv(name, raising=False)
         else:
             monkeypatch.setenv(name, inherited)
-    steps = local.build_steps(_plan(tmp_path), ServerOptions(), LocalOptions())
+    steps = local_plan.build_steps(_plan(tmp_path), ServerOptions(), LocalOptions())
     for step in steps:
         given = {name: step.env.get(name) for name in local_env.WORKER_DEFAULT_ENV}
         if step.name == "QDash worker":
@@ -1036,7 +1049,7 @@ def test_explicit_worker_settings_win_over_the_defaults(
     }
     for name, value in explicit.items():
         monkeypatch.setenv(name, value)
-    steps = local.build_steps(_plan(tmp_path), ServerOptions(), LocalOptions())
+    steps = local_plan.build_steps(_plan(tmp_path), ServerOptions(), LocalOptions())
     worker = next(step for step in steps if step.name == "QDash worker")
     expected = {**local_env.WORKER_DEFAULT_ENV, **explicit}
     assert {name: worker.env[name] for name in expected} == expected
@@ -1162,7 +1175,7 @@ def test_backends_are_listed_only_for_a_persistent_demo(
 
 def test_the_chosen_default_backend_reaches_the_database_children(tmp_path: Path) -> None:
     plan = replace(_plan(tmp_path), default_backend="minimal_lab")
-    steps = local.build_steps(plan, ServerOptions(), LocalOptions(demo=True))
+    steps = local_plan.build_steps(plan, ServerOptions(), LocalOptions(demo=True))
     for step in steps:
         if step.name in {"First-run setup", "QDash API/UI", "QDash worker"}:
             assert step.env["DEFAULT_BACKEND"] == "minimal_lab", step.name
@@ -1172,7 +1185,7 @@ def test_without_demo_the_default_backend_is_left_alone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("DEFAULT_BACKEND", "qubex")
-    steps = local.build_steps(_plan(tmp_path), ServerOptions(), LocalOptions())
+    steps = local_plan.build_steps(_plan(tmp_path), ServerOptions(), LocalOptions())
     api = next(step for step in steps if step.name == "QDash API/UI")
     assert api.env["DEFAULT_BACKEND"] == "qubex"
 

@@ -17,9 +17,13 @@ from qdash.runtime import console as ui
 from qdash.runtime import instance as inst
 from qdash.runtime.binaries import mongod
 from qdash.runtime.local import env as local_env
+from qdash.runtime.local import plan as local_plan
+from qdash.runtime.local import ports as local_ports
 from qdash.runtime.local import runner as local
 from qdash.runtime.local.mongo import MongoCredentials
-from qdash.runtime.local.runner import LocalOptions, Plan, Ports
+from qdash.runtime.local.plan import Plan
+from qdash.runtime.local.ports import Ports
+from qdash.runtime.local.runner import LocalOptions
 from qdash.runtime.processes import free_port
 from qdash.runtime.server import ServerOptions, ServerOptionsError
 from qdash.runtime.supervisor import ServiceSpec
@@ -40,7 +44,7 @@ def _console() -> tuple[io.StringIO, Any]:
 def test_ephemeral_mode_honours_api_port() -> None:
     picks = iter([6000, 7000, 8000, 6000, 9000, 9500])
     env = {"API_PORT": "6000"}
-    ports = local.resolve_ports(
+    ports = local_ports.resolve_ports(
         ServerOptions(), LocalOptions(ephemeral=True), env, pick=picks.__next__
     )
     assert ports == Ports(
@@ -50,7 +54,9 @@ def test_ephemeral_mode_honours_api_port() -> None:
 
 
 def test_the_port_option_wins_over_api_port() -> None:
-    ports = local.resolve_ports(ServerOptions(port=1234), LocalOptions(), {"API_PORT": "6000"})
+    ports = local_ports.resolve_ports(
+        ServerOptions(port=1234), LocalOptions(), {"API_PORT": "6000"}
+    )
     assert ports.api == 1234
 
 
@@ -58,7 +64,9 @@ def test_the_port_option_wins_over_api_port() -> None:
 def test_a_blank_api_port_is_unset(value: str) -> None:
     assert local_env.api_port_from_env({"API_PORT": value}) is None
     assert local_env.public_port_from_env({"QDASH_PORT": value, "API_PORT": value}) is None
-    assert local.resolve_ports(ServerOptions(), LocalOptions(), {"API_PORT": value}).api == 5714
+    assert (
+        local_ports.resolve_ports(ServerOptions(), LocalOptions(), {"API_PORT": value}).api == 5714
+    )
     assert local.explicit_ports(ServerOptions(), LocalOptions(), {"API_PORT": value}) == set()
 
 
@@ -73,7 +81,7 @@ def test_a_blank_api_port_is_unset(value: str) -> None:
     ],
 )
 def test_qdash_port_wins_over_api_port(environ: dict[str, str], expected: int) -> None:
-    ports = local.resolve_ports(ServerOptions(), LocalOptions(), environ)
+    ports = local_ports.resolve_ports(ServerOptions(), LocalOptions(), environ)
     assert ports.api == expected
     assert ("api" in local.explicit_ports(ServerOptions(), LocalOptions(), environ)) is (
         expected != 5714
@@ -82,7 +90,7 @@ def test_qdash_port_wins_over_api_port(environ: dict[str, str], expected: int) -
 
 def test_the_port_option_wins_over_qdash_port() -> None:
     environ = {"QDASH_PORT": "6100", "API_PORT": "6000"}
-    assert local.resolve_ports(ServerOptions(port=1234), LocalOptions(), environ).api == 1234
+    assert local_ports.resolve_ports(ServerOptions(port=1234), LocalOptions(), environ).api == 1234
 
 
 @pytest.mark.parametrize("name", ["QDASH_PORT", "API_PORT"])
@@ -90,7 +98,7 @@ def test_the_port_option_wins_over_an_invalid_port_variable(tmp_path: Path, name
     """`--port 7777` starts even when the variable it replaces is not a port."""
     environ = {name: "invalid"}
     server = ServerOptions(port=7777)
-    ports = local.resolve_ports(server, LocalOptions(), environ)
+    ports = local_ports.resolve_ports(server, LocalOptions(), environ)
     assert ports.api == 7777
     assert local.explicit_ports(server, LocalOptions(), environ) == {"api"}
     child = local.service_env(inst.InstanceLayout(tmp_path), ports, None, environ, proxy=True)
@@ -105,7 +113,7 @@ def test_an_invalid_qdash_port_is_refused() -> None:
 
 def test_a_managed_instance_reads_api_port_in_any_case(tmp_path: Path) -> None:
     env = {"api_port": "6001"}
-    ports = local.resolve_ports(ServerOptions(), LocalOptions(), env)
+    ports = local_ports.resolve_ports(ServerOptions(), LocalOptions(), env)
     assert ports.api == 6001
     assert "api" in local.explicit_ports(ServerOptions(), LocalOptions(), env)
     # The children get one spelling, or their settings could read the inherited value.
@@ -119,7 +127,7 @@ def test_an_invalid_api_port_is_an_options_error(value: str, ephemeral: bool) ->
     env = {"API_PORT": value}
     options = LocalOptions(ephemeral=ephemeral)
     with pytest.raises(ServerOptionsError, match="API_PORT must be a port between 1 and 65535"):
-        local.resolve_ports(ServerOptions(), options, env, pick=lambda: 9999)
+        local_ports.resolve_ports(ServerOptions(), options, env, pick=lambda: 9999)
     with pytest.raises(ServerOptionsError):
         local.explicit_ports(ServerOptions(), options, env)
 
@@ -147,14 +155,14 @@ def test_an_invalid_api_port_is_a_usage_error_on_the_command_line(
     ],
 )
 def test_url_host_brackets_ipv6_literals(host: str, expected: str) -> None:
-    assert local.url_host(host) == expected
+    assert local_ports.url_host(host) == expected
 
 
 def test_an_ipv6_api_host_gets_a_bracketed_url_but_a_bare_bind_address(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     probed: list[str] = []
-    monkeypatch.setattr(local, "http_ready", lambda url: probed.append(url) or (lambda: True))
+    monkeypatch.setattr(local_plan, "http_ready", lambda url: probed.append(url) or (lambda: True))
     plan = Plan(
         layout=inst.InstanceLayout(tmp_path / "home"),
         ports=Ports(api=15715, prefect=14200, mongo=17018),
@@ -163,7 +171,7 @@ def test_an_ipv6_api_host_gets_a_bracketed_url_but_a_bare_bind_address(
         credentials=MongoCredentials("qdash-local", "x"),
         ui_dir=None,
     )
-    steps = local.build_steps(plan, ServerOptions(host="::1"), LocalOptions(worker=False))
+    steps = local_plan.build_steps(plan, ServerOptions(host="::1"), LocalOptions(worker=False))
     api = steps[-1]
     assert isinstance(api, ServiceSpec)
     assert api.address == "http://[::1]:15715"

@@ -53,6 +53,8 @@ GOOD_ENTRIES = [
     "qdash/_resources/caddy/Caddyfile.common",
     "qdash/_resources/config/domain/topologies/square.yaml",
     "qdash/cli/main.py",
+    "qdash/runtime/binaries/caddy.py",
+    "qdash/runtime/local/runner.py",
     "qdash/runtime/server.py",
     "qdash/agent/service.py",
 ]
@@ -100,6 +102,8 @@ def test_a_wheel_with_a_forbidden_file_fails(entry: str, problem: str) -> None:
         "qdash/web/index.html",
         "qdash/web/assets/index-abc.js",
         "qdash/cli/main.py",
+        "qdash/runtime/binaries/caddy.py",
+        "qdash/runtime/local/runner.py",
         "qdash/runtime/server.py",
     ],
 )

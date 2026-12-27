@@ -17,9 +17,13 @@ import pytest
 
 from qdash.runtime.config_view import settings_from
 from qdash.runtime.instance import InstanceLayout
+from qdash.runtime.local import plan as local_plan
+from qdash.runtime.local import ports as local_ports
 from qdash.runtime.local import runner as local
 from qdash.runtime.local.mongo import MongoCredentials
-from qdash.runtime.local.runner import LocalOptions, Plan, Ports
+from qdash.runtime.local.plan import Plan
+from qdash.runtime.local.ports import Ports
+from qdash.runtime.local.runner import LocalOptions
 from qdash.runtime.server import ServerOptions
 
 CREDENTIALS = MongoCredentials("qdash-local", "not-a-real-password")
@@ -51,7 +55,7 @@ def _plan(tmp_path: Path, api: int = 5715) -> Plan:
 
 
 def _envs(plan: Plan, server: ServerOptions, options: LocalOptions | None = None) -> list[Any]:
-    return [step.env for step in local.build_steps(plan, server, options or LocalOptions())]
+    return [step.env for step in local_plan.build_steps(plan, server, options or LocalOptions())]
 
 
 def test_managed_children_link_to_the_api_port(tmp_path: Path) -> None:
@@ -86,7 +90,7 @@ def test_an_inherited_qdash_port_follows_the_port_option(
 
 
 def test_a_fallback_api_port_reaches_the_links(tmp_path: Path) -> None:
-    ports, notices = local.avoid_busy_defaults(
+    ports, notices = local_ports.avoid_busy_defaults(
         Ports(5715, 4200, 27018), set(), in_use=lambda port: port == 5715
     )
     assert ports.api == 5716
@@ -204,7 +208,7 @@ def test_an_isolated_demo_drops_both_tree_variables(tmp_path: Path) -> None:
 
 
 def test_demo_makes_the_emulator_the_default_backend(tmp_path: Path) -> None:
-    steps = local.build_steps(_plan(tmp_path), ServerOptions(), LocalOptions(demo=True))
+    steps = local_plan.build_steps(_plan(tmp_path), ServerOptions(), LocalOptions(demo=True))
     by_name = {step.name: step.env for step in steps}
     assert by_name["QDash API/UI"]["DEFAULT_BACKEND"] == "qubex_emulator"
     assert by_name["QDash worker"]["DEFAULT_BACKEND"] == "qubex_emulator"
