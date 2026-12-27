@@ -6,8 +6,8 @@
 #   backend's tasks and the Workflow Editor offers its template.
 # - tergite-worker: a Python 3.13 linux/amd64 worker with tergite-tuner on tergite-pool. It runs
 #   under emulation on an arm64 host.
-# The plugins.yaml below replaces ./config as the configuration override directory. It is not
-# mounted under /app/config.d, the read-only ./config mount, where Docker cannot create it.
+# The plugins.yaml below replaces ./config.d as the configuration override directory. It is
+# not mounted under /app/config.d, the read-only ./config.d mount, where Docker cannot create it.
 
 services:
   api:

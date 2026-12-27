@@ -23,7 +23,7 @@ _BASE_SOURCE: dict[str, dict[str, Any]] = {
     "t1": {"value": 100.0, "unit": "μs"},
     "anharmonicity": {"value": -0.3, "unit": "GHz"},
     "amplitude": {"value": 0.1, "unit": "a.u."},
-    "unitless": {"value": 7.0, "unit": "MHz"},
+    "unitless": {"value": 7.0, "unit": ""},
 }
 
 
@@ -73,7 +73,7 @@ def test_matching_units_are_unchanged() -> None:
 def test_frequency_and_time_values_without_a_stored_unit_fail(
     name: str, stored: dict[str, Any]
 ) -> None:
-    with pytest.raises(ValueError, match=f"Input parameter '{name}' has no stored unit"):
+    with pytest.raises(ValueError, match=f"Input '{name}' has no stored unit"):
         _resolve(**{name: stored})
 
 
@@ -97,27 +97,44 @@ def test_optional_input_with_unreadable_unit_stays_unset(
     assert parameters["qubit_frequency"].value == 5.0
 
 
-def test_undimensioned_declaration_accepts_a_value_without_unit() -> None:
-    parameters = _resolve(amplitude={"value": 0.2}, unitless={"value": 7.0, "unit": ""})
+@pytest.mark.parametrize("stored", [{"value": 7.0}, {"value": 7.0, "unit": ""}])
+def test_unitless_declaration_accepts_a_value_without_unit(stored: dict[str, Any]) -> None:
+    parameter = _resolve(unitless=stored)["unitless"]
 
-    assert parameters["amplitude"].value == 0.2
-    assert parameters["unitless"].value == 7.0
-
-
-def test_undimensioned_declarations_keep_the_stored_unit() -> None:
-    parameters = _resolve()
-
-    assert parameters["amplitude"].unit == "a.u."
-    assert parameters["unitless"].value == 7.0
-    assert parameters["unitless"].unit == "MHz"
+    assert parameter.value == 7.0
+    assert parameter.unit == ""
 
 
-def test_declared_default_is_not_converted_from_the_stored_unit() -> None:
+def test_non_scaled_declaration_reads_its_own_stored_unit() -> None:
+    parameter = _resolve()["amplitude"]
+
+    assert parameter.value == 0.1
+    assert parameter.unit == "a.u."
+
+
+@pytest.mark.parametrize(
+    ("name", "stored", "message"),
+    [
+        ("amplitude", {"value": 0.2}, "has no stored unit"),
+        ("amplitude", {"value": 0.2, "unit": ""}, "has no stored unit"),
+        ("amplitude", {"value": 0.2, "unit": "mV"}, "does not convert"),
+        ("unitless", {"value": 7.0, "unit": "MHz"}, "does not convert"),
+    ],
+)
+def test_non_scaled_declaration_rejects_a_missing_or_different_stored_unit(
+    name: str, stored: dict[str, Any], message: str
+) -> None:
+    # Only frequency and time scale; any other unit is read only in the unit it was stored in.
+    with pytest.raises(ValueError, match=f"Input '{name}' .*{message}"):
+        _resolve(**{name: stored})
+
+
+def test_record_without_a_value_keeps_the_declared_default() -> None:
     parameter = _resolve(t1={"unit": "ns", "error": 3.0})["t1"]
 
     assert parameter.value == 100.0
     assert parameter.unit == "μs"
-    assert parameter.error == 0.0
+    assert parameter.error is None
 
 
 @pytest.mark.parametrize(
@@ -128,8 +145,6 @@ def test_declared_default_is_not_converted_from_the_stored_unit() -> None:
         ("qubit_frequency", {"value": 5000.0, "unit": "MHz", "error": 20.0}, 0.02),
         ("qubit_frequency", {"value": 5_000_000.0, "unit": "KHz", "error": 2000.0}, 0.002),
         ("t1", {"value": 25500.0, "unit": "ns", "error": 1500.0}, 1.5),
-        ("qubit_frequency", {"value": 5000.0, "unit": "MHz", "error": None}, 0.0),
-        ("qubit_frequency", {"value": 5000.0, "unit": "MHz"}, 0.0),
     ],
 )
 def test_database_error_is_kept_in_the_declared_unit(
@@ -140,11 +155,22 @@ def test_database_error_is_kept_in_the_declared_unit(
     assert parameter.error == pytest.approx(expected_error)
 
 
-def test_non_numeric_values_are_not_converted() -> None:
+@pytest.mark.parametrize(
+    "stored",
+    [{"value": 5000.0, "unit": "MHz", "error": None}, {"value": 5000.0, "unit": "MHz"}],
+)
+def test_unreported_database_error_stays_none(stored: dict[str, Any]) -> None:
+    parameter = _resolve(qubit_frequency=stored)["qubit_frequency"]
+
+    assert parameter.value == pytest.approx(5.0)
+    assert parameter.error is None
+
+
+def test_record_with_a_null_value_is_not_stored() -> None:
     parameters = _resolve(anharmonicity={"value": None, "unit": "MHz"})
 
     assert parameters["anharmonicity"].value is None
-    assert parameters["anharmonicity"].unit == "MHz"
+    assert parameters["anharmonicity"].unit == "GHz"
 
 
 @pytest.mark.parametrize(
@@ -156,26 +182,29 @@ def test_non_numeric_values_are_not_converted() -> None:
     ],
 )
 def test_incompatible_database_units_fail(name: str, stored: dict[str, Any]) -> None:
-    with pytest.raises(ValueError, match=f"Input parameter '{name}' is stored in"):
+    with pytest.raises(ValueError, match=f"Input '{name}' is stored in"):
         _resolve(**{name: stored})
 
 
 @pytest.mark.parametrize(
     ("name", "stored", "expected_value", "expected_error"),
     [
-        ("qubit_frequency", {"value": "5123.4", "unit": "MHz"}, 5.1234, 0.0),
+        ("qubit_frequency", {"value": "5123.4", "unit": "MHz"}, 5.1234, None),
         ("qubit_frequency", {"value": " 5.0 ", "unit": "GHz", "error": "0.02"}, 5.0, 0.02),
         ("t1", {"value": "25500", "unit": "ns", "error": "1500"}, 25.5, 1.5),
-        ("anharmonicity", {"value": "-359.53", "unit": "MHz"}, -0.35953, 0.0),
+        ("anharmonicity", {"value": "-359.53", "unit": "MHz"}, -0.35953, None),
     ],
 )
 def test_numeric_strings_convert_like_numbers(
-    name: str, stored: dict[str, Any], expected_value: float, expected_error: float
+    name: str, stored: dict[str, Any], expected_value: float, expected_error: float | None
 ) -> None:
     parameter = _resolve(**{name: stored})[name]
 
     assert parameter.value == pytest.approx(expected_value)
-    assert parameter.error == pytest.approx(expected_error)
+    if expected_error is None:
+        assert parameter.error is None
+    else:
+        assert parameter.error == pytest.approx(expected_error)
 
 
 @pytest.mark.parametrize("stored", [{"value": "5.0"}, {"value": "5.0", "unit": ""}])

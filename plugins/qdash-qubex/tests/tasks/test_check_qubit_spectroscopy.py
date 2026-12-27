@@ -10,6 +10,7 @@ import pytest
 
 from qdash.plugin_sdk import PostProcessResult, RunResult
 from qdash_qubex.tasks._runtime import batch_inputs
+from qdash_qubex.tasks.cw._qubit_spectroscopy.analysis import F01Estimate
 from qdash_qubex.tasks.cw.check_qubit_spectroscopy import CheckQubitSpectroscopy
 
 if TYPE_CHECKING:
@@ -58,9 +59,8 @@ def test_check_qubit_spectroscopy_outputs_uplifted_coarse_control_amplitude_and_
 
     result = task.postprocess(
         backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
-        run_result=RunResult(raw_result={"Q00": {"fig": raw_fig}}),
         qid="0",
+        run_result=RunResult(raw_result={"Q00": {"fig": raw_fig}}),
     )
 
     assert result.output_parameters["coarse_qubit_frequency"].value == 4.321
@@ -101,13 +101,50 @@ def test_check_qubit_spectroscopy_does_not_output_invalid_frequency(monkeypatch)
 
     result = task.postprocess(
         backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
-        run_result=RunResult(raw_result={"Q00": {"fig": raw_fig}}),
         qid="0",
+        run_result=RunResult(raw_result={"Q00": {"fig": raw_fig}}),
     )
 
     assert result.output_parameters == {}
     assert result.validation_error is not None
+
+
+def _postprocess_estimate(monkeypatch, estimate: F01Estimate) -> PostProcessResult:
+    task = CheckQubitSpectroscopy()
+    raw_fig = go.Figure(go.Heatmap(x=[4.0, 4.1], y=[-20.0, -10.0], z=[[0.0, 1.0], [1.0, 0.0]]))
+    monkeypatch.setattr(task, "get_qubit_label", lambda _backend, _qid: "Q00")
+    monkeypatch.setattr(task, "_estimate_f01", lambda _fig, _qid: estimate)
+    return task.postprocess(
+        backend=cast("QubexBackend", object()),
+        qid="0",
+        run_result=RunResult(raw_result={"Q00": {"fig": raw_fig}}),
+    )
+
+
+def test_an_f01_without_its_power_stores_only_the_frequency(monkeypatch) -> None:
+    """Outputs the estimate lacks are omitted instead of stored at their declared 0."""
+    result = _postprocess_estimate(
+        monkeypatch,
+        F01Estimate(marked_fig=None, frequency=4.321, repr_db=None, quality_level=None),
+    )
+
+    assert result.validation_error is None
+    assert {name: param.value for name, param in result.output_parameters.items()} == {
+        "coarse_qubit_frequency": 4.321
+    }
+
+
+def test_an_f01_measured_at_zero_db_keeps_its_power(monkeypatch) -> None:
+    """A measured 0 dB is a value, so it is stored along with the amplitude it implies."""
+    result = _postprocess_estimate(
+        monkeypatch,
+        F01Estimate(marked_fig=None, frequency=4.321, repr_db=0.0, quality_level=None),
+    )
+
+    assert result.validation_error is None
+    outputs = result.output_parameters
+    assert set(outputs) == {"coarse_qubit_frequency", "f01_repr_db", "coarse_control_amplitude"}
+    assert outputs["f01_repr_db"].value == 0.0
 
 
 def test_check_qubit_spectroscopy_enables_trim_retry(monkeypatch) -> None:
@@ -130,9 +167,8 @@ def test_check_qubit_spectroscopy_enables_trim_retry(monkeypatch) -> None:
 
     task.postprocess(
         backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
-        run_result=RunResult(raw_result={"Q00": {"fig": raw_fig}}),
         qid="0",
+        run_result=RunResult(raw_result={"Q00": {"fig": raw_fig}}),
     )
 
     estimate.assert_called_once_with(raw_fig, task._analysis_config, retry_with_trim=True)
@@ -282,7 +318,7 @@ def _execute_spectroscopy(
     monkeypatch.setattr(
         task, "_modified_qubit_readout_frequencies", lambda *args, **kwargs: nullcontext()
     )
-    monkeypatch.setattr(task, "extract_raw_data", lambda _run_result: [])
+    monkeypatch.setattr(task, "extract_raw_data", lambda _backend, _qid, _run_result: [])
     monkeypatch.setattr(
         task,
         "postprocess",
@@ -451,7 +487,7 @@ def test_snapshot_reexecution_keeps_recorded_frequency_range_over_window(monkeyp
     monkeypatch.setattr(
         task, "_modified_qubit_readout_frequencies", lambda *args, **kwargs: nullcontext()
     )
-    monkeypatch.setattr(task, "extract_raw_data", lambda _run_result: [])
+    monkeypatch.setattr(task, "extract_raw_data", lambda _backend, _qid, _run_result: [])
     monkeypatch.setattr(
         task,
         "postprocess",
@@ -498,9 +534,8 @@ def _postprocess_f01(
     )
     return task.postprocess(
         backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
-        run_result=RunResult(raw_result={"Q00": {"fig": raw_fig}}),
         qid="0",
+        run_result=RunResult(raw_result={"Q00": {"fig": raw_fig}}),
     )
 
 

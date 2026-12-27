@@ -5,10 +5,12 @@ from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import MagicMock
 
+import numpy as np
 import plotly.graph_objects as go
 import pytest
 
 from qdash.plugin_sdk import InputParameterModel
+from qdash_qubex.tasks._runtime.input_loading import populate_input_parameters
 from qdash_qubex.tasks.measurement.ef_readout_classification import (
     EFReadoutClassification,
 )
@@ -26,7 +28,7 @@ class _RabiData:
 
 
 class _PulseData:
-    def __init__(self, *, calib_value: float = 0.21, r2: float = 0.97) -> None:
+    def __init__(self, *, calib_value: float = 0.21, r2: Any = 0.97) -> None:
         self.calib_value = calib_value
         self.r2 = r2
 
@@ -109,12 +111,6 @@ def test_ef_tasks_resolve_control_frequency_before_measured_frequency(
     expected_source: str,
 ) -> None:
     task = task_type()
-    _set_inputs(task)
-    other_inputs = {
-        name: parameter.model_dump()
-        for name, parameter in task.input_parameters.items()
-        if name != "control_frequency_ef"
-    }
     sources: list[dict[str, Any]] = [
         {
             name: {
@@ -127,9 +123,11 @@ def test_ef_tasks_resolve_control_frequency_before_measured_frequency(
         }
         for source in frequency_sources
     ]
-    sources[0].update(other_inputs)
+    declaration = task_type.input_spec["control_frequency_ef"]
 
-    task._populate_parameters({"self": sources})
+    populate_input_parameters(
+        task.input_parameters, {"control_frequency_ef": declaration}, {"self": sources}
+    )
 
     frequency = task.input_parameters["control_frequency_ef"]
     assert frequency.value == pytest.approx(4.7)
@@ -165,7 +163,7 @@ def test_check_ef_rabi_uses_control_frequency_ef_and_publishes_context(
     monkeypatch.setattr(task, "save_calibration", save_calibration)
 
     run_result = task.run(_backend(exp), "0")
-    processed = task.postprocess(_backend(exp), "exec", run_result, "0")
+    processed = task.postprocess(_backend(exp), "0", run_result)
 
     assert exp.applied_frequencies == [{"Q00_ge": 5.0, "Q00-ef": 4.7, "Q00_read": 6.1}]
     assert exp.obtain_ef_rabi_params.call_args.kwargs["targets"] == "Q00"
@@ -206,7 +204,7 @@ def test_create_ef_pulse_tasks_publish_transition_specific_parameters(
     monkeypatch.setattr(task, "save_calibration", save_calibration)
 
     run_result = task.run(_backend(exp), "0")
-    processed = task.postprocess(_backend(exp), "exec", run_result, "0")
+    processed = task.postprocess(_backend(exp), "0", run_result)
 
     kwargs = getattr(exp, method_name).call_args.kwargs
     assert exp.applied_frequencies == [{"Q00_ge": 5.0, "Q00-ef": 4.7, "Q00_read": 6.1}]
@@ -228,26 +226,56 @@ def test_create_ef_pulse_tasks_publish_transition_specific_parameters(
         (CreateEFPIPulse, "calibrate_ef_pi_pulse"),
     ],
 )
+# A bool is no R²: float(True) would save and publish it as a perfect fit.
+@pytest.mark.parametrize("r2", [float("nan"), True, False, np.True_, np.False_], ids=repr)
 def test_create_ef_pulse_tasks_do_not_save_non_finite_fit(
     monkeypatch: pytest.MonkeyPatch,
     task_type: type[CreateEFHPIPulse | CreateEFPIPulse],
     method_name: str,
+    r2: Any,
 ) -> None:
     task = task_type()
     _set_inputs(task)
     exp = _experiment()
-    getattr(exp, method_name).return_value = SimpleNamespace(
-        data={"Q00-ef": _PulseData(r2=float("nan"))}
-    )
+    getattr(exp, method_name).return_value = SimpleNamespace(data={"Q00-ef": _PulseData(r2=r2)})
     save_calibration = MagicMock()
     monkeypatch.setattr(task, "save_calibration", save_calibration)
 
     run_result = task.run(_backend(exp), "0")
-    processed = task.postprocess(_backend(exp), "exec", run_result, "0")
+    processed = task.postprocess(_backend(exp), "0", run_result)
 
-    assert run_result.r2 == {"0": None}
+    assert processed.quality_metrics == {}
     assert processed.validation_error is not None
     save_calibration.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("task_type", "method_name", "duration_name"),
+    [
+        (CreateEFHPIPulse, "calibrate_ef_hpi_pulse", "ef_hpi_duration"),
+        (CreateEFPIPulse, "calibrate_ef_pi_pulse", "ef_pi_duration"),
+    ],
+)
+def test_create_ef_pulse_tasks_reject_non_finite_duration(
+    monkeypatch: pytest.MonkeyPatch,
+    task_type: type[CreateEFHPIPulse | CreateEFPIPulse],
+    method_name: str,
+    duration_name: str,
+) -> None:
+    task = task_type()
+    _set_inputs(task)
+    exp = _experiment()
+    getattr(exp, method_name).return_value = SimpleNamespace(data={"Q00-ef": _PulseData()})
+    save_calibration = MagicMock()
+    monkeypatch.setattr(task, "save_calibration", save_calibration)
+
+    run_result = task.run(_backend(exp), "0")
+    task.run_parameters[duration_name].value = float("nan")
+    processed = task.postprocess(_backend(exp), "0", run_result)
+
+    assert processed.validation_error is not None
+    assert "duration for Q00-ef" in processed.validation_error
+    assert processed.output_parameters == {}
 
 
 @pytest.mark.parametrize("task_type", [CreateEFHPIPulse, CreateEFPIPulse])
@@ -288,7 +316,7 @@ def test_ef_readout_classification_builds_three_state_classifier(
     monkeypatch.setattr(task, "save_calibration", save_calibration)
 
     run_result = task.run(_backend(exp), "0")
-    processed = task.postprocess(_backend(exp), "exec", run_result, "0")
+    processed = task.postprocess(_backend(exp), "0", run_result)
 
     kwargs = exp.build_classifier.call_args.kwargs
     assert exp.applied_frequencies == [{"Q00_ge": 5.0, "Q00-ef": 4.7, "Q00_read": 6.1}]

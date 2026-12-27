@@ -144,7 +144,7 @@ def test_task_registers_classifier_snapshot_as_raw_data_artifact(
     saver = TaskArtifactSaver(state_manager, FilesystemCalibDataSaver(str(calib_dir)))
 
     # Same calls TaskExecutor.execute makes between run and postprocess.
-    raw_data = extract_raw_data(task, run_result)
+    raw_data = extract_raw_data(task, MagicMock(), "0", run_result)
     saver.save_raw_data(raw_data, task.name, "qubit", "0")
 
     state_manager.set_raw_data_paths.assert_called_once()

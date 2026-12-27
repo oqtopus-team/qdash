@@ -248,16 +248,13 @@ def test_batch_capable_tasks_reads_the_task_registry() -> None:
     assert capable["X180InterleavedRandomizedBenchmarking"] is False
 
 
-def test_fake_batch_preflight_rejects_inherited_stub() -> None:
+def test_fake_batch_preflight_rejects_a_task_without_a_batch_runner() -> None:
     import qdash_qubex_emulator.tasks  # noqa: F401 - registers the emulator tasks
     from qdash.plugin_sdk import BaseTask
     from qdash.workflow.service._internal.one_qubit_stage_runner import batch_capable_tasks
-    from qdash_qubex_emulator.tasks.base import QubexEmulatorTask
 
-    assert (
-        BaseTask.registry["qubex_emulator"]["QubexEmulatorBringUp"].batch_run
-        is QubexEmulatorTask.batch_run
-    )
+    bring_up = BaseTask.registry["qubex_emulator"]["QubexEmulatorBringUp"]
+    assert bring_up.supports_batch_run() is False
     assert batch_capable_tasks("qubex_emulator")["QubexEmulatorBringUp"] is False
     runner = OneQubitStageRunner(_session("qubex_emulator"))
     with pytest.raises(ValueError, match=r"QubexEmulatorBringUp.*does not support batch execution"):

@@ -1,6 +1,6 @@
 """The five tasks on real tergite-tuner in dummy mode; skipped without tergite-tuner.
 
-Run on Python 3.13 with the plugin's ``backend`` extra installed, as the README describes.
+Run on Python 3.13 with the plugin's ``worker`` extra installed, as the README describes.
 The dummy models place the resonator and qubit at the generated device's priors, return a pi
 amplitude of 0.5, detune the qubit 200 kHz for Ramsey, and decay with a T1 of 60 μs.
 """
@@ -18,7 +18,7 @@ import pytest
 
 from qdash.plugin_sdk import FigureArtifact, PreFitRawData
 from qdash_tergite_emulator.backend import TergiteEmulatorBackend
-from qdash_tergite_emulator.tasks import (
+from qdash_tergite_emulator.tasks.one_qubit_coarse import (
     CheckQubitSpectroscopy,
     CheckRabi,
     CheckRamsey,
@@ -45,11 +45,11 @@ def make_backend(store, **options):
 
 def execute(task_class, backend, store, qid):
     task = task_class()
-    task.preprocess(backend, qid)
+    task.resolve_inputs(backend, qid)
     task.prepare_run(backend, qid)
     run_result = task.run(backend, qid)
-    raw_data = task.extract_raw_data(run_result)
-    result = task.postprocess(backend, "exec", run_result, qid)
+    raw_data = task.extract_raw_data(backend, qid, run_result)
+    result = task.postprocess(backend, qid, run_result)
     assert result.validation_error is None, (task_class.name, result.validation_error)
     store.publish(qid, result.output_parameters)
     return raw_data, result
@@ -155,7 +155,7 @@ def test_a_node_without_its_upstream_calibration_fails(store, tmp_path):
     try:
         # QDash refuses to run a task whose required inputs are not stored.
         with pytest.raises(ValueError, match="Required input parameter 'readout_frequency'"):
-            CheckRabi().preprocess(backend, "0")
+            CheckRabi().resolve_inputs(backend, "0")
         # Run anyway, and Tergite cannot compile a schedule without the readout clock.
         task = CheckRabi()
         task.prepare_run(backend, "0")

@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import copy
 import logging
 import math
 from dataclasses import dataclass
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
+import numpy as np
 from typing_extensions import override
 
 from qdash.plugin_sdk import (
@@ -270,7 +270,7 @@ class CheckResonatorSpectroscopy(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Process the results of the task.
 
@@ -404,18 +404,6 @@ class CheckResonatorSpectroscopy(QubexTask):
         )
         figures.append(raw_fig)
 
-        # Create a deep copy of output_parameters to avoid sharing state
-        # between multiple qids (output_parameters is a ClassVar)
-        output_params_copy = copy.deepcopy(self.output_parameters)
-        output_params_copy["resonator_frequency"].value = estimated_frequency
-        if optimal_power is not None:
-            output_params_copy["optimal_power"].value = optimal_power
-        if readout_amplitude is not None:
-            output_params_copy["readout_amplitude"].value = readout_amplitude
-        for value in output_params_copy.values():
-            value.execution_id = execution_id
-
-        error_msg: str | None = None
         if analysis_error is not None:
             error_msg = analysis_error
         elif assignment_error is not None:
@@ -430,21 +418,19 @@ class CheckResonatorSpectroscopy(QubexTask):
             or readout_amplitude <= 0.0
         ):
             error_msg = f"Invalid readout_amplitude for qid={qid}: {readout_amplitude}"
-
-        if error_msg is not None:
-            run_logger(logger).error(error_msg)
-            return PostProcessResult(
-                output_parameters={},
+        else:
+            return self.accept(
+                outputs={
+                    "resonator_frequency": estimated_frequency,
+                    "optimal_power": optimal_power,
+                    "readout_amplitude": readout_amplitude,
+                },
                 figures=figures,
-                validation_error=error_msg,
                 warnings=warnings,
             )
 
-        return PostProcessResult(
-            output_parameters=output_params_copy,
-            figures=figures,
-            warnings=warnings,
-        )
+        run_logger(logger).error(error_msg)
+        return self.reject(error_msg, figures=figures, warnings=warnings)
 
     def _prepare_analysis_figure(self, raw_fig: go.Figure) -> go.Figure:
         """Apply script-compatible denoising to a copy of the raw figure."""
@@ -493,9 +479,9 @@ class CheckResonatorSpectroscopy(QubexTask):
         ``_resonator_sweep``; an experiment without its primitives falls back to
         Qubex ``resonator_spectroscopy``.
         """
-        power_range = self.run_parameters["power_range"].get_value()
-        n_shots = self.run_parameters["shots"].get_value()
-        shot_interval = self.run_parameters["interval"].get_value()
+        power_range = np.asarray(self.run_sweep("power_range"))
+        n_shots = self.run_int("shots")
+        shot_interval = self.run_float("interval")
         with (
             guard_quel3_execution(f"resonator spectroscopy of {label}"),
             quel3_sweep_port_workaround(exp, resonator_label),
@@ -555,16 +541,16 @@ class CheckResonatorSpectroscopy(QubexTask):
                 exp,
                 labels,
                 frequency_range=ranges,
-                power_range=self.run_parameters["power_range"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                power_range=np.asarray(self.run_sweep("power_range")),
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_float("interval"),
             )
 
     @cached_property
     @override
     def batch_runner(self) -> CallableBatchRunner:
         """Sweeps each MUX of a batch once (see :meth:`_run_batch`)."""
-        return CallableBatchRunner(self._run_batch)
+        return CallableBatchRunner(self, self._run_batch)
 
     def _run_batch(self, backend: QubexBackend, qids: list[str]) -> RunResult:
         """Run the task for a batch of qubits.

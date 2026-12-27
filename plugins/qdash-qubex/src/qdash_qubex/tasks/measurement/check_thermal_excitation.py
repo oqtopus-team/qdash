@@ -74,17 +74,17 @@ class CheckThermalExcitation(QubexTask):
     )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
-        "shots": RunParameterSpec(
-            unit=Unit.au,
-            value_type="int",
-            default=1024 * DEFAULT_SHOTS,
-            description="Shots per thermal-excitation sequence",
-        ),
         "interval": RunParameterSpec(
             unit=Unit.ns,
             value_type="float",
             default=DEFAULT_INTERVAL,
             description="Time interval between shots",
+        ),
+        "shots": RunParameterSpec(
+            unit=Unit.au,
+            value_type="int",
+            default=1024 * DEFAULT_SHOTS,
+            description="Shots per thermal-excitation sequence",
         ),
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
@@ -93,7 +93,7 @@ class CheckThermalExcitation(QubexTask):
 
     def _run_kwargs(self) -> dict[str, Any]:
         shots, interval = validate_shots_interval(
-            self.run_parameters["shots"].get_value(), self.run_parameters["interval"].get_value()
+            self.run_int("shots"), self.run_parameters["interval"].get_value()
         )
         return {"n_shots": shots, "shot_interval": interval, "plot": False}
 
@@ -108,13 +108,11 @@ class CheckThermalExcitation(QubexTask):
         require_ef_configuration(exp, label)
         with self.session_overrides(
             backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            readout_amplitude={label: self.inputs[params.readout_amplitude]},
             frequencies={
-                exp.ctx.resolve_ge_label(label): self._get_calibration_value("control_frequency"),
-                exp.ctx.resolve_ef_label(label): self._get_calibration_value(
-                    "control_frequency_ef"
-                ),
-                exp.ctx.resolve_read_label(label): self._get_calibration_value("readout_frequency"),
+                exp.ctx.resolve_ge_label(label): self.inputs[params.control_frequency],
+                exp.ctx.resolve_ef_label(label): self.inputs[params.control_frequency_ef],
+                exp.ctx.resolve_read_label(label): self.inputs[params.readout_frequency],
             },
         ):
             result = measure_thermal_excitation(
@@ -126,12 +124,11 @@ class CheckThermalExcitation(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Publish the thermal excitation probability."""
         data = run_result.raw_result.data
         probability = float(data["p_ex"])
-        self.output_parameters["thermal_excitation_probability"].value = probability
         validation_error = first_validation_error(
             finite_value_error(
                 probability,
@@ -150,7 +147,6 @@ class CheckThermalExcitation(QubexTask):
                 minimum=0.0,
             ),
         )
-        return PostProcessResult(
-            output_parameters=self.attach_execution_id(execution_id),
-            validation_error=validation_error,
-        )
+        if validation_error is not None:
+            return self.reject(validation_error)
+        return self.accept(outputs={"thermal_excitation_probability": probability})

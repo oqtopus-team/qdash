@@ -9,8 +9,11 @@ from __future__ import annotations
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Final
 
+from typing_extensions import override
+
 from qdash.plugin_sdk import PostProcessResult, RunResult
 from qdash_qubex.tasks._multiplexed.one_qubit import LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION
+from qdash_qubex.tasks._runtime.fit_quality import optional_r2, with_fit_r2
 from qdash_qubex.tasks.base import QubexTask
 
 if TYPE_CHECKING:
@@ -34,15 +37,24 @@ class RBTask(QubexTask):
     def _rb_sampling_kwargs(self) -> dict[str, Any]:
         """Return the trial, shot, and interval arguments shared by every RB call."""
         return {
-            "n_trials": self.run_parameters["n_trials"].get_value(),
+            "n_trials": self.run_int("n_trials"),
             "save_image": False,
-            "n_shots": self.run_parameters["shots"].get_value(),
-            "shot_interval": self.run_parameters["interval"].get_value(),
+            "n_shots": self.run_int("shots"),
+            "shot_interval": self.run_int("interval"),
         }
 
 
 class InterleavedRBTask(RBTask):
     """Base for tasks that run Qubex interleaved randomized benchmarking."""
+
+    def rb_label(self, backend: QubexBackend, qid: str) -> str:
+        """The Qubex target ``qid`` is benchmarked on; the qubit label by default."""
+        return self.get_qubit_label(backend, qid)
+
+    @override
+    def fit_r2(self, backend: QubexBackend, qid: str, result: Any) -> float | None:
+        """The R² of the interleaved benchmark's decay fit."""
+        return optional_r2(result[self.rb_label(backend, qid)]["rb_fit_result"]["r2"])
 
     def _run_interleaved_rb(
         self,
@@ -67,26 +79,29 @@ class InterleavedRBTask(RBTask):
             **self._rb_sampling_kwargs(),
         )
         self.save_calibration(backend)
-        r2 = result[label]["rb_fit_result"]["r2"]
-        return RunResult(raw_result=result, r2={qid: r2})
+        return RunResult(raw_result=result)
 
     def _postprocess_interleaved_rb(
         self,
-        execution_id: str,
+        backend: QubexBackend,
+        qid: str,
         run_result: RunResult,
-        label: str,
         *,
         fidelity_name: str,
         depolarizing_rate_name: str,
     ) -> PostProcessResult:
-        result = run_result.raw_result[label]
-        self.output_parameters[fidelity_name].value = result["gate_fidelity"]
-        self.output_parameters[fidelity_name].error = result["gate_fidelity_err"]
-        self.output_parameters[depolarizing_rate_name].value = result["rb_fit_result"][
-            "depolarizing_rate"
-        ]
-        output_parameters = self.attach_execution_id(execution_id)
-        return PostProcessResult(output_parameters=output_parameters, figures=[result["fig"]])
+        result = run_result.raw_result[self.rb_label(backend, qid)]
+        return with_fit_r2(
+            self,
+            self.accept(
+                outputs={
+                    fidelity_name: (result["gate_fidelity"], result["gate_fidelity_err"]),
+                    depolarizing_rate_name: result["rb_fit_result"]["depolarizing_rate"],
+                },
+                figures=[result["fig"]],
+            ),
+            self.fit_r2(backend, qid, run_result.raw_result),
+        )
 
 
 def check_drag_hpi_pulse(task: QubexTask, backend: QubexBackend, qid: str) -> None:

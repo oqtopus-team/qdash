@@ -23,6 +23,10 @@ from qdash.api.services.execution_reconciliation import (
     older_than,
     reconcile_outcome,
 )
+from qdash.common.execution_resources import (
+    MIGRATION_EXECUTION_LOCK_PREFIX,
+    MIGRATION_LOCK_LEASE,
+)
 from qdash.common.utils.datetime import now
 from qdash.datamodel.execution import ExecutionStatusModel
 
@@ -180,9 +184,14 @@ class LockReconciler:
         candidates = {latest.execution_id: latest} if latest is not None else {}
         unrecorded: list[LockClaimInfo] = []
         unrecorded_flows: dict[str, LockClaimInfo] = {}
+        migration_claims: list[LockClaimInfo] = []
         for claim in self._lock_repo.list_claims(project_id):
             owner_id = claim.execution_id
             if owner_id in candidates:
+                continue
+            if owner_id.startswith(MIGRATION_EXECUTION_LOCK_PREFIX):
+                # A database migration records no execution; it holds its claim for a lease.
+                migration_claims.append(claim)
                 continue
             if owner_id.startswith("flow:"):
                 owners = self._history_repo.list_by_flow_run_id(project_id, owner_id[5:])
@@ -214,6 +223,20 @@ class LockReconciler:
                 ORPHAN_LOCK_GRACE_SECONDS,
             )
             self._lock_repo.unlock(project_id, claim.execution_id)
+        for claim in migration_claims:
+            if not older_than(claim.claimed_at, MIGRATION_LOCK_LEASE.total_seconds(), current):
+                continue
+            # The migration renews its lease while it runs: release only if the claim is
+            # still expired at the moment of release, not merely in the snapshot read above.
+            expired_before = current - MIGRATION_LOCK_LEASE
+            if self._lock_repo.unlock_if_expired(project_id, claim.execution_id, expired_before):
+                logger.warning(
+                    "Released the execution lock claim of migration %s in project %s: it "
+                    "outlived its %.0f second lease",
+                    claim.execution_id,
+                    project_id,
+                    MIGRATION_LOCK_LEASE.total_seconds(),
+                )
         if unrecorded_flows and include_running:
             self._release_ended_flow_claims(project_id, unrecorded_flows, current)
         return latest

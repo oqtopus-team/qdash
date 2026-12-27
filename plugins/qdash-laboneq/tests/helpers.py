@@ -47,11 +47,11 @@ def backend_options(mode: str = "emulation", **overrides: object) -> dict[str, o
 
 def execute(task, backend, qid="0"):
     """Drive the steps the QDash executor calls for one qid."""
-    task.preprocess(backend, qid)
+    task.resolve_inputs(backend, qid)
     task.prepare_run(backend, qid)
     run = task.run(backend, qid)
-    raw = task.extract_raw_data(run)
-    post = task.postprocess(backend, "exec-1", run, qid)
+    raw = task.extract_raw_data(backend, qid, run)
+    post = task.postprocess(backend, qid, run)
     return run, raw, post
 
 

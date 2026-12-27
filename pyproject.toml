@@ -1,50 +1,173 @@
 [project]
-name = "qdash"
-version = "0.1.0"
-description = ""
+# The distribution is published as qdash-app until the qdash name is available on PyPI. The
+# import package (qdash) and the primary command (qdash) keep their names.
+name = "qdash-app"
+description = "Web platform for managing and monitoring qubit calibration workflows"
 authors = [
-    {name = "orangekame3", email = "oqtopus-team@googlegroups.com"}
+    {name = "OQTOPUS Team", email = "oqtopus-team@googlegroups.com"}
 ]
 readme = "README.md"
+license = "Apache-2.0"
 requires-python = ">=3.11,<3.14"
+dynamic = ["version"]
+# The runtime of the QDash API and workflow worker in one distribution. The root Dockerfile
+# installs it in every image, with the third-party packages pinned by uv.lock.
 dependencies = [
+    "bcrypt>=5.0.0",
+    "croniter>=6.0.0",
+    "fastapi>=0.165.2",
+    "filelock>=3.17.0",
+    "gitpython>=3.1.62",
+    "gunicorn==26.0.0",
     "httpx>=0.27.0",
-    "numpy>=1.26.0",
+    "kaleido>=0.2.1",
+    "matplotlib>=3.8.0,<4.0.0",
+    "netcdf4>=1.7.4",
+    "networkx>=3.4.2",
+    "numpy>=1.26.0,<2.5.0",
+    "packaging>=23",
     "pendulum>=3.1.0",
+    # Not imported directly; keeps the security floor on matplotlib's Pillow dependency.
+    "pillow>=12.2.0",
     "pint>=0.24",
+    "plotly>=5.18.0",
+    "prefect[dask]==3.9.8",
     "pydantic>=2.8.0",
-    "pymongo>=4.18.3",
-    "qdash-api",
+    "pydantic-settings>=2.0.0",
+    # qdash.runtime.env_file parses --env-file with it (dotenv.parser, dotenv.variables);
+    # the floor is also the security minimum for pydantic-settings' python-dotenv.
+    "python-dotenv>=1.2.2",
+    "python-json-logger>=3.3.0",
+    "python-multipart>=0.0.27",
+    "pymongo==4.18.3",
+    "pyyaml==6.0.3",
+    "reportlab>=4.4.1",
+    # The terminal output of `qdash server` (banner, steps, and the services table).
+    "rich>=13.7.0",
+    "ruamel.yaml>=0.18.0",
+    # The API formats user-authored Python through the ruff executable at run time.
+    "ruff==0.15.14",
+    "scipy",
+    "typing-extensions>=4.12.0",
+    "uvicorn[standard]",
     # Ships qdash.plugin_sdk, the backend and task contracts the server shares with plugins.
-    "qdash-plugin-sdk",
+    # 1.12.3 is the first release with plugin SDK API 1.3.0, the task contract core and the
+    # workspace plugins need; 1.12.2 and earlier ship API 1.2.0.
+    # b0 admits the 1.12.3 betas that develop images build before v1.12.3 is tagged.
+    "qdash-plugin-sdk>=1.12.3b0",
     # Ships qdash.calibration, the calibration definitions the datamodel and worker share
     # with SDK users.
     "qdash-sdk",
-    "typing-extensions>=4.12.0",
 ]
 
+# The qdash command; it also runs qdash-sdk's `qdash config` subcommands, so qdash-sdk ships
+# no console script of its own. qdash-app is the same command under the distribution's name,
+# so `uvx qdash-app ...` works as well as `uvx --from qdash-app qdash ...`.
+[project.scripts]
+qdash = "qdash.cli.main:entrypoint"
+qdash-app = "qdash.cli.main:entrypoint"
+
+[project.urls]
+Homepage = "https://github.com/oqtopus-team/qdash"
+Documentation = "https://oqtopus-team.github.io/qdash/"
+Repository = "https://github.com/oqtopus-team/qdash"
+Issues = "https://github.com/oqtopus-team/qdash/issues"
+
 [project.optional-dependencies]
-# The default workspace plugins: the qubex backend manifest, configuration tree rules and
-# calibration tasks, and the Qubex emulator backend. Core QDash runs without them; the worker
-# adds the qubex library through qdash-workflow's qubex extra.
-qubex = ["qdash-qubex", "qdash-qubex-emulator"]
+# FastAPI's built-in OpenTelemetry export (OTLP over HTTP); off unless installed and configured.
+otel = ["fastapi[opentelemetry]>=0.165.2"]
+# The qubex hardware backend: its manifest, configuration tree rules, and calibration tasks.
+# Core QDash runs without it; the worker image adds the qubex library through the worker
+# extra of qdash-qubex.
+qubex = ["qdash-qubex"]
+# The qubex_emulator backend that `qdash server start --demo` runs: the Qubex calibration
+# tasks on a simulator, never hardware. It depends on qdash-qubex for those tasks; the worker
+# image adds the qubex library the simulator drives through the worker extra of
+# qdash-qubex-emulator.
+emulator = ["qdash-qubex-emulator"]
 # Posts calibration, Forum, and agent events to Slack through the qdash.plugins event hooks,
 # with an incoming webhook or, through the bot extra, a bot token.
 slack = ["qdash-slack[bot]"]
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling", "hatch-vcs"]
 build-backend = "hatchling.build"
 
-[tool.hatch.build.targets.wheel]
-packages = [
-    "src/qdash",
+# Keep the version source identical to sdks/python and sdks/plugin-python so the qdash,
+# qdash-sdk, and qdash-plugin-sdk distributions of one build carry the same version.
+[tool.hatch.version]
+source = "vcs"
+tag-pattern = "^v(?P<version>\\d+\\.\\d+\\.\\d+)$"
+fallback-version = "0.0.0"
+
+[tool.hatch.version.raw-options]
+root = "."
+version_scheme = "no-guess-dev"
+local_scheme = "no-local-version"
+
+[tool.hatch.version.raw-options.scm.git]
+describe_command = "git describe --dirty --tags --long --match v[0-9]*"
+
+# Files next to the modules that only the repository uses, such as agent guides; a Dockerfile
+# or pyproject.toml under src/qdash never belongs in the distribution either.
+[tool.hatch.build]
+exclude = [
+    "**/__pycache__",
+    "**/*.pyc",
+    "src/qdash/**/Dockerfile",
+    "src/qdash/**/pyproject.toml",
+    "src/qdash/**/AGENTS.md",
 ]
+
+# qdash is a namespace package shared with qdash-sdk (qdash/sdk, qdash/calibration),
+# qdash-plugin-sdk (qdash/plugin_sdk), and qdash-client (qdash/client). This wheel owns the
+# server modules only and never ships qdash/__init__.py.
+[tool.hatch.build.targets.wheel]
+only-include = [
+    "src/qdash/agent",
+    "src/qdash/api",
+    "src/qdash/cli",
+    "src/qdash/common",
+    "src/qdash/config.py",
+    "src/qdash/datamodel",
+    "src/qdash/dbmodel",
+    "src/qdash/repository",
+    "src/qdash/runtime",
+    "src/qdash/workflow",
+]
+sources = ["src"]
+
+# hatch_build.py adds the default configuration (qdash/_resources/config), the Caddy files
+# (qdash/_resources/caddy) and, when ui/dist is built, the web UI (qdash/web).
+# QDASH_REQUIRE_UI_BUILD=1 makes a missing UI build fail.
+[tool.hatch.build.targets.wheel.hooks.custom]
+
+[tool.hatch.build.targets.sdist]
+only-include = [
+    "src/qdash/agent",
+    "src/qdash/api",
+    "src/qdash/cli",
+    "src/qdash/common",
+    "src/qdash/config.py",
+    "src/qdash/datamodel",
+    "src/qdash/dbmodel",
+    "src/qdash/repository",
+    "src/qdash/runtime",
+    "src/qdash/workflow",
+    "LICENSE",
+    "README.md",
+    "hatch_build.py",
+    "pyproject.toml",
+]
+
+# The same hook adds the configuration files and a built ui/dist, so a wheel built from the
+# sdist bundles them too.
+[tool.hatch.build.targets.sdist.hooks.custom]
 
 [tool.ruff]
 line-length = 100
 # The SDK's generated package is checked by scripts/generate_python_sdk.py --check, not linted.
-exclude = ["tools", "scripts", "postgres_data", "sdks/python/src/qdash/sdk/_generated"]
+exclude = ["tools", "scripts", "postgres_data", "data/postgres", "data/mongo", "sdks/python/src/qdash/sdk/_generated"]
 src = [
     "src",
     "clients/python/src",
@@ -141,6 +264,8 @@ extend-immutable-calls = [
 "scripts/check_plugin_sdk_api.py" = ["S603"]
 "scripts/check_frozen_plugin_fixtures.py" = ["S603"]
 "scripts/codegen/python_options.py" = ["S603"]
+# Runs uv, the installed qdash command, and the built wheel in a clean virtual environment.
+"scripts/verify_qdash_app_dist.py" = ["S603"]
 "tests/**" = [
     "ANN",  # Test functions and fixtures stay unannotated
     "S101",
@@ -256,14 +381,15 @@ invalid-explicit-override = "ignore"
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
-addopts = "-v --tb=short"
+# The pre-push planner uses tach map. Keep ordinary pytest runs independent of Git history.
+addopts = "-v --tb=short -p no:tach"
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
 asyncio_default_fixture_loop_scope = "function"
 markers = [
     "integration: marks tests as integration tests that require running services",
-    "real_backend: runs on the real backend library of an emulator plugin's backend extra",
+    "real_backend: runs on the real backend library of an emulator plugin's worker extra",
 ]
 filterwarnings = [
     "ignore::DeprecationWarning:pydantic_core.*",
@@ -311,6 +437,7 @@ exclude_lines = [
 
 [dependency-groups]
 dev = [
+    "prompt-toolkit>=3.0.50",
     "ruff==0.15.14",
     "pytest==9.0.3",
     "pytest-cov==7.1.0",
@@ -330,6 +457,7 @@ dev = [
     "types-requests>=2.32.0.20250809",
     "setuptools>=80.9.0",
     "datamodel-code-generator[black,isort]==0.98.0",
+    "tach==0.35.3",
 ]
 
 [tool.uv.workspace]
@@ -340,12 +468,9 @@ members = [
     "plugins/qdash-slack",
     "sdks/plugin-python",
     "sdks/python",
-    "src/qdash/api",
-    "src/qdash/workflow",
 ]
 
 [tool.uv.sources]
-qdash-api = { workspace = true }
 qdash-client = { workspace = true }
 qdash-plugin-sdk = { workspace = true }
 qdash-qubex = { workspace = true }

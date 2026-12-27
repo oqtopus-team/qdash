@@ -709,7 +709,7 @@ class TestTerminalOnlyProvenance:
 
     @staticmethod
     def _lifecycle(final_status: TaskStatusModel) -> list[QubitTaskModel]:
-        """The start, post-preprocess, and final records the executor writes for one task."""
+        """The start, post-resolve_inputs, and final records the executor writes for one task."""
         start = QubitTaskModel(
             name="CheckRabi",
             qid="Q0",

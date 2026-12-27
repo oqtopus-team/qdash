@@ -341,7 +341,8 @@ def test_list_task_results_selects_one_call_by_its_identity(init_db: Any) -> Non
     assert response.items[0].invocation.call_id == "ramsey_fine"
 
 
-def test_create_figures_zip_maps_container_calib_data_path(tmp_path, monkeypatch) -> None:
+@pytest.mark.parametrize("path", ["/app/calib_data/proj-1/figure.json", "proj-1/figure.json"])
+def test_create_figures_zip_takes_stored_paths(tmp_path, monkeypatch, path) -> None:
     local_base = tmp_path / "calib_data"
     figure = local_base / "proj-1" / "figure.json"
     figure.parent.mkdir(parents=True)
@@ -349,7 +350,7 @@ def test_create_figures_zip_maps_container_calib_data_path(tmp_path, monkeypatch
     monkeypatch.setenv("CALIB_DATA_PATH", str(local_base))
 
     archive_path, filename = TaskResultService.create_figures_zip(
-        ["/app/calib_data/proj-1/figure.json"],
+        [path],
         "artifacts.zip",
     )
 

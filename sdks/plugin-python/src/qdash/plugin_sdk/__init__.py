@@ -23,8 +23,11 @@ from qdash.plugin_sdk.batch_runner import BatchRunner
 from qdash.plugin_sdk.capabilities import (
     BeforeTaskRunHook,
     CalibrationNoteCapability,
-    ConfigPersistenceCapability,
+    ConfigSyncCapability,
+    LockScope,
+    ParameterExportCapability,
     SessionModeCapability,
+    SharedResourceCapability,
     WiringCapability,
 )
 from qdash.plugin_sdk.catalog import (
@@ -160,12 +163,13 @@ from qdash.plugin_sdk.reanalysis import (
     ReanalysisSpec,
     TaskReanalyzer,
 )
-from qdash.plugin_sdk.results import PostProcessResult, PreProcessResult, RunResult
+from qdash.plugin_sdk.results import PostProcessResult, RunResult, r2_quality_metrics
 from qdash.plugin_sdk.runtime import (
     CalibrationNoteStore,
     QDashServices,
     ServicesUnavailableError,
     get_services,
+    resolve_plugin_data_dir,
 )
 from qdash.plugin_sdk.scheduler import (
     OneQubitScheduleInput,
@@ -176,7 +180,7 @@ from qdash.plugin_sdk.scheduler import (
     TwoQubitScheduleInput,
     TwoQubitSchedulerPlugin,
 )
-from qdash.plugin_sdk.task import BaseTask, batch_run_stub
+from qdash.plugin_sdk.task import BaseTask, TaskInputs
 from qdash.plugin_sdk.units import (
     Unit,
     UnitFamily,
@@ -228,9 +232,9 @@ __all__ = [
     "ChipSetupSource",
     "ChipSetupSpec",
     "ClosableHook",
-    "ConfigPersistenceCapability",
     "ConfigPreset",
     "ConfigRepositoryLayout",
+    "ConfigSyncCapability",
     "ConfigTreeSpec",
     "DatabaseResolution",
     "EventHookHandler",
@@ -250,6 +254,7 @@ __all__ = [
     "InputParameterSpec",
     "InterceptDecision",
     "KnowledgeSpec",
+    "LockScope",
     "MuxLayoutSpec",
     "MuxMappingError",
     "MuxMappingProtocol",
@@ -262,6 +267,7 @@ __all__ = [
     "OutputParameterSpec",
     "ParameterDef",
     "ParameterEntry",
+    "ParameterExportCapability",
     "ParameterModel",
     "ParameterRef",
     "ParameterSpec",
@@ -277,7 +283,6 @@ __all__ = [
     "PluginSpec",
     "PostProcessResult",
     "PreFitRawData",
-    "PreProcessResult",
     "PreflightCalibrationCallInfo",
     "PreflightCallInfo",
     "PreflightContext",
@@ -310,11 +315,13 @@ __all__ = [
     "ServicesUnavailableError",
     "SessionModeCapability",
     "SessionRunPolicySpec",
+    "SharedResourceCapability",
     "TaskCatalogEntry",
     "TaskCompletedEvent",
     "TaskDescriptorProtocol",
     "TaskDocumentation",
     "TaskFailedEvent",
+    "TaskInputs",
     "TaskProgress",
     "TaskReanalyzer",
     "TaskResultParameters",
@@ -330,7 +337,6 @@ __all__ = [
     "UnitLabel",
     "WiringCapability",
     "WiringIR",
-    "batch_run_stub",
     "build_plugin_task_catalog",
     "convert_unit",
     "get_services",
@@ -340,7 +346,9 @@ __all__ = [
     "normalize_unit_label",
     "outputs",
     "parse_unit",
+    "r2_quality_metrics",
     "resolve_database_inputs",
+    "resolve_plugin_data_dir",
     "resolve_qid",
     "run_logger",
     "set_figure_role",

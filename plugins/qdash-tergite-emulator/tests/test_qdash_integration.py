@@ -183,11 +183,11 @@ def test_the_package_declares_only_the_plugin_entry_point():
     }
 
 
-def test_tergite_tuner_is_an_optional_backend_extra():
+def test_tergite_tuner_is_an_optional_worker_extra():
     project = tomllib.loads((PLUGIN_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     assert project["requires-python"] == ">=3.11"
     assert not any(dep.startswith("tergite") for dep in project["dependencies"])
-    assert project["optional-dependencies"] == {"backend": ["tergite-tuner>=2026.10.0,<2027"]}
+    assert project["optional-dependencies"] == {"worker": ["tergite-tuner>=2026.10.0,<2027"]}
 
 
 def test_the_plugin_spec_contributes_the_backend_and_its_tasks():

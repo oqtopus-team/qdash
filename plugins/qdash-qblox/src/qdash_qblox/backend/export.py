@@ -3,7 +3,7 @@
 Measuring and applying are separate steps. A task only measures and stores its outputs in
 QDash; nothing here runs during a measurement. QDash calls the
 :class:`QuantumDeviceExporter` this module provides (through the SDK's
-``ConfigPersistenceCapability.create_params_updater``) only for outputs it accepted and wrote
+``ParameterExportCapability.create_params_updater``) only for outputs it accepted and wrote
 to its database, and only when the deployment set ``quantum_device_export``. The running
 ``HardwareAgent`` keeps the device it loaded; an export takes effect when the backend next
 connects.
@@ -41,7 +41,7 @@ from typing import Any, Final
 from typing_extensions import override
 
 from qdash.plugin_sdk import (
-    ConfigPersistenceCapability,
+    ParameterExportCapability,
     ParameterModel,
     ParamsApplyRecord,
     ParamsFieldUndo,
@@ -431,7 +431,7 @@ def _split_field_key(key: str) -> tuple[str, str]:
 
 
 @dataclass(frozen=True)
-class QuantumDeviceExportCapability(ConfigPersistenceCapability):
+class QuantumDeviceExportCapability(ParameterExportCapability):
     """The backend writes accepted parameters back to a native ``quantum_device.json``.
 
     The export file is local to the worker, so it is never synced with QDash's
@@ -443,7 +443,6 @@ class QuantumDeviceExportCapability(ConfigPersistenceCapability):
 
     """
 
-    supports_sync: bool = field(default=False, kw_only=True)
     target: str = ""
     exporter_factory: Callable[[], QuantumDeviceExporter] | None = field(
         default=None, compare=False

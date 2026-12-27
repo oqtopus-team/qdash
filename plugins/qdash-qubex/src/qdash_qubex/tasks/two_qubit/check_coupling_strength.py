@@ -22,10 +22,10 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
+from qdash_qubex.tasks._runtime.fit_quality import optional_r2, reports_fit_r2
 from qdash_qubex.tasks._runtime.output_units import from_ghz, to_ghz
 from qdash_qubex.tasks._runtime.validation import (
     finite_value_error,
-    first_validation_error,
     validate_shots_interval,
 )
 from qdash_qubex.tasks.base import (
@@ -70,6 +70,12 @@ class CheckCouplingStrength(QubexTask):
     )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
+        "interval": RunParameterSpec(
+            unit=Unit.ns,
+            value_type="int",
+            default=DEFAULT_INTERVAL,
+            description="Time interval between shots",
+        ),
         "time_range": RunParameterSpec(
             unit=Unit.ns,
             value_type="np.arange",
@@ -81,12 +87,6 @@ class CheckCouplingStrength(QubexTask):
             value_type="int",
             default=CALIBRATION_SHOTS,
             description="Number of shots",
-        ),
-        "interval": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="int",
-            default=DEFAULT_INTERVAL,
-            description="Time interval between shots",
         ),
     }
 
@@ -154,16 +154,16 @@ class CheckCouplingStrength(QubexTask):
 
     def _optional_anharmonicities(self) -> tuple[float, float] | None:
         """Return both resolved DB anharmonicities in GHz, or ``None`` when either is absent."""
-        control = self.input_parameters["control_qubit_anharmonicity"].value
-        target = self.input_parameters["target_qubit_anharmonicity"].value
+        control = self.inputs.get(params.qubit_anharmonicity.role("control"))
+        target = self.inputs.get(params.qubit_anharmonicity.role("target"))
         if control is None or target is None:
             return None
         unit = params.qubit_anharmonicity.unit
-        return to_ghz(float(control), unit), to_ghz(float(target), unit)
+        return to_ghz(control, unit), to_ghz(target, unit)
 
     def _run_kwargs(self) -> dict[str, Any]:
         """Return validated options passed to Qubex JAZZ."""
-        time_range = np.asarray(self.run_parameters["time_range"].get_value(), dtype=float)
+        time_range = np.asarray(self.run_sweep("time_range"), dtype=float)
         if time_range.ndim != 1 or time_range.size == 0:
             raise ValueError("time_range must be a non-empty 1D array")
         if not np.isfinite(time_range).all() or np.any(time_range < 0):
@@ -172,7 +172,7 @@ class CheckCouplingStrength(QubexTask):
             raise ValueError("time_range must be strictly increasing")
 
         shots, interval = validate_shots_interval(
-            self.run_parameters["shots"].get_value(), self.run_parameters["interval"].get_value()
+            self.run_int("shots"), self.run_parameters["interval"].get_value()
         )
         return {
             "time_range": time_range,
@@ -182,48 +182,45 @@ class CheckCouplingStrength(QubexTask):
         }
 
     @override
+    def fit_r2(self, backend: QubexBackend, qid: str, result: Any) -> float | None:
+        """The R² Qubex reports in ``result.data["r2"]``, or ``None``."""
+        return optional_r2(result.data.get("r2"))
+
+    @override
+    @reports_fit_r2
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         data = run_result.raw_result.data
         zeta = data.get("zeta")
-        zeta_error = finite_value_error(zeta, "static_zz_interaction")
+        figures = [figure] if (figure := data.get("fig")) is not None else []
         # Qubex reports zeta in GHz; QDash stores static ZZ in kHz.
-        self.output_parameters["static_zz_interaction"].value = from_ghz(zeta, Unit.kHz)
+        static_zz = from_ghz(zeta, Unit.kHz)
+        zeta_error = finite_value_error(zeta, "static_zz_interaction")
+        if zeta_error is not None or static_zz is None:
+            return self.reject(zeta_error or "static_zz_interaction is missing", figures=figures)
+        outputs: dict[str, float] = {"static_zz_interaction": static_zz}
 
-        strength = None
         anharmonicities = self._optional_anharmonicities()
-        if zeta_error is None and anharmonicities is not None:
+        if anharmonicities is not None:
             control_qubit_anharmonicity, target_qubit_anharmonicity = anharmonicities
             strength = self._calculate_coupling_strength(
                 xi=float(zeta) / 2,
-                control_frequency=self._get_calibration_value("control_qubit_frequency"),
-                target_frequency=self._get_calibration_value("target_qubit_frequency"),
+                control_frequency=self.inputs[params.control_frequency.role("control")],
+                target_frequency=self.inputs[params.control_frequency.role("target")],
                 control_qubit_anharmonicity=control_qubit_anharmonicity,
                 target_qubit_anharmonicity=target_qubit_anharmonicity,
             )
-        self.output_parameters["qubit_qubit_coupling_strength"].value = from_ghz(strength, Unit.MHz)
-
-        figure = data.get("fig")
-        output_parameters = dict(self.attach_execution_id(execution_id))
-        if strength is None:
-            output_parameters.pop("qubit_qubit_coupling_strength")
-        return PostProcessResult(
-            output_parameters=output_parameters,
-            figures=[figure] if figure is not None else [],
-            validation_error=first_validation_error(
-                zeta_error,
-                (
-                    finite_value_error(
-                        strength,
-                        "qubit_qubit_coupling_strength",
-                        minimum=0.0,
-                    )
-                    if strength is not None
-                    else None
-                ),
-            ),
-        )
+            strength_error = finite_value_error(
+                strength, "qubit_qubit_coupling_strength", minimum=0.0
+            )
+            strength_mhz = from_ghz(strength, Unit.MHz)
+            if strength_error is not None or strength_mhz is None:
+                return self.reject(
+                    strength_error or "qubit_qubit_coupling_strength is missing", figures=figures
+                )
+            outputs["qubit_qubit_coupling_strength"] = strength_mhz
+        return self.accept(outputs=outputs, figures=figures)
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
@@ -232,20 +229,20 @@ class CheckCouplingStrength(QubexTask):
         measured_resonator = self.get_resonator_label(backend, resolve_qid(qid, "control"))
         spectator_resonator = self.get_resonator_label(backend, resolve_qid(qid, "target"))
 
-        control_frequency = self._get_calibration_value("control_qubit_frequency")
-        target_frequency = self._get_calibration_value("target_qubit_frequency")
+        control_frequency = self.inputs[params.control_frequency.role("control")]
+        target_frequency = self.inputs[params.control_frequency.role("target")]
 
         with self.session_overrides(
             backend,
             readout_amplitude={
-                measured: self._get_calibration_value("control_readout_amplitude"),
-                spectator: self._get_calibration_value("target_readout_amplitude"),
+                measured: self.inputs[params.readout_amplitude.role("control")],
+                spectator: self.inputs[params.readout_amplitude.role("target")],
             },
             frequencies={
                 measured: control_frequency,
                 spectator: target_frequency,
-                measured_resonator: self._get_calibration_value("control_readout_frequency"),
-                spectator_resonator: self._get_calibration_value("target_readout_frequency"),
+                measured_resonator: self.inputs[params.readout_frequency.role("control")],
+                spectator_resonator: self.inputs[params.readout_frequency.role("target")],
             },
         ):
             result = exp.jazz_experiment(
@@ -259,4 +256,4 @@ class CheckCouplingStrength(QubexTask):
                 **self._run_kwargs(),
             )
 
-        return RunResult(raw_result=result, r2={qid: result.data.get("r2")})
+        return RunResult(raw_result=result)

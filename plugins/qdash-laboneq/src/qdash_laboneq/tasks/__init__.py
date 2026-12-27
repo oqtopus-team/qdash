@@ -2,28 +2,25 @@
 
 This package is the task module of the ``laboneq`` backend in the plugin spec. Importing it
 imports :mod:`~qdash_laboneq.tasks.registry`, which registers every task under
-``BaseTask.registry["laboneq"]``; the QDash task loader imports it through the spec or a
-``task_modules`` entry in ``plugins.yaml``. Each task describes one native laboneq-applications
-experiment and analyzes its acquisition; none of them imports ``laboneq``.
+``BaseTask.registry["laboneq"]``; a new task or category changes only the registry, never
+this module. The plugin names :data:`TASK_CATALOG` as the backend's declared ``task_catalog``,
+so the QDash API lists the live task classes instead of parsing source files. The API imports
+this module only when it lists the backend's tasks.
+
+Each task describes one native laboneq-applications experiment and analyzes its
+acquisition; none of them imports ``laboneq``.
 """
 
-from qdash_laboneq.tasks.base import LabOneQTask
-from qdash_laboneq.tasks.one_qubit_coarse import (
-    CheckQubitSpectroscopy,
-    CheckRabi,
-    CheckRamsey,
-    CheckResonatorSpectroscopy,
-    CheckT1,
-)
-from qdash_laboneq.tasks.registry import ALL_TASKS, ONE_QUBIT_COARSE_TASKS
+from __future__ import annotations
 
-__all__ = [
-    "ALL_TASKS",
-    "ONE_QUBIT_COARSE_TASKS",
-    "CheckQubitSpectroscopy",
-    "CheckRabi",
-    "CheckRamsey",
-    "CheckResonatorSpectroscopy",
-    "CheckT1",
-    "LabOneQTask",
-]
+from typing import TYPE_CHECKING
+
+from qdash_laboneq.tasks.registry import ALL_TASKS
+
+if TYPE_CHECKING:
+    from qdash.plugin_sdk import BaseTask
+
+__all__ = ["ALL_TASKS", "TASK_CATALOG"]
+
+TASK_CATALOG: tuple[type[BaseTask], ...] = ALL_TASKS
+"""Every task the backend offers, in the order the QDash API lists them."""

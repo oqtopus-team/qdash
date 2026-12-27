@@ -360,6 +360,90 @@ def test_declared_entries_match_the_source_parser(env: Env, tmp_path: Path) -> N
     )
 
 
+def _task_class_source(class_name: str) -> str:
+    return textwrap.dedent(
+        f"""
+        from qdash.plugin_sdk import BaseTask
+
+
+        class {class_name}(BaseTask):
+            \"\"\"Measure {class_name}.\"\"\"
+
+            name = "{class_name}"
+            backend = "{BACKEND}"
+            task_type = "qubit"
+        """
+    )
+
+
+def test_declared_task_classes_keep_their_source_file_paths(env: Env) -> None:
+    env.module(f"{PREFIX}.tasks.one_qubit_coarse.check_t1", _task_class_source("LabT1"))
+    env.module(
+        f"{PREFIX}.tasks.measurement.readout_classification",
+        _task_class_source("LabReadoutClassification"),
+    )
+    env.module(
+        f"{PREFIX}.tasks.__init__",
+        textwrap.dedent(
+            f"""
+            from qdash.plugin_sdk import BaseTask
+            from {PREFIX}.tasks.measurement.readout_classification import (
+                LabReadoutClassification,
+            )
+            from {PREFIX}.tasks.one_qubit_coarse.check_t1 import LabT1
+
+            # Built at run time: no class statement defines it.
+            LabGenerated = type(
+                "LabGenerated",
+                (BaseTask,),
+                {{"__module__": __name__, "name": "LabGenerated", "backend": "{BACKEND}"}},
+            )
+            TASKS = (LabT1, LabGenerated, LabReadoutClassification)
+            """
+        ),
+    )
+    env.backend_plugin(f"{PREFIX}.tasks:TASKS", f"{PREFIX}.tasks")
+
+    tasks = listed()
+    by_file_path = TaskFileService(extra_paths=[]).list_task_info(BACKEND, sort_order="file_path")
+
+    assert {name: task.file_path for name, task in tasks.items()} == {
+        "LabT1": "one_qubit_coarse/check_t1.py",
+        "LabReadoutClassification": "measurement/readout_classification.py",
+        "LabGenerated": "",
+    }
+    assert [task.name for task in by_file_path.tasks] == [
+        "LabGenerated",
+        "LabReadoutClassification",
+        "LabT1",
+    ]
+
+
+def test_declared_task_file_paths_are_relative_to_the_catalog_module(env: Env) -> None:
+    env.module(f"{PREFIX}.lab.t1", _task_class_source("LabT1"))
+    env.module(f"{PREFIX}.elsewhere", _task_class_source("LabElsewhere"))
+    env.module(
+        f"{PREFIX}.lab.catalog",
+        f"from {PREFIX}.elsewhere import LabElsewhere\n"
+        f"from {PREFIX}.lab.t1 import LabT1\n\n"
+        "TASKS = [LabT1, LabElsewhere]\n",
+    )
+    env.backend_plugin(f"{PREFIX}.lab.catalog:TASKS", f"{PREFIX}.lab.t1", f"{PREFIX}.elsewhere")
+
+    tasks = listed()
+
+    # A plain module's directory is the root; a class outside it publishes no path.
+    assert tasks["LabT1"].file_path == "t1.py"
+    assert tasks["LabElsewhere"].file_path == ""
+
+
+def test_generated_declared_tasks_have_no_file_path(env: Env) -> None:
+    env.module(f"{PREFIX}.tasks", GENERATED_TASKS)
+    env.backend_plugin(f"{PREFIX}.tasks:TASKS", f"{PREFIX}.tasks")
+
+    assert {task.file_path for task in listed().values()} == {""}
+
+
 def test_diagnostics_check_declared_catalog_modules(env: Env) -> None:
     env.module(f"{PREFIX}.tasks", "")
     env.backend_plugin(f"{PREFIX}.missing_catalog:TASKS", f"{PREFIX}.tasks")

@@ -1,5 +1,5 @@
 """The conformance kit postprocesses a batch result as the executor does: by the runner's
-``postprocess``, or by the task's when the runner returns ``None`` or there is no runner."""
+``postprocess``, or by the task's when the runner returns ``None``."""
 
 from __future__ import annotations
 
@@ -16,7 +16,6 @@ from qdash.plugin_sdk import (
     FigureArtifact,
     OutputParameterSpec,
     PostProcessResult,
-    PreProcessResult,
     RunResult,
 )
 from qdash.plugin_sdk.testing import assert_task_conforms, isolated_task_registry
@@ -42,7 +41,7 @@ class PostRunner(BatchRunner):
 
     def __init__(self, result: object) -> None:
         self.result = result
-        self.calls: list[tuple[str, str, object]] = []
+        self.calls: list[tuple[str, object]] = []
 
     @override
     def run(self, backend: Any, qids: list[str]) -> RunResult:
@@ -50,9 +49,9 @@ class PostRunner(BatchRunner):
 
     @override
     def postprocess(
-        self, backend: Any, execution_id: str, run_result: RunResult, qid: str
+        self, backend: Any, qid: str, run_result: RunResult
     ) -> PostProcessResult | None:
-        self.calls.append((execution_id, qid, run_result.raw_result))
+        self.calls.append((qid, run_result.raw_result))
         return self.result  # ty: ignore[invalid-explicit-return]
 
 
@@ -66,8 +65,8 @@ class PostTask(BaseTask):
     postprocessed: ClassVar[list[object]] = []
 
     @override
-    def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
-        return PreProcessResult()
+    def resolve_inputs(self, backend: BaseBackend, qid: str) -> None:
+        pass
 
     @override
     def run(self, backend: BaseBackend, qid: str) -> RunResult:
@@ -75,7 +74,7 @@ class PostTask(BaseTask):
 
     @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         type(self).postprocessed.append(run_result.raw_result)
         self.output_parameters["t1"].value = 10.0
@@ -109,7 +108,7 @@ def _task(runner_result: object) -> type[RunnerPostTask]:
 def _check(task_cls: type[BaseTask]) -> PostProcessResult | None:
     backend = PostBackend()
     backend.connect()
-    return assert_task_conforms(task_cls, backend=backend, qid="2", execution_id="exec-7")
+    return assert_task_conforms(task_cls, backend=backend, qid="2")
 
 
 def test_runner_postprocess_result_is_used_without_the_task_fallback() -> None:
@@ -121,7 +120,7 @@ def test_runner_postprocess_result_is_used_without_the_task_fallback() -> None:
         assert _check(task_cls) is not None
 
     ((runner,),) = (task_cls.runners,)
-    assert runner.calls == [("exec-7", "2", {"batch": ["2"]})]
+    assert runner.calls == [("2", {"batch": ["2"]})]
     # Only the single-qid run reached the task's postprocess.
     assert task_cls.postprocessed == [{"single": "2"}]
 
@@ -133,22 +132,6 @@ def test_task_postprocess_handles_the_batch_when_the_runner_returns_none() -> No
 
     assert [len(runner.calls) for runner in task_cls.runners] == [1]
     assert task_cls.postprocessed == [{"single": "2"}, {"batch": ["2"]}]
-
-
-def test_task_postprocess_handles_a_legacy_batch_run() -> None:
-    with isolated_task_registry():
-
-        class LegacyBatchTask(PostTask):
-            name = "LegacyBatchTask"
-            postprocessed: ClassVar[list[object]] = []
-
-            @override
-            def batch_run(self, backend: BaseBackend, qids: list[str]) -> RunResult:
-                return RunResult(raw_result={"legacy": list(qids)})
-
-        assert _check(LegacyBatchTask) is not None
-
-    assert LegacyBatchTask.postprocessed == [{"single": "2"}, {"legacy": ["2"]}]
 
 
 @pytest.mark.parametrize(

@@ -2,7 +2,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from qdash.plugin_sdk import RunResult
+from qdash.plugin_sdk import PostProcessResult
 from qdash.workflow.engine.task.postprocess_policy import R2_PASSED, evaluate_r2
 from qdash.workflow.engine.task.result_processor import TaskResultProcessor
 
@@ -14,25 +14,19 @@ def _task(threshold: float = 0.7) -> MagicMock:
     return task
 
 
-def test_evaluate_r2_passes_run_without_r2() -> None:
-    result = evaluate_r2(TaskResultProcessor(), _task(), RunResult(raw_result=None), "0")
-
-    assert result is R2_PASSED
+def _reporting(r2: float) -> PostProcessResult:
+    return PostProcessResult(output_parameters={}, quality_metrics={"r2": r2})
 
 
-def test_evaluate_r2_fails_silently_when_qid_value_missing() -> None:
-    run_result = RunResult(raw_result=None, r2={"1": 0.99})
+def test_evaluate_r2_passes_a_result_without_r2() -> None:
+    result = PostProcessResult(output_parameters={})
 
-    result = evaluate_r2(TaskResultProcessor(), _task(), run_result, "0")
-
-    assert result.passed is False
-    result.raise_if_failed()
+    assert evaluate_r2(TaskResultProcessor(), _task(), "0", result) is R2_PASSED
+    assert evaluate_r2(TaskResultProcessor(), _task(), "0", None) is R2_PASSED
 
 
 def test_evaluate_r2_defers_error_for_low_value() -> None:
-    run_result = RunResult(raw_result=None, r2={"0": 0.5})
-
-    result = evaluate_r2(TaskResultProcessor(), _task(), run_result, "0")
+    result = evaluate_r2(TaskResultProcessor(), _task(), "0", _reporting(0.5))
 
     assert result.passed is False
     with pytest.raises(
@@ -42,6 +36,4 @@ def test_evaluate_r2_defers_error_for_low_value() -> None:
 
 
 def test_evaluate_r2_passes_value_above_threshold() -> None:
-    run_result = RunResult(raw_result=None, r2={"0": 0.95})
-
-    assert evaluate_r2(TaskResultProcessor(), _task(), run_result, "0") is R2_PASSED
+    assert evaluate_r2(TaskResultProcessor(), _task(), "0", _reporting(0.95)) is R2_PASSED

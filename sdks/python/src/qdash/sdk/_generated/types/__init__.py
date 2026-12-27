@@ -283,6 +283,7 @@ from .execution_triage_response import ExecutionTriageResponse
 from .execution_triage_tool_step import ExecutionTriageToolStep
 from .execution_triage_usage import ExecutionTriageUsage
 from .execution_triages_response import ExecutionTriagesResponse
+from .feature_availability import FeatureAvailability
 from .fidelity_condition import FidelityCondition
 from .file_content_response import FileContentResponse
 from .file_tree_node import FileTreeNode
@@ -560,6 +561,7 @@ from .run_triage_list_item import RunTriageListItem
 from .run_triage_mode import RunTriageMode
 from .run_triage_state import RunTriageState
 from .run_triage_status import RunTriageStatus
+from .runtime_capabilities import RuntimeCapabilities
 from .save_file_response import SaveFileResponse
 from .save_flow_response import SaveFlowResponse
 from .schedule_flow_response import ScheduleFlowResponse
@@ -962,6 +964,7 @@ __all__ = [
     "ExecutionTriageToolStep",
     "ExecutionTriageUsage",
     "ExecutionTriagesResponse",
+    "FeatureAvailability",
     "FidelityCondition",
     "FileContentResponse",
     "FileTreeNode",
@@ -1225,6 +1228,7 @@ __all__ = [
     "RunTriageMode",
     "RunTriageState",
     "RunTriageStatus",
+    "RuntimeCapabilities",
     "SaveFileResponse",
     "SaveFlowResponse",
     "ScheduleFlowResponse",

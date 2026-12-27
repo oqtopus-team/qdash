@@ -80,14 +80,14 @@ class CheckT1(LabOneQTask):
         return "delay_s"
 
     @override
-    def experiment_request(self, uid: str, baseline: QuantumElementView) -> ExperimentRequest:
+    def build_request(self, uid: str, baseline: QuantumElementView) -> ExperimentRequest:
         """Convert the delays to seconds.
 
         Raises:
             ValueError: If a delay is negative, or the count or an input is invalid.
 
         """
-        delays_ns = self.run_increasing_sweep("delay_range")
+        delays_ns = self.increasing_points("delay_range", self.run_sweep("delay_range"))
         if delays_ns[0] < 0:
             raise ValueError("delay_range must not be negative")
         return ExperimentRequest(
@@ -95,12 +95,17 @@ class CheckT1(LabOneQTask):
             qubit=uid,
             sweep=delays_ns * _S_PER_NS,
             temporary_parameters=self.temporary_parameters(),
-            options={"count": self.run_count("count")},
+            options={"count": self.positive_count("count", self.run_int("count"))},
         )
 
     @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        laboneq, request = self._request(backend, qid)
+        return RunResult(raw_result=laboneq.run_experiment(request))
+
+    @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Fit the decay and store T1, or reject a fit that cannot be trusted."""
         result = self.acquisition(run_result)
@@ -135,5 +140,5 @@ class CheckT1(LabOneQTask):
             )
         error = fit.errors["tau"]
         return self.accept_fit(
-            result, figure, fit, {"t1": (t1_us, None if error is None else error * _US_PER_S)}
+            result, figure, fit, {params.t1: (t1_us, None if error is None else error * _US_PER_S)}
         )

@@ -113,9 +113,22 @@ def test_config_overrides_are_read_only_and_announced(
         service = compose["services"][name]
         assert service["environment"]["QDASH_CONFIG_OVERRIDE_DIR"] == "/app/config.d", stack
         assert mounts(service)["/app/config.d"]["read_only"] is True, stack
+    # Both stacks default to ./config.d next to their compose file.
     assert mounts(stacks["root"]["services"][name])["/app/config.d"]["source"] == str(
-        REPO_ROOT / "config.local"
+        REPO_ROOT / "config.d"
     )
+
+
+@pytest.mark.parametrize("name", ["api", "user-flow-worker"])
+def test_a_host_qdash_home_never_reaches_the_plugin_services(
+    stacks: dict[str, dict[str, Any]], name: str
+) -> None:
+    # .env may hold the QDASH_HOME of `qdash server start`; in a container it would move the
+    # Qubex tree to $QDASH_HOME/data/plugins/qubex instead of the /app/config/qubex-config mount.
+    for stack, compose in stacks.items():
+        service = compose["services"][name]
+        assert service["environment"]["QDASH_HOME"] == "", stack
+        assert "/app/config/qubex-config" in mounts(service), stack
 
 
 def test_health_checks_match(stacks: dict[str, dict[str, Any]]) -> None:
@@ -129,6 +142,16 @@ def test_health_checks_match(stacks: dict[str, dict[str, Any]]) -> None:
     root, deploy = healthchecks(stacks["root"]), healthchecks(stacks["deploy"])
     assert set(root) == {"api", "mongo", "postgres", "agent-runtime"}
     assert root == deploy
+
+
+def test_api_runs_the_unified_server_command(stacks: dict[str, dict[str, Any]]) -> None:
+    """compose.yaml names the command; the deploy stack uses the image's CMD, which matches it."""
+    command = stacks["root"]["services"]["api"]["command"]
+    assert command[:4] == ["qdash", "server", "start", "--external"]
+    assert command[command.index("--server") + 1] == "gunicorn"
+    assert stacks["deploy"]["services"]["api"].get("command") is None
+    for stack, compose in stacks.items():
+        assert compose["services"]["api"].get("entrypoint") is None, stack
 
 
 def test_worker_waits_for_a_healthy_api(stacks: dict[str, dict[str, Any]]) -> None:

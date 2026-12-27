@@ -18,9 +18,8 @@ from qdash.workflow.engine.task.postprocess_policy import postprocess_r2
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    from qdash.plugin_sdk import BaseBackend, PostProcessResult, RunResult
+    from qdash.plugin_sdk import BaseBackend, BatchRunner, PostProcessResult, RunResult
     from qdash.workflow.engine.execution.record import ExecutionRecord
-    from qdash.workflow.engine.task.legacy_batch import TaskBatchRunner
     from qdash.workflow.engine.task.mux_distributor import MuxDistributor
     from qdash.workflow.engine.task.outcomes import TaskOutcomeRecorder
     from qdash.workflow.engine.task.postprocess_policy import PostprocessApplier
@@ -41,12 +40,10 @@ class TargetCompleter:
     def __init__(
         self,
         *,
-        execution_id: str,
         postprocess: PostprocessApplier,
         outcomes: TaskOutcomeRecorder,
         mux_distributor: MuxDistributor,
     ) -> None:
-        self._execution_id = execution_id
         self._postprocess = postprocess
         self._outcomes = outcomes
         self._mux_distributor = mux_distributor
@@ -54,7 +51,7 @@ class TargetCompleter:
     def complete_batch(
         self,
         task: TaskProtocol,
-        runner: TaskBatchRunner,
+        runner: BatchRunner,
         backend: BaseBackend,
         run_result: RunResult,
         results: dict[str, TaskExecutionResult],
@@ -125,7 +122,7 @@ class TargetCompleter:
         *,
         fan_out: bool,
         raise_rejection: bool,
-        runner: TaskBatchRunner | None = None,
+        runner: BatchRunner | None = None,
         members: Sequence[str] | None = None,
     ) -> None:
         """Postprocess one measured qid, record its outcome, then fan its result out.
@@ -142,7 +139,6 @@ class TargetCompleter:
         representative_error = self._apply_and_record(
             task,
             backend,
-            run_result,
             postprocess_result,
             result,
             execution_record,
@@ -168,7 +164,7 @@ class TargetCompleter:
         backend: BackendProtocol,
         run_result: RunResult,
         qid: str,
-        runner: TaskBatchRunner | None = None,
+        runner: BatchRunner | None = None,
     ) -> PostProcessResult:
         """Run ``qid``'s postprocessing.
 
@@ -176,16 +172,15 @@ class TargetCompleter:
         or outside a batch, the task's ``postprocess`` does.
         """
         if runner is not None:
-            postprocess_result = runner.postprocess(backend, self._execution_id, run_result, qid)
+            postprocess_result = runner.postprocess(backend, qid, run_result)
             if postprocess_result is not None:
                 return postprocess_result
-        return task.postprocess(backend, self._execution_id, run_result, qid)
+        return task.postprocess(backend, qid, run_result)
 
     def _apply_and_record(
         self,
         task: TaskProtocol,
         backend: BaseBackend,
-        run_result: RunResult,
         postprocess_result: PostProcessResult | None,
         result: TaskExecutionResult,
         execution_record: ExecutionRecord | None,
@@ -200,16 +195,15 @@ class TargetCompleter:
         raises it only after the fan-out: it must not withhold the members' results.
         Any other error is raised unrecorded.
 
-        An R² the postprocess result reports in ``quality_metrics`` replaces the
-        run's on ``result``, also when the result is rejected.
+        The R² the postprocess result reports in ``quality_metrics`` is set on
+        ``result``, also when the result is rejected.
         """
         reported_r2 = postprocess_r2(postprocess_result)
-        if reported_r2 is not None:
-            result.r2 = {result.qid: reported_r2}
+        result.r2 = {result.qid: reported_r2} if reported_r2 is not None else None
         if postprocess_result:
             try:
                 result.output_parameters = self._postprocess.apply(
-                    task, backend, run_result, postprocess_result, result.qid, execution_record
+                    task, backend, postprocess_result, result.qid, execution_record
                 )
             except Exception as e:
                 if not fan_out or not is_qid_validation_failure(e):

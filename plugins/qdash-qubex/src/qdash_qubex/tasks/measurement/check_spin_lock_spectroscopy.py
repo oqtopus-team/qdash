@@ -172,9 +172,7 @@ class CheckSpinLockSpectroscopy(QubexTask):
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
 
     def _requested_frequencies(self) -> np.ndarray:
-        frequencies = np.asarray(
-            self.run_parameters["spin_lock_frequency_range"].get_value(), dtype=float
-        )
+        frequencies = np.asarray(self.run_sweep("spin_lock_frequency_range"), dtype=float)
         if frequencies.ndim != 1 or frequencies.size == 0:
             raise ValueError("spin_lock_frequency_range must be a non-empty 1D array")
         if not np.isfinite(frequencies).all() or np.any(frequencies <= 0):
@@ -214,8 +212,8 @@ class CheckSpinLockSpectroscopy(QubexTask):
         if duration_parameter.value is not None:
             return np.asarray(duration_parameter.get_value(), dtype=float), None, None
 
-        t1_us = self._get_calibration_value("t1")
-        t2_echo_us = self._get_calibration_value("t2_echo")
+        t1_us = self.inputs[params.t1]
+        t2_echo_us = self.inputs[params.t2_echo]
         t1_ns = 1000.0 * t1_us if t1_us > 0 else None
         t2_echo_ns = 1000.0 * t2_echo_us if t2_echo_us > 0 else None
         if t1_ns is None and t2_echo_ns is None:
@@ -237,8 +235,8 @@ class CheckSpinLockSpectroscopy(QubexTask):
         # both the reachability filter and the sweep read it.
         with self.session_overrides(
             backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
-            control_amplitude={label: self._get_calibration_value("control_amplitude")},
+            readout_amplitude={label: self.inputs[params.readout_amplitude]},
+            control_amplitude={label: self.inputs[params.control_amplitude]},
         ):
             requested = self._requested_frequencies()
             accepted, rejected = self._filter_reachable_frequencies(exp, label, requested)
@@ -253,8 +251,8 @@ class CheckSpinLockSpectroscopy(QubexTask):
             with self.session_overrides(
                 backend,
                 frequencies={
-                    label: self._get_calibration_value("control_frequency"),
-                    resonator_label: self._get_calibration_value("readout_frequency"),
+                    label: self.inputs[params.control_frequency],
+                    resonator_label: self.inputs[params.readout_frequency],
                 },
             ):
                 result = spin_lock_relaxation_spectroscopy(
@@ -264,8 +262,8 @@ class CheckSpinLockSpectroscopy(QubexTask):
                     duration_range=duration_range,
                     t1=t1_ns,
                     t2_echo=t2_echo_ns,
-                    n_shots=self.run_parameters["shots"].get_value(),
-                    shot_interval=self.run_parameters["interval"].get_value(),
+                    n_shots=self.run_int("shots"),
+                    shot_interval=self.run_float("interval"),
                     plot=False,
                     save_image=False,
                 )
@@ -289,7 +287,7 @@ class CheckSpinLockSpectroscopy(QubexTask):
         return str(target), data
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, backend: QubexBackend, qid: str, run_result: RunResult) -> list[Any]:
         """Build one structured NetCDF artifact containing reanalysis inputs and fits."""
         payload = run_result.raw_result
         if not isinstance(payload, _SpinLockRunPayload):
@@ -345,10 +343,9 @@ class CheckSpinLockSpectroscopy(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Persist both figures and fail only when every frequency fit failed."""
-        del execution_id
         payload = run_result.raw_result
         label, data = self._target_result(payload)
         figures_by_name = payload.result.figures or {}
@@ -361,11 +358,9 @@ class CheckSpinLockSpectroscopy(QubexTask):
             if (figure := figures_by_name.get(name)) is not None
         ]
         fit_success = np.asarray(data["fit_success"], dtype=bool)
-        validation_error = None
         if not np.any(fit_success):
-            validation_error = f"Spin-lock relaxation fit failed at all frequencies for {label}."
-        return PostProcessResult(
-            output_parameters={},
-            figures=figures,
-            validation_error=validation_error,
-        )
+            return self.reject(
+                f"Spin-lock relaxation fit failed at all frequencies for {label}.",
+                figures=figures,
+            )
+        return self.accept(figures=figures)

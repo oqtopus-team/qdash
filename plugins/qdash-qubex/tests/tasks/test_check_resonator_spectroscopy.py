@@ -49,18 +49,11 @@ def test_postprocess_outputs_optimal_power_from_resonator_analysis(
             return_value=raw_fig,
         ),
     ):
-        result = task.postprocess(
-            MagicMock(),
-            "exec-1",
-            RunResult(raw_result={"fig": raw_fig}),
-            "1",
-        )
+        result = task.postprocess(MagicMock(), "1", RunResult(raw_result={"fig": raw_fig}))
 
     assert result.output_parameters["resonator_frequency"].value == 6.3
     assert result.output_parameters["optimal_power"].value == -35.0
     assert result.output_parameters["readout_amplitude"].value == 10 ** (-35.0 / 20)
-    assert result.output_parameters["optimal_power"].execution_id == "exec-1"
-    assert result.output_parameters["readout_amplitude"].execution_id == "exec-1"
 
 
 def test_postprocess_caps_unresolved_local_boundary_to_global_low_power(
@@ -101,12 +94,7 @@ def test_postprocess_caps_unresolved_local_boundary_to_global_low_power(
             return_value=raw_fig,
         ),
     ):
-        result = task.postprocess(
-            MagicMock(),
-            "exec-1",
-            RunResult(raw_result={"fig": raw_fig}),
-            "1",
-        )
+        result = task.postprocess(MagicMock(), "1", RunResult(raw_result={"fig": raw_fig}))
 
     assert task._analysis_config.low_power == -30.0
     assert result.output_parameters["optimal_power"].value == -35.0
@@ -149,12 +137,7 @@ def test_postprocess_uses_custom_resonator_assignment_order(
             return_value=raw_fig,
         ),
     ):
-        result = task.postprocess(
-            MagicMock(),
-            "exec-1",
-            RunResult(raw_result={"fig": raw_fig}),
-            "1",
-        )
+        result = task.postprocess(MagicMock(), "1", RunResult(raw_result={"fig": raw_fig}))
 
     assert result.validation_error is None
     assert result.output_parameters["resonator_frequency"].value == 6.2
@@ -196,12 +179,7 @@ def test_postprocess_rejects_invalid_resonator_result_without_outputs(
             return_value=raw_fig,
         ),
     ):
-        result = task.postprocess(
-            MagicMock(),
-            "exec-1",
-            RunResult(raw_result={"fig": raw_fig}),
-            "1",
-        )
+        result = task.postprocess(MagicMock(), "1", RunResult(raw_result={"fig": raw_fig}))
 
     assert result.output_parameters == {}
     assert result.validation_error is not None
@@ -245,12 +223,7 @@ def test_postprocess_allows_partial_mux_success_when_qid_slot_is_available(
             return_value=raw_fig,
         ),
     ):
-        result = task.postprocess(
-            MagicMock(),
-            "exec-1",
-            RunResult(raw_result={"fig": raw_fig}),
-            "0",
-        )
+        result = task.postprocess(MagicMock(), "0", RunResult(raw_result={"fig": raw_fig}))
 
     assert result.validation_error is None
     assert result.output_parameters["resonator_frequency"].value == 6.1
@@ -293,12 +266,7 @@ def test_postprocess_rejects_partial_mux_when_qid_slot_is_missing(
             return_value=raw_fig,
         ),
     ):
-        result = task.postprocess(
-            MagicMock(),
-            "exec-1",
-            RunResult(raw_result={"fig": raw_fig}),
-            "1",
-        )
+        result = task.postprocess(MagicMock(), "1", RunResult(raw_result={"fig": raw_fig}))
 
     assert result.output_parameters == {}
     assert result.validation_error is not None
@@ -321,12 +289,7 @@ def test_postprocess_preserves_analysis_exception_in_validation_error(
             side_effect=ValueError("peak grouping failed"),
         ),
     ):
-        result = task.postprocess(
-            MagicMock(),
-            "exec-1",
-            RunResult(raw_result={"fig": raw_fig}),
-            "4",
-        )
+        result = task.postprocess(MagicMock(), "4", RunResult(raw_result={"fig": raw_fig}))
 
     assert result.output_parameters == {}
     assert result.validation_error == (
@@ -380,12 +343,7 @@ def test_postprocess_allows_left_edge_missing_partial_mux_when_qid_slot_is_avail
             return_value=raw_fig,
         ),
     ):
-        result = task.postprocess(
-            MagicMock(),
-            "exec-1",
-            RunResult(raw_result={"fig": raw_fig}),
-            "1",
-        )
+        result = task.postprocess(MagicMock(), "1", RunResult(raw_result={"fig": raw_fig}))
 
     assert result.validation_error is None
     assert result.output_parameters["resonator_frequency"].value == 6.3
@@ -433,12 +391,7 @@ def test_postprocess_rejects_left_edge_missing_partial_mux_when_qid_slot_is_miss
             return_value=raw_fig,
         ),
     ):
-        result = task.postprocess(
-            MagicMock(),
-            "exec-1",
-            RunResult(raw_result={"fig": raw_fig}),
-            "3",
-        )
+        result = task.postprocess(MagicMock(), "3", RunResult(raw_result={"fig": raw_fig}))
 
     assert result.output_parameters == {}
     assert result.validation_error is not None

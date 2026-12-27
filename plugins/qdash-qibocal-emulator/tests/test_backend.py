@@ -10,7 +10,12 @@ from pathlib import Path
 import pytest
 from isolation import imported_modules, loaded_modules
 
-from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, ConfigPersistenceCapability, WiringCapability
+from qdash.plugin_sdk import (
+    PLUGIN_SDK_API_VERSION,
+    ConfigSyncCapability,
+    ParameterExportCapability,
+    WiringCapability,
+)
 from qdash.plugin_sdk.compatibility import is_sdk_api_compatible
 from qdash_qibocal_emulator import units
 from qdash_qibocal_emulator.backend import (
@@ -40,7 +45,7 @@ def test_backend_passes_the_registry_contract():
 def test_backend_is_database_only():
     # No wiring file, MUX layout, or configuration repository: no capability declares one.
     assert not any(
-        isinstance(capability, (ConfigPersistenceCapability, WiringCapability))
+        isinstance(capability, (ParameterExportCapability, ConfigSyncCapability, WiringCapability))
         for capability in QibocalEmulatorBackend.capabilities
     )
 
@@ -134,7 +139,7 @@ def test_get_instance_connects_on_demand(make_backend, sessions):
 @pytest.mark.skipif(importlib.util.find_spec("qibocal") is not None, reason="qibocal is installed")
 def test_connect_without_qibocal_asks_to_install_the_plugin():
     backend = QibocalEmulatorBackend({"chip_id": "emu"})
-    with pytest.raises(ImportError, match=r"plugins/qdash-qibocal-emulator\[backend\]"):
+    with pytest.raises(ImportError, match=r"plugins/qdash-qibocal-emulator\[worker\]"):
         backend.connect()
     assert not backend.is_connected
     assert "qdash-qibocal-emulator" in MISSING_QIBOCAL_MESSAGE
@@ -204,7 +209,12 @@ def test_run_protocol_fills_session_defaults(make_backend, sessions):
 
 
 def test_calibration_data_without_a_bound_reader_reads_nothing():
-    assert QibocalEmulatorBackend({"chip_id": "emu", "project_id": "p"}).calibration_data("0") == {}
+    assert (
+        QibocalEmulatorBackend({"chip_id": "emu", "project_id": "p"}).get_qubit_calibration_data(
+            "0"
+        )
+        == {}
+    )
 
 
 def test_calibration_data_reads_the_bound_reader(store):
@@ -212,8 +222,8 @@ def test_calibration_data_reads_the_bound_reader(store):
     backend = QibocalEmulatorBackend({"chip_id": "emu"})
     backend.bind_calibration_data_provider(store)
 
-    assert backend.calibration_data("0") == {"t1": {"value": 40.0, "unit": "μs"}}
-    assert backend.calibration_data("1") == {}
+    assert backend.get_qubit_calibration_data("0") == {"t1": {"value": 40.0, "unit": "μs"}}
+    assert backend.get_qubit_calibration_data("1") == {}
 
 
 def _all_imports(path: Path) -> list[str]:

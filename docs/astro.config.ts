@@ -162,6 +162,7 @@ const nimbusConfig = defineNimbusConfig({
                 collapsed: false,
                 items: [
                   { label: "Install and Sign In", link: "/user-guide/setup/" },
+                  { label: "Run Without Docker", link: "/user-guide/setup/native/" },
                   { label: "Qubex Emulator", link: "/user-guide/setup/qubex-emulator/" },
                   { label: "Qubex Backend", link: "/user-guide/setup/qubex-backend/" },
                   { label: "AI Setup", link: "/user-guide/setup/ai/" },
@@ -230,6 +231,7 @@ const nimbusConfig = defineNimbusConfig({
           { label: "Overview", link: "/developer-guide/" },
           { label: "Architecture", link: "/developer-guide/architecture/" },
           { label: "Setup", link: "/developer-guide/setup/" },
+          { label: "Container Images", link: "/developer-guide/wheel-images/" },
           { label: "Codebase", link: "/developer-guide/codebase/" },
           { label: "Commands", link: "/developer-guide/commands/" },
           { label: "Testing", link: "/developer-guide/testing/" },

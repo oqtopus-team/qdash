@@ -23,12 +23,10 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 
-def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="python -m qdash.common.plugins",
-        description="Inspect the installed QDash plugins.",
-    )
-    commands = parser.add_subparsers(dest="command", required=True)
+def add_diagnostics(
+    commands: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> argparse.ArgumentParser:
+    """Build the shared list and doctor commands."""
     listing = commands.add_parser("list", help="List the plugin setup.")
     listing.add_argument("--json", action="store_true", help="Print the report as JSON.")
     doctor = commands.add_parser("doctor", help="Report plugin problems; exit 1 on an error.")
@@ -38,13 +36,24 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Also check that every module a plugin or plugins.yaml names can be found.",
     )
-    return parser
+    listing.set_defaults(handler=run_diagnostics)
+    doctor.set_defaults(handler=run_diagnostics)
+    return listing
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the command in ``argv`` (default: the process arguments) and return its exit code."""
-    args = _parser().parse_args(argv)
-    is_doctor = args.command == "doctor"
+    parser = argparse.ArgumentParser(
+        prog="python -m qdash.common.plugins",
+        description="Inspect the installed QDash plugins.",
+    )
+    add_diagnostics(parser.add_subparsers(dest="action", required=True))
+    return run_diagnostics(parser.parse_args(argv))
+
+
+def run_diagnostics(args: argparse.Namespace) -> int:
+    """Print a diagnostic report and return its exit code."""
+    is_doctor = args.action == "doctor"
     report = collect_plugin_diagnostics(check_modules=is_doctor and args.check_modules)
     if args.json:
         sys.stdout.write(json.dumps(report.to_dict(), indent=2) + "\n")

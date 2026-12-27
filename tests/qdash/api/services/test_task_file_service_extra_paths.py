@@ -181,7 +181,10 @@ def test_extras_overlay_a_legacy_calib_tasks_path(tmp_path: Path) -> None:
 
     service = TaskFileService(base, extra_paths=[extra])
 
-    assert [backend.name for backend in service.list_backends().backends] == ["labsim", "qubex"]
+    assert [backend.name for backend in service.list_backends().backends] == [
+        "labsim",
+        "qubex",
+    ]
     assert service.task_names("qubex") == ["BaseOnly", "Shared"]
     shared = next(task for task in service.list_task_info("qubex").tasks if task.name == "Shared")
     assert shared.description == "Extra."
@@ -198,7 +201,9 @@ def test_legacy_calib_tasks_path_without_extras_is_unchanged(
     service = TaskFileService()
 
     assert service._extra_paths == ()
-    assert [backend.name for backend in service.list_backends().backends] == ["qubex"]
+    assert [backend.name for backend in service.list_backends().backends] == [
+        "qubex",
+    ]
     assert service.task_names("qubex") == ["BaseOnly"]
     with pytest.raises(HTTPException) as excinfo:
         service.list_task_info("qubex_emulator")

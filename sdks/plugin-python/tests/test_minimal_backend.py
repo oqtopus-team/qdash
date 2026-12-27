@@ -11,8 +11,10 @@ from qdash.plugin_sdk import (
     BaseBackend,
     BeforeTaskRunHook,
     CalibrationNoteCapability,
-    ConfigPersistenceCapability,
+    ConfigSyncCapability,
+    ParameterExportCapability,
     SessionModeCapability,
+    SharedResourceCapability,
     WiringCapability,
 )
 
@@ -82,9 +84,11 @@ def test_a_minimal_backend_offers_no_optional_capability() -> None:
     assert backend.get_capabilities() == ()
     for capability_type in (
         CalibrationNoteCapability,
-        ConfigPersistenceCapability,
+        ConfigSyncCapability,
+        ParameterExportCapability,
         SessionModeCapability,
         BeforeTaskRunHook,
+        SharedResourceCapability,
         WiringCapability,
     ):
         assert backend.get_capability(capability_type) is None

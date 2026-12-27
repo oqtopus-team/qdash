@@ -1,9 +1,10 @@
 import { GitBranch, History, Keyboard, X } from "lucide-react";
 
+import { AppLink } from "@/components/ui/AppLink";
 import { LineageButton } from "@/features/provenance/ParameterLineageDialog";
 
 import type { MetricValue } from "./CouplingMetricsGrid";
-import { MetricInspectorFigure } from "./MetricInspectorFigure";
+import { MetricInspectorTaskDetails, metricTaskId } from "./MetricInspectorTaskDetails";
 import { formatMetricValue } from "./QubitMetricsInspector";
 
 interface CouplingMetricsInspectorProps {
@@ -33,11 +34,14 @@ export function CouplingMetricsInspector({
   onClose,
 }: CouplingMetricsInspectorProps) {
   const hasValue = metric?.value != null;
+  const taskId = metricTaskId(metric);
 
   return (
     <aside
       aria-label={`Coupling ${couplingId} inspector`}
-      className="flex flex-col gap-4 rounded-box border border-base-300 bg-base-100 p-4"
+      // Block flow, not a flex column: a capped flex column would shrink its overflow-hidden
+      // sections, such as the warnings, to slivers instead of scrolling.
+      className="min-w-0 space-y-4 rounded-box border border-base-300 bg-base-100 p-4 lg:max-h-[min(70vh,720px)] lg:overflow-y-auto"
     >
       <div className="flex items-start justify-between gap-2">
         <span className="badge badge-primary font-medium tabular-nums">
@@ -63,7 +67,7 @@ export function CouplingMetricsInspector({
         </p>
       </div>
 
-      <MetricInspectorFigure metric={metric} figureId={couplingId} />
+      <MetricInspectorTaskDetails metric={metric} figureId={couplingId} />
 
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn btn-sm" onClick={onOpenHistory}>
@@ -77,6 +81,11 @@ export function CouplingMetricsInspector({
           <GitBranch data-icon="inline-start" aria-hidden="true" />
           Lineage
         </LineageButton>
+        {taskId && (
+          <AppLink href={`/task-results/${encodeURIComponent(taskId)}`} className="btn btn-sm">
+            Result
+          </AppLink>
+        )}
       </div>
 
       <p className="flex items-center gap-1.5 text-xs text-base-content/60">

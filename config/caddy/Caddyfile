@@ -1,21 +1,29 @@
-# Browser entry point of the Docker Compose stack, published on UI_PORT: the UI at /,
-# the QDash API at /api and Prefect at /prefect. ui/Dockerfile builds this file,
-# Caddyfile.common and the built UI into the image of the caddy service.
-# config/caddy/entrypoint.sh writes /srv/runtime-config.js before Caddy starts.
+# Browser entry point of QDash: the UI at /, the QDash API at /api and Prefect at /prefect.
+# Two deployments run this file and Caddyfile.common unchanged:
+# - Docker Compose, published on UI_PORT. ui/Dockerfile builds both files and the built UI
+#   into the image of the caddy service; config/caddy/entrypoint.sh writes
+#   runtime-config.js before Caddy starts. The defaults below are the image's.
+# - `qdash server start`, whose managed Caddy (src/qdash/runtime/local_caddy.py) sets:
+#   QDASH_LISTEN_ADDR         site address, such as :5715. Leave out a host name, which
+#                             would make Caddy answer only requests for that Host.
+#   QDASH_LISTEN_HOST         interface to bind; empty binds every interface
+#   QDASH_STATIC_ROOT         directory of the built UI
+#   QDASH_RUNTIME_CONFIG_DIR  directory of runtime-config.js, when it is not beside the UI
 # TLS, when used, terminates in front of this proxy (for example Cloudflare Tunnel).
 {
 	admin off
 	auto_https off
+	default_bind {$QDASH_LISTEN_HOST}
 }
 
-:80 {
+{$QDASH_LISTEN_ADDR::80} {
 	import Caddyfile.common
 
 	# File names under /assets carry a content hash, so a browser keeps them for good.
 	# A missing asset (a chunk of an older build) answers 404, never the app page.
 	@assets path /assets/*
 	handle @assets {
-		root * /srv
+		root * "{$QDASH_STATIC_ROOT:/srv}"
 		@hashedFile file
 		header @hashedFile Cache-Control "public, max-age=31536000, immutable"
 		# ui/Dockerfile writes .zst and .gz files beside compressible assets; a browser that
@@ -25,14 +33,22 @@
 		}
 	}
 
+	# Only this one file of its directory is served: `qdash server start` keeps it with the
+	# run state of the instance. A changed setting reaches the next page load.
+	handle /runtime-config.js {
+		root * "{$QDASH_RUNTIME_CONFIG_DIR:/srv}"
+		header Cache-Control "no-store"
+		file_server
+	}
+
 	# Every other path is a file of the build, or a page of the app: index.html, whose
 	# router reads the path. `route` rewrites first, so the header sees the served file.
 	handle {
-		root * /srv
+		root * "{$QDASH_STATIC_ROOT:/srv}"
 		route {
 			try_files {path} /index.html
-			# A new build or a changed setting reaches the next page load.
-			@entry path / /index.html /runtime-config.js
+			# A new build reaches the next page load.
+			@entry path / /index.html
 			header @entry Cache-Control "no-store"
 			file_server
 		}

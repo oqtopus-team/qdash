@@ -93,7 +93,7 @@ class CheckT1(QbloxTask):
     )
 
     @override
-    def schedule_request(self, element: str, config: NativeConfig) -> ScheduleRequest:
+    def build_request(self, element: str, config: NativeConfig) -> ScheduleRequest:
         """Validate the delays and return the T1 request.
 
         Raises:
@@ -103,7 +103,7 @@ class CheckT1(QbloxTask):
         """
         delays_ns = check_delays_ns("delay_range", self.run_int_sweep("delay_range"))
         repetitions = check_count("repetitions", self.run_int("repetitions"))
-        readout = self.input_hz("readout_frequency")
+        readout = self.input_hz(params.readout_frequency)
         return ScheduleRequest(
             name=PROGRAM_NAME,
             element=element,
@@ -116,14 +116,20 @@ class CheckT1(QbloxTask):
             parameters={"repetitions": repetitions},
             inputs={
                 "readout_frequency_hz": self.frequency_hz(
-                    "readout_frequency", config, element, "readout"
+                    params.readout_frequency, config, element, "readout"
                 )
             },
         )
 
     @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        qblox = self.qblox_backend(backend)
+        request = self.build_request(qblox.resolve_element(qid), qblox.native_config)
+        return RunResult(raw_result=qblox.run_schedule(request))
+
+    @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Fit the decay and store T1, or reject a fit that cannot be trusted."""
         result = self.measurement(run_result)
@@ -158,5 +164,5 @@ class CheckT1(QbloxTask):
             )
         error = fit.errors["tau"]
         return self.accept_fit(
-            result, figure, fit, {"t1": (t1_us, None if error is None else error / _NS_PER_US)}
+            result, figure, fit, {params.t1: (t1_us, None if error is None else error / _NS_PER_US)}
         )

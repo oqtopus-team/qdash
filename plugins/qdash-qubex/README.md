@@ -9,16 +9,16 @@ It plugs into QDash through a `qdash.plugins` entry point like any other plugin.
 
 ## Install
 
-The base package holds only what the API imports, and the `backend` extra adds the Qubex library
+The base package holds only what the API imports, and the `worker` extra adds the Qubex library
 that the backend adapter and the tasks drive:
 
 | Install | Adds | Installed by |
 | --- | --- | --- |
-| `qdash-qubex` | The manifest, the `qubex-config` tree rules, and the unit rules | The `qubex` extra of `qdash-api`, and `qdash-qubex-emulator` |
-| `qdash-qubex[backend]` | The `qubex` library | The `qubex` extra of `qdash-workflow` |
+| `qdash-qubex` | The manifest, the `qubex-config` tree rules, and the unit rules | The `qubex` extra of `qdash-app`, and `qdash-qubex-emulator` |
+| `qdash-qubex[worker]` | The `qubex` library | The `worker` image of the root `Dockerfile`, when its extras include `qubex` |
 
-QDash core does not require the package: the root project, `qdash-api`, and `qdash-workflow` list
-it only in their `qubex` extra. The API and workflow images install that extra unless they are
+QDash core does not require the package: the root `qdash` project lists it only in its `qubex`
+extra. The API and workflow images install that extra unless they are
 built with `--build-arg API_UV_EXTRAS=""` or `--build-arg WORKFLOW_UV_EXTRAS=""`; an image built
 without it has neither plugin and serves only backends that other plugins or
 `config/app/plugins.yaml` provide.
@@ -51,7 +51,7 @@ line, or set `adapter: qdash_qubex.backend:QubexBackend` to keep an explicit ent
 | `qdash_qubex.units` | Unit conversion between QDash and Qubex | Same as `qdash_qubex.config` |
 | `qdash_qubex.reanalysis` | The `ReanalysisSpec` the manifest lists: the resonator and qubit spectroscopy analyzers behind the API's reanalysis endpoints | NumPy, SciPy, and Plotly, imported when the API first re-analyzes a figure |
 | `qdash_qubex.analysis` | The spectroscopy estimators (`analysis/spectroscopy/`) shared by the tasks and the reanalysis, and the other Qubex fits | NumPy, SciPy, and Plotly |
-| `qdash_qubex.backend` | `QubexBackend` (`adapter.py`) and its session helpers | The `qubex` library, imported when a session starts |
+| `qdash_qubex.backend` | `QubexBackend` (`adapter.py`), the `qubex` import boundary (`runtime.py`), and its session helpers | The `qubex` library, imported by `runtime.py` when a backend is constructed or a session starts |
 | `qdash_qubex.tasks` | The tasks, in one package per category, and `registry.py`, which lists them | The `qubex` library |
 | `templates/` | The flow templates and their `templates.json` index; a directory of source files the API reads, not a package it imports | `qdash.calibration` and `qdash.workflow`, when a flow runs |
 | `chip_templates/` | The QuEL-1 and QuEL-3 `config/` files and the `params/` YAML a new chip starts from, read by `chip_setup.py` | None; data files only |
@@ -77,7 +77,7 @@ parsing the sources of `qdash_qubex/tasks/`, and writes the emulator's catalog i
 rename, or change a task, regenerate the catalogs from the repository root:
 
 ```bash
-nix develop -c task generate-task-catalog
+mise exec -- task generate-task-catalog
 ```
 
 To add a task category, create its package under `tasks/` and list its tasks in
@@ -88,9 +88,9 @@ To add a task category, create its package under `tasks/` and list its tasks in
 Run the plugin's checks from the repository root:
 
 ```bash
-nix develop -c uv run --no-sync pytest plugins/qdash-qubex/tests -q -n auto --dist loadgroup
-nix develop -c uv run --no-sync ruff check plugins/qdash-qubex
-nix develop -c sh -c 'cd plugins/qdash-qubex && uv run --project ../.. ty check src tests'
+mise exec -- uv run --no-sync pytest plugins/qdash-qubex/tests -q -n auto --dist loadgroup
+mise exec -- uv run --no-sync ruff check plugins/qdash-qubex
+mise exec -- sh -c 'cd plugins/qdash-qubex && uv run --project ../.. ty check src tests'
 ```
 
 `task test`, `task ci-test`, and `task ci-typecheck` include these tests and the type check.

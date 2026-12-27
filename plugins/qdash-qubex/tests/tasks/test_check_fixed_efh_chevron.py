@@ -233,7 +233,7 @@ def test_rejection_keeps_both_figures(
     center = 4.72 if transition == "ef" else 4.44
     measurement = _result(transition, center + offset, center=center, ratio=ratio)
 
-    result = task.postprocess(backend, "exec-1", RunResult(raw_result=measurement), "0")
+    result = task.postprocess(backend, "0", RunResult(raw_result=measurement))
 
     assert result.validation_error is not None and error in result.validation_error
     figures = measurement.figures
@@ -260,7 +260,7 @@ def test_accepted_results_support_optional_calibration_writeback(
     frequency = 4.790137608156511 if transition == "ef" else 4.51613726529097
     # An estimate at the measured upper endpoint is accepted.
     measurement = _result(transition, frequency, center=frequency - 0.05)
-    result = task.postprocess(backend, "exec-1", RunResult(raw_result=measurement), "0")
+    result = task.postprocess(backend, "0", RunResult(raw_result=measurement))
     assert result.validation_error is None
     assert result.output_parameters[f"{transition}_frequency"].value == frequency
     if transition == "ef":

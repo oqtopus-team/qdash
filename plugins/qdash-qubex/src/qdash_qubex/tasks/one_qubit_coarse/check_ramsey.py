@@ -1,7 +1,9 @@
 import logging
+import math
 from functools import cached_property
 from typing import Any, ClassVar
 
+import numpy as np
 import plotly.graph_objects as go
 from qubex.measurement.measurement_defaults import (
     DEFAULT_INTERVAL,
@@ -31,6 +33,7 @@ from qdash_qubex.tasks._multiplexed.one_qubit import (
     has_label,
 )
 from qdash_qubex.tasks._runtime.figures import build_figures, figure_generation_warning
+from qdash_qubex.tasks._runtime.fit_quality import optional_r2, reports_fit_r2
 from qdash_qubex.tasks._runtime.output_units import from_ns
 from qdash_qubex.tasks.base import (
     QubexTask,
@@ -39,6 +42,26 @@ from qdash_qubex.tasks.base import (
 )
 
 module_logger = logging.getLogger(__name__)
+
+
+def _fringe_r2(result: Any) -> float | None:
+    """A fringe's R² as a float, NaN when it is not a finite number (a bool included)."""
+    return None if result is None else optional_r2(getattr(result, "r2", None))
+
+
+def _use_x_fringe(x_r2: float | None, y_r2: float | None, *, has_x_data: bool) -> bool:
+    """Whether the X fringe is selected: the higher finite R² wins, X on a tie.
+
+    Without a finite R² on either fringe, X is selected when it has data, so its missing
+    or invalid R² rejects the result.
+    """
+    x_valid = x_r2 is not None and math.isfinite(x_r2)
+    y_valid = y_r2 is not None and math.isfinite(y_r2)
+    if x_r2 is not None and y_r2 is not None and x_valid and y_valid:
+        return x_r2 >= y_r2
+    if x_valid or y_valid:
+        return x_valid
+    return has_x_data
 
 
 class CheckRamsey(QubexTask):
@@ -111,6 +134,7 @@ class CheckRamsey(QubexTask):
         params.t2_star,
     )
 
+    @override
     def get_progress_plan(self) -> ProgressPlan:
         """Return the progress range emitted by the Qubex Ramsey sweeps."""
         return ProgressPlan(2, 2)
@@ -171,8 +195,9 @@ class CheckRamsey(QubexTask):
         return fig
 
     @override
+    @reports_fit_r2
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Process the results of the task."""
         label = self.get_qubit_label(backend, qid)
@@ -226,8 +251,8 @@ class CheckRamsey(QubexTask):
         x_fit = self._refit(result_x, qid, refit_warnings)
         y_fit = self._refit(result_y, qid, refit_warnings)
 
-        x_r2 = result_x.r2 if result_x is not None and hasattr(result_x, "r2") else None
-        y_r2 = result_y.r2 if result_y is not None and hasattr(result_y, "r2") else None
+        x_r2 = _fringe_r2(result_x)
+        y_r2 = _fringe_r2(result_y)
 
         # Log R2 values for debugging
         logger.info("CheckRamsey fit results for Q%s:", qid)
@@ -251,23 +276,9 @@ class CheckRamsey(QubexTask):
         logger.info("  X-axis fit: %s", x_fit_status)
         logger.info("  Y-axis fit: %s", y_fit_status)
 
-        # Choose the best result:
-        # 1. If both succeed, prefer the one with higher R2
-        # 2. If only one succeeds, use that one
-        # 3. If neither succeeds, use the one with higher R2 (for figure saving)
-        #    and let the R2 check in TaskManager raise the error later
-        if x_fit_success and y_fit_success:
-            # Both succeeded - choose based on R2
-            use_x = x_r2 >= y_r2
-        elif x_fit_success:
-            use_x = True
-        elif y_fit_success:
-            use_x = False
-        else:
-            # Both failed - use the one with higher R2 for figure saving
-            # The error will be raised by TaskManager's R2 check after figures are saved.
-            # Default to X when either R2 is unavailable.
-            use_x = x_r2 >= y_r2 if x_r2 is not None and y_r2 is not None else True
+        # The fringe with the higher finite R² wins, so the axis selected here is the
+        # one whose R² ``fit_r2`` reports and QDash judges against the threshold.
+        use_x = _use_x_fringe(x_r2, y_r2, has_x_data=result_x is not None)
 
         # Use the selected result
         if use_x:
@@ -279,11 +290,7 @@ class CheckRamsey(QubexTask):
             selected_fit = y_fit
             selected_axis = "Y"
 
-        selected_r2 = (
-            x_r2
-            if use_x and x_r2 is not None
-            else (y_r2 if not use_x and y_r2 is not None else None)
-        )
+        selected_r2 = x_r2 if use_x else y_r2
         selected_r2_str = f"{selected_r2:.4f}" if selected_r2 is not None else "N/A"
         logger.info("  Selected axis: %s (R²=%s)", selected_axis, selected_r2_str)
 
@@ -306,12 +313,6 @@ class CheckRamsey(QubexTask):
             ramsey_frequency = selected_result.ramsey_freq
             ramsey_frequency_error = None
             t2_star_error = None
-        self.output_parameters["ramsey_frequency"].value = ramsey_frequency * 1000  # MHz
-        self.output_parameters["ramsey_frequency"].error = ramsey_frequency_error
-        self.output_parameters["qubit_frequency"].value = selected_result.bare_freq
-        self.output_parameters["t2_star"].value = from_ns(selected_result.t2, Unit.us)
-        self.output_parameters["t2_star"].error = t2_star_error
-        output_parameters = self.attach_execution_id(execution_id)
 
         # Always include all available figures (regardless of fit success)
         # Even if fits failed (low R2), the figures are still useful for debugging
@@ -327,11 +328,14 @@ class CheckRamsey(QubexTask):
             return figures
 
         figures, warnings = build_figures(make_figures, task_name=self.name, qid=qid)
-        raw_data = [selected_result.data]
-        return PostProcessResult(
-            output_parameters=output_parameters,
+        return self.accept(
+            outputs={
+                "ramsey_frequency": (ramsey_frequency * 1000, ramsey_frequency_error),  # MHz
+                "qubit_frequency": selected_result.bare_freq,
+                "t2_star": (from_ns(selected_result.t2, Unit.us), t2_star_error),
+            },
             figures=figures,
-            raw_data=raw_data,
+            raw_data=[selected_result.data],
             warnings=[*refit_warnings, *warnings],
         )
 
@@ -359,23 +363,23 @@ class CheckRamsey(QubexTask):
         label = self.get_qubit_label(backend, qid)
         with self.session_overrides(
             backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            readout_amplitude={label: self.inputs[params.readout_amplitude]},
             frequencies=self._control_frequency_override(backend, qid),
         ):
             result_y = exp.ramsey_experiment(
-                time_range=self.run_parameters["time_range"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
-                detuning=self.run_parameters["detuning"].get_value(),
+                time_range=np.asarray(self.run_sweep("time_range")),
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_int("interval"),
+                detuning=self.run_float("detuning"),
                 second_rotation_axis="Y",  # Default axis for Ramsey
                 spectator_state="0",
                 targets=label,
             )
             result_x = exp.ramsey_experiment(
-                time_range=self.run_parameters["time_range"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
-                detuning=self.run_parameters["detuning"].get_value(),
+                time_range=np.asarray(self.run_sweep("time_range")),
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_int("interval"),
+                detuning=self.run_float("detuning"),
                 second_rotation_axis="X",  # Default axis for Ramsey
                 spectator_state="0",
                 targets=label,
@@ -393,26 +397,7 @@ class CheckRamsey(QubexTask):
         if hasattr(result_y, "data"):
             logger.info("  Y-axis data keys: %s", list(result_y.data.keys()))
 
-        # Get R2 from both X and Y, and use the higher one
-        # This ensures that if one fit succeeds, the task is not marked as failed
-        x_r2 = None
-        y_r2 = None
-        if result_x.data and hasattr(result_x.data[label], "r2"):
-            x_r2 = result_x.data[label].r2
-        if result_y.data and hasattr(result_y.data[label], "r2"):
-            y_r2 = result_y.data[label].r2
-
-        # Choose the higher R2 value
-        if x_r2 is not None and y_r2 is not None:
-            r2 = max(x_r2, y_r2)
-        elif x_r2 is not None:
-            r2 = x_r2
-        elif y_r2 is not None:
-            r2 = y_r2
-        else:
-            r2 = None
-
-        return RunResult(raw_result=result, r2={qid: r2})
+        return RunResult(raw_result=result)
 
     @cached_property
     @override
@@ -425,7 +410,6 @@ class CheckRamsey(QubexTask):
             self,
             measure_group=self._measure_group,
             max_targets_per_acquisition=LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION,
-            group_r2=self._group_r2,
             missing_result=self._missing_result,
         )
 
@@ -440,10 +424,10 @@ class CheckRamsey(QubexTask):
         ):
             for axis in ("Y", "X"):
                 results[axis.lower()] = exp.ramsey_experiment(
-                    time_range=self.run_parameters["time_range"].get_value(),
-                    n_shots=self.run_parameters["shots"].get_value(),
-                    shot_interval=self.run_parameters["interval"].get_value(),
-                    detuning=self.run_parameters["detuning"].get_value(),
+                    time_range=np.asarray(self.run_sweep("time_range")),
+                    n_shots=self.run_int("shots"),
+                    shot_interval=self.run_int("interval"),
+                    detuning=self.run_float("detuning"),
                     second_rotation_axis=axis,
                     spectator_state="0",
                     targets=labels,
@@ -458,12 +442,16 @@ class CheckRamsey(QubexTask):
             return None
         return f"Qubex returned neither a Y nor an X fringe for {label}"
 
-    def _group_r2(self, backend: QubexBackend, qid: str, result: Any) -> float | None:
-        """The higher of the X and Y fringe R², as ``run`` reports it."""
+    @override
+    def fit_r2(self, backend: QubexBackend, qid: str, result: Any) -> float | None:
+        """The R² of the fringe ``postprocess`` selects, so one good fringe passes the task.
+
+        That is the higher finite R² of the X and Y fringes. Without a finite one, the X
+        fringe's R² when X has data: ``None`` when it reports none and NaN when it is not a
+        finite number, a bool included, so the result is refused.
+        """
         label = self.get_qubit_label(backend, qid)
-        values = [
-            float(data.r2)
-            for data in (result["x"].data.get(label), result["y"].data.get(label))
-            if data is not None and getattr(data, "r2", None) is not None
-        ]
-        return max(values) if values else None
+        x_data = result["x"].data.get(label)
+        x_r2 = _fringe_r2(x_data)
+        y_r2 = _fringe_r2(result["y"].data.get(label))
+        return x_r2 if _use_x_fringe(x_r2, y_r2, has_x_data=x_data is not None) else y_r2

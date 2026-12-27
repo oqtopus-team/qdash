@@ -123,7 +123,7 @@ class ServerServices:
         return MuxMapping.legacy()
 
     def workflow_settings(self) -> Mapping[str, Any]:
-        """The deployment's ``config/app/workflow.yaml`` settings."""
+        """The deployment's workflow settings (see ``ConfigLoader.load_workflow``)."""
         return ConfigLoader.load_workflow()
 
 

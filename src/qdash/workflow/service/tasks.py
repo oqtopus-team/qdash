@@ -1,41 +1,34 @@
-"""Default task lists for calibration workflows.
-
-This module defines the standard task lists used across calibration workflows.
-Import these lists instead of hardcoding task names in templates.
+"""Default task list for calibration workflows.
 
 Task Lists:
-    BRINGUP_TASKS: MUX-level bring-up tasks (resonator spectroscopy, etc.)
-    CHECK_1Q_TASKS: Basic 1Q characterization (run first)
-    FULL_1Q_TASKS_AFTER_CHECK: Advanced 1Q calibration (run after check)
-    FULL_1Q_TASKS: Complete 1Q task list (CHECK + AFTER_CHECK)
-    FULL_2Q_TASKS: Complete 2Q task list
+    BRINGUP_TASKS: MUX-level bring-up tasks (resonator spectroscopy, etc.), the
+        calls a ``BringUp`` step runs by default
+
+``OneQubit`` and ``TwoQubit`` steps have no default task list; each lists the
+``TaskCall`` entries it runs.
 
 Example:
-    from qdash.calibration import BringUp, MuxTargets, OneQubit
-    from qdash.workflow.service.tasks import CHECK_1Q_TASKS
+    from qdash.calibration import BringUp, MuxTargets, OneQubit, TaskCall
 
     session.run(
         targets=MuxTargets([0, 1, 2, 3]),
-        steps=[BringUp(), OneQubit(tasks=CHECK_1Q_TASKS)],
+        steps=[
+            BringUp(),
+            OneQubit(
+                tasks=[
+                    TaskCall(name="CheckRabi"),
+                    TaskCall(name="CreateHPIPulse"),
+                    TaskCall(name="CreatePIPulse"),
+                ]
+            ),
+        ],
     )
 """
 
-# The lists live in ``qdash.datamodel.calibration_pipeline`` so the API, which
+# The list lives in ``qdash.datamodel.calibration_pipeline`` so the API, which
 # validates declarative pipeline specs without a Prefect runtime, resolves a
-# step's default tasks exactly as the worker does. This module keeps the names
-# templates import.
-from qdash.datamodel.calibration_pipeline import (
-    BRINGUP_TASKS,
-    CHECK_1Q_TASKS,
-    FULL_1Q_TASKS,
-    FULL_1Q_TASKS_AFTER_CHECK,
-    FULL_2Q_TASKS,
-)
+# BringUp step's default tasks exactly as the worker does. This module keeps the
+# name templates import.
+from qdash.datamodel.calibration_pipeline import BRINGUP_TASKS
 
-__all__ = [
-    "BRINGUP_TASKS",
-    "CHECK_1Q_TASKS",
-    "FULL_1Q_TASKS",
-    "FULL_1Q_TASKS_AFTER_CHECK",
-    "FULL_2Q_TASKS",
-]
+__all__ = ["BRINGUP_TASKS"]

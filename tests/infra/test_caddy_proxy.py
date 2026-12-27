@@ -6,9 +6,8 @@ imports too. Mock UI, API and Prefect servers check routing and the Prefect acce
 The QDash API, served by the gunicorn command of compose.yaml, checks the redirects
 browsers get. The production Caddyfile serves a stand-in build of the UI from a local
 directory. These tests need a Caddy executable (``CADDY_BIN`` or ``caddy`` on ``PATH``)
-and skip without one. QDASH_API_UPSTREAM and QDASH_UI_UPSTREAM point Caddy at local
-ports, as compose.yaml and compose.dev-local.yaml point it at their servers; the Prefect
-service name and the /srv directory of the image are swapped for local ones.
+and skip without one. The Caddyfiles run unchanged, as in the image and in
+``qdash server start``: environment variables point them at local ports and directories.
 """
 
 import base64
@@ -17,7 +16,6 @@ import http.client
 import json
 import os
 import re
-import shlex
 import shutil
 import socket
 import subprocess
@@ -36,6 +34,14 @@ from typing_extensions import override
 
 from qdash.api.lib.prefect_access import is_prefect_read_request
 from qdash.api.services.flow.execution import _flow_run_url
+from qdash.cli import main as cli
+from qdash.runtime import port_lock
+from qdash.runtime.instance import InstanceLayout
+from qdash.runtime.local import http_ready
+from qdash.runtime.local_caddy import ProxyPlan, caddy_env, caddy_service, write_runtime_config
+from qdash.runtime.port_lock import PortLock, PortReservedError
+from qdash.runtime.server import gunicorn_argv
+from qdash.runtime.supervisor import ServiceSpec, StartupError
 
 # Module-scoped fixtures are built once per worker, so pytest-xdist's loadgroup keeps
 # this module's tests on one worker.
@@ -205,30 +211,28 @@ class MockHandler(BaseHTTPRequestHandler):
             self.wfile.write(data)
 
 
-def write_local_caddyfiles(
-    directory: Path,
-    caddyfile: Path,
-    port: int,
-    upstreams: dict[str, int],
-    static_root: Path | None = None,
-) -> Path:
-    """Copy a Caddyfile and the routes it imports, listening and proxying locally."""
-    replacements = {
-        caddyfile.name: {
-            # Any Host header, as through a tunnel, but listen on loopback only.
-            ":80 {": f"http://:{port} {{\n\tbind 127.0.0.1",
-        },
-        "Caddyfile.common": {"prefect-server:4200": f"127.0.0.1:{upstreams['prefect']}"},
+def caddy_environment(
+    port: int, upstreams: dict[str, int], *, static_root: Path | None = None
+) -> dict[str, str]:
+    """Return the variables that point a Caddyfile at local ports and directories.
+
+    The container sets only the API and UI upstreams; the rest replaces the image's defaults,
+    which ``test_caddyfile_defaults_are_those_of_the_image`` checks.
+    """
+    env = {
+        "QDASH_LISTEN_ADDR": f":{port}",
+        "QDASH_LISTEN_HOST": "127.0.0.1",
+        "QDASH_API_UPSTREAM": f"127.0.0.1:{upstreams['api']}",
+        "QDASH_UI_UPSTREAM": f"127.0.0.1:{upstreams['ui']}",
+        "QDASH_PREFECT_UPSTREAM": f"127.0.0.1:{upstreams['prefect']}",
     }
     if static_root is not None:
-        replacements[caddyfile.name]["root * /srv"] = f"root * {static_root}"
-    for name, swaps in replacements.items():
-        text = (CADDY_DIR / name).read_text()
-        for compose_address, local_address in swaps.items():
-            assert compose_address in text, (name, compose_address)
-            text = text.replace(compose_address, local_address)
-        (directory / name).write_text(text)
-    return directory / caddyfile.name
+        # As entrypoint.sh, which writes runtime-config.js beside the UI.
+        env |= {
+            "QDASH_STATIC_ROOT": str(static_root),
+            "QDASH_RUNTIME_CONFIG_DIR": str(static_root),
+        }
+    return env
 
 
 def caddy_executable() -> str:
@@ -286,19 +290,19 @@ def caddy_proxy(
     *,
     caddyfile: Path = DEV_CADDYFILE,
     static_root: Path | None = None,
+    extra_env: dict[str, str] | None = None,
 ) -> Generator[int, None, None]:
     """Run Caddy with a repository Caddyfile in front of local upstreams."""
     caddy = caddy_executable()
     port = free_port()
-    config = write_local_caddyfiles(tmp_path, caddyfile, port, upstreams, static_root)
     env = {
+        **caddy_environment(port, upstreams, static_root=static_root),
         "CLIENT_URL": client_url,
-        "QDASH_API_UPSTREAM": f"127.0.0.1:{upstreams['api']}",
-        "QDASH_UI_UPSTREAM": f"127.0.0.1:{upstreams['ui']}",
         "XDG_CONFIG_HOME": str(tmp_path / "config"),
         "XDG_DATA_HOME": str(tmp_path / "data"),
+        **(extra_env or {}),
     }
-    command = [caddy, "run", "--config", str(config), "--adapter", "caddyfile"]
+    command = [caddy, "run", "--config", str(caddyfile), "--adapter", "caddyfile"]
     with running(command, port, tmp_path / "caddy.log", env):
         yield port
 
@@ -324,19 +328,6 @@ def caddy(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Any]]:
             server.server_close()
 
 
-def server_command(command: str | list[str]) -> list[str]:
-    """Return the server part of a Compose command, without the steps that run before it.
-
-    The api service runs ``sh -c "<migrations> && exec gunicorn ..."``; only the gunicorn
-    command is kept, so these tests never migrate a database. A plain string or list
-    command is returned as its arguments.
-    """
-    arguments = shlex.split(command) if isinstance(command, str) else list(command)
-    if arguments[:2] == ["sh", "-c"] and len(arguments) == 3:
-        arguments = shlex.split(arguments[2].rsplit("&&", 1)[-1])
-    return arguments[1:] if arguments[:1] == ["exec"] else arguments
-
-
 def compose_environment(service: dict[str, Any]) -> dict[str, str]:
     """Return a Compose service's environment, written as a mapping or as KEY=VALUE items."""
     environment = service.get("environment") or {}
@@ -350,45 +341,21 @@ def compose_defaults(argument: str) -> str:
     return re.sub(r"\$\{\w+:-([^}]*)\}", r"\1", argument)
 
 
-def compose_server_command() -> list[str]:
-    """Return compose.yaml's api server command with unset variables at their defaults."""
+def compose_server_argv() -> list[str]:
+    """The gunicorn command compose.yaml's api service execs, with unset variables at defaults."""
     compose = yaml.safe_load((REPO_ROOT / "compose.yaml").read_text())
-    return [compose_defaults(a) for a in server_command(compose["services"]["api"]["command"])]
+    program, *arguments = [compose_defaults(a) for a in compose["services"]["api"]["command"]]
+    assert program == "qdash"
+    return gunicorn_argv(cli._server_options(cli._parser().parse_args(arguments)))
 
 
 def compose_api_command(module: str, port: int) -> list[str]:
-    """Return the api service command of compose.yaml for a local app module and port."""
-    command = compose_server_command()
-    assert command[:2] == ["gunicorn", "main:app"], command
-    local: list[str] = [sys.executable, "-m", "gunicorn", module]
-    arguments = iter(command[2:])
-    for argument in arguments:
-        if argument == "--reload":
-            continue
-        if argument in {"--workers", "--bind"}:
-            next(arguments)
-            local += [argument, "1" if argument == "--workers" else f"127.0.0.1:{port}"]
-            continue
-        local.append(argument)
-    return local
-
-
-@pytest.mark.parametrize(
-    "command",
-    [
-        "gunicorn main:app --bind :5715",
-        ["gunicorn", "main:app", "--bind", ":5715"],
-        [
-            "sh",
-            "-c",
-            "python -m qdash.dbmodel.migration run --execute && exec gunicorn main:app --bind :5715",
-        ],
-    ],
-    ids=["string", "list", "shell-with-migrations"],
-)
-def test_server_command_keeps_only_the_server(command: str | list[str]) -> None:
-    """These tests run compose.yaml's server, never the migrations that precede it."""
-    assert server_command(command) == ["gunicorn", "main:app", "--bind", ":5715"]
+    """That gunicorn command, without the migrations, for a local app module and port."""
+    command = compose_server_argv()
+    assert command[:2] == ["gunicorn", "qdash.api.main:app"], command
+    command[command.index("--workers") + 1] = "1"
+    command[command.index("--bind") + 1] = f"127.0.0.1:{port}"
+    return [sys.executable, "-m", "gunicorn", module, *command[2:]]
 
 
 def test_compose_api_command_runs_one_local_gunicorn_worker() -> None:
@@ -399,16 +366,15 @@ def test_compose_api_command_runs_one_local_gunicorn_worker() -> None:
     assert command[command.index("--workers") + 1] == "1"
     assert command[command.index("--bind") + 1] == "127.0.0.1:8123"
     assert "--forwarded-allow-ips=*" in command
-    assert not [argument for argument in command if "migration" in argument]
 
 
 def test_compose_api_server_runs_without_reload_at_info_level() -> None:
     """The deployed API neither watches files nor logs at debug unless configured to."""
     compose = yaml.safe_load((REPO_ROOT / "compose.yaml").read_text())
-    raw = server_command(compose["services"]["api"]["command"])
-    command = compose_server_command()
+    raw = compose["services"]["api"]["command"]
+    command = compose_server_argv()
 
-    assert "--reload" not in command
+    assert "--reload" not in raw
     assert raw[raw.index("--workers") + 1] == "${API_WORKERS:-4}"
     assert raw[raw.index("--log-level") + 1] == "${API_LOG_LEVEL:-info}"
     assert command[command.index("--workers") + 1] == "4"
@@ -417,7 +383,7 @@ def test_compose_api_server_runs_without_reload_at_info_level() -> None:
 
 def test_compose_defaults_resolves_unset_variables() -> None:
     assert compose_defaults(":${API_PORT:-5715}") == ":5715"
-    assert compose_defaults("--forwarded-allow-ips=*") == "--forwarded-allow-ips=*"
+    assert compose_defaults("*") == "*"
 
 
 def test_compose_environment_reads_mappings_and_lists() -> None:
@@ -824,8 +790,9 @@ def test_websockets_are_gated_by_direction(proxy: dict[str, Any]) -> None:
     [
         # The Sidebar's Prefect link.
         "/prefect/dashboard",
-        # The flow run links of QDash executions.
-        _flow_run_url("", DEPLOYMENT_ID),
+        # The flow run links of QDash executions, under the /prefect path that
+        # Settings.prefect_public_url names behind the Compose proxy.
+        _flow_run_url("/prefect", DEPLOYMENT_ID),
     ],
 )
 def test_prefect_pages_load_on_direct_navigation(
@@ -1173,3 +1140,272 @@ def test_spa_keeps_the_shared_routes(spa_proxy: dict[str, Any]) -> None:
     status, headers, _body = request(spa_proxy, "/task-knowledge/CheckRabi?tab=notes")
     assert status == 308
     assert headers["Location"] == "/knowledge/CheckRabi?tab=notes"
+
+
+def adapted(caddyfile: Path, tmp_path: Path, env: dict[str, str]) -> dict[str, Any]:
+    """Return the JSON configuration Caddy derives from a Caddyfile and ``env`` alone."""
+    result = subprocess.run(  # noqa: S603 - the caddy under test with fixed arguments
+        [caddy_executable(), "adapt", "--config", str(caddyfile), "--adapter", "caddyfile"],
+        env={"HOME": str(tmp_path), **env},
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    return json.loads(result.stdout)["apps"]["http"]["servers"]["srv0"]
+
+
+def values_of(node: Any, key: str) -> set[str]:
+    """Return every string stored under ``key`` anywhere in ``node``."""
+    found: set[str] = set()
+    children: list[Any] = [node]
+    while children:
+        child = children.pop()
+        if isinstance(child, dict):
+            if isinstance(child.get(key), str):
+                found.add(str(child[key]))
+            children.extend(child.values())
+        elif isinstance(child, list):
+            children.extend(child)
+    return found
+
+
+@pytest.mark.parametrize("caddyfile", [SPA_CADDYFILE, DEV_CADDYFILE], ids=lambda path: path.name)
+def test_caddyfile_defaults_are_those_of_the_image(tmp_path: Path, caddyfile: Path) -> None:
+    """With only the variables compose.yaml sets, Caddy serves /srv on every interface's :80."""
+    env = {"QDASH_API_UPSTREAM": "api:5715", "QDASH_UI_UPSTREAM": "ui:5713"}
+    config = adapted(caddyfile, tmp_path, env)
+
+    assert config["listen"] == [":80"]
+    assert values_of(config, "root") == ({"/srv"} if caddyfile == SPA_CADDYFILE else set())
+    dials = values_of(config, "dial")
+    assert {"api:5715", "prefect-server:4200", "agent-runtime:8002"} <= dials
+
+
+@pytest.fixture(scope="module")
+def native_proxy(tmp_path_factory: pytest.TempPathFactory) -> Iterator[dict[str, Any]]:
+    """Start the production Caddyfile with the environment ``qdash server start`` gives it.
+
+    The home and the UI directory have a space in their path, as under macOS's
+    ``Application Support``, and the UI directory is read-only, as in an installed wheel.
+    """
+    base = tmp_path_factory.mktemp("native instance")
+    caddy_executable()
+    web = base / "read only web"
+    web.mkdir()
+    (web / "index.html").write_bytes(INDEX_HTML)
+    # A wheel's UI has no runtime-config.js; this one must never be served.
+    (web / "runtime-config.js").write_bytes(RUNTIME_CONFIG)
+    web.chmod(0o555)
+    layout = InstanceLayout(base / "home dir")
+    layout.create()
+    layout.state_file.write_text('{"secret": true}')
+    write_runtime_config(layout, {"ENV": "native"})
+    servers = {name: MockServer(("127.0.0.1", 0), MockHandler) for name in ("api", "prefect")}
+    for name, server in servers.items():
+        server.daemon_threads = True
+        server.seen = Seen(name)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+    port = free_port()
+    env = caddy_env(
+        {},
+        layout,
+        host="127.0.0.1",
+        port=port,
+        api_port=servers["api"].server_port,
+        prefect_port=servers["prefect"].server_port,
+        ui_dir=web,
+        vite_port=None,
+    )
+    command = [caddy_executable(), "run", "--config", str(SPA_CADDYFILE), "--adapter", "caddyfile"]
+    try:
+        with running(command, port, base / "caddy.log", env):
+            yield {"port": port, "seen": {name: s.seen for name, s in servers.items()}}
+    finally:
+        web.chmod(0o755)
+        for server in servers.values():
+            server.shutdown()
+            server.server_close()
+
+
+def test_native_serves_the_ui_and_the_runtime_config_of_the_instance(
+    native_proxy: dict[str, Any],
+) -> None:
+    status, headers, body = request(native_proxy, "/execution/chip-1")
+    assert (status, body, headers["Cache-Control"]) == (200, INDEX_HTML, "no-store")
+
+    status, headers, body = request(native_proxy, "/runtime-config.js")
+    assert status == 200
+    assert b'"env":"native"' in body
+    assert headers["Cache-Control"] == "no-store"
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["/server.json", "/run/server.json", "/runtime-config.js/../server.json", "/server.lock"],
+)
+def test_native_never_serves_the_run_directory(native_proxy: dict[str, Any], path: str) -> None:
+    """runtime-config.js shares its directory with the state file of the instance."""
+    _status, _headers, body = request(native_proxy, path)
+    assert b"secret" not in body
+
+
+def test_native_routes_the_api_and_prefect_to_the_instance(native_proxy: dict[str, Any]) -> None:
+    status, _headers, body = request(native_proxy, "/api/auth/me")
+    assert (status, json.loads(body)["service"]) == (200, "api")
+
+    status, headers, _body = request(
+        native_proxy, "/prefect/dashboard", headers={"Accept": "text/html"}
+    )
+    assert (status, headers["Location"]) == (302, "/login")
+    admin = {"Cookie": "access_token=admin"}
+    status, _headers, body = request(native_proxy, "/prefect/api/health", headers=admin)
+    assert status == 200
+    assert json.loads(body)["service"] == "prefect"
+    assert json.loads(body)["path"] == "/api/health"
+
+
+def test_native_sends_mcp_requests_to_its_own_api(native_proxy: dict[str, Any]) -> None:
+    """Without an Agent Runtime, a bearer token must not reach another host."""
+    _status, _headers, body = request(native_proxy, "/mcp")
+    assert json.loads(body)["service"] == "api"
+
+
+@pytest.mark.parametrize("host", ["localhost", "127.0.0.1", "qdash.example.com"])
+def test_native_answers_any_host_header(native_proxy: dict[str, Any], host: str) -> None:
+    """A TLS proxy in front of the instance forwards its own host name."""
+    status, _headers, body = request(native_proxy, "/", headers={"Host": host})
+    assert (status, body) == (200, INDEX_HTML)
+
+
+@pytest.mark.parametrize(
+    ("host", "listen"),
+    [("127.0.0.1", "127.0.0.1:5715"), ("0.0.0.0", "0.0.0.0:5715"), ("::1", "[::1]:5715")],  # noqa: S104
+)
+@pytest.mark.parametrize("caddyfile", [SPA_CADDYFILE, DEV_CADDYFILE], ids=lambda path: path.name)
+def test_native_binds_only_the_chosen_interface(
+    tmp_path: Path, caddyfile: Path, host: str, listen: str
+) -> None:
+    env = caddy_env(
+        {},
+        InstanceLayout(tmp_path),
+        host=host,
+        port=5715,
+        api_port=6715,
+        prefect_port=4200,
+        ui_dir=None,
+        vite_port=5713,
+    )
+    config = adapted(caddyfile, tmp_path, env)
+    assert config["listen"] == [listen]
+    # A site address with a host would add a host matcher and answer only that Host.
+    assert '"host": [' not in json.dumps(config)
+
+
+@pytest.mark.parametrize("dev", [False, True], ids=["built-ui", "vite"])
+def test_two_homes_never_share_a_public_port(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dev: bool
+) -> None:
+    """Both instances prepare before either Caddy listens, with no directory in common."""
+    monkeypatch.setattr(port_lock, "LOCKS_PARENT", tmp_path)
+    with _two_instances(tmp_path, dev=dev) as (port, specs):
+        first, second = (spec.before_start for spec in specs)
+        assert first is not None
+        assert second is not None
+        first()
+        with _running(specs[0]) as process:
+            assert _becomes_ready(specs[0], process)
+            with pytest.raises(PortReservedError, match=f"port {port} is already in use"):
+                second()
+
+
+def test_readiness_detects_a_caddy_the_reservation_missed(tmp_path: Path) -> None:
+    """Without a common lock directory both Caddys run (``SO_REUSEPORT``); one start fails."""
+    with _two_instances(tmp_path, separate_locks=True) as (_port, specs):
+        for spec in specs:
+            assert spec.before_start is not None
+            spec.before_start()
+        with _running(specs[0]) as first, _running(specs[1]) as second:
+            ready = [_becomes_ready(specs[0], first), _becomes_ready(specs[1], second)]
+        assert ready.count(True) <= 1
+
+
+def test_without_caddy_no_mock_server_is_started(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("CADDY_BIN", raising=False)
+    monkeypatch.setattr(shutil, "which", lambda _name: None)
+    started: list[object] = []
+    monkeypatch.setattr(sys.modules[__name__], "MockServer", lambda *args: started.append(args))
+    with pytest.raises(pytest.skip.Exception), _two_instances(tmp_path):
+        pytest.fail("the block must not run")
+    assert started == []
+
+
+@contextmanager
+def _two_instances(
+    tmp_path: Path, *, dev: bool = False, separate_locks: bool = False
+) -> Generator[tuple[int, list[ServiceSpec]]]:
+    """Caddy of two instances with their own home, cache, and API, on one public port."""
+    # Before any server starts: without Caddy this skips, and nothing would stop them.
+    caddy = Path(caddy_executable())
+    port = free_port()
+    specs = []
+    apis = []
+    for name in ("a", "b"):
+        api = MockServer(("127.0.0.1", 0), MockHandler)
+        api.daemon_threads = True
+        api.seen = Seen(name)
+        threading.Thread(target=api.serve_forever, daemon=True).start()
+        apis.append(api)
+        layout = InstanceLayout(tmp_path / name)
+        layout.create()
+        specs.append(
+            caddy_service(
+                ProxyPlan(caddy, "test", DEV_CADDYFILE if dev else SPA_CADDYFILE),
+                layout,
+                base_env={"HOME": str(layout.home), "XDG_CACHE_HOME": str(layout.home / "cache")},
+                host="127.0.0.1",
+                public_url=f"http://127.0.0.1:{port}",
+                port=port,
+                api_port=api.server_port,
+                prefect_port=1,
+                ui_dir=None,
+                vite_port=api.server_port if dev else None,
+                ready=http_ready,
+                port_lock=PortLock(port, tmp_path / f"locks-{name}") if separate_locks else None,
+            )
+        )
+    try:
+        yield port, specs
+    finally:
+        for api in apis:
+            api.shutdown()
+            api.server_close()
+
+
+@contextmanager
+def _running(spec: ServiceSpec) -> Generator[subprocess.Popen[bytes]]:
+    process = subprocess.Popen(  # noqa: S603 - the caddy under test with fixed arguments
+        spec.argv, env=spec.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    )
+    try:
+        yield process
+    finally:
+        process.terminate()
+        process.wait(10)
+
+
+def _becomes_ready(spec: ServiceSpec, process: subprocess.Popen[bytes]) -> bool:
+    """Poll as the supervisor does: False when Caddy exits or a foreign one answers."""
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            return False
+        try:
+            if spec.ready():
+                return True
+        except StartupError:
+            return False
+        time.sleep(0.1)
+    pytest.fail("neither ready nor refused")

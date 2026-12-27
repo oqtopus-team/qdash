@@ -94,17 +94,17 @@ class ReadoutClassification(QubexTask):
     )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
-        "shots": RunParameterSpec(
-            unit=Unit.au,
-            value_type="int",
-            default=CALIBRATION_SHOTS,
-            description="Number of shots",
-        ),
         "interval": RunParameterSpec(
             unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval",
+        ),
+        "shots": RunParameterSpec(
+            unit=Unit.au,
+            value_type="int",
+            default=CALIBRATION_SHOTS,
+            description="Number of shots",
         ),
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
@@ -175,35 +175,25 @@ class ReadoutClassification(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
-        self.output_parameters["average_readout_fidelity"].value = result[
-            "average_readout_fidelity"
-        ][label]
-        self.output_parameters["readout_fidelity_0"].value = result["readout_fidelities"][label][0]
-        self.output_parameters["readout_fidelity_1"].value = result["readout_fidelities"][label][1]
-        output_parameters = self.attach_execution_id(execution_id)
+        outputs = {
+            "average_readout_fidelity": result["average_readout_fidelity"][label],
+            "readout_fidelity_0": result["readout_fidelities"][label][0],
+            "readout_fidelity_1": result["readout_fidelities"][label][1],
+        }
         validation_error = first_validation_error(
-            finite_value_error(
-                self.output_parameters["average_readout_fidelity"].value,
-                f"ReadoutClassification average_readout_fidelity for {label}",
-                minimum=0.0,
-                maximum=1.0,
-            ),
-            finite_value_error(
-                self.output_parameters["readout_fidelity_0"].value,
-                f"ReadoutClassification readout_fidelity_0 for {label}",
-                minimum=0.0,
-                maximum=1.0,
-            ),
-            finite_value_error(
-                self.output_parameters["readout_fidelity_1"].value,
-                f"ReadoutClassification readout_fidelity_1 for {label}",
-                minimum=0.0,
-                maximum=1.0,
-            ),
+            *(
+                finite_value_error(
+                    value,
+                    f"ReadoutClassification {name} for {label}",
+                    minimum=0.0,
+                    maximum=1.0,
+                )
+                for name, value in outputs.items()
+            )
         )
 
         def make_figures() -> list[go.Figure]:
@@ -216,18 +206,15 @@ class ReadoutClassification(QubexTask):
             return [self.plot_section_from_result(backend, result, qid), prep0_fig, prep1_fig]
 
         figures, warnings = build_figures(make_figures, task_name=self.name, qid=qid)
-        return PostProcessResult(
-            output_parameters=output_parameters,
-            figures=figures,
-            validation_error=validation_error,
-            warnings=warnings,
-        )
+        if validation_error is not None:
+            return self.reject(validation_error, figures=figures, warnings=warnings)
+        return self.accept(outputs=outputs, figures=figures, warnings=warnings)
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, backend: QubexBackend, qid: str, run_result: RunResult) -> list[Any]:
         """Persist a per-task snapshot of the trained classifier as a NetCDF artifact."""
         return [
-            *super().extract_raw_data(run_result),
+            *super().extract_raw_data(backend, qid, run_result),
             *extract_state_classifier_raw_data(run_result.raw_result),
         ]
 
@@ -237,14 +224,14 @@ class ReadoutClassification(QubexTask):
         label = self.get_qubit_label(backend, qid)
         with self.session_overrides(
             backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            readout_amplitude={label: self.inputs[params.readout_amplitude]},
         ):
             result = exp.build_classifier(
                 targets=label,
                 save_dir=exp.classifier_dir,
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
-                readout_duration=self.run_parameters["readout_duration"].get_value(),
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_int("interval"),
+                readout_duration=self.run_float("readout_duration"),
             )
         self.save_calibration(backend)
         return RunResult(raw_result=result)
@@ -271,9 +258,9 @@ class ReadoutClassification(QubexTask):
                 # Each accepted qubit's classifier is saved on its own afterwards, so a
                 # failed save fails that qubit instead of the measured group.
                 save_classifier=False,
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
-                readout_duration=self.run_parameters["readout_duration"].get_value(),
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_int("interval"),
+                readout_duration=self.run_float("readout_duration"),
                 # Without it Qubex measures the targets one after another.
                 simultaneous=True,
             )

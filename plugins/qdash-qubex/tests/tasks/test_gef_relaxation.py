@@ -204,12 +204,7 @@ def test_run_rejects_invalid_options(name: str, value: Any, message: str) -> Non
 def test_postprocess_publishes_directional_times_in_microseconds() -> None:
     result = _result()
 
-    processed = _task().postprocess(
-        cast("Any", object()),
-        "exec",
-        _run_result(result),
-        "0",
-    )
+    processed = _task().postprocess(cast("Any", object()), "0", _run_result(result))
 
     assert processed.validation_error is None
     assert processed.output_parameters["t1"].value == 100.0
@@ -218,9 +213,6 @@ def test_postprocess_publishes_directional_times_in_microseconds() -> None:
     assert processed.output_parameters["t1_fe"].error == 1.5
     assert processed.output_parameters["t1_fg"].value == 240.0
     assert processed.output_parameters["t1_fg"].error == 5.0
-    assert all(
-        parameter.execution_id == "exec" for parameter in processed.output_parameters.values()
-    )
     assert processed.figures == [
         result.figures["Q00/populations"],
         result.figures["Q00/rates"],
@@ -238,12 +230,7 @@ def test_postprocess_publishes_directional_times_in_microseconds() -> None:
     ],
 )
 def test_postprocess_rejects_failed_or_unusable_estimates(result: Any, message: str) -> None:
-    processed = _task().postprocess(
-        cast("Any", object()),
-        "exec",
-        _run_result(result),
-        "0",
-    )
+    processed = _task().postprocess(cast("Any", object()), "0", _run_result(result))
 
     assert processed.output_parameters == {}
     assert processed.validation_error is not None
@@ -251,7 +238,7 @@ def test_postprocess_rejects_failed_or_unusable_estimates(result: Any, message: 
 
 
 def test_extract_raw_data_round_trips_processed_results(tmp_path: Any) -> None:
-    artifact = _task().extract_raw_data(_run_result())[0]
+    artifact = _task().extract_raw_data(cast("Any", object()), "0", _run_result())[0]
 
     assert isinstance(artifact, GEFRelaxationData)
     assert not hasattr(artifact, "raw_data")

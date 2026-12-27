@@ -124,10 +124,14 @@ def check_required_raw_data(owner: str, source: str, items: Sequence[object]) ->
 
 
 def check_batch_raw_data(
-    owner: str, extracted: object, qids: Sequence[str], *, require: bool
+    owner: str,
+    extracted: object,
+    qids: Sequence[str],
+    *,
+    require: bool,
+    source: str = "batch_runner.extract_raw_data()",
 ) -> None:
-    """Assert that ``extract_batch_raw_data()`` maps each qid to raw data QDash can save."""
-    source = "extract_batch_raw_data()"
+    """Assert that a batch's raw data extraction maps each qid to raw data QDash can save."""
     if not isinstance(extracted, Mapping):
         fail(f"{owner} {source} returned {type(extracted).__name__}, not a mapping of qid to list")
     unknown = sorted(str(key) for key in extracted if key not in qids)

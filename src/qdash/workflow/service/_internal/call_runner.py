@@ -402,7 +402,7 @@ def batch_preflight_problems(
 ) -> list[str]:
     """Reasons the batch path cannot run the plan, found before any hardware work.
 
-    ``batch_tasks`` maps each task name to whether it implements ``batch_run``.
+    ``batch_tasks`` maps each task name to whether it provides a ``batch_runner``.
     Batch execution measures every qubit together, so per-call calibration input
     overrides are not supported there, from the call or from the per-task defaults.
     """
@@ -742,7 +742,7 @@ def run_mux_chunk_calls(
     """Run the calls of several MUX groups call by call in one session.
 
     Each call waits for the previous call of every group. A call whose id is in
-    ``cross_mux_call_ids`` (a MUX-level task with ``batch_run``) runs once with
+    ``cross_mux_call_ids`` (a MUX-level task with a ``batch_runner``) runs once with
     ``execute_task_batch`` over the qubits of all groups that run it, which are
     the MUX representatives. It stays a batch even when a single representative
     is left, because only the batch fans each representative's result out to just
@@ -756,7 +756,7 @@ def run_mux_chunk_calls(
     distributed run.
 
     A call whose id is in ``cross_mux_qubit_call_ids`` (a qubit-level task with
-    ``batch_run``) runs once over the active qubits of every group, without any
+    a ``batch_runner``) runs once over the active qubits of every group, without any
     fan-out, and retries MUX by MUX when that batch raises (see
     :func:`_run_cross_mux_qubit_batch_call`). A qubit it fails stops only itself
     for the later calls. Every other call runs group by group as

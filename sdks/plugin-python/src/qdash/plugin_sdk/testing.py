@@ -60,7 +60,7 @@ from qdash.plugin_sdk.figures import PNG_SIGNATURE, FigureArtifact, figure_image
 from qdash.plugin_sdk.manifest import BackendCapability, BackendManifest
 from qdash.plugin_sdk.parameters import OutputParameterModel, TaskTypes
 from qdash.plugin_sdk.plugin import KnowledgeSpec, PluginSpec
-from qdash.plugin_sdk.results import PostProcessResult, PreProcessResult, RunResult
+from qdash.plugin_sdk.results import PostProcessResult, RunResult
 from qdash.plugin_sdk.task import BaseTask
 
 if TYPE_CHECKING:
@@ -567,7 +567,6 @@ def assert_task_conforms(
     backend: BaseBackend | None = None,
     qid: str = "0",
     run_execution: bool = True,
-    execution_id: str = "conformance",
     run_batch: bool = True,
     require_raw_data: bool = False,
 ) -> PostProcessResult | None:
@@ -578,9 +577,10 @@ def assert_task_conforms(
     must hold one parameter model per declaration.
 
     With a connected ``backend`` and ``run_execution``, the task runs through the steps the
-    QDash executor calls for one qid: ``preprocess``, ``resolve_run_parameters``,
-    ``prepare_run``, the ``before_task_run`` of the backend's ``BeforeTaskRunHook``, ``run``, ``extract_raw_data``, and
-    ``postprocess``. Each must return its result type, the result must carry no
+    QDash executor calls for one qid: ``resolve_inputs``, ``resolve_run_parameters``,
+    ``prepare_run``, the ``before_task_run`` of the backend's ``BeforeTaskRunHook``, ``run``,
+    ``extract_raw_data``, and ``postprocess``. ``resolve_inputs`` must return ``None`` and
+    every other step its result type, the result must carry no
     ``validation_error``, and every figure must be one QDash can save: a Plotly figure, a
     ``FigureArtifact`` (PNG, SVG, WebP, or JPEG image and/or Plotly JSON), a Plotly JSON
     mapping, PNG ``bytes``, or an object with ``savefig()``.
@@ -592,12 +592,12 @@ def assert_task_conforms(
     NetCDF write that fails because netCDF4 is missing skips the check. With
     ``require_raw_data``, ``extract_raw_data`` must return at least one item, as a
     measurement task that saves its data before postprocessing does. With ``run_batch``, a
-    task that supports batch runs also runs its ``batch_runner`` (or, without one, its
-    ``batch_run``) once on ``[qid]`` (a ``batch_run`` that raises ``NotImplementedError`` is
-    skipped), and the batch raw data extraction must map that qid to raw data under the
-    same rules. The batch result is then postprocessed for that qid as the executor does,
-    by the runner's ``postprocess`` or, when it returns ``None`` or there is no runner, by
-    the task's ``postprocess``, and must pass the same checks as the single-qid result.
+    task that supports batch runs also runs its ``batch_runner`` once on ``[qid]``, and the
+    batch raw data extraction (the runner's ``extract_raw_data`` or, when it returns
+    ``None``, the task's) must map that qid to raw data under the same rules. The batch
+    result is then postprocessed for that qid as the executor does, by the runner's
+    ``postprocess`` or, when it returns ``None``, by the task's ``postprocess``, and must
+    pass the same checks as the single-qid result.
 
     Returns:
         The ``PostProcessResult`` when the task ran, otherwise ``None``.
@@ -616,10 +616,11 @@ def assert_task_conforms(
         f"{owner} runs on backend {task_cls.backend!r}, whose results backend "
         f"{backend.name!r} does not persist",
     )
-    pre = task.preprocess(backend, qid)
+    resolved = task.resolve_inputs(backend, qid)
     _check(
-        isinstance(pre, PreProcessResult),
-        f"{owner} preprocess() returned {type(pre).__name__}, not a PreProcessResult",
+        resolved is None,
+        f"{owner} resolve_inputs() returned {type(resolved).__name__}; it must return None "
+        "and leave the resolved inputs in input_parameters",
     )
     task.resolve_run_parameters(backend, qid)
     task.prepare_run(backend, qid)
@@ -631,20 +632,15 @@ def assert_task_conforms(
         isinstance(run_result, RunResult),
         f"{owner} run() returned {type(run_result).__name__}, not a RunResult",
     )
-    raw_data = check_raw_data_items(owner, "extract_raw_data()", task.extract_raw_data(run_result))
+    raw_data = check_raw_data_items(
+        owner, "extract_raw_data()", task.extract_raw_data(backend, qid, run_result)
+    )
     if require_raw_data:
         check_required_raw_data(owner, "extract_raw_data()", raw_data)
-    post = task.postprocess(backend, execution_id, run_result, qid)
+    post = task.postprocess(backend, qid, run_result)
     _check_postprocess_result(owner, "postprocess()", post, qid)
     if run_batch and task_cls.supports_batch_run():
-        _check_batch_run(
-            task_cls,
-            backend,
-            qid,
-            owner,
-            execution_id=execution_id,
-            require_raw_data=require_raw_data,
-        )
+        _check_batch_run(task_cls, backend, qid, owner, require_raw_data=require_raw_data)
     return post
 
 
@@ -675,45 +671,38 @@ def _check_batch_run(
     qid: str,
     owner: str,
     *,
-    execution_id: str,
     require_raw_data: bool,
 ) -> None:
-    """Run the task's batch on ``[qid]`` as the executor does and check its results.
+    """Run the task's ``batch_runner`` on ``[qid]`` as the executor does and check its results.
 
-    A task with a ``batch_runner`` runs through it; otherwise ``batch_run`` runs, and one
-    that raises ``NotImplementedError`` is a placeholder without the ``batch_run_stub``
-    marker, so the task has no batch run to check. The qid is then postprocessed as the
-    executor does: by the runner's ``postprocess``, or by the task's ``postprocess`` when
-    there is no runner or the runner returns ``None``.
+    Raw data comes from the runner's ``extract_raw_data`` or, when it returns ``None``,
+    from the task's. The qid is then postprocessed as the executor does: by the runner's
+    ``postprocess``, or by the task's ``postprocess`` when the runner returns ``None``.
     """
     task = task_cls()
     runner = task.batch_runner
-    if runner is not None:
-        runner.prepare_inputs(backend, qid)
-        task.resolve_run_parameters(backend, qid)
-        runner.record_run_parameters(qid)
-        runner.prepare_mux_participants({})
-        run_result = runner.run(backend, [qid])
-        source = "batch_runner.run()"
-    else:
-        task.resolve_run_parameters(backend, qid)
-        try:
-            run_result = task.batch_run(backend, [qid])
-        except NotImplementedError:
-            return
-        source = "batch_run()"
+    _check(runner is not None, f"{owner} supports batch runs but its batch_runner is None")
+    if runner is None:
+        return
+    runner.resolve_inputs(backend, qid)
+    task.resolve_run_parameters(backend, qid)
+    runner.record_run_parameters(qid)
+    runner.prepare_mux_participants({})
+    run_result = runner.run(backend, [qid])
     _check(
         isinstance(run_result, RunResult),
-        f"{owner} {source} returned {type(run_result).__name__}, not a RunResult",
+        f"{owner} batch_runner.run() returned {type(run_result).__name__}, not a RunResult",
     )
-    extracted = None if runner is None else runner.extract_raw_data(backend, run_result, [qid])
+    extracted = runner.extract_raw_data(backend, [qid], run_result)
+    source = "batch_runner.extract_raw_data()"
     if extracted is None:
-        extracted = task.extract_batch_raw_data(backend, run_result, [qid])
-    check_batch_raw_data(owner, extracted, [qid], require=require_raw_data)
-    post = None if runner is None else runner.postprocess(backend, execution_id, run_result, qid)
+        extracted = {qid: task.extract_raw_data(backend, qid, run_result)}
+        source = "extract_raw_data() after a batch run"
+    check_batch_raw_data(owner, extracted, [qid], require=require_raw_data, source=source)
+    post = runner.postprocess(backend, qid, run_result)
     source = "batch_runner.postprocess()"
     if post is None:
-        post = task.postprocess(backend, execution_id, run_result, qid)
+        post = task.postprocess(backend, qid, run_result)
         source = "postprocess() after a batch run"
     _check_postprocess_result(owner, source, post, qid)
 

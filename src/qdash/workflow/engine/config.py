@@ -71,8 +71,6 @@ class CalibConfig:
     enable_provenance_tracking: bool = True
     skip_execution: bool = False  # Isolated worker borrowing its step's Execution
     connect_backend: bool = True  # Parent may delegate all hardware work to isolated workers
-    # Kept for API compatibility; a rejected or failed-R² result never updates backend params.
-    force_update_params: bool = False
     configuration_mode: str | None = None
     backend_options: dict[str, Any] = field(default_factory=dict)
     default_run_parameters: dict[str, Any] = field(

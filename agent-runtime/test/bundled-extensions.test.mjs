@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, sep } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { DefaultResourceLoader } from "@earendil-works/pi-coding-agent";
@@ -29,7 +29,13 @@ import {
   bundledExtensions,
   bundledSourceVersion,
   createBundledResourceLoader,
+  describeBundledExtensions,
+  embeddedExtensions,
+  embeddedSkills,
   extensionPackage,
+  isTrustedExtension,
+  localToolNames,
+  packageOf,
   trustedBundleRoots,
 } from "../src/config/bundled-extensions.ts";
 
@@ -362,6 +368,52 @@ test("source identity changes for code, skills, and locked dependencies without 
     assert.notEqual(skill, code);
     writeFileSync(join(dir, "bun.lock"), "new dependencies");
     assert.notEqual(version(), skill);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("embedded packages load, are trusted, and are named like the ones on disk", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "qdash-embedded-"));
+  const tool = (name) => (pi) =>
+    pi.registerTool({ name, label: name, description: name, parameters: {}, execute: () => {} });
+  const skill = {
+    name: "local",
+    description: "A skill",
+    disableModelInvocation: false,
+    path: "skills/local/SKILL.md",
+    text: "# Local",
+  };
+  const packages = [
+    { name: "@oqtopus-team/pi-qdash", version: "1.0.0+source.a", skills: [] },
+    { name: "@oqtopus-team/pi-qcaleval", version: "2.0.0+source.b", skills: [skill] },
+  ];
+  assert.throws(() => embeddedExtensions(packages, {}), /Invalid bundled extension/);
+  const bundled = embeddedExtensions(packages, {
+    "@oqtopus-team/pi-qdash": tool("qdash_embedded"),
+    "@oqtopus-team/pi-qcaleval": tool("qcal_embedded"),
+  });
+  try {
+    const loader = createBundledResourceLoader({ cwd: dir, agentDir: join(dir, "agent"), bundled });
+    await loader.reload();
+    const { extensions, errors } = loader.getExtensions();
+    assert.deepEqual(errors, []);
+    const roots = trustedBundleRoots(bundled, ALLOWLISTED_PACKAGES);
+    assert.deepEqual(localToolNames(extensions, roots), ["qcal_embedded"]);
+    assert.deepEqual(
+      extensions.map(({ path }) => packageOf(path, bundled)),
+      packages.map(({ name, version }) => ({ name, version, source: "package" })),
+    );
+    // A file that happens to carry an embedded package's name is not that package.
+    assert.ok(!isTrustedExtension(resolve(roots[0]), roots));
+    const skills = embeddedSkills(bundled);
+    assert.deepEqual(
+      skills.map(({ text }) => text),
+      ["# Local"],
+    );
+    const lines = describeBundledExtensions(bundled, roots, extensions, skills);
+    assert.match(lines[0], /pi-qdash@1\.0\.0\+source\.a .*allowlisted\): 1 tools, skills: none/);
+    assert.match(lines[1], /pi-qcaleval@2\.0\.0\+source\.b .*trusted\): 1 tools, skills: local/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

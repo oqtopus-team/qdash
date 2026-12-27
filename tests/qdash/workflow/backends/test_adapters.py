@@ -17,10 +17,12 @@ from qdash.plugin_sdk import (
     BaseBackend,
     ExecutionConfigProtocol,
     PluginSpec,
+    SharedResourceCapability,
 )
 from qdash.workflow.backends import adapters
 from qdash.workflow.backends.adapters import (
     ExecutionConfigView,
+    backend_shared_resource,
     resolve_backend_capability,
     to_execution_config_view,
 )
@@ -171,3 +173,48 @@ def test_backend_without_a_published_manifest_resolves_to_none(
     monkeypatch.setattr(adapters, "iter_backend_specs", tuple)
 
     assert resolve_backend_capability(LabBackend({}), PulseLibrary) is None
+
+
+@dataclass(frozen=True)
+class InstrumentLease(SharedResourceCapability):
+    """A lease subclass that adds a diagnostic field, as backends do."""
+
+    instrument: str = "cluster-a"
+
+
+class LeasingLabBackend(LabBackend):
+    @override
+    def get_capabilities(self) -> tuple[BackendCapability, ...]:
+        return (
+            *self.capabilities,
+            InstrumentLease(resource_keys=("10.0.0.5",), mode="hardware", lock_timeout_s=30.0),
+        )
+
+
+def test_shared_resource_declared_on_the_instance(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(adapters, "iter_backend_specs", tuple)
+
+    lease = backend_shared_resource(LeasingLabBackend({}))
+
+    assert lease == InstrumentLease(
+        resource_keys=("10.0.0.5",), mode="hardware", lock_timeout_s=30.0
+    )
+
+
+def test_shared_resource_falls_back_to_the_manifest(monkeypatch: pytest.MonkeyPatch) -> None:
+    manifest_lease = SharedResourceCapability(
+        resource_keys=("rack-1",), lock_scope="session", cross_process=True
+    )
+    _publish(monkeypatch, BackendManifest(name="adapter_lab", capabilities=(manifest_lease,)))
+
+    assert backend_shared_resource(LabBackend({})) == manifest_lease
+
+
+def test_shared_resource_is_none_without_a_lease(monkeypatch: pytest.MonkeyPatch) -> None:
+    _publish(monkeypatch, BackendManifest(name="adapter_lab", capabilities=(Spectroscopy(),)))
+
+    assert backend_shared_resource(LabBackend({})) is None
+
+
+def test_shared_resource_is_none_for_a_non_backend_session() -> None:
+    assert backend_shared_resource(MagicMock()) is None

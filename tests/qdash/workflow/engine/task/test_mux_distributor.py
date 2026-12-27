@@ -23,6 +23,7 @@ from qdash.plugin_sdk import (
 )
 from qdash.workflow.engine.task.executor import TaskExecutor
 from qdash.workflow.engine.task.mux_distributor import MuxDistributor
+from tests.qdash.workflow.engine.task.batch_fakes import MethodBatchRunner
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -188,7 +189,10 @@ class _ProbeTask:
 
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
-    batch_runner: BatchRunner | None = None
+
+    @property
+    def batch_runner(self) -> BatchRunner | None:
+        return MethodBatchRunner(self)
 
     def __init__(self, name: str, task_type: str = "qubit", *, is_mux_level: bool) -> None:
         self.name = name
@@ -218,8 +222,8 @@ class _ProbeTask:
     def resolve_run_parameters(self, _backend: object, _qid: str) -> None:
         self.calls.append("resolve_run_parameters")
 
-    def preprocess(self, _backend: object, _qid: str) -> None:
-        self.calls.append("preprocess")
+    def resolve_inputs(self, _backend: object, _qid: str) -> None:
+        self.calls.append("resolve_inputs")
 
     def prepare_run(self, _backend: object, _qid: str) -> None:
         self.calls.append("prepare_run")
@@ -228,21 +232,16 @@ class _ProbeTask:
         self.calls.append("run")
         return RunResult(raw_result={})
 
-    def batch_run(self, _backend: object, qids: list[str]) -> RunResult:
-        self.calls.append(f"batch_run:{','.join(qids)}")
+    def run_batch(self, _backend: object, qids: list[str]) -> RunResult:
+        self.calls.append(f"run_batch:{','.join(qids)}")
         return RunResult(raw_result={})
 
-    def extract_raw_data(self, _run_result: RunResult) -> list[object]:
+    def extract_raw_data(self, _backend: object, _qid: str, _run_result: RunResult) -> list[object]:
         return []
 
-    def postprocess(
-        self, _backend: object, _execution_id: str, _run_result: RunResult, qid: str
-    ) -> PostProcessResult:
+    def postprocess(self, _backend: object, qid: str, _run_result: RunResult) -> PostProcessResult:
         self.calls.append(f"postprocess:{qid}")
         return PostProcessResult(output_parameters={})
-
-    def attach_task_id(self, _task_id: str) -> dict[str, object]:
-        return {}
 
 
 def _executor(mux_mapping: MuxMapping | None) -> TaskExecutor:
@@ -371,7 +370,7 @@ def test_unpinned_mux_batch_fails_before_batch_run_without_a_chip_lookup() -> No
         _execute_batch(executor, task, ["4", "5"])
 
     resolve.assert_not_called()
-    # Rejected before parameter resolution, batch_run, postprocess or any save.
+    # Rejected before parameter resolution, run_batch, postprocess or any save.
     assert task.calls == []
     cast("MagicMock", executor._result_saver).save.assert_not_called()
     cast("MagicMock", executor.data_saver).save_raw_data.assert_not_called()
@@ -392,7 +391,7 @@ def test_unpinned_execution_still_runs_batches_that_do_not_fan_out(task_type: st
         _, results = _execute_batch(executor, task, ["0", "4"])
 
     assert all(result.success for result in results.values())
-    assert task.calls[-3:] == ["batch_run:0,4", "postprocess:0", "postprocess:4"]
+    assert task.calls[-3:] == ["run_batch:0,4", "postprocess:0", "postprocess:4"]
     resolve.assert_not_called()
 
 
@@ -406,7 +405,7 @@ def test_pinned_mux_batch_runs_once_and_postprocesses_each_qid() -> None:
 
     assert all(result.success for result in results.values())
     assert [call for call in task.calls if not call.startswith("resolve")] == [
-        "batch_run:12,3",
+        "run_batch:12,3",
         "postprocess:12",
         "postprocess:3",
     ]
@@ -505,7 +504,7 @@ def test_a_fanned_out_batch_tells_the_task_which_members_still_run() -> None:
 
     # Member 1 stopped earlier, so MUX 0 offers only 0, 2 and 3 to drive.
     assert task.participants == [{"0": ["0", "2", "3"], "4": ["4"]}]
-    assert task.calls.index("prepare_batch_mux_participants") < task.calls.index("batch_run:0,4")
+    assert task.calls.index("prepare_batch_mux_participants") < task.calls.index("run_batch:0,4")
 
 
 def test_a_batch_without_fanout_clears_the_participants() -> None:
@@ -550,9 +549,7 @@ class _PerQidProbeTask(_ProbeTask):
         self.rejected = rejected
 
     @override
-    def postprocess(
-        self, _backend: object, _execution_id: str, _run_result: RunResult, qid: str
-    ) -> PostProcessResult:
+    def postprocess(self, _backend: object, qid: str, _run_result: RunResult) -> PostProcessResult:
         import plotly.graph_objects as go
 
         from qdash.plugin_sdk import OutputParameterModel
@@ -662,12 +659,10 @@ def test_sibling_code_error_records_its_traceback() -> None:
     task = _PerQidProbeTask(rejected=set())
     original = task.postprocess
 
-    def postprocess(
-        backend: object, execution_id: str, run_result: RunResult, qid: str
-    ) -> PostProcessResult:
+    def postprocess(backend: object, qid: str, run_result: RunResult) -> PostProcessResult:
         if qid == "5":
             raise KeyError("fig")
-        return original(backend, execution_id, run_result, qid)
+        return original(backend, qid, run_result)
 
     task.postprocess = postprocess  # ty: ignore[invalid-assignment]
 
@@ -723,9 +718,7 @@ class _WarningProbeTask(_ProbeTask):
         super().__init__("CheckResonatorQubitMapping", is_mux_level=True)
 
     @override
-    def postprocess(
-        self, _backend: object, _execution_id: str, _run_result: RunResult, qid: str
-    ) -> PostProcessResult:
+    def postprocess(self, _backend: object, qid: str, _run_result: RunResult) -> PostProcessResult:
         from qdash.plugin_sdk import TaskWarning
 
         self.calls.append(f"postprocess:{qid}")
@@ -781,12 +774,10 @@ def test_each_distributed_sibling_emits_its_own_task_event(
     task = _PerQidProbeTask(rejected={"6"})
     original = task.postprocess
 
-    def postprocess(
-        backend: object, execution_id: str, run_result: RunResult, qid: str
-    ) -> PostProcessResult:
+    def postprocess(backend: object, qid: str, run_result: RunResult) -> PostProcessResult:
         if qid == "7":
             raise KeyError("fig")
-        return original(backend, execution_id, run_result, qid)
+        return original(backend, qid, run_result)
 
     task.postprocess = postprocess  # ty: ignore[invalid-assignment]
     record = MagicMock(chip_id="chip-x")
@@ -850,7 +841,7 @@ def test_a_member_history_failure_after_the_batch_measured_is_never_retried(kind
             executor, task, ["0", "4"], mux_fanout={"0": ["1", "2", "3"], "4": ["5", "6", "7"]}
         )
 
-    assert [call for call in task.calls if call.startswith("batch_run")] == ["batch_run:0,4"]
+    assert [call for call in task.calls if call.startswith("run_batch")] == ["run_batch:0,4"]
     assert "1" in saved
     # The representatives' own history is still written after the member failure.
     assert {"0", "4"} <= set(saved)

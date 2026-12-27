@@ -146,7 +146,7 @@ def _single_task(
 def _run_and_postprocess(task: CheckQubitSpectroscopy) -> Any:
     backend = cast("QubexBackend", object())
     run_result = task.run(backend, "0")
-    return run_result, task.postprocess(backend, "exec-1", run_result, "0")
+    return run_result, task.postprocess(backend, "0", run_result)
 
 
 def _fails_on_retry(error: Exception) -> Callable[[int], Any]:
@@ -464,7 +464,7 @@ class TestSequentialBatch:
         assert sweeps.calls[2].readout_amplitude == pytest.approx(0.0316 * UPLIFT)
         assert set(run_result.raw_result) == {"Q00", "Q01"}
         for qid, frequency in (("0", 4.2), ("1", 4.124)):
-            result = task.postprocess(backend, "exec-1", run_result, qid)
+            result = task.postprocess(backend, qid, run_result)
             assert result.output_parameters["coarse_qubit_frequency"].value == pytest.approx(
                 frequency
             )
@@ -530,10 +530,10 @@ def _assert_only_q01_fails(
     expected_labels = {"Q00", "Q01", "Q02"} if keeps_first_sweep else {"Q00", "Q02"}
     assert set(run_result.raw_result) == expected_labels
     for qid in ("0", "2"):
-        passed = task.postprocess(backend, "exec-1", run_result, qid)
+        passed = task.postprocess(backend, qid, run_result)
         assert passed.validation_error is None
         assert passed.output_parameters["coarse_qubit_frequency"].value == pytest.approx(4.2)
-    failed = task.postprocess(backend, "exec-1", run_result, "1")
+    failed = task.postprocess(backend, "1", run_result)
     assert failed.validation_error is not None
     assert failed.validation_error.startswith("CheckQubitSpectroscopy for Q01")
     assert failed.output_parameters == {}
@@ -583,7 +583,7 @@ class TestFailureIsolation:
         _assert_only_q01_fails(task, backend, run_result, keeps_first_sweep=True)
         assert "instrument timeout" in task._qubit_errors["1"]
         _assert_keeps_only_the_first_sweep(
-            task.postprocess(backend, "exec-1", run_result, "1"),
+            task.postprocess(backend, "1", run_result),
             run_result.raw_result["Q01"]["fig"],
         )
 
@@ -629,11 +629,11 @@ class TestRecordedFrequencyRange:
 
         monkeypatch.setattr(task, "_load_parameters_from_db", load_from_db)
         monkeypatch.setattr(task, "_restore_calibration_context", lambda _backend, _qid: None)
-        monkeypatch.setattr(task, "extract_raw_data", lambda _run_result: [])
+        monkeypatch.setattr(task, "extract_raw_data", lambda _backend, _qid, _run_result: [])
         monkeypatch.setattr(
             task,
-            "extract_batch_raw_data",
-            lambda _backend, _run_result, qids: {qid: [] for qid in qids},
+            "batch_raw_data_by_qid",
+            lambda _backend, qids, _run_result: {qid: [] for qid in qids},
         )
         monkeypatch.setattr(
             task, "postprocess", lambda *_args, **_kwargs: PostProcessResult(output_parameters={})
@@ -736,7 +736,7 @@ class TestMultiplexedBatch:
         (task, backend), targets_per_call = _multiplexed(monkeypatch, sweeps)
         qids = ["0", "1", "2", "3"]
         for qid in qids:
-            task.batch_runner.prepare_inputs(cast("QubexBackend", backend), qid)
+            task.batch_runner.resolve_inputs(cast("QubexBackend", backend), qid)
             task.resolve_run_parameters(cast("QubexBackend", backend), qid)
 
         run_result = task.batch_runner.run(cast("QubexBackend", backend), qids)
@@ -749,7 +749,7 @@ class TestMultiplexedBatch:
         assert [call.full_band for call in retries] == [False, True]
         assert task._search_window("1") == pytest.approx((3.0, FULL_BAND[-1]))
         assert task._search_window("0") == (4.0, 4.4)
-        result = task.postprocess(cast("QubexBackend", backend), "exec-1", run_result, "1")
+        result = task.postprocess(cast("QubexBackend", backend), "1", run_result)
         assert result.output_parameters["coarse_qubit_frequency"].value == pytest.approx(4.634)
 
     def test_a_qubit_missing_from_the_shim_result_fails_alone(self, monkeypatch) -> None:
@@ -758,18 +758,18 @@ class TestMultiplexedBatch:
         (task, backend), targets_per_call = _multiplexed(monkeypatch, sweeps)
         qids = ["0", "1", "2", "3"]
         for qid in qids:
-            task.batch_runner.prepare_inputs(cast("QubexBackend", backend), qid)
+            task.batch_runner.resolve_inputs(cast("QubexBackend", backend), qid)
             task.resolve_run_parameters(cast("QubexBackend", backend), qid)
 
         run_result = task.batch_runner.run(cast("QubexBackend", backend), qids)
 
         assert targets_per_call == [["Q00", "Q01", "Q02", "Q03"]]
         assert set(run_result.raw_result) == {"Q00", "Q02", "Q03"}
-        failed = task.postprocess(cast("QubexBackend", backend), "exec-1", run_result, "1")
+        failed = task.postprocess(cast("QubexBackend", backend), "1", run_result)
         assert failed.validation_error is not None
         assert failed.figures == []
         for qid in ("0", "2", "3"):
-            passed = task.postprocess(cast("QubexBackend", backend), "exec-1", run_result, qid)
+            passed = task.postprocess(cast("QubexBackend", backend), qid, run_result)
             assert passed.validation_error is None
 
     def test_disabled_retries_measure_each_mux_once(self, monkeypatch) -> None:
@@ -783,7 +783,7 @@ class TestMultiplexedBatch:
         )
         qids = ["0", "1", "2", "3"]
         for qid in qids:
-            task.batch_runner.prepare_inputs(cast("QubexBackend", backend), qid)
+            task.batch_runner.resolve_inputs(cast("QubexBackend", backend), qid)
             task.resolve_run_parameters(cast("QubexBackend", backend), qid)
 
         task.batch_runner.run(cast("QubexBackend", backend), qids)
@@ -797,7 +797,7 @@ class TestMultiplexedBatch:
         (task, backend), targets_per_call = _multiplexed(monkeypatch, sweeps)
         qids = ["0", "1", "2", "3"]
         for qid in qids:
-            task.batch_runner.prepare_inputs(cast("QubexBackend", backend), qid)
+            task.batch_runner.resolve_inputs(cast("QubexBackend", backend), qid)
             task.resolve_run_parameters(cast("QubexBackend", backend), qid)
 
         run_result = task.batch_runner.run(cast("QubexBackend", backend), qids)
@@ -805,11 +805,11 @@ class TestMultiplexedBatch:
         assert targets_per_call == [["Q00", "Q01", "Q02", "Q03"], ["Q01"]]
         assert set(run_result.raw_result) == {"Q00", "Q01", "Q02", "Q03"}
         _assert_keeps_only_the_first_sweep(
-            task.postprocess(cast("QubexBackend", backend), "exec-1", run_result, "1"),
+            task.postprocess(cast("QubexBackend", backend), "1", run_result),
             run_result.raw_result["Q01"]["fig"],
         )
         for qid in ("0", "2", "3"):
-            passed = task.postprocess(cast("QubexBackend", backend), "exec-1", run_result, qid)
+            passed = task.postprocess(cast("QubexBackend", backend), qid, run_result)
             assert passed.validation_error is None
 
     def test_a_port_restore_failure_aborts_the_multiplexed_batch(self, monkeypatch) -> None:
@@ -819,7 +819,7 @@ class TestMultiplexedBatch:
         (task, backend), targets_per_call = _multiplexed(monkeypatch, sweeps)
         qids = ["0", "1", "2", "3"]
         for qid in qids:
-            task.batch_runner.prepare_inputs(cast("QubexBackend", backend), qid)
+            task.batch_runner.resolve_inputs(cast("QubexBackend", backend), qid)
             task.resolve_run_parameters(cast("QubexBackend", backend), qid)
 
         with pytest.raises(Quel3PortRestoreError, match="unit0:tx_p02"):

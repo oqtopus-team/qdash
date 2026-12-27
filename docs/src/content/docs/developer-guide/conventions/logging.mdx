@@ -34,11 +34,11 @@ dependencies, the endpoint, and serialization, and the `http.server.request.dura
 It stays off unless the OpenTelemetry SDK is installed and configured, so `Server-Timing` and
 the logs above are the default view.
 
-To export over OTLP, install the `otel` extra of `qdash-api` and set the environment of the
+To export over OTLP, install the `otel` extra of `qdash` and set the environment of the
 API process:
 
 ```bash
-uv sync --package qdash-api --extra otel
+uv sync --extra otel
 export FASTAPI_OTEL_AUTO_CONFIGURE=true
 export OTEL_SERVICE_NAME=qdash-api
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
@@ -47,7 +47,8 @@ export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
 FastAPI then adds OTLP exporters for traces, metrics, and logs at startup. It supports only the
 `http/protobuf` protocol; set `OTEL_TRACES_EXPORTER`, `OTEL_METRICS_EXPORTER`, or
 `OTEL_LOGS_EXPORTER` to `none` to skip a signal. A failed setup logs a warning and the API starts
-without telemetry. The image built from `src/qdash/api/Dockerfile` does not install the extra.
+without telemetry. The `api` image of the root `Dockerfile` does not install the extra; add `--extra otel` to
+the `API_UV_EXTRAS` build argument to include it.
 
 ## Adding Logging to New Modules
 

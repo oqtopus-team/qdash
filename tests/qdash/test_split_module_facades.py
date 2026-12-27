@@ -12,12 +12,8 @@ _FACADE_NAMES: dict[str, tuple[str, ...]] = {
     "qdash.datamodel.calibration_pipeline": (
         "BRINGUP_METRICS",
         "BRINGUP_TASKS",
-        "CHECK_1Q_TASKS",
         "CONFIGURE_ALL_CALL",
         "FORMER_ONE_QUBIT_METRICS",
-        "FULL_1Q_TASKS",
-        "FULL_1Q_TASKS_AFTER_CHECK",
-        "FULL_2Q_TASKS",
         "INITIAL_CONTEXT_KEYS",
         "REMOVED_STEP_TYPES",
         "SPEC_V3_CHANGES",

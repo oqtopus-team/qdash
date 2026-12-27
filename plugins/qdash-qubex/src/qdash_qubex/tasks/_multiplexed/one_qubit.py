@@ -20,9 +20,9 @@ The runner's ``postprocess`` hands the task's ``postprocess`` each qid's own par
 of the batch result with that qid's own inputs, so the task's ``postprocess`` is
 the same for a single run and a batch.
 
-Batch execution skips ``preprocess`` and ``prepare_run``, so each qubit's inputs
+Batch execution skips the task's ``resolve_inputs`` and ``prepare_run``, so each qubit's inputs
 are resolved from its own stored calibration (or its re-execution snapshot),
-exactly as ``preprocess`` resolves them, in the runner's ``prepare_inputs``; the
+exactly as the task's ``resolve_inputs`` resolves them, in the runner's ``resolve_inputs``; the
 executor records them on the qubit's result. Every qubit's calibration context is restored
 and checked before the first group is measured. A qubit whose inputs or context
 cannot be resolved, whose result Qubex left out (a failed fit), or whose group's
@@ -51,6 +51,7 @@ from qdash.plugin_sdk import (
     RunResult,
     run_logger,
 )
+from qdash_qubex import params
 from qdash_qubex.tasks._runtime.batch_errors import ends_batch, measured_batch_scope
 from qdash_qubex.tasks._runtime.parameter_overrides import (
     overridden_control_params,
@@ -75,11 +76,6 @@ MAX_TARGETS_PER_ACQUISITION: Final = 16
 LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION: Final = 8
 # A group's Qubex call plus at most one retry without the qubits it got no data for.
 _MAX_GROUP_ATTEMPTS: Final = 2
-
-
-def optional_r2(value: Any) -> float | None:
-    """An R² a Qubex result reports, as a float, or ``None`` when it reports none."""
-    return None if value is None else float(value)
 
 
 def _mux_places(backend: Any, qids: list[str]) -> dict[str, tuple[int, int] | None]:
@@ -206,7 +202,6 @@ def _qids_lacking_data(error: Exception, qids: list[str], labels: Mapping[str, s
 # The task-specific steps a runner calls; each is a bound method of the task.
 MeasureGroup = Callable[["QubexBackend", list[str]], dict[str, Any]]
 QubitCheck = Callable[["QubexBackend", str], None]
-GroupR2 = Callable[["QubexBackend", str, Any], "float | None"]
 MissingResult = Callable[["QubexBackend", str, Any], "str | None"]
 SaveAfterBatch = Callable[["QubexBackend", Mapping[str, "float | None"]], None]
 PersistQubitResult = Callable[["QubexBackend", str, Any], None]
@@ -226,8 +221,9 @@ class OneQubitBatchRunner(BatchRunner):
     with one multi-target Qubex call and returns each qid's result; without it,
     each qubit of a group runs on its own with the task's ``run``, for a task whose
     Qubex routine cannot measure its targets independently in one call.
-    ``reports_r2`` says whether ``run`` reports an R² per qid, so a batch reports
-    one for each qid too. ``group_pulse`` names the Qubex ``Experiment`` attribute
+    ``reports_r2`` says whether the task's fit has an R², which the batch reads
+    with the task's ``fit_r2`` for each qid of a group and hands ``save_after_batch``;
+    the task's ``postprocess`` reports it. ``group_pulse`` names the Qubex ``Experiment`` attribute
     holding the calibrated pulse each qubit's group sequence repeats; a qubit
     without one fails before any measurement. ``extract_raw_data`` returns each
     qid's raw data from a batch result when the default, the NetCDF artifacts of the
@@ -244,7 +240,6 @@ class OneQubitBatchRunner(BatchRunner):
         max_targets_per_acquisition: int = MAX_TARGETS_PER_ACQUISITION,
         group_pulse: str | None = None,
         check_qubit: QubitCheck | None = None,
-        group_r2: GroupR2 | None = None,
         missing_result: MissingResult | None = None,
         save_after_batch: SaveAfterBatch | None = None,
         persist_qubit_result: PersistQubitResult | None = None,
@@ -256,7 +251,6 @@ class OneQubitBatchRunner(BatchRunner):
         self.group_pulse = group_pulse
         self._measure_group = measure_group
         self._check_qubit = check_qubit if check_qubit is not None else self.check_group_pulse
-        self._group_r2 = group_r2 if group_r2 is not None else self.data_r2
         self._missing_result = missing_result if missing_result is not None else self.label_missing
         self._save_after_batch = (
             save_after_batch if save_after_batch is not None else self.save_note
@@ -264,7 +258,7 @@ class OneQubitBatchRunner(BatchRunner):
         self._persist_qubit_result = persist_qubit_result
         self._extract_batch_raw_data = extract_raw_data
         self._batch_inputs: dict[str, dict[str, InputParameterModel]] = {}
-        # Inputs ``prepare_inputs`` resolved, and why it could not, by qid.
+        # Inputs ``resolve_inputs`` resolved, and why it could not, by qid.
         self._prepared_inputs: dict[str, dict[str, InputParameterModel]] = {}
         self._input_errors: dict[str, str] = {}
         # Each qid's run parameters as recorded for it, which a re-execution may
@@ -276,11 +270,6 @@ class OneQubitBatchRunner(BatchRunner):
     def measures_each_qubit(self) -> bool:
         """Whether each qubit of a group runs on its own with the task's ``run``."""
         return self._measure_group is None
-
-    def data_r2(self, backend: QubexBackend, qid: str, result: Any) -> float | None:
-        """``qid``'s R² in a group result whose ``data`` is keyed by label; the default."""
-        label = self.task.get_qubit_label(backend, qid)
-        return optional_r2(result.data[label].r2)
 
     def label_missing(self, backend: QubexBackend, qid: str, result: Any) -> str | None:
         """Why ``qid``'s group result holds nothing of it, or ``None`` when it does.
@@ -341,13 +330,12 @@ class OneQubitBatchRunner(BatchRunner):
             raise NotImplementedError(f"{self.task.name} sets no group_pulse")
         exp = self.task.get_experiment(backend)
         pulses = getattr(exp, self.group_pulse)
-        run_parameters = self.task.run_parameters
         with self.readout_amplitudes(backend, qids) as labels:
             result = exp.repeat_sequence(
                 sequence={label: pulses[label] for label in labels},
-                repetitions=run_parameters["repetitions"].get_value(),
-                n_shots=run_parameters["shots"].get_value(),
-                shot_interval=run_parameters["interval"].get_value(),
+                repetitions=self.task.run_int("repetitions"),
+                n_shots=self.task.run_int("shots"),
+                shot_interval=self.task.run_int("interval"),
             )
         return dict.fromkeys(qids, result)
 
@@ -404,7 +392,7 @@ class OneQubitBatchRunner(BatchRunner):
         }
 
     @override
-    def prepare_inputs(self, backend: QubexBackend, qid: str) -> None:
+    def resolve_inputs(self, backend: QubexBackend, qid: str) -> None:
         """Resolve ``qid``'s inputs before its run parameters are recorded.
 
         The executor calls this right after it applies ``qid``'s snapshot, so a
@@ -422,7 +410,7 @@ class OneQubitBatchRunner(BatchRunner):
 
     @override
     def input_parameters(self, qid: str) -> dict[str, InputParameterModel] | None:
-        """The inputs :meth:`prepare_inputs` resolved for ``qid``, for its result record."""
+        """The inputs :meth:`resolve_inputs` resolved for ``qid``, for its result record."""
         return self._prepared_inputs.get(qid)
 
     def _resolve_qubit_inputs(
@@ -432,10 +420,10 @@ class OneQubitBatchRunner(BatchRunner):
 
         A fresh execution resolves them from the qid's stored calibration; a
         re-execution starts from the snapshot inputs applied for the qid, which
-        ``preprocess`` then leaves as they are.
+        ``resolve_inputs`` then leaves as they are.
 
         Raises:
-            ValueError: If a task check in ``preprocess`` fails, or an input is
+            ValueError: If a task check in ``resolve_inputs`` fails, or an input is
                 missing or out of bounds.
         """
         task = self.task
@@ -450,7 +438,7 @@ class OneQubitBatchRunner(BatchRunner):
                 name: spec.create_model() for name, spec in declarations.items()
             }
         try:
-            task.preprocess(backend, qid)
+            task.resolve_inputs(backend, qid)
             for name, declaration in declarations.items():
                 declaration.validate_effective_value(name, task.input_parameters[name].value)
             return task.input_parameters
@@ -479,7 +467,7 @@ class OneQubitBatchRunner(BatchRunner):
     def _take_batch_inputs(self, backend: QubexBackend, batch: QubitGroupResults) -> None:
         """Collect each qid's resolved inputs; a qid without them fails.
 
-        A qid :meth:`prepare_inputs` did not see, as when :meth:`run` is called
+        A qid :meth:`resolve_inputs` did not see, as when :meth:`run` is called
         directly, is resolved here, unless its inputs come from a snapshot, which
         only the executor applies per qid.
         """
@@ -549,7 +537,7 @@ class OneQubitBatchRunner(BatchRunner):
             if self._measure_group is None:
                 labels = [batch.labels[qid] for qid in ready]
                 run_logger(logger).info(f"[batch_run] {self.task.name} measuring {labels} in turn")
-                self._measure_each(backend, ready, batch, r2)
+                self._measure_each(backend, ready, batch)
                 continue
             for part in self._split_by_run_parameters(ready):
                 with self._group_run_parameters(part):
@@ -557,7 +545,7 @@ class OneQubitBatchRunner(BatchRunner):
         # ``run`` saves the note itself when each qubit runs on its own.
         if batch.results and not self.measures_each_qubit:
             self._save_after_batch(backend, r2)
-        return RunResult(raw_result=batch, r2=r2 if self.reports_r2 else None)
+        return RunResult(raw_result=batch)
 
     def _measure_together(
         self,
@@ -617,7 +605,9 @@ class OneQubitBatchRunner(BatchRunner):
         try:
             reason = self._missing_result(backend, qid, result)
             value = (
-                self._group_r2(backend, qid, result) if reason is None and self.reports_r2 else None
+                self.task.fit_r2(backend, qid, result)
+                if reason is None and self.reports_r2
+                else None
             )
         except (KeyError, IndexError) as missing:
             if ends_batch(missing):
@@ -656,19 +646,21 @@ class OneQubitBatchRunner(BatchRunner):
         backend: QubexBackend,
         qids: list[str],
         batch: QubitGroupResults,
-        r2: dict[str, float | None],
     ) -> None:
         """Run each of ``qids`` on its own, as a run of that qid would.
 
         A qubit whose run fails as a run of it alone would (a context check, a
         failed fit, a result without it) fails alone; a hardware state error, which
-        :func:`guard_quel3_execution` raises, ends the batch.
+        :func:`guard_quel3_execution` raises, ends the batch. When the task reports
+        R², a result without the qubit's fit R² also fails the qubit alone.
         """
         for qid in qids:
             with self.qubit_inputs(qid):
                 try:
                     with self._guard(backend, batch.labels[qid]):
                         run_result = self.task.run(backend, qid)
+                    if self.reports_r2:
+                        self.task.fit_r2(backend, qid, run_result.raw_result)
                 except (KeyError, IndexError) as missing:
                     if ends_batch(missing):
                         raise
@@ -680,22 +672,19 @@ class OneQubitBatchRunner(BatchRunner):
                     self._fail_qubit(batch, qid, str(error))
                     continue
             batch.results[qid] = run_result.raw_result
-            if self.reports_r2:
-                r2[qid] = optional_r2((run_result.r2 or {}).get(qid))
 
     @override
     def extract_raw_data(
-        self, backend: QubexBackend, run_result: RunResult, qids: list[str]
-    ) -> dict[str, list[Any]] | None:
+        self, backend: QubexBackend, qids: list[str], run_result: RunResult
+    ) -> dict[str, list[Any]]:
         """Each qid's NetCDF artifacts from the part of its group result that is its own.
 
-        The task's ``extract_raw_data`` step replaces this default. ``None`` for a
-        result that is not a batch result, which the task's ``extract_batch_raw_data``
-        then handles.
+        The task's ``extract_raw_data`` step replaces this default. A result that is not
+        a batch result is extracted by the task's ``batch_raw_data_by_qid``.
         """
         batch = run_result.raw_result
         if not isinstance(batch, QubitGroupResults):
-            return None
+            return self.task.batch_raw_data_by_qid(backend, qids, run_result)
         if self._extract_batch_raw_data is not None:
             return self._extract_batch_raw_data(batch, qids)
         labels = frozenset(batch.labels.values())
@@ -710,11 +699,7 @@ class OneQubitBatchRunner(BatchRunner):
 
     @override
     def postprocess(
-        self,
-        backend: QubexBackend,
-        execution_id: str,
-        run_result: RunResult,
-        qid: str,
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult | None:
         """Postprocess one qid of a batch with the task's ``postprocess``, as if it ran alone.
 
@@ -733,21 +718,16 @@ class OneQubitBatchRunner(BatchRunner):
         if error is None and qid not in batch.results:
             error = f"{task.name} produced no result for qid {qid}"
         if error is not None:
-            return PostProcessResult(output_parameters={}, validation_error=error)
-        single = RunResult(raw_result=batch.results[qid], r2=run_result.r2)
+            return task.reject(error)
+        single = RunResult(raw_result=batch.results[qid])
         # A note save here follows the batch's measurement, as in the batch run.
         with measured_batch_scope(task), self.qubit_inputs(qid):
             try:
-                return task.postprocess(backend, execution_id, single, qid)
+                return task.postprocess(backend, qid, single)
             except (KeyError, IndexError) as missing:
                 if ends_batch(missing):
                     raise
-                return PostProcessResult(
-                    output_parameters={},
-                    validation_error=(
-                        f"{task.name} result for {batch.labels[qid]} lacks {missing!r}"
-                    ),
-                )
+                return task.reject(f"{task.name} result for {batch.labels[qid]} lacks {missing!r}")
 
     def frequency_overrides(self, backend: QubexBackend, qids: list[str]) -> dict[str, float]:
         """The control frequencies that differ from Qubex's, by qubit label.
@@ -761,7 +741,7 @@ class OneQubitBatchRunner(BatchRunner):
             with self.qubit_inputs(qid):
                 if task._is_frequency_overridden(backend, qid):
                     label = task.get_qubit_label(backend, qid)
-                    overrides[label] = task._get_calibration_value("control_frequency")
+                    overrides[label] = task.inputs[params.control_frequency]
         return overrides
 
     @contextmanager
@@ -791,12 +771,12 @@ class OneQubitBatchRunner(BatchRunner):
             for qid in qids:
                 with self.qubit_inputs(qid):
                     readout = (
-                        task._get_calibration_value("readout_amplitude")
+                        task.inputs[params.readout_amplitude]
                         if "readout_amplitude" in task.input_parameters
                         else None
                     )
                     control = (
-                        task._get_calibration_value("control_amplitude")
+                        task.inputs[params.control_amplitude]
                         if "control_amplitude" in task.input_parameters
                         else None
                     )

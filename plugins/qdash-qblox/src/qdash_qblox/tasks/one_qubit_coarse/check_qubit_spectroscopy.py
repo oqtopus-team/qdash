@@ -141,7 +141,7 @@ class CheckQubitSpectroscopy(QbloxTask):
     )
 
     @override
-    def schedule_request(self, element: str, config: NativeConfig) -> ScheduleRequest:
+    def build_request(self, element: str, config: NativeConfig) -> ScheduleRequest:
         """Validate the sweep and the pulse and return the spectroscopy request.
 
         Raises:
@@ -155,7 +155,7 @@ class CheckQubitSpectroscopy(QbloxTask):
             raise ValueError(f"spec_duration_ns must be a multiple of {TIME_GRID_NS} ns")
         repetitions = check_count("repetitions", self.run_int("repetitions"))
         center = self.element_hz(config, element, "f01")
-        readout = self.input_hz("readout_frequency")
+        readout = self.input_hz(params.readout_frequency)
         frequencies = tuple(center + d for d in detunings)
         if frequencies[0] <= 0:
             raise ValueError("detuning_range reaches a non-positive drive frequency")
@@ -178,7 +178,7 @@ class CheckQubitSpectroscopy(QbloxTask):
             inputs={
                 "qubit_frequency_hz": center,
                 "readout_frequency_hz": self.frequency_hz(
-                    "readout_frequency", config, element, "readout"
+                    params.readout_frequency, config, element, "readout"
                 ),
             },
         )
@@ -189,8 +189,14 @@ class CheckQubitSpectroscopy(QbloxTask):
         return {**super().raw_axes(result), "frequency_hz": drive_axis_hz(result)}
 
     @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        qblox = self.qblox_backend(backend)
+        request = self.build_request(qblox.resolve_element(qid), qblox.native_config)
+        return RunResult(raw_result=qblox.run_schedule(request))
+
+    @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Fit the qubit line and store its frequency, or reject an untrustworthy fit."""
         result = self.measurement(run_result)
@@ -224,5 +230,5 @@ class CheckQubitSpectroscopy(QbloxTask):
             result,
             figure,
             fit,
-            {"qubit_frequency": (center_ghz, None if error is None else error / _HZ_PER_GHZ)},
+            {params.qubit_frequency: (center_ghz, None if error is None else error / _HZ_PER_GHZ)},
         )

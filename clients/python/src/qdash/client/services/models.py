@@ -3311,6 +3311,15 @@ class ExecutionTriageUsage(BaseModel):
     """
 
 
+class FeatureAvailability(BaseModel):
+    """
+    Whether a feature can be used here.
+    """
+
+    available: Annotated[bool, Field(title="Available")]
+    reason: Annotated[str | None, Field(title="Reason")] = None
+
+
 class FidelityCondition(BaseModel):
     """
     Condition for fidelity filtering.
@@ -6944,6 +6953,17 @@ class RunTriageStatus(StrEnum):
     running = "running"
     completed = "completed"
     failed = "failed"
+
+
+class RuntimeCapabilities(BaseModel):
+    """
+    The optional features of a deployment.
+    """
+
+    agent_runtime: FeatureAvailability
+    mcp: FeatureAvailability
+    metric_script_runner: FeatureAvailability
+    prefect_proxy: FeatureAvailability
 
 
 class SaveFileRequest(BaseModel):
@@ -12832,6 +12852,10 @@ class AllConfigResponse(BaseModel):
     ui: UISettings | None = None
     metrics: Annotated[dict[str, Any] | None, Field(title="Metrics")] = None
     agent: Annotated[dict[str, Any] | None, Field(title="Agent")] = None
+    capabilities: RuntimeCapabilities | None = None
+    """
+    Optional features of this deployment, and why one is not available
+    """
 
 
 class BulkUserImportResponse(BaseModel):

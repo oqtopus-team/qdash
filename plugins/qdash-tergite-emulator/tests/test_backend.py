@@ -13,7 +13,12 @@ import pytest
 from fake_session import ConcurrencyTracker
 from isolation import imported_modules, loaded_modules
 
-from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, ConfigPersistenceCapability, WiringCapability
+from qdash.plugin_sdk import (
+    PLUGIN_SDK_API_VERSION,
+    ConfigSyncCapability,
+    ParameterExportCapability,
+    WiringCapability,
+)
 from qdash.plugin_sdk.compatibility import is_sdk_api_compatible
 from qdash_tergite_emulator.backend import (
     MISSING_TERGITE_MESSAGE,
@@ -45,7 +50,7 @@ def test_backend_passes_the_registry_contract():
 def test_backend_is_database_only():
     # No wiring file, MUX layout, or configuration repository: no capability declares one.
     assert not any(
-        isinstance(capability, (ConfigPersistenceCapability, WiringCapability))
+        isinstance(capability, (ParameterExportCapability, ConfigSyncCapability, WiringCapability))
         for capability in TergiteEmulatorBackend.capabilities
     )
 
@@ -167,9 +172,9 @@ def test_get_instance_connects_on_demand(make_backend, sessions):
 
 
 @pytest.mark.skipif(HAS_TERGITE, reason="tergite-tuner is installed")
-def test_connect_without_tergite_asks_for_the_backend_extra():
+def test_connect_without_tergite_asks_for_the_worker_extra():
     backend = TergiteEmulatorBackend({"chip_id": "emu"})
-    with pytest.raises(ImportError, match=r"plugins/qdash-tergite-emulator\[backend\]"):
+    with pytest.raises(ImportError, match=r"plugins/qdash-tergite-emulator\[worker\]"):
         backend.connect()
     assert not backend.is_connected
     assert "Python >=3.13,<3.14" in MISSING_TERGITE_MESSAGE
@@ -358,7 +363,12 @@ def test_two_backends_in_one_process_never_run_at_once(make_backend, sessions):
 
 
 def test_calibration_data_without_a_bound_reader_reads_nothing():
-    assert TergiteEmulatorBackend({"chip_id": "emu", "project_id": "p"}).calibration_data("0") == {}
+    assert (
+        TergiteEmulatorBackend({"chip_id": "emu", "project_id": "p"}).get_qubit_calibration_data(
+            "0"
+        )
+        == {}
+    )
 
 
 def test_calibration_data_reads_the_bound_reader(store):
@@ -366,8 +376,8 @@ def test_calibration_data_reads_the_bound_reader(store):
     backend = TergiteEmulatorBackend({"chip_id": "emu"})
     backend.bind_calibration_data_provider(store)
 
-    assert backend.calibration_data("0") == {"t1": {"value": 40.0, "unit": "μs"}}
-    assert backend.calibration_data("1") == {}
+    assert backend.get_qubit_calibration_data("0") == {"t1": {"value": 40.0, "unit": "μs"}}
+    assert backend.get_qubit_calibration_data("1") == {}
 
 
 def _all_imports(path: Path) -> list[str]:

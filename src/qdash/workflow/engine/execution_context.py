@@ -61,7 +61,6 @@ def build_execution_context(
         history_recorder=history_recorder,
         snapshot_loader=snapshot_loader,
         source_task_id=source_task_id,
-        force_update_params=config.force_update_params,
         update_calibration_parameters=update_calibration_parameters,
         mux_mapping=config.mux_mapping,
     )

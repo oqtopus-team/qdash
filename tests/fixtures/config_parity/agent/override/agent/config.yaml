@@ -1,0 +1,5 @@
+response_language: ja
+task_chat:
+  max_expected_images: 4
+tools:
+  - search

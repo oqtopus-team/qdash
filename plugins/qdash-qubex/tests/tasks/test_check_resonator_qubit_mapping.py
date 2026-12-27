@@ -167,11 +167,10 @@ def test_postprocess_publishes_swapped_readout_parameters(monkeypatch) -> None:
 
     published = {}
     for qid in ("0", "1", "2", "3"):
-        result = task.postprocess(backend, "exec-1", run_result, qid)
+        result = task.postprocess(backend, qid, run_result)
         assert result.validation_error is None
         assert len(result.figures) == 1
         published[qid] = {name: param.value for name, param in result.output_parameters.items()}
-        assert all(p.execution_id == "exec-1" for p in result.output_parameters.values())
 
     readout_keys = ("resonator_frequency", "readout_amplitude", "optimal_power")
     assert {key: published["0"][key] for key in readout_keys} == {
@@ -207,9 +206,9 @@ def test_unverified_qubits_get_validation_error_and_no_outputs(monkeypatch) -> N
     task.run_parameters["continue_on_ambiguous"].value = False
     run_result = task.run(backend, "0")
 
-    ambiguous = task.postprocess(backend, "exec-1", run_result, "2")
-    silent = task.postprocess(backend, "exec-1", run_result, "3")
-    mapped = task.postprocess(backend, "exec-1", run_result, "0")
+    ambiguous = task.postprocess(backend, "2", run_result)
+    silent = task.postprocess(backend, "3", run_result)
+    mapped = task.postprocess(backend, "0", run_result)
 
     assert ambiguous.output_parameters == {}
     assert ambiguous.validation_error is not None
@@ -228,7 +227,7 @@ def test_candidate_without_optimal_power_publishes_frequency_and_amplitude(monke
     exp = FakeExperiment()
     task, backend = _make_task(monkeypatch, exp, stored)
 
-    result = task.postprocess(backend, "exec-1", task.run(backend, "0"), "0")
+    result = task.postprocess(backend, "0", task.run(backend, "0"))
 
     assert (
         set(result.output_parameters) == {"resonator_frequency", "readout_amplitude"} | WINDOW_KEYS
@@ -309,7 +308,7 @@ def test_unloaded_qubit_is_not_measured_and_fails_postprocess(monkeypatch) -> No
     task, backend = _make_task(monkeypatch, exp)
 
     run_result = task.run(backend, "0")
-    result = task.postprocess(backend, "exec-1", run_result, "3")
+    result = task.postprocess(backend, "3", run_result)
 
     assert len(exp.calls) == 12
     assert result.output_parameters == {}
@@ -321,7 +320,7 @@ def test_unloaded_qubit_is_not_measured_and_fails_postprocess(monkeypatch) -> No
     [
         ("drive_power", 3.0, "drive_power must be finite and at most 0 dB"),
         ("power_range", (-10, 15, 10), "power_range must be finite and at most 0 dB"),
-        ("power_range", (0, -10, 5), "power_range must contain at least one drive power"),
+        ("power_range", (0, -10, 5), r"'power_range' sweep np\.arange\(0, -10, 5\) has no points"),
         ("window_width", 0.0, "window_width must be finite and positive"),
     ],
 )
@@ -348,7 +347,7 @@ def test_explicit_drive_power_measures_that_single_power(monkeypatch) -> None:
     for _target, kwargs in exp.calls:
         np.testing.assert_array_equal(kwargs["power_range"], [-3.0])
     assert run_result.raw_result["mapping"].mapped_qids == ("0", "1", "2", "3")
-    assert task.postprocess(backend, "exec-1", run_result, "0").validation_error is None
+    assert task.postprocess(backend, "0", run_result).validation_error is None
 
 
 def test_power_range_is_measured_in_ascending_order(monkeypatch) -> None:
@@ -388,11 +387,10 @@ def test_mapped_qubits_publish_frequency_window_around_their_response(monkeypatc
     run_result = task.run(backend, "0")
 
     for qid, label in zip(("0", "1", "2", "3"), F01, strict=True):
-        outputs = task.postprocess(backend, "exec-1", run_result, qid).output_parameters
+        outputs = task.postprocess(backend, qid, run_result).output_parameters
         window_min, window_max = _published_window(outputs)
         assert window_min < F01[label] < window_max
         assert window_max - window_min == pytest.approx(1.2, abs=0.03)
-        assert outputs["qubit_frequency_window_min"].execution_id == "exec-1"
     shaded = [
         shape
         for shape in run_result.raw_result["fig"].layout.shapes
@@ -406,7 +404,7 @@ def test_default_run_figure_overlays_both_powers(monkeypatch) -> None:
     task, backend = _make_task(monkeypatch, exp)
     run_result = task.run(backend, "0")
 
-    figure = task.postprocess(backend, "exec-1", run_result, "0").figures[0]
+    figure = task.postprocess(backend, "0", run_result).figures[0]
 
     cells = [trace for trace in figure.data if not trace.showlegend]
     assert len(cells) == 32
@@ -425,7 +423,7 @@ def test_single_drive_power_figure_has_no_power_legend(monkeypatch) -> None:
     task, backend = _make_task(monkeypatch, exp)
     task.run_parameters["drive_power"].value = 0.0
 
-    figure = task.postprocess(backend, "exec-1", task.run(backend, "0"), "0").figures[0]
+    figure = task.postprocess(backend, "0", task.run(backend, "0")).figures[0]
 
     assert len(figure.data) == 16
     assert not any(trace.showlegend for trace in figure.data)
@@ -436,7 +434,7 @@ def test_window_width_sets_published_window_width(monkeypatch) -> None:
     task, backend = _make_task(monkeypatch, exp)
     task.run_parameters["window_width"].value = 0.6
 
-    outputs = task.postprocess(backend, "exec-1", task.run(backend, "0"), "2").output_parameters
+    outputs = task.postprocess(backend, "2", task.run(backend, "0")).output_parameters
 
     window_min, window_max = _published_window(outputs)
     assert window_max - window_min == pytest.approx(0.6, abs=0.03)
@@ -474,7 +472,7 @@ def test_window_skips_powers_where_mapped_column_is_telegraph_noise(monkeypatch)
     window = run_result.raw_result["windows"]["1"]
     assert window.selected_power == 0.0
     assert set(window.row_scores) == {0.0}
-    outputs = task.postprocess(backend, "exec-1", run_result, "1").output_parameters
+    outputs = task.postprocess(backend, "1", run_result).output_parameters
     window_min, window_max = _published_window(outputs)
     assert window_min < 5.2 < window_max
 
@@ -491,7 +489,7 @@ def test_window_is_omitted_when_mapped_column_is_telegraph_at_every_power(monkey
     run_result = task.run(backend, "0")
 
     assert run_result.raw_result["windows"] == {}
-    result = task.postprocess(backend, "exec-1", run_result, "1")
+    result = task.postprocess(backend, "1", run_result)
     assert result.validation_error is None
     assert WINDOW_KEYS.isdisjoint(result.output_parameters)
 
@@ -515,7 +513,7 @@ def test_failed_window_omits_window_outputs_but_publishes_mapping(monkeypatch) -
     task, backend = _make_task(monkeypatch, exp)
     run_result = task.run(backend, "0")
 
-    result = task.postprocess(backend, "exec-1", run_result, "0")
+    result = task.postprocess(backend, "0", run_result)
 
     assert run_result.raw_result["windows"] == {}
     assert result.validation_error is None
@@ -556,7 +554,7 @@ def test_low_power_mapping_replaces_mean_saturated_by_high_power_crosstalk(
     mapping = run_result.raw_result["mapping"]
     assert mapping.mapped_qids == ("0", "1", "2", "3")
     assert "using the -15 dB mapping (4 mapped)" in caplog.text
-    published = task.postprocess(backend, "exec-1", run_result, "0").output_parameters
+    published = task.postprocess(backend, "0", run_result).output_parameters
     assert published["resonator_frequency"].value == 10.20
 
 
@@ -630,7 +628,7 @@ def test_crosstalk_ambiguity_retries_at_lower_power_until_resolved(monkeypatch) 
     raw = run_result.raw_result
     assert raw["mapping"].mapped_qids == ("0", "1", "2", "3")
     np.testing.assert_array_equal(raw["power_range"], [-25.0, -15.0, 0.0])
-    task.postprocess(backend, "exec-1", run_result, "0")
+    task.postprocess(backend, "0", run_result)
     assert figure_powers == [[-25.0, -15.0, 0.0]]
     assert len(raw["traces_by_power"]) == 3
     assert "Q01@C0@-25dB" in raw["spectroscopy"]
@@ -678,18 +676,20 @@ def test_retry_powers_are_floored_and_skip_measured_powers(monkeypatch) -> None:
     task, _backend = _make_task(monkeypatch, FakeExperiment())
     task.run_parameters["retry_lower_power_offsets_db"].value = [-15.0, -10.0, -50.0, -60.0]
 
-    assert retry_powers(task._run_value, np.array([-15.0, 0.0])) == [-30.0, -25.0, -60.0]
+    offsets = task._run_float_list("retry_lower_power_offsets_db")
+    assert retry_powers(offsets, np.array([-15.0, 0.0])) == [-30.0, -25.0, -60.0]
 
 
 @pytest.mark.parametrize("offset", [0.0, 5.0, float("nan"), float("-inf")])
 def test_non_negative_or_non_finite_retry_offset_fails_before_measuring(
     monkeypatch, offset: float
 ) -> None:
+    # The run parameter rejects a non-finite item itself; the task rejects a non-negative one.
     exp = FakeExperiment()
     task, backend = _make_task(monkeypatch, exp)
     task.run_parameters["retry_lower_power_offsets_db"].value = [-10.0, offset]
 
-    with pytest.raises(ValueError, match="retry_lower_power_offsets_db must be finite"):
+    with pytest.raises(ValueError, match=r"retry_lower_power_offsets_db('? item)? must be finite"):
         task.run(backend, "0")
     assert exp.calls == []
 
@@ -757,6 +757,23 @@ def test_frequency_range_is_resolved_from_control_box_with_coarse_step(monkeypat
     exp.ctx.experiment_system.get_control_box_for_qubit.assert_called_once_with("Q00")
 
 
+def test_snapshot_without_frequency_step_resolves_with_the_declared_default(monkeypatch) -> None:
+    task = CheckResonatorQubitMapping()
+    del task.run_parameters["frequency_step"]
+    exp = MagicMock()
+    exp.readout_duration = 1024.0
+    exp.ctx.experiment_system.get_control_box_for_qubit.return_value = SimpleNamespace(
+        traits=SimpleNamespace(default_control_frequency_range=(3.0, 5.75, 0.005))
+    )
+    monkeypatch.setattr(task, "get_experiment", lambda _backend: exp)
+    monkeypatch.setattr(task, "get_qubit_label", lambda _backend, _qid: "Q00")
+
+    task.resolve_run_parameters(_empty_backend(), "0")
+
+    default = CheckResonatorQubitMapping.run_spec["frequency_step"].default
+    assert task.run_parameters["frequency_range"].value == (3.0, 5.75, default)
+
+
 def test_explicit_frequency_range_is_kept(monkeypatch) -> None:
     task = CheckResonatorQubitMapping()
     task.run_parameters["frequency_range"].value = (4.0, 5.0, 0.01)
@@ -813,8 +830,8 @@ def test_representative_without_stored_readout_uses_other_candidates(monkeypatch
 
     mapping = run_result.raw_result["mapping"]
     assert [c.frequency for c in mapping.candidates] == [10.20, 10.30]
-    assert task.postprocess(backend, "exec-1", run_result, "1").validation_error is None
-    assert task.postprocess(backend, "exec-1", run_result, "0").output_parameters == {}
+    assert task.postprocess(backend, "1", run_result).validation_error is None
+    assert task.postprocess(backend, "0", run_result).output_parameters == {}
 
 
 def test_resolved_candidates_are_recorded_for_replay(monkeypatch) -> None:
@@ -922,7 +939,7 @@ def test_strong_mapping_publishes_over_a_silent_measured_holder(monkeypatch) -> 
 
     assert run_result.raw_result["mapping"].outcomes["1"].status == "no_response"
     assert run_result.raw_result["withheld"] == {}
-    published = task.postprocess(backend, "exec-1", run_result, "0")
+    published = task.postprocess(backend, "0", run_result)
     assert published.validation_error is None
     assert published.output_parameters["resonator_frequency"].value == pytest.approx(10.20)
 
@@ -935,8 +952,8 @@ def test_mapping_onto_a_resonator_kept_by_a_failed_qubit_is_withheld(monkeypatch
     run_result = task.run(backend, "0")
 
     assert run_result.raw_result["mapping"].outcomes["0"].status == "mapped"
-    withheld = task.postprocess(backend, "exec-1", run_result, "0")
-    failed = task.postprocess(backend, "exec-1", run_result, "1")
+    withheld = task.postprocess(backend, "0", run_result)
+    failed = task.postprocess(backend, "1", run_result)
 
     assert withheld.output_parameters == {}
     assert set(run_result.raw_result["windows"]) == {"2", "3"}
@@ -945,7 +962,7 @@ def test_mapping_onto_a_resonator_kept_by_a_failed_qubit_is_withheld(monkeypatch
     assert "qid=1" in withheld.validation_error
     assert failed.output_parameters == {}
     for qid in ("2", "3"):
-        assert task.postprocess(backend, "exec-1", run_result, qid).validation_error is None
+        assert task.postprocess(backend, qid, run_result).validation_error is None
     badges = [a.text for a in run_result.raw_result["fig"].layout.annotations]
     assert badges.count("WITHHELD") == 1
 
@@ -956,8 +973,8 @@ def test_complete_swap_publishes_both_qubits(monkeypatch) -> None:
     run_result = task.run(backend, "0")
 
     assert run_result.raw_result["withheld"] == {}
-    zero = task.postprocess(backend, "exec-1", run_result, "0")
-    one = task.postprocess(backend, "exec-1", run_result, "1")
+    zero = task.postprocess(backend, "0", run_result)
+    one = task.postprocess(backend, "1", run_result)
     assert zero.output_parameters["resonator_frequency"].value == 10.20
     assert one.output_parameters["resonator_frequency"].value == 10.10
 
@@ -1104,7 +1121,7 @@ def test_multiplex_readout_reads_one_band_per_qubit_with_identical_results(
     np.testing.assert_array_equal(raw["power_range"], legacy["power_range"])
     for grid, legacy_grid in zip(raw["traces_by_power"], legacy["traces_by_power"], strict=True):
         np.testing.assert_allclose(np.asarray(grid), np.asarray(legacy_grid))
-    published = task.postprocess(backend, "exec-1", run_result, "0").output_parameters
+    published = task.postprocess(backend, "0", run_result).output_parameters
     assert published["resonator_frequency"].value == 10.20
 
 
@@ -1177,15 +1194,21 @@ def test_multiplex_readout_retries_lower_power_like_pairs(monkeypatch) -> None:
     assert "Q01@C0@-25dB" in raw["spectroscopy"]
 
 
-@pytest.mark.parametrize("span", [0.0, float("nan")])
-def test_invalid_readout_span_fails_before_measuring(monkeypatch, span: float) -> None:
+@pytest.mark.parametrize(
+    ("span", "match"),
+    [
+        (0.0, "max_span_ghz must be finite and positive"),
+        (float("nan"), "'max_readout_span_ghz' must be finite"),
+    ],
+)
+def test_invalid_readout_span_fails_before_measuring(monkeypatch, span: float, match: str) -> None:
     exp = FakeExperiment()
     task, backend = _make_task(monkeypatch, exp)
     task.run_parameters["multiplex_readout"].value = True
     task.run_parameters["max_readout_span_ghz"].value = span
     calls = _install_fake_multiplexing(monkeypatch, task)
 
-    with pytest.raises(ValueError, match="max_span_ghz must be finite and positive"):
+    with pytest.raises(ValueError, match=match):
         task.run(backend, "0")
     assert calls == []
     assert exp.calls == []
@@ -1260,7 +1283,7 @@ def test_persistent_multiplexed_crosstalk_falls_back_to_single_pairs(monkeypatch
     np.testing.assert_array_equal(raw["power_range"], [-15.0])
     assert len(raw["traces_by_power"]) == 1
     assert not any(key.endswith("dB") for key in raw["spectroscopy"])
-    published = task.postprocess(backend, "exec-1", run_result, "1").output_parameters
+    published = task.postprocess(backend, "1", run_result).output_parameters
     assert published["resonator_frequency"].value == 10.10
 
 
@@ -1497,7 +1520,7 @@ def test_pair_fallback_keeps_a_weak_qubit_mapped_only_at_higher_power(monkeypatc
     assert all(high[3][column] is not None for column in range(4))
     assert "3" in raw["windows"]
     for qid in ("0", "1", "2", "3"):
-        assert task.postprocess(backend, "exec-1", run_result, qid).validation_error is None
+        assert task.postprocess(backend, qid, run_result).validation_error is None
 
 
 class RetryPowerOnlyQubitExperiment(MultiplexOnlyCrosstalkExperiment):
@@ -1540,7 +1563,7 @@ def test_pair_fallback_reuses_a_lower_retry_power_a_kept_qubit_needs(monkeypatch
         assert f"Q02@C{column}@-25dB" not in raw["spectroscopy"]
     assert "3" in raw["windows"]
     for qid in ("0", "1", "2", "3"):
-        assert task.postprocess(backend, "exec-1", run_result, qid).validation_error is None
+        assert task.postprocess(backend, qid, run_result).validation_error is None
 
 
 def test_pair_fallback_that_drops_a_published_qubit_is_rejected(monkeypatch, caplog) -> None:
@@ -1627,8 +1650,8 @@ def test_ambiguous_qubit_continues_with_warning_and_keeps_stored_values(monkeypa
     assert task.run_parameters["continue_on_ambiguous"].get_value() is True
     run_result = task.run(backend, "0")
 
-    ambiguous = task.postprocess(backend, "exec-1", run_result, "2")
-    silent = task.postprocess(backend, "exec-1", run_result, "3")
+    ambiguous = task.postprocess(backend, "2", run_result)
+    silent = task.postprocess(backend, "3", run_result)
 
     assert run_result.raw_result["mapping"].outcomes["2"].status == "ambiguous"
     assert ambiguous.validation_error is None
@@ -1648,7 +1671,7 @@ def test_snapshot_without_continue_on_ambiguous_continues(monkeypatch) -> None:
     task, backend = _make_task(monkeypatch, exp)
     del task.run_parameters["continue_on_ambiguous"]
 
-    result = task.postprocess(backend, "exec-1", task.run(backend, "0"), "2")
+    result = task.postprocess(backend, "2", task.run(backend, "0"))
 
     assert result.validation_error is None
     assert [warning.code for warning in result.warnings] == ["ambiguous_resonator_mapping"]
@@ -1725,7 +1748,7 @@ def test_qubit_responding_only_at_higher_power_is_published(monkeypatch) -> None
 
     run_result = task.run(backend, "0")
     selection_mapping = run_result.raw_result["mapping"]
-    published = task.postprocess(backend, "exec-1", run_result, "0")
+    published = task.postprocess(backend, "0", run_result)
 
     assert selection_mapping.mapped_qids == ("0", "1", "2", "3")
     assert "at 0 dB" in selection_mapping.outcomes["0"].reason
@@ -1748,8 +1771,8 @@ def test_ambiguous_holder_of_a_published_resonator_fails_instead_of_continuing(
     task, backend = _make_task(monkeypatch, exp)
     run_result = task.run(backend, "0")
 
-    published = task.postprocess(backend, "exec-1", run_result, "0")
-    holder = task.postprocess(backend, "exec-1", run_result, "1")
+    published = task.postprocess(backend, "0", run_result)
+    holder = task.postprocess(backend, "1", run_result)
 
     assert run_result.raw_result["mapping"].outcomes["1"].status == "ambiguous"
     assert published.validation_error is None
@@ -1803,8 +1826,8 @@ def _run_with_snapshot(
     task, backend = _snapshot_task(monkeypatch, exp, snapshot, calibration)
     run_result = task.run(backend, "0")
     assert run_result.raw_result["mapping"].outcomes["1"].status == "ambiguous"
-    assert task.postprocess(backend, "exec-1", run_result, "0").validation_error is None
-    return task.postprocess(backend, "exec-1", run_result, "1"), run_result
+    assert task.postprocess(backend, "0", run_result).validation_error is None
+    return task.postprocess(backend, "1", run_result), run_result
 
 
 def test_ambiguous_qubit_fails_when_its_current_resonator_is_published(monkeypatch) -> None:
@@ -1855,7 +1878,7 @@ def test_withholding_follows_what_an_unmeasured_holder_holds_now(
     task, backend = _snapshot_task(monkeypatch, exp, snapshot, calibration)
 
     run_result = task.run(backend, "0")
-    result = task.postprocess(backend, "exec-1", run_result, "0")
+    result = task.postprocess(backend, "0", run_result)
 
     assert run_result.raw_result["mapping"].mapped_candidate("0").frequency == 10.20
     if withheld:
@@ -1914,7 +1937,7 @@ def test_ambiguous_qubit_fails_when_calibration_changes_to_a_published_resonator
         lambda _backend, qid: _stored_entry(*changed[qid]) if qid in changed else {},
     )
 
-    result = task.postprocess(backend, "exec-1", run_result, "2")
+    result = task.postprocess(backend, "2", run_result)
 
     assert run_result.raw_result["mapping"].outcomes["2"].status == "ambiguous"
     assert result.warnings == []

@@ -25,10 +25,11 @@ from qdash.datamodel.task import BaseTaskResultModel, CalibDataModel, TaskStatus
 from qdash.plugin_sdk import (
     BatchRunner,
     CalibrationNoteCapability,
-    ConfigPersistenceCapability,
+    InputParameterModel,
     InputParameterSpec,
     OutputParameterModel,
     OutputParameterSpec,
+    ParameterExportCapability,
     ParameterModel,
     PostProcessResult,
     RunResult,
@@ -49,6 +50,7 @@ from qdash.workflow.service._internal.runtime.publication import (
     sync_backend_params_before_push,
 )
 from qdash.workflow.service.github import GitHubPushConfig
+from tests.qdash.workflow.engine.task.batch_fakes import MethodBatchRunner
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
@@ -182,12 +184,12 @@ class _ExportingBackend(_Backend):
 
     def __init__(self, notes: _Notes, export: _FailingExport) -> None:
         super().__init__(notes)
-        self._persistence = SimpleNamespace(create_params_updater=lambda _chip_id=None: export)
+        self._parameter_export = SimpleNamespace(create_params_updater=lambda _chip_id=None: export)
 
     @override
     def get_capability(self, capability_type: type) -> object | None:
-        if capability_type is ConfigPersistenceCapability:
-            return self._persistence
+        if capability_type is ParameterExportCapability:
+            return self._parameter_export
         return super().get_capability(capability_type)
 
 
@@ -211,10 +213,10 @@ class _ParamsBackend:
     name = "fault-injection-params"
 
     def __init__(self, files: _ParamsFiles) -> None:
-        self._persistence = SimpleNamespace(create_params_updater=lambda _chip_id=None: files)
+        self._parameter_export = SimpleNamespace(create_params_updater=lambda _chip_id=None: files)
 
     def get_capability(self, capability_type: type) -> object | None:
-        return self._persistence if capability_type is ConfigPersistenceCapability else None
+        return self._parameter_export if capability_type is ParameterExportCapability else None
 
 
 class _DataSaver:
@@ -245,14 +247,31 @@ class _DataSaver:
         return [f"raw/{qid}.nc"]
 
 
+def with_reported_r2(result: PostProcessResult, r2: float) -> PostProcessResult:
+    """``result`` reporting ``r2`` as its ``"r2"`` quality metric.
+
+    A non-finite R² is set without validation, as only a result changed after it was
+    built can hold one, so QDash's own R² check is exercised.
+    """
+    metrics = {**result.quality_metrics, "r2": r2}
+    if math.isfinite(r2):
+        return result.model_copy(update={"quality_metrics": metrics})
+    changed = result.model_copy()
+    changed.quality_metrics = metrics
+    return changed
+
+
 class _Task:
-    """A qubit task whose postprocess result is chosen per qid."""
+    """A qubit task whose postprocess result, and the R² it reports, is chosen per qid."""
 
     persist_calibration_note = True
     backend = "fault-injection"
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
-    batch_runner: BatchRunner | None = None
+
+    @property
+    def batch_runner(self) -> BatchRunner | None:
+        return MethodBatchRunner(self)
 
     def __init__(
         self,
@@ -284,7 +303,7 @@ class _Task:
     def is_coupling_task(self) -> bool:
         return False
 
-    def preprocess(self, _backend: object, _qid: str) -> None:
+    def resolve_inputs(self, _backend: object, _qid: str) -> None:
         return None
 
     def validate_run_snapshot(self, _parameters: object) -> None:
@@ -297,29 +316,26 @@ class _Task:
         return None
 
     def run(self, _backend: object, _qid: str) -> RunResult:
-        return RunResult(raw_result={}, r2=self._r2)
+        return RunResult(raw_result={})
 
-    def batch_run(self, _backend: object, _qids: list[str]) -> RunResult:
-        return RunResult(raw_result={}, r2=self._r2)
+    def run_batch(self, _backend: object, _qids: list[str]) -> RunResult:
+        return RunResult(raw_result={})
 
-    def extract_raw_data(self, _run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, _backend: object, _qid: str, _run_result: RunResult) -> list[Any]:
         return [[1.0, 2.0, 3.0]]
 
-    def extract_batch_raw_data(
-        self, _backend: object, _run_result: RunResult, qids: list[str]
+    def batch_raw_data(
+        self, _backend: object, qids: list[str], _run_result: RunResult
     ) -> dict[str, list[Any]]:
         return {qid: [[1.0, 2.0, 3.0]] for qid in qids}
 
-    def postprocess(
-        self, _backend: object, _execution_id: str, _run_result: RunResult, qid: str
-    ) -> PostProcessResult:
+    def postprocess(self, _backend: object, qid: str, _run_result: RunResult) -> PostProcessResult:
         result = self._results[qid]
         if isinstance(result, Exception):
             raise result
-        return result
-
-    def attach_task_id(self, _task_id: str) -> dict[str, OutputParameterModel]:
-        return {}
+        if self._r2 is None or qid not in self._r2:
+            return result
+        return with_reported_r2(result, self._r2[qid])
 
 
 class _DownstreamTask(_Task):
@@ -332,7 +348,7 @@ class _DownstreamTask(_Task):
         self.seen: dict[str, object] = {}
 
     @override
-    def preprocess(self, _backend: object, _qid: str) -> None:
+    def resolve_inputs(self, _backend: object, _qid: str) -> None:
         self.seen[_qid] = _value(self._state.get_qubit_calib_data(_qid)[PARAM])
 
 
@@ -606,11 +622,11 @@ def test_accepted_result_replaces_the_previous_value(monkeypatch: pytest.MonkeyP
     ("retry_r2", "retry_error"),
     [
         pytest.param({"0": 0.2}, "R² value too low", id="low_r2"),
-        pytest.param({"1": 0.99}, None, id="missing_r2"),
+        pytest.param({"0": math.nan}, "R² value is not finite", id="nan_r2"),
     ],
 )
 def test_failed_retry_keeps_the_first_attempts_value(
-    monkeypatch: pytest.MonkeyPatch, retry_r2: dict[str, float], retry_error: str | None
+    monkeypatch: pytest.MonkeyPatch, retry_r2: dict[str, float], retry_error: str
 ) -> None:
     harness = _Harness(monkeypatch, ["0"])
     harness.execute(_Task({"0": _result(value=5.3)}, r2={"0": 0.99}), "0")
@@ -619,12 +635,8 @@ def test_failed_retry_keeps_the_first_attempts_value(
     assert first_attempt.output_parameters[PARAM]["database_updated"] is True
 
     retry = _Task({"0": _result(value=6.5)}, r2=retry_r2)
-    if retry_error is None:
-        # A missing R² saves nothing but does not raise.
+    with pytest.raises(ValueError, match=retry_error):
         harness.execute(retry, "0")
-    else:
-        with pytest.raises(ValueError, match=retry_error):
-            harness.execute(retry, "0")
 
     task = harness.task("0")
     assert task.output_parameters == {}
@@ -753,7 +765,6 @@ def test_figure_save_error_keeps_each_qids_result(
     ("member_r2", "message"),
     [
         pytest.param({"1": 0.1}, "R² value too low", id="low"),
-        pytest.param({}, "R² value is missing", id="missing"),
         pytest.param({"1": math.nan}, "R² value is not finite", id="nan"),
     ],
 )
@@ -903,13 +914,13 @@ def test_batch_backend_params_export_failure_warns_only_its_qid(
     harness.backend = _ExportingBackend(harness.notes, export)
     batch_run_calls: list[list[str]] = []
     task = _Task({"0": _result(value=5.3), "1": _result(value=6.5)}, r2={"0": 0.99, "1": 0.99})
-    original_batch_run = task.batch_run
+    original_batch_run = task.run_batch
 
     def counting_batch_run(backend: object, qids: list[str]) -> RunResult:
         batch_run_calls.append(list(qids))
         return original_batch_run(backend, qids)
 
-    monkeypatch.setattr(task, "batch_run", counting_batch_run)
+    monkeypatch.setattr(task, "run_batch", counting_batch_run)
 
     results = harness.execute_batch(task)
 
@@ -920,3 +931,62 @@ def test_batch_backend_params_export_failure_warns_only_its_qid(
     _assert_export_failure_warning(harness, "1")
     assert export.exported == {"0": {PARAM: 5.3}}
     assert batch_run_calls == [["0", "1"]]
+
+
+class _DeferredMissingInputTask(_Task):
+    """Leaves a required input missing and an undeclared input's error changed to inf."""
+
+    input_spec: ClassVar[dict[str, InputParameterSpec]] = {
+        PARAM: InputParameterSpec.required_database(unit="GHz")
+    }
+
+    def __init__(self) -> None:
+        super().__init__({"0": _result()}, r2={"0": 0.99})
+        # An explicit override supplies exactly the input resolve_inputs did not find.
+        self.input_overrides = {PARAM: 5.2}
+        self.measured = False
+
+    @override
+    def resolve_inputs(self, _backend: object, _qid: str) -> None:
+        amplitude = InputParameterModel(value=0.1, error=0.01)
+        amplitude.error = math.inf
+        self.input_parameters = {
+            PARAM: InputParameterModel(value=None, unit="GHz"),
+            "readout_amplitude": amplitude,
+        }
+        msg = f"Required input parameter missing: {PARAM}"
+        raise ValueError(msg)
+
+    @override
+    def run(self, _backend: object, _qid: str) -> RunResult:
+        self.measured = True
+        return super().run(_backend, _qid)
+
+
+def _non_finite_inputs(inputs: dict[str, Any]) -> list[str]:
+    """The ``name.field`` of every stored input whose value or error is not finite."""
+    found = []
+    for name, parameter in inputs.items():
+        fields = parameter if isinstance(parameter, dict) else parameter.model_dump()
+        for field in ("value", "error"):
+            number = fields.get(field)
+            if isinstance(number, float) and not math.isfinite(number):
+                found.append(f"{name}.{field}")
+    return found
+
+
+def test_an_input_changed_before_a_deferred_missing_input_error_is_never_recorded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    harness = _Harness(monkeypatch, ["0"])
+    task = _DeferredMissingInputTask()
+
+    with pytest.raises(ValueError, match="'readout_amplitude' is invalid"):
+        harness.execute(task, "0")
+
+    assert not task.measured
+    assert harness.task("0").status == TaskStatusModel.FAILED
+    assert _non_finite_inputs(harness.task("0").input_parameters) == []
+    assert harness.history.saved, "the task's start and failure are recorded in history"
+    for saved in harness.history.saved:
+        assert _non_finite_inputs(saved.input_parameters) == []

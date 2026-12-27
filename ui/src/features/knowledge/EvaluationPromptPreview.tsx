@@ -1,9 +1,11 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Eye, RefreshCw } from "lucide-react";
 import { useGetTaskEvaluationPrompts } from "@/client/task/task";
 import { questionLabel } from "@/features/evaluations/evaluationDisplay";
 import { KnowledgeDraftPicker } from "@/features/evaluations/KnowledgeDraftPicker";
+import { FeatureUnavailableNotice } from "@/components/ui/FeatureUnavailableNotice";
 import { useProject } from "@/contexts/ProjectContext";
+import { useFeatureAvailability } from "@/contexts/RuntimeCapabilitiesContext";
 import type { KnowledgeDraftResponse } from "@/schemas";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
 
@@ -22,6 +24,8 @@ type Props = {
  */
 export function EvaluationPromptPreview({ taskName, exampleCount }: Props) {
   const { canEdit } = useProject();
+  const agent = useFeatureAvailability("agent_runtime");
+  const noticeId = useId();
   const [withExamples, setWithExamples] = useState(false);
   const [requested, setRequested] = useState(false);
   const [draft, setDraft] = useState<KnowledgeDraftResponse | null>(null);
@@ -33,7 +37,7 @@ export function EvaluationPromptPreview({ taskName, exampleCount }: Props) {
   } = useGetTaskEvaluationPrompts(
     taskName,
     { with_examples: withExamples, ...(draft ? { knowledge_draft_id: draft.draft_id } : {}) },
-    { query: { enabled: requested, retry: false, staleTime: 0 } },
+    { query: { enabled: requested && agent.available, retry: false, staleTime: 0 } },
   );
   const data = response?.data;
   const inContextDisabled = (draft ? draft.example_count : exampleCount) === 0;
@@ -94,7 +98,8 @@ export function EvaluationPromptPreview({ taskName, exampleCount }: Props) {
               if (requested) void refetch();
               else setRequested(true);
             }}
-            disabled={isFetching}
+            disabled={isFetching || !agent.available}
+            aria-describedby={agent.available ? undefined : noticeId}
           >
             {requested ? (
               <RefreshCw
@@ -123,7 +128,14 @@ export function EvaluationPromptPreview({ taskName, exampleCount }: Props) {
         </div>
       )}
 
-      {!requested && (
+      {!agent.available && (
+        <FeatureUnavailableNotice
+          id={noticeId}
+          title="Prompts cannot be built here"
+          reason={agent.reason}
+        />
+      )}
+      {!requested && agent.available && (
         <p className="text-sm text-base-content/50">
           Press <strong>Preview</strong> to build the prompts. Nothing is sent to the model.
         </p>

@@ -41,7 +41,7 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 
 _CUSTOM_TASK = textwrap.dedent(
     """
-    from qdash.plugin_sdk import BaseTask, PostProcessResult, PreProcessResult, RunResult
+    from qdash.plugin_sdk import BaseTask, PostProcessResult, RunResult
 
 
     class LabProbe(BaseTask):
@@ -51,16 +51,10 @@ _CUSTOM_TASK = textwrap.dedent(
         backend = "custom_backend"
         task_type = "qubit"
 
-        def preprocess(self, backend, qid):
-            return PreProcessResult(input_parameters={})
-
-        def postprocess(self, backend, execution_id, run_result, qid):
+        def postprocess(self, backend, qid, run_result):
             return PostProcessResult(output_parameters={})
 
         def run(self, backend, qid):
-            return RunResult(raw_result=None)
-
-        def batch_run(self, backend, qids):
             return RunResult(raw_result=None)
     """
 )
@@ -777,7 +771,7 @@ _PLUGIN_BACKEND = textwrap.dedent(
 
 _PLUGIN_TASK = textwrap.dedent(
     """
-    from qdash.plugin_sdk import BaseTask, PostProcessResult, PreProcessResult, RunResult
+    from qdash.plugin_sdk import BaseTask, PostProcessResult, RunResult
 
 
     class LabProbe(BaseTask):
@@ -785,17 +779,11 @@ _PLUGIN_TASK = textwrap.dedent(
         backend = "lab"
         task_type = "qubit"
 
-        def preprocess(self, backend, qid):
-            return PreProcessResult(input_parameters={})
-
-        def postprocess(self, backend, execution_id, run_result, qid):
+        def postprocess(self, backend, qid, run_result):
             return PostProcessResult(output_parameters={})
 
         def run(self, backend, qid):
             return RunResult(raw_result={"instance": backend.get_instance(), "qid": qid})
-
-        def batch_run(self, backend, qids):
-            return RunResult(raw_result=None)
     """
 )
 

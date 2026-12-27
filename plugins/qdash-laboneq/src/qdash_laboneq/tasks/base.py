@@ -1,9 +1,10 @@
 """Shared behavior of the calibration tasks that run on the ``laboneq`` backend.
 
-Each task describes one native tune-up experiment: :meth:`LabOneQTask.experiment_request`
+Each task describes one native tune-up experiment: :meth:`LabOneQTask.build_request`
 turns its run parameters (in QDash's canonical units) into the sweep LabOne Q takes (in SI
 units) and its resolved inputs into temporary parameters of the quantum element, and the
-backend builds the experiment with laboneq-applications, runs it, and returns an
+task's ``run`` hands that request to the backend, which builds the experiment with
+laboneq-applications, runs it, and returns an
 :class:`~qdash_laboneq.backend.AcquisitionResult`. The task then analyzes the acquisition.
 
 Provenance is kept on everything the task returns. The raw data's ``source_type`` is
@@ -18,7 +19,7 @@ exported only by the backend's exporter, and only when ``export_dir`` is configu
 
 from __future__ import annotations
 
-import math
+from abc import abstractmethod
 from typing import TYPE_CHECKING, Any, Final
 
 import numpy as np
@@ -32,13 +33,15 @@ from qdash.plugin_sdk import (
     PreFitRawData,
     RunResult,
     TaskWarning,
+    r2_quality_metrics,
 )
 from qdash_laboneq.backend import AcquisitionResult, ExperimentRequest, LabOneQBackend
 from qdash_laboneq.backend.mapping import PARAMETER_MAP
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
+    from qdash.plugin_sdk import ParameterDef
     from qdash_laboneq.analysis.fitting import FitResult
     from qdash_laboneq.backend.qpu import QuantumElementView
 
@@ -53,8 +56,9 @@ _ORIGIN_LABELS: Final = {
 class LabOneQTask(BaseTask):
     """Base class of the ``laboneq`` backend's tasks; registers no task itself.
 
-    A subclass implements :meth:`experiment_request`, which validates its run parameters and
-    inputs and returns its experiment request, and ``postprocess``, which analyzes the
+    A subclass implements :meth:`build_request`, which validates its run parameters and
+    inputs and returns its experiment request, ``run``, which runs that request through
+    :meth:`LabOneQBackend.run_experiment`, and ``postprocess``, which analyzes the
     acquisition.
     """
 
@@ -73,40 +77,39 @@ class LabOneQTask(BaseTask):
             raise TypeError(f"LabOne Q tasks need a LabOneQBackend, got {type(backend).__name__}")
         return backend
 
-    def experiment_request(self, uid: str, baseline: QuantumElementView) -> ExperimentRequest:
+    @abstractmethod
+    def build_request(self, uid: str, baseline: QuantumElementView) -> ExperimentRequest:
         """Return this task's experiment request for quantum element ``uid``.
+
+        It only validates and builds: it never connects to the setup, because ``prepare_run``
+        calls it to fail an invalid run before the setup is claimed.
 
         Raises:
             ValueError: If the run parameters or inputs do not make a valid experiment.
 
         """
-        raise NotImplementedError
 
-    def run_count(self, key: str) -> int:
-        """Return run parameter ``key`` as a positive integer, such as an average count.
+    def positive_count(self, key: str, value: int) -> int:
+        """Return ``value``, read from run parameter ``key``, checked to be positive.
 
         Raises:
-            TypeError: If the value is not a number.
-            ValueError: If the value is not a positive integral number.
+            ValueError: If the value is below one.
 
         """
-        value = self.run_int(key)
         if value < 1:
             raise ValueError(
                 f"{self.name} run parameter {key!r} must be a positive integer: {value}"
             )
         return value
 
-    def run_increasing_sweep(self, key: str) -> np.ndarray:
-        """Return the points of sweep run parameter ``key`` as an array, strictly increasing.
+    def increasing_points(self, key: str, points: Sequence[float]) -> np.ndarray:
+        """Return ``points``, read from sweep run parameter ``key``, as an increasing array.
 
         Raises:
-            TypeError: If the value is not a sweep of numbers.
-            ValueError: If a point is not finite, there are fewer than two, or they do not
-                increase.
+            ValueError: If there are fewer than two points or they do not increase.
 
         """
-        values = np.asarray(self.run_sweep(key), dtype=np.float64)
+        values = np.asarray(points, dtype=np.float64)
         if values.size < 2 or np.any(np.diff(values) <= 0):
             raise ValueError(
                 f"{self.name} run parameter {key!r} needs at least two increasing points"
@@ -150,7 +153,7 @@ class LabOneQTask(BaseTask):
     def _request(self, backend: BaseBackend, qid: str) -> tuple[LabOneQBackend, ExperimentRequest]:
         laboneq = self.laboneq_backend(backend)
         uid = laboneq.resolve_qubit(qid)
-        return laboneq, self.experiment_request(uid, laboneq.baseline(uid))
+        return laboneq, self.build_request(uid, laboneq.baseline(uid))
 
     @override
     def prepare_run(self, backend: BaseBackend, qid: str) -> None:
@@ -163,12 +166,6 @@ class LabOneQTask(BaseTask):
 
         """
         self._request(backend, qid)
-
-    @override
-    def run(self, backend: BaseBackend, qid: str) -> RunResult:
-        """Run this task's experiment on the quantum element of ``qid``."""
-        laboneq, request = self._request(backend, qid)
-        return RunResult(raw_result=laboneq.run_experiment(request))
 
     @staticmethod
     def acquisition(run_result: RunResult) -> AcquisitionResult:
@@ -188,7 +185,7 @@ class LabOneQTask(BaseTask):
         raise NotImplementedError
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, backend: BaseBackend, qid: str, run_result: RunResult) -> list[Any]:
         """Return the complex result and its calibration traces, tagged with their origin."""
         result = self.acquisition(run_result)
         request = result.request
@@ -243,7 +240,7 @@ class LabOneQTask(BaseTask):
         result: AcquisitionResult,
         figure: FigureArtifact,
         fit: FitResult,
-        outputs: Mapping[str, float | tuple[float, float | None]],
+        outputs: Mapping[ParameterDef[float], float | tuple[float, float | None]],
     ) -> PostProcessResult:
         """Return ``outputs`` with the figure, the fit's R², and the provenance warnings."""
         return self.accept(
@@ -272,21 +269,17 @@ class LabOneQTask(BaseTask):
     def check_fit(self, fit: FitResult, shape_parameter: str) -> str | None:
         """Return why ``fit`` must not be stored, or ``None`` when it may.
 
-        A fit is refused when its R² or ``shape_parameter`` is not finite, when R² is at or
-        below ``r2_threshold``, or when it ended at the edge of its search range.
+        See :meth:`~qdash.plugin_sdk.BaseTask.check_fit_quality`, applied to the fit's R²,
+        its ``shape_parameter``, and whether it ended at the edge of its search range.
         """
-        value = fit.params[shape_parameter]
-        if not (math.isfinite(fit.r2) and math.isfinite(value)):
-            return f"the fit returned non-finite values (R²={fit.r2}, {shape_parameter}={value})"
-        if self.r2_is_lower_than_threshold(fit.r2):
-            return f"R²={fit.r2:.3f} is at or below the threshold {self.r2_threshold}"
-        if fit.at_bound:
-            return f"the fitted {shape_parameter} lies at the edge of the sweep's search range"
-        return None
+        return self.check_fit_quality(
+            r2=fit.r2,
+            value=fit.params[shape_parameter],
+            parameter_name=shape_parameter,
+            at_bound=fit.at_bound,
+        )
 
 
 def fit_metrics(fit: FitResult | None) -> dict[str, float]:
     """Return the fit's R² as a quality metric, or nothing when there is no finite R²."""
-    if fit is None or not math.isfinite(fit.r2):
-        return {}
-    return {"r2": fit.r2}
+    return r2_quality_metrics(None if fit is None else fit.r2)

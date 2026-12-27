@@ -17,6 +17,7 @@ from qdash.api.lib.backend_manifest import (
 from qdash.api.schemas.reanalysis import ReanalyzeResonatorSpectroscopyParams
 from qdash.api.services.reanalysis.resolution import ReanalyzabilityLookup, find_analyzer
 from qdash.api.services.reanalysis.service import ReanalysisService
+from qdash.api.services.reanalysis.source_loader import load_raw_figure
 from qdash.plugin_sdk import (
     ReanalysisRequest,
     ReanalysisResult,
@@ -238,6 +239,49 @@ def test_inline_figure_uses_the_default_backend(
     assert response.source_task_id is None
     assert len(lab_analyzer.requests) == 1
     assert lab_analyzer.requests[0].source_task_id is None
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        "{base}/alice/fig/scan_raw_1.json",
+        "alice/fig/scan_raw_1.json",
+        "/app/calib_data/alice/fig/scan_raw_1.json",
+    ],
+)
+def test_a_stored_figure_is_read_from_a_relative_or_an_absolute_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, stored: str
+) -> None:
+    monkeypatch.setenv("CALIB_DATA_PATH", str(tmp_path))
+    figure = tmp_path / "alice" / "fig" / "scan_raw_1.json"
+    figure.parent.mkdir(parents=True)
+    _raw_figure().write_json(figure)
+    doc: Any = SimpleNamespace(task_id="task-1", json_figure_path=[stored.format(base=tmp_path)])
+
+    assert load_raw_figure(doc).to_plotly_json() == _raw_figure().to_plotly_json()
+
+
+@pytest.mark.parametrize("stored", ["absolute", "symlink", "traversal"])
+def test_a_stored_figure_outside_the_tree_is_reported_missing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, stored: str
+) -> None:
+    calib_data, outside = tmp_path / "calib_data", tmp_path / "outside"
+    calib_data.mkdir()
+    outside.mkdir()
+    (calib_data / "linked").symlink_to(outside)
+    monkeypatch.setenv("CALIB_DATA_PATH", str(calib_data))
+    _raw_figure().write_json(outside / "scan_raw_1.json")
+    path = {
+        "absolute": str(outside / "scan_raw_1.json"),
+        "symlink": "linked/scan_raw_1.json",
+        "traversal": "../outside/scan_raw_1.json",
+    }[stored]
+    doc: Any = SimpleNamespace(task_id="task-1", json_figure_path=[path])
+
+    with pytest.raises(HTTPException) as excinfo:
+        load_raw_figure(doc)
+
+    assert excinfo.value.status_code == 410
 
 
 def _service_with_unread_figures(

@@ -44,7 +44,6 @@ from qdash.workflow import TaskCall
 from qdash.workflow.service import CalibService
 from qdash.workflow.service.steps import *
 from qdash.workflow.service.targets import MuxTargets, QubitTargets
-from qdash.workflow.service.tasks import CHECK_1Q_TASKS, FULL_2Q_TASKS
 """
 
 MANUAL = (
@@ -160,11 +159,11 @@ def test_automatic_steps_are_described_not_computed() -> None:
         """
 cal = CalibService(username, chip_id)
 cal.run(MuxTargets([0, 1]), steps=[
-    OneQubit(step_id="one_qubit_check", tasks=CHECK_1Q_TASKS),
+    OneQubit(step_id="one_qubit_check", tasks=[TaskCall(name="CheckRabi")]),
     FilterByStatus(),
     OneQubit(step_id="ramsey", tasks=[TaskCall(name="CheckRamsey")], execution_mode="parallel_by_mux"),
     GenerateCRSchedule(max_parallel_ops=3),
-    TwoQubit(tasks=FULL_2Q_TASKS, max_parallel_ops=4),
+    TwoQubit(tasks=[TaskCall(name="CheckCrossResonance")], max_parallel_ops=4),
 ])
 """
     )

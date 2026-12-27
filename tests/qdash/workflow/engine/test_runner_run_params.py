@@ -619,7 +619,7 @@ class TestTaskCalibrationParameterUpdates:
         runner.run_task(TASK_NAME, "0")
 
         prepare_context.assert_called_once_with(
-            "0",
+            ["0"],
             None,
             update_calibration_parameters=False,
         )
@@ -655,7 +655,7 @@ class TestTaskCalibrationParameterUpdates:
         merge_results = MagicMock(return_value={})
         monkeypatch.setattr(runner, "_create_task_instance", create_task)
         monkeypatch.setattr(runner, "_ensure_task_in_workflow", ensure_task)
-        monkeypatch.setattr(runner, "_prepare_batch_execution_context", prepare_context)
+        monkeypatch.setattr(runner, "_prepare_execution_context", prepare_context)
         monkeypatch.setattr(runner, "_run_prefect_batch_task", run_task)
         monkeypatch.setattr(runner, "_merge_and_extract_batch_results", merge_results)
 

@@ -250,6 +250,9 @@ class FilesystemCalibDataSaver:
     def _resolve_conflict(self, path: Path) -> Path:
         """Resolve filename conflicts by appending a counter.
 
+        A symlink counts as a conflict even when its target does not exist: writing to it
+        would create the target, which may lie outside the calibration data tree.
+
         Parameters
         ----------
         path : Path
@@ -258,22 +261,23 @@ class FilesystemCalibDataSaver:
         Returns
         -------
         Path
-            A path that doesn't conflict with existing files
+            A path at which nothing exists, not even a symlink
 
         """
-        if not path.exists():
-            return path
-
-        base = path.stem
-        ext = path.suffix
-        parent = path.parent
-
-        counter = 1
-        while True:
-            new_path = parent / f"{base}_{counter}{ext}"
-            if not new_path.exists():
-                return new_path
+        candidate = path
+        counter = 0
+        while candidate.is_symlink() or candidate.exists():
             counter += 1
+            candidate = path.with_name(f"{path.stem}_{counter}{path.suffix}")
+        return candidate
+
+    def _target_path(self, directory: Path, filename: str) -> Path:
+        """Return a free path for ``filename``, refusing one that leaves ``directory``."""
+        path = self._resolve_conflict(directory / filename)
+        if path.parent.resolve() != directory.resolve():
+            msg = f"File {filename!r} escapes {directory}"
+            raise ValueError(msg)
+        return path
 
     def _build_filename(
         self,
@@ -331,7 +335,7 @@ class FilesystemCalibDataSaver:
         index: int,
     ) -> Path:
         filename = self._build_filename(task_name, task_type, qid, suffix, extension, index)
-        return self._resolve_conflict(fig_dir / filename)
+        return self._target_path(fig_dir, filename)
 
     def save_figures(
         self,
@@ -615,10 +619,7 @@ class FilesystemCalibDataSaver:
         is_artifact = isinstance(data, RawDataArtifact)
         extension = normalize_raw_data_extension(data.extension if is_artifact else "nc")
         filename = self._build_filename(task_name, task_type, qid, "raw", extension, index)
-        path = self._resolve_conflict(raw_data_dir / filename)
-        if path.parent.resolve() != raw_data_dir.resolve():
-            msg = f"Raw data file {filename!r} escapes {raw_data_dir}"
-            raise ValueError(msg)
+        path = self._target_path(raw_data_dir, filename)
         _write_atomically(path, data.write if is_artifact else data.save_netcdf)
         return str(path)
 
@@ -642,7 +643,8 @@ class FilesystemCalibDataSaver:
         task_dir.mkdir(parents=True, exist_ok=True)
 
         json_path = task_dir / f"{task_id}.json"
-        with json_path.open("w") as f:
-            json.dump(task_data, f, indent=2, default=str)
+        content = json.dumps(task_data, indent=2, default=str)
+        # Replaces a symlink at this fixed name instead of writing through it.
+        _write_atomically(json_path, lambda path: path.write_text(content, encoding="utf-8"))
 
         return str(json_path)

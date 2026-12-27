@@ -13,7 +13,7 @@ from qdash_qubex_emulator.manifest import MANIFEST
 
 __all__ = ["PLUGIN", "REQUIRED_SDK_API_VERSION"]
 
-REQUIRED_SDK_API_VERSION: Final[str] = "1.3.0"
+REQUIRED_SDK_API_VERSION: Final[str] = "1.4.0"
 """The ``qdash-plugin-sdk`` contract this plugin was built against, as a literal.
 
 Raise it only when the plugin adopts a newer contract. Its backends and manifests inherit it.

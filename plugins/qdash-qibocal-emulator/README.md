@@ -47,7 +47,7 @@ docker build --build-arg QDASH_WORKER_BASE=ghcr.io/oqtopus-team/qdash-worker-bas
   -t ghcr.io/oqtopus-team/qdash-qibocal-emulator-worker:beta plugins/qdash-qibocal-emulator
 ```
 
-`Dockerfile.api` adds the package without its `backend` extra to `qdash-api` (set
+`Dockerfile.api` adds the package without its `worker` extra to `qdash-api` (set
 `QDASH_API_IMAGE` to build on another API image); [Build the worker image](#build-the-worker-image)
 describes the worker.
 
@@ -58,7 +58,7 @@ The package has two parts with different dependencies:
 | Environment | Installs | What works |
 | --- | --- | --- |
 | QDash API, or a worker that does not run these tasks (Python 3.11 to 3.13) | `qdash-qibocal-emulator` (no extra) | Plugin discovery, the task catalog, the flow template, and `plugins.yaml` wiring |
-| QDash workflow worker for this backend | `qdash-qibocal-emulator[backend]` | Everything above, plus the tasks on Qibocal |
+| QDash workflow worker for this backend | `qdash-qibocal-emulator[worker]` | Everything above, plus the tasks on Qibocal |
 
 The base package needs only `numpy` and `qdash-plugin-sdk`. In the API environment:
 
@@ -66,12 +66,12 @@ The base package needs only `numpy` and `qdash-plugin-sdk`. In the API environme
 uv pip install -e sdks/plugin-python -e plugins/qdash-qibocal-emulator
 ```
 
-In the environment of the QDash workflow worker that runs the tasks, add the `backend` extra,
+In the environment of the QDash workflow worker that runs the tasks, add the `worker` extra,
 which brings qibo, qibolab, qibocal, and kaleido. It was tested with qibocal 0.2.7,
 qibolab 0.2.18, and qibo 0.3.7.
 
 ```bash
-uv pip install -e sdks/plugin-python -e 'plugins/qdash-qibocal-emulator[backend]'
+uv pip install -e sdks/plugin-python -e 'plugins/qdash-qibocal-emulator[worker]'
 ```
 
 In the QDash development environment, `uv sync` already installs `qdash-plugin-sdk` as a workspace
@@ -113,15 +113,15 @@ Agent may read, and points `flow_templates_dir_resolver` at `qdash_qibocal_emula
 
 The `Dockerfile` in this directory builds a QDash worker for the backend from this directory
 alone. It starts from `ghcr.io/oqtopus-team/qdash-worker-base-py312:latest` (QDash's worker
-base on Python 3.12), installs the package with its `backend` extra into the image's virtual
+base on Python 3.12), installs the package with its `worker` extra into the image's virtual
 environment, and sets `QDASH_WORKER_ROLE=backend` and `QDASH_WORK_POOL=qibocal-pool`. The base
 installs no `plotly`, so qibocal's `plotly` 7 conflicts with nothing there. The image has no
 browser for kaleido, so it saves figures as JSON only. To build on a local base from a QDash
 checkout:
 
 ```bash
-docker build --target worker-base --build-arg WORKFLOW_UV_EXTRAS="" --build-arg PYTHON_VERSION=3.12 \
-  -f src/qdash/workflow/Dockerfile -t qdash-worker-base:local-py312 .
+docker build --target worker-base --build-arg PYTHON_VERSION=3.12 \
+  -t qdash-worker-base:local-py312 .
 docker build --build-arg QDASH_WORKER_BASE=qdash-worker-base:local-py312 \
   -t qdash-qibocal-emulator:local plugins/qdash-qibocal-emulator
 docker run --rm qdash-qibocal-emulator:local \
@@ -275,9 +275,9 @@ The tests replace the Qibocal session with an in-memory emulator double, so they
 QDash development environment without Qibocal. From the repository root:
 
 ```bash
-nix develop -c uv run --no-sync pytest plugins/qdash-qibocal-emulator/tests -q
-nix develop -c uv run --no-sync ruff check plugins
-nix develop -c sh -c 'cd plugins/qdash-qibocal-emulator && uv run --project ../.. --no-sync ty check --python ../../.venv src tests'
+mise exec -- uv run --no-sync pytest plugins/qdash-qibocal-emulator/tests -q
+mise exec -- uv run --no-sync ruff check plugins
+mise exec -- sh -c 'cd plugins/qdash-qibocal-emulator && uv run --project ../.. --no-sync ty check --python ../../.venv src tests'
 ```
 
 The package has two subpackages. `qdash_qibocal_emulator/backend/` holds the QDash adapter
@@ -307,7 +307,7 @@ without Qibocal. Run it in a throwaway environment that adds Qibocal to QDash's 
 with QDash's `plotly` pin dropped:
 
 ```bash
-nix develop -c sh -c 'uv export --frozen --no-hashes --no-emit-project --all-packages \
+mise exec -- sh -c 'uv export --frozen --no-hashes --no-emit-project --all-packages \
   | grep -v -e "^plotly==" -e "^kaleido==" -e "^-e " > /tmp/qdash-reqs.txt'
 PYTHONPATH=src:sdks/plugin-python/src:sdks/python/src:clients/python/src:plugins/qdash-qibocal-emulator/src \
   uv run --python 3.12 --no-project --with-requirements /tmp/qdash-reqs.txt \

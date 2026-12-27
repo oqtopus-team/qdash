@@ -164,12 +164,12 @@ def test_the_package_declares_only_the_plugin_entry_point():
     }
 
 
-def test_qibocal_is_an_optional_backend_extra():
+def test_qibocal_is_an_optional_worker_extra():
     """The API installs the base package on Python 3.11 without Qibocal's plotly 7."""
     project = tomllib.loads((PLUGIN_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     assert project["dependencies"] == ["numpy>=1.26.0", "qdash-plugin-sdk"]
     assert project["optional-dependencies"] == {
-        "backend": [
+        "worker": [
             "kaleido>=1.0.0",
             "qibo>=0.3.1,<0.4",
             "qibocal>=0.2.7,<0.3",

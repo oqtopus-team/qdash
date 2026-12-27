@@ -500,7 +500,7 @@ class ExecutionRuntime(ExecutionDataAccess):
         invocation: TaskInvocation | None = None,
         mux_fanout: Mapping[str, Sequence[str]] | None = None,
     ) -> BatchTaskRunResults:
-        """Execute one calibration task with a single batch_run over qids.
+        """Execute one calibration task with a single batch run over qids.
 
         ``parameters`` and ``invocation`` behave as in ``execute_task``.
         ``mux_fanout`` maps a MUX representative in ``qids`` to the members of its

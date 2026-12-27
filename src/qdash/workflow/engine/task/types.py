@@ -17,10 +17,8 @@ from qdash.datamodel.task import CalibDataModel
 from qdash.plugin_sdk import (
     BatchRunner,
     InputParameterSpec,
-    OutputParameterModel,
     OutputParameterSpec,
     PostProcessResult,
-    PreProcessResult,
     RunResult,
 )
 
@@ -29,10 +27,9 @@ from qdash.plugin_sdk import (
 class TaskProtocol(Protocol):
     """Protocol for task objects.
 
-    ``BaseTask`` satisfies it, including tasks built for plugin contract 1.0, which
-    inherit its class-level declarations and ``batch_runner = None``. The engine only
-    reads the class-level declarations, so they are read-only members here: a task
-    may narrow them (``ClassVar[dict[...]]``) or set ``is_mux_level`` per instance.
+    ``BaseTask`` satisfies it. The engine only reads the class-level declarations, so
+    they are read-only members here: a task may narrow them (``ClassVar[dict[...]]``) or
+    set ``is_mux_level`` per instance.
     """
 
     name: str
@@ -80,8 +77,8 @@ class TaskProtocol(Protocol):
         """Check if coupling task."""
         ...
 
-    def preprocess(self, backend: Any, qid: str) -> PreProcessResult | None:
-        """Run preprocessing."""
+    def resolve_inputs(self, backend: Any, qid: str) -> None:
+        """Resolve the declared calibration inputs into ``input_parameters``."""
         ...
 
     def validate_run_snapshot(self, parameters: Mapping[str, Any]) -> None:
@@ -95,10 +92,11 @@ class TaskProtocol(Protocol):
     def resolve_run_parameters(self, backend: Any, qid: str) -> None:
         """Resolve backend- or input-dependent run parameters before they are recorded.
 
-        In single-qid ``TaskExecutor.execute()`` this runs after preprocess,
+        In single-qid ``TaskExecutor.execute()`` this runs after ``resolve_inputs()``,
         explicit input overrides, and effective-input validation, and before
-        ``prepare_run()`` and ``run()``. ``execute_batch()`` does not run
-        preprocess, so inputs there come from a snapshot or the task defaults.
+        ``prepare_run()`` and ``run()``. ``execute_batch()`` calls the batch runner's
+        ``resolve_inputs`` instead, so inputs there come from the runner, a snapshot,
+        or the task defaults.
         """
         ...
 
@@ -108,31 +106,15 @@ class TaskProtocol(Protocol):
 
     @property
     def batch_runner(self) -> BatchRunner | None:
-        """How the task measures a batch, or ``None`` for a contract 1.0 ``batch_run``."""
+        """How the task measures a batch, or ``None`` when it cannot run one."""
         ...
 
-    def batch_run(self, backend: Any, qids: list[str]) -> RunResult | None:
-        """Run the task for a batch of qubits when it has no ``batch_runner``."""
+    def extract_raw_data(self, backend: Any, qid: str, run_result: RunResult) -> list[Any]:
+        """Extract ``qid``'s serializable artifacts before postprocessing."""
         ...
 
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
-        """Extract serializable artifacts before postprocessing."""
-        ...
-
-    def extract_batch_raw_data(
-        self, backend: Any, run_result: RunResult, qids: list[str]
-    ) -> dict[str, list[Any]]:
-        """Extract serializable artifacts grouped by qid from a batch result."""
-        ...
-
-    def postprocess(
-        self, backend: Any, execution_id: str, run_result: RunResult, qid: str
-    ) -> PostProcessResult:
+    def postprocess(self, backend: Any, qid: str, run_result: RunResult) -> PostProcessResult:
         """Run postprocessing."""
-        ...
-
-    def attach_task_id(self, task_id: str) -> dict[str, OutputParameterModel]:
-        """Attach task ID to output parameters."""
         ...
 
 

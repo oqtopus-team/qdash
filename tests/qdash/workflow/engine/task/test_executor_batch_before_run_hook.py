@@ -3,21 +3,17 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
 from typing_extensions import override
 
 from qdash.datamodel.task import QubitTaskModel, TaskStatusModel
-from qdash.plugin_sdk import BackendCapability, BaseBackend, BeforeTaskRunHook
+from qdash.plugin_sdk import BackendCapability, BaseBackend, BeforeTaskRunHook, RunParameterModel
 from qdash.workflow.engine.task.errors import aborts_batch_retry
 from qdash.workflow.engine.task.executor import TaskExecutor
 from qdash.workflow.engine.task.types import TaskExecutionError
-from tests.qdash.workflow.engine.task.test_executor_batch_runner import (
-    LegacyTask,
-    RunnerTask,
-)
+from tests.qdash.workflow.engine.task.test_executor_batch_runner import RunnerTask
 
 
 @dataclass(frozen=True)
@@ -94,9 +90,7 @@ def _executor(state_manager: MagicMock) -> TaskExecutor:
 
 def _measurements(events: list[str]) -> list[str]:
     return [
-        event
-        for event in events
-        if event.startswith(("before_task_run", "run:", "legacy:batch_run", "prepare_mux"))
+        event for event in events if event.startswith(("before_task_run", "run:", "prepare_mux"))
     ]
 
 
@@ -113,20 +107,6 @@ def test_each_qid_is_checked_once_before_the_runner_measures(state_manager: Magi
         "before_task_run:CheckRunner:4",
         "before_task_run:CheckRunner:8",
         "run:0,4,8",
-    ]
-
-
-def test_each_qid_is_checked_once_before_a_legacy_batch_run(state_manager: MagicMock) -> None:
-    task = LegacyTask()
-    backend = _HookedBackend(_RecordingHook(events=task.events))
-
-    _, results = _executor(state_manager).execute_batch(task, backend, ["0", "4"])
-
-    assert all(result.success for result in results.values())
-    assert _measurements(task.events) == [
-        "before_task_run:CheckRunner:0",
-        "before_task_run:CheckRunner:4",
-        "legacy:batch_run",
     ]
 
 
@@ -194,11 +174,15 @@ def test_a_validation_error_from_the_check_reaches_the_caller_unwrapped(
 def test_the_post_run_parameters_are_not_recorded_when_the_check_refuses(
     state_manager: MagicMock,
 ) -> None:
-    task: Any = LegacyTask()
+    task = RunnerTask()
+    task.batch_runner.changed = {"0": {"shots": RunParameterModel(value=4096, value_type="int")}}
     hook = _RecordingHook(events=task.events, refuse={"0": RuntimeError("busy")})
 
     with pytest.raises(TaskExecutionError, match="busy"):
         _executor(state_manager).execute_batch(task, _HookedBackend(hook), ["0"])
 
-    assert "legacy:batch_run" not in task.events
-    assert "legacy:post_batch_run_parameters" not in task.events
+    assert "run:0" not in task.events
+    recorded = [
+        call.args[1]["shots"]["value"] for call in state_manager.put_run_parameters.call_args_list
+    ]
+    assert recorded == [128]

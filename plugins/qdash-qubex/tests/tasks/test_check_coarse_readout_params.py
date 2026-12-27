@@ -90,7 +90,7 @@ def coarse_readout(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setattr(task, "get_qubit_label", lambda _backend, _qid: "Q00")
     monkeypatch.setattr(task, "save_calibration", save_calibration)
     monkeypatch.setattr(task, "prepare_run", lambda *_args: None)
-    monkeypatch.setattr(task, "preprocess", lambda *_args: None)
+    monkeypatch.setattr(task, "resolve_inputs", lambda *_args: None)
     monkeypatch.setattr(qubex.contrib, "characterize_coarse_readout_parameters", characterize)
     return SimpleNamespace(
         task=task,
@@ -110,10 +110,10 @@ def test_selected_r2_ignores_unselected_poor_fits(coarse_readout: SimpleNamespac
     coarse_readout.rabi_results[4].rabi_params["Q00"].r2 = np.float64(0.61)
 
     run_result = coarse_readout.task.run(coarse_readout.backend, "0")
-    postprocess = coarse_readout.task.postprocess(coarse_readout.backend, "exec-1", run_result, "0")
+    postprocess = coarse_readout.task.postprocess(coarse_readout.backend, "0", run_result)
 
     assert coarse_readout.task.r2_threshold == CheckRabi.r2_threshold == 0.6
-    assert run_result.r2 == {"0": 0.61}
+    assert postprocess.quality_metrics == {"r2": 0.61}
     assert postprocess.validation_error is None
     assert postprocess.output_parameters["readout_frequency"].value == 6.01
     assert postprocess.output_parameters["readout_amplitude"].value == 0.1
@@ -207,12 +207,14 @@ def test_real_readout_search_reports_all_sweeps_from_the_first_measurement(
     )
 
 
-@pytest.mark.parametrize("r2", [0.59, 0.6, None, np.nan, np.inf, -np.inf, 1.1])
+@pytest.mark.parametrize(
+    "r2", [0.59, 0.6, None, np.nan, np.inf, -np.inf, 1.1, True, False, np.True_, np.False_]
+)
 def test_rejected_selected_fit_preserves_figure_and_blocks_outputs(
     coarse_readout: SimpleNamespace,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    r2: float | None,
+    r2: Any,
 ) -> None:
     coarse_readout.rabi_results[4].rabi_params["Q00"].r2 = r2
     state = TaskStateManager(qids=["0"])
@@ -264,9 +266,9 @@ def test_missing_selection_metadata_fails_after_postprocess(
 ) -> None:
     del coarse_readout.result.data[missing]
     run_result = coarse_readout.task.run(coarse_readout.backend, "0")
-    postprocess = coarse_readout.task.postprocess(coarse_readout.backend, "exec-1", run_result, "0")
+    postprocess = coarse_readout.task.postprocess(coarse_readout.backend, "0", run_result)
 
-    assert run_result.r2 == {"0": None}
+    assert postprocess.quality_metrics == {}
     assert postprocess.validation_error == "Selected readout point R² is missing"
     assert postprocess.figures == [coarse_readout.result.figure]
     coarse_readout.save_calibration.assert_not_called()
@@ -276,7 +278,7 @@ def test_selected_result_must_belong_to_requested_qubit(coarse_readout: SimpleNa
     coarse_readout.rabi_results[4].rabi_params = {"Q01": SimpleNamespace(r2=0.99)}
     run_result = coarse_readout.task.run(coarse_readout.backend, "0")
 
-    assert run_result.r2 == {"0": None}
+    assert coarse_readout.task.fit_r2(coarse_readout.backend, "0", run_result.raw_result) is None
     coarse_readout.save_calibration.assert_not_called()
 
 
@@ -406,7 +408,7 @@ def test_real_qubex_helper_uses_resolved_rabi_inputs_and_restores_context(
         coarse_readout.save_calibration.assert_not_called()
     else:
         result = task.run(coarse_readout.backend, "0")
-        assert result.r2 == {"0": 0.95}
+        assert task.fit_r2(coarse_readout.backend, "0", result.raw_result) == 0.95
         assert len(observed) == 65
         np.testing.assert_allclose(
             [kwargs["frequencies"]["RQ00"] for kwargs in observed[:13]],
@@ -424,6 +426,16 @@ def test_invalid_readout_duration_stops_before_measurement(
     coarse_readout: SimpleNamespace, duration: float
 ) -> None:
     coarse_readout.task.run_parameters["readout_duration"].value = duration
-    with pytest.raises(ValueError, match="readout_duration"):
+    with pytest.raises(ValueError, match="readout_duration must be finite and positive"):
         coarse_readout.task.run(coarse_readout.backend, "0")
+    coarse_readout.characterize.assert_not_called()
+
+
+@pytest.mark.parametrize("duration", [0, np.nan, np.inf])
+def test_invalid_readout_duration_stops_group_before_measurement(
+    coarse_readout: SimpleNamespace, duration: float
+) -> None:
+    coarse_readout.task.run_parameters["readout_duration"].value = duration
+    with pytest.raises(ValueError, match="readout_duration must be finite and positive"):
+        coarse_readout.task._measure_group(coarse_readout.backend, ["0"])
     coarse_readout.characterize.assert_not_called()

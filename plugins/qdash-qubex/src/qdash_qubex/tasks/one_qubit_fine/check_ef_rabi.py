@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import math
 from typing import TYPE_CHECKING, ClassVar
 
+import numpy as np
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
@@ -19,6 +19,7 @@ from qdash.plugin_sdk import (
     Unit,
     inputs,
     outputs,
+    r2_quality_metrics,
 )
 from qdash_qubex import params
 from qdash_qubex.tasks._runtime.validation import (
@@ -151,12 +152,12 @@ class CheckEFRabi(QubexTask):
         ef_label = exp.ctx.resolve_ef_label(label)
         with self.session_overrides(
             backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
-            control_amplitude={label: self._get_calibration_value("control_amplitude")},
+            readout_amplitude={label: self.inputs[params.readout_amplitude]},
+            control_amplitude={label: self.inputs[params.control_amplitude]},
             frequencies={
-                exp.ctx.resolve_ge_label(label): self._get_calibration_value("control_frequency"),
-                ef_label: self._get_calibration_value("control_frequency_ef"),
-                exp.ctx.resolve_read_label(label): self._get_calibration_value("readout_frequency"),
+                exp.ctx.resolve_ge_label(label): self.inputs[params.control_frequency],
+                ef_label: self.inputs[params.control_frequency_ef],
+                exp.ctx.resolve_read_label(label): self.inputs[params.readout_frequency],
             },
         ):
             # TODO(qubex): expose explicit GE preparation waveforms through
@@ -168,25 +169,28 @@ class CheckEFRabi(QubexTask):
             # entries or patch x180(): those mutate shared session state.
             result = exp.obtain_ef_rabi_params(
                 targets=label,
-                time_range=self.run_parameters["time_range"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                time_range=np.asarray(self.run_int_sweep("time_range")),
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_float("interval"),
                 plot=False,
             )
-        rabi_param = result.rabi_params[ef_label]
-        r2 = float(rabi_param.r2) if math.isfinite(float(rabi_param.r2)) else None
-        if self._validation_error(rabi_param, ef_label) is None:
+        if self._validation_error(result.rabi_params[ef_label], ef_label) is None:
             self.save_calibration(backend)
-        return RunResult(raw_result=result, r2={qid: r2})
+        return RunResult(raw_result=result)
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         exp = self.get_experiment(backend)
         ef_label = exp.ctx.resolve_ef_label(self.get_qubit_label(backend, qid))
         result = run_result.raw_result
         param = result.rabi_params[ef_label]
+        figures = [result.data[ef_label].fit()["fig"]]
+        quality_metrics = r2_quality_metrics(param.r2)
+        validation_error = self._validation_error(param, ef_label)
+        if validation_error is not None:
+            return self.reject(validation_error, figures=figures, quality_metrics=quality_metrics)
         values = {
             "ef_rabi_amplitude": param.amplitude,
             "ef_rabi_frequency": 1000.0 * param.frequency,
@@ -198,10 +202,8 @@ class CheckEFRabi(QubexTask):
             "ef_rabi_reference_phase": param.reference_phase,
             "ef_rabi_r2": param.r2,
         }
-        for name, value in values.items():
-            self.output_parameters[name].value = float(value)
-        return PostProcessResult(
-            output_parameters=self.attach_execution_id(execution_id),
-            figures=[result.data[ef_label].fit()["fig"]],
-            validation_error=self._validation_error(param, ef_label),
+        return self.accept(
+            outputs={name: float(value) for name, value in values.items()},
+            figures=figures,
+            quality_metrics=quality_metrics,
         )

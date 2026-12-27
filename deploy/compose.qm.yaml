@@ -9,8 +9,8 @@
 #   Machines Manager at QM_HOST and reads the QuAM state from QM_STATE_DIR, mounted read-only.
 #   A state built with quam-builder needs a worker image with quam-builder baked in; see
 #   plugins/qdash-qm/README.md.
-# The plugins.yaml below replaces ./config as the configuration override directory. It is not
-# mounted under /app/config.d, the read-only ./config mount, where Docker cannot create it.
+# The plugins.yaml below replaces ./config.d as the configuration override directory. It is
+# not mounted under /app/config.d, the read-only ./config.d mount, where Docker cannot create it.
 
 services:
   api:

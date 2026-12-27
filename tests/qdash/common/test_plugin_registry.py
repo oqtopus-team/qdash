@@ -106,7 +106,7 @@ _SOURCES = {
                 pass
     """,
     "tasks": """
-        from qdash.plugin_sdk import BaseTask, PostProcessResult, PreProcessResult, RunResult
+        from qdash.plugin_sdk import BaseTask, PostProcessResult, RunResult
 
 
         class UnifiedProbe(BaseTask):
@@ -114,20 +114,14 @@ _SOURCES = {
             backend = "unified_lab"
             task_type = "qubit"
 
-            def preprocess(self, backend, qid):
-                return PreProcessResult(input_parameters={})
-
-            def postprocess(self, backend, execution_id, run_result, qid):
+            def postprocess(self, backend, qid, run_result):
                 return PostProcessResult(output_parameters={})
 
             def run(self, backend, qid):
                 return RunResult(raw_result=None)
-
-            def batch_run(self, backend, qids):
-                return RunResult(raw_result=None)
     """,
     "extra": """
-        from qdash.plugin_sdk import BaseTask, PostProcessResult, PreProcessResult, RunResult
+        from qdash.plugin_sdk import BaseTask, PostProcessResult, RunResult
 
 
         class UnifiedExtra(BaseTask):
@@ -135,16 +129,10 @@ _SOURCES = {
             backend = "unified_lab"
             task_type = "qubit"
 
-            def preprocess(self, backend, qid):
-                return PreProcessResult(input_parameters={})
-
-            def postprocess(self, backend, execution_id, run_result, qid):
+            def postprocess(self, backend, qid, run_result):
                 return PostProcessResult(output_parameters={})
 
             def run(self, backend, qid):
-                return RunResult(raw_result=None)
-
-            def batch_run(self, backend, qids):
                 return RunResult(raw_result=None)
     """,
     "scheduling": """
@@ -538,7 +526,7 @@ def test_a_registration_masks_a_broken_entry_point(install: Callable[..., None])
 
 
 _OVERRIDE_TASK = """
-from qdash.plugin_sdk import BaseTask, PostProcessResult, PreProcessResult, RunResult
+from qdash.plugin_sdk import BaseTask, PostProcessResult, RunResult
 
 
 class UnifiedProbe(BaseTask):
@@ -547,16 +535,10 @@ class UnifiedProbe(BaseTask):
     task_type = "qubit"
     overridden = True
 
-    def preprocess(self, backend, qid):
-        return PreProcessResult(input_parameters={})
-
-    def postprocess(self, backend, execution_id, run_result, qid):
+    def postprocess(self, backend, qid, run_result):
         return PostProcessResult(output_parameters={})
 
     def run(self, backend, qid):
-        return RunResult(raw_result=None)
-
-    def batch_run(self, backend, qids):
         return RunResult(raw_result=None)
 """
 

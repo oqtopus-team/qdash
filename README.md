@@ -34,6 +34,10 @@ built on `qdash-plugin-sdk`.
 
 ## Getting Started
 
+For development, follow [Local Development](#local-development). It requires only Git and mise.
+
+### Deploy with Docker Compose
+
 Deploy QDash from a source checkout with Docker Compose. You need Git, Docker with Compose
 v2.24.4 or later, Python 3, and [Task](https://taskfile.dev/). Clone the repository and create
 `.env`:
@@ -44,11 +48,13 @@ cd qdash
 cp .env.example .env
 ```
 
-The example selects the Qubex emulator (`DEFAULT_BACKEND="qubex_emulator"`), so you can try QDash
-without quantum hardware. Replace the example passwords in `.env`, such as
-`QDASH_ADMIN_PASSWORD`. For laboratory hardware, set `DEFAULT_BACKEND="qubex"` and
-[prepare the Qubex configuration](https://oqtopus-team.github.io/qdash/user-guide/setup/qubex-backend/)
-first. Then build and start the stack:
+Replace the example passwords in `.env`, including `QDASH_ADMIN_PASSWORD`.
+The example selects `qubex` for real hardware. Before using it,
+[prepare the Qubex configuration](https://oqtopus-team.github.io/qdash/user-guide/setup/qubex-backend/).
+For simulation, set `DEFAULT_BACKEND="qubex_emulator"` in `.env` before building.
+This includes the emulator plugin in both the API and worker images.
+
+Then build and start the stack:
 
 ```sh
 task deploy-local
@@ -74,6 +80,39 @@ the Qubex emulator without building from source; see the
 - [User Guide](https://oqtopus-team.github.io/qdash/user-guide/)
 - [Developer Guide](https://oqtopus-team.github.io/qdash/developer-guide/)
 - [System Updates](https://oqtopus-team.github.io/qdash/user-guide/system-updates/)
+
+## Local Development
+
+Install [mise](https://mise.jdx.dev/) to run QDash locally without Docker or a `.env` file.
+Review [mise.toml](./mise.toml) before running the bootstrap script, which trusts this file.
+
+```sh
+git clone --branch develop https://github.com/oqtopus-team/qdash.git
+cd qdash
+./scripts/bootstrap.sh
+mise run dev
+```
+
+Open the printed URL and sign in with the temporary credentials. The **Local** project
+includes `demo-16q`, a simulated 16-qubit chip on `qubex_emulator`. Open **Workflow** and run
+`qubex_emulator_calibration` to calibrate all 16 qubits in parallel across MUXes 0–3.
+Ctrl-C stops the instance and deletes its data.
+
+Use `mise run dev-core` for a blank project without the demo chip. After each `git pull`,
+rerun `./scripts/bootstrap.sh` to sync the pinned tools, Python and Bun dependencies, and Git hooks.
+
+For persistent task development, run [`mise run lab`](https://oqtopus-team.github.io/qdash/developer-guide/setup/#persistent-lab).
+Choose a named instance or create one; the default Lab backend, Qubex, targets real hardware.
+Use `mise run lab -- --name lab` to reopen a named instance with hot reload, or manage named
+instances with `qdash server list --all` and `qdash server start --name lab`.
+
+See [Developer Setup](https://oqtopus-team.github.io/qdash/developer-guide/setup/) for
+Core-only and DevContainer workflows.
+
+## Contributing
+
+We welcome bug reports, feature requests, and pull requests. See the
+[contributing guide](./docs/CONTRIBUTING.md) for issue templates and pre-push checks.
 
 ## Citation
 

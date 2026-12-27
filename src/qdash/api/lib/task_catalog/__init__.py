@@ -6,6 +6,8 @@ modules, so listing tasks cannot run workflow code:
 - ``expressions``: the restricted evaluator for constant and default expressions.
 - ``constants``: module constant collection across confined imports.
 - ``parameters``: parameter spec declarations.
+- ``parameter_helpers``: the backend helper calls in parameter declarations, which plugins
+  describe through a manifest capability.
 - ``extraction``: ``TaskInfo`` records from one source file.
 - ``discovery``: confined walk over a backend directory.
 - ``catalog``: deterministic catalog generation.
@@ -19,6 +21,7 @@ modules, so listing tasks cannot run workflow code:
 ``scripts/generate_task_catalog.py`` writes the catalog of each bundled plugin task package
 (each manifest's ``bundled_task_module``, such as ``qdash_qubex.tasks``) to the file the
 manifest's ``bundled_task_catalog_resolver`` returns, inside the plugin. ``TaskFileService``
+in Lab mode scans the editable sources once per API process. Otherwise it
 serves those built-in tasks from the plugins' catalogs without reading the task sources, and
 parses sources with ``discover_tasks`` only for task directories an operator configures:
 ``CALIB_TASKS_PATH`` replaces the built-in tasks, the plugin task modules of a backend are
@@ -27,6 +30,7 @@ overlaid on them, and each ``CALIB_TASKS_EXTRA_PATHS`` directory is overlaid on 
 
 from qdash.api.lib.task_catalog.catalog import (
     TaskCatalogError,
+    active_task_catalog,
     build_task_catalog,
     render_task_catalog,
 )
@@ -62,8 +66,13 @@ from qdash.api.lib.task_catalog.overlay import (
     merge_overlay_layers,
     overlay_tasks,
 )
+from qdash.api.lib.task_catalog.parameter_helpers import (
+    NO_PARAMETER_HELPERS,
+    ParameterHelpers,
+    TaskCatalogParameterHelpers,
+    installed_parameter_helpers,
+)
 from qdash.api.lib.task_catalog.parameters import (
-    RABI_NORMALIZATION_INPUT_UNITS,
     extract_parameter_metadata,
     extract_run_parameters,
 )
@@ -81,10 +90,11 @@ from qdash.api.lib.task_catalog.plugins import (
 )
 
 __all__ = [
-    "RABI_NORMALIZATION_INPUT_UNITS",
+    "NO_PARAMETER_HELPERS",
     "TASK_CATALOG_FILENAME",
     "TASK_CATALOG_VERSION",
     "ConstantCollector",
+    "ParameterHelpers",
     "PluginTaskCatalog",
     "PluginTaskLayer",
     "PluginTaskSource",
@@ -92,8 +102,10 @@ __all__ = [
     "TaskCatalog",
     "TaskCatalogError",
     "TaskCatalogFormatError",
+    "TaskCatalogParameterHelpers",
     "TaskDiscovery",
     "UnsupportedExpressionError",
+    "active_task_catalog",
     "borrow_overlay_tasks",
     "build_task_catalog",
     "bundled_task_catalog_paths",
@@ -107,6 +119,7 @@ __all__ = [
     "extract_parameter_metadata",
     "extract_run_parameters",
     "extract_tasks_from_source",
+    "installed_parameter_helpers",
     "is_extension_task_entry",
     "iter_python_files",
     "load_bundled_task_catalog",

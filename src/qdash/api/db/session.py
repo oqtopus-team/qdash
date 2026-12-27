@@ -14,6 +14,7 @@ from qdash.dbmodel.initialize import (
     _prepare_parameter_version_indexes,
 )
 from qdash.dbmodel.lookups import clear_lookup_caches
+from qdash.dbmodel.mongo_connection import resolve_mongo_connection, resolve_mongo_db_name
 from qdash.dbmodel.odm import init_odm
 
 # Global client and database references
@@ -32,15 +33,14 @@ def get_mongo_client() -> MongoClient[Any]:
     """
     global _client
     if _client is None:
-        mongo_host = os.getenv("MONGO_HOST", "mongo")
-        # MONGO_PORT is for host-side port mapping. Inside the Docker network,
-        # MongoDB always listens on 27017.
-        mongo_port = 27017 if mongo_host == "mongo" else int(os.getenv("MONGO_PORT", "27017"))
+        # The API sets its own pool below, so QDASH_MONGO_MAX_POOL_SIZE (a worker setting)
+        # is not read here.
+        connection = resolve_mongo_connection(read_pool_size=False)
         _client = MongoClient(
-            mongo_host,
-            port=mongo_port,
-            username=os.getenv("MONGO_INITDB_ROOT_USERNAME"),
-            password=os.getenv("MONGO_INITDB_ROOT_PASSWORD"),
+            connection.host,
+            port=connection.port,
+            username=connection.username,
+            password=connection.password,
             event_listeners=[RequestDbTimingListener()],
             # Sync routes run their queries on AnyIO's 40 worker threads and the background
             # sweepers add a few more callers; the pool covers them all with headroom.
@@ -67,8 +67,7 @@ def get_database() -> Database[Any]:
     """
     global _database
     if _database is None:
-        db_name = os.getenv("MONGO_DB_NAME", "qdash")
-        _database = get_mongo_client()[db_name]
+        _database = get_mongo_client()[resolve_mongo_db_name()]
     return _database
 
 

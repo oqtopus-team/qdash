@@ -161,7 +161,7 @@ class CheckResonatorSpectroscopy(QMTask):
     )
 
     @override
-    def program_request(self, qubit: str) -> QuaProgramRequest:
+    def build_request(self, qubit: str) -> QuaProgramRequest:
         """Validate the sweep and return the resonator spectroscopy request.
 
         Raises:
@@ -187,8 +187,14 @@ class CheckResonatorSpectroscopy(QMTask):
         return {**super().raw_axes(result), "frequency_hz": frequency_axis_hz(result)}
 
     @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        qm_backend = self.qm_backend(backend)
+        request = self.build_request(qm_backend.resolve_qubit(qid))
+        return RunResult(raw_result=qm_backend.run_qua_program(request))
+
+    @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Fit the resonance and store its frequency, or reject an untrustworthy fit."""
         result = self.program_result(run_result)
@@ -228,7 +234,10 @@ class CheckResonatorSpectroscopy(QMTask):
         error = fit.errors["center"]
         return self.accept(
             outputs={
-                "readout_frequency": (center_ghz, None if error is None else error / _HZ_PER_GHZ)
+                params.readout_frequency: (
+                    center_ghz,
+                    None if error is None else error / _HZ_PER_GHZ,
+                )
             },
             figures=[figure],
             quality_metrics=quality,

@@ -112,7 +112,7 @@ def _fake_shim(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 def _run(task: CheckQubitSpectroscopy, backend: Any, qids: list[str]) -> Any:
     """Resolve each qid's inputs and run parameters, then run the batch, as the executor does."""
     for qid in qids:
-        task.batch_runner.prepare_inputs(cast("QubexBackend", backend), qid)
+        task.batch_runner.resolve_inputs(cast("QubexBackend", backend), qid)
         task.resolve_run_parameters(cast("QubexBackend", backend), qid)
     return task.batch_runner.run(cast("QubexBackend", backend), qids)
 
@@ -215,8 +215,8 @@ def test_postprocess_uses_each_qubits_window(monkeypatch) -> None:
     run_result = _run(task, backend, ["0", "1"])
 
     # 4.401 GHz sits at the edge of Q00's [4.0, 4.4] window, inside Q01's [4.1, 4.5].
-    q00 = task.postprocess(cast("QubexBackend", backend), "exec-1", run_result, "0")
-    q01 = task.postprocess(cast("QubexBackend", backend), "exec-1", run_result, "1")
+    q00 = task.postprocess(cast("QubexBackend", backend), "0", run_result)
+    q01 = task.postprocess(cast("QubexBackend", backend), "1", run_result)
 
     assert q00.validation_error is None
     assert q00.output_parameters["coarse_qubit_frequency"].value == pytest.approx(4.401)
@@ -244,12 +244,12 @@ def test_qubit_without_inputs_fails_alone(monkeypatch) -> None:
     run_result = _run(task, backend, ["0", "1", "2"])
 
     assert [call["targets"] for call in calls] == [["Q00", "Q02"]]
-    failed = task.postprocess(cast("QubexBackend", backend), "exec-1", run_result, "1")
+    failed = task.postprocess(cast("QubexBackend", backend), "1", run_result)
     assert failed.validation_error is not None
     assert "readout_amplitude" in failed.validation_error
     assert failed.output_parameters == {}
     assert failed.figures == []
-    passed = task.postprocess(cast("QubexBackend", backend), "exec-1", run_result, "2")
+    passed = task.postprocess(cast("QubexBackend", backend), "2", run_result)
     assert passed.validation_error is None
 
 
@@ -263,7 +263,7 @@ def test_snapshot_inputs_cannot_be_replayed_as_a_batch(monkeypatch) -> None:
 
     assert calls == []
     assert run_result.raw_result == {}
-    failed = task.postprocess(cast("QubexBackend", backend), "exec-1", run_result, "0")
+    failed = task.postprocess(cast("QubexBackend", backend), "0", run_result)
     assert failed.validation_error is not None
     assert "snapshot" in failed.validation_error
 
@@ -344,10 +344,10 @@ def test_batch_inputs_hook_narrows_the_sweep_without_multiplexing(monkeypatch) -
     task, _ = _task(monkeypatch, multiplex=False)
     backend = cast("QubexBackend", FakeBackend(FakeExperiment()))
 
-    task.batch_runner.prepare_inputs(backend, "3")
+    task.batch_runner.resolve_inputs(backend, "3")
     task.resolve_run_parameters(backend, "3")
 
-    # The recorded sweep is qid 3's own window, the sweep batch_run measures.
+    # The recorded sweep is qid 3's own window, the sweep the batch runner measures.
     assert task.run_parameters["frequency_range"].value == pytest.approx((4.3, 4.7, 0.005))
     assert set(task._batch_qubit_inputs) == {"3"}
 

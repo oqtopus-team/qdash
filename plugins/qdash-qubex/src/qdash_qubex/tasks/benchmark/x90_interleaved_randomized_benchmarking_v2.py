@@ -68,6 +68,12 @@ class X90InterleavedRandomizedBenchmarkingV2(PairedIRBTask):
             default=None,
             description="Increasing list of Clifford lengths. Uses the Qubex fixed grid when unset.",
         ),
+        "interval": RunParameterSpec(
+            unit=Unit.ns,
+            value_type="int",
+            default=DEFAULT_INTERVAL,
+            description="Time interval",
+        ),
         "n_trials": RunParameterSpec(
             unit=Unit.au,
             value_type="int",
@@ -79,12 +85,6 @@ class X90InterleavedRandomizedBenchmarkingV2(PairedIRBTask):
             value_type="int",
             default=CALIBRATION_SHOTS,
             description="Number of shots",
-        ),
-        "interval": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="int",
-            default=DEFAULT_INTERVAL,
-            description="Time interval",
         ),
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(

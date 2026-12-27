@@ -27,6 +27,13 @@ The `fake` backend is now the `qubex_emulator` backend of the `qdash-qubex-emula
 existing project's Docker volumes. `task deploy`, `task deploy-local`, and `task deploy-image` stop
 before starting anything while `DEFAULT_BACKEND` is `fake`.
 
+#### `qubex` and `emulator` extras of `qdash-app`
+
+The `qubex` extra of `qdash-app` now installs only `qdash-qubex`; `qdash-qubex-emulator` moved to
+the new `emulator` extra. An installation that used `qdash-app[qubex]` for the `qubex_emulator`
+backend installs `qdash-app[qubex,emulator]`. An image built with custom `API_UV_EXTRAS` or
+`WORKFLOW_UV_EXTRAS` adds `--extra emulator` to keep that backend; the defaults include it.
+
 #### Backends and tasks move into plugins
 
 - Rename `config/app/backend.yaml` to `config/app/plugins.yaml`, in `config/` and in the
@@ -45,9 +52,44 @@ before starting anything while `DEFAULT_BACKEND` is `fake`.
   `qdash.workflow.engine.backend.*` must import `qdash.plugin_sdk` (for example `BaseBackend`)
   or the plugin modules, such as `qdash_qubex.tasks` and
   `qdash_qubex.backend.adapter:QubexBackend`.
-- `qdash.workflow.calibtasks` no longer re-exports `BaseTask`, `PreProcessResult`,
-  `PostProcessResult`, `RunResult`, or the built-in tasks. Import the task contract from
-  `qdash.plugin_sdk`.
+- `qdash.workflow.calibtasks` no longer re-exports `BaseTask`, `PostProcessResult`,
+  `RunResult`, or the built-in tasks. Import the task contract from `qdash.plugin_sdk`.
+- Custom tasks written against an earlier `qdash-plugin-sdk` preview follow the new task
+  lifecycle; a task class that still defines `preprocess`, `batch_run`, or
+  `extract_batch_raw_data` raises `TypeError` when it is defined:
+  - Rename `preprocess(backend, qid)` to `resolve_inputs(backend, qid)`, leave the resolved
+    inputs in `self.input_parameters`, and return `None`. `PreProcessResult` is removed. The
+    default `resolve_inputs` already resolves `input_spec` from stored calibration.
+  - Change `postprocess(backend, execution_id, run_result, qid)` to
+    `postprocess(backend, qid, run_result)` and `extract_raw_data(run_result)` to
+    `extract_raw_data(backend, qid, run_result)`. Return `self.output_parameters` instead of
+    `attach_execution_id(...)`; QDash stamps the execution and task ids. `attach_execution_id`
+    and `attach_task_id` are removed.
+  - Move a `batch_run` into a `BatchRunner` returned from the task's `batch_runner` property; a
+    task without one no longer runs in a batch. `batch_run_stub` and `extract_batch_raw_data`
+    are removed: rename `BatchRunner.prepare_inputs` to `resolve_inputs`, and reorder
+    `BatchRunner.extract_raw_data` to `(backend, qids, run_result)` and
+    `BatchRunner.postprocess` to `(backend, qid, run_result)`. When the runner's
+    `extract_raw_data` returns `None`, QDash calls the task's `extract_raw_data` for each qid.
+  - `assert_task_conforms` in `qdash.plugin_sdk.testing` no longer takes `execution_id`.
+  - `RunResult.r2` and `RunResult.has_r2` are removed, and `RunResult` refuses any field but
+    `raw_result`. Report a fit's R² from `postprocess` as
+    `PostProcessResult(quality_metrics={"r2": value})`, or with `r2_quality_metrics(r2)`, which
+    leaves out a missing or non-finite R². QDash checks only that reported R² against
+    `r2_threshold`; a result that reports none is not judged on R². `BaseTask.check_fit_quality`
+    returns the reason a fit cannot be trusted. The built-in Qubex tasks that fit a curve now
+    fail with "R² value is missing" when the fit returns no R², instead of completing without
+    updating parameters.
+- Backends written against an earlier `qdash-plugin-sdk` preview replace
+  `ConfigPersistenceCapability`, which is removed, with two capabilities. Implement
+  `create_params_updater` on a `ParameterExportCapability`, and move `layout` and
+  `supports_sync` to a `ConfigSyncCapability`. A backend that only writes parameter files the
+  configuration repository does not track offers a `ParameterExportCapability` alone, without
+  `supports_sync=False`. A backend that leases shared lab resources can report the lease as a
+  `SharedResourceCapability`.
+- `qdash.plugin_sdk.quality_warnings` is removed from `qdash-plugin-sdk`. Its
+  `frequency_edge_warning` is a Qubex CW spectroscopy heuristic and now lives in the
+  `qdash-qubex` plugin; a plugin that imported it defines its own edge check.
 
 #### Slack notifications move to the `qdash-slack` plugin
 
@@ -84,6 +126,62 @@ replacement; change it to `OneQubit` or `TwoQubit` as described in
 and save it again in QDash. Import `BaseTask` and its result types from `qdash.plugin_sdk`
 instead of `qdash.workflow.calibtasks`.
 
+#### One public port and one override directory
+
+`QDASH_PORT` is the port browsers open in both Docker Compose (Caddy's published port) and
+`qdash server start`, `5714` when unset in both, so one `.env` serves both. `UI_PORT` and, for
+`qdash server start`, `API_PORT` still work when `QDASH_PORT` is unset. The API container and
+`qdash server start --external` still bind `API_PORT`, `5715` when unset. Compose mounts
+`QDASH_CONFIG_OVERRIDE_DIR`, by default `./config.d`, at `/app/config.d`; the legacy
+`QDASH_CONFIG_OVERRIDE_PATH` still works. A deployment that relied on the previous defaults,
+`./config.local` (`compose.yaml`) or `./config` (`deploy/compose.yaml`), must move its override
+files to `./config.d` or set `QDASH_CONFIG_OVERRIDE_DIR` to the old directory.
+`qdash server config validate` warns (`deprecated-env-var`) about `UI_PORT` and
+`QDASH_CONFIG_OVERRIDE_PATH`.
+
+#### Docker host data moves under `./data`
+
+`compose.yaml` and `deploy/compose.yaml` now default to the same host layout as a
+`qdash server start` home: `CALIB_DATA_PATH` to `./data/calib` (was `./calib_data`),
+`MONGO_DATA_PATH` to `./data/mongo` (was `./mongo_data/data/db`), `POSTGRES_DATA_PATH` to
+`./data/postgres` (was `./postgres_data`), and `QUBEX_CONFIG_PATH` to `./data/plugins/qubex` (was
+`./config/qubex-config` in a checkout and `./qubex-config` in `deploy/`). A variable set in `.env`
+or the shell keeps its directory, even the earlier default. `task deploy`, `task deploy-local`,
+and `task deploy-image` stop before starting anything while an earlier directory, or
+`./config.local`, holds files, its variable is unset, and the new directory is absent or empty.
+With the stack stopped, `bash scripts/migrate-layout.sh --dry-run` shows the moves and
+`--execute` (or `task migrate-layout -- --execute`) moves the directories and rewrites the old
+default paths in `.env`, saving it as `.env.bak`; it never overwrites a non-empty directory, and
+it changes nothing while the stack runs (or Docker cannot tell), a legacy path is a symlink or
+exported by the shell, or `.env` uses syntax it cannot rewrite safely. The deploy tasks also stop
+when `.env` sets one of these variables with a byte order mark, the `NAME: value` form, or a
+quoted value spanning lines. A prebuilt installation that kept overrides in `./config` moves them
+to `./config.d` by hand. The script needs only bash, so a prebuilt installation downloads it next
+to `compose.yaml`. The checkout no longer tracks `calib_data/.gitkeep` and
+`mongo_data/**/.gitkeep`.
+
+#### `QUBEX_CONFIG_PATH` and `config.d/plugins/qubex.yaml`
+
+`QUBEX_CONFIG_PATH` names the Qubex configuration tree in `.env`, for Docker Compose, and for
+`qdash server start`, whose default is `data/plugins/qubex` in the instance home, the directory
+the Qubex plugins resolve. The legacy `CONFIG_PATH` still works, and `qdash server config validate`
+warns about it (`deprecated-env-var`). The two fall back differently. `qdash server start` and
+the services use `CONFIG_PATH` when `QUBEX_CONFIG_PATH` names no existing directory. Docker
+Compose mounts `CONFIG_PATH` only when `QUBEX_CONFIG_PATH` is unset or empty: a non-empty
+`QUBEX_CONFIG_PATH` is mounted even if its directory does not exist yet. Compose now sets
+`QUBEX_CONFIG_PATH=/app/config/qubex-config` and an empty `CONFIG_PATH` in the `api` and
+`user-flow-worker` containers, so the host path in `.env` never reaches them.
+
+The Qubex workflow settings `seed_import`, `params_updater`, and `github` move to the `qubex`
+plugin's `config`, usually `config.d/plugins/qubex.yaml`, which takes precedence over
+`config.d/app/workflow.yaml` and the bundled `config/app/workflow.yaml`. A
+`config.d/app/workflow.yaml` still works; `qdash server config validate` warns about it
+(`deprecated-config-file`). It rejects unknown or mistyped settings in `plugins/qubex.yaml`,
+including a null section or `branch` and a file name that is not a plain `.yaml` name, so a
+setting the workflow would refuse fails validation instead of a calibration run. The settings of
+a `qubex` entry with `enabled: false` are not applied. Move
+its settings under `config:` in `config.d/plugins/qubex.yaml`.
+
 #### Compose services removed or renamed
 
 The `ui`, `deployment-service`, `calibration-migration`, `mongo-express`, and
@@ -91,6 +189,29 @@ The `ui`, `deployment-service`, `calibration-migration`, `mongo-express`, and
 it starts. `agent-exec` is now `agent-sandbox`, with new, empty volumes. Remove these services from
 `compose.override.yaml`, deploy with `--remove-orphans` (the deploy tasks pass it), and remove the
 `agent-exec-workspace` and `agent-exec-socket` volumes when you no longer need their files.
+
+#### Images install QDash as wheels
+
+The root `Dockerfile` replaces `src/qdash/api/Dockerfile` and `src/qdash/workflow/Dockerfile`,
+and the `qdash-api` and `qdash-workflow` dependency projects are removed: the root `qdash-app`
+project is the server's only project, and `uv sync --package qdash-workflow` no longer works. Use
+`uv sync --package qdash-app` for the server alone.
+
+- `compose.yaml` builds `api` and `user-flow-worker` from the root `Dockerfile` and mounts no
+  `src/qdash`, SDK, or plugin source, so a source change needs `docker compose up -d --build`
+  (`task restart-api` for the API). Use `task dev-local` for hot reload. The API runs
+  `qdash server start --external --no-ui --server gunicorn`, which applies the migrations and then
+  runs gunicorn, and the worker `qdash worker start`; update a `compose.override.yaml` that sets
+  `command: python start_worker.py` or `gunicorn main:app`. `API_WORKERS` and `API_PORT` keep
+  their meaning.
+- A `compose.override.yaml` that builds from either removed Dockerfile builds from
+  `./Dockerfile` with `target: api` or `target: worker`; `WORKFLOW_UV_EXTRAS=""` is no longer
+  needed for `worker-base`.
+- The worker no longer mounts `CALIB_TASKS_PATH` over its task package. The worker runs custom
+  tasks only through `CALIB_TASKS_EXTRA_PATHS`; `CALIB_TASKS_PATH` replaces tasks in the API's
+  catalog only.
+- A plugin image built `FROM` `qdash-worker-base` gets `qdash-plugin-sdk` at the QDash release
+  or beta version, such as `1.13.1b42`, instead of `0.0.0`, and no `PYTHONPATH`.
 
 #### API and SDK changes
 
@@ -122,7 +243,82 @@ Database migrations of 1.12.0, including the saved-flow import, are not reversed
   `task deploy-local`).
 - Build backend, task, and notification plugins on the published `qdash-plugin-sdk`, with a
   conformance kit, plugin-contributed topologies, metrics, units, and Prefect work pools.
+- Plugin SDK contract 1.4.0 adds `resolve_plugin_data_dir()`, which gives each plugin a
+  mutable data directory: the plugin's own variable, such as `CONFIG_PATH`, when it names an
+  existing path, then `$QDASH_HOME/data/plugins/<plugin id>`, then the container or repository
+  path. The Qubex plugins require 1.4.0 and resolve their configuration tree through it. Plugins
+  built for 1.0.0 to 1.3.0 keep loading unchanged.
+- Configure one plugin per file with `plugins/<plugin id>.yaml` in the configuration override
+  directory, merged over that plugin's entry in `app/plugins.yaml`. `qdash server config view`
+  shows each plugin's settings by name, and `validate` reports a plugin file that cannot load
+  and a `config` that the plugin's `config_schema` rejects, without quoting values.
+- A `default_backend` in `app/plugins.yaml` that is certainly not installed gives way, with a
+  warning, to the first installed backend. `DEFAULT_BACKEND` is always used as set.
+- Move calibration results between Docker Compose and `qdash server start` by copying the database
+  and the calibration data directory: new results record the paths of their figures and raw data
+  relative to `CALIB_DATA_PATH`. Results recorded with absolute paths keep working without a
+  migration. The API returns the paths as stored, so a script that opened them as local files must
+  join new ones to its calibration data directory; QDash 1.11.0 cannot open the new paths.
+  Reanalysis, manual correction, and the agent now open only figures inside the calibration data
+  directory, as downloads already did; a symlink there that leads outside is refused.
 - Run QDash and its plugins on Python 3.13.
+- Try QDash without Docker, as a preview: `pip install qdash-app` and `qdash server start`, or `uvx
+  qdash-app server start --ephemeral`, create a local admin with a generated password. `qdash server
+  start --demo` adds the `demo-16q` chip on the `qubex_emulator` backend, which runs the Qubex
+  calibration tasks on a simulator; it needs the `qdash-app[emulator]` extra and the `qubex`
+  library, so until `qubex` is on PyPI it runs from a QDash checkout, and without the plugin it
+  exits before starting any service. `--dev` reloads the API on source changes in a checkout and
+  runs the web UI's Vite dev server with hot reload; `--demo --dev --ephemeral` gives each worktree
+  an isolated demo on its own ports. A managed Caddy 2.11.9 serves the web UI, the API, and the
+  Prefect UI at `/prefect`, for signed-in users, from one port with the Docker Compose Caddyfiles;
+  `--caddy-path` (`QDASH_CADDY_PATH`) names an installed one and `--no-proxy` starts none. It also
+  serves the remote MCP endpoint at `/mcp` with the standalone `qdash-mcp` binary of the same QDash
+  release, downloaded and checked at the first start; `--mcp-path` (`QDASH_MCP_PATH`) names another
+  binary, `--mcp-port` sets its port, `--no-mcp` starts none, and `QDASH_MCP_URL` or
+  `PI_AGENT_RUNTIME_URL` names a server to use instead. With a model credential such as
+  `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `GEMINI_API_KEY` in `<home>/.env` or the shell, it runs
+  the Agent Runtime for the AI features, and for `/mcp` in place of `qdash-mcp`, from the
+  standalone `qdash-agent-runtime` binary of the same release; `--agent-path`
+  (`QDASH_AGENT_RUNTIME_PATH`) names another binary, `--agent-port` sets its port, and `--no-agent`
+  starts none. The agent's shell and files still need Docker Compose. The web UI turns off the controls that need
+  a service the server lacks, such as the Agent or the metric script runner, and shows the reason;
+  with Docker Compose it does so for the Agent until the `agent` profile has started once. The
+  server is published on PyPI as `qdash-app` until the `qdash` name is available; it installs the
+  `qdash` Python package and the `qdash` command, plus a `qdash-app` alias. Docker Compose remains
+  the production path.
+- `qdash server init` creates the home of a local instance without starting it:
+  `config.d/{plugins,app,domain/topologies,agent}` (preserving an existing legacy
+  `config.d/copilot/` directory when present), and a `.env` (mode `0600`) with `ENV`,
+  `DEFAULT_BACKEND`, `QDASH_PORT`, an optional `CLIENT_URL`, and commented sections mirroring
+  `.env.example` (`DEFAULT_THEME`, Qubex, AI Agent, Slack, tuning, and integrations);
+  `--backend qubex` also writes a commented `config.d/plugins/qubex.yaml` and creates
+  `data/plugins/qubex/` when using the default local path. First-time `mise run lab` setup
+  scaffolds the same layout before installing `<home>/venv/` and starting the instance (pass
+  `--init-only` to stop before starting), and its Qubex configuration auto-detection checks
+  `<repo>/config/qubex-config` ahead of a sibling `qubex-config/` and
+  `<repo>/data/plugins/qubex`. `qdash server init` keeps existing files unless `--force`, asks
+  for the values on a terminal unless `--non-interactive`, and prints the configuration path
+  summary with the `qdash server config validate` and `qdash server start` commands to run next.
+  A persistent instance reads `<home>/.env`, named and placed as in a Docker Compose project,
+  without `--env-file`, in `qdash server start`, `qdash server config view`, and
+  `qdash server config validate`, when the file exists; `--no-env-file` skips it, `--ephemeral`,
+  `--demo`, and `--external` never read it, a broken file stops the command, and the `.env` of
+  the current directory is never read unless that directory is the home. The managed native
+  worker sets `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS`, `MKL_NUM_THREADS`,
+  `NUMEXPR_NUM_THREADS`, `QDASH_MONGO_MAX_POOL_SIZE`, `QDASH_MAX_PARALLEL_WORKERS`, and
+  `QDASH_SKIP_FIGURE_PNG_EXPORT` to the same default values as `compose.yaml` when unset or
+  blank (empty or whitespace-only), while honoring non-blank `.env` or shell overrides.
+- A local instance can use an Agent Runtime container: with `PI_AGENT_RUNTIME_URL` and
+  `AGENT_RUNTIME_TOKEN_FILE` (or `AGENT_RUNTIME_TOKEN`) set, the AI features turn on and the
+  managed Caddy routes `/mcp` to that runtime; without them the managed Agent Runtime or
+  `qdash-mcp` serves both. `qdash server config validate` rejects a `PI_AGENT_RUNTIME_URL` that is not an
+  `http://` or `https://` root address and a missing token file, and warns about an address
+  without a credential or a credential without an address.
+- The API and worker images install same-commit wheels of QDash, built by the root
+  `Dockerfile` (`api`, `worker-base`, and `worker` targets), instead of source copies on
+  `PYTHONPATH`. The GHCR image names stay `qdash-api`, `qdash-workflow`, and
+  `qdash-worker-base*`. See
+  [Container Images](https://oqtopus-team.github.io/qdash/developer-guide/wheel-images/).
 
 ## 1.11.0
 

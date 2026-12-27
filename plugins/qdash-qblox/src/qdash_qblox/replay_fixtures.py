@@ -170,7 +170,7 @@ def default_requests(config: NativeConfig) -> list[ScheduleRequest]:
             if task_cls.name == "CheckRamsey":
                 f01 = config.element_number(element, "clock_freqs.f01") or 0.0
                 task.input_parameters["qubit_frequency"].value = (f01 + model.qubit_offset_hz) / 1e9
-            requests.append(task.schedule_request(element, config))
+            requests.append(task.build_request(element, config))
     return requests
 
 

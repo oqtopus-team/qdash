@@ -19,6 +19,7 @@ from qdash.plugin_sdk import (
 )
 from qdash_qibocal_emulator.tasks import params
 from qdash_qibocal_emulator.tasks.base import (
+    ProtocolRequest,
     QibocalEmulatorTask,
     finite_or_none,
     fitted_entry,
@@ -84,11 +85,9 @@ class CheckRabi(QibocalEmulatorTask):
     )
 
     @override
-    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+    def build_request(self) -> ProtocolRequest:
         start, stop, step = self.run_bounds("amplitude_range")
-        return self.run_protocol(
-            backend,
-            qid,
+        return self.protocol_request(
             {
                 "min_amp": start,
                 "max_amp": stop,
@@ -99,6 +98,10 @@ class CheckRabi(QibocalEmulatorTask):
         )
 
     @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        return self.run_protocol(backend, qid, self.build_request())
+
+    @override
     def pre_fit_raw_data(self, output: ProtocolOutput, target: QubitTarget) -> PreFitRawData:
         """Return the IQ samples against the drive amplitude in a.u."""
         trace = qubit_entry(output.data.data, target)
@@ -106,7 +109,7 @@ class CheckRabi(QibocalEmulatorTask):
 
     @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         output = self.protocol_output(run_result)
         target = self.qibocal_backend(backend).target(qid)
@@ -141,5 +144,5 @@ class CheckRabi(QibocalEmulatorTask):
         if amplitude is None or amplitude <= 0 or duration is None or duration <= 0:
             return self.reject(f"Rabi fit failed for qid={qid}", figures=[figure])
         return self.accept(
-            outputs={"pi_amplitude": amplitude, "pi_duration": duration}, figures=[figure]
+            outputs={params.pi_amplitude: amplitude, params.pi_duration: duration}, figures=[figure]
         )

@@ -69,9 +69,7 @@ class _MappingProbe(CheckResonatorQubitMapping):
         return CheckResonatorQubitMapping.name
 
     @override
-    def postprocess(
-        self, backend: Any, execution_id: str, run_result: RunResult, qid: str
-    ) -> PostProcessResult:
+    def postprocess(self, backend: Any, qid: str, run_result: RunResult) -> PostProcessResult:
         if qid in self.rejected:
             return PostProcessResult(
                 output_parameters={}, validation_error=f"no response for qid={qid}"
@@ -285,6 +283,20 @@ def test_input_lookup_failure_does_not_fail_the_member() -> None:
         "46": "completed",
         "47": "completed",
     }
+    assert harness.saved["46"].input_parameters == {}
+
+
+def test_a_member_input_changed_after_validation_is_not_recorded() -> None:
+    harness = _Harness(_MappingProbe(rejected=set()))
+    changed = InputParameterModel(value=10.46, unit="GHz")
+    changed.value = float("nan")
+
+    with patch.object(
+        _MappingProbe, "resolve_distributed_inputs", return_value={"readout_frequency": changed}
+    ):
+        harness.distribute()
+
+    assert harness.saved["46"].status == "completed"
     assert harness.saved["46"].input_parameters == {}
 
 

@@ -2,7 +2,7 @@
 
 The adapter imports this module only when it connects, and the module imports ``laboneq`` and
 ``laboneq_applications`` only inside :func:`load_laboneq_api`, so the runner can be tested with
-doubles and without the ``backend`` extra. Both modes take the same path:
+doubles and without the ``worker`` extra. Both modes take the same path:
 
 1. ``DeviceSetup.from_descriptor`` reads the descriptor text unchanged, bound to the Data
    Server in the options (the emulator's placeholder host in emulation).
@@ -42,8 +42,8 @@ if TYPE_CHECKING:
 
 MISSING_LABONEQ_MESSAGE: Final = (
     "The laboneq backend needs LabOne Q and laboneq-applications. Install the plugin with its "
-    "backend extra into the QDash worker environment: "
-    "`uv pip install -e 'plugins/qdash-laboneq[backend]'`."
+    "worker extra into the QDash worker environment: "
+    "`uv pip install -e 'plugins/qdash-laboneq[worker]'`."
 )
 # The options class each experiment's create_experiment accepts.
 _OPTIONS_CLASSES: Final[dict[str, str]] = {
@@ -89,7 +89,7 @@ def load_laboneq_api() -> LabOneQApi:
     """Import LabOne Q and laboneq-applications.
 
     Raises:
-        ImportError: If either is missing, naming the ``backend`` extra.
+        ImportError: If either is missing, naming the ``worker`` extra.
 
     """
     try:

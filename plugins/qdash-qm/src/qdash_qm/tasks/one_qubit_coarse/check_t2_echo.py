@@ -166,7 +166,7 @@ class CheckT2Echo(QMTask):
     )
 
     @override
-    def program_request(self, qubit: str) -> QuaProgramRequest:
+    def build_request(self, qubit: str) -> QuaProgramRequest:
         """Validate the echo waits against QUA timing rules and return the request.
 
         Raises:
@@ -182,8 +182,8 @@ class CheckT2Echo(QMTask):
             )
         n_avg = check_count("n_avg", self.run_int("n_avg"))
         relaxation_ns = check_wait_ns("relaxation_ns", self.run_int("relaxation_ns"))
-        drive_hz = self.input_float("qubit_frequency", unit=Unit.Hz)
-        readout_hz = self.input_float("readout_frequency", unit=Unit.Hz)
+        drive_hz = self.inputs.get(params.qubit_frequency, unit=Unit.Hz)
+        readout_hz = self.inputs.get(params.readout_frequency, unit=Unit.Hz)
         return QuaProgramRequest(
             name=PROGRAM_NAME,
             qubit=qubit,
@@ -204,8 +204,14 @@ class CheckT2Echo(QMTask):
         )
 
     @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        qm_backend = self.qm_backend(backend)
+        request = self.build_request(qm_backend.resolve_qubit(qid))
+        return RunResult(raw_result=qm_backend.run_qua_program(request))
+
+    @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Fit the echo decay and store T2 echo, or reject a fit that cannot be trusted."""
         result = self.program_result(run_result)
@@ -246,7 +252,7 @@ class CheckT2Echo(QMTask):
             )
         error = fit.errors["tau"]
         return self.accept(
-            outputs={"t2_echo": (t2_us, None if error is None else error / _NS_PER_US)},
+            outputs={params.t2_echo: (t2_us, None if error is None else error / _NS_PER_US)},
             figures=[figure],
             quality_metrics=quality,
         )

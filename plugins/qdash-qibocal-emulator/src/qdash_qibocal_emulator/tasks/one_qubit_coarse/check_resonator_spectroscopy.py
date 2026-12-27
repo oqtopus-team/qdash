@@ -18,6 +18,7 @@ from qdash.plugin_sdk import (
 )
 from qdash_qibocal_emulator.tasks import params
 from qdash_qibocal_emulator.tasks.base import (
+    ProtocolRequest,
     QibocalEmulatorTask,
     finite_or_none,
     fitted_entry,
@@ -96,10 +97,8 @@ class CheckResonatorSpectroscopy(QibocalEmulatorTask):
     )
 
     @override
-    def run(self, backend: BaseBackend, qid: str) -> RunResult:
-        return self.run_protocol(
-            backend,
-            qid,
+    def build_request(self) -> ProtocolRequest:
+        return self.protocol_request(
             {
                 "frequency": frequency_sweep(
                     self.optional_run_bounds("frequency_range"),
@@ -112,6 +111,10 @@ class CheckResonatorSpectroscopy(QibocalEmulatorTask):
         )
 
     @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        return self.run_protocol(backend, qid, self.build_request())
+
+    @override
     def pre_fit_raw_data(self, output: ProtocolOutput, target: QubitTarget) -> PreFitRawData:
         """Return the complex readout response against the readout frequency in Hz."""
         trace = qubit_entry(output.data.data, target)
@@ -121,7 +124,7 @@ class CheckResonatorSpectroscopy(QibocalEmulatorTask):
 
     @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         output = self.protocol_output(run_result)
         target = self.qibocal_backend(backend).target(qid)
@@ -144,4 +147,6 @@ class CheckResonatorSpectroscopy(QibocalEmulatorTask):
         )
         if frequency_hz is None or frequency_hz <= 0:
             return self.reject(f"Resonator spectroscopy fit failed for qid={qid}", figures=[figure])
-        return self.accept(outputs={"readout_frequency": hz_to_ghz(frequency_hz)}, figures=[figure])
+        return self.accept(
+            outputs={params.readout_frequency: hz_to_ghz(frequency_hz)}, figures=[figure]
+        )

@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "bun --watch src/server.ts",
     "start": "bun src/server.ts",
-    "test": "bun test",
+    "test": "bun test --timeout=30000",
     "test:parallel": "bun scripts/run-tests.mjs",
     "check": "tsgo --noEmit"
   },
@@ -16,9 +16,11 @@
     "@earendil-works/pi-coding-agent": "1.11.0",
     "@earendil-works/pi-durable": "1.11.0",
     "@earendil-works/pi-env": "1.11.0",
+    "@earendil-works/pi-images": "0.1.1",
     "@oqtopus-team/agent-ui-spec": "workspace:*",
     "@oqtopus-team/pi-qdash": "workspace:*",
     "@oqtopus-team/qdash-mcp": "workspace:*",
+    "quickjs-wasi": "3.6.2",
     "typebox": "^1.0.55",
     "yaml": "^2.8.0"
   },

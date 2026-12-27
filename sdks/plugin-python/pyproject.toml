@@ -32,7 +32,7 @@ dev = [
     "ruff==0.15.14",
 ]
 # The optional libraries the SDK imports lazily, for type checking only; the constraints
-# match src/qdash/workflow/pyproject.toml.
+# follow the floors and the Prefect pin of the root pyproject.toml.
 typecheck = [
     "numpy>=1.26.0",
     "netcdf4>=1.7.4",

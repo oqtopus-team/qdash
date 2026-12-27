@@ -1,4 +1,4 @@
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import numpy as np
 from qubex.measurement.measurement_defaults import (
@@ -22,6 +22,7 @@ from qdash.plugin_sdk import (
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks._runtime.figures import build_figures
+from qdash_qubex.tasks._runtime.fit_quality import mean_r2, reports_fit_r2
 from qdash_qubex.tasks._runtime.output_units import from_ns
 from qdash_qubex.tasks.base import (
     QubexTask,
@@ -112,9 +113,10 @@ class CheckT2EchoAverage(QubexTask):
         params.t2_echo_std,
     )
 
+    @override
     def get_progress_plan(self) -> ProgressPlan:
         """Return one progress phase per repeated T2 echo measurement."""
-        n_runs = int(self.run_parameters["n_runs"].get_value())
+        n_runs = self.run_int("n_runs")
         return ProgressPlan(n_runs, n_runs)
 
     @override
@@ -123,7 +125,7 @@ class CheckT2EchoAverage(QubexTask):
         label = self.get_qubit_label(backend, qid)
         labels = [label]
 
-        n_runs = int(self.run_parameters["n_runs"].get_value())
+        n_runs = self.run_int("n_runs")
 
         t2_values = []
         t2_err_values = []
@@ -132,15 +134,15 @@ class CheckT2EchoAverage(QubexTask):
 
         with self.session_overrides(
             backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            readout_amplitude={label: self.inputs[params.readout_amplitude]},
         ):
             for _ in range(n_runs):
                 result = exp.t2_experiment(
                     labels,
-                    time_range=self.run_parameters["time_range"].get_value(),
+                    time_range=np.asarray(self.run_sweep("time_range")),
                     pi_cpmg=exp.pi_pulse[label].shifted(np.pi / 2),
-                    n_shots=self.run_parameters["shots"].get_value(),
-                    shot_interval=self.run_parameters["interval"].get_value(),
+                    n_shots=self.run_int("shots"),
+                    shot_interval=self.run_int("interval"),
                     save_image=False,
                 )
                 t2_values.append(from_ns(result.data[label].t2, Unit.us))
@@ -148,7 +150,6 @@ class CheckT2EchoAverage(QubexTask):
                 r2_values.append(result.data[label].r2)
                 results.append(result)
 
-        r2_avg = float(np.mean(r2_values))
         return RunResult(
             raw_result={
                 "t2_values": t2_values,
@@ -156,13 +157,18 @@ class CheckT2EchoAverage(QubexTask):
                 "r2_values": r2_values,
                 "results": results,
                 "label": label,
-            },
-            r2={qid: r2_avg},
+            }
         )
 
     @override
+    def fit_r2(self, backend: QubexBackend, qid: str, result: Any) -> float | None:
+        """The mean R² of the repeated T2 echo fits."""
+        return mean_r2(result["r2_values"])
+
+    @override
+    @reports_fit_r2
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         result = run_result.raw_result
 
@@ -173,12 +179,6 @@ class CheckT2EchoAverage(QubexTask):
         label = result["label"]
 
         t2_mean, t2_std = mean_and_std(t2_values)
-
-        self.output_parameters["t2_echo_average"].value = t2_mean
-        self.output_parameters["t2_echo_average"].error = t2_std
-        self.output_parameters["t2_echo_std"].value = t2_std
-
-        output_parameters = self.attach_execution_id(execution_id)
 
         # The fluctuation summary and the per-repetition fits are built apart so one
         # failing does not drop the other.
@@ -200,8 +200,8 @@ class CheckT2EchoAverage(QubexTask):
             lambda: [r.data[label].fit()["fig"] for r in results], task_name=self.name, qid=qid
         )
 
-        return PostProcessResult(
-            output_parameters=output_parameters,
+        return self.accept(
+            outputs={"t2_echo_average": (t2_mean, t2_std), "t2_echo_std": t2_std},
             figures=[*fluctuation, *fits],
             warnings=[*fluctuation_warnings, *fit_warnings],
         )

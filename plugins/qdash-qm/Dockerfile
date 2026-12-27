@@ -15,11 +15,11 @@ FROM ${QDASH_WORKER_BASE}
 # Left empty, the image has qm-qua and QuAM only.
 ARG QUAM_BUILDER_SPEC=""
 
-# The `backend` extra brings qm-qua and QuAM, which the tasks need to run.
+# The `worker` extra brings qm-qua and QuAM, which the tasks need to run.
 COPY pyproject.toml README.md /tmp/plugin/
 COPY src /tmp/plugin/src
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv pip install "/tmp/plugin[backend]" ${QUAM_BUILDER_SPEC:+"$QUAM_BUILDER_SPEC"} \
+    uv pip install "/tmp/plugin[worker]" ${QUAM_BUILDER_SPEC:+"$QUAM_BUILDER_SPEC"} \
     && rm -rf /tmp/plugin
 
 ENV QDASH_WORKER_ROLE=backend \

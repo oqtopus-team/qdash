@@ -4,6 +4,7 @@ from typing import Annotated, Any, ClassVar
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
 
+from qdash.common.config.path_resolver import to_portable_calib_data_paths
 from qdash.datamodel.execution import ExecutionModel
 from qdash.datamodel.field_types import ElapsedSeconds, TimezoneAwareDatetime
 from qdash.datamodel.note import NoteModel
@@ -282,9 +283,9 @@ class TaskResultHistoryDocument(Document):
             quality_metrics=task.quality_metrics,
             warnings=list(task.warnings),
             note=task.note,
-            figure_path=task.figure_path,
-            json_figure_path=task.json_figure_path,
-            raw_data_path=task.raw_data_path,
+            figure_path=to_portable_calib_data_paths(task.figure_path),
+            json_figure_path=to_portable_calib_data_paths(task.json_figure_path),
+            raw_data_path=to_portable_calib_data_paths(task.raw_data_path),
             start_at=task.start_at,
             end_at=task.end_at,
             elapsed_time=task.elapsed_time,
@@ -328,9 +329,9 @@ class TaskResultHistoryDocument(Document):
         doc.quality_metrics = task.quality_metrics
         doc.warnings = list(task.warnings)
         doc.note = task.note
-        doc.figure_path = task.figure_path
-        doc.json_figure_path = task.json_figure_path
-        doc.raw_data_path = task.raw_data_path
+        doc.figure_path = to_portable_calib_data_paths(task.figure_path)
+        doc.json_figure_path = to_portable_calib_data_paths(task.json_figure_path)
+        doc.raw_data_path = to_portable_calib_data_paths(task.raw_data_path)
         doc.start_at = task.start_at
         doc.end_at = task.end_at
         doc.elapsed_time = (

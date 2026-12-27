@@ -1,4 +1,4 @@
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import numpy as np
 from qubex.measurement.measurement_defaults import (
@@ -22,6 +22,7 @@ from qdash.plugin_sdk import (
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks._runtime.figures import build_figures
+from qdash_qubex.tasks._runtime.fit_quality import mean_r2, reports_fit_r2
 from qdash_qubex.tasks._runtime.output_units import from_ns
 from qdash_qubex.tasks.base import (
     QubexTask,
@@ -109,9 +110,10 @@ class CheckT1Average(QubexTask):
         params.t1_std,
     )
 
+    @override
     def get_progress_plan(self) -> ProgressPlan:
         """Return one progress phase per repeated T1 measurement."""
-        n_runs = int(self.run_parameters["n_runs"].get_value())
+        n_runs = self.run_int("n_runs")
         return ProgressPlan(n_runs, n_runs)
 
     @override
@@ -120,7 +122,7 @@ class CheckT1Average(QubexTask):
         label = self.get_qubit_label(backend, qid)
         labels = [label]
 
-        n_runs = int(self.run_parameters["n_runs"].get_value())
+        n_runs = self.run_int("n_runs")
 
         t1_values = []
         t1_err_values = []
@@ -129,13 +131,13 @@ class CheckT1Average(QubexTask):
 
         with self.session_overrides(
             backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            readout_amplitude={label: self.inputs[params.readout_amplitude]},
         ):
             for _ in range(n_runs):
                 result = exp.t1_experiment(
-                    time_range=self.run_parameters["time_range"].get_value(),
-                    n_shots=self.run_parameters["shots"].get_value(),
-                    shot_interval=self.run_parameters["interval"].get_value(),
+                    time_range=np.asarray(self.run_sweep("time_range")),
+                    n_shots=self.run_int("shots"),
+                    shot_interval=self.run_int("interval"),
                     targets=labels,
                 )
                 t1_values.append(from_ns(result.data[label].t1, Unit.us))
@@ -143,7 +145,6 @@ class CheckT1Average(QubexTask):
                 r2_values.append(result.data[label].r2)
                 results.append(result)
 
-        r2_avg = float(np.mean(r2_values))
         return RunResult(
             raw_result={
                 "t1_values": t1_values,
@@ -151,13 +152,18 @@ class CheckT1Average(QubexTask):
                 "r2_values": r2_values,
                 "results": results,
                 "label": label,
-            },
-            r2={qid: r2_avg},
+            }
         )
 
     @override
+    def fit_r2(self, backend: QubexBackend, qid: str, result: Any) -> float | None:
+        """The mean R² of the repeated T1 fits."""
+        return mean_r2(result["r2_values"])
+
+    @override
+    @reports_fit_r2
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         result = run_result.raw_result
 
@@ -168,12 +174,6 @@ class CheckT1Average(QubexTask):
         label = result["label"]
 
         t1_mean, t1_std = mean_and_std(t1_values)
-
-        self.output_parameters["t1_average"].value = t1_mean
-        self.output_parameters["t1_average"].error = t1_std
-        self.output_parameters["t1_std"].value = t1_std
-
-        output_parameters = self.attach_execution_id(execution_id)
 
         # The fluctuation summary and the per-repetition fits are built apart so one
         # failing does not drop the other.
@@ -195,8 +195,8 @@ class CheckT1Average(QubexTask):
             lambda: [r.data[label].fit()["fig"] for r in results], task_name=self.name, qid=qid
         )
 
-        return PostProcessResult(
-            output_parameters=output_parameters,
+        return self.accept(
+            outputs={"t1_average": (t1_mean, t1_std), "t1_std": t1_std},
             figures=[*fluctuation, *fits],
             warnings=[*fluctuation_warnings, *fit_warnings],
         )

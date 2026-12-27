@@ -1,6 +1,5 @@
 """Calibrate the EF half-pi pulse."""
 
-import math
 from typing import ClassVar
 
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS, HPI_DURATION
@@ -17,6 +16,7 @@ from qdash.plugin_sdk import (
     Unit,
     inputs,
     outputs,
+    r2_quality_metrics,
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
@@ -78,6 +78,8 @@ class CreateEFHPIPulse(QubexTask):
         ),
         params.ef_rabi_r2.required(ui_group="EF Rabi normalization", ui_group_collapsed=True),
     )
+    # Kept as entries: readout_duration comes from a shared helper, and postprocess validates
+    # the raw duration so an invalid value is rejected.
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "ef_hpi_duration": RunParameterSpec(
@@ -112,51 +114,52 @@ class CreateEFHPIPulse(QubexTask):
         ef_label = exp.ctx.resolve_ef_label(label)
         with self.session_overrides(
             backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
-            control_amplitude={label: self._get_calibration_value("control_amplitude")},
+            readout_amplitude={label: self.inputs[params.readout_amplitude]},
+            control_amplitude={label: self.inputs[params.control_amplitude]},
             frequencies={
-                exp.ctx.resolve_ge_label(label): self._get_calibration_value("control_frequency"),
-                ef_label: self._get_calibration_value("control_frequency_ef"),
-                exp.ctx.resolve_read_label(label): self._get_calibration_value("readout_frequency"),
+                exp.ctx.resolve_ge_label(label): self.inputs[params.control_frequency],
+                ef_label: self.inputs[params.control_frequency_ef],
+                exp.ctx.resolve_read_label(label): self.inputs[params.readout_frequency],
             },
         ):
             result = exp.calibrate_ef_hpi_pulse(
                 targets=label,
                 duration=self.run_parameters["ef_hpi_duration"].get_value(),
                 r2_threshold=self.r2_threshold,
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_float("interval"),
                 plot=False,
             )
-        measured_r2 = float(result.data[ef_label].r2)
-        r2 = measured_r2 if math.isfinite(measured_r2) else None
-        if not self.r2_is_lower_than_threshold(measured_r2):
+        if not self.r2_is_lower_than_threshold(result.data[ef_label].r2):
             self.save_calibration(backend)
-        return RunResult(raw_result=result, r2={qid: r2})
+        return RunResult(raw_result=result)
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         exp = self.get_experiment(backend)
         ef_label = exp.ctx.resolve_ef_label(self.get_qubit_label(backend, qid))
         data = run_result.raw_result.data[ef_label]
         amplitude = float(data.calib_value)
         duration = float(self.run_parameters["ef_hpi_duration"].get_value())
-        self.output_parameters["ef_hpi_amplitude"].value = amplitude
-        self.output_parameters["ef_hpi_duration"].value = duration
-        r2 = float(data.r2)
+        r2 = data.r2
         r2_error = finite_value_error(r2, f"EF half-pi R² for {ef_label}", maximum=1.0)
         if r2_error is None and self.r2_is_lower_than_threshold(r2):
             r2_error = f"EF half-pi R² must exceed {self.r2_threshold}: {r2}"
-        return PostProcessResult(
-            output_parameters=self.attach_execution_id(execution_id),
-            figures=[data.fit()["fig"]],
-            validation_error=first_validation_error(
-                r2_error,
-                finite_value_error(
-                    amplitude, f"EF half-pi amplitude for {ef_label}", minimum=0, maximum=1
-                ),
-                finite_value_error(duration, f"EF half-pi duration for {ef_label}", minimum=0),
+        figures = [data.fit()["fig"]]
+        quality_metrics = r2_quality_metrics(r2)
+        validation_error = first_validation_error(
+            r2_error,
+            finite_value_error(
+                amplitude, f"EF half-pi amplitude for {ef_label}", minimum=0, maximum=1
             ),
+            finite_value_error(duration, f"EF half-pi duration for {ef_label}", minimum=0),
+        )
+        if validation_error is not None:
+            return self.reject(validation_error, figures=figures, quality_metrics=quality_metrics)
+        return self.accept(
+            outputs={"ef_hpi_amplitude": amplitude, "ef_hpi_duration": duration},
+            figures=figures,
+            quality_metrics=quality_metrics,
         )

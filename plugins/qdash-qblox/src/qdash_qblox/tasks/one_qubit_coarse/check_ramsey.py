@@ -119,7 +119,7 @@ class CheckRamsey(QbloxTask):
     )
 
     @override
-    def schedule_request(self, element: str, config: NativeConfig) -> ScheduleRequest:
+    def build_request(self, element: str, config: NativeConfig) -> ScheduleRequest:
         """Validate the delays and the detuning and return the Ramsey request.
 
         Raises:
@@ -137,8 +137,8 @@ class CheckRamsey(QbloxTask):
                 "Nyquist frequency of the delay step"
             )
         repetitions = check_count("repetitions", self.run_int("repetitions"))
-        qubit = self.frequency_hz("qubit_frequency", config, element, "f01")
-        readout = self.input_hz("readout_frequency")
+        qubit = self.frequency_hz(params.qubit_frequency, config, element, "f01")
+        readout = self.input_hz(params.readout_frequency)
         return ScheduleRequest(
             name=PROGRAM_NAME,
             element=element,
@@ -153,14 +153,20 @@ class CheckRamsey(QbloxTask):
             inputs={
                 "qubit_frequency_hz": qubit,
                 "readout_frequency_hz": self.frequency_hz(
-                    "readout_frequency", config, element, "readout"
+                    params.readout_frequency, config, element, "readout"
                 ),
             },
         )
 
     @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        qblox = self.qblox_backend(backend)
+        request = self.build_request(qblox.resolve_element(qid), qblox.native_config)
+        return RunResult(raw_result=qblox.run_schedule(request))
+
+    @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Fit the fringes and store T2* and their frequency, or reject an untrustworthy fit."""
         result = self.measurement(run_result)
@@ -196,8 +202,8 @@ class CheckRamsey(QbloxTask):
             figure,
             fit,
             {
-                "t2_star": (t2_us, None if tau_error is None else tau_error / _NS_PER_US),
-                "ramsey_frequency": (
+                params.t2_star: (t2_us, None if tau_error is None else tau_error / _NS_PER_US),
+                params.ramsey_frequency: (
                     fringe_mhz,
                     None if frequency_error is None else frequency_error * _NS_PER_S / _HZ_PER_MHZ,
                 ),

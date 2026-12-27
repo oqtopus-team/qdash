@@ -137,6 +137,12 @@ class CheckGEFRelaxation(QubexTask):
             default=(np.log10(200.0), np.log10(200_000.0), 18),
             description="Positive GEF relaxation delays; zero is added automatically",
         ),
+        "interval": RunParameterSpec(
+            unit=Unit.ns,
+            value_type="float",
+            default=DEFAULT_INTERVAL,
+            description="Interval between shots",
+        ),
         "shots": RunParameterSpec(
             unit=Unit.au,
             value_type="int",
@@ -149,12 +155,6 @@ class CheckGEFRelaxation(QubexTask):
             default=DEFAULT_CALIBRATION_SHOTS,
             description="Shots for each shared GEF calibration configuration",
         ),
-        "interval": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="float",
-            default=DEFAULT_INTERVAL,
-            description="Interval between shots",
-        ),
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.t1.with_description("Directional e-to-g relaxation time from the GEF model"),
@@ -164,7 +164,7 @@ class CheckGEFRelaxation(QubexTask):
 
     def _run_kwargs(self) -> dict[str, Any]:
         """Return validated options passed directly to Qubex."""
-        supplied_time = self.run_parameters["time_range"].get_value()
+        supplied_time = np.asarray(self.run_sweep("time_range"))
         object_time = np.asarray(supplied_time, dtype=object)
         if object_time.ndim != 1 or any(
             isinstance(value, (bool, np.bool_)) or not isinstance(value, Real)
@@ -184,11 +184,11 @@ class CheckGEFRelaxation(QubexTask):
             )
         time_range = np.concatenate(([0.0], positive_time_range))
         shots, interval = validate_shots_interval(
-            self.run_parameters["shots"].get_value(),
+            self.run_int("shots"),
             self.run_parameters["interval"].get_value(),
             minimum_shots=2,
         )
-        calibration_shots = int(self.run_parameters["calibration_shots"].get_value())
+        calibration_shots = self.run_int("calibration_shots")
         if calibration_shots < 2:
             raise ValueError("calibration_shots must be at least two")
         return {
@@ -199,6 +199,7 @@ class CheckGEFRelaxation(QubexTask):
             "plot": False,
         }
 
+    @override
     def get_progress_plan(self) -> ProgressPlan:
         """Count the GEF calibration and population-acquisition sweeps."""
         return ProgressPlan(2, 2)
@@ -214,13 +215,11 @@ class CheckGEFRelaxation(QubexTask):
         require_ef_configuration(exp, label)
         with self.session_overrides(
             backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            readout_amplitude={label: self.inputs[params.readout_amplitude]},
             frequencies={
-                exp.ctx.resolve_ge_label(label): self._get_calibration_value("control_frequency"),
-                exp.ctx.resolve_ef_label(label): self._get_calibration_value(
-                    "control_frequency_ef"
-                ),
-                exp.ctx.resolve_read_label(label): self._get_calibration_value("readout_frequency"),
+                exp.ctx.resolve_ge_label(label): self.inputs[params.control_frequency],
+                exp.ctx.resolve_ef_label(label): self.inputs[params.control_frequency_ef],
+                exp.ctx.resolve_read_label(label): self.inputs[params.readout_frequency],
             },
         ):
             result = characterize_gef_relaxation(
@@ -246,7 +245,7 @@ class CheckGEFRelaxation(QubexTask):
         return asdict(cast("Any", value))
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, backend: QubexBackend, qid: str, run_result: RunResult) -> list[Any]:
         """Store processed measurements and fits while excluding raw IQ."""
         payload = self._payload(run_result)
         data = require_mapping(payload.result.data, "data", owner=_RESULT_NAME)
@@ -277,7 +276,7 @@ class CheckGEFRelaxation(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Publish three directional times only when the complete fit is usable."""
         del backend, qid
@@ -302,20 +301,14 @@ class CheckGEFRelaxation(QubexTask):
 
         validation_error = self._fit_validation_error(fit)
         if validation_error is not None:
-            return PostProcessResult(
-                output_parameters={},
-                figures=figures,
-                validation_error=validation_error,
-            )
+            return self.reject(validation_error, figures=figures)
 
-        for output_name, qubex_name in _OUTPUT_TO_QUBEX.items():
-            estimate = fit.derived_times_ns[qubex_name]
-            self.output_parameters[output_name].value = from_ns(estimate.value, Unit.us)
-            self.output_parameters[output_name].error = from_ns(estimate.standard_error, Unit.us)
-        return PostProcessResult(
-            output_parameters=self.attach_execution_id(execution_id),
-            figures=figures,
-        )
+        estimates = {name: fit.derived_times_ns[key] for name, key in _OUTPUT_TO_QUBEX.items()}
+        outputs = {
+            name: (from_ns(estimate.value, Unit.us), from_ns(estimate.standard_error, Unit.us))
+            for name, estimate in estimates.items()
+        }
+        return self.accept(outputs=outputs, figures=figures)
 
     @staticmethod
     def _fit_validation_error(fit: Any) -> str | None:

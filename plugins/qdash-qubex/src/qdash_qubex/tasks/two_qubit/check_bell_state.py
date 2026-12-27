@@ -1,4 +1,4 @@
-from typing import Any, ClassVar
+from typing import ClassVar
 
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
@@ -54,17 +54,17 @@ class CheckBellState(QubexTask):
     )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
-        "shots": RunParameterSpec(
-            unit=Unit.au,
-            value_type="int",
-            default=CALIBRATION_SHOTS,
-            description="Number of shots",
-        ),
         "interval": RunParameterSpec(
             unit=Unit.ns,
             value_type="int",
             default=DEFAULT_INTERVAL,
             description="Time interval",
+        ),
+        "shots": RunParameterSpec(
+            unit=Unit.au,
+            value_type="int",
+            default=CALIBRATION_SHOTS,
+            description="Number of shots",
         ),
     }
 
@@ -119,15 +119,10 @@ class CheckBellState(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         result = run_result.raw_result
-        output_parameters = self.attach_execution_id(execution_id)
-        figures: list[Any] = [result["figure"]]
-        raw_data: list[Any] = []
-        return PostProcessResult(
-            output_parameters=output_parameters, figures=figures, raw_data=raw_data
-        )
+        return self.accept(figures=[result["figure"]])
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
@@ -139,8 +134,8 @@ class CheckBellState(QubexTask):
             control,
             target,
             zx90=zx90,
-            n_shots=self.run_parameters["shots"].get_value(),
-            shot_interval=self.run_parameters["interval"].get_value(),
+            n_shots=self.run_int("shots"),
+            shot_interval=self.run_int("interval"),
         )
         self.save_calibration(backend)
         return RunResult(raw_result=result)

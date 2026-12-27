@@ -3,7 +3,6 @@
 #   docker build -f ui/Dockerfile .
 # The settings the UI reads at startup (ENV, DEFAULT_THEME) are written to
 # /srv/runtime-config.js when the container starts, so one image serves every deployment.
-# Keep the Caddy image aligned with the caddy service in compose.dev-local.yaml.
 
 # The UI is a member of the root Bun workspace and installs from the root bun.lock. Only the
 # root manifest, the lockfile, and the manifests of the UI and the workspace packages it
@@ -22,10 +21,10 @@ FROM deps AS builder
 COPY ./packages/agent-ui-spec ./packages/agent-ui-spec
 COPY ./ui ./ui
 WORKDIR /app/ui
-RUN bun run build
-# Caddy serves these .zst and .gz sidecars (`precompressed` in config/caddy/Caddyfile), so
+# Caddy serves the .zst and .gz sidecars (`precompressed` in config/caddy/Caddyfile), so
 # the runtime image needs no compressor and Caddy does not compress assets per request.
-RUN bun scripts/precompress-assets.mjs dist/assets
+RUN bun run build \
+    && bun scripts/precompress-assets.mjs dist/assets
 
 FROM caddy:2.11.9-alpine
 COPY ./config/caddy/Caddyfile ./config/caddy/Caddyfile.common /etc/caddy/

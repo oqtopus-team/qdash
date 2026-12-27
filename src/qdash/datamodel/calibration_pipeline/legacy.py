@@ -6,17 +6,9 @@ QDash does not convert older specs; it names each change a spec needs.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
-from qdash.datamodel.calibration_pipeline.defaults import (
-    CHECK_1Q_TASKS,
-    FULL_1Q_TASKS_AFTER_CHECK,
-    FULL_2Q_TASKS,
-    SPEC_VERSION,
-)
-
-if TYPE_CHECKING:
-    from qdash.datamodel.task_call import TaskCall
+from qdash.datamodel.calibration_pipeline.defaults import SPEC_VERSION
 
 # Output parameters that replace the step-level metrics the removed one-qubit steps
 # derived: metric -> (task whose call produces it, output parameter of that call).
@@ -41,13 +33,13 @@ def _metric_hint(metric: str) -> str:
 
 
 # Step types removed in version 3, with their replacement and, for steps that had a
-# default task list, that list and the step_id the step had by default.
-_REMOVED_STEP_TYPES: dict[str, tuple[str, str | None, tuple[TaskCall, ...]]] = {
-    "OneQubitCheck": ("OneQubit", "one_qubit_check", tuple(CHECK_1Q_TASKS)),
-    "OneQubitFineTune": ("OneQubit", "one_qubit_fine_tune", tuple(FULL_1Q_TASKS_AFTER_CHECK)),
-    "CustomOneQubit": ("OneQubit", None, ()),
-    "TwoQubitCalibration": ("TwoQubit", "two_qubit_calibration", tuple(FULL_2Q_TASKS)),
-    "CustomTwoQubit": ("TwoQubit", None, ()),
+# default task list, the step_id the step had by default.
+_REMOVED_STEP_TYPES: dict[str, tuple[str, str | None]] = {
+    "OneQubitCheck": ("OneQubit", "one_qubit_check"),
+    "OneQubitFineTune": ("OneQubit", "one_qubit_fine_tune"),
+    "CustomOneQubit": ("OneQubit", None),
+    "TwoQubitCalibration": ("TwoQubit", "two_qubit_calibration"),
+    "CustomTwoQubit": ("TwoQubit", None),
 }
 REMOVED_STEP_TYPES: frozenset[str] = frozenset(_REMOVED_STEP_TYPES)
 """Step types of earlier spec versions that version 3 rejects."""
@@ -55,8 +47,8 @@ REMOVED_STEP_TYPES: frozenset[str] = frozenset(_REMOVED_STEP_TYPES)
 SPEC_V3_CHANGES = (
     "Pipeline spec version 3 replaces OneQubitCheck, OneQubitFineTune and CustomOneQubit "
     "with OneQubit, and TwoQubitCalibration and CustomTwoQubit with TwoQubit. A OneQubit or "
-    "TwoQubit step runs exactly the tasks it lists, so list them (the former defaults are "
-    "CHECK_1Q_TASKS, FULL_1Q_TASKS_AFTER_CHECK and FULL_2Q_TASKS), and name it with step_id, "
+    "TwoQubit step runs exactly the tasks it lists and has no default task list, so pass "
+    "explicit tasks, and name it with step_id, "
     'which replaces step_name. Replace configure=true with a {"name": "Configure"} call '
     "first in tasks. OneQubit derives no step-level metrics: a FilterByMetric that read one "
     "sets call_id and an output parameter of that call, e.g. call_id "
@@ -80,15 +72,14 @@ class UnsupportedPipelineSpecError(ValueError):
 
 
 def _removed_step_problem(step_type: str, step: Mapping[str, Any]) -> str:
-    replacement, default_id, default_tasks = _REMOVED_STEP_TYPES[step_type]
+    replacement, default_id = _REMOVED_STEP_TYPES[step_type]
     changes = [f"replace type {step_type!r} with {replacement!r}"]
     if "step_name" in step:
         changes.append(f"rename step_name to step_id ({step['step_name']!r})")
     elif default_id is not None and "step_id" not in step:
         changes.append(f"set step_id {default_id!r} if a filter or reader refers to it")
-    if "tasks" not in step and default_tasks:
-        names = ", ".join(call.name for call in default_tasks)
-        changes.append(f"list its former default tasks ({names})")
+    if "tasks" not in step:
+        changes.append(f"list explicit tasks, since {replacement!r} has no default tasks")
     if step.get("configure") is True:
         changes.append('replace configure=true with a {"name": "Configure"} call first in tasks')
     elif "configure" in step:

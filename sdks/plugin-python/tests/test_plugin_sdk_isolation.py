@@ -22,6 +22,8 @@ BLOCKED = (
     "qdash.common",
     "qdash.datamodel",
     "qdash.dbmodel",
+    # Needs NumPy, so the package must never import it.
+    "qdash.plugin_sdk.fitting",
     "qdash.repository",
     "qdash.sdk",
     "qdash.workflow",
@@ -75,7 +77,6 @@ sys.meta_path.insert(0, Blocker())
 import qdash
 import qdash.plugin_sdk as sdk
 from qdash.plugin_sdk.figures import figure_role_suffix
-from qdash.plugin_sdk.quality_warnings import frequency_edge_warning
 
 params = sdk.ParameterDef(name="t1", unit=sdk.Unit.us, description="T1 time")
 
@@ -88,17 +89,11 @@ class Task(sdk.BaseTask):
     output_spec = sdk.outputs(params)
     run_spec = {"delays": sdk.RunParameterSpec(value_type="range", default=(0, 10, 5))}
 
-    def preprocess(self, backend, qid):
-        return sdk.PreProcessResult()
-
     def run(self, backend, qid):
         return sdk.RunResult(raw_result=None)
 
-    def postprocess(self, backend, execution_id, run_result, qid):
+    def postprocess(self, backend, qid, run_result):
         return sdk.PostProcessResult(output_parameters=self.output_parameters)
-
-    def batch_run(self, backend, qids):
-        raise NotImplementedError
 
 
 task = Task()
@@ -142,7 +137,6 @@ print(json.dumps({
     "qid": sdk.resolve_qid("3-4", "target"),
     "run_logger": sdk.run_logger(fallback) is fallback,
     "manifest": sdk.BackendManifest(name="isolated").wiring_path("chip") is None,
-    "edge_warning": frequency_edge_warning(7.0, 7.0, 7.5, range_name="window").code,
     "plugin": sdk.PluginSpec(
         id="isolated",
         name="Isolated",
@@ -201,10 +195,9 @@ def test_plugin_sdk_imports_without_the_server_or_its_dependencies() -> None:
         "qid": "4",
         "run_logger": True,
         "manifest": True,
-        "edge_warning": "frequency_near_window_edge",
         "plugin": "isolated",
         "event": "task.failed",
-        "sdk_api_version": "1.3.0",
+        "sdk_api_version": "1.4.0",
         "specs": "any layout",
         "loaded": [],
     }

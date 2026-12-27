@@ -75,7 +75,7 @@ def test_run_passes_calibration_inputs_and_disables_qubex_figure_side_effects(
 ) -> None:
     run_result = filtered_ckp.task.run(filtered_ckp.backend, "0")
 
-    assert run_result.r2 == {"0": 0.91}
+    assert filtered_ckp.task.fit_r2(filtered_ckp.backend, "0", run_result.raw_result) == 0.91
     kwargs = filtered_ckp.characterize.call_args.kwargs
     assert kwargs["target"] == "Q00"
     assert kwargs["control_frequency"] == 5.1
@@ -89,11 +89,22 @@ def test_run_passes_calibration_inputs_and_disables_qubex_figure_side_effects(
     assert kwargs["resonator_detuning_range"].tolist() == [-0.1, 0.0, 0.1]
 
 
+@pytest.mark.parametrize("detuning", [0.0, float("nan"), float("inf")])
+def test_run_rejects_invalid_target_min_qubit_detuning(
+    filtered_ckp: SimpleNamespace, detuning: float
+) -> None:
+    filtered_ckp.task.run_parameters["target_min_qubit_detuning"].value = detuning
+
+    with pytest.raises(ValueError, match="target_min_qubit_detuning must be finite and negative"):
+        filtered_ckp.task.run(filtered_ckp.backend, "0")
+    filtered_ckp.characterize.assert_not_called()
+
+
 def test_postprocess_converts_units_and_keeps_all_ckp_figures(
     filtered_ckp: SimpleNamespace,
 ) -> None:
     run_result = filtered_ckp.task.run(filtered_ckp.backend, "0")
-    processed = filtered_ckp.task.postprocess(filtered_ckp.backend, "execution", run_result, "0")
+    processed = filtered_ckp.task.postprocess(filtered_ckp.backend, "0", run_result)
 
     values = processed.output_parameters
     assert values["resonator_frequency"].value == 6.15
@@ -113,7 +124,7 @@ def test_low_ckp_fit_r2_blocks_calibration_update_but_keeps_figures(
     filtered_ckp.result.data["r2"] = 0.69
 
     run_result = filtered_ckp.task.run(filtered_ckp.backend, "0")
-    processed = filtered_ckp.task.postprocess(filtered_ckp.backend, "execution", run_result, "0")
+    processed = filtered_ckp.task.postprocess(filtered_ckp.backend, "0", run_result)
 
     assert processed.validation_error == "Filtered CKP fit R² must be greater than 0.7: 0.69"
     assert processed.figures == list(filtered_ckp.result.figures.values())
@@ -125,7 +136,7 @@ def test_threshold_ckp_fit_r2_blocks_calibration_update(
     filtered_ckp.result.data["r2"] = filtered_ckp.task.r2_threshold
 
     run_result = filtered_ckp.task.run(filtered_ckp.backend, "0")
-    processed = filtered_ckp.task.postprocess(filtered_ckp.backend, "execution", run_result, "0")
+    processed = filtered_ckp.task.postprocess(filtered_ckp.backend, "0", run_result)
 
     assert processed.validation_error == "Filtered CKP fit R² must be greater than 0.7: 0.7"
 

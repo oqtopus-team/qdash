@@ -20,7 +20,7 @@ __all__ = [
     "load_custom_tasks",
 ]
 
-_MOVED_TO_PLUGIN_SDK = frozenset({"BaseTask", "PostProcessResult", "PreProcessResult", "RunResult"})
+_MOVED_TO_PLUGIN_SDK = frozenset({"BaseTask", "PostProcessResult", "RunResult"})
 
 
 if not TYPE_CHECKING:

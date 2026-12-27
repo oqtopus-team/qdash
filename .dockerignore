@@ -4,6 +4,9 @@
 **/.bun
 **/.git
 **/.env
+**/.env.bak
+**/.env.bak.*
+**/.env.migrate-layout.tmp.*
 **/dist
 **/build
 **/*.log
@@ -19,6 +22,7 @@
 .venv
 .DS_Store
 logs/
+data/
 calib_data/
 mongo_data/
 postgres_data/

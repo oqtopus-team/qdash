@@ -41,6 +41,14 @@ FORBIDDEN = (
     "qdash_tergite_emulator.tasks",
     "qdash_tergite_emulator.templates",
 )
+# The declared catalog lists the tasks in bring-up order, as ``tasks.registry`` does.
+CATALOG_TASKS = (
+    ("tergite_emulator", "CheckResonatorSpectroscopy"),
+    ("tergite_emulator", "CheckQubitSpectroscopy"),
+    ("tergite_emulator", "CheckRabi"),
+    ("tergite_emulator", "CheckRamsey"),
+    ("tergite_emulator", "CheckT1"),
+)
 
 
 def test_spec_is_valid() -> None:
@@ -69,7 +77,7 @@ def test_backend_and_every_task_conform_on_the_fake_session(
     make_backend: Callable[[], TergiteEmulatorBackend], store: CalibrationStore
 ) -> None:
     with isolated_task_registry("qdash_tergite_emulator.tasks"):
-        tasks = importlib.import_module("qdash_tergite_emulator.tasks")
+        tasks = importlib.import_module("qdash_tergite_emulator.tasks.registry")
         # Each task reads what the one before it stored, so calibrate qubit 0 in order first.
         backend = make_backend()
         backend.connect()
@@ -101,4 +109,5 @@ def test_backend_and_every_task_conform_on_the_fake_session(
             ("tergite_emulator", "CheckResonatorSpectroscopy"),
             ("tergite_emulator", "CheckT1"),
         ),
+        catalog_tasks=CATALOG_TASKS,
     )

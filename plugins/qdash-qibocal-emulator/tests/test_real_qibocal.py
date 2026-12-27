@@ -9,7 +9,7 @@ from __future__ import annotations
 import pytest
 
 from qdash_qibocal_emulator.backend import QibocalEmulatorBackend, QibocalEmulatorOptions
-from qdash_qibocal_emulator.tasks import (
+from qdash_qibocal_emulator.tasks.one_qubit_coarse import (
     CheckQubitSpectroscopy,
     CheckRabi,
     CheckResonatorSpectroscopy,
@@ -36,10 +36,10 @@ def run_chain(qid, store):
     try:
         for task_class in CHAIN:
             task = task_class()
-            task.preprocess(backend, qid)
+            task.resolve_inputs(backend, qid)
             task.prepare_run(backend, qid)
             run_result = task.run(backend, qid)
-            result = task.postprocess(backend, "exec", run_result, qid)
+            result = task.postprocess(backend, qid, run_result)
             assert result.validation_error is None, (task_class.name, result.validation_error)
             store.publish(qid, result.output_parameters)
             results[task_class.name] = result

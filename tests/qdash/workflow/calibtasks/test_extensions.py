@@ -398,13 +398,10 @@ def test_reregistering_keeps_the_last_created_task_when_a_class_name_is_rebound(
             backend = "rebound_backend"
             task_type = "qubit"
 
-            def preprocess(self, backend, qid):
-                return None
-
             def run(self, backend, qid):
                 return None
 
-            def postprocess(self, backend, execution_id, run_result, qid):
+            def postprocess(self, backend, qid, run_result):
                 return None
 
 

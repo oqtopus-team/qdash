@@ -19,12 +19,14 @@ from qdash.plugin_sdk import (
     BackendCapability,
     BaseBackend,
     BaseTask,
-    ConfigPersistenceCapability,
+    BatchRunner,
     ConfigRepositoryLayout,
+    ConfigSyncCapability,
     MuxMappingProtocol,
+    ParameterExportCapability,
+    RunResult,
     SessionModeCapability,
     WiringCapability,
-    batch_run_stub,
 )
 from qdash.workflow.backends import registry
 from qdash.workflow.backends.adapters import (
@@ -99,7 +101,7 @@ class PairedLabBackend(_Session):
 
 
 @dataclass(frozen=True)
-class UnsyncedConfig(ConfigPersistenceCapability):
+class UnsyncedConfig(ConfigSyncCapability):
     """A config checkout the backend keeps but does not sync."""
 
     supports_sync: bool = False
@@ -131,7 +133,12 @@ def lab_backends(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_a_backend_without_capabilities_has_no_qubex_files() -> None:
-    for capability_type in (WiringCapability, ConfigPersistenceCapability, SessionModeCapability):
+    for capability_type in (
+        WiringCapability,
+        ConfigSyncCapability,
+        ParameterExportCapability,
+        SessionModeCapability,
+    ):
         assert resolve_backend_class_capability(LabBackend, capability_type) is None
     assert backend_synced_config_layout(LabBackend) is None
 
@@ -139,16 +146,15 @@ def test_a_backend_without_capabilities_has_no_qubex_files() -> None:
 def test_capability_defaults_describe_a_backend_without_qubex_files() -> None:
     mapping = MuxMapping.from_groups(PAIRED_LAYOUT)
     wiring = WiringCapability()
-    config_persistence = ConfigPersistenceCapability()
+    config_sync = ConfigSyncCapability()
     session_mode = SessionModeCapability()
 
     assert wiring.requires_mux_mapping is False
     assert wiring.validate_mux_mapping(mapping) is None
     assert wiring.wiring_config_path("chip-1") is None
     assert wiring.resource_wiring_path("chip-1") is None
-    assert config_persistence.layout is None
-    assert config_persistence.synced_layout() is None
-    assert config_persistence.create_params_updater("chip-1") is None
+    assert config_sync.layout is None
+    assert config_sync.synced_layout() is None
     assert session_mode.default_mode is None
     assert session_mode.task_mode("CheckEFChevron") is None
 
@@ -158,10 +164,10 @@ def test_qubex_backend_declares_its_files_layout_and_modes(
 ) -> None:
     monkeypatch.setenv("QUBEX_CONFIGURATION_MODE", "ge-ef-cr")
     wiring = resolve_backend_class_capability(QubexBackend, WiringCapability)
-    config_persistence = resolve_backend_class_capability(QubexBackend, ConfigPersistenceCapability)
+    config_sync = resolve_backend_class_capability(QubexBackend, ConfigSyncCapability)
     session_mode = resolve_backend_class_capability(QubexBackend, SessionModeCapability)
     assert wiring is not None
-    assert config_persistence is not None
+    assert config_sync is not None
     assert session_mode is not None
 
     assert wiring.requires_mux_mapping is True
@@ -169,10 +175,10 @@ def test_qubex_backend_declares_its_files_layout_and_modes(
         wiring.validate_mux_mapping(MuxMapping.from_groups(PAIRED_LAYOUT))
     assert wiring.wiring_config_path("chip-1") == get_qubex_paths().wiring_yaml("chip-1")
     assert wiring.resource_wiring_path("chip-1") == qubex_wiring_path("chip-1")
-    assert config_persistence.layout is get_qubex_paths()
+    assert config_sync.layout is get_qubex_paths()
     assert backend_synced_config_layout(QubexBackend) is get_qubex_paths()
-    # The class-level capability describes the sync; only an instance writes params files.
-    assert config_persistence.create_params_updater("chip-1") is None
+    # Only an instance writes params files, so the class offers no parameter export.
+    assert resolve_backend_class_capability(QubexBackend, ParameterExportCapability) is None
     assert session_mode.default_mode == "ge-ef-cr"
     assert session_mode.task_mode("CheckFHChevron") == "ge-ef-fh"
     assert session_mode.task_mode("CheckRabi") is None
@@ -337,21 +343,23 @@ def test_single_task_layout_comes_from_the_backend(monkeypatch: pytest.MonkeyPat
 
 
 class _StubBatchTask(BaseTask):
-    """A task base that declares ``batch_run`` without implementing it."""
+    """A task base without a ``batch_runner``, so it supports only single runs."""
 
     backend = "lab"
     name = ""  # unregistered intermediate base
 
+
+class _NoopBatchRunner(BatchRunner):
     @override
-    @batch_run_stub
-    def batch_run(self, backend: BaseBackend, qids: list[str]) -> Any:
-        raise NotImplementedError
+    def run(self, backend: Any, qids: list[str]) -> RunResult:
+        return RunResult(raw_result=None)
 
 
 class _BatchTask(_StubBatchTask):
+    @property
     @override
-    def batch_run(self, backend: BaseBackend, qids: list[str]) -> Any:
-        return None
+    def batch_runner(self) -> BatchRunner | None:
+        return _NoopBatchRunner()
 
 
 def test_batch_capability_is_read_from_the_task(monkeypatch: pytest.MonkeyPatch) -> None:

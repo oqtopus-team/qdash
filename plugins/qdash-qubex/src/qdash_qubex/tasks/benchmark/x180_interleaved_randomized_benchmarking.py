@@ -10,6 +10,7 @@ from qdash.plugin_sdk import (
     PostProcessResult,
     RunParameterSpec,
     RunResult,
+    TaskDocumentation,
     Unit,
     inputs,
     outputs,
@@ -28,6 +29,25 @@ class X180InterleavedRandomizedBenchmarking(InterleavedRBTask):
 
     name: str = "X180InterleavedRandomizedBenchmarking"
     task_type: str = "qubit"
+    documentation: ClassVar[TaskDocumentation] = TaskDocumentation(
+        description=(
+            "Interleaves the DRAG X180 gate between random single-qubit Cliffords. Reports "
+            "x180_gate_fidelity from the reference and interleaved decays and "
+            "x180_depolarizing_rate from the reference RB fit."
+        ),
+        when_to_use="Run it after RandomizedBenchmarking to isolate the error of the X180 gate.",
+        prerequisites=(
+            (
+                "DRAG half-pi and pi pulse parameters (drag_hpi_*, drag_pi_*) stored by "
+                "CreateDRAGHPIPulse and CreateDRAGPIPulse."
+            ),
+            "Rabi parameters stored for the qubit at the benchmark's readout_duration.",
+            (
+                "control_frequency (or qubit_frequency), readout_frequency (or "
+                "resonator_frequency), and readout_amplitude are stored for the qubit."
+            ),
+        ),
+    )
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
         params.control_frequency.required(fallback_parameter_names=("qubit_frequency",)),
         params.drag_hpi_amplitude,
@@ -43,6 +63,12 @@ class X180InterleavedRandomizedBenchmarking(InterleavedRBTask):
     )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
+        "interval": RunParameterSpec(
+            unit=Unit.ns,
+            value_type="int",
+            default=DEFAULT_INTERVAL,
+            description="Time interval",
+        ),
         "n_trials": RunParameterSpec(
             unit=Unit.au,
             value_type="int",
@@ -55,12 +81,6 @@ class X180InterleavedRandomizedBenchmarking(InterleavedRBTask):
             default=CALIBRATION_SHOTS,
             description="Number of shots",
         ),
-        "interval": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="int",
-            default=DEFAULT_INTERVAL,
-            description="Time interval",
-        ),
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.x180_gate_fidelity,
@@ -69,13 +89,12 @@ class X180InterleavedRandomizedBenchmarking(InterleavedRBTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
-        label = self.get_qubit_label(backend, qid)
         return self._postprocess_interleaved_rb(
-            execution_id,
+            backend,
+            qid,
             run_result,
-            label,
             fidelity_name="x180_gate_fidelity",
             depolarizing_rate_name="x180_depolarizing_rate",
         )
@@ -86,7 +105,7 @@ class X180InterleavedRandomizedBenchmarking(InterleavedRBTask):
         label = self.get_qubit_label(backend, qid)
         with self.session_overrides(
             backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            readout_amplitude={label: self.inputs[params.readout_amplitude]},
         ):
             x90 = {label: exp.drag_hpi_pulse[label]}
             x180 = {label: exp.drag_pi_pulse[label]}

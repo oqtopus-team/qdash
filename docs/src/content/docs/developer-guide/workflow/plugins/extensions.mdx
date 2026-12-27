@@ -112,7 +112,7 @@ shared top-level key, and applies them before the action starts:
 | `execution.before_start` | `note` | Merged into the execution note; keys QDash owns, such as `stage_results` and `flow_run_id`, and values that are not plain JSON are skipped |
 | `execution.before_start` | `tags` | A list of strings added to the execution tags |
 | `task.before_run` | `run` (alias `run_parameters`) | Run parameter values, applied like a run override, so a re-execution snapshot keeps them |
-| `task.before_run` | `input` (alias `input_parameters`) | Input values that replace the preprocess result like an input override; a batch run ignores this key |
+| `task.before_run` | `input` (alias `input_parameters`) | Input values that replace the resolved inputs like an input override; a batch run ignores this key |
 
 ```python title="my_lab/gates.py"
 from datetime import date

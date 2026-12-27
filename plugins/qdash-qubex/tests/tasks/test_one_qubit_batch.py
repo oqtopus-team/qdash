@@ -7,8 +7,9 @@ import concurrent.futures
 from contextlib import contextmanager
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, Mock
 
+import numpy as np
 import pytest
 
 from qdash.common.mux_mapping import MuxMapping
@@ -71,7 +72,7 @@ def _postprocess(
     task: BaseTask, backend: Any, run_result: RunResult, qid: str
 ) -> PostProcessResult:
     """Postprocess batch qid ``qid`` as the executor does, through ``task``'s runner."""
-    result = _runner(task).postprocess(backend, "exec", run_result, qid)
+    result = _runner(task).postprocess(backend, qid, run_result)
     assert result is not None
     return result
 
@@ -491,14 +492,50 @@ class TestGroupMeasurement:
         assert backend.exp.saves == 1
 
     def test_a_batch_reports_each_qubits_r2(self) -> None:
-        run_result = CheckT1().batch_runner.run(_backend(CheckT1), ["0", "4"])
+        task, backend = CheckT1(), _backend(CheckT1)
+        run_result = task.batch_runner.run(backend, ["0", "4"])
 
-        assert run_result.r2 == {"0": 0.99, "4": 0.99}
+        for qid in ("0", "4"):
+            assert _postprocess(task, backend, run_result, qid).quality_metrics == {"r2": 0.99}
 
     def test_a_pulse_check_reports_no_r2_as_its_run_does(self) -> None:
-        run_result = CheckHPIPulse().batch_runner.run(_backend(CheckHPIPulse), ["0", "4"])
+        task, backend = CheckHPIPulse(), _backend(CheckHPIPulse)
+        run_result = task.batch_runner.run(backend, ["0", "4"])
 
-        assert run_result.r2 is None
+        for qid in ("0", "4"):
+            assert _postprocess(task, backend, run_result, qid).quality_metrics == {}
+
+    @pytest.mark.parametrize("flag", [True, False, np.True_, np.False_], ids=repr)
+    def test_a_ramsey_batch_never_reports_a_boolean_r2_as_a_perfect_fit(
+        self, monkeypatch: pytest.MonkeyPatch, flag: Any
+    ) -> None:
+        # Q00's X fringe reports a bool and its Y fringe a low R²; Q04's X fringe a bool
+        # and its Y fringe nothing. float(True) would have passed both as 1.0.
+        task, backend = CheckRamsey(), _backend(CheckRamsey)
+        original = backend.exp.ramsey_experiment
+
+        def ramsey_experiment(**kwargs: Any) -> Any:
+            result = original(**kwargs)
+            for label, data in result.data.items():
+                data.t2, data.ramsey_freq, data.data = 20_000.0, 0.0015, [0.0, 1.0]
+                data.fit = Mock(side_effect=RuntimeError("no refit"))
+                if kwargs["second_rotation_axis"] == "X":
+                    data.r2, data.bare_freq = flag, 4.9985
+                else:
+                    data.r2, data.bare_freq = (0.1 if label == "Q00" else None), 4.9975
+            return result
+
+        backend.exp.ramsey_experiment = ramsey_experiment
+        monkeypatch.setattr(CheckRamsey, "make_figure", lambda *_args: None)
+        run_result = task.batch_runner.run(backend, ["0", "4"])
+
+        selected_y = _postprocess(task, backend, run_result, "0")
+        refused = _postprocess(task, backend, run_result, "4")
+
+        assert selected_y.quality_metrics == {"r2": 0.1}
+        assert selected_y.output_parameters["qubit_frequency"].value == pytest.approx(4.9975)
+        assert refused.quality_metrics == {}
+        assert refused.validation_error == "CheckRamsey R² value is not finite: nan"
 
 
 class TestEachQubitMeasurement:
@@ -507,14 +544,18 @@ class TestEachQubitMeasurement:
         self, task_class: type[QubexTask], call: str
     ) -> None:
         backend = _backend(task_class)
+        task = task_class()
 
-        run_result = _runner(task_class()).run(backend, QIDS)
+        run_result = _runner(task).run(backend, QIDS)
 
         order = ["0", "4", "8", "1", "5", "9", "2", "6", "10", "3", "7", "11"]
         assert [(name, labels) for name, labels, _ in backend.exp.calls] == [
             (call, [_label(qid)]) for qid in order
         ]
-        assert run_result.r2 == dict.fromkeys(order, 0.99)
+        results = run_result.raw_result.results
+        assert {qid: task.fit_r2(backend, qid, results[qid]) for qid in order} == dict.fromkeys(
+            order, 0.99
+        )
         assert backend.exp.readout_amplitudes_seen == [
             {_label(qid): pytest.approx(0.01 * (1 + int(qid)))} for qid in order
         ]
@@ -559,8 +600,6 @@ class TestFailureIsolation:
         assert "4" not in batch.results
         assert "no result for Q04" in batch.errors["4"]
         assert len(batch.results) == 11
-        assert run_result.r2 is not None
-        assert "4" not in run_result.r2
         failed = _postprocess(task, backend, run_result, "4")
         assert failed.validation_error == batch.errors["4"]
 
@@ -676,7 +715,7 @@ class TestCheckT1SharedMeasurement:
         monkeypatch.setattr(CheckT1, "_measure_t1", recording)
         backend = _backend(CheckT1, ["0", "4"])
         single_task = CheckT1()
-        single_task.preprocess(backend, "4")
+        single_task.resolve_inputs(backend, "4")
 
         single = single_task.run(backend, "4")
         batch_task = CheckT1()
@@ -693,11 +732,10 @@ class TestCheckT1SharedMeasurement:
         single_kwargs, batch_kwargs = (kwargs for _, _, kwargs in backend.exp.calls)
         assert repr(single_kwargs) == repr(batch_kwargs)
         assert backend.exp.params.readout_amplitude == {}
-        assert single.r2 == {"4": 0.99}
-        assert batched.r2 == {"0": 0.99, "4": 0.99}
-        single_post = single_task.postprocess(backend, "exec", single, "4")
+        single_post = single_task.postprocess(backend, "4", single)
         batch_post = _postprocess(batch_task, backend, batched, "4")
         assert batch_post.validation_error is single_post.validation_error is None
+        assert batch_post.quality_metrics == single_post.quality_metrics == {"r2": 0.99}
         assert {name: (p.value, p.error) for name, p in batch_post.output_parameters.items()} == {
             name: (p.value, p.error) for name, p in single_post.output_parameters.items()
         }
@@ -710,8 +748,8 @@ class TestPostprocessParity:
     ) -> None:
         backend = _backend(task_class, ["0", "4"])
         single_task = task_class()
-        single_task.preprocess(backend, "4")
-        single = single_task.postprocess(backend, "exec", single_task.run(backend, "4"), "4")
+        single_task.resolve_inputs(backend, "4")
+        single = single_task.postprocess(backend, "4", single_task.run(backend, "4"))
         batch_task = task_class()
 
         batched = _postprocess(
@@ -737,13 +775,13 @@ class TestPostprocessParity:
     def test_a_single_run_passes_through_the_postprocess(self) -> None:
         backend = _backend(CheckT1, ["0"])
         task = CheckT1()
-        task.preprocess(backend, "0")
+        task.resolve_inputs(backend, "0")
 
         run_result = RunResult(raw_result=FakeResult(["Q00"]))
 
-        result = task.postprocess(backend, "exec", run_result, "0")
+        result = task.postprocess(backend, "0", run_result)
 
-        assert task.batch_runner.postprocess(backend, "exec", run_result, "0") is None
+        assert task.batch_runner.postprocess(backend, "0", run_result) is None
         assert result.output_parameters["t1"].value == pytest.approx(20.0)
 
 
@@ -756,7 +794,7 @@ class TestBatchRawData:
         task = CheckT1()
         run_result = task.batch_runner.run(backend, ["0", "4"])
 
-        raw = task.batch_runner.extract_raw_data(backend, run_result, ["0", "4", "8"])
+        raw = task.batch_runner.extract_raw_data(backend, ["0", "4", "8"], run_result)
         assert raw is not None
 
         assert [data.label for (data,) in (raw["0"], raw["4"])] == ["Q00", "Q04"]
@@ -864,10 +902,10 @@ class TestCoarseReadoutBatch:
         for qid, frequency in (("0", 5.01), ("4", 7.01)):
             result = _postprocess(task, backend, run_result, qid)
             assert result.validation_error is None
+            assert result.quality_metrics == {"r2": 0.99}
             outputs = result.output_parameters
             assert outputs["readout_frequency"].value == pytest.approx(frequency)
             assert outputs["readout_amplitude"].value == pytest.approx(0.01 * (1 + int(qid)))
-        assert run_result.r2 == {"0": 0.99, "4": 0.99}
 
     def test_a_qubit_left_out_of_every_rabi_run_fails_alone(self) -> None:
         task, backend, run_result = self._run(drop={"Q04"})
@@ -984,7 +1022,7 @@ class TestErrorsThatEndTheBatch:
 
         monkeypatch.setattr(task, "postprocess", failing)
         with pytest.raises(type(error)):
-            task.batch_runner.postprocess(backend, "exec", run_result, "0")
+            task.batch_runner.postprocess(backend, "0", run_result)
 
 
 class AliasController:
@@ -1108,7 +1146,7 @@ class TestBatchInputs:
         task = CheckT1()
 
         for qid in ["0", "4"]:
-            task.batch_runner.prepare_inputs(backend, qid)
+            task.batch_runner.resolve_inputs(backend, qid)
 
         recorded = {qid: task.batch_runner.input_parameters(qid) for qid in ["0", "4"]}
         for qid, inputs in recorded.items():
@@ -1125,7 +1163,7 @@ class TestBatchInputs:
         task = CheckT1()
 
         for qid in ["0", "4"]:
-            task.batch_runner.prepare_inputs(backend, qid)
+            task.batch_runner.resolve_inputs(backend, qid)
         batch = task.batch_runner.run(backend, ["0", "4"]).raw_result
 
         assert task.batch_runner.input_parameters("4") is None
@@ -1151,7 +1189,7 @@ class TestBatchInputs:
 
         for qid in ["0", "4"]:
             task.input_parameters = snapshots[qid]
-            task.batch_runner.prepare_inputs(_any(backend), qid)
+            task.batch_runner.resolve_inputs(_any(backend), qid)
         batch = task.batch_runner.run(_any(backend), ["0", "4"]).raw_result
 
         assert sorted(batch.results) == ["0", "4"]
@@ -1187,7 +1225,7 @@ def _replay_with_shots(task: QubexTask, backend: Any, shots: dict[str, int]) -> 
     for qid, count in shots.items():
         task.run_parameters = {name: model.model_copy(deep=True) for name, model in shared.items()}
         task.run_parameters["shots"].value = count
-        _runner(task).prepare_inputs(backend, qid)
+        _runner(task).resolve_inputs(backend, qid)
         task.resolve_run_parameters(backend, qid)
         _runner(task).record_run_parameters(qid)
 
@@ -1328,7 +1366,7 @@ class TestCalibrationNoteSaveFailures:
         run_result = RunResult(raw_result=FakeResult(["Q00"]))
 
         with pytest.raises(OSError, match="No space left") as raised:
-            task.postprocess(backend, "exec", run_result, "0")
+            task.postprocess(backend, "0", run_result)
 
         assert not isinstance(raised.value, CalibrationNoteSaveError)
         assert not in_measured_batch(task)
@@ -1337,7 +1375,7 @@ class TestCalibrationNoteSaveFailures:
         backend = _backend(CreateHPIPulse, ["0"])
         self._failing_note(backend)
         task = CreateHPIPulse()
-        task.preprocess(backend, "0")
+        task.resolve_inputs(backend, "0")
 
         with pytest.raises(OSError, match="No space left"):
             task.run(backend, "0")

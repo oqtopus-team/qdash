@@ -149,13 +149,19 @@ def test_run_publishes_centered_delay_for_the_mux(arrival_ns, expected):
     task = CorrectCaptureDelay()
 
     run_result = _run(task, backend)
-    result = task.postprocess(backend, "exec-1", run_result, "0")
+    result = task.postprocess(backend, "0", run_result)
 
     assert run_result.raw_result.target == "Q00"
     assert result.validation_error is None
-    assert result.output_parameters["capture_delay"].value == expected[0]
-    assert result.output_parameters["capture_delay_word"].value == expected[1]
-    assert result.output_parameters["capture_delay"].execution_id == "exec-1"
+    assert set(result.output_parameters) == {"capture_delay", "capture_delay_word"}
+    capture_delay = result.output_parameters["capture_delay"]
+    capture_delay_word = result.output_parameters["capture_delay_word"]
+    assert (capture_delay.unit, capture_delay.value_type) == ("ndelay", "int")
+    assert (capture_delay_word.unit, capture_delay_word.value_type) == ("word", "int")
+    assert capture_delay.value == expected[0]
+    assert capture_delay_word.value == expected[1]
+    assert type(capture_delay.value) is int
+    assert type(capture_delay_word.value) is int
     assert len(result.figures) == 3
     # Only the representative qubit is captured, at the fixed tone.
     assert task.run_parameters["readout_frequency"].value == pytest.approx(11.0)
@@ -168,7 +174,7 @@ def test_postprocess_rejects_when_no_pulse_is_found():
     backend = _backend(experiment)
     task = CorrectCaptureDelay()
 
-    result = task.postprocess(backend, "exec-1", _run(task, backend), "0")
+    result = task.postprocess(backend, "0", _run(task, backend))
 
     assert result.output_parameters == {}
     assert result.validation_error is not None
@@ -193,19 +199,21 @@ def test_run_rejects_unsupported_backend():
         _run(task, _backend(experiment))
 
 
-def test_quel3_publishes_capture_delay_in_ns_without_word():
+def test_quel3_publishes_capture_delay_ns_without_quel1_parameters():
     experiment = _FakeQuel3(arrival_ns=1430.0)
     backend = _backend(experiment)
     task = CorrectCaptureDelay()
 
     run_result = _run(task, backend)
-    result = task.postprocess(backend, "exec-1", run_result, "0")
+    result = task.postprocess(backend, "0", run_result)
 
     assert result.validation_error is None
-    assert set(result.output_parameters) == {"capture_delay"}
-    capture_delay = result.output_parameters["capture_delay"]
-    assert capture_delay.unit == "ns"
+    # The ndelay and word parameters never carry ns values.
+    assert set(result.output_parameters) == {"capture_delay_ns"}
+    capture_delay = result.output_parameters["capture_delay_ns"]
+    assert (capture_delay.unit, capture_delay.value_type) == ("ns", "float")
     assert isinstance(capture_delay.value, float)
+    assert task.output_parameters["capture_delay"].unit == "ndelay"
     steps = capture_delay.value / 32.0
     assert steps == pytest.approx(round(steps), abs=1e-6)
     # Calibration uses the same 32 ns grid and ±16 ns tolerance as QuEL-1.
@@ -305,7 +313,7 @@ def test_final_check_missing_fall_falls_back_to_neighbor_delay():
     task = CorrectCaptureDelay()
 
     run_result = _run(task, backend)
-    result = task.postprocess(backend, "exec-1", run_result, "0")
+    result = task.postprocess(backend, "0", run_result)
 
     raw = run_result.raw_result
     assert raw.error is None
@@ -348,7 +356,7 @@ def test_final_check_below_margin_keeps_primary_without_better_fallback():
     task = CorrectCaptureDelay()
 
     run_result = _run(task, backend)
-    result = task.postprocess(backend, "exec-1", run_result, "0")
+    result = task.postprocess(backend, "0", run_result)
 
     raw = run_result.raw_result
     assert raw.error is None
@@ -385,7 +393,7 @@ def test_final_check_missing_edges_everywhere_fails_with_diagnostics():
     task = CorrectCaptureDelay()
 
     run_result = _run(task, backend)
-    result = task.postprocess(backend, "exec-1", run_result, "0")
+    result = task.postprocess(backend, "0", run_result)
 
     raw = run_result.raw_result
     assert raw.error == "final check: pulse edges not captured for Q00"
@@ -422,7 +430,7 @@ def test_ringdown_wider_than_window_centers_rise_and_nominal_duration(caplog):
 
     with caplog.at_level("WARNING", logger="qdash_qubex.tasks.box_setup.correct_capture_delay"):
         run_result = _run(task, backend)
-    result = task.postprocess(backend, "exec-1", run_result, "0")
+    result = task.postprocess(backend, "0", run_result)
 
     raw = run_result.raw_result
     assert raw.error is None
@@ -456,7 +464,7 @@ def test_nominal_duration_wider_than_window_still_fails():
     task.run_parameters["readout_duration"].value = 1120.0
 
     run_result = _run(task, backend)
-    result = task.postprocess(backend, "exec-1", run_result, "0")
+    result = task.postprocess(backend, "0", run_result)
 
     raw = run_result.raw_result
     assert raw.coarse_selection.reason == "pulse_does_not_fit"
@@ -488,7 +496,7 @@ def test_nominal_fallback_final_check_rejects_margin_below_relaxed_minimum(monke
     monkeypatch.setattr(task, "_calibrate", calibrate_with_bad_checks)
 
     run_result = _run(task, backend)
-    result = task.postprocess(backend, "exec-1", run_result, "0")
+    result = task.postprocess(backend, "0", run_result)
 
     raw = run_result.raw_result
     assert raw.final.nominal_duration_fallback

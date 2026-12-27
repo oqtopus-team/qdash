@@ -31,7 +31,6 @@ from qdash.workflow.service._internal.plan_approval import (
 from qdash.workflow.service._internal.spec_builder import build_steps, build_targets
 from qdash.workflow.service.steps import BringUp, GenerateCRSchedule
 from qdash.workflow.service.targets import QubitTargets
-from qdash.workflow.service.tasks import CHECK_1Q_TASKS, FULL_1Q_TASKS, FULL_2Q_TASKS
 from tests.qdash.workflow.service.test_calib_session import (  # noqa: F401 - fixtures
     chips_without_topology,
     mock_flow_session_deps,
@@ -40,19 +39,55 @@ from tests.qdash.workflow.service.test_calib_session import (  # noqa: F401 - fi
 from tests.qdash.workflow.service.test_pipeline_flow import EVERY_STEP
 from tests.qdash.workflow.service.test_transform_step_executions import _owner
 
+ONE_QUBIT_CHECK_CALLS = [
+    TaskCall(name="CheckRabi"),
+    TaskCall(name="CreateHPIPulse"),
+    TaskCall(name="CreatePIPulse"),
+]
+# A step may run one task twice; distinct call IDs tell the runs apart.
+ONE_QUBIT_FULL_CALLS = [
+    TaskCall(name="CheckRabi", call_id="rabi_check"),
+    TaskCall(name="CreateHPIPulse", call_id="hpi_pulse_check"),
+    TaskCall(name="CreatePIPulse", call_id="pi_pulse_check"),
+    TaskCall(name="CheckRabi", call_id="rabi"),
+    TaskCall(name="CreateHPIPulse", call_id="hpi_pulse"),
+    TaskCall(name="CheckHPIPulse"),
+    TaskCall(name="CreatePIPulse", call_id="pi_pulse"),
+    TaskCall(name="CheckPIPulse"),
+    TaskCall(name="CreateDRAGHPIPulse"),
+    TaskCall(name="CheckDRAGHPIPulse"),
+    TaskCall(name="CreateDRAGPIPulse"),
+    TaskCall(name="CheckDRAGPIPulse"),
+    TaskCall(name="ReadoutClassification"),
+    TaskCall(name="CheckT1Average"),
+    TaskCall(name="CheckT2EchoAverage"),
+    TaskCall(name="Check1QGateCoherenceLimit"),
+    TaskCall(name="RandomizedBenchmarking"),
+    TaskCall(name="X90InterleavedRandomizedBenchmarking"),
+]
+TWO_QUBIT_CALLS = [
+    TaskCall(name="CheckCrossResonance"),
+    TaskCall(name="CreateZX90"),
+    TaskCall(name="CheckZX90"),
+    TaskCall(name="CheckBellState"),
+    TaskCall(name="CheckBellStateTomography"),
+    TaskCall(name="Check2QGateCoherenceLimit"),
+    TaskCall(name="ZX90InterleavedRandomizedBenchmarking"),
+]
+
 # BringUp runs its catalog defaults until the plan writes them out; the other
-# steps list the standard task lists themselves.
+# steps list their calls themselves.
 DEFAULT_STEPS: list[dict[str, Any]] = [
     {"type": "ConfigureAll"},
     {"type": "BringUp", "step_id": "bringup_default"},
     {
         "type": "OneQubit",
         "step_id": "check_default",
-        "tasks": [{"name": "Configure"}, *calls_json(list(CHECK_1Q_TASKS))],
+        "tasks": [{"name": "Configure"}, *calls_json(ONE_QUBIT_CHECK_CALLS)],
     },
-    {"type": "OneQubit", "step_id": "fine_default", "tasks": calls_json(list(FULL_1Q_TASKS))},
+    {"type": "OneQubit", "step_id": "fine_default", "tasks": calls_json(ONE_QUBIT_FULL_CALLS)},
     {"type": "GenerateCRSchedule"},
-    {"type": "TwoQubit", "step_id": "two_default", "tasks": calls_json(list(FULL_2Q_TASKS))},
+    {"type": "TwoQubit", "step_id": "two_default", "tasks": calls_json(TWO_QUBIT_CALLS)},
     {
         "type": "TwoQubit",
         "step_id": "manual_zx",

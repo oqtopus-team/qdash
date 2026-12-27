@@ -14,7 +14,7 @@ from qdash_qubex.manifest import MANIFEST
 
 __all__ = ["PLUGIN", "REQUIRED_SDK_API_VERSION"]
 
-REQUIRED_SDK_API_VERSION: Final[str] = "1.3.0"
+REQUIRED_SDK_API_VERSION: Final[str] = "1.4.0"
 """The ``qdash-plugin-sdk`` contract this plugin was built against, as a literal.
 
 Raise it only when the plugin adopts a newer contract. Its backends and manifests inherit it.
@@ -26,6 +26,8 @@ PLUGIN: Final = PluginSpec(
     version="0.1.0",
     sdk_api_version=REQUIRED_SDK_API_VERSION,
     description="Runs the Qubex calibration tasks on hardware driven by the Qubex library.",
+    # The workflow settings an operator sets in config.d/plugins/qubex.yaml.
+    config_schema="qdash_qubex.config.plugin_config:QubexPluginConfig",
     backends=(
         BackendSpec(
             name="qubex",

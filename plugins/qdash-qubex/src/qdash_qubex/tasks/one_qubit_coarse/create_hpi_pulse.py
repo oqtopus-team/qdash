@@ -9,7 +9,6 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
-    PreProcessResult,
     RunParameterSpec,
     RunResult,
     TaskDocumentation,
@@ -22,6 +21,7 @@ from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks._multiplexed.one_qubit import (
     OneQubitBatchRunner,
 )
+from qdash_qubex.tasks._runtime.fit_quality import reports_fit_r2
 from qdash_qubex.tasks._runtime.validation import finite_value_error
 from qdash_qubex.tasks.base import (
     QubexTask,
@@ -87,9 +87,9 @@ class CreateHPIPulse(QubexTask):
     )
 
     @override
-    def preprocess(self, backend: QubexBackend, qid: str) -> PreProcessResult:
+    def resolve_inputs(self, backend: QubexBackend, qid: str) -> None:
         """Load and explicitly validate every input needed to restore Rabi context."""
-        result = super().preprocess(backend, qid)
+        super().resolve_inputs(backend, qid)
         missing = [
             name for name, parameter in self.input_parameters.items() if parameter.value is None
         ]
@@ -97,30 +97,30 @@ class CreateHPIPulse(QubexTask):
             raise ValueError(
                 "CreateHPIPulse requires resolved calibration inputs: " + ", ".join(missing)
             )
-        return result
 
     @override
+    @reports_fit_r2
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
-        self.output_parameters["hpi_amplitude"].value = result.data[label].calib_value
-        self.output_parameters["hpi_duration"].value = self.run_parameters[
-            "hpi_duration"
-        ].get_value()
-        output_parameters = self.attach_execution_id(execution_id)
+        hpi_amplitude = result.data[label].calib_value
         figures = [result.data[label].fit()["fig"]]
         validation_error = finite_value_error(
-            self.output_parameters["hpi_amplitude"].value,
+            hpi_amplitude,
             f"CreateHPIPulse hpi_amplitude for {label}",
             minimum=0.0,
             maximum=1.0,
         )
-        return PostProcessResult(
-            output_parameters=output_parameters,
+        if validation_error is not None:
+            return self.reject(validation_error, figures=figures)
+        return self.accept(
+            outputs={
+                "hpi_amplitude": hpi_amplitude,
+                "hpi_duration": self.run_int("hpi_duration"),
+            },
             figures=figures,
-            validation_error=validation_error,
         )
 
     @override
@@ -129,19 +129,18 @@ class CreateHPIPulse(QubexTask):
         label = self.get_qubit_label(backend, qid)
         with self.session_overrides(
             backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
-            control_amplitude={label: self._get_calibration_value("control_amplitude")},
+            readout_amplitude={label: self.inputs[params.readout_amplitude]},
+            control_amplitude={label: self.inputs[params.control_amplitude]},
         ):
             result = exp.calibrate_hpi_pulse(
                 targets=[label],
                 n_rotations=1,
-                duration=self.run_parameters["hpi_duration"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                duration=self.run_int("hpi_duration"),
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_int("interval"),
             )
         self.save_calibration(backend)
-        r2 = result.data[label].r2
-        return RunResult(raw_result=result, r2={qid: r2})
+        return RunResult(raw_result=result)
 
     @cached_property
     @override

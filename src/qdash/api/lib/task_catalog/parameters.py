@@ -8,16 +8,18 @@ Only the forms below are understood; anything else is skipped:
 - ``"name": <Spec>.<factory>(...)`` applies the factory defaults in
   ``FACTORY_METADATA`` and then the literal keyword arguments in
   ``METADATA_KEYS``. ``default=`` is published as ``default_value``.
-- ``"name": readout_duration_run_parameter()`` publishes the shared readout
-  duration parameter.
-- ``**required_rabi_normalization_inputs(prefix=..., qid_role=...)`` expands to
-  the Rabi normalization inputs in ``RABI_NORMALIZATION_INPUT_UNITS``.
+- ``"name": <helper>(...)`` starts from the metadata a backend plugin's parameter
+  helpers give the bare-named ``helper`` (see ``parameter_helpers``), or from nothing,
+  and then applies the literal keyword arguments in ``METADATA_KEYS``.
+- ``**<helper>(...)`` expands to the entries the plugin parameter helpers give the
+  bare-named ``helper`` and its literal keyword arguments. An unknown helper, or a call
+  with positional, ``**``, or non-literal arguments, expands to nothing.
 - ``unit=Unit.<MEMBER>`` publishes the value of that ``qdash.plugin_sdk.Unit`` member, and
   a string literal is normalized with ``normalize_unit_label``: ``unit="us"`` publishes
   ``"μs"``, ``unit="dBm"`` publishes ``"dBm"``, and a label the SDK rejects is omitted.
 - ``inputs(...)`` and ``outputs(...)`` calls (``qdash.plugin_sdk``) are
   read like the dict displays they return. Their entries are keyword values of the
-  forms above, ``**required_rabi_normalization_inputs(...)``, or a shared definition
+  forms above, ``**<helper>(...)`` expansions, or a shared definition
   ``<alias>.<name>`` from a registry module (see ``registry``), optionally followed by
   modifiers. A definition publishes its ``unit``, ``description``, and a declared
   ``value_type``. As an input it is ``database_required`` unless ``.optional(...)`` or
@@ -30,7 +32,12 @@ Only the forms below are understood; anything else is skipped:
 Keyword values are read with ``ast.literal_eval`` and, failing that, with the
 restricted evaluator in ``expressions`` against the module constants. A value
 that cannot be read statically, or that fails ``validate_value`` (a non-finite or
-oversized number anywhere in it, including dict keys and values), is omitted.
+oversized number anywhere in it, including dict keys and values), is omitted. The
+same holds for the metadata a parameter helper gives, and a key outside ``METADATA_KEYS``
+is dropped from it.
+
+Each function takes the ``helpers`` to read helper calls with; ``None`` asks the parameter
+helpers of the installed backend plugins.
 """
 
 from __future__ import annotations
@@ -44,8 +51,12 @@ from qdash.api.lib.task_catalog.expressions import (
     evaluate_expression,
     validate_value,
 )
+from qdash.api.lib.task_catalog.parameter_helpers import (
+    ParameterHelpers,
+    installed_parameter_helpers,
+)
 from qdash.api.lib.task_catalog.registry import unit_label
-from qdash.plugin_sdk import InputOverrides, Unit
+from qdash.plugin_sdk import InputOverrides
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -54,24 +65,7 @@ if TYPE_CHECKING:
 
 ParameterMetadata = dict[str, dict[str, object]]
 
-RABI_NORMALIZATION_INPUT_UNITS: Final[dict[str, Unit]] = {
-    "control_amplitude": Unit.au,
-    "rabi_amplitude": Unit.au,
-    "rabi_phase": Unit.au,
-    "rabi_offset": Unit.au,
-    "rabi_angle": Unit.rad,
-    "rabi_noise": Unit.au,
-    "rabi_distance": Unit.au,
-    "rabi_reference_phase": Unit.au,
-    "rabi_r2": Unit.none,
-    "maximum_rabi_frequency": Unit.MHz_per_au,
-}
 _LITERAL_ERRORS: Final = (ValueError, TypeError, MemoryError, RecursionError)
-RABI_NORMALIZATION_HELPER: Final = "required_rabi_normalization_inputs"
-READOUT_DURATION_HELPER: Final = "readout_duration_run_parameter"
-# The default ``qdash_qubex.tasks.base.readout_duration_run_parameter`` declares; the generator
-# parses that helper call without importing the plugin, so the value is mirrored here.
-_QUBEX_DEFAULT_READOUT_DURATION: Final = 1024
 INPUTS_BUILDER: Final = "inputs"
 OUTPUTS_BUILDER: Final = "outputs"
 INPUT_OVERRIDE_KEYS: Final = InputOverrides.__optional_keys__
@@ -156,9 +150,10 @@ def extract_run_parameters(
     node: ast.expr | None,
     constants: Mapping[str, object] | None = None,
     namespaces: ParameterNamespaces | None = None,
+    helpers: ParameterHelpers | None = None,
 ) -> ParameterMetadata:
     """Return run parameter metadata, publishing ``default_value`` as ``value``."""
-    parameters = extract_parameter_metadata(node, constants, namespaces)
+    parameters = extract_parameter_metadata(node, constants, namespaces, helpers)
     for metadata in parameters.values():
         if "default_value" in metadata:
             metadata["value"] = metadata.pop("default_value")
@@ -169,20 +164,22 @@ def extract_parameter_metadata(
     node: ast.expr | None,
     constants: Mapping[str, object] | None = None,
     namespaces: ParameterNamespaces | None = None,
+    helpers: ParameterHelpers | None = None,
 ) -> ParameterMetadata:
     """Return input parameter metadata declared by a dict display or ``inputs(...)`` call."""
     namespace = constants or {}
     parameters: ParameterMetadata = {}
+    if not isinstance(node, ast.Dict) and not _is_builder_call(node, INPUTS_BUILDER):
+        return parameters
+    helpers = installed_parameter_helpers() if helpers is None else helpers
     if isinstance(node, ast.Dict):
         for key_node, value_node in zip(node.keys, node.values, strict=True):
             if key_node is None:
-                parameters.update(expand_rabi_normalization_inputs(value_node))
+                parameters.update(expand_helper_call(value_node, helpers))
             elif isinstance(key_node, ast.Constant) and isinstance(key_node.value, str):
-                metadata = _parameter_entry(value_node, namespace)
+                metadata = _parameter_entry(value_node, namespace, helpers)
                 if metadata is not None:
                     parameters[key_node.value] = metadata
-        return parameters
-    if not _is_builder_call(node, INPUTS_BUILDER):
         return parameters
     definitions = namespaces or {}
     for argument in node.args:
@@ -195,10 +192,10 @@ def extract_parameter_metadata(
             parameters[name] = metadata
     for keyword in node.keywords:
         if keyword.arg is None:
-            parameters.update(expand_rabi_normalization_inputs(keyword.value))
+            parameters.update(expand_helper_call(keyword.value, helpers))
             continue
         if _is_spec_factory_call(keyword.value) or _reference_chain(keyword.value)[0] is None:
-            metadata = _parameter_entry(keyword.value, namespace)
+            metadata = _parameter_entry(keyword.value, namespace, helpers)
         else:
             # An unresolved ``<alias>.<name>`` reference is skipped, not read as a spec call.
             reference = _definition_reference(keyword.value, definitions)
@@ -326,69 +323,53 @@ def _apply_resolution(
     return True
 
 
-def expand_rabi_normalization_inputs(node: ast.expr) -> ParameterMetadata:
-    """Expand ``**required_rabi_normalization_inputs(...)`` with literal string options."""
-    if (
-        not isinstance(node, ast.Call)
-        or not isinstance(node.func, ast.Name)
-        or node.func.id != RABI_NORMALIZATION_HELPER
-        or node.args
-    ):
+def expand_helper_call(node: ast.expr, helpers: ParameterHelpers) -> ParameterMetadata:
+    """Expand ``**<helper>(...)`` with its literal keyword arguments through ``helpers``."""
+    if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name) or node.args:
         return {}
-    options = _rabi_options(node.keywords)
-    if options is None:
-        return {}
+    options: dict[str, object] = {}
+    for keyword in node.keywords:
+        if keyword.arg is None:
+            return {}
+        try:
+            options[keyword.arg] = ast.literal_eval(keyword.value)
+        except _LITERAL_ERRORS:
+            return {}
     return {
-        f"{options['prefix']}{name}": {
-            "resolution": "database_required",
-            "user_override": "allowed",
-            "default_value": None,
-            "parameter_name": name,
-            "qid_role": options["qid_role"],
-            "unit": unit.value,
-            "ui_group": "Rabi normalization",
-            "ui_group_collapsed": True,
-        }
-        for name, unit in RABI_NORMALIZATION_INPUT_UNITS.items()
+        name: _helper_metadata(metadata)
+        for name, metadata in helpers.expand(node.func.id, options).items()
     }
 
 
-def _rabi_options(keywords: list[ast.keyword]) -> dict[str, str] | None:
-    options = {"prefix": "", "qid_role": "self"}
-    for keyword in keywords:
-        if keyword.arg is None or keyword.arg not in options:
-            return None
-        try:
-            value = ast.literal_eval(keyword.value)
-        except _LITERAL_ERRORS:
-            return None
-        if not isinstance(value, str):
-            return None
-        options[keyword.arg] = value
-    return options
+def _helper_metadata(metadata: Mapping[str, object]) -> dict[str, object]:
+    """Keep the ``METADATA_KEYS`` of a helper's metadata whose values pass ``validate_value``."""
+    kept: dict[str, object] = {}
+    for key, value in metadata.items():
+        if key in METADATA_KEYS:
+            with contextlib.suppress(ValueError):
+                kept[key] = validate_value(value)
+    return kept
 
 
-def _parameter_entry(node: ast.expr, namespace: Mapping[str, object]) -> dict[str, object] | None:
+def _parameter_entry(
+    node: ast.expr, namespace: Mapping[str, object], helpers: ParameterHelpers
+) -> dict[str, object] | None:
     if isinstance(node, ast.Constant) and node.value is None:
         # ``None`` declares a calibration dependency whose value is populated
         # from the database during preprocessing.
         return {}
     if not isinstance(node, ast.Call):
         return None
-    metadata = _constructor_defaults(node.func)
+    metadata = _constructor_defaults(node.func, helpers)
     for keyword in node.keywords:
         _apply_keyword(metadata, keyword, namespace)
     return metadata
 
 
-def _constructor_defaults(func: ast.expr) -> dict[str, object]:
-    if isinstance(func, ast.Name) and func.id == READOUT_DURATION_HELPER:
-        return {
-            "unit": Unit.ns.value,
-            "value_type": "float",
-            "default_value": _QUBEX_DEFAULT_READOUT_DURATION,
-            "description": "Readout pulse duration shared by the Qubex calibration session.",
-        }
+def _constructor_defaults(func: ast.expr, helpers: ParameterHelpers) -> dict[str, object]:
+    if isinstance(func, ast.Name):
+        defaults = helpers.value_defaults(func.id)
+        return {} if defaults is None else _helper_metadata(defaults)
     if isinstance(func, ast.Attribute):
         return dict(FACTORY_METADATA.get(func.attr, {}))
     return {}

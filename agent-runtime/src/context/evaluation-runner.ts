@@ -18,7 +18,7 @@ import {
   type SessionRequest,
   type ThinkingLevel,
 } from "../chat/session-api.ts";
-import { extensionPackage } from "../config/bundled-extensions.ts";
+import { packageOf, type BundledExtension } from "../config/bundled-extensions.ts";
 import { PROVIDER_ALIASES } from "../config/models-config.ts";
 import { runCodingAgentTool } from "../durable/durable-tools.ts";
 import { formatSettledDetail } from "../presentation/events.ts";
@@ -106,7 +106,7 @@ export class EvaluationRunner {
     /** The same tools the chat registry adapts, for running outside a conversation. */
     private readonly enabledTools: ReadonlyMap<string, EnabledTool>,
     private readonly sessions: EvaluationSessions,
-    private readonly config: { workDir: string; bundledPaths: readonly string[] },
+    private readonly config: { workDir: string; bundled: readonly BundledExtension[] },
   ) {}
 
   /** A configured model named by the request, or none when the request names none. */
@@ -185,9 +185,7 @@ export class EvaluationRunner {
             )) as ToolRun;
           },
           ...knowledgeSource(connection, request.knowledgeDraftId, signal),
-          evaluator: evaluation.path
-            ? extensionPackage(evaluation.path, this.config.bundledPaths)
-            : undefined,
+          evaluator: evaluation.path ? packageOf(evaluation.path, this.config.bundled) : undefined,
         },
       );
     } finally {
@@ -333,9 +331,7 @@ export class EvaluationRunner {
       return recordFromDetails(request.taskId, outcome.details, {
         mode: "planner",
         usage: outcome.usage,
-        evaluator: evaluation.path
-          ? extensionPackage(evaluation.path, this.config.bundledPaths)
-          : undefined,
+        evaluator: evaluation.path ? packageOf(evaluation.path, this.config.bundled) : undefined,
         planner: {
           model: `${providerId}/${request.modelName}`,
           answer,

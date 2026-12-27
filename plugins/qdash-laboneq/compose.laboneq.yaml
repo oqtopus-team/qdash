@@ -10,7 +10,7 @@
 # Without further settings it runs the emulation demo shipped in the worker image. For a lab
 # setup, set LABONEQ_PLUGINS to a hardware plugins.yaml (see examples/hardware/) and
 # LABONEQ_CONFIG_DIR to the directory with its device_setup.yaml and qpu.json.
-# The deployment's override tree (QDASH_CONFIG_OVERRIDE_PATH, ./config by default) stays in
+# The deployment's override tree (QDASH_CONFIG_OVERRIDE_DIR, ./config.d by default) stays in
 # effect: laboneq-config copies it into the laboneq-config volume before the other services
 # start and merges LABONEQ_PLUGINS over its app/plugins.yaml there (mappings by key, the
 # LabOne Q values winning), and api and both workers read that copy. Run
@@ -40,7 +40,7 @@ services:
       - /app/laboneq-config
     command: []
     volumes:
-      - ${QDASH_CONFIG_OVERRIDE_PATH:-./config}:/app/config.d:ro
+      - ${QDASH_CONFIG_OVERRIDE_DIR:-${QDASH_CONFIG_OVERRIDE_PATH:-./config.d}}:/app/config.d:ro
       - laboneq-config:/app/laboneq-config
     configs:
       - source: laboneq-plugins

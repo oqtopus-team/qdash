@@ -14,7 +14,6 @@ from qdash.plugin_sdk import (
     BaseTask,
     OutputParameterSpec,
     PostProcessResult,
-    PreProcessResult,
     RunResult,
     TaskDocumentation,
     Unit,
@@ -38,10 +37,8 @@ class CheckFrozenAddOn(BaseTask):
     }
 
     @override
-    def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
-        return PreProcessResult(
-            input_parameters=self.input_parameters, run_parameters=self.run_parameters
-        )
+    def resolve_inputs(self, backend: BaseBackend, qid: str) -> None:
+        pass
 
     @override
     def run(self, backend: BaseBackend, qid: str) -> RunResult:
@@ -49,7 +46,7 @@ class CheckFrozenAddOn(BaseTask):
 
     @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         self.output_parameters["frozen_score"].value = 90.0 + float(qid)
         error = "Frozen add-on cannot score qubit 9" if qid == "9" else None

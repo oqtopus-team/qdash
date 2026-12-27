@@ -11,7 +11,7 @@ from qdash.dbmodel.migration import (
     migrate_import_user_flows,
     run_pending_database_migrations,
 )
-from qdash.dbmodel.migration.user_flows import find_legacy_flow_source
+from qdash.dbmodel.migration.user_flows import LEGACY_USER_FLOW_ROOTS, find_legacy_flow_source
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -63,6 +63,29 @@ def test_the_container_path_is_read_from_a_legacy_root(
     assert flow["file_path"] == "project-1/my_flow.py"
     # The legacy file stays where it was; nothing is moved.
     assert (legacy_root / "project-1" / "my_flow.py").exists()
+
+
+def test_the_compose_source_mount_is_a_default_legacy_root() -> None:
+    """compose.yaml mounts src/qdash only at /app/source/qdash once the API runs a wheel."""
+    assert [root.as_posix() for root in LEGACY_USER_FLOW_ROOTS] == [
+        "/app/qdash/workflow/user_flows",
+        "/app/source/qdash/workflow/user_flows",
+        "src/qdash/workflow/user_flows",
+    ]
+
+
+def test_a_container_path_is_found_under_the_source_mount(
+    legacy_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A flow stored as /app/qdash/... is read from the mount at /app/source/qdash."""
+    missing = legacy_root.parent / "app-qdash" / "user_flows"
+    monkeypatch.setattr(
+        "qdash.dbmodel.migration.user_flows.LEGACY_USER_FLOW_ROOTS", (missing, legacy_root)
+    )
+
+    found = find_legacy_flow_source(CONTAINER_PATH)
+
+    assert found == (legacy_root / "project-1" / "my_flow.py").resolve()
 
 
 def test_a_host_path_is_read_where_it_was_saved(init_db: Database[Any], legacy_root: Path) -> None:

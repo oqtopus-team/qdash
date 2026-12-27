@@ -42,7 +42,7 @@ docker build --build-arg QDASH_WORKER_BASE=ghcr.io/oqtopus-team/qdash-worker-bas
   -t ghcr.io/oqtopus-team/qdash-tergite-emulator-worker:beta plugins/qdash-tergite-emulator
 ```
 
-`Dockerfile.api` adds the package without its `backend` extra to `qdash-api` (set
+`Dockerfile.api` adds the package without its `worker` extra to `qdash-api` (set
 `QDASH_API_IMAGE` to build on another API image); [Build the worker image](#build-the-worker-image)
 describes the worker.
 
@@ -50,13 +50,13 @@ describes the worker.
 
 QDash supports Python `>=3.11,<3.14`. The base package requires Python `>=3.11` and does not
 depend on tergite-tuner, so the API can discover the backend and list its tasks on any of them.
-The `backend` extra pins `tergite-tuner>=2026.10.0,<2027`, which requires Python
+The `worker` extra pins `tergite-tuner>=2026.10.0,<2027`, which requires Python
 `>=3.13,<3.14`, so only a Python 3.13 worker runs the tasks.
 
 | Environment | Python | Installs | What works |
 | --- | --- | --- | --- |
 | QDash API, or a worker that does not run these tasks | 3.11 to 3.13 | QDash and `qdash-tergite-emulator` (no extra) | Plugin discovery, the AST task catalog, `plugins.yaml` wiring, and the tests on the in-memory Tergite double |
-| QDash workflow worker | 3.13 | QDash and `qdash-tergite-emulator[backend]` | Everything above, plus the tasks on real tergite-tuner 2026.10 or later in dummy mode |
+| QDash workflow worker | 3.13 | QDash and `qdash-tergite-emulator[worker]` | Everything above, plus the tasks on real tergite-tuner 2026.10 or later in dummy mode |
 
 tergite-tuner 2026.6.0, the last release for Python 3.12, is not supported: it keeps the device
 state in an external Redis server with Lua scripting and has no dummy dataset for the T1 node.
@@ -95,7 +95,7 @@ In a Python 3.13 QDash workflow worker environment:
 
 ```bash
 UV_PROJECT_ENVIRONMENT=.venv-py313 uv sync --locked --python 3.13 --all-groups --all-packages
-uv pip install --python .venv-py313/bin/python -e 'plugins/qdash-tergite-emulator[backend]'
+uv pip install --python .venv-py313/bin/python -e 'plugins/qdash-tergite-emulator[worker]'
 ```
 
 Add `--all-extras` (or `--extra qubex`) to the sync for a worker that also runs the Qubex
@@ -106,7 +106,7 @@ raises an `ImportError` that names the extra.
 
 The `Dockerfile` in this directory builds a Python 3.13 QDash worker for the backend from this
 directory alone. It starts from `ghcr.io/oqtopus-team/qdash-worker-base-py313:latest` (QDash's
-worker base on Python 3.13), installs the package with its `backend` extra into the image's
+worker base on Python 3.13), installs the package with its `worker` extra into the image's
 virtual environment, and sets `QDASH_WORKER_ROLE=backend` and `QDASH_WORK_POOL=tergite-pool`.
 
 The image is `linux/amd64` only, and the `Dockerfile` selects that platform on any host, so it
@@ -116,8 +116,8 @@ program with qblox-instruments' `q1asm_linux`, an x86-64 binary. To build on a l
 QDash checkout, build that base for `linux/amd64` too:
 
 ```bash
-docker build --platform linux/amd64 --target worker-base --build-arg WORKFLOW_UV_EXTRAS="" \
-  --build-arg PYTHON_VERSION=3.13 -f src/qdash/workflow/Dockerfile -t qdash-worker-base:local-py313 .
+docker build --platform linux/amd64 --target worker-base --build-arg PYTHON_VERSION=3.13 \
+  -t qdash-worker-base:local-py313 .
 docker build --build-arg QDASH_WORKER_BASE=qdash-worker-base:local-py313 \
   -t qdash-tergite-emulator:local plugins/qdash-tergite-emulator
 docker run --rm qdash-tergite-emulator:local \
@@ -245,7 +245,7 @@ NetCDF artifact before postprocessing.
 ## Provenance and units
 
 QDash owns the calibration state. The task resolves its inputs from the QDash database in
-preprocess (keeping every stored input even when another required one is missing, so QDash
+`resolve_inputs` (keeping every stored input even when another required one is missing, so QDash
 input overrides can supply the rest), checks them in `prepare_run`, and in `run` supplies them,
 converted to Tergite units, as the qubit's Tergite device state and runs the node under one
 process-wide lock, so a concurrent task on the same qubit cannot swap in its own values. The
@@ -266,7 +266,7 @@ the stored qubit frequency plus the detuning it measured.
 A task rejects its result with `validation_error`, and stores no output, when the node records
 `not_calibrated` or no status for the qubit, or a value it stored is missing, not finite, or not
 positive. The figure and raw data are still saved. A task whose required input is not stored
-fails in preprocess, and a node run without its upstream values fails when the scheduler cannot
+fails in `resolve_inputs`, and a node run without its upstream values fails when the scheduler cannot
 compile its schedule.
 
 ## Dummy mode and real hardware
@@ -302,14 +302,14 @@ config that matches its wiring, and is out of scope.
 ## Develop
 
 The tests replace the Tergite session with an in-memory double, so they run in the default
-QDash development environment (Python 3.11 under `nix develop`) without tergite-tuner. From the
+QDash development environment (Python 3.11 from mise) without tergite-tuner. From the
 repository root:
 
 ```bash
-nix develop -c env PYTHONPATH=plugins/qdash-tergite-emulator/src \
+mise exec -- env PYTHONPATH=plugins/qdash-tergite-emulator/src \
   uv run --no-sync pytest plugins/qdash-tergite-emulator/tests -q
-nix develop -c uv run --no-sync ruff check plugins/qdash-tergite-emulator
-nix develop -c sh -c 'cd plugins/qdash-tergite-emulator && uv run --project ../.. --no-sync ty check --python ../../.venv src tests'
+mise exec -- uv run --no-sync ruff check plugins/qdash-tergite-emulator
+mise exec -- sh -c 'cd plugins/qdash-tergite-emulator && uv run --project ../.. --no-sync ty check --python ../../.venv src tests'
 ```
 
 `tests/test_real_tergite.py` runs the tasks on real tergite-tuner in dummy mode and is skipped
@@ -318,7 +318,7 @@ suite in a Python 3.13 QDash environment with the extra, then remove it:
 
 ```bash
 UV_PROJECT_ENVIRONMENT=.venv-py313 uv sync --locked --python 3.13 --all-groups --all-packages
-uv pip install --python .venv-py313/bin/python -e 'plugins/qdash-tergite-emulator[backend]'
+uv pip install --python .venv-py313/bin/python -e 'plugins/qdash-tergite-emulator[worker]'
 .venv-py313/bin/python -m pytest plugins/qdash-tergite-emulator/tests -q
 rm -rf .venv-py313
 ```
@@ -329,7 +329,7 @@ that need it skip themselves:
 ```bash
 uv run --no-project --python 3.13 --with pytest \
   --with-editable sdks/plugin-python \
-  --with-editable 'plugins/qdash-tergite-emulator[backend]' \
+  --with-editable 'plugins/qdash-tergite-emulator[worker]' \
   pytest plugins/qdash-tergite-emulator/tests/test_real_tergite.py \
     plugins/qdash-tergite-emulator/tests/test_tergite_emulator_conformance.py \
     plugins/qdash-tergite-emulator/tests/test_backend.py \

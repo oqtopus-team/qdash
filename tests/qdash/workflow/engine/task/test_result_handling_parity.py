@@ -25,8 +25,8 @@ from qdash.datamodel.quality_metrics import QUALITY_METRIC_R2
 from qdash.datamodel.task import BaseTaskResultModel, TaskStatusModel
 from qdash.plugin_sdk import (
     CalibrationNoteCapability,
-    ConfigPersistenceCapability,
     OutputParameterModel,
+    ParameterExportCapability,
     PostProcessResult,
     RunResult,
 )
@@ -175,8 +175,10 @@ def test_mux_member_r2_is_recorded_and_judged_like_a_single_run(
     harness.assert_failed_without_outputs("1")
     assert message in harness.task("1").message
     assert harness.task("2").quality_metrics == {QUALITY_METRIC_R2: 0.95}
-    recorded = harness.task("1").quality_metrics[QUALITY_METRIC_R2]
-    assert recorded == member_r2 or (math.isnan(recorded) and math.isnan(member_r2))
+    # A non-finite R² is judged but never stored as a quality metric.
+    assert harness.task("1").quality_metrics.get(QUALITY_METRIC_R2) == (
+        None if math.isnan(member_r2) else member_r2
+    )
     # The rejected member still updates its calibration note, as a single run does.
     assert harness.notes.updates == ["0", "1", "2"]
 
@@ -238,7 +240,7 @@ class _ParamsSyncBackend:
         )
         self._capabilities: dict[type, object] = {
             CalibrationNoteCapability: notes,
-            ConfigPersistenceCapability: SimpleNamespace(
+            ParameterExportCapability: SimpleNamespace(
                 create_params_updater=lambda _chip_id=None: updater
             ),
         }
@@ -286,8 +288,8 @@ def test_batch_without_postprocess_result_completes_without_outputs(
     harness = _Harness(monkeypatch, ["0", "1"])
     task = _Task({"1": _result(value=6.5)}, r2={"0": 0.99, "1": 0.99})
     original = task.postprocess
-    task.postprocess = lambda backend, execution_id, run_result, qid: (  # ty: ignore[invalid-assignment]
-        None if qid == "0" else original(backend, execution_id, run_result, qid)
+    task.postprocess = lambda backend, qid, run_result: (  # ty: ignore[invalid-assignment]
+        None if qid == "0" else original(backend, qid, run_result)
     )
 
     harness.execute_batch(task)
@@ -424,10 +426,8 @@ def test_mux_member_without_postprocess_result_completes_without_outputs(
     task = _mux_task(_result(value=5.3), {"0": 0.99, "1": 0.99, "2": 0.99})
     original = task.postprocess
 
-    def postprocess(
-        backend: object, execution_id: str, run_result: RunResult, qid: str
-    ) -> PostProcessResult | None:
-        return None if qid == "1" else original(backend, execution_id, run_result, qid)
+    def postprocess(backend: object, qid: str, run_result: RunResult) -> PostProcessResult | None:
+        return None if qid == "1" else original(backend, qid, run_result)
 
     task.postprocess = postprocess  # ty: ignore[invalid-assignment]
 
@@ -455,7 +455,7 @@ class _CancelledRun(_Task):
         raise asyncio.CancelledError
 
     @override
-    def batch_run(self, _backend: object, _qids: list[str]) -> RunResult:
+    def run_batch(self, _backend: object, _qids: list[str]) -> RunResult:
         self._on_run()
         raise asyncio.CancelledError
 
@@ -511,10 +511,10 @@ def test_batch_validation_failure_is_not_masked_by_a_cleanup_failure(
     _fail_history_for(harness, "0")
     task = _Task({"0": _result(value=5.3)}, r2={"0": 0.99})
 
-    def batch_run(_backend: object, _qids: list[str]) -> RunResult:
+    def run_batch(_backend: object, _qids: list[str]) -> RunResult:
         raise ValueError("sweep window is empty")
 
-    task.batch_run = batch_run
+    task.run_batch = run_batch
 
     with pytest.raises(ValueError, match="sweep window is empty"):
         harness.execute_batch(task)

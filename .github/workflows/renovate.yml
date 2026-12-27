@@ -31,5 +31,9 @@ jobs:
         uses: renovatebot/github-action@693b9ef15eec82123529a37c782242f091365961 # v46.1.14
         with:
           token: ${{ secrets.RENOVATE_TOKEN }}
+          # The action's default image (Renovate 43) predates support for
+          # .github/workflows/actions.lock, which Renovate 45 regenerates with
+          # `gh actions-lock` whenever it updates an action.
+          renovate-version: 45.47.3
         env:
           RENOVATE_REPOSITORIES: ${{ github.repository }}

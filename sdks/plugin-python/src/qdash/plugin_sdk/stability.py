@@ -66,8 +66,11 @@ _STABLE: Final = frozenset(
         "TaskResultParameters",
         "ConfigRepositoryLayout",
         "CalibrationNoteCapability",
-        "ConfigPersistenceCapability",
+        "ParameterExportCapability",
+        "ConfigSyncCapability",
         "SessionModeCapability",
+        "SharedResourceCapability",
+        "LockScope",
         "BeforeTaskRunHook",
         "WiringCapability",
         "ConfigTreeSpec",
@@ -101,7 +104,6 @@ _STABLE: Final = frozenset(
         # Calibration task and parameter contracts.
         "BaseTask",
         "BatchRunner",
-        "batch_run_stub",
         "ParameterSpec",
         "InputParameterSpec",
         "RunParameterSpec",
@@ -122,9 +124,9 @@ _STABLE: Final = frozenset(
         "inputs",
         "outputs",
         # Results, figures, units, qubit identifiers, and logging.
-        "PreProcessResult",
         "RunResult",
         "PostProcessResult",
+        "r2_quality_metrics",
         "FigureArtifact",
         "FigureLike",
         "ALLOWED_FIGURE_ROLES",
@@ -142,6 +144,8 @@ _STABLE: Final = frozenset(
         "MuxMappingError",
         "resolve_qid",
         "run_logger",
+        # Plugin data directory.
+        "resolve_plugin_data_dir",
         # Core lifecycle events.
         "PluginEvent",
         "ExecutionStartedEvent",
@@ -191,6 +195,8 @@ _EXPERIMENTAL: Final = frozenset(
         "ReanalysisInputError",
         "ReanalysisParameterError",
         "ReanalysisQubitError",
+        # Typed task parameter access.
+        "TaskInputs",
         # Resolving declared inputs from stored calibration records.
         "ResolvedInputs",
         "resolve_database_inputs",

@@ -1,9 +1,9 @@
 ---
 title: "Testing"
-description: "Which tests and checks to run for each area, and the full check required before a push."
+description: "Which tests and checks to run for each area, and the check required before a push."
 ---
 
-Run the checks for the area you changed, then the full check before every push.
+Run the checks for the area you changed, then the pre-push check before every push.
 
 | Changed area | Command | Details |
 | --- | --- | --- |
@@ -21,4 +21,41 @@ API contract changes also require `task generate` and tests for affected clients
 Mermaid changes require `task check-docs-mermaid`.
 
 Before pushing, follow [Development Flow](/developer-guide/development-flow/#before-pushing):
-run `nix develop -c task check` on the host, or `task check` in the DevContainer.
+run `mise run check` on the host, or `task check-affected` in the DevContainer.
+
+## Checks on pull requests to develop
+
+Backend CI uses the [local selection rules](/developer-guide/development-flow/#before-pushing)
+for pull requests to `develop`. It compares the tested merge with the base commit and runs
+the selected suites across both shards on each supported Python version. Offline plugins
+run separately. Lint, type checks and the Core startup check without Qubex still run.
+
+### API service test selection
+
+For changes to Python services in `src/qdash/api/services/`, `mise run check` and Backend CI
+use `tach map` to find API tests that import the changed services directly or through other
+modules. The bootstrap script installs Tach as a dev dependency. Each worktree builds its own
+map from the current files. Changed API tests and the infrastructure checks stay in the plan.
+CI filters each shard after assigning files so a fallback on one runner cannot move tests
+between runners.
+
+Every changed service needs a direct import from an API test. Missing files, test helpers,
+package initializers or a failed analysis keep the entire API suite. For behavior reached
+through dynamic imports or indirect configuration, run `mise run check-full`.
+Regular pytest invocations and the full check keep their original test selection.
+
+### Frontend test selection
+
+For TypeScript changes under `ui/src/features/<feature>/`, `mise run check` and pull requests
+to `develop` run all tests in each changed feature and Vitest tests that import the changed
+files. Vitest traces static imports. Use `mise run check-full` for changes that affect other
+features through dynamic loading. A deleted file, a feature without tests, or a change to
+shared UI code selects the full UI suite. The UI static checks still run.
+
+Agent Runtime changes alone skip UI tests and the UI build. Changes to `agent-ui-spec` check
+both consumers. Changes to the TypeScript SDK also check the pi packages, MCP and Agent
+Runtime. Changes to package manifests or generated code select the full checks.
+
+If the merge parents cannot be verified or any changed path is unknown, CI runs the full
+suite. Pushes to `develop` and `main` and pull requests to `main` keep the full checks for
+each triggered workflow. Only full backend runs upload coverage.

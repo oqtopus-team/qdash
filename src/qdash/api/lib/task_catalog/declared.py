@@ -14,6 +14,9 @@ names it as ``"<module>:<attribute>"``, and the attribute is one of:
 Only the tasks of the spec's backend are taken from a document; a document may list other
 backends, so one file can describe a plugin's tasks for several backends. Every task must
 validate as a ``TaskInfo``; the runtime-only ``category`` and ``enabled`` fields are dropped.
+A ``BaseTask`` subclass that a source file defines gets that file as its ``file_path``,
+relative to the directory of the module that names the catalog (a package's own directory),
+as the source parser publishes it; a generated class keeps an empty ``file_path``.
 
 Resolving a catalog imports plugin code, so it happens only when the API lists a backend's
 tasks, never when plugins are discovered. Each catalog is resolved once per process. A
@@ -23,6 +26,7 @@ plugin does not hide the other plugins' tasks.
 
 from __future__ import annotations
 
+import inspect
 import logging
 import os
 import sys
@@ -103,7 +107,8 @@ def _resolve(target: str, backend: str) -> tuple[_TaskRecord, ...]:
     elif isinstance(value, Mapping):
         tasks = _document_tasks(parse_task_catalog(dict(value)), backend)
     elif isinstance(value, Sequence):
-        tasks = [_task_record(item) for item in value]
+        root = _module_directory(target)
+        tasks = [_task_record(item, root) for item in value]
     else:
         msg = (
             f"catalog is {type(value).__name__}, not a path, catalog document, or sequence of tasks"
@@ -134,12 +139,46 @@ def _document_tasks(document: Mapping[str, object], backend: str) -> list[object
     return list[object](tasks)
 
 
-def _task_record(item: object) -> object:
+def _task_record(item: object, root: Path | None) -> object:
     if isinstance(item, TaskCatalogEntry):
         return item.to_catalog_dict()
     if isinstance(item, type) and issubclass(item, BaseTask):
-        return task_catalog_entry_from_task(item).to_catalog_dict()
+        file_path = _task_file_path(item, root)
+        return task_catalog_entry_from_task(item, file_path=file_path).to_catalog_dict()
     return item
+
+
+def _module_directory(target: str) -> Path | None:
+    """Return the directory of the module ``target`` names: a package's own directory."""
+    module = sys.modules.get(target.partition(":")[0])
+    module_file = getattr(module, "__file__", None)
+    if not isinstance(module_file, str):
+        return None
+    return Path(module_file).resolve().parent
+
+
+def _task_file_path(task_cls: type[BaseTask], root: Path | None) -> str:
+    """Return the file that defines ``task_cls``, relative to ``root``, or ``""``.
+
+    The path is the one the source parser publishes for the same class, so searching and
+    sorting by file path behave alike for parsed and declared tasks. A class with no class
+    statement in a source file, such as one built with ``type()``, is a generated task and
+    has no path; so has a class defined outside ``root``.
+    """
+    if root is None:
+        return ""
+    try:
+        source = inspect.getsourcefile(task_cls)
+        # Finds the class statement; a class built at run time has none.
+        inspect.getsourcelines(task_cls)
+    except (OSError, TypeError):
+        return ""
+    if source is None:
+        return ""
+    path = Path(source).resolve()
+    if not path.is_relative_to(root):
+        return ""
+    return path.relative_to(root).as_posix()
 
 
 def _validated(task: object) -> _TaskRecord:

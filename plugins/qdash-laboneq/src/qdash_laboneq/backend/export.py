@@ -2,7 +2,7 @@
 
 Measuring and analyzing never changes the instruments or the baseline QPU the backend loaded.
 Only when ``export_dir`` is configured does the backend offer this exporter, through
-``ConfigPersistenceCapability.create_params_updater``, and QDash calls it for results it
+``ParameterExportCapability.create_params_updater``, and QDash calls it for results it
 accepted. The exporter writes LabOne Q's own serialization, not a QDash format:
 
 - ``<export_dir>/qpu.json`` is the current export, the file a later session (or another LabOne

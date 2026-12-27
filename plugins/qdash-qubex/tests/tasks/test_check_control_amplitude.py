@@ -35,7 +35,7 @@ def test_check_control_amplitude_floors_output_to_coarse_input(monkeypatch) -> N
 
     result = task.postprocess(
         backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
+        qid="0",
         run_result=RunResult(
             raw_result={
                 "Q00": {
@@ -47,7 +47,6 @@ def test_check_control_amplitude_floors_output_to_coarse_input(monkeypatch) -> N
                 }
             }
         ),
-        qid="0",
     )
 
     assert "control_amplitude" not in result.output_parameters
@@ -62,7 +61,7 @@ def test_check_control_amplitude_updates_refined_coarse_seed(monkeypatch) -> Non
 
     result = task.postprocess(
         backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
+        qid="0",
         run_result=RunResult(
             raw_result={
                 "Q00": {
@@ -74,7 +73,6 @@ def test_check_control_amplitude_updates_refined_coarse_seed(monkeypatch) -> Non
                 }
             }
         ),
-        qid="0",
     )
 
     assert "control_amplitude" not in result.output_parameters
@@ -89,7 +87,7 @@ def test_check_control_amplitude_caps_refined_coarse_seed(monkeypatch) -> None:
 
     result = task.postprocess(
         backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
+        qid="0",
         run_result=RunResult(
             raw_result={
                 "Q00": {
@@ -101,7 +99,6 @@ def test_check_control_amplitude_caps_refined_coarse_seed(monkeypatch) -> None:
                 }
             }
         ),
-        qid="0",
     )
 
     assert "control_amplitude" not in result.output_parameters
@@ -119,9 +116,8 @@ def test_check_control_amplitude_propagates_spectroscopy_coarse_values_when_fit_
 
     result = task.postprocess(
         backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
-        run_result=RunResult(raw_result={"Q00": {"estimated_amplitude": None, "fig": go.Figure()}}),
         qid="0",
+        run_result=RunResult(raw_result={"Q00": {"estimated_amplitude": None, "fig": go.Figure()}}),
     )
 
     assert result.validation_error is None
@@ -166,7 +162,7 @@ def _amplitude_task(monkeypatch, exp: _ScriptedExperiment) -> CheckControlAmplit
 def _run_and_postprocess(task: CheckControlAmplitude) -> tuple[dict[str, Any], Any]:
     backend = cast("QubexBackend", object())
     run_result = task.run(backend=backend, qid="0")
-    return run_result.raw_result["Q00"], task.postprocess(backend, "exec-1", run_result, "0")
+    return run_result.raw_result["Q00"], task.postprocess(backend, "0", run_result)
 
 
 @pytest.mark.parametrize("simultaneous_drive", [None, True, False])
@@ -314,6 +310,16 @@ class TestSnapshotsWithoutRetryParameters:
         assert raw["min_r2"] == 0.5
         assert result.warnings[0].code == "low_fit_r2"
 
+    def test_run_without_target_rabi_rate_uses_the_declared_default(self, monkeypatch) -> None:
+        exp = _ScriptedExperiment([GOOD_FIT])
+        task = _amplitude_task(monkeypatch, exp)
+        del task.run_parameters["target_rabi_rate"]
+
+        _run_and_postprocess(task)
+
+        default = CheckControlAmplitude.run_spec["target_rabi_rate"].default
+        assert exp.calls[0]["target_rabi_rate"] == pytest.approx(default)
+
     def test_resolve_restores_missing_defaults_and_keeps_recorded_values(self, monkeypatch) -> None:
         exp = _ScriptedExperiment([GOOD_FIT])
         task = _amplitude_task(monkeypatch, exp)
@@ -422,7 +428,7 @@ def _postprocess_fit(
     monkeypatch.setattr(task, "get_qubit_label", lambda _backend, _qid: "Q00")
     result = task.postprocess(
         backend=cast("QubexBackend", object()),
-        execution_id="exec-1",
+        qid="0",
         run_result=RunResult(
             raw_result={
                 "Q00": {
@@ -434,7 +440,6 @@ def _postprocess_fit(
                 }
             }
         ),
-        qid="0",
     )
     return task, result
 
@@ -473,3 +478,48 @@ class TestQualityWarnings:
 
         assert result.output_parameters["coarse_control_amplitude"].value == 0.02
         assert result.warnings == []
+
+
+class TestIncompleteEstimates:
+    """An incomplete estimate stores only what was measured, never a declared default."""
+
+    def _postprocess(self, monkeypatch, task: CheckControlAmplitude, fit: dict[str, Any]) -> Any:
+        monkeypatch.setattr(task, "get_qubit_label", lambda _backend, _qid: "Q00")
+        return task.postprocess(
+            backend=cast("QubexBackend", object()),
+            qid="0",
+            run_result=RunResult(raw_result={"Q00": {**fit, "fig": go.Figure()}}),
+        )
+
+    def test_a_missing_fit_without_coarse_inputs_stores_no_outputs(self, monkeypatch) -> None:
+        task = CheckControlAmplitude()
+
+        result = self._postprocess(monkeypatch, task, {"estimated_amplitude": None, "f0": None})
+
+        assert result.validation_error is None
+        assert result.output_parameters == {}
+
+    def test_a_fit_without_a_center_omits_the_frequency_output(self, monkeypatch) -> None:
+        task = CheckControlAmplitude()
+        task.input_parameters["coarse_control_amplitude"] = ParameterModel(value=0.02, unit="a.u.")
+
+        result = self._postprocess(
+            monkeypatch, task, {"estimated_amplitude": 0.035, "rabi_rate": 0.012, "f0": None}
+        )
+
+        assert result.validation_error is None
+        assert {name: param.value for name, param in result.output_parameters.items()} == {
+            "coarse_control_amplitude": 0.035
+        }
+
+    def test_a_measured_zero_amplitude_is_stored(self, monkeypatch) -> None:
+        task = CheckControlAmplitude()
+
+        result = self._postprocess(
+            monkeypatch, task, {"estimated_amplitude": 0.0, "rabi_rate": 0.012, "f0": None}
+        )
+
+        assert result.validation_error is None
+        assert {name: param.value for name, param in result.output_parameters.items()} == {
+            "coarse_control_amplitude": 0.0
+        }

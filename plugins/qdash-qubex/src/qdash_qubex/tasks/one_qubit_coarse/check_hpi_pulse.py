@@ -87,14 +87,12 @@ class CheckHPIPulse(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
         figures = [result.data[label].plot(normalize=True, return_figure=True)]
-        return PostProcessResult(
-            output_parameters=self.attach_execution_id(execution_id), figures=figures
-        )
+        return self.accept(figures=figures)
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
@@ -102,13 +100,13 @@ class CheckHPIPulse(QubexTask):
         label = self.get_qubit_label(backend, qid)
         with self.session_overrides(
             backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            readout_amplitude={label: self.inputs[params.readout_amplitude]},
         ):
             result = exp.repeat_sequence(
                 sequence={label: exp.hpi_pulse[label]},
-                repetitions=self.run_parameters["repetitions"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                repetitions=self.run_int("repetitions"),
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_int("interval"),
             )
         self.save_calibration(backend)
         return RunResult(raw_result=result)

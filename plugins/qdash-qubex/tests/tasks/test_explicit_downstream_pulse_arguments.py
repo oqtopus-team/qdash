@@ -421,7 +421,7 @@ def test_create_zx90_uses_calibrated_cr_values_and_resolved_control_x180(
     run_result = task.run(backend, "0-1")
     # The gate is built in postprocess, after the measured scans are saved.
     zx90.assert_not_called()
-    task.postprocess(backend, "exec-1", run_result, "0-1")
+    task.postprocess(backend, "0-1", run_result)
 
     assert calibrate_zx90.call_args.kwargs["x180"] == {"Q00": control_x180}
     assert zx90.call_args.kwargs == {

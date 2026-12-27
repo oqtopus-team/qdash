@@ -6,7 +6,8 @@ assigns a non-empty string literal to ``name``. The class attributes read are
 ``run_parameters``/``run_spec``, and ``output_parameters``/``output_spec``, as plain
 or annotated assignments; the last assignment of an attribute wins. Parameter
 declarations may reference the shared definitions of registry modules the source
-imports (see ``registry``).
+imports (see ``registry``), and the helper calls of backend plugins (see
+``parameter_helpers``).
 
 ``documentation`` must be ``None`` or a literal ``TaskDocumentation(...)`` call with
 keyword arguments. Any other declaration is reported in
@@ -24,6 +25,7 @@ from typing import TYPE_CHECKING, Final
 
 from pydantic import ValidationError
 
+from qdash.api.lib.task_catalog.parameter_helpers import installed_parameter_helpers
 from qdash.api.lib.task_catalog.parameters import (
     ParameterMetadata,
     extract_parameter_metadata,
@@ -39,6 +41,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from qdash.api.lib.task_catalog.constants import ConstantCollector
+    from qdash.api.lib.task_catalog.parameter_helpers import ParameterHelpers
     from qdash.api.lib.task_catalog.registry import ParameterNamespaces
 
 logger = logging.getLogger(__name__)
@@ -75,6 +78,7 @@ class _ClassDeclarations:
         value: ast.expr | None,
         constants: Mapping[str, object],
         namespaces: ParameterNamespaces,
+        helpers: ParameterHelpers,
     ) -> None:
         if attribute == "documentation":
             self.documentation = value
@@ -83,9 +87,11 @@ class _ClassDeclarations:
         elif attribute == "task_type":
             self.task_type = extract_string_value(value)
         elif attribute in RUN_PARAMETER_ATTRIBUTES:
-            self.run_parameters = extract_run_parameters(value, constants, namespaces)
+            self.run_parameters = extract_run_parameters(value, constants, namespaces, helpers)
         elif attribute in INPUT_PARAMETER_ATTRIBUTES:
-            self.input_parameters = extract_parameter_metadata(value, constants, namespaces)
+            self.input_parameters = extract_parameter_metadata(
+                value, constants, namespaces, helpers
+            )
         elif attribute in OUTPUT_PARAMETER_ATTRIBUTES:
             self.output_parameters = extract_parameter_names(value, namespaces)
 
@@ -95,6 +101,7 @@ def extract_tasks_from_source(
     relative_path: str,
     collector: ConstantCollector,
     origin: Path | None = None,
+    helpers: ParameterHelpers | None = None,
 ) -> SourceExtraction:
     """Parse ``content`` and return the task classes it declares.
 
@@ -108,6 +115,9 @@ def extract_tasks_from_source(
         Resolves the module constants parameter defaults may reference.
     origin : Path | None
         File the source was read from; relative imports are unresolved without it.
+    helpers : ParameterHelpers | None
+        Reads backend helper calls in parameter declarations. Defaults to the parameter
+        helpers of the installed backend plugins.
 
     """
     result = SourceExtraction()
@@ -119,9 +129,10 @@ def extract_tasks_from_source(
 
     constants = collector.collect(module, origin)
     namespaces = collect_parameter_namespaces(module, origin, collector)
+    helpers = installed_parameter_helpers() if helpers is None else helpers
     for node in ast.walk(module):
         if isinstance(node, ast.ClassDef):
-            _extract_class(node, relative_path, constants, namespaces, result)
+            _extract_class(node, relative_path, constants, namespaces, helpers, result)
     return result
 
 
@@ -130,11 +141,12 @@ def _extract_class(
     relative_path: str,
     constants: Mapping[str, object],
     namespaces: ParameterNamespaces,
+    helpers: ParameterHelpers,
     result: SourceExtraction,
 ) -> None:
     declarations = _ClassDeclarations()
     for attribute, value in _class_attribute_assignments(node):
-        declarations.apply(attribute, value, constants, namespaces)
+        declarations.apply(attribute, value, constants, namespaces, helpers)
     if declarations.name is None or declarations.name == "":
         return
 

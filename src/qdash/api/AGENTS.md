@@ -55,4 +55,4 @@ After changing a route, schema, or operation ID, run `task generate` from the re
 and review the regenerated OpenAPI document, UI client, TypeScript client, and SDKs. Never edit
 those generated files by hand.
 
-Run `task test-api` for API tests and the full `task check` before pushing.
+Run `task test-api` for API tests and follow the root pre-push procedure before pushing.

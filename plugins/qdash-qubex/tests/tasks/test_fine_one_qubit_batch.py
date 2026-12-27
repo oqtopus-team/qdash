@@ -56,7 +56,7 @@ def _postprocess(
     task: BaseTask, backend: Any, run_result: RunResult, qid: str
 ) -> PostProcessResult:
     """Postprocess batch qid ``qid`` as the executor does, through ``task``'s runner."""
-    result = _runner(task).postprocess(backend, "exec", run_result, qid)
+    result = _runner(task).postprocess(backend, qid, run_result)
     assert result is not None
     return result
 
@@ -296,7 +296,6 @@ class TestReadoutOptimization:
         order = [qid for group in GROUPS for qid in group]
         assert _calls(backend) == [(call, [_label(qid)]) for qid in order]
         assert sorted(run_result.raw_result.results, key=int) == QIDS
-        assert run_result.r2 is None
 
     def test_the_frequency_search_reads_each_qubits_stored_readout_amplitude(self) -> None:
         backend = _backend(CheckOptimalReadoutFrequency, ["0", "4"])
@@ -312,7 +311,7 @@ class TestReadoutOptimization:
         task = CheckOptimalReadoutFrequency()
 
         for qid in ["0", "4"]:
-            task.batch_runner.prepare_inputs(backend, qid)
+            task.batch_runner.resolve_inputs(backend, qid)
 
         recorded = [task.batch_runner.input_parameters(qid) for qid in ["0", "4"]]
         assert [inputs and inputs["readout_amplitude"].value for inputs in recorded] == [
@@ -324,10 +323,10 @@ class TestReadoutOptimization:
         backend = _backend(CheckOptimalReadoutFrequency, ["4"])
         task = CheckOptimalReadoutFrequency()
 
-        preprocessed = task.preprocess(backend, "4")
+        task.resolve_inputs(backend, "4")
         task.run(backend, "4")
 
-        assert preprocessed.input_parameters["readout_amplitude"].value == pytest.approx(0.05)
+        assert task.input_parameters["readout_amplitude"].value == pytest.approx(0.05)
         ((_, _, kwargs),) = backend.exp.calls
         assert kwargs["readout_amplitude"] == pytest.approx(0.05)
 
@@ -345,7 +344,7 @@ class TestReadoutOptimization:
             task.input_parameters = {"readout_amplitude": amplitude}
         backend.get_qubit_calibration_data = _unexpected_read
 
-        task.batch_runner.prepare_inputs(backend, "4")
+        task.batch_runner.resolve_inputs(backend, "4")
         batch = task.batch_runner.run(backend, ["4"]).raw_result
 
         assert list(batch.results) == ["4"]
@@ -380,7 +379,7 @@ class TestReadoutOptimization:
     ) -> None:
         backend = _backend(task_class, ["0", "4"])
         single_task = task_class()
-        single = single_task.postprocess(backend, "exec", single_task.run(backend, "4"), "4")
+        single = single_task.postprocess(backend, "4", single_task.run(backend, "4"))
         batch_task = task_class()
 
         batched = _postprocess(
@@ -425,10 +424,8 @@ class TestReadoutClassification:
     def test_a_batch_qubit_postprocesses_as_its_single_run(self) -> None:
         single_backend = _backend(ReadoutClassification, ["0", "4"], simultaneous_shape=False)
         single_task = ReadoutClassification()
-        single_task.preprocess(single_backend, "4")
-        single = single_task.postprocess(
-            single_backend, "exec", single_task.run(single_backend, "4"), "4"
-        )
+        single_task.resolve_inputs(single_backend, "4")
+        single = single_task.postprocess(single_backend, "4", single_task.run(single_backend, "4"))
         backend = _backend(ReadoutClassification, ["0", "4"])
         task = ReadoutClassification()
 
@@ -519,7 +516,7 @@ class TestReadoutClassification:
         task = ReadoutClassification()
         run_result = task.batch_runner.run(backend, ["0", "4"])
 
-        raw = task.batch_runner.extract_raw_data(backend, run_result, ["0", "4", "8"])
+        raw = task.batch_runner.extract_raw_data(backend, ["0", "4", "8"], run_result)
 
         assert raw == {"0": ["Q00"], "4": ["Q04"], "8": []}
 
@@ -530,16 +527,18 @@ class TestRandomizedBenchmarking:
         self, task_class: type[QubexTask], call: str
     ) -> None:
         backend = _backend(task_class)
+        task = task_class()
 
-        run_result = _runner(task_class()).run(backend, QIDS)
+        run_result = _runner(task).run(backend, QIDS)
 
         assert _calls(backend) == [(call, [_label(qid) for qid in group]) for group in GROUPS]
         for _, labels, kwargs in backend.exp.calls:
             assert kwargs["in_parallel"] is True
             assert kwargs["x90"] == {label: f"x90:{label}" for label in labels}
-        assert run_result.r2 == dict.fromkeys(
-            QIDS, 0.98 if task_class is RandomizedBenchmarking else 0.97
-        )
+        r2 = 0.98 if task_class is RandomizedBenchmarking else 0.97
+        assert {
+            qid: _postprocess(task, backend, run_result, qid).quality_metrics for qid in QIDS
+        } == {qid: {"r2": r2} for qid in QIDS}
 
     def test_interleaved_rb_pairs_each_qubits_reference_and_interleaved_gate(self) -> None:
         backend = _backend(X90InterleavedRandomizedBenchmarking, ["0", "4"])
@@ -580,8 +579,6 @@ class TestRandomizedBenchmarking:
         run_result = _runner(task).run(backend, ["0", "4", "8"])
 
         assert sorted(run_result.raw_result.results) == ["0", "8"]
-        assert run_result.r2 is not None
-        assert "4" not in run_result.r2
         failed = _postprocess(task, backend, run_result, "4")
         assert failed.validation_error == run_result.raw_result.errors["4"]
 
@@ -616,8 +613,8 @@ class TestRandomizedBenchmarking:
     ) -> None:
         backend = _backend(task_class, ["0", "4"])
         single_task = task_class()
-        single_task.preprocess(backend, "4")
-        single = single_task.postprocess(backend, "exec", single_task.run(backend, "4"), "4")
+        single_task.resolve_inputs(backend, "4")
+        single = single_task.postprocess(backend, "4", single_task.run(backend, "4"))
         task = task_class()
 
         batched = _postprocess(task, backend, _runner(task).run(backend, ["0", "4"]), "4")

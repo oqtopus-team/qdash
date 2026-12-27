@@ -1,8 +1,8 @@
 """Resolve a task's effective calibration inputs and run parameters.
 
-The executor applies these steps in a fixed order around preprocess:
-snapshot overrides before preprocess, explicit input overrides after it,
-validation of the resulting inputs, and finally run-parameter resolution.
+The executor applies these steps in a fixed order around ``resolve_inputs``:
+snapshot overrides before it, explicit input overrides after it, validation of
+the resulting inputs, and finally run-parameter resolution.
 """
 
 import logging
@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
+from qdash.plugin_sdk import InputParameterModel, ParameterModel
 from qdash.workflow.engine.task import snapshot_parameters
 
 if TYPE_CHECKING:
@@ -18,11 +19,9 @@ if TYPE_CHECKING:
     from qdash.datamodel.task_invocation import TaskInvocation
     from qdash.plugin_sdk import (
         BaseBackend,
-        InputParameterModel,
-        PreProcessResult,
+        BatchRunner,
         RunParameterModel,
     )
-    from qdash.workflow.engine.task.legacy_batch import TaskBatchRunner
     from qdash.workflow.engine.task.snapshot_loader import SnapshotParameterLoader
     from qdash.workflow.engine.task.state_manager import TaskStateManager
     from qdash.workflow.engine.task.types import BackendProtocol, TaskProtocol
@@ -35,6 +34,31 @@ def copy_run_parameters(
 ) -> "dict[str, RunParameterModel]":
     """An independent copy of run parameters, so changing it leaves ``parameters`` alone."""
     return {name: model.model_copy(deep=True) for name, model in parameters.items()}
+
+
+def revalidate_input_parameters(parameters: "Mapping[str, Any]") -> None:
+    """Validate each input model again, so a value changed after validation is refused.
+
+    ``ParameterModel`` does not validate assignment, so a task or runner can leave a
+    NaN, an infinity, a bool, or a string that parses to one in an input it already
+    built. Each model is dumped and validated again as an ``InputParameterModel``
+    before the inputs are recorded or measured with.
+
+    Raises:
+        ValueError: An input no longer satisfies the ``InputParameterModel`` invariants.
+    """
+    for name, parameter in parameters.items():
+        if not isinstance(parameter, ParameterModel):
+            continue
+        try:
+            InputParameterModel.model_validate(parameter.model_dump(warnings=False))
+        except ValidationError as e:
+            problems = "; ".join(
+                f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}"
+                for error in e.errors()
+            )
+            msg = f"Input parameter {name!r} is invalid after it was resolved: {problems}"
+            raise ValueError(msg) from e
 
 
 def _has_unresolved_required_input(task: "TaskProtocol") -> bool:
@@ -162,13 +186,11 @@ class TaskParameterResolver:
             self.state_manager.put_run_parameters(task_name, run_params_dict, task_type, qid)
 
     @staticmethod
-    def run_preprocess(
-        task: "TaskProtocol", backend: "BackendProtocol", qid: str
-    ) -> "PreProcessResult | None":
-        """Run task preprocessing; ``None`` when it reported unresolved inputs.
+    def run_resolve_inputs(task: "TaskProtocol", backend: "BackendProtocol", qid: str) -> bool:
+        """Run the task's ``resolve_inputs``; ``False`` when it reported unresolved inputs.
 
-        A task's preprocess raises ``ValueError`` when the calibration database lacks
-        a required input (``ResolvedInputs.raise_for_missing`` in the plugin SDK) and
+        A task's ``resolve_inputs`` raises ``ValueError`` when the calibration database
+        lacks a required input (``ResolvedInputs.raise_for_missing`` in the plugin SDK) and
         keeps whatever it did resolve. Only then, while a required declared input is
         still unresolved, is the error deferred: the executor applies the explicit input
         overrides, which may supply exactly the missing inputs, and effective-input
@@ -177,19 +199,26 @@ class TaskParameterResolver:
         Every other error propagates and fails the task before ``prepare_run`` and
         ``run``: a Pydantic ``ValidationError``, a ``ValueError`` while every required
         input is resolved (or the task declares none), and any other exception, such
-        as a database outage or a bug in the task.
+        as a database outage or a bug in the task. Inputs a successful ``resolve_inputs``
+        left are validated again before the executor records them, so a value the task
+        changed after its model was built (a NaN, an infinity, or a bool) fails the task.
         """
         try:
-            return task.preprocess(backend, qid)
+            task.resolve_inputs(backend, qid)
         except ValidationError:
             raise
         except ValueError as e:
             if not _has_unresolved_required_input(task):
                 raise
             logger.warning(
-                "Preprocess of %s left inputs unresolved for qid=%s: %s", task.get_name(), qid, e
+                "resolve_inputs of %s left inputs unresolved for qid=%s: %s",
+                task.get_name(),
+                qid,
+                e,
             )
-            return None
+            return False
+        revalidate_input_parameters(task.input_parameters)
+        return True
 
     def apply_input_overrides(
         self,
@@ -198,12 +227,19 @@ class TaskParameterResolver:
         task_type: str,
         qid: str,
     ) -> None:
-        """Re-apply explicit calibration input overrides after preprocess.
+        """Re-apply explicit calibration input overrides after ``resolve_inputs``.
 
-        Preprocess resolves inputs from the database for a fresh execution. The
+        ``resolve_inputs`` reads inputs from the database for a fresh execution. The
         task's ``input_overrides`` (from ``task_parameters`` or call-level
-        ``parameters``) replace that baseline, while values preprocess computed for
-        other inputs (e.g. readout_amplitude from an SNR sweep) are preserved.
+        ``parameters``) replace that baseline, while values ``resolve_inputs`` computed
+        for other inputs (e.g. readout_amplitude from an SNR sweep) are preserved.
+
+        The inputs are validated again before they are recorded. A ``resolve_inputs``
+        that raised a deferred missing-input error skipped that check, and whatever it
+        left in ``input_parameters`` must not reach task state or history.
+
+        Raises:
+            ValueError: An input no longer satisfies the ``InputParameterModel`` invariants.
         """
         from qdash.plugin_sdk import InputParameterSpec, ParameterModel
 
@@ -221,6 +257,7 @@ class TaskParameterResolver:
             if isinstance(param, ParameterModel):
                 param.value = converted_value
                 logger.info("User override applied: input.%s = %s", key, converted_value)
+        revalidate_input_parameters(task.input_parameters)
         self.state_manager.put_input_parameters(
             task_name,
             task.input_parameters,
@@ -237,12 +274,13 @@ class TaskParameterResolver:
     ) -> dict[str, "InputParameterModel"]:
         """Resolve the inputs to record for one member of a MUX-level task's fan-out.
 
-        The representative's inputs come from preprocess; a distributed member
+        The representative's inputs come from ``resolve_inputs``; a distributed member
         has none of its own, so it records the calibration stored for it. A
         re-execution records the member's own snapshot inputs instead and never
         reads current database values; without a snapshot for the member it
         records none. Unresolved inputs are left out, and the task's own
-        ``input_parameters`` are not changed.
+        ``input_parameters`` are not changed. Inputs the task resolves for the member are
+        validated again, so one it changed after validation raises ``ValueError``.
         """
         from qdash.plugin_sdk import InputParameterModel
 
@@ -258,16 +296,23 @@ class TaskParameterResolver:
         resolve = getattr(task, "resolve_distributed_inputs", None)
         if not callable(resolve):
             return {}
-        return dict(resolve(backend, qid))
+        resolved = resolve(backend, qid)
+        revalidate_input_parameters(resolved)
+        return dict(resolved)
 
     @staticmethod
     def validate_effective_inputs(task: "TaskProtocol") -> None:
-        """Validate declared effective inputs without mutating task parameters."""
+        """Validate the effective inputs without mutating task parameters.
+
+        Each declared input is checked against its declaration, and then every input
+        model is validated again, declared or not, which also covers its ``error``.
+        """
         declarations = task.input_spec
         for name, declaration in declarations.items():
             parameter = task.input_parameters.get(name)
             value = parameter.value if parameter is not None else None
             declaration.validate_effective_value(name, value)
+        revalidate_input_parameters(task.input_parameters)
 
     def resolve_and_record_run_parameters(
         self,
@@ -291,7 +336,7 @@ class TaskParameterResolver:
     def resolve_and_record_batch_run_parameters(
         self,
         task: "TaskProtocol",
-        runner: "TaskBatchRunner",
+        runner: "BatchRunner",
         backend: "BaseBackend",
         qid: str,
     ) -> dict[str, Any]:
@@ -300,12 +345,13 @@ class TaskParameterResolver:
         The task's batch ``runner`` resolves the qid's stored calibration inputs first, so
         run parameters that depend on them (such as a sweep narrowed by the qid's
         frequency window) are recorded as measured, and then keeps the run parameters
-        recorded for the qid. A contract 1.0 batch task records no inputs for the qid,
-        only its run parameters.
+        recorded for the qid. A runner that resolves no inputs records only the qid's
+        run parameters.
         """
-        runner.prepare_inputs(backend, qid)
+        runner.resolve_inputs(backend, qid)
         inputs = runner.input_parameters(qid)
         if inputs is not None:
+            revalidate_input_parameters(inputs)
             self.state_manager.put_input_parameters(
                 task.get_name(), dict(inputs), task.get_task_type(), qid
             )
@@ -314,7 +360,7 @@ class TaskParameterResolver:
         return run_params
 
     def record_post_batch_run_parameters(
-        self, task: "TaskProtocol", runner: "TaskBatchRunner", qids: list[str]
+        self, task: "TaskProtocol", runner: "BatchRunner", qids: list[str]
     ) -> None:
         """Re-record the qids whose run parameters the batch run changed.
 

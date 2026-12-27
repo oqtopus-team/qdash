@@ -2,20 +2,22 @@
 
 from __future__ import annotations
 
+import math
+from types import MappingProxyType
+
 import fake_emulator
 import plotly.graph_objects as go
 import pytest
 
 from qdash.plugin_sdk import BaseTask
-from qdash_qibocal_emulator.tasks import (
-    ALL_TASKS,
-    ONE_QUBIT_COARSE_TASKS,
+from qdash_qibocal_emulator.tasks.base import QibocalEmulatorTask
+from qdash_qibocal_emulator.tasks.one_qubit_coarse import (
     CheckQubitSpectroscopy,
     CheckRabi,
     CheckResonatorSpectroscopy,
     CheckT1,
-    QibocalEmulatorTask,
 )
+from qdash_qibocal_emulator.tasks.registry import ALL_TASKS, ONE_QUBIT_COARSE_TASKS
 
 QID = "0"
 CHAIN = (CheckResonatorSpectroscopy, CheckQubitSpectroscopy, CheckRabi, CheckT1)
@@ -24,10 +26,10 @@ CHAIN = (CheckResonatorSpectroscopy, CheckQubitSpectroscopy, CheckRabi, CheckT1)
 def execute(task_class, backend, store, qid=QID, params=None):
     """Run one task the way TaskExecutor does and publish its outputs to the store."""
     task = task_class(params)
-    task.preprocess(backend, qid)
+    task.resolve_inputs(backend, qid)
     task.prepare_run(backend, qid)
     run_result = task.run(backend, qid)
-    result = task.postprocess(backend, "exec-1", run_result, qid)
+    result = task.postprocess(backend, qid, run_result)
     if result.validation_error is None:
         store.publish(qid, result.output_parameters)
     return task, result
@@ -137,24 +139,24 @@ def test_stored_inputs_convert_to_the_declared_unit(make_backend, sessions, stor
     assert result.validation_error is None
 
 
-def test_a_missing_required_input_fails_preprocess(make_backend, store):
+def test_a_missing_required_input_fails_resolve_inputs(make_backend, store):
     task = CheckRabi()
     store.data[QID] = {"readout_frequency": {"value": 7.25, "unit": "GHz"}}
     with pytest.raises(ValueError, match="'qubit_frequency' was not found"):
-        task.preprocess(make_backend(), QID)
+        task.resolve_inputs(make_backend(), QID)
 
 
-def test_an_incompatible_stored_unit_fails_preprocess(make_backend, store):
+def test_an_incompatible_stored_unit_fails_resolve_inputs(make_backend, store):
     store.data[QID] = {"readout_frequency": {"value": 7.25, "unit": "ns"}}
     with pytest.raises(ValueError, match="does not convert"):
-        CheckQubitSpectroscopy().preprocess(make_backend(), QID)
+        CheckQubitSpectroscopy().resolve_inputs(make_backend(), QID)
 
 
 def test_a_snapshot_keeps_its_inputs(make_backend, store):
     task = CheckQubitSpectroscopy()
     task.input_parameters["readout_frequency"].value = 7.3
     task.input_parameters_from_snapshot = True
-    task.preprocess(make_backend(), QID)
+    task.resolve_inputs(make_backend(), QID)
     assert task.input_parameters["readout_frequency"].value == 7.3
 
 
@@ -169,6 +171,126 @@ def test_run_overrides_reach_the_protocol_in_qibocal_units(make_backend, session
     parameters = sessions[0].runs[-1][2]
     assert parameters["frequency"] == pytest.approx((7.2e9, 7.3e9, 1e6))
     assert parameters["nshots"] == 64
+
+
+@pytest.mark.parametrize(
+    ("task_class", "run"),
+    [
+        (CheckResonatorSpectroscopy, {"frequency_range": [7.2, math.inf, 0.001]}),
+        (CheckQubitSpectroscopy, {"frequency_range": [5.0, 5.2, math.nan]}),
+        (CheckRabi, {"amplitude_range": [0.0, math.inf, 0.01]}),
+        (CheckT1, {"delay_range": [0, math.inf, 1_000]}),
+    ],
+)
+def test_prepare_run_fails_fast_on_invalid_run_parameters(
+    task_class, run, make_backend, sessions, store
+):
+    store.data[QID] = {
+        "readout_frequency": {"value": 7.25, "error": None, "unit": "GHz"},
+        "qubit_frequency": {"value": 5.1, "error": None, "unit": "GHz"},
+        "pi_amplitude": {"value": 0.2, "error": None, "unit": "a.u."},
+        "pi_duration": {"value": 40.0, "error": None, "unit": "ns"},
+    }
+    backend = make_backend()
+    task = task_class({"run": run})
+    task.resolve_inputs(backend, QID)
+
+    with pytest.raises(ValueError, match="has a non-finite bound"):
+        task.prepare_run(backend, QID)
+
+    assert all(session.applied == [] for session in sessions)
+    assert all(session.runs == [] for session in sessions)
+
+
+@pytest.mark.parametrize("value_type", ["np.linspace", "np.logspace", "list"])
+def test_a_sweep_without_a_step_is_refused_instead_of_sent_as_one(value_type):
+    task = CheckT1({"run": {"delay_range": {"value": [16, 200_000, 51], "value_type": value_type}}})
+
+    with pytest.raises(ValueError, match="needs a \\[start, stop, step\\] sweep"):
+        task.build_request()
+
+
+def test_a_range_sweep_is_accepted():
+    task = CheckT1({"run": {"delay_range": {"value": [16, 2_016, 100], "value_type": "range"}}})
+
+    parameters = task.build_request().parameters
+
+    assert parameters["delay_before_readout_step"] == 100
+
+
+@pytest.mark.parametrize("bounds", [[16, 2_000, 0.5], [16.5, 2_000, 100]])
+def test_t1_refuses_fractional_delay_bounds_instead_of_truncating_them(bounds):
+    task = CheckT1({"run": {"delay_range": bounds}})
+
+    with pytest.raises(ValueError, match="needs whole-number bounds"):
+        task.build_request()
+
+
+@pytest.mark.parametrize("step", [0, -100])
+def test_a_sweep_needs_a_positive_step(step):
+    task = CheckT1({"run": {"delay_range": [16, 2_000, step]}})
+
+    with pytest.raises(ValueError, match="needs a positive step"):
+        task.build_request()
+
+
+def test_a_snapshot_without_the_sweep_falls_back_to_its_declared_default():
+    task = CheckT1()
+    del task.run_parameters["delay_range"]
+
+    parameters = task.build_request().parameters
+
+    assert CheckT1.run_spec["delay_range"].default == (16, 200_000, 4_000)
+    assert (
+        parameters["delay_before_readout_start"],
+        parameters["delay_before_readout_end"],
+        parameters["delay_before_readout_step"],
+    ) == (16, 200_000, 4_000)
+
+
+@pytest.mark.parametrize("bounds", [[16, 2_000, True], [False, 2_000, 100], [True, 2_000, 100]])
+@pytest.mark.parametrize("recorded_as_model", [True, False])
+def test_a_snapshot_with_a_boolean_bound_is_refused_before_replay(bounds, recorded_as_model):
+    recorded = {"value": bounds, "value_type": "np.arange"} if recorded_as_model else bounds
+
+    with pytest.raises(ValueError, match="has a boolean bound"):
+        CheckT1().validate_run_snapshot({"delay_range": recorded, "shots": {"value": 64}})
+
+
+@pytest.mark.parametrize(
+    ("recorded", "message"),
+    [
+        ({"value": [16, 2_000, 51], "value_type": "np.linspace"}, "sweep"),
+        ({"value": [16, math.inf, 100], "value_type": "np.arange"}, "non-finite bound"),
+        ({"value": [16, 2_000, 0], "value_type": "np.arange"}, "positive step"),
+    ],
+)
+def test_a_snapshot_with_an_unusable_sweep_is_refused_before_replay(recorded, message):
+    with pytest.raises(ValueError, match=message):
+        CheckT1().validate_run_snapshot({"delay_range": recorded})
+
+
+@pytest.mark.parametrize(
+    "snapshot",
+    [
+        {},
+        {"shots": {"value": 64}},
+        {"delay_range": {"value": [16, 2_000, 100], "value_type": "np.arange"}},
+        {"delay_range": [16, 2_000, 100]},
+        {"frequency_range": {"value": None, "value_type": "np.arange"}},
+    ],
+)
+def test_a_replayable_snapshot_is_accepted(snapshot):
+    CheckT1().validate_run_snapshot(snapshot)
+    CheckQubitSpectroscopy().validate_run_snapshot(snapshot)
+
+
+def test_build_request_names_the_protocol_and_keeps_its_parameters_read_only():
+    request = CheckRabi({"run": {"shots": 64}}).build_request()
+
+    assert request.protocol == CheckRabi.protocol
+    assert request.parameters["nshots"] == 64
+    assert isinstance(request.parameters, MappingProxyType)
 
 
 @pytest.mark.parametrize("task_class", CHAIN)
@@ -256,10 +378,10 @@ def test_each_task_exports_its_acquired_data_before_the_fit(make_backend, store,
         "pi_duration": {"value": 40.0, "error": None, "unit": "ns"},
     }
     task = task_class()
-    task.preprocess(backend, QID)
+    task.resolve_inputs(backend, QID)
     task.prepare_run(backend, QID)
 
-    (raw,) = task.extract_raw_data(task.run(backend, QID))
+    (raw,) = task.extract_raw_data(backend, QID, task.run(backend, QID))
 
     assert raw.target == "0"
     assert raw.source_type == f"qibocal.{task_class.protocol}"
@@ -269,13 +391,15 @@ def test_each_task_exports_its_acquired_data_before_the_fit(make_backend, store,
     assert raw.data.size > 1
 
 
-def test_a_run_without_one_recorded_target_exports_no_raw_data():
+def test_a_run_without_one_recorded_target_exports_no_raw_data(make_backend):
     from qdash.plugin_sdk import RunResult
     from qdash_qibocal_emulator.backend import ProtocolOutput
 
     output = ProtocolOutput(results=None, data=None)
 
-    assert CheckRabi().extract_raw_data(RunResult(raw_result=output)) == []
+    run_result = RunResult(raw_result=output)
+
+    assert CheckRabi().extract_raw_data(make_backend(), QID, run_result) == []
 
 
 def test_polar_complex_inverts_qibocal_phase_without_swapping_i_and_q():

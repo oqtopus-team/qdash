@@ -2,6 +2,7 @@ import logging
 from collections.abc import Mapping
 from typing import Any, ClassVar, cast
 
+import numpy as np
 import plotly.graph_objects as go
 from qubex.contrib.experiment import estimate_qubit_frequency_from_chevron
 from qubex.experiment.experiment_constants import DEFAULT_INTERVAL, DEFAULT_SHOTS
@@ -126,7 +127,7 @@ class CheckChevron(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
@@ -198,10 +199,6 @@ class CheckChevron(QubexTask):
             if frequency_value_error is None
             else None
         )
-        self.output_parameters["qubit_frequency"].value = resonant_frequency_value
-        self.output_parameters["control_amplitude"].value = target_control_amplitude
-        output_parameters = self.attach_execution_id(execution_id)
-
         figures_map = getattr(result, "figures", None)
         figures: list[go.Figure] = []
         if isinstance(figures_map, Mapping):
@@ -234,11 +231,15 @@ class CheckChevron(QubexTask):
         )
         if validation_error is not None:
             run_logger(logger).error(validation_error)
-
-        return PostProcessResult(
-            output_parameters=output_parameters,
+            return self.reject(validation_error, figures=figures)
+        if resonant_frequency_value is None or target_control_amplitude is None:
+            raise RuntimeError("CheckChevron accepted a result without its outputs")
+        return self.accept(
+            outputs={
+                "qubit_frequency": resonant_frequency_value,
+                "control_amplitude": target_control_amplitude,
+            },
             figures=figures,
-            validation_error=validation_error,
         )
 
     @override
@@ -274,10 +275,10 @@ class CheckChevron(QubexTask):
                 targets=[label],
                 frequencies={label: control_frequency},
                 amplitudes={label: control_amplitude},
-                detuning_range=self.run_parameters["detuning_range"].get_value(),
-                time_range=self.run_parameters["time_range"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                detuning_range=np.asarray(self.run_sweep("detuning_range")),
+                time_range=np.asarray(self.run_sweep("time_range")),
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_float("interval"),
                 plot=False,
                 save_image=False,
             )

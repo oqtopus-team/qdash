@@ -21,6 +21,7 @@ from qdash.plugin_sdk import (
 )
 from qdash_qibocal_emulator.tasks import params
 from qdash_qibocal_emulator.tasks.base import (
+    ProtocolRequest,
     QibocalEmulatorTask,
     finite_or_none,
     fitted_entry,
@@ -87,11 +88,9 @@ class CheckT1(QibocalEmulatorTask):
     )
 
     @override
-    def run(self, backend: BaseBackend, qid: str) -> RunResult:
-        start, stop, step = (int(v) for v in self.run_bounds("delay_range"))
-        return self.run_protocol(
-            backend,
-            qid,
+    def build_request(self) -> ProtocolRequest:
+        start, stop, step = self.integer_run_bounds("delay_range")
+        return self.protocol_request(
             {
                 "delay_before_readout_start": start,
                 "delay_before_readout_end": stop,
@@ -99,6 +98,10 @@ class CheckT1(QibocalEmulatorTask):
                 "nshots": self.run_int("shots"),
             },
         )
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        return self.run_protocol(backend, qid, self.build_request())
 
     @override
     def pre_fit_raw_data(self, output: ProtocolOutput, target: QubitTarget) -> PreFitRawData:
@@ -110,7 +113,7 @@ class CheckT1(QibocalEmulatorTask):
 
     @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         output = self.protocol_output(run_result)
         target = self.qibocal_backend(backend).target(qid)
@@ -134,4 +137,4 @@ class CheckT1(QibocalEmulatorTask):
         if t1_ns is None or t1_ns <= 0:
             return self.reject(f"T1 fit failed for qid={qid}", figures=[figure])
         t1_err_us = None if t1_err_ns is None else ns_to_us(t1_err_ns)
-        return self.accept(outputs={"t1": (ns_to_us(t1_ns), t1_err_us)}, figures=[figure])
+        return self.accept(outputs={params.t1: (ns_to_us(t1_ns), t1_err_us)}, figures=[figure])

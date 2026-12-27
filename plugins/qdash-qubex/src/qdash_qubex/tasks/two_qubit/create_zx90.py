@@ -162,12 +162,6 @@ class CreateZX90(QubexTask):
     )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
-        "shots": RunParameterSpec(
-            unit=Unit.au,
-            value_type="int",
-            default=CALIBRATION_SHOTS,
-            description="Number of shots",
-        ),
         "interval": RunParameterSpec(
             unit=Unit.ns,
             value_type="int",
@@ -236,6 +230,12 @@ class CreateZX90(QubexTask):
                 "or lengthens it on retry. Unset uses the Qubex default (1.05)."
             ),
         ),
+        "shots": RunParameterSpec(
+            unit=Unit.au,
+            value_type="int",
+            default=CALIBRATION_SHOTS,
+            description="Number of shots",
+        ),
     }
 
     # Input parameters from control and target qubits
@@ -301,12 +301,13 @@ class CreateZX90(QubexTask):
         params.cr_ramptime.role("coupling"),
     )
 
+    @override
     def get_progress_plan(self) -> ProgressPlan:
         """Return the progress range emitted by Qubex ZX90 calibration."""
         return ProgressPlan(3, 4)
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, backend: QubexBackend, qid: str, run_result: RunResult) -> list[Any]:
         """Return each measured amplitude scan for saving before postprocess."""
         result = run_result.raw_result
         artifacts = (
@@ -322,7 +323,7 @@ class CreateZX90(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Check the stored fit, build the gate, and publish or put the CR entry back.
 
@@ -336,7 +337,7 @@ class CreateZX90(QubexTask):
             raise result["error"]
         exp = self.get_experiment(backend)
         try:
-            return self._publish(backend, exp, execution_id, result, qid)
+            return self._publish(backend, exp, result, qid)
         except BaseException:
             put_back_cr_entry(exp.calib_note, result["label"], result["previous_cr_entry"])
             raise
@@ -389,20 +390,16 @@ class CreateZX90(QubexTask):
         self,
         backend: QubexBackend,
         exp: Any,
-        execution_id: str,
         result: dict[str, Any],
         qid: str,
     ) -> PostProcessResult:
         values = self._fit_values(exp, result)
-        for name in _CR_OUTPUT_NAMES:
-            self.output_parameters[name].value = values[name]
-        output_parameters = self.attach_execution_id(execution_id)
         nonnegative = {"cr_duration", "zx90_gate_time"}
         validation_error = first_validation_error(
             values["rejection"],
             *(
                 finite_value_error(
-                    self.output_parameters[name].value,
+                    values[name],
                     f"CreateZX90 {name} for {qid}",
                     minimum=0.0 if name in nonnegative else None,
                 )
@@ -426,11 +423,11 @@ class CreateZX90(QubexTask):
         missing = [key for key in _FIT_FIGURE_KEYS if result.get(key) is None]
         if missing and not figure_warnings:
             figure_warnings.append(missing_figures_warning(self.name, qid, missing))
-        return PostProcessResult(
-            output_parameters=output_parameters,
+        if validation_error is not None:
+            return self.reject(validation_error, figures=figures, warnings=figure_warnings)
+        return self.accept(
+            outputs={name: values[name] for name in _CR_OUTPUT_NAMES},
             figures=figures,
-            raw_data=[],
-            validation_error=validation_error,
             warnings=figure_warnings,
         )
 
@@ -546,8 +543,8 @@ class CreateZX90(QubexTask):
         x180 = {control: exp.drag_pi_pulse[control]}
         kwargs.update(
             x180=x180,
-            n_shots=self.run_parameters["shots"].get_value(),
-            shot_interval=self.run_parameters["interval"].get_value(),
+            n_shots=self.run_int("shots"),
+            shot_interval=self.run_int("interval"),
         )
 
         rough_figures: list[Any] = []

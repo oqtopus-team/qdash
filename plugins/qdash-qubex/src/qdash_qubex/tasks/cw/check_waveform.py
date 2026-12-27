@@ -77,27 +77,25 @@ class CheckWaveform(QubexTask):
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
 
-    def _optional_run_parameter(self, name: str) -> Any:
-        parameter = self.run_parameters[name]
-        if parameter.value is None:
-            return None
-        return parameter.get_value()
+    def _blank_or_int(self, name: str) -> int | None:
+        """Integer run parameter ``name``, or None when blank so Qubex uses its default."""
+        return None if self._run_model(name).value is None else self.run_int(name)
 
     def _check_waveform(self, backend: QubexBackend, targets: str | list[str]) -> Any:
         exp = self.get_experiment(backend)
         return exp.check_waveform(
             targets=targets,
-            n_shots=self._optional_run_parameter("shots"),
-            shot_interval=self._optional_run_parameter("interval"),
-            readout_amplitude=self._optional_run_parameter("readout_amplitude"),
-            readout_duration=self._optional_run_parameter("readout_duration"),
-            readout_pre_margin=self._optional_run_parameter("readout_pre_margin"),
-            readout_post_margin=self._optional_run_parameter("readout_post_margin"),
+            n_shots=self._blank_or_int("shots"),
+            shot_interval=self._blank_or_int("interval"),
+            readout_amplitude=self._run_optional_float("readout_amplitude"),
+            readout_duration=self._run_optional_float("readout_duration"),
+            readout_pre_margin=self._run_optional_float("readout_pre_margin"),
+            readout_post_margin=self._run_optional_float("readout_post_margin"),
         )
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Process the waveform check result."""
         label = self.get_qubit_label(backend, qid)
@@ -106,7 +104,7 @@ class CheckWaveform(QubexTask):
         if label in data and hasattr(data[label], "plot"):
             figure = data[label].plot(return_figure=True)
         figures = [figure] if figure is not None else []
-        return PostProcessResult(output_parameters={}, figures=figures)
+        return self.accept(figures=figures)
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
@@ -119,7 +117,7 @@ class CheckWaveform(QubexTask):
     @override
     def batch_runner(self) -> CallableBatchRunner:
         """Checks the waveforms of every batch qubit at once (see :meth:`_run_batch`)."""
-        return CallableBatchRunner(self._run_batch)
+        return CallableBatchRunner(self, self._run_batch)
 
     def _run_batch(self, backend: QubexBackend, qids: list[str]) -> RunResult:
         """Run the task for a batch of qubits."""

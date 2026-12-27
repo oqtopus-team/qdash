@@ -195,7 +195,7 @@ class CheckQubitSpectroscopy(QMTask):
     )
 
     @override
-    def program_request(self, qubit: str) -> QuaProgramRequest:
+    def build_request(self, qubit: str) -> QuaProgramRequest:
         """Validate the sweep and drive and return the qubit spectroscopy request.
 
         Raises:
@@ -210,7 +210,7 @@ class CheckQubitSpectroscopy(QMTask):
         (amplitude_scale,) = check_amplitude_scales(
             "amplitude_scale", (self.run_float("amplitude_scale"),)
         )
-        readout_hz = self.input_float("readout_frequency", unit=Unit.Hz)
+        readout_hz = self.inputs.get(params.readout_frequency, unit=Unit.Hz)
         return QuaProgramRequest(
             name=PROGRAM_NAME,
             qubit=qubit,
@@ -238,8 +238,14 @@ class CheckQubitSpectroscopy(QMTask):
         return {**super().raw_axes(result), "frequency_hz": drive_frequency_axis_hz(result)}
 
     @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        qm_backend = self.qm_backend(backend)
+        request = self.build_request(qm_backend.resolve_qubit(qid))
+        return RunResult(raw_result=qm_backend.run_qua_program(request))
+
+    @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Fit the qubit resonance and store its frequency, or reject an untrustworthy fit."""
         result = self.program_result(run_result)
@@ -281,7 +287,7 @@ class CheckQubitSpectroscopy(QMTask):
         error = fit.errors["center"]
         return self.accept(
             outputs={
-                "qubit_frequency": (center_ghz, None if error is None else error / _HZ_PER_GHZ)
+                params.qubit_frequency: (center_ghz, None if error is None else error / _HZ_PER_GHZ)
             },
             figures=[figure],
             quality_metrics=quality,

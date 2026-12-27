@@ -13,7 +13,7 @@ from typing_extensions import override
 
 from qdash.plugin_sdk import (
     BeforeTaskRunHook,
-    ConfigPersistenceCapability,
+    ParameterExportCapability,
     SessionModeCapability,
     WiringCapability,
 )
@@ -55,21 +55,22 @@ class QubexEmulatorSessionMode(SessionModeCapability):
 
 
 @dataclass(frozen=True)
-class QubexEmulatorParamsFiles(ConfigPersistenceCapability):
+class QubexEmulatorParamsFiles(ParameterExportCapability):
     """Qubex-compatible parameter files the simulator reads; never synced with GitHub.
 
+    The backend offers no ``ConfigSyncCapability``, so runs on it never pull or push the
+    configuration repository.
+
     Attributes:
-        backend: The backend whose parameter files :meth:`create_params_updater` writes;
-            ``None`` on the class-level capability.
+        backend: The backend whose parameter files :meth:`create_params_updater` writes.
     """
 
-    supports_sync: bool = False
-    backend: QubexEmulatorBackend | None = None
+    backend: QubexEmulatorBackend
 
     @override
-    def create_params_updater(self, chip_id: str | None = None) -> QubexParamsUpdater | None:
+    def create_params_updater(self, chip_id: str | None = None) -> QubexParamsUpdater:
         """The backend's writer for the Qubex-compatible params files the simulator reads."""
-        return None if self.backend is None else self.backend.create_params_updater(chip_id)
+        return self.backend.create_params_updater(chip_id)
 
 
 @dataclass(frozen=True)

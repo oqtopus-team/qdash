@@ -242,6 +242,7 @@ def test_run_falls_back_to_plain_pi_when_drag_is_unavailable_or_incomplete(
         ("shots", 0, "shots must be positive"),
         ("interval", float("inf"), "interval must be finite and positive"),
         ("pi_pulse_pattern", "invalid", "pi_pulse_pattern must be one of"),
+        ("pi_pulse_pattern", None, "pi_pulse_pattern must be one of"),
     ],
 )
 def test_run_rejects_invalid_options(
@@ -266,12 +267,7 @@ def test_postprocess_returns_summary_and_heatmap_when_one_fit_succeeds() -> None
     """One finite fit should make the task successful and retain both result figures."""
     raw_result = _result()
 
-    processed = _task().postprocess(
-        cast("Any", object()),
-        "exec",
-        RunResult(raw_result=raw_result),
-        "0",
-    )
+    processed = _task().postprocess(cast("Any", object()), "0", RunResult(raw_result=raw_result))
 
     assert processed.output_parameters == {}
     assert processed.figures == [
@@ -285,12 +281,7 @@ def test_postprocess_fails_when_every_fit_fails_but_keeps_figures() -> None:
     """All failed fits should fail the task without discarding diagnostic figures."""
     raw_result = _result(all_fits_failed=True)
 
-    processed = _task().postprocess(
-        cast("Any", object()),
-        "exec",
-        RunResult(raw_result=raw_result),
-        "0",
-    )
+    processed = _task().postprocess(cast("Any", object()), "0", RunResult(raw_result=raw_result))
 
     assert len(processed.figures) == 2
     assert processed.validation_error == "CPMG fit failed at all frequencies for Q00."
@@ -298,7 +289,9 @@ def test_postprocess_fails_when_every_fit_fails_but_keeps_figures() -> None:
 
 def test_extract_raw_data_round_trips_reanalysis_payload(tmp_path: Any) -> None:
     """The NetCDF artifact should retain matrices, measured curves, and fit diagnostics."""
-    artifact = _task().extract_raw_data(RunResult(raw_result=_result()))[0]
+    artifact = _task().extract_raw_data(
+        cast("Any", object()), "0", RunResult(raw_result=_result())
+    )[0]
 
     assert isinstance(artifact, CPMGNoiseSpectroscopyData)
     path = tmp_path / "cpmg_noise_spectroscopy.nc"
@@ -342,7 +335,9 @@ def test_extract_raw_data_preserves_every_repeat(tmp_path: Any) -> None:
         }
     )
 
-    artifact = _task().extract_raw_data(RunResult(raw_result=raw_result))[0]
+    artifact = _task().extract_raw_data(
+        cast("Any", object()), "0", RunResult(raw_result=raw_result)
+    )[0]
     path = tmp_path / "cpmg_noise_spectroscopy_repeats.nc"
     artifact.save_netcdf(path)
     loaded = CPMGNoiseSpectroscopyData.load_netcdf(path)

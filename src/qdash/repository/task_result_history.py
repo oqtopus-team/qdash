@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, TypeAlias, 
 
 from pydantic import BaseModel, Field
 
+from qdash.common.config.path_resolver import to_portable_calib_data_paths
 from qdash.common.units.metrics import (
     can_convert_metric_unit,
     convert_metric_value,
@@ -332,7 +333,7 @@ class MongoTaskResultHistoryRepository:
         """Store the task's saved raw data paths without touching the rest of its record."""
         TaskResultHistoryDocument.get_collection().update_one(
             {"project_id": project_id, "task_id": task_id},
-            {"$set": {"raw_data_path": list(raw_data_path)}},
+            {"$set": {"raw_data_path": to_portable_calib_data_paths(raw_data_path)}},
         )
 
     def find_latest_by_chip_and_qids(

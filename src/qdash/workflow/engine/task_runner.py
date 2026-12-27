@@ -95,7 +95,7 @@ def execute_dynamic_task_batch_service(
     task_name = task_instance.get_name()
 
     try:
-        # Execute once via batch_run so the backend can build one hardware-aware
+        # Execute once via its batch runner so the backend can build one hardware-aware
         # experiment for the whole qid group.
         returned, _results = task_context.executor.execute_batch(
             task=task_instance,

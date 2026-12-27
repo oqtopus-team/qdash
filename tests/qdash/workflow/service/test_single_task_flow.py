@@ -83,12 +83,12 @@ def _session(sessions: type[RecordingSession]) -> RecordingSession:
 
 @pytest.mark.parametrize("persist", [False, True])
 @pytest.mark.parametrize("enabled", [False, True])
-@pytest.mark.parametrize("force", [False, True])
+@pytest.mark.parametrize("legacy_update_params", [False, True])
 @pytest.mark.parametrize("backend", ["qubex", "qubex_emulator"])
 def test_single_task_publication_follows_persistence_and_integration(
-    monkeypatch, sessions, persist, enabled, force, backend
+    monkeypatch, sessions, persist, enabled, legacy_update_params, backend
 ):
-    """Task saves publish without forcing rejected calibration values into YAML."""
+    """Publication follows write-back alone; the legacy ``update_params`` is accepted and ignored."""
     from qdash.workflow.service._internal.flows.single_task_flow import single_task_executor
 
     monkeypatch.setattr(
@@ -103,7 +103,7 @@ def test_single_task_publication_follows_persistence_and_integration(
         task_name="CheckRabi",
         backend_name=backend,
         update_calibration_parameters=persist,
-        update_params=force,
+        update_params=legacy_update_params,
     )
 
     session = _session(sessions)
@@ -112,7 +112,6 @@ def test_single_task_publication_follows_persistence_and_integration(
     if enabled and backend == "qubex":
         assert settings.github.push.branch == "calibration"
     assert settings.task_defaults["CheckRabi"]["update_calibration_parameters"] is persist
-    assert settings.force_update_params is force
     assert settings.github.pull is (enabled and backend == "qubex")
     assert session.calls == [("CheckRabi", "0", None)]
     assert session.finished is True
@@ -139,7 +138,6 @@ def test_single_task_executor_owns_its_execution_and_reservation(monkeypatch, se
     assert session.execution_id is None  # Allocated when the Execution opens.
     assert session.settings.project_id == "project-1"
     assert session.settings.snapshot.execution_id == "exec-001"
-    assert session.settings.force_update_params is True
     assert session.finished is True
 
 

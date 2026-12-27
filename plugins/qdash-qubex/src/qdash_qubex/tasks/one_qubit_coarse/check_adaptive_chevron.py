@@ -110,6 +110,9 @@ class CheckAdaptiveChevron(QubexTask):
             greater_than_or_equal=CONTROL_AMPLITUDE_MIN, less_than_or_equal=CONTROL_AMPLITUDE_MAX
         ).with_description("Coarse control pulse amplitude"),
     )
+    # Kept as entries, in declared order: readout_duration comes from a shared helper; the
+    # threshold is read raw so an invalid value is rejected, and parse_retry_power_offsets
+    # raises ValueError for every invalid offset.
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
         "shots": RunParameterSpec(
@@ -183,13 +186,14 @@ class CheckAdaptiveChevron(QubexTask):
         ),
     )
 
+    @override
     def get_progress_plan(self) -> ProgressPlan:
         """Return the progress range emitted by the adaptive chevron attempts."""
         return ProgressPlan(2, 4)
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
@@ -202,23 +206,20 @@ class CheckAdaptiveChevron(QubexTask):
         resonant_frequency_value, target_amplitude_value = fitted_outputs(
             result, label, amplitude_bounds=(CONTROL_AMPLITUDE_MIN, CONTROL_AMPLITUDE_MAX)
         )
-        # A batch postprocesses every qid with this one task, so build fresh outputs.
-        output_parameters = self.build_output_parameters(
-            execution_id,
-            {
-                "qubit_frequency": resonant_frequency_value,
-                "control_amplitude": target_amplitude_value,
-            },
-        )
-
         figures = build_figures(result, label, resonant_frequency_value)
         validation_error = self._validation_error(result, label)
         if validation_error is not None:
             run_logger(logger).error(validation_error)
-        return PostProcessResult(
-            output_parameters=output_parameters,
+            return self.reject(validation_error, figures=figures)
+        if resonant_frequency_value is None or target_amplitude_value is None:
+            raise RuntimeError("CheckAdaptiveChevron accepted a result without its outputs")
+        # accept() builds fresh outputs, so a batch's qids never share one model.
+        return self.accept(
+            outputs={
+                "qubit_frequency": resonant_frequency_value,
+                "control_amplitude": target_amplitude_value,
+            },
             figures=figures,
-            validation_error=validation_error,
         )
 
     @override
@@ -303,12 +304,16 @@ class CheckAdaptiveChevron(QubexTask):
                 self.run_parameters[name] = self.run_spec[name].create_model()
         record_default_max_readout_span(
             self.run_parameters,
-            multiplexed=bool(self._run_value("multiplex_qubits")),
+            multiplexed=self.run_bool("multiplex_qubits"),
             get_exp=lambda: self.get_experiment(backend),
         )
 
     def _retry_power_offsets_db(self) -> list[float]:
-        return parse_retry_power_offsets(self._run_value("retry_power_offsets_db"))
+        try:
+            offsets = self._run_float_list("retry_power_offsets_db")
+        except TypeError as err:
+            raise ValueError(str(err)) from err
+        return parse_retry_power_offsets(offsets)
 
     def _validation_error(self, result: Mapping[str, Any], label: str) -> str | None:
         """The first reason ``result`` cannot be accepted, or None when it passes."""
@@ -330,8 +335,8 @@ class CheckAdaptiveChevron(QubexTask):
                 targets=[label],
                 frequencies={label: qubit_frequency},
                 amplitudes={label: control_amplitude},
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_float("interval"),
                 target_amplitude_scale_bounds=target_amplitude_scale_bounds(control_amplitude),
                 plot=False,
                 save_image=False,
@@ -344,13 +349,13 @@ class CheckAdaptiveChevron(QubexTask):
     @override
     def batch_runner(self) -> CallableBatchRunner:
         """Measures a batch together with :meth:`_run_batch`."""
-        return CallableBatchRunner(self._run_batch)
+        return CallableBatchRunner(self, self._run_batch)
 
     def _run_batch(self, backend: QubexBackend, qids: list[str]) -> RunResult:
         """Measure ``qids`` together, retrying only the qubits that fail validation.
 
         Each qubit's inputs come from its stored calibration, as ``run`` resolves
-        them in preprocess. With ``multiplex_qubits`` the qubits of each MUX are
+        them in resolve_inputs. With ``multiplex_qubits`` the qubits of each MUX are
         measured by ``multiplexed_adaptive_chevron``, the same readout group of every
         MUX at once; otherwise each qubit runs the
         Qubex adaptive chevron on its own. A drive-power retry
@@ -372,7 +377,7 @@ class CheckAdaptiveChevron(QubexTask):
         units, qid_slots = measurement_units(
             backend,
             [qid for qid in qids if labels[qid] in inputs],
-            multiplex=bool(self._run_value("multiplex_qubits")),
+            multiplex=self.run_bool("multiplex_qubits"),
         )
         unit_labels = [[labels[qid] for qid in unit] for unit in units]
         slots = {labels[qid]: slot for qid, slot in qid_slots.items()}
@@ -448,7 +453,7 @@ class CheckAdaptiveChevron(QubexTask):
             for active in ([label for label in unit if label in amplitudes] for unit in units)
             if active
         ]
-        if self._run_value("multiplex_qubits"):
+        if self.run_bool("multiplex_qubits"):
             if active_units:
                 result = self._run_multiplexed(exp, active_units, inputs, amplitudes, slots)
                 merged["readout_groups"].extend(result["readout_groups"])
@@ -492,11 +497,11 @@ class CheckAdaptiveChevron(QubexTask):
                 mux_slots={label: slots[label] for label in labels if label in slots} or None,
                 mux_units=mux_units,
                 max_readout_span_ghz=max_readout_span_ghz(
-                    self._run_value("max_readout_span_ghz"), exp
+                    self._run_optional_float("max_readout_span_ghz"), exp
                 ),
-                allow_adjacent=bool(self._run_value("allow_adjacent_multiplex")),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                allow_adjacent=self.run_bool("allow_adjacent_multiplex"),
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_float("interval"),
                 plot=False,
                 save_image=False,
             )

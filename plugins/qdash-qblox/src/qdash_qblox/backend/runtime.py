@@ -15,7 +15,7 @@
   anything from ``qblox_scheduler``; the provenance records that no schedule executed.
 
 ``qblox_scheduler`` and the device-element modules are imported only inside
-:func:`open_runner`, so this module imports without the ``backend`` extra.
+:func:`open_runner`, so this module imports without the ``worker`` extra.
 """
 
 from __future__ import annotations
@@ -48,8 +48,8 @@ if TYPE_CHECKING:
 
 MISSING_QBLOX_MESSAGE: Final = (
     "The qblox backend needs qblox-scheduler to run schedules. Install the plugin with its "
-    "backend extra into the QDash worker environment: "
-    "`uv pip install -e 'plugins/qdash-qblox[backend]'`."
+    "worker extra into the QDash worker environment: "
+    "`uv pip install -e 'plugins/qdash-qblox[worker]'`."
 )
 
 

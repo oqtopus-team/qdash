@@ -2,6 +2,7 @@
 
 import importlib.util
 import sys
+import tomllib
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -216,6 +217,56 @@ def test_a_mixed_change_runs_each_check_once() -> None:
     ]
 
 
+def test_dockerfile_changes_run_hadolint_on_the_remaining_dockerfiles() -> None:
+    commands = _commands(
+        ["Dockerfile", "plugins/qdash-qm/Dockerfile.api", "ui/Dockerfile", "compose.yaml"],
+        deleted=frozenset({"ui/Dockerfile"}),
+    )
+
+    assert commands["hadolint"] == ("hadolint", "Dockerfile", "plugins/qdash-qm/Dockerfile.api")
+
+
+def test_a_hadolint_policy_change_lints_every_tracked_and_changed_dockerfile() -> None:
+    tracked = ["Dockerfile", "ui/Dockerfile", "plugins/qdash-qm/Dockerfile.api"]
+    files = [".hadolint.yaml", "Dockerfile", "plugins/new/Dockerfile"]
+    every = set(files) | set(tracked)
+
+    plan = cf.build_plan(files, every.__contains__, lambda: XDIST, tracked)
+
+    assert {step.title: step.command for step in plan.steps} == {
+        "hadolint": (
+            "hadolint",
+            "Dockerfile",
+            "plugins/new/Dockerfile",
+            "plugins/qdash-qm/Dockerfile.api",
+            "ui/Dockerfile",
+        )
+    }
+
+
+def test_tracked_dockerfiles_use_the_pathspecs_of_task_lint_dockerfiles() -> None:
+    git = _git(
+        {"ls-files -z -- " + " ".join(cf.DOCKERFILE_PATHSPECS): (0, "Dockerfile\0ui/Dockerfile\0")}
+    )
+
+    assert cf.tracked_dockerfiles(git) == ["Dockerfile", "ui/Dockerfile"]
+    taskfile = (ROOT / "Taskfile.yaml").read_text()
+    assert (
+        " ".join(f"'{spec}'" if "*" in spec else spec for spec in cf.DOCKERFILE_PATHSPECS)
+        in taskfile
+    )
+
+
+def test_main_lints_tracked_dockerfiles_when_the_hadolint_policy_changes(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cf, "changed_files", lambda _base, _git: ([".hadolint.yaml"], []))
+    monkeypatch.setattr(cf, "tracked_dockerfiles", lambda _git: ["Dockerfile"])
+
+    assert cf.main(["--dry-run"]) == 0
+    assert "hadolint Dockerfile" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize(
     "files", [[], ["docs/src/content/docs/developer-guide/development-flow.mdx", "README.md"]]
 )
@@ -368,3 +419,277 @@ def test_typecheck_roots_match_task_ci_typecheck() -> None:
     command = next(line for line in block.splitlines() if "uv run ty check" in line)
 
     assert tuple(command.split("uv run ty check", 1)[1].split()) == cf.TYPECHECK_ROOTS
+
+
+def test_every_package_the_qdash_wheel_ships_beside_qdash_is_type_checked() -> None:
+    """A package the wheel ships beside src/qdash would need its own type check root."""
+    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    shipped = pyproject["tool"]["hatch"]["build"]["targets"]["wheel"]["only-include"]
+    beside = [path for path in shipped if path.startswith("src/") and "/qdash/" not in path]
+    assert [path for path in beside if path not in cf.TYPECHECK_ROOTS] == []
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "uv.lock",
+        "src/qdash/api/routers/jobs.py",
+        "src/qdash/api/schemas/jobs.py",
+        "src/qdash/common/plugins/registry.py",
+        "sdks/plugin-python/src/qdash/plugin_sdk/events.py",
+        "plugins/qdash-qubex/pyproject.toml",
+        "plugins/new-backend/src/plugin.py",
+        "src/qdash/workflow/backends/adapters.py",
+        "tests/qdash/runtime/conftest.py",
+        "ui/src/client/jobs.ts",
+        "unknown",
+    ],
+)
+def test_any_unknown_path_selects_the_locked_full_check(
+    path: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cf, "_git", lambda args: (0, f"ui/src/app.tsx\0{path}\0", ""))
+    assert cf.main(["--push", "host", "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert "mise run check-full" in out
+    assert "task ci-ui" not in out
+    tasks = tomllib.loads((ROOT / "mise.toml").read_text())["tasks"]
+    assert not tasks["check"].get("lock")
+    assert tasks["check-full"]["lock"] and tasks["check-full"]["run"] == "task check"
+    assert cf.main(["--push", "container", "--dry-run"]) == 0
+    assert "task check" in capsys.readouterr().out
+
+
+def test_push_unions_branch_index_and_worktree_and_scans_once(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def git(args: list[str]) -> tuple[int, str, str]:
+        assert args[0] != "ls-files"
+        if args[0] == "rev-parse":
+            return 0, "sha", ""
+        assert "--no-renames" in args
+        if args[-1] == "origin/main...HEAD":
+            return 0, "ui/src/app.tsx\0src/qdash/api/services/jobs.py\0", ""
+        if args[-1] == "--cached":
+            return 0, "tests/qdash/runtime/test_cli.py\0docs/src/content/docs/a.mdx\0", ""
+        return 0, "src/qdash/workflow/engine/job.py\0", ""
+
+    monkeypatch.setenv("LEAKS_BASE", "origin/main")
+    monkeypatch.setenv("QDASH_CHECK_PROFILE", "low")
+    monkeypatch.setattr(cf, "_git", git)
+    monkeypatch.setattr(cf, "_xdist_args", lambda: XDIST)
+    assert cf.main(["--push", "host", "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert "plugins/" not in out
+    for command in (
+        "task scan-leaks-local",
+        "task ci-typecheck",
+        "uv run pytest",
+        "tests/qdash/runtime",
+        "tests/qdash/api",
+        "tests/qdash/workflow",
+        "tests/compatibility",
+        "task check-plugin-sdk-api",
+        "task ci-ui",
+        "task check-docs check-docs-links",
+    ):
+        assert out.count(command) == 1
+
+
+def test_push_stops_on_missing_base(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cf, "_git", lambda args: (1, "", ""))
+    assert cf.main(["--push", "host", "--dry-run"]) == 2
+
+
+def test_readme_push_propagates_scan_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("QDASH_CHECK_PROFILE", "low")
+    monkeypatch.setattr(cf, "_git", lambda args: (0, "README.md\0", ""))
+    ran = []
+
+    def fail(step: Any) -> int:
+        ran.append(step.command)
+        return 1
+
+    monkeypatch.setattr(cf, "_run_step", fail)
+    assert cf.main(["--push", "host"]) == 1
+    assert ran == [("task", "scan-leaks-local")]
+
+
+def test_full_gate_still_checks_changed_docs(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    paths = "Taskfile.yaml\0docs/src/content/docs/guide.mdx\0"
+    monkeypatch.setattr(cf, "_git", lambda args: (0, paths, ""))
+    assert cf.main(["--push", "host", "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert "mise run check-full" in out
+    assert "task check-docs check-docs-links" in out
+    assert "task scan-leaks-local" not in out
+
+
+@pytest.mark.parametrize("path", ["src/qdash/cli/main.py", "src/qdash/runtime/server.py"])
+def test_cli_and_runtime_changes_run_both_suites_and_their_guardrails(path: str) -> None:
+    area = cf.push_area(path)
+    assert area is not None
+    assert {
+        "tests/qdash/cli",
+        "tests/qdash/runtime",
+        "tests/infra/test_architecture_boundaries.py",
+        "tests/infra/test_runtime_config_scaffold_parity.py",
+        "tests/infra/test_runtime_parity.py",
+    }.issubset(cf.python_suites({area}))
+
+
+def test_push_rejects_a_different_base_from_the_scanner() -> None:
+    with pytest.raises(SystemExit, match="2"):
+        cf.main(["--push", "host", "--base", "origin/main"])
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "src/qdash/common/config/paths.py",
+        "src/qdash/repository/jobs.py",
+        "src/qdash/datamodel/jobs.py",
+    ],
+)
+def test_shared_core_covers_other_core_suites_once_without_plugin_tests(
+    source: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    paths = f"{source}\0src/qdash/workflow/engine/run_tracking.py\0"
+    monkeypatch.setattr(cf, "_git", lambda args: (0, paths, ""))
+    monkeypatch.setattr(cf, "_xdist_args", lambda: XDIST)
+    monkeypatch.setenv("QDASH_CHECK_PROFILE", "low")
+    assert cf.main(["--push", "host", "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert "task check-plugin-sdk-api" in out
+    assert "check-full" not in out
+    assert "plugins/" not in out
+    assert "tests/qdash/workflow" not in out
+    assert out.strip().endswith(" tests")
+
+
+@pytest.mark.parametrize(
+    ("plugin", "expected"),
+    [
+        ("qdash-qubex", {"qdash-qubex", "qdash-qubex-emulator"}),
+        ("qdash-qubex-emulator", {"qdash-qubex", "qdash-qubex-emulator"}),
+        ("qdash-slack", {"qdash-slack"}),
+        *((name, {name}) for name in sorted(cf.OFFLINE_PLUGINS)),
+    ],
+)
+def test_plugin_push_selects_dependent_suites_only(
+    plugin: str, expected: set[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cf, "_xdist_args", lambda: XDIST)
+    assert cf.push_area(f"plugins/{plugin}/src/plugin.py") == plugin
+    assert cf.push_area(f"plugins/{plugin}/tests/conftest.py") == plugin
+    plan = cf.affected_plan({plugin})
+    args = [arg for step in plan.steps for arg in step.command]
+    assert "tests/infra/test_plugin_boundary_guardrails.py" in args
+    assert "tests" not in args
+    assert {arg for arg in args if arg.endswith("/tests")} == {
+        f"plugins/{name}/tests" for name in expected
+    }
+    assert ("scripts/generate_task_catalog.py" in args) == (plugin in cf.QUBEX)
+    if plugin in cf.OFFLINE_PLUGINS:
+        assert f"PYTHONPATH=plugins/{plugin}/src" in args
+        assert "not real_backend" in args
+        assert "--no-sync" in args
+
+
+def test_mixed_plugin_and_core_changes_deduplicate_checks(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cf, "_xdist_args", lambda: XDIST)
+    plan = cf.affected_plan({"workflow", "qdash-slack", "qdash-qm", "qdash-qblox"})
+    args = [arg for step in plan.steps for arg in step.command]
+    assert args.count("tests/infra/test_plugin_boundary_guardrails.py") == 1
+    assert args.count("tests/qdash/workflow") == 1
+    assert args.count("plugins/qdash-slack/tests") == 1
+    assert args.count("pytest") == 3
+
+
+def test_full_gate_keeps_offline_plugins_outside_workspace(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    paths = "uv.lock\0plugins/qdash-qm/src/plugin.py\0plugins/qdash-laboneq/pyproject.toml\0"
+    monkeypatch.setattr(cf, "_git", lambda args: (0, paths, ""))
+    assert cf.main(["--push", "host", "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert "mise run check-full" in out
+    assert "plugins/qdash-qm/tests" in out
+    assert "plugins/qdash-laboneq/tests" in out
+
+
+def test_feature_plan_includes_unchanged_siblings_and_restores_ui_after_deletion(
+    tmp_path: Path,
+) -> None:
+    source = "ui/src/features/auth/Login.tsx"
+    directory = (tmp_path / source).parent
+    directory.mkdir(parents=True)
+    (directory / "Login.test.tsx").touch()
+    (directory / "other.test.ts").touch()
+    area = cf.push_area(source)
+    assert cf.ui_scope({area}, tmp_path) == ("all", [])
+    (tmp_path / source).touch()
+    assert cf.ui_scope({area}, tmp_path) == (
+        "related",
+        [
+            "src/features/auth/Login.test.tsx",
+            "src/features/auth/Login.tsx",
+            "src/features/auth/other.test.ts",
+        ],
+    )
+
+
+def test_mixed_typescript_and_ui_plan_keeps_both_areas() -> None:
+    plan = cf.affected_plan({"ui", "runtime-ts", "sdk-ts"})
+    assert [step.command for step in plan.steps] == [
+        ("task", "scan-leaks-local"),
+        ("task", "ci-ts-lint", "check-sdk-ts-package", "ci-pi-packages", "ci-agent-runtime"),
+        ("task", "ci-ui"),
+    ]
+
+
+def test_tach_keeps_transitive_and_changed_api_tests(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    service = "src/qdash/api/services/a.py"
+    direct = "tests/qdash/api/test_a.py"
+    indirect = "tests/qdash/api/test_router.py"
+    changed = "tests/qdash/api/test_other.py"
+    router = "src/qdash/api/routers/a.py"
+    graph = {service: [direct, router], router: [service, indirect]}
+    monkeypatch.setattr(cf, "ROOT", tmp_path)
+    monkeypatch.setattr(cf, "_tach_dependents", lambda: graph)
+    monkeypatch.setattr(cf, "_xdist_args", lambda: XDIST)
+    for path in (service, direct, indirect, changed):
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).touch()
+    plan = cf.affected_plan({cf.push_area(service), cf.push_area(changed), "runtime"})
+    command = next(step.command for step in plan.steps if step.title == "Python tests")
+    assert {
+        direct,
+        indirect,
+        changed,
+        "tests/qdash/runtime",
+        "tests/infra/test_api_import_boundaries.py",
+    }.issubset(command)
+    assert "tests/qdash/api" not in command
+    graph[service] = [router]
+    assert cf.related_api_tests([service]) is None
+
+
+@pytest.mark.parametrize("extra", ["core", "api", "tests/qdash/api/test_unsafe\nname.py"])
+def test_broad_or_unsafe_changes_disable_tach(extra: str) -> None:
+    assert cf.api_changes({"src/qdash/api/services/service.py", extra}) == []
+
+
+def test_missing_tach_or_deleted_service_keeps_api_suite(monkeypatch: pytest.MonkeyPatch) -> None:
+    def unavailable() -> None:
+        raise FileNotFoundError
+
+    monkeypatch.setattr(cf, "_tach_dependents", unavailable)
+    assert cf.related_api_tests(["src/qdash/api/services/admin_bootstrap.py"]) is None
+    assert cf.related_api_tests(["src/qdash/api/services/deleted.py"]) is None
+    assert cf.push_area("src/qdash/api/services/__init__.py") == "api"
+    assert cf.push_area("tests/qdash/api/_helper.py") == "api"

@@ -130,17 +130,17 @@ class CheckQuantumEfficiency(QubexTask):
                 "when unset."
             ),
         ),
-        "shots": RunParameterSpec(
-            unit=Unit.au,
-            value_type="int",
-            default=DEFAULT_SHOTS,
-            description="Shots per Ramsey phase and readout-state measurement",
-        ),
         "interval": RunParameterSpec(
             unit=Unit.ns,
             value_type="float",
             default=DEFAULT_INTERVAL,
             description="Interval between shots",
+        ),
+        "shots": RunParameterSpec(
+            unit=Unit.au,
+            value_type="int",
+            default=DEFAULT_SHOTS,
+            description="Shots per Ramsey phase and readout-state measurement",
         ),
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
@@ -162,7 +162,7 @@ class CheckQuantumEfficiency(QubexTask):
 
     def _run_kwargs(self) -> dict[str, Any]:
         shots, interval = validate_shots_interval(
-            self.run_parameters["shots"].get_value(), self.run_parameters["interval"].get_value()
+            self.run_int("shots"), self.run_parameters["interval"].get_value()
         )
         readout_duration = float(self.run_parameters["readout_duration"].get_value())
         if not math.isfinite(readout_duration) or readout_duration <= 0:
@@ -186,10 +186,10 @@ class CheckQuantumEfficiency(QubexTask):
         resonator_label = self.get_resonator_label(backend, qid)
         with self.session_overrides(
             backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            readout_amplitude={label: self.inputs[params.readout_amplitude]},
             frequencies={
-                label: self._get_calibration_value("control_frequency"),
-                resonator_label: self._get_calibration_value("readout_frequency"),
+                label: self.inputs[params.control_frequency],
+                resonator_label: self.inputs[params.readout_frequency],
             },
         ):
             result = quantum_efficiency_measurement(
@@ -200,7 +200,7 @@ class CheckQuantumEfficiency(QubexTask):
         return RunResult(raw_result=result)
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, backend: QubexBackend, qid: str, run_result: RunResult) -> list[Any]:
         """Build a compact NetCDF artifact from stable numerical result fields."""
         data = require_mapping(run_result.raw_result.data, "data", owner=_RESULT_NAME)
         snr = require_mapping(data["snr"], "snr", owner=_RESULT_NAME)
@@ -256,13 +256,12 @@ class CheckQuantumEfficiency(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Publish the efficiency, retain values above one, and expose only overview."""
         del backend, qid
         result = run_result.raw_result
         efficiency = float(result.data["quantum_efficiency"])
-        self.output_parameters["quantum_efficiency"].value = efficiency
         if math.isfinite(efficiency) and efficiency > 1:
             logger.warning(
                 "Measured quantum efficiency exceeds the physical bound: %s",
@@ -273,12 +272,7 @@ class CheckQuantumEfficiency(QubexTask):
         if overview is None:
             overview = result.figure
         figures = [] if overview is None else [overview]
-        return PostProcessResult(
-            output_parameters=self.attach_execution_id(execution_id),
-            figures=figures,
-            validation_error=finite_value_error(
-                efficiency,
-                "quantum efficiency",
-                minimum=0.0,
-            ),
-        )
+        validation_error = finite_value_error(efficiency, "quantum efficiency", minimum=0.0)
+        if validation_error is not None:
+            return self.reject(validation_error, figures=figures)
+        return self.accept(outputs={"quantum_efficiency": efficiency}, figures=figures)

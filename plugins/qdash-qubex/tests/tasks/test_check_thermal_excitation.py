@@ -130,11 +130,10 @@ def test_postprocess_publishes_only_valid_probability() -> None:
         )
     )
 
-    result = task.postprocess(cast("Any", object()), "exec", run_result, "0")
+    result = task.postprocess(cast("Any", object()), "0", run_result)
 
     assert set(result.output_parameters) == {"thermal_excitation_probability"}
     assert result.output_parameters["thermal_excitation_probability"].value == 0.04
-    assert all(parameter.execution_id == "exec" for parameter in result.output_parameters.values())
     assert result.validation_error is None
 
 
@@ -157,10 +156,7 @@ def test_postprocess_publishes_only_valid_probability() -> None:
 )
 def test_postprocess_rejects_invalid_results(data: dict[str, float], message: str) -> None:
     result = _task().postprocess(
-        cast("Any", object()),
-        "exec",
-        RunResult(raw_result=SimpleNamespace(data=data)),
-        "0",
+        cast("Any", object()), "0", RunResult(raw_result=SimpleNamespace(data=data))
     )
 
     assert result.validation_error is not None

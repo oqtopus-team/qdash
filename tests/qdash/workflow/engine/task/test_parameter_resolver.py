@@ -4,8 +4,8 @@ from typing import Any
 from unittest.mock import MagicMock
 
 from qdash.plugin_sdk import InputParameterModel, RunParameterModel
-from qdash.workflow.engine.task.legacy_batch import resolve_batch_runner
 from qdash.workflow.engine.task.parameter_resolver import TaskParameterResolver
+from tests.qdash.workflow.engine.task.batch_fakes import MethodBatchRunner
 from tests.qdash.workflow.engine.task.test_executor import MockTask
 
 
@@ -72,7 +72,7 @@ def test_changed_run_parameters_are_re_recorded_after_run() -> None:
 class _WidenedSweepTask(MockTask):
     """A batch task whose run widened qid 4's sweep only."""
 
-    def post_batch_run_parameters(self, qid: str) -> dict[str, RunParameterModel] | None:
+    def post_run_parameters(self, qid: str) -> dict[str, RunParameterModel] | None:
         if qid != "4":
             return None
         return {"frequency_range": RunParameterModel(value=(3.0, 5.75, 0.005), value_type="tuple")}
@@ -83,7 +83,7 @@ def test_post_batch_run_parameters_re_record_only_the_returned_qids() -> None:
 
     task = _WidenedSweepTask()
     TaskParameterResolver(state_manager).record_post_batch_run_parameters(
-        task, resolve_batch_runner(task), ["0", "4"]
+        task, MethodBatchRunner(task), ["0", "4"]
     )
 
     state_manager.put_run_parameters.assert_called_once()
@@ -92,12 +92,12 @@ def test_post_batch_run_parameters_re_record_only_the_returned_qids() -> None:
     assert recorded["frequency_range"]["value"] == (3.0, 5.75, 0.005)
 
 
-def test_post_batch_run_parameters_skip_tasks_without_the_hook() -> None:
+def test_post_batch_run_parameters_skip_runners_without_changes() -> None:
     state_manager = MagicMock()
 
     task = MockTask()
     TaskParameterResolver(state_manager).record_post_batch_run_parameters(
-        task, resolve_batch_runner(task), ["0", "4"]
+        task, MethodBatchRunner(task), ["0", "4"]
     )
 
     state_manager.put_run_parameters.assert_not_called()

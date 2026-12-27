@@ -21,24 +21,14 @@ from qdash.plugin_sdk import (
     TaskResultParameters,
 )
 from qdash_qubex import params
+from qdash_qubex.task_catalog_helpers import RABI_NORMALIZATION_INPUTS
 from qdash_qubex.tasks._runtime.validation import DEFAULT_RABI_R2_THRESHOLD
 
 logger = logging.getLogger(__name__)
 
 InputResolver = Callable[[tuple[str, ...]], dict[str, float] | None]
 
-RABI_CONTEXT_PARAMETERS: tuple[ParameterDef, ...] = (
-    params.control_amplitude,
-    params.rabi_amplitude,
-    params.rabi_phase,
-    params.rabi_offset,
-    params.rabi_angle,
-    params.rabi_noise,
-    params.rabi_distance,
-    params.rabi_reference_phase,
-    params.rabi_r2,
-    params.maximum_rabi_frequency,
-)
+RABI_CONTEXT_PARAMETERS: tuple[ParameterDef, ...] = RABI_NORMALIZATION_INPUTS
 
 EF_RABI_CONTEXT_PARAMETERS: tuple[ParameterDef, ...] = (
     params.ef_rabi_amplitude,

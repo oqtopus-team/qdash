@@ -155,7 +155,7 @@ class CheckT1(QMTask):
     )
 
     @override
-    def program_request(self, qubit: str) -> QuaProgramRequest:
+    def build_request(self, qubit: str) -> QuaProgramRequest:
         """Validate the sweep against QUA timing rules and return the T1 request.
 
         Raises:
@@ -166,7 +166,7 @@ class CheckT1(QMTask):
         delays_ns = check_delay_sweep("delay_range", self.run_int_sweep("delay_range"))
         n_avg = check_count("n_avg", self.run_int("n_avg"))
         relaxation_ns = check_wait_ns("relaxation_ns", self.run_int("relaxation_ns"))
-        readout_hz = self.input_float("readout_frequency", unit=Unit.Hz)
+        readout_hz = self.inputs.get(params.readout_frequency, unit=Unit.Hz)
         return QuaProgramRequest(
             name=PROGRAM_NAME,
             qubit=qubit,
@@ -185,8 +185,14 @@ class CheckT1(QMTask):
         )
 
     @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        qm_backend = self.qm_backend(backend)
+        request = self.build_request(qm_backend.resolve_qubit(qid))
+        return RunResult(raw_result=qm_backend.run_qua_program(request))
+
+    @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Fit the decay and store T1, or reject a fit that cannot be trusted."""
         result = self.program_result(run_result)
@@ -227,7 +233,7 @@ class CheckT1(QMTask):
             )
         error = fit.errors["tau"]
         return self.accept(
-            outputs={"t1": (t1_us, None if error is None else error / _NS_PER_US)},
+            outputs={params.t1: (t1_us, None if error is None else error / _NS_PER_US)},
             figures=[figure],
             quality_metrics=quality,
         )

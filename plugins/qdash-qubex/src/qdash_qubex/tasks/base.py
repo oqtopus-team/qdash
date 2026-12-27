@@ -1,24 +1,27 @@
-import copy
 import math
+import numbers
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Literal
 
+import numpy as np
 from typing_extensions import override
 
 from qdash.plugin_sdk import (
     BaseTask,
     InputParameterModel,
     InputParameterSpec,
-    OutputParameterModel,
-    ParameterModel,
-    PreProcessResult,
     RunParameterSpec,
     RunResult,
     Unit,
     resolve_qid,
 )
+from qdash_qubex import params
 from qdash_qubex.config.constants import DEFAULT_READOUT_DURATION
+from qdash_qubex.task_catalog_helpers import (
+    RABI_NORMALIZATION_UI_GROUP,
+    READOUT_DURATION_DESCRIPTION,
+)
 from qdash_qubex.tasks._runtime import context_restore
 from qdash_qubex.tasks._runtime.batch_errors import batch_note_save
 from qdash_qubex.tasks._runtime.context_restore import (
@@ -27,6 +30,7 @@ from qdash_qubex.tasks._runtime.context_restore import (
     RABI_CONTEXT_PARAMETERS,
     ZX90_INPUTS,
 )
+from qdash_qubex.tasks._runtime.fit_quality import optional_r2
 from qdash_qubex.tasks._runtime.input_loading import (
     RoleDataSources,
     coupling_role_data_sources,
@@ -53,13 +57,35 @@ __all__ = [
 ]
 
 
+def _finite_float(value: object, description: str) -> float:
+    """Return ``value`` as a finite float, as ``BaseTask.run_float`` checks a value.
+
+    Raises:
+        TypeError: ``value`` is not a real number.
+        ValueError: ``value`` is a bool (Python or NumPy) or not finite.
+    """
+    # A bool is refused as a value, not as a type, as the SDK accessors refuse it.
+    is_bool = isinstance(value, (bool, np.bool_))
+    if is_bool:
+        raise ValueError(f"{description} must be a number, not a bool: {value!r}")
+    if not isinstance(value, numbers.Real):
+        raise TypeError(f"{description} must be a number: {value!r}")
+    try:
+        number = float(value)
+    except OverflowError as e:
+        raise ValueError(f"{description} must be finite: {value!r}") from e
+    if not math.isfinite(number):
+        raise ValueError(f"{description} must be finite: {value!r}")
+    return number
+
+
 def readout_duration_run_parameter() -> RunParameterSpec:
     """Declare the shared Qubex readout duration for a measurement task."""
     return RunParameterSpec(
         unit=Unit.ns,
         value_type="float",
         default=DEFAULT_READOUT_DURATION,
-        description="Readout pulse duration shared by the Qubex calibration session.",
+        description=READOUT_DURATION_DESCRIPTION,
     )
 
 
@@ -74,7 +100,7 @@ def required_rabi_normalization_inputs(
             parameter_name=parameter.name,
             qid_role=qid_role,
             unit=parameter.unit,
-            ui_group="Rabi normalization",
+            ui_group=RABI_NORMALIZATION_UI_GROUP,
             ui_group_collapsed=True,
         )
         for parameter in RABI_CONTEXT_PARAMETERS
@@ -97,16 +123,15 @@ class QubexTask(BaseTask):
     # Only concrete subclasses with a name should be registered
 
     @override
-    def preprocess(self, backend: "QubexBackend", qid: str) -> PreProcessResult:
+    def resolve_inputs(self, backend: "QubexBackend", qid: str) -> None:
         """Resolve the declared inputs from the stored calibration, as ``BaseTask`` does.
 
-        This keeps its own resolver instead of ``BaseTask.preprocess`` because Qubex
-        tasks rely on behavior the SDK default does not have: a coupling task's
-        ``control`` and ``target`` inputs fall back to the coupling record, a missing
-        ``database_required`` input raises here (which the executor defers until input
-        overrides are applied), a malformed optional record is ignored, legacy
-        ``ParameterModel`` declarations still resolve, and nothing is read without a
-        project and chip. A system task, a call without a qid, a task without inputs,
+        Each stored record is read and converted by the SDK's ``resolve_database_inputs``,
+        but Qubex tasks rely on behavior ``BaseTask.resolve_inputs`` does not have: a
+        coupling task's ``control`` and ``target`` inputs fall back to the coupling record,
+        a missing ``database_required`` input raises here with its role (which the executor
+        defers until input overrides are applied), a malformed optional record is ignored,
+        and nothing is read without a project and chip. A system task, a call without a qid, a task without inputs,
         and a re-execution with a complete snapshot read nothing.
 
         Args:
@@ -114,19 +139,10 @@ class QubexTask(BaseTask):
             backend: Qubex backend object
             qid: Qubit ID (or "control-target" for coupling tasks)
 
-        Returns:
-        -------
-            PreProcessResult with populated input_parameters
-
         """
         reads_calibration = self.task_type != "system" and qid != ""
         if reads_calibration and self.input_parameters and not self.input_parameters_from_snapshot:
             self._load_parameters_from_db(backend, qid)
-
-        return PreProcessResult(
-            input_parameters=self.input_parameters,
-            run_parameters=self.run_parameters,
-        )
 
     @override
     def resolve_run_parameters(self, backend: "QubexBackend", qid: str) -> None:
@@ -192,11 +208,6 @@ class QubexTask(BaseTask):
         exp.store_rabi_params(
             {ef_label: context_restore.ef_rabi_param_from_inputs(ef_label, values)}
         )
-
-    @staticmethod
-    def _parameter_value(parameters: Mapping[str, Any], name: str) -> Any:
-        """Return a persisted parameter value from either a model or a dictionary."""
-        return context_restore.parameter_value(parameters, name)
 
     def _validate_rabi_readout_duration(
         self,
@@ -301,7 +312,7 @@ class QubexTask(BaseTask):
         """Resolve one MUX member's inputs from its own stored calibration.
 
         Uses the same lookup, fallback names, and unit conversion as
-        ``preprocess`` but into fresh models, so the representative's
+        ``resolve_inputs`` but into fresh models, so the representative's
         ``input_parameters`` stay unchanged. Explicit input overrides are not
         applied: they set the representative's inputs, not each member's.
         """
@@ -314,17 +325,10 @@ class QubexTask(BaseTask):
             declarations, qubit_role_data_sources(backend.get_qubit_calibration_data(qid))
         )
 
-    def _input_declarations(self) -> Mapping[str, InputParameterSpec | ParameterModel | None]:
-        """Return the class input_spec, or the instance parameters of a legacy task.
-
-        Legacy declarations may hold None entries, which the resolver still accepts.
-        """
-        return self.__class__.input_spec or self.input_parameters
-
     def _populate_parameters(self, role_data_sources: RoleDataSources) -> None:
         """Populate input_parameters from the data sources matching each ``qid_role``."""
         populate_input_parameters(
-            self.input_parameters, self._input_declarations(), role_data_sources
+            self.input_parameters, self.__class__.input_spec, role_data_sources
         )
 
     @contextmanager
@@ -346,15 +350,20 @@ class QubexTask(BaseTask):
             yield
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(
+        self, backend: "QubexBackend", qid: str, run_result: RunResult
+    ) -> list[Any]:
         """Return NetCDF-serializable artifacts from the unprocessed Qubex result."""
         return extract_qubex_raw_data(run_result.raw_result)
 
-    @override
-    def extract_batch_raw_data(
-        self, backend: "QubexBackend", run_result: RunResult, qids: list[str]
+    def batch_raw_data_by_qid(
+        self, backend: "QubexBackend", qids: list[str], run_result: RunResult
     ) -> dict[str, list[Any]]:
-        """Return NetCDF artifacts grouped by the qid represented in a batch result."""
+        """Return NetCDF artifacts grouped by the qid represented in a batch result.
+
+        The Qubex batch runners extract a batch's raw data with this, unless the task
+        gives its runner its own extraction step.
+        """
         raw_result = run_result.raw_result
         result_by_label = raw_result if isinstance(raw_result, Mapping) else None
         if result_by_label is None:
@@ -418,6 +427,17 @@ class QubexTask(BaseTask):
         exp = self.get_experiment(backend)
         return str(exp.get_qubit_label(int(qid)))
 
+    def fit_r2(self, backend: "QubexBackend", qid: str, result: Any) -> float | None:
+        """``qid``'s fit R² in the Qubex ``result`` of a run, or ``None`` when it has none.
+
+        ``result`` is ``run``'s raw result, or in a batch the result of the group that
+        measured ``qid``. The default reads ``result.data[label].r2``; a task whose
+        result keeps its R² elsewhere overrides it. Only a ``postprocess`` decorated
+        with :func:`~qdash_qubex.tasks._runtime.fit_quality.reports_fit_r2` reports it.
+        """
+        label = self.get_qubit_label(backend, qid)
+        return optional_r2(result.data[label].r2)
+
     def get_resonator_label(self, backend: "QubexBackend", qid: str) -> str:
         """Get the resonator label for a given qubit ID.
 
@@ -464,59 +484,29 @@ class QubexTask(BaseTask):
             exp = self.get_experiment(backend)
             exp.calib_note.save()
 
-    def _get_calibration_value(self, param_name: str) -> float:
-        """Get value from calibration input parameter.
+    def _run_optional_float(self, name: str) -> float | None:
+        """Float run parameter ``name``, or ``None`` when blank so Qubex uses its default.
 
-        Args:
-        ----
-            param_name: Name of the parameter
-
-        Returns:
-        -------
-            The parameter value as float
-
+        Raises:
+            TypeError: The value is not a number.
+            ValueError: The value is a bool or not finite.
         """
-        param = self.input_parameters[param_name]
-        if param is None or param.value is None:
-            raise ValueError(f"Parameter {param_name} not found or not loaded")
-        # ParameterModel has .value, RunParameterModel has .get_value()
-        if callable(get_value := getattr(param, "get_value", None)):
-            return float(get_value())
-        return float(param.value)
+        return None if self._run_model(name).value is None else self.run_float(name)
 
-    def _get_readout_amplitude_value(self) -> float:
-        """Return readout_amplitude from the resolved calibration inputs."""
-        input_param = self.input_parameters.get("readout_amplitude")
-        if input_param is not None and input_param.value is not None:
-            return float(input_param.value)
+    def _run_float_list(self, name: str) -> tuple[float, ...]:
+        """List run parameter ``name`` as finite floats; a blank value reads as ``()``.
 
-        raise ValueError("readout_amplitude input parameter is required")
-
-    def _run_value(self, name: str) -> Any:
-        """A run parameter's value, or its declared default when the snapshot lacks it.
-
-        Re-executions replay snapshots recorded before a run parameter existed, so a
-        missing key falls back to the ``run_spec`` default. A blank value is ``None``.
+        Raises:
+            TypeError: The value is not a list, or an item is not a number.
+            ValueError: An item is a bool or not finite.
         """
-        parameter = self.run_parameters.get(name)
-        if parameter is None:
-            parameter = self.run_spec[name].create_model()
-        return None if parameter.value is None else parameter.get_value()
-
-    def build_output_parameters(
-        self, execution_id: str, values: Mapping[str, Any] | None = None
-    ) -> dict[str, OutputParameterModel]:
-        """Return a copy of ``output_parameters`` with ``values`` and ``execution_id`` set.
-
-        ``self.output_parameters`` is left unchanged, so a batch task can build each
-        qid's outputs without one qid's values leaking into the next.
-        """
-        output_parameters = copy.deepcopy(self.output_parameters)
-        for name, value in (values or {}).items():
-            output_parameters[name].value = value
-        for parameter in output_parameters.values():
-            parameter.execution_id = execution_id
-        return output_parameters
+        value = self._run_model(name).value
+        description = f"{self.name or type(self).__name__} run parameter {name!r}"
+        if value is None:
+            return ()
+        if not isinstance(value, (list, tuple)):
+            raise TypeError(f"{description} must be a list of numbers: {value!r}")
+        return tuple(_finite_float(item, f"{description} item") for item in value)
 
     def _is_frequency_overridden(self, backend: "QubexBackend", qid: str) -> bool:
         """Check if control_frequency was explicitly overridden from default.
@@ -543,7 +533,7 @@ class QubexTask(BaseTask):
         label = self.get_qubit_label(backend, qid)
 
         # Get current frequency from input_parameters
-        current_freq = self._get_calibration_value("control_frequency")
+        current_freq = self.inputs[params.control_frequency]
 
         # Get default frequency from quantum system
         default_freq = exp.experiment_system.quantum_system.get_qubit(label).frequency
@@ -558,7 +548,7 @@ class QubexTask(BaseTask):
         """Apply readout_amplitude, control_amplitude, and control_frequency overrides.
 
         Overrides are declared on the workflow ``TaskCall`` input and applied to
-        ``input_parameters`` by TaskExecutor after preprocess. Modified amplitudes are
+        ``input_parameters`` by TaskExecutor after resolve_inputs. Modified amplitudes are
         restored on exit, even if an exception occurs.
 
         readout_frequency is not handled here because ``resonator.frequency`` is
@@ -576,17 +566,17 @@ class QubexTask(BaseTask):
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
         readout_amplitude = (
-            self._get_calibration_value("readout_amplitude")
+            self.inputs[params.readout_amplitude]
             if "readout_amplitude" in self.input_parameters
             else None
         )
         control_amplitude = (
-            self._get_calibration_value("control_amplitude")
+            self.inputs[params.control_amplitude]
             if "control_amplitude" in self.input_parameters
             else None
         )
         control_frequency = (
-            self._get_calibration_value("control_frequency")
+            self.inputs[params.control_frequency]
             if self._is_frequency_overridden(backend, qid)
             else None
         )
@@ -606,9 +596,7 @@ class QubexTask(BaseTask):
         """
         if not self._is_frequency_overridden(backend, qid):
             return {}
-        return {
-            self.get_qubit_label(backend, qid): self._get_calibration_value("control_frequency")
-        }
+        return {self.get_qubit_label(backend, qid): self.inputs[params.control_frequency]}
 
     @contextmanager
     def session_overrides(
@@ -632,7 +620,7 @@ class QubexTask(BaseTask):
             ```python
             with self.session_overrides(
                 backend,
-                readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+                readout_amplitude={label: self.inputs[params.readout_amplitude]},
                 frequencies={ef_label: ef_frequency},
             ):
                 result = exp.ef_rabi_experiment(...)

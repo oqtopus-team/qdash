@@ -1,7 +1,7 @@
 """The qdash-plugin-sdk conformance kit accepts the ``laboneq`` plugin end to end.
 
 The fake LabOne Q API (see ``conftest.make_backend``) stands in for laboneq, so the backend
-lifecycle, the session, the real runtime runner, and every task run without the ``backend``
+lifecycle, the session, the real runtime runner, and every task run without the ``worker``
 extra. NumPy, PyYAML, LabOne Q, and the plugin's backend and tasks stay out of the spec module
 and its database-only manifest.
 """
@@ -50,6 +50,14 @@ TASKS = (
     ("laboneq", "CheckRamsey"),
     ("laboneq", "CheckResonatorSpectroscopy"),
     ("laboneq", "CheckT1"),
+)
+# The declared catalog lists the tasks in bring-up order, as ``tasks.registry`` does.
+CATALOG_TASKS = (
+    ("laboneq", "CheckResonatorSpectroscopy"),
+    ("laboneq", "CheckQubitSpectroscopy"),
+    ("laboneq", "CheckRabi"),
+    ("laboneq", "CheckT1"),
+    ("laboneq", "CheckRamsey"),
 )
 
 
@@ -125,4 +133,5 @@ def test_backend_and_every_task_conform_in_both_modes(
         manifests=("laboneq",),
         backends=("laboneq",),
         tasks=TASKS,
+        catalog_tasks=CATALOG_TASKS,
     )

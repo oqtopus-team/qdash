@@ -73,12 +73,6 @@ class CheckCrossResonance(QubexTask):
     )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
-        "shots": RunParameterSpec(
-            unit=Unit.au,
-            value_type="int",
-            default=CALIBRATION_SHOTS,
-            description="Number of shots",
-        ),
         "interval": RunParameterSpec(
             unit=Unit.ns,
             value_type="int",
@@ -97,12 +91,6 @@ class CheckCrossResonance(QubexTask):
             default=1.0,
             description="Maximum CR pulse amplitude",
         ),
-        "max_time_range": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="int",
-            default=4096,
-            description="Maximum CR pulse search duration",
-        ),
         "ramptime": RunParameterSpec(
             unit=Unit.ns,
             value_type="float",
@@ -111,6 +99,18 @@ class CheckCrossResonance(QubexTask):
                 "CR pulse ramp time. Unset uses the Qubex default (16 ns, or 32 ns when the "
                 "control f_ge is at or above the target f_ef)."
             ),
+        ),
+        "shots": RunParameterSpec(
+            unit=Unit.au,
+            value_type="int",
+            default=CALIBRATION_SHOTS,
+            description="Number of shots",
+        ),
+        "max_time_range": RunParameterSpec(
+            unit=Unit.ns,
+            value_type="int",
+            default=4096,
+            description="Maximum CR pulse search duration",
         ),
     }
 
@@ -170,6 +170,7 @@ class CheckCrossResonance(QubexTask):
         params.cr_adiabatic_safe_factor.role("coupling"),
     )
 
+    @override
     def get_progress_plan(self) -> ProgressPlan:
         """Return the progress range emitted by Qubex CR calibration."""
         return ProgressPlan(4, 8)
@@ -184,7 +185,7 @@ class CheckCrossResonance(QubexTask):
         value = anharmonicity.value
         if isinstance(value, bool) or not math.isfinite(value):
             return None
-        # Preprocessing already converted the stored value to the declared input unit.
+        # resolve_inputs already converted the stored value to the declared input unit.
         alpha = to_ghz(float(value), params.qubit_anharmonicity.unit)
 
         epsilon = 1e-12  # Qubex's numerical floor for the decomposition and dB conversion.
@@ -235,7 +236,7 @@ class CheckCrossResonance(QubexTask):
         return fig
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, backend: QubexBackend, qid: str, run_result: RunResult) -> list[Any]:
         """Return the CR Hamiltonian tomography history for saving before postprocess."""
         result = run_result.raw_result
         qubex_result = result["qubex_result"]
@@ -249,7 +250,7 @@ class CheckCrossResonance(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Check the stored fit and publish it, or put the CR entry back.
 
@@ -261,7 +262,7 @@ class CheckCrossResonance(QubexTask):
         exp = self.get_experiment(backend)
         raw = run_result.raw_result
         try:
-            return self._publish(backend, exp, execution_id, raw, self._fit_values(exp, raw), qid)
+            return self._publish(backend, exp, raw, self._fit_values(exp, raw), qid)
         except BaseException:
             put_back_cr_entry(exp.calib_note, raw["label"], raw["previous_cr_entry"])
             raise
@@ -303,73 +304,46 @@ class CheckCrossResonance(QubexTask):
         self,
         backend: QubexBackend,
         exp: Any,
-        execution_id: str,
         raw: dict[str, Any],
         result: dict[str, Any],
         qid: str,
     ) -> PostProcessResult:
         label = raw["label"]
-        self.output_parameters["cr_duration"].value = result["cr_duration"]
-        self.output_parameters["cr_amplitude"].value = result["cr_amplitude"]
-        self.output_parameters["cr_phase"].value = result["cr_phase"]
-        self.output_parameters["cr_beta"].value = result["cr_beta"]
-        self.output_parameters["cancel_amplitude"].value = result["cancel_amplitude"]
-        self.output_parameters["cancel_phase"].value = result["cancel_phase"]
-        self.output_parameters["cancel_beta"].value = result["cancel_beta"]
-        self.output_parameters["rotary_amplitude"].value = result["rotary_amplitude"]
-        self.output_parameters["zx_rotation_rate"].value = result["zx_rotation_rate"]
-        self.output_parameters["classical_xt_leakage_db"].value = result.get(
-            "classical_xt_leakage_db"
-        )
-        self.output_parameters["cr_ramptime"].value = result["cr_ramptime"]
-        self.output_parameters["cr_max_amplitude"].value = result["max_amplitude"]
-        self.output_parameters["cr_adiabatic_safe_factor"].value = result["adiabatic_safe_factor"]
-
-        output_parameters = dict(self.attach_execution_id(execution_id))
-        if output_parameters["classical_xt_leakage_db"].value is None:
-            del output_parameters["classical_xt_leakage_db"]
-        raw_data: list[Any] = []
+        outputs = {
+            "cr_duration": result["cr_duration"],
+            "cr_amplitude": result["cr_amplitude"],
+            "cr_phase": result["cr_phase"],
+            "cr_beta": result["cr_beta"],
+            "cancel_amplitude": result["cancel_amplitude"],
+            "cancel_phase": result["cancel_phase"],
+            "cancel_beta": result["cancel_beta"],
+            "rotary_amplitude": result["rotary_amplitude"],
+            "zx_rotation_rate": result["zx_rotation_rate"],
+            "cr_ramptime": result["cr_ramptime"],
+            "cr_max_amplitude": result["max_amplitude"],
+            "cr_adiabatic_safe_factor": result["adiabatic_safe_factor"],
+        }
+        if (leakage_db := result.get("classical_xt_leakage_db")) is not None:
+            outputs["classical_xt_leakage_db"] = leakage_db
         validation_error = first_validation_error(
             finite_value_error(
-                self.output_parameters["cr_duration"].value,
+                outputs["cr_duration"],
                 f"CheckCrossResonance cr_duration for {label}",
                 minimum=0.0,
             ),
-            finite_value_error(
-                self.output_parameters["cr_amplitude"].value,
-                f"CheckCrossResonance cr_amplitude for {label}",
-            ),
-            finite_value_error(
-                self.output_parameters["cr_phase"].value,
-                f"CheckCrossResonance cr_phase for {label}",
-            ),
-            finite_value_error(
-                self.output_parameters["cr_beta"].value,
-                f"CheckCrossResonance cr_beta for {label}",
-            ),
-            finite_value_error(
-                self.output_parameters["cancel_amplitude"].value,
-                f"CheckCrossResonance cancel_amplitude for {label}",
-            ),
-            finite_value_error(
-                self.output_parameters["cancel_phase"].value,
-                f"CheckCrossResonance cancel_phase for {label}",
-            ),
-            finite_value_error(
-                self.output_parameters["cancel_beta"].value,
-                f"CheckCrossResonance cancel_beta for {label}",
-            ),
-            finite_value_error(
-                self.output_parameters["rotary_amplitude"].value,
-                f"CheckCrossResonance rotary_amplitude for {label}",
-            ),
-            finite_value_error(
-                self.output_parameters["zx_rotation_rate"].value,
-                f"CheckCrossResonance zx_rotation_rate for {label}",
-            ),
-            finite_value_error(
-                self.output_parameters["cr_ramptime"].value,
-                f"CheckCrossResonance cr_ramptime for {label}",
+            *(
+                finite_value_error(outputs[name], f"CheckCrossResonance {name} for {label}")
+                for name in (
+                    "cr_amplitude",
+                    "cr_phase",
+                    "cr_beta",
+                    "cancel_amplitude",
+                    "cancel_phase",
+                    "cancel_beta",
+                    "rotary_amplitude",
+                    "zx_rotation_rate",
+                    "cr_ramptime",
+                )
             ),
         )
         if validation_error is None:
@@ -391,13 +365,9 @@ class CheckCrossResonance(QubexTask):
             return figures
 
         figures, warnings = build_figures(make_figures, task_name=self.name, qid=qid)
-        return PostProcessResult(
-            output_parameters=output_parameters,
-            figures=figures,
-            raw_data=raw_data,
-            validation_error=validation_error,
-            warnings=warnings,
-        )
+        if validation_error is not None:
+            return self.reject(validation_error, figures=figures, warnings=warnings)
+        return self.accept(outputs=outputs, figures=figures, warnings=warnings)
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
@@ -416,9 +386,9 @@ class CheckCrossResonance(QubexTask):
         control, target = self.get_coupling_labels(backend, qid)
 
         readout_amplitudes = {
-            qubit: float(parameter.value)
+            qubit: amplitude
             for role, qubit in (("control", control), ("target", target))
-            if (parameter := self.input_parameters[f"{role}_readout_amplitude"]).value is not None
+            if (amplitude := self.inputs.get(params.readout_amplitude.role(role))) is not None
         }
 
         x90 = {
@@ -432,11 +402,11 @@ class CheckCrossResonance(QubexTask):
                     control,
                     target,
                     x90=x90,
-                    n_shots=self.run_parameters["shots"].get_value(),
-                    shot_interval=self.run_parameters["interval"].get_value(),
+                    n_shots=self.run_int("shots"),
+                    shot_interval=self.run_int("interval"),
                     adiabatic_safe_factor=adiabatic_safe_factor,
                     max_amplitude=max_amplitude,
-                    max_time_range=self.run_parameters["max_time_range"].get_value(),
+                    max_time_range=self.run_int("max_time_range"),
                     **optional,
                 )
             except BaseException:

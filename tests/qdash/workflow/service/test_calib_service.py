@@ -167,10 +167,9 @@ def test_run_hands_typed_settings_to_qdash_owned_execution(monkeypatch, recorded
     assert settings.backend_name == context.backend_name
     assert (settings.flow_name, settings.tags, settings.note) == ("nightly", ["t"], {"why": "test"})
     assert settings.default_run_parameters == {"readout_duration": {"value": 1024}}
-    # Per-task defaults, snapshots and force updates are not workflow settings.
+    # Per-task defaults and snapshots are not workflow settings.
     assert settings.task_defaults == {}
     assert settings.snapshot.active is False
-    assert settings.force_update_params is False
     assert settings.github.pull is True
     assert settings.github.push.enabled is True
     assert settings.github.push.branch == "calibration"

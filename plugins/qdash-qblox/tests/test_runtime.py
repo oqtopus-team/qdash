@@ -30,7 +30,7 @@ from qdash_qblox.backend.runtime import (
     session_hardware_config,
 )
 from qdash_qblox.backend.session import abandoned_call
-from qdash_qblox.tasks import CheckRabi, CheckT1
+from qdash_qblox.tasks.one_qubit_coarse import CheckRabi, CheckT1
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -320,9 +320,9 @@ def test_dummy_mode_reads_a_custom_replay_dir(make_backend, tmp_path):
         execute(CheckT1(), backend)
 
 
-def test_missing_qblox_scheduler_names_the_backend_extra(make_backend, monkeypatch):
+def test_missing_qblox_scheduler_names_the_worker_extra(make_backend, monkeypatch):
     monkeypatch.setitem(sys.modules, "qblox_scheduler", None)
-    with pytest.raises(ImportError, match="backend extra") as raised:
+    with pytest.raises(ImportError, match="worker extra") as raised:
         make_backend("hardware").connect()
     assert str(raised.value) == MISSING_QBLOX_MESSAGE
 

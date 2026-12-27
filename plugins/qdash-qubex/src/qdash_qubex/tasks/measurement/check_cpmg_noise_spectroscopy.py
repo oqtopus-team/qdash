@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
@@ -142,12 +141,6 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
             default=(np.log10(200.0), np.log10(200_000.0), 31),
             description="Requested CPMG decay-time sweep",
         ),
-        "shots": RunParameterSpec(
-            unit=Unit.au,
-            value_type="int",
-            default=DEFAULT_SHOTS,
-            description="Shots per CPMG decay point",
-        ),
         "interval": RunParameterSpec(
             unit=Unit.ns,
             value_type="float",
@@ -158,6 +151,12 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
             value_type="str",
             default="++++",
             description="CPMG pi-pulse sign pattern: ++++, +--+, or +-+-",
+        ),
+        "shots": RunParameterSpec(
+            unit=Unit.au,
+            value_type="int",
+            default=DEFAULT_SHOTS,
+            description="Shots per CPMG decay point",
         ),
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
@@ -174,7 +173,7 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
     def _run_kwargs(self) -> dict[str, Any]:
         """Return validated options passed directly to Qubex."""
         shots, interval = validate_shots_interval(
-            self.run_parameters["shots"].get_value(), self.run_parameters["interval"].get_value()
+            self.run_int("shots"), self.run_parameters["interval"].get_value()
         )
         pattern = str(self.run_parameters["pi_pulse_pattern"].get_value())
         if pattern not in CPMG_PATTERNS:
@@ -191,17 +190,18 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
         }
 
     def _has_drag_pi_calibration(self) -> bool:
-        """Return whether the optional QDash DRAG PI group is usable."""
-        amplitude = self._get_calibration_value("drag_pi_amplitude")
-        duration = self._get_calibration_value("drag_pi_duration")
-        beta = self._get_calibration_value("drag_pi_beta")
-        return (
-            math.isfinite(amplitude)
-            and amplitude > 0
-            and math.isfinite(duration)
-            and duration > 0
-            and math.isfinite(beta)
-        )
+        """Return whether the optional QDash DRAG PI group is usable.
+
+        A missing or non-finite DRAG value means the group is incomplete, so the
+        task falls back to the plain PI pulse instead of failing.
+        """
+        try:
+            amplitude = self.inputs[params.drag_pi_amplitude]
+            duration = self.inputs[params.drag_pi_duration]
+            beta = self.inputs.get(params.drag_pi_beta)
+        except ValueError:
+            return False
+        return beta is not None and amplitude > 0 and duration > 0
 
     def _cpmg_pi_pulse(self, exp: Any, label: str) -> Any:
         """Return a Y-axis DRAG PI when available, otherwise a plain Y PI."""
@@ -220,10 +220,10 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
         pi_pulses = {label: self._cpmg_pi_pulse(exp, label)}
         with self.session_overrides(
             backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            readout_amplitude={label: self.inputs[params.readout_amplitude]},
             frequencies={
-                label: self._get_calibration_value("control_frequency"),
-                resonator_label: self._get_calibration_value("readout_frequency"),
+                label: self.inputs[params.control_frequency],
+                resonator_label: self.inputs[params.readout_frequency],
             },
         ):
             result = cpmg_noise_spectroscopy(
@@ -244,7 +244,7 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
         return str(targets[0]), data
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, backend: QubexBackend, qid: str, run_result: RunResult) -> list[Any]:
         """Build a NetCDF artifact retaining CPMG curves and fit diagnostics."""
         target, data = self._target_payload(run_result.raw_result)
         time_range = data.get("time_range")
@@ -281,10 +281,10 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Retain summary and heatmap figures and require one successful fit."""
-        del backend, execution_id, qid
+        del backend, qid
         result = run_result.raw_result
         target, data = self._target_payload(result)
         figures_by_name = result.figures or {}
@@ -294,11 +294,6 @@ class CheckCPMGNoiseSpectroscopy(QubexTask):
         heatmap = figures_by_name.get(f"{target}_raw_data_heatmap")
         figures: list[go.Figure] = [figure for figure in (summary, heatmap) if figure is not None]
         gamma2 = np.asarray(data["gamma2_matrix"], dtype=float)
-        validation_error = None
         if not np.any(np.isfinite(gamma2) & (gamma2 > 0)):
-            validation_error = f"CPMG fit failed at all frequencies for {target}."
-        return PostProcessResult(
-            output_parameters={},
-            figures=figures,
-            validation_error=validation_error,
-        )
+            return self.reject(f"CPMG fit failed at all frequencies for {target}.", figures=figures)
+        return self.accept(figures=figures)

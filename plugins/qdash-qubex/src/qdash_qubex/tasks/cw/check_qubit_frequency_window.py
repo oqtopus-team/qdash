@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import copy
 import logging
 import math
 from collections.abc import Mapping
@@ -75,6 +74,7 @@ class CheckQubitFrequencyWindow(QubexTask):
         params.readout_frequency.required(fallback_parameter_names=("resonator_frequency",)),
         params.readout_amplitude,
     )
+    # frequency_range has no default sweep: a blank value means the control box's band.
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "frequency_range": RunParameterSpec(
             unit=Unit.GHz,
@@ -89,7 +89,7 @@ class CheckQubitFrequencyWindow(QubexTask):
             unit=Unit.GHz,
             value_type="float",
             default=DEFAULT_WINDOW_FREQUENCY_STEP,
-            description=("Coarse drive frequency step in GHz used when frequency_range is blank."),
+            description="Coarse drive frequency step in GHz used when frequency_range is blank.",
         ),
         "power_range": RunParameterSpec(
             unit=Unit.dB,
@@ -149,7 +149,7 @@ class CheckQubitFrequencyWindow(QubexTask):
         parameter = self.run_parameters["frequency_range"]
         if parameter.value is not None:
             return
-        step = float(self.run_parameters["frequency_step"].get_value())
+        step = self.run_float("frequency_step")
         if not math.isfinite(step) or step <= 0.0:
             raise ValueError(f"frequency_step must be finite and positive, got {step}")
 
@@ -209,13 +209,9 @@ class CheckQubitFrequencyWindow(QubexTask):
         exp = self.get_experiment(backend)
         label = self.get_qubit_label(backend, qid)
 
-        readout_freq_param = self.input_parameters["readout_frequency"]
-        if readout_freq_param is None or readout_freq_param.value is None:
-            raise ValueError("readout_frequency input parameter is required")
+        readout_frequency = self.inputs[params.readout_frequency]
 
-        power_range = np.asarray(
-            self.run_parameters["power_range"].get_value(), dtype=float
-        ).ravel()
+        power_range = np.asarray(self.run_sweep("power_range"), dtype=float).ravel()
         if power_range.size == 0 or not np.all(np.isfinite(power_range)):
             raise ValueError("power_range must contain at least one finite power value")
 
@@ -224,17 +220,17 @@ class CheckQubitFrequencyWindow(QubexTask):
             exp,
             qubit_label=label,
             resonator_label=resonator_label,
-            frequency_overrides={resonator_label: float(readout_freq_param.value)},
+            frequency_overrides={resonator_label: readout_frequency},
         ):
             raw = exp.qubit_spectroscopy(
                 label,
-                simultaneous_drive=self.run_parameters["simultaneous_drive"].get_value(),
+                simultaneous_drive=self.run_bool("simultaneous_drive"),
                 frequency_range=self._frequency_range(),
                 power_range=power_range,
-                readout_amplitude=self._get_readout_amplitude_value(),
-                readout_frequency=readout_freq_param.value,
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                readout_amplitude=self.inputs[params.readout_amplitude],
+                readout_frequency=readout_frequency,
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_float("interval"),
                 plot=False,
                 save_image=False,
             )
@@ -253,7 +249,7 @@ class CheckQubitFrequencyWindow(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Estimate the narrowed search window and build the review figure."""
         del backend
@@ -268,7 +264,7 @@ class CheckQubitFrequencyWindow(QubexTask):
             powers,
             phase_rows,
             margin_ghz=_INTERNAL_EDGE_MARGIN_GHZ,
-            min_window_ghz=float(self.run_parameters["window_width"].get_value()),
+            min_window_ghz=self.run_float("window_width"),
         )
         figure = create_qubit_frequency_window_figure(
             frequencies, powers, phase_rows, window, label
@@ -283,18 +279,14 @@ class CheckQubitFrequencyWindow(QubexTask):
         ):
             error_msg = f"Failed to locate qubit frequency window for qid={qid}: {window.reason}"
             run_logger(logger).error(error_msg)
-            return PostProcessResult(
-                output_parameters={},
-                figures=[figure],
-                validation_error=error_msg,
-            )
-
-        output_parameters = copy.deepcopy(self.output_parameters)
-        output_parameters["qubit_frequency_window_min"].value = window.window_min
-        output_parameters["qubit_frequency_window_max"].value = window.window_max
-        output_parameters["window_center_frequency"].value = window.center_frequency
-        for parameter in output_parameters.values():
-            parameter.execution_id = execution_id
+            return self.reject(error_msg, figures=[figure])
 
         run_logger(logger).info(f"[{self.name}] qid={qid} {window.reason}")
-        return PostProcessResult(output_parameters=output_parameters, figures=[figure])
+        return self.accept(
+            outputs={
+                "qubit_frequency_window_min": window.window_min,
+                "qubit_frequency_window_max": window.window_max,
+                "window_center_frequency": window.center_frequency,
+            },
+            figures=[figure],
+        )

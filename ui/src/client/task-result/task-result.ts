@@ -1185,7 +1185,7 @@ export const useSetTaskResultExcluded = <TError = HTTPValidationError,
  * Parameters
  * ----------
  * body.paths : list[str]
- *     List of absolute file paths to the calibration figures
+ *     Paths of the calibration figures as the task results list them
  * body.filename : str
  *     Filename for the ZIP archive (default: "figures.zip")
  *

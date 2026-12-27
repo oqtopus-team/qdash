@@ -220,7 +220,7 @@ class CheckRamsey(QMTask):
     )
 
     @override
-    def program_request(self, qubit: str) -> QuaProgramRequest:
+    def build_request(self, qubit: str) -> QuaProgramRequest:
         """Validate the sweep and detuning and return the two-sided Ramsey request.
 
         Raises:
@@ -241,8 +241,8 @@ class CheckRamsey(QMTask):
             )
         n_avg = check_count("n_avg", self.run_int("n_avg"))
         relaxation_ns = check_wait_ns("relaxation_ns", self.run_int("relaxation_ns"))
-        drive_hz = self.input_float("qubit_frequency", unit=Unit.Hz)
-        readout_hz = self.input_float("readout_frequency", unit=Unit.Hz)
+        drive_hz = self.inputs.get(params.qubit_frequency, unit=Unit.Hz)
+        readout_hz = self.inputs.get(params.readout_frequency, unit=Unit.Hz)
         signs = np.repeat(np.asarray(DETUNING_SIGNS, dtype=np.float64), len(delays_ns))
         return QuaProgramRequest(
             name=PROGRAM_NAME,
@@ -282,8 +282,14 @@ class CheckRamsey(QMTask):
         return float(rf)
 
     @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        qm_backend = self.qm_backend(backend)
+        request = self.build_request(qm_backend.resolve_qubit(qid))
+        return RunResult(raw_result=qm_backend.run_qua_program(request))
+
+    @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Fit both fringes and store T2* and the qubit frequency, or reject the result."""
         result = self.program_result(run_result)
@@ -356,17 +362,17 @@ class CheckRamsey(QMTask):
         minus_tau_error = fits[-1].errors["tau"]
         return self.accept(
             outputs={
-                "ramsey_frequency": (
+                params.ramsey_frequency: (
                     f_plus / _HZ_PER_MHZ,
                     None if plus_f_error is None else plus_f_error / _S_PER_NS / _HZ_PER_MHZ,
                 ),
-                "qubit_frequency": (
+                params.qubit_frequency: (
                     qubit_hz / _HZ_PER_GHZ,
                     None
                     if plus_f_error is None or minus_f_error is None
                     else math.hypot(plus_f_error, minus_f_error) / 2 / _S_PER_NS / _HZ_PER_GHZ,
                 ),
-                "t2_star": (
+                params.t2_star: (
                     t2_us,
                     None
                     if plus_tau_error is None or minus_tau_error is None

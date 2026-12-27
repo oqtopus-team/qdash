@@ -10,12 +10,12 @@ worker images ship it.
 ## Install
 
 The base package holds only what the API imports, the backend manifest and the virtual device, and
-the `backend` extra adds the Qubex library and the simulation packages the simulator drives:
+the `worker` extra adds the Qubex library and the simulation packages the simulator drives:
 
 | Install | Adds | Installed by |
 | --- | --- | --- |
-| `qdash-qubex-emulator` | The manifest and the virtual device (`device.py`) | The `qubex` extra of `qdash-api` and `qdash-workflow` |
-| `qdash-qubex-emulator[backend]` | `qdash-qubex[backend]`, with the `qubex` library | The `qubex` extra of `qdash-workflow` installs the same packages |
+| `qdash-qubex-emulator` | The manifest and the virtual device (`device.py`) | The `emulator` extra of `qdash-app` |
+| `qdash-qubex-emulator[worker]` | `qdash-qubex[worker]`, with the `qubex` library | The `worker` image of the root `Dockerfile` installs the same packages |
 
 QDash core does not require the package; an API or workflow image built with an empty
 `API_UV_EXTRAS` or `WORKFLOW_UV_EXTRAS` build argument ships without it.
@@ -76,9 +76,9 @@ on the source.
 Run the plugin's checks from the repository root:
 
 ```bash
-nix develop -c uv run --no-sync pytest plugins/qdash-qubex-emulator/tests -q -n auto --dist loadgroup
-nix develop -c uv run --no-sync ruff check plugins/qdash-qubex-emulator
-nix develop -c sh -c 'cd plugins/qdash-qubex-emulator && uv run --project ../.. ty check src tests'
+mise exec -- uv run --no-sync pytest plugins/qdash-qubex-emulator/tests -q -n auto --dist loadgroup
+mise exec -- uv run --no-sync ruff check plugins/qdash-qubex-emulator
+mise exec -- sh -c 'cd plugins/qdash-qubex-emulator && uv run --project ../.. ty check src tests'
 ```
 
 `task test`, `task ci-test`, and `task ci-typecheck` include these tests and the type check.

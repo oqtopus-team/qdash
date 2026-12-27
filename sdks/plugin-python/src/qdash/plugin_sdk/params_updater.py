@@ -1,7 +1,8 @@
 """Backend-neutral contract for writing calibration results to backend params files.
 
 A backend that keeps parameters in files returns a ``ParamsUpdater`` from
-``ConfigPersistenceCapability.create_params_updater``; the workflow and the API use only this contract.
+``ParameterExportCapability.create_params_updater``; the workflow and the API use only this
+contract.
 """
 
 from __future__ import annotations

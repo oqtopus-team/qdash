@@ -103,12 +103,12 @@ def test_a_denied_qid_stops_the_whole_batch(
 
     get_event_bus().register_before_hook("gate", gate)
     task: Any = MockTask()
-    task.batch_run = MagicMock()
+    task.run_batch = MagicMock()
 
     with pytest.raises(TaskExecutionError, match="Q01 is parked"):
         executor.execute_batch(task, MockSession(), ["0", "1"])  # ty: ignore[invalid-argument-type]
 
-    task.batch_run.assert_not_called()
+    task.run_batch.assert_not_called()
     assert sorted(event.qid for event in failures if isinstance(event, TaskFailedEvent)) == [
         "0",
         "1",

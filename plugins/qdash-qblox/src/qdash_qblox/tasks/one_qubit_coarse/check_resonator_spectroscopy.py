@@ -102,7 +102,7 @@ class CheckResonatorSpectroscopy(QbloxTask):
     )
 
     @override
-    def schedule_request(self, element: str, config: NativeConfig) -> ScheduleRequest:
+    def build_request(self, element: str, config: NativeConfig) -> ScheduleRequest:
         """Validate the sweep and return the spectroscopy request.
 
         Raises:
@@ -132,8 +132,14 @@ class CheckResonatorSpectroscopy(QbloxTask):
         return {**super().raw_axes(result), "frequency_hz": frequency_axis_hz(result)}
 
     @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        qblox = self.qblox_backend(backend)
+        request = self.build_request(qblox.resolve_element(qid), qblox.native_config)
+        return RunResult(raw_result=qblox.run_schedule(request))
+
+    @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Fit the resonance and store its frequency, or reject an untrustworthy fit."""
         result = self.measurement(run_result)
@@ -166,5 +172,10 @@ class CheckResonatorSpectroscopy(QbloxTask):
             result,
             figure,
             fit,
-            {"readout_frequency": (center_ghz, None if error is None else error / _HZ_PER_GHZ)},
+            {
+                params.readout_frequency: (
+                    center_ghz,
+                    None if error is None else error / _HZ_PER_GHZ,
+                )
+            },
         )

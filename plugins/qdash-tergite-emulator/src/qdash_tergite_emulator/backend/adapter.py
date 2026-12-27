@@ -32,8 +32,8 @@ DUMMY_CLUSTER_MODE: Final = "dummy"
 MISSING_TERGITE_MESSAGE: Final = (
     "The tergite_emulator backend needs tergite-tuner>=2026.10,<2027, which requires "
     "Python >=3.13,<3.14. Run the worker on Python 3.13 and install the plugin with its "
-    "backend extra into the QDash worker environment: "
-    "`uv pip install -e 'plugins/qdash-tergite-emulator[backend]'`."
+    "worker extra into the QDash worker environment: "
+    "`uv pip install -e 'plugins/qdash-tergite-emulator[worker]'`."
 )
 
 # Tergite sorts a node's elements by the number after the first character, so a qubit is
@@ -346,11 +346,3 @@ class TergiteEmulatorBackend(BaseBackend):
             if state is not None:
                 session.apply_parameters(target, state)
             return session.run_node(node_name, target)
-
-    def calibration_data(self, qid: str) -> Mapping[str, Any]:
-        """Return the stored calibration parameters of ``qid``, keyed by parameter name.
-
-        QDash binds the reader of the execution's project and chip; without one, such as
-        outside an execution, there is no stored data.
-        """
-        return self.get_qubit_calibration_data(qid)

@@ -40,6 +40,16 @@ FORBIDDEN = (
     "qdash_qm.analysis",
     "qdash_qm.templates",
 )
+# The declared catalog lists the tasks in bring-up order, as ``tasks.registry`` does.
+CATALOG_TASKS = (
+    ("qm", "CheckResonatorSpectroscopy"),
+    ("qm", "CheckQubitSpectroscopy"),
+    ("qm", "CheckRabi"),
+    ("qm", "CheckT1"),
+    ("qm", "CheckRamsey"),
+    ("qm", "CheckT2Echo"),
+    ("qm", "ReadoutClassification"),
+)
 
 
 def test_spec_is_valid() -> None:
@@ -112,4 +122,5 @@ def test_backend_and_every_task_conform_on_the_offline_runner(
             ("qm", "CheckT2Echo"),
             ("qm", "ReadoutClassification"),
         ),
+        catalog_tasks=CATALOG_TASKS,
     )

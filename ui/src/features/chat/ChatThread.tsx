@@ -23,6 +23,7 @@ import { useChatGreeting } from "@/hooks/useChatGreeting";
 import { useAuth } from "@/contexts/AuthContext";
 import { useChatPageSummary } from "@/contexts/ChatDockContext";
 import { ChatFollowProvider } from "@/contexts/ChatFollowContext";
+import { useFeatureAvailability } from "@/contexts/RuntimeCapabilitiesContext";
 import { withViewTransition } from "@/lib/viewTransition";
 import { ChatComposer, type ChatComposerHandle } from "@/features/chat/ChatComposer";
 import { ChatContextBar } from "@/features/chat/ChatContextBar";
@@ -37,6 +38,7 @@ import { ChatAgentSessionStatus } from "@/features/chat/ChatAgentSessionStatus";
 import { ChatCalibrationSessions } from "@/features/chat/ChatCalibrationSessions";
 import { linkedAgentSessions } from "@/lib/chatAgentSession";
 import { linkedCalibrationSessions } from "@/lib/agentChat/chatCalibrationSession";
+import { FeatureUnavailableNotice } from "@/components/ui/FeatureUnavailableNotice";
 import { QdashBotAvatar } from "@/components/ui/UserAvatar";
 import { AssistantMessage, LiveAssistantMessage, UserMessage } from "@/features/chat/ChatMessages";
 import {
@@ -145,6 +147,8 @@ function EmptyState({
   );
 }
 
+const NO_SUGGESTIONS: ChatSuggestion[] = [];
+
 /** Suggestion pills under the composer on the page. */
 function SuggestionPills({
   suggestions,
@@ -231,10 +235,12 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
     branchingIndex,
     startChat,
   } = useAgentChat(sessionId);
+  // Without the runtime a stored chat stays readable, but nothing that starts a turn is offered.
+  const agent = useFeatureAvailability("agent_runtime");
   const { data: preferences } = useGetAgentPreferences({ query: { staleTime: 60_000 } });
   // Offered after `/` in the composer; without the runtime the menu simply stays closed.
   const { data: skillList } = useListAgentSkills({
-    query: { staleTime: 5 * 60_000, retry: false },
+    query: { enabled: agent.available, staleTime: 5 * 60_000, retry: false },
   });
   const { username } = useAuth();
   // Unsent text stays with its chat across switches and reloads; a send forgets it.
@@ -260,10 +266,12 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
   const pageSuggestions = page?.suggestions;
   const suggestions = useMemo<ChatSuggestion[]>(
     () =>
-      !context && pageSuggestions?.length
-        ? pageSuggestions.map((text) => ({ text, Icon: LayoutDashboard }))
-        : generalSuggestions,
-    [context, generalSuggestions, pageSuggestions],
+      !agent.available
+        ? NO_SUGGESTIONS
+        : !context && pageSuggestions?.length
+          ? pageSuggestions.map((text) => ({ text, Icon: LayoutDashboard }))
+          : generalSuggestions,
+    [agent.available, context, generalSuggestions, pageSuggestions],
   );
   const isEmpty = messages.length === 0 && !liveTurn && !detachedTurn && steers.length === 0;
   // The agent session this chat's own tool calls last acted on, if any.
@@ -301,6 +309,7 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
   const artifactBeside = variant === "page" && wide;
 
   const chatContext = useChatContext({
+    available: agent.available,
     sessionId: session?.id,
     hasMessages: messageCount > 0,
     isStreaming,
@@ -337,7 +346,7 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
     (text: string) => {
       const trimmed = text.trim();
       // A compaction holds the chat's store: a turn would be refused until it ends.
-      if (!trimmed || isLoadingMessages || isCompacting || isPending()) return;
+      if (!agent.available || !trimmed || isLoadingMessages || isCompacting || isPending()) return;
       const focus = compactCommand(trimmed);
       if (focus !== null) {
         // `/compact [focus]` compacts this chat's context; it is never sent as a message.
@@ -360,6 +369,7 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
       });
     },
     [
+      agent.available,
       attachments,
       clear,
       compact,
@@ -379,6 +389,13 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
 
   const composer = (
     <>
+      {!agent.available && (
+        <FeatureUnavailableNotice
+          title="Agent is not available"
+          reason={agent.reason}
+          className="mb-2"
+        />
+      )}
       <div className="flex items-start gap-1">
         <div className="min-w-0 flex-1">
           <ChatContextBar context={context} investigation={session?.investigation} page={page} />
@@ -407,14 +424,16 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
         onSubmit={() => submit(input)}
         onStop={stop}
         isStreaming={isStreaming}
-        disabled={isLoadingMessages || model.status === "none"}
+        disabled={!agent.available || isLoadingMessages || model.status === "none"}
         sendBlocked={isCompacting}
         placeholder={
-          model.status === "none"
-            ? "No chat model is available"
-            : context
-              ? "Ask about this result"
-              : "Ask a question"
+          !agent.available
+            ? "Agent is not available"
+            : model.status === "none"
+              ? "No chat model is available"
+              : context
+                ? "Ask about this result"
+                : "Ask a question"
         }
         attachments={attachments}
         onAttach={attach}
@@ -507,7 +526,9 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
                 {msg.role === "user" ? (
                   <UserMessage
                     message={msg}
-                    canEdit={!isLoadingMessages && !isCompacting && canEditMessage(idx)}
+                    canEdit={
+                      agent.available && !isLoadingMessages && !isCompacting && canEditMessage(idx)
+                    }
                     onEdit={(text) => editMessage(idx, text)}
                   />
                 ) : (
@@ -515,16 +536,16 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
                     message={msg}
                     isLast={idx === lastIndex && !liveTurn}
                     // Also offers the answer's questions and approvals, which start a turn.
-                    canRetry={canRetryLast && !isCompacting}
+                    canRetry={agent.available && canRetryLast && !isCompacting}
                     onRetry={retryLast}
                     answer={replyAfter(messages, idx)}
                     onAnswer={submit}
                     onDecide={decide}
                     onOther={focusComposer}
                     onRate={(feedback) => rateAnswer(idx, feedback)}
-                    canContinue={canContinue && !isCompacting}
+                    canContinue={agent.available && canContinue && !isCompacting}
                     onContinue={continueLast}
-                    canBranch={canBranchAt(idx)}
+                    canBranch={agent.available && canBranchAt(idx)}
                     branching={idx === branchingIndex}
                     onBranch={() => branchFrom(idx)}
                     finishedHere={streamedFrom !== null && idx >= streamedFrom}
@@ -585,7 +606,7 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
                 chatTurn={chatTurn}
                 // An explicit, ordinary message: the user's model and approvals apply.
                 onContinue={
-                  isLoadingMessages || isCompacting
+                  !agent.available || isLoadingMessages || isCompacting
                     ? undefined
                     : () => submit(`Continue agent session ${agentSessionId}.`)
                 }

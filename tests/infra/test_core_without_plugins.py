@@ -1,7 +1,7 @@
 """QDash core installs and runs without its workspace plugins.
 
-``qdash-qubex`` and ``qdash-qubex-emulator`` are the ``qubex`` extra, and ``qdash-slack`` the
-``slack`` extra, of the root project, ``qdash-api``, and ``qdash-workflow``; none is a required
+``qdash-qubex`` is the ``qubex`` extra, ``qdash-qubex-emulator`` the ``emulator`` extra, and
+``qdash-slack`` the ``slack`` extra of the root ``qdash-app`` project; none is a required
 dependency. The probe runs in a fresh interpreter in which an import hook refuses the plugins,
 the qubex library, and ``slack_sdk``, and entry point discovery returns no ``qdash.*`` entry
 point, as in an environment synced without the extras.
@@ -16,17 +16,17 @@ import sys
 import tomllib
 from pathlib import Path
 
-import pytest
-
 REPO_ROOT = Path(__file__).resolve().parents[2]
 QUBEX_DISTRIBUTIONS = ("qdash-qubex", "qdash-qubex-emulator")
 PLUGIN_DISTRIBUTIONS = (*QUBEX_DISTRIBUTIONS, "qdash-slack")
-PYPROJECTS = (
-    "pyproject.toml",
-    "src/qdash/api/pyproject.toml",
-    "src/qdash/workflow/pyproject.toml",
+PYPROJECT = "pyproject.toml"
+BLOCKED = (
+    "qdash_qubex",
+    "qdash_qubex_emulator",
+    "qdash_slack",
+    "qubex",
+    "slack_sdk",
 )
-BLOCKED = ("qdash_qubex", "qdash_qubex_emulator", "qdash_slack", "qubex", "slack_sdk")
 
 PROBE = """
 import importlib.abc
@@ -114,28 +114,30 @@ def _required_dependency_names(pyproject: str) -> set[str]:
     return names
 
 
-@pytest.mark.parametrize("pyproject", PYPROJECTS)
-def test_plugins_are_not_required_dependencies(pyproject: str) -> None:
+def test_plugins_are_not_required_dependencies() -> None:
+    pyproject = PYPROJECT
     required = _required_dependency_names(pyproject)
 
     assert required.isdisjoint(PLUGIN_DISTRIBUTIONS), (
         f"{pyproject} lists {sorted(required & set(PLUGIN_DISTRIBUTIONS))} in "
-        "[project].dependencies. Plugins belong in an extra (`qubex`, `slack`) so QDash core "
-        "installs without them."
+        "[project].dependencies. Plugins belong in an extra (`qubex`, `emulator`, `slack`) so "
+        "QDash core installs without them."
     )
 
 
-@pytest.mark.parametrize("pyproject", PYPROJECTS)
-def test_qubex_extra_installs_both_plugins(pyproject: str) -> None:
+def test_qubex_and_emulator_extras_install_one_plugin_each() -> None:
+    pyproject = PYPROJECT
     data = tomllib.loads((REPO_ROOT / pyproject).read_text(encoding="utf-8"))
-    extra = data["project"]["optional-dependencies"]["qubex"]
-    names = {requirement.split("[", 1)[0] for requirement in extra}
+    extras = data["project"]["optional-dependencies"]
 
-    assert names == set(QUBEX_DISTRIBUTIONS)
+    # Without the worker extra: the API installs both and never the qubex library.
+    assert extras["qubex"] == ["qdash-qubex"]
+    assert extras["emulator"] == ["qdash-qubex-emulator"]
+    assert {*extras["qubex"], *extras["emulator"]} == set(QUBEX_DISTRIBUTIONS)
 
 
-@pytest.mark.parametrize("pyproject", PYPROJECTS)
-def test_slack_extra_installs_only_the_slack_plugin(pyproject: str) -> None:
+def test_slack_extra_installs_only_the_slack_plugin() -> None:
+    pyproject = PYPROJECT
     data = tomllib.loads((REPO_ROOT / pyproject).read_text(encoding="utf-8"))
 
     # The bot extra brings slack-sdk, which only the plugin imports.

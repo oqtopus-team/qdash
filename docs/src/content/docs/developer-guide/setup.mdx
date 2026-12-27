@@ -1,13 +1,153 @@
 ---
 title: "Developer Setup"
-description: "How to set up the QDash toolchain on the host with Nix or in the DevContainer."
+description: "How to set up the QDash toolchain on the host with mise, or in the DevContainer."
 ---
 
-Use Nix on the host or the DevContainer to get QDash's toolchain. Both use Docker for services.
+Use `mise run dev` for local development. It starts an isolated instance with hot reload
+without Docker or a `.env` file.
+
+## Choose a Workflow
+
+| Work | Environment |
+| --- | --- |
+| Core, UI, or SDK changes and parallel worktrees (ephemeral, clean state) | `mise run dev` (`--dev --ephemeral`, hot reload, no Docker or `.env`) |
+| Testing new tasks or backends with persistent data (editable checkout) | [`mise run lab`](#persistent-lab) (`<home>/venv/`, `--dev`, `QDASH_LAB_MODE=1`, saved database and calibration data) |
+| Native evaluation or standalone deployment (preview; fixed package, no reload) | `qdash server init --name <name>` and `qdash server start --name <name>` ([Run Without Docker](/user-guide/setup/native/)) |
+| Core-only development without emulator dependencies | `mise run setup` then `mise run dev-core` |
+| Agent Runtime with model credentials or site configuration | `mise run dev-core` with the required settings |
+| The isolated metric runner | The full Docker Compose stack, `task deploy-local` (`compose.yaml`), with `.env` |
+| A containerized editor | [DevContainer](#devcontainer) |
+
+## Recommended Workflow
+
+For day-to-day Core and UI work, run these from the repository root with mise:
+
+<Steps>
+
+1. After cloning or pulling, review the checkout's `mise.toml` and run:
+
+   ```bash
+   ./scripts/bootstrap.sh
+   ```
+
+   The script trusts `mise.toml`, installs the [pinned tools](#mise-host-toolchain), syncs
+   Python and Bun [dependencies](#install-dependencies) including workspace plugins, and
+   installs the Git hooks. You can run it again after every pull.
+
+2. Start an isolated instance with API reload and Vite hot reload, without `.env` or Docker:
+
+   ```bash
+   mise run dev
+   ```
+
+   It shows the temporary admin login in your terminal. When sharing your screen, use
+   `mise run dev -- --no-show-login`. The task accepts extra arguments, such as
+   `mise run dev -- --no-ui`. In the **Local** project, open **Workflow** and run
+   `qubex_emulator_calibration` on the preconfigured `demo-16q` chip.
+   Each worktree gets its own [temporary instance](#run-natively-without-docker).
+
+3. While editing, run `mise run check-core` or `task check-fast`. Both run in parallel across
+   worktrees; see [Check Core Without Docker](#check-core-without-docker).
+
+4. Before pushing, run the pre-push check and commit with the pinned scanners:
+
+   ```bash
+   mise run check
+   mise exec -- git commit
+   ```
+
+   Only full checks take turns across worktrees. See
+   [Before Pushing](/developer-guide/development-flow/#before-pushing).
+
+</Steps>
+
+## Persistent Lab
+
+Use `mise run lab` to keep the database, calibration data, workflows, and chip settings across
+restarts while editing tasks or plugins in a checkout. It runs the native stack without Docker.
+The default backend, `qubex`, can operate **real hardware**. Use `mise run dev` for an isolated
+demo.
+
+`qdash server` (`init`, `list`, `start`, `status`, `stop`, `config`) and `mise run lab` share
+the named-instance directory `$XDG_DATA_HOME/qdash/instances/<name>` (normally
+`~/.local/share/qdash/instances/<name>`), while keeping their listings separate. `mise run lab`
+selects or creates a named Lab instance (or a custom `--home DIR`), syncs the locked core
+packages and the selected editable plugin with its worker dependencies into `<home>/venv/`
+(recording metadata in `<home>/venv/.qdash-venv.json`), and launches
+`qdash server start --dev --name <name>` in Lab mode (`QDASH_LAB_MODE=1`) with hot reload.
+
+1. Run `./scripts/bootstrap.sh` in the checkout, then run `mise run lab`.
+   The interactive picker lists only Lab instances (homes with `venv/.qdash-venv.json`) and
+   **+ Create a new instance**. On first use, press Enter to name the instance `lab` (or the
+   next free `lab-<n>` name that does not collide with an existing server instance), or enter
+   a different name.
+2. Type to filter the backends. Use the arrow keys and Enter to select one. For Qubex,
+   press Enter to accept the suggested directory or enter the parent of your chip directories.
+   The suggestion checks `QUBEX_CONFIG_PATH` or `CONFIG_PATH`, `<home>/data/plugins/qubex/`,
+   `<repo>/config/qubex-config/`, a sibling `../qubex-config/`, and `<repo>/data/plugins/qubex/`
+   in that order (suggesting the checkout and sibling paths only when they contain a non-hidden
+   chip directory). If no tree exists, accepting the default creates `<home>/data/plugins/qubex/`.
+   You can open the UI immediately and add chip settings before running hardware tasks.
+3. Accept the suggested port (starting at `5714`, skipping ports used or saved by other named
+   instances) or enter your own. Lab prints the configuration summary (`Settings`, `Qubex config`
+   for `qubex`, `App config`, `Topologies`, and `Agent config`). Press Enter to confirm, or enter
+   `n` to cancel. Lab writes `.env` and scaffolds the instance override directories
+   (`config.d/plugins/`, `config.d/app/`, `config.d/domain/topologies/`, and `config.d/agent/`,
+   preserving an existing legacy `config.d/copilot/` instead of creating `config.d/agent/`), plus
+   `config.d/plugins/qubex.yaml` and `<home>/data/plugins/qubex/` when `backend=qubex` uses the
+   default local path. It then installs the locked core packages and the selected editable plugin
+   with its worker dependencies into `<home>/venv/`. The first install may download Python and
+   dependencies.
+   If the first-time install is interrupted, the instance appears in `incomplete` state. Select
+   it in the Lab picker or run `mise run lab -- --name <name>` to resume installing without
+   re-entering the saved backend or port settings.
+4. Open the printed URL. On a terminal, the first start prints the generated admin login once.
+   It is also stored in the home's `config/admin-credentials.json`. Check the backend's configuration and the chip before
+   running a task. Installation alone does not verify hardware connectivity.
+5. Stop with Ctrl-C. Run `mise run lab -- --name lab` to reopen the instance directly.
+   `qdash server list` lists only `server` instances by default and notes how many Lab instances
+   are hidden; use `qdash server list --all` to inspect both `server` and `lab` instances with
+   their kind, state, saved port, and home. `qdash server status --name lab` and
+   `qdash server stop --name lab` work for both kinds from another terminal. Separate instances
+   can run concurrently, but may still target the same instruments. Coordinate hardware use.
+
+Targeting an existing `server` instance with `mise run lab -- --name <name>` (or `--home DIR`)
+prints a warning explaining that Lab mode installs an editable checkout environment in
+`<home>/venv/` and runs `--dev` with `QDASH_LAB_MODE=1` against that instance's data. On a
+terminal, it prompts for explicit `[y/N]` confirmation (pressing Enter cancels); when stdin is
+not a terminal, pass `-y` (`--non-interactive`) to confirm, or it refuses without modifying
+the instance.
+
+Both `mise run lab` and `qdash server start` run inside `<home>/venv/` automatically whenever
+that virtual environment exists. An instance provisioned with `mise run lab` keeps the same
+isolated Python and plugin environment even when started later via
+`qdash server start --name <name>` without Lab mode. To use a custom directory outside the
+named-instance picker, pass `--home DIR`.
+
+To install and save settings without starting services, pass `--init-only`. For example,
+to prepare a separate emulator environment without prompts and then start it:
+
+```bash
+mise run lab -- --name sim --backend qubex_emulator --non-interactive --init-only
+mise run lab -- --name sim
+```
+
+For unattended Qubex setup, pass `--backend qubex --qubex-config /path/to/qubex-config`
+on first use. The selector reads the checkout's plugin manifests. Workspace packages use
+`uv.lock`. Other plugins install their worker extra separately and may require additional
+configuration from the plugin README.
+
+The API rebuilds task metadata in memory from the editable task sources after a reload.
+The next run loads the edited task code. Run `task generate-task-catalog` before committing
+changes to task declarations. The lab leaves the shipped catalogs unchanged.
+
+A new lab starts with its own MongoDB and Prefect data. Pointing it at a Qubex configuration
+directory does not import Compose history or queued runs. Keep the existing deployment and
+its backups until you have verified the data you need in the new instance.
 
 ## Prerequisites
 
-Install Docker with Compose v2.24.4 or later and start the Docker engine. Then clone the repository:
+Install Git and mise, then clone the repository:
 
 ```bash
 git clone --branch develop https://github.com/oqtopus-team/qdash.git
@@ -16,35 +156,42 @@ cd qdash
 
 For a deployed system rather than a development environment, follow [Setup](/user-guide/setup/).
 
-## Prepare the Environment
+<a id="prepare-the-environment"></a>
 
-Before starting a DevContainer or development services, create `.env` in the checkout with
-`cp .env.example .env` and set the administrator password;
-[Configure Shared Deployment Settings](/user-guide/setup/#configure-shared-deployment-settings)
-lists the other settings. The example selects the Qubex emulator for a first local start. Start
-the development stack below instead of the operator guide's commands.
-For existing data, keep the MongoDB version that wrote it; follow
-[System Updates](/user-guide/system-updates/) before changing it.
+## Optional Docker Setup
 
-Create `.env` on the host before starting the DevContainer so both share the same `ENV` network.
+Docker with Compose v2.24.4 or later is needed for the DevContainer or a full
+[Compose deployment](/user-guide/setup/). For a deployment, follow the
+[shared settings instructions](/user-guide/setup/#configure-shared-deployment-settings)
+before running `task deploy-local`. The DevContainer can start without `.env`.
 
 ## Choose an Environment
 
-<a id="nix-host-shell"></a>
+<a id="mise-host-toolchain"></a>
 <a id="devcontainer"></a>
 
-Both environments continue with [Install Dependencies](#install-dependencies).
+Every environment continues with [Install Dependencies](#install-dependencies).
 
 <Tabs syncKey="dev-env">
-<TabItem label="Nix host shell">
+<TabItem label="mise host toolchain">
 
-Install Nix with `nix-command` and `flakes` enabled, then enter the shell:
+Install [mise](https://mise.jdx.dev/) and run `./scripts/bootstrap.sh` from the repository root.
+The script skips the user mise configuration so personal tools don't need entries in `mise.lock`.
+This setting applies only while the script runs.
+
+For a Core-only environment, install the tools and Core dependencies separately instead:
 
 ```bash
-nix develop
+mise trust
+MISE_IGNORED_CONFIG_PATHS="$HOME/.config/mise" mise install --locked
+mise run setup
 ```
 
-The shell supplies Python, Bun, Node.js, Task, and the pinned secret scanners. It does not start services.
+`mise.toml` pins Python, uv, Node.js, Bun, Task, Betterleaks, Trufflehog, Lefthook, Hadolint,
+and Lychee, and `mise.lock` records their download URLs and checksums for Linux and macOS on x64 and arm64.
+Inside the checkout, mise puts these tools on `PATH` when its shell activation is set up; otherwise
+prefix commands with `mise exec --`. The DevContainer pins the same releases, except that it
+follows Node.js by major version.
 
 </TabItem>
 <TabItem label="DevContainer">
@@ -68,9 +215,10 @@ The checkout is shared; Python dependencies, caches, and UI build output use sep
 volumes. Recreate the container after mount changes. Run development and Git commands as `vscode`;
 set Git identity and authenticate inside the container because host credentials are not copied.
 
-Inside the container, run `cd "$QDASH_HOST_WORKSPACE"` before Docker Compose commands or
-Compose-backed tasks such as `task dev-local`, `task dev-services`, and `task dev-local-down`.
-The Docker daemon resolves their bind mounts on the host.
+Inside the container, run `uv run qdash server start --dev --ephemeral --demo --show-login`
+for the same development server as `mise run dev` on the host. Forward the printed browser
+port in your editor. For Docker Compose deployments, first run `cd "$QDASH_HOST_WORKSPACE"`
+because the Docker daemon resolves bind mounts on the host.
 
 </TabItem>
 </Tabs>
@@ -81,54 +229,152 @@ The Docker daemon resolves their bind mounts on the host.
 
 Run these from the repository root inside the chosen environment, before checks or generation:
 
+<Tabs syncKey="dev-env">
+<TabItem label="mise host toolchain">
+
+Bootstrap already runs `mise run setup-plugins`. To switch to Core only, run:
+
 ```bash
-task dev-local-setup
-lefthook install
+mise run setup
 ```
 
-The first command installs Python dependencies and the root Bun workspace, which holds the UI,
-Agent Runtime, pi extensions, TypeScript client, and TypeScript SDK under one `bun.lock`.
-VS Code's DevContainer setup installs both automatically, but manual Compose startup does not.
-Re-running these commands is safe when refreshing dependencies. Lychee is installed in
-`~/.local/bin` when needed; keep it on `PATH`.
+`mise run setup` installs Core only: `uv sync --locked` with the `dev` group, the root Bun
+workspace with `bun install --frozen-lockfile`, and the Lefthook pre-commit hook. It leaves out the
+Qubex and Slack plugins. To work on them, or before `mise run check`, install every workspace
+package and extra:
+
+```bash
+mise run setup-plugins
+```
+
+</TabItem>
+<TabItem label="DevContainer">
+
+VS Code installs the workspace dependencies and Git hooks when it creates the container.
+After manual container startup, run the following inside the container:
+
+```bash
+task setup-plugins
+```
+
+</TabItem>
+</Tabs>
+
+The root Bun workspace holds the UI, Agent Runtime, pi extensions, TypeScript client, and
+TypeScript SDK under one `bun.lock`. Each checkout or worktree keeps its own `.venv`,
+`node_modules`, and build output, while the uv and Bun download caches stay shared. Re-running
+these commands is safe when refreshing dependencies.
 
 For documentation work, also run `bun install --cwd docs --frozen-lockfile`, then
-`task build-docs`. The docs site needs Node.js 22.23.4 or later, which `nix develop` provides.
+`task build-docs`. The docs site needs Node.js 22.23.4 or later, which mise and the DevContainer
+provide.
 A successful build ends with `[build] Complete!`.
 
-## Run the Development Stack
+<a id="run-the-development-stack"></a>
 
-From the host checkout, or `$QDASH_HOST_WORKSPACE` inside the DevContainer:
+## Run Natively Without Docker
+
+`qdash server start --dev` runs the managed local instance of
+[Run Without Docker](/user-guide/setup/native/) from the checkout, with no images to rebuild.
+`mise run dev` starts an isolated instance with it:
 
 ```bash
-task dev-local
+mise run dev                     # demo-16q on qubex_emulator, with a temporary login
+mise run dev -- --no-ui          # extra arguments are appended
+mise run dev-core                # no demo chip, also works after mise run setup
+mise run dev -- --no-show-login  # hide the login when sharing your screen
 ```
 
-This starts Docker services and hot-reload API/UI processes. Default browser addresses:
+`mise run dev` includes the emulator worker dependencies even after `mise run check-core`.
+With the worker enabled, startup saves an editable `qubex_emulator_calibration` workflow
+without running it. The workflow runs the emulator template's full calibration sequence
+on all 16 qubits, including pulse creation and coherence measurements.
+MUXes 0, 1, 2, and 3 run in parallel (`parallel_by_mux`), with the qubits
+in each MUX processed in sequence.
 
-| Service | Address |
+The isolated demo ignores host configuration directories, hardware settings, external services and
+model credentials. Use `mise run dev-core` to test site overrides or model credentials.
+
+Both commands leave the generated username and password in your terminal scrollback.
+QDash skips the login display for redirected output, CI, and hosts other
+than `127.0.0.1`, `::1`, or `localhost`. It never prints credentials from your environment.
+
+To keep data between starts, run `uv run qdash server start --dev --demo` instead.
+
+You can run `mise run dev` more than once in the same checkout. Each instance has its own
+ports, database, and Vite cache. Both servers reload edits to the same source files.
+Use separate Git worktrees when agents need to edit code independently.
+
+If a service or task exits with an error or times out during startup, `mise run dev` prints
+up to 20 lines from the end of its log before deleting the temporary instance. Review the
+output for sensitive details before sharing it.
+
+The API runs as one process that restarts when a file changes under `src/` or under the source
+directory of any editable-installed distribution that publishes a `qdash.plugins` entry point,
+such as `plugins/qdash-qubex/src`; `--dev` refuses `--workers`. Each flow run starts a new worker
+process, so workflow and task changes apply to the next run. In the checkout, `--dev` also runs
+the web UI's Vite dev server with hot reload, which needs Bun and `bun install` at the
+repository root; `--no-ui` skips it, and `--ui-dir` serves that built UI instead. Open the
+URL next to **Open QDash in your browser**. For service PIDs, full paths, and optional features,
+run `uv run qdash server status --home <Home>` with the **Home** path from the summary.
+Without `--ephemeral`, as in
+`uv run qdash server start --dev --demo`, it is `http://127.0.0.1:5714` by default; `mise run dev`
+passes `--ephemeral`, which picks a free port. Caddy serves that address with
+`config/caddy/Caddyfile.dev`. It routes to Vite with its HMR websocket at `/`, the API
+at `/api`, and Prefect at `/prefect`.
+
+With `mise run dev`, you can keep the same database, Prefect server, and login while editing.
+
+| Change | What reloads |
 | --- | --- |
-| QDash | `http://localhost:5714` |
-| API docs | `http://localhost:5714/api/docs` |
-| Prefect, after sign-in | `http://localhost:5714/prefect/` |
+| YAML under `config/app`, `config/domain`, or their site overrides | The API restarts and the worker restarts when idle. |
+| YAML under `config/agent` | The API restarts; restart the instance for a running Agent Runtime to pick up the change. |
+| `src/qdash/runtime/worker.py`, top-level `src/qdash/workflow/*.py` scripts, or Python settings under `src/qdash/common/config` and `src/qdash/config.py` | The API restarts and the worker restarts when idle. |
+| The active Caddyfile or its imported routes | Caddy reloads the routes in place. |
 
-When the login page loads, sign in with the administrator credentials from `.env`; API docs should
-also load. If either fails, inspect the terminal running `task dev-local` and use
-[Operations](/user-guide/operations/#resolve-common-failures). Keep that terminal running and
-make changes in a second terminal with the same Nix or DevContainer environment.
+The worker groups consecutive saves and waits while Prefect reports pending, running,
+paused, or cancelling flows. It retries if Prefect cannot confirm that it is idle.
+If the worker fails to start after an edit, fix the error and save a watched file to retry.
+Create custom configuration directories before starting the server. Restart the instance
+after changing environment variables, dependencies, or startup options.
 
-`UI_PORT` changes the browser port. `task dev-local-down` stops the stack.
-To start components separately, use `task dev-services`, `task dev-api-local`, and `task dev-ui-local`.
-The local API runs metric scripts as local subprocesses.
+Vite itself listens on loopback, on port 5713 by default. When 5713 is busy, the default moves to
+the next free port; a port set with `--ui-dev-port` or `UI_DEV_PORT` is never moved, and the start
+fails if it is busy. With `--no-proxy`, browsers open Vite directly, so `--dev` refuses
+`--host 0.0.0.0` or `::`: pass a specific address such as `--host 192.0.2.10`, or `--no-ui` or
+`--ui-dir`. The API then allows Vite's origin through `API_CORS_ORIGINS`, added to any origins
+`API_CORS_ORIGINS` or `CLIENT_URL` already sets.
 
-For two stacks, give each a distinct `ENV`, `UI_PORT`, `API_PORT`, and `UI_DEV_PORT`, and distinct
-loopback ports: `MONGO_PORT`, `PREFECT_PORT`, and `AGENT_RUNTIME_PORT`. See
-[development routing](/developer-guide/architecture/#development-routing) for bind-address settings
-and Caddy 502 troubleshooting.
+The first start creates the `admin` user; its password is in the **Admin login** file the
+summary names.
+
+For an unreleased checkout, build only the optional binary you need. For remote MCP, run
+`task build-mcp-binary` and pass its output path to `mise run dev -- --mcp-path <path>`.
+For the Agent Runtime, run `task build-agent-runtime-binary` and use
+`mise run dev-core -- --agent-path <path>`. Configure a model credential for chat.
+The isolated metric runner requires the full Compose stack (`task deploy-local`).
+
+Ctrl-C or `uv run qdash server stop --home <Home>` stops one instance and removes its
+temporary data, including calibration results. Other worktrees keep running.
+
+## Check Core Without Docker
+
+With the Core-only environment from `mise run setup`, run:
+
+```bash
+mise run check-core
+```
+
+It first syncs the environment back to Core only, then runs
+`scripts/verify_core_without_qubex.py`, Ruff, the SDK codegen and plugin SDK API checks, `ty` on
+the Core sources, and the Python tests that need no Qubex plugin. The API and workflow test
+suites exercise the Qubex plugins, so they require the plugin setup. `check-core` needs no
+Docker and does not run the UI or TypeScript checks. It is a development check; it does not replace
+the [pre-push check](/developer-guide/development-flow/#before-pushing).
 
 ## Secret Scanning Tools
 
-On the host, run checks and commits inside Nix (`nix develop -c task check`,
-`nix develop -c git commit`); inside the DevContainer, run them directly. Never bypass a
+On the host, run checks and commits with the pinned scanners: `mise run check` and
+`mise exec -- git commit`. Inside the DevContainer, run them directly. Never bypass a
 scanner-version failure—see [Credential Scanning](/developer-guide/conventions/credential-scan/)
 and [Development Flow](/developer-guide/development-flow/#before-pushing).

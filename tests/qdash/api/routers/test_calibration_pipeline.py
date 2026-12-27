@@ -335,7 +335,7 @@ class TestValidate:
         messages = [problem["message"] for problem in data["problems"]]
         assert "spec_version 2 is no longer accepted" in messages[0]
         assert "replace type 'OneQubitCheck' with 'OneQubit'" in messages[1]
-        assert "CheckRabi, CreateHPIPulse, CreatePIPulse" in messages[1]
+        assert "list explicit tasks, since 'OneQubit' has no default tasks" in messages[1]
         assert "Configure" in messages[1]
         assert "rename step_name to step_id ('t1')" in messages[2]
         assert "X90InterleavedRandomizedBenchmarking" in messages[3]

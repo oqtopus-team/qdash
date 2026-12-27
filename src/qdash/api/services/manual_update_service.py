@@ -11,8 +11,7 @@ import logging
 import re
 import uuid
 from contextlib import AbstractContextManager, nullcontext
-from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import plotly.graph_objects as go
 import plotly.io as pio
@@ -28,7 +27,13 @@ from qdash.api.schemas.calibration import (
     ManualParameterUpdateResponse,
 )
 from qdash.api.services.calibration_github_service import CalibrationGitHubService
-from qdash.common.config.path_resolver import resolve_calib_data_path
+from qdash.common.config.path_resolver import (
+    PathOutsideCalibData,
+    calib_data_roots,
+    resolve_active_calib_data_path,
+    resolve_served_calib_data_path,
+    to_portable_calib_data_paths,
+)
 from qdash.common.config.plugins import get_default_backend
 from qdash.common.errors import AppError
 from qdash.common.plugins import emit_event
@@ -52,6 +57,9 @@ from qdash.repository.task_result_history import (
     TaskResultHistoryRecord,
 )
 from qdash.repository.task_result_record import MongoTaskResultRecordRepository
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
@@ -153,8 +161,8 @@ class ManualUpdateService:
                     if request.correction_point is not None
                     else {}
                 ),
-                figure_path=figure_paths,
-                json_figure_path=json_figure_paths,
+                figure_path=to_portable_calib_data_paths(figure_paths),
+                json_figure_path=to_portable_calib_data_paths(json_figure_paths),
                 raw_data_path=[],
                 start_at=start_time,
                 end_at=start_time,
@@ -475,7 +483,13 @@ class ManualUpdateService:
                 detail="The source task result has no Plotly figure to annotate",
             )
 
-        source_path = resolve_calib_data_path(source_doc.json_figure_path[0])
+        try:
+            source_path = resolve_served_calib_data_path(source_doc.json_figure_path[0])
+            output_dir = ManualUpdateService._correction_output_dir(source_path)
+        except PathOutsideCalibData:
+            raise HTTPException(
+                status_code=404, detail="The source Plotly figure is missing"
+            ) from None
         if not source_path.exists():
             raise HTTPException(status_code=404, detail="The source Plotly figure is missing")
 
@@ -510,14 +524,25 @@ class ManualUpdateService:
             ay=-35,
         )
 
-        saver = FilesystemCalibDataSaver(str(source_path.parent.parent))
+        saver = FilesystemCalibDataSaver(str(output_dir.parent))
         return saver.save_figures(
             [figure],
             "ManualParameterEdit",
             "qubit",
             request.qid,
-            output_dir=str(source_path.parent),
+            output_dir=str(output_dir),
         )
+
+    @staticmethod
+    def _correction_output_dir(source_path: Path) -> Path:
+        """Return the source figure's directory, under the root this process writes to.
+
+        An older record can name a figure under another calibration data root; its correction is
+        written at the same place under the active one.
+        """
+        directory = source_path.parent
+        root = next(root for root in calib_data_roots() if directory.is_relative_to(root))
+        return resolve_active_calib_data_path(directory.relative_to(root))
 
     @staticmethod
     def _remove_correction_artifacts(figure_paths: list[str], json_figure_paths: list[str]) -> None:
@@ -529,8 +554,8 @@ class ManualUpdateService:
     def _remove_correction_artifact(artifact_path: str) -> None:
         """Remove one generated correction artifact without masking the original failure."""
         try:
-            Path(artifact_path).unlink(missing_ok=True)
-        except OSError:
+            resolve_active_calib_data_path(artifact_path).unlink(missing_ok=True)
+        except (OSError, PathOutsideCalibData):
             logger.exception("Failed to remove correction artifact %s", artifact_path)
 
     def get_manual_edits(

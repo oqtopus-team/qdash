@@ -159,32 +159,18 @@ def test_coupling_labels_reject_a_qubit_id(qid: str) -> None:
         CheckT1().get_coupling_labels(_backend(_Experiment()), qid)
 
 
-def test_run_value_falls_back_to_the_declared_default_for_old_snapshots() -> None:
+def test_run_accessors_fall_back_to_the_declared_default_for_old_snapshots() -> None:
     task = CheckControlAmplitude()
     task.run_parameters["min_r2"] = RunParameterModel(value=0.9, value_type="float")
     task.run_parameters.pop("allow_adjacent_multiplex")
     task.run_parameters["max_readout_span_ghz"].value = None
 
-    assert task._run_value("min_r2") == 0.9
+    assert task.run_float("min_r2") == 0.9
     assert (
-        task._run_value("allow_adjacent_multiplex")
+        task.run_bool("allow_adjacent_multiplex")
         == CheckControlAmplitude.run_spec["allow_adjacent_multiplex"].default
     )
-    assert task._run_value("max_readout_span_ghz") is None
-
-
-def test_build_output_parameters_leaves_the_task_outputs_unchanged() -> None:
-    task = CheckAdaptiveChevron()
-    before = {name: model.model_copy() for name, model in task.output_parameters.items()}
-
-    outputs = task.build_output_parameters("exec-1", {"qubit_frequency": 4.2})
-
-    assert outputs["qubit_frequency"].value == 4.2
-    assert {model.execution_id for model in outputs.values()} == {"exec-1"}
-    assert outputs["qubit_frequency"] is not task.output_parameters["qubit_frequency"]
-    for name, model in task.output_parameters.items():
-        assert model.value == before[name].value
-        assert model.execution_id == before[name].execution_id
+    assert task._run_optional_float("max_readout_span_ghz") is None
 
 
 def test_max_readout_span_prefers_the_explicit_value() -> None:
@@ -236,6 +222,6 @@ def test_ramsey_run_logs_without_a_prefect_run_context(monkeypatch: pytest.Monke
 
     result = task.run(_backend(exp), "0")
 
-    assert result.r2 == {"0": 0.9}
+    assert task.fit_r2(_backend(exp), "0", result.raw_result) == 0.9
     assert axes == {"X": {"Q00": 0.2}, "Y": {"Q00": 0.2}}
     assert exp.params.readout_amplitude == {"Q00": 0.01}

@@ -11,10 +11,13 @@ from qdash.common.config.path_resolver import (
     PathOutsideCalibData,
     execution_calib_data_dir,
     is_core_calibtasks_package,
+    locate_calib_data_path,
+    resolve_active_calib_data_path,
     resolve_calib_data_path,
     resolve_custom_calibtasks_path,
     resolve_served_calib_data_path,
     resolve_workflow_path,
+    to_portable_calib_data_path,
 )
 
 
@@ -124,6 +127,254 @@ def test_a_padded_calib_data_path_still_refuses_paths_outside_it(
 
     with pytest.raises(PathOutsideCalibData):
         resolve_served_calib_data_path(outside)
+
+
+FIGURE = "admin/20261226/001/fig/CheckRabi_Q00.png"
+
+
+def _figure(base: Path, relative: str = FIGURE) -> Path:
+    path = base / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"png")
+    return path
+
+
+@pytest.fixture
+def docker_and_native(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
+    """The calibration data directories of a container and a native instance."""
+    docker, native = tmp_path / "app" / "calib_data", tmp_path / "home" / "data" / "calib"
+    docker.mkdir(parents=True)
+    native.mkdir(parents=True)
+    monkeypatch.setattr(path_resolver, "CALIB_DATA_BASE", docker)
+    return docker, native
+
+
+@pytest.mark.parametrize("direction", ["docker-to-native", "native-to-docker"])
+def test_a_portable_path_survives_a_move_between_docker_and_native(
+    docker_and_native: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch, direction: str
+) -> None:
+    docker, native = docker_and_native
+    source, target = (docker, native) if direction == "docker-to-native" else (native, docker)
+
+    monkeypatch.setenv("CALIB_DATA_PATH", str(source))
+    written = _figure(source)
+    stored = to_portable_calib_data_path(written)
+    assert stored == FIGURE
+
+    written.unlink()
+    moved = _figure(target)
+    monkeypatch.setenv("CALIB_DATA_PATH", str(target))
+
+    assert resolve_calib_data_path(stored) == moved
+    assert resolve_served_calib_data_path(stored) == moved.resolve()
+
+
+def test_a_container_path_is_portable_on_a_native_host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CALIB_DATA_PATH", str(tmp_path))
+
+    assert to_portable_calib_data_path(f"/app/calib_data/{FIGURE}") == FIGURE
+
+
+def test_a_portable_path_through_a_symlinked_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The writer may hold either name of a symlinked root."""
+    real = tmp_path / "real"
+    real.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(real)
+    monkeypatch.setenv("CALIB_DATA_PATH", str(link))
+
+    assert to_portable_calib_data_path(link / FIGURE) == FIGURE
+    assert to_portable_calib_data_path(real / FIGURE) == FIGURE
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [("", ""), (FIGURE, FIGURE), ("./admin//fig/a.png", "admin/fig/a.png")],
+)
+def test_a_relative_path_is_only_normalized(path: str, expected: str) -> None:
+    assert to_portable_calib_data_path(path) == expected
+
+
+def test_a_path_outside_the_root_has_no_portable_form(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base = tmp_path / "calib_data"
+    monkeypatch.setenv("CALIB_DATA_PATH", str(base))
+
+    for outside in (f"{tmp_path}/other/a.png", f"{base}/../secret.txt", f"{base}_old/a.png"):
+        assert to_portable_calib_data_path(outside) == outside
+    assert to_portable_calib_data_path(f"{base}/admin/../bob/a.png") == "bob/a.png"
+
+
+@pytest.mark.parametrize("path", ["../secret", "admin/../../secret", "admin/../secret"])
+def test_a_relative_path_with_parent_segments_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    base = tmp_path / "calib_data"
+    base.mkdir()
+    (tmp_path / "secret").write_text("x")
+    (base / "secret").write_text("x")
+    monkeypatch.setenv("CALIB_DATA_PATH", str(base))
+    monkeypatch.chdir(base)
+
+    for resolve in (
+        to_portable_calib_data_path,
+        resolve_calib_data_path,
+        resolve_served_calib_data_path,
+    ):
+        with pytest.raises(PathOutsideCalibData):
+            resolve(path)
+
+
+@pytest.mark.parametrize("path", ["link.txt", "linked/secret.txt", "/etc/passwd"])
+def test_served_paths_never_leave_the_tree(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    base, outside = tmp_path / "calib_data", tmp_path / "outside"
+    base.mkdir()
+    outside.mkdir()
+    (outside / "secret.txt").write_text("x")
+    (base / "link.txt").symlink_to(outside / "secret.txt")
+    (base / "linked").symlink_to(outside)
+    monkeypatch.setenv("CALIB_DATA_PATH", str(base))
+
+    with pytest.raises(PathOutsideCalibData):
+        resolve_served_calib_data_path(path)
+
+
+@pytest.mark.parametrize(
+    "path", ["bad\x00.png", "..\\a.png", "admin\\a.png", "/app/calib_data/b\x00"]
+)
+def test_a_path_that_cannot_name_a_calibration_file_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    monkeypatch.setenv("CALIB_DATA_PATH", str(tmp_path))
+
+    for resolve in (
+        to_portable_calib_data_path,
+        resolve_calib_data_path,
+        resolve_served_calib_data_path,
+    ):
+        with pytest.raises(PathOutsideCalibData):
+            resolve(path)
+
+
+def test_a_name_too_long_for_the_filesystem_never_raises_an_os_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Python 3.13 and earlier disagree on whether the lookup raises; the caller's must not."""
+    monkeypatch.setenv("CALIB_DATA_PATH", str(tmp_path))
+
+    for path in ("a" * 512 + ".png", f"{tmp_path}/{'a' * 512}.png"):
+        try:
+            found = resolve_served_calib_data_path(path).is_file()
+        except PathOutsideCalibData:
+            found = False
+        assert not found
+
+
+@pytest.mark.parametrize(
+    "error", [OSError("name too long"), ValueError("bad"), RuntimeError("loop")]
+)
+@pytest.mark.parametrize("path", ["a.png", "{base}/a.png", "/app/calib_data/a.png"])
+def test_a_failed_lookup_is_reported_as_a_refused_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception, path: str
+) -> None:
+    """Which lookups raise differs between Python versions; callers handle one error."""
+    monkeypatch.setenv("CALIB_DATA_PATH", str(tmp_path))
+
+    def fail(_self: Path) -> bool:
+        raise error
+
+    monkeypatch.setattr(Path, "exists", fail)
+
+    with pytest.raises(PathOutsideCalibData):
+        resolve_served_calib_data_path(path.format(base=tmp_path))
+
+
+def test_a_relative_path_never_falls_back_to_another_root(
+    docker_and_native: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    docker, native = docker_and_native
+    monkeypatch.setenv("CALIB_DATA_PATH", str(native))
+    other = _figure(docker)
+
+    assert resolve_calib_data_path(FIGURE) == native / FIGURE
+    assert resolve_served_calib_data_path(FIGURE) == native.resolve() / FIGURE
+    # The older absolute form still names the container's file, and maps once it is gone.
+    assert resolve_calib_data_path(docker / FIGURE) == other
+    moved = _figure(native)
+    other.unlink()
+    assert resolve_calib_data_path(docker / FIGURE) == moved
+
+
+def test_a_relative_path_never_crosses_a_symlink_to_another_root(
+    docker_and_native: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    docker, native = docker_and_native
+    monkeypatch.setenv("CALIB_DATA_PATH", str(native))
+    other = _figure(docker)
+    (native / "linked").symlink_to(docker)
+    (native / "inside").symlink_to(_figure(native).parent)
+
+    for resolve in (resolve_served_calib_data_path, resolve_active_calib_data_path):
+        with pytest.raises(PathOutsideCalibData):
+            resolve(f"linked/{FIGURE}")
+        assert resolve("inside/CheckRabi_Q00.png") == (native / FIGURE).resolve()
+    # Older absolute records stay readable, but are never written or deleted there.
+    assert resolve_served_calib_data_path(other) == other.resolve()
+    with pytest.raises(PathOutsideCalibData):
+        resolve_active_calib_data_path(other)
+
+
+def test_an_existing_file_under_another_root_is_stored_absolute(
+    docker_and_native: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A relative path would name a file under the active root instead."""
+    docker, native = docker_and_native
+    monkeypatch.setenv("CALIB_DATA_PATH", str(native))
+    other = _figure(docker)
+
+    stored = to_portable_calib_data_path(other)
+
+    assert stored == str(other)
+    assert resolve_served_calib_data_path(stored) == other.resolve()
+
+
+def test_locating_a_stored_path_under_a_given_root(tmp_path: Path) -> None:
+    for stored in (FIGURE, f"/app/calib_data/{FIGURE}", f"calib_data/{FIGURE}"):
+        assert locate_calib_data_path(stored, tmp_path) == tmp_path / FIGURE
+    assert locate_calib_data_path("/srv/other/a.png", tmp_path) == Path("/srv/other/a.png")
+    # A directory of that name under the root wins over the older form.
+    nested = _figure(tmp_path / "calib_data")
+    assert locate_calib_data_path(f"calib_data/{FIGURE}", tmp_path) == nested
+
+
+def test_a_relative_path_does_not_read_the_working_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base = tmp_path / "calib_data"
+    base.mkdir()
+    (tmp_path / "secret.txt").write_text("x")
+    monkeypatch.setenv("CALIB_DATA_PATH", str(base))
+    monkeypatch.chdir(tmp_path)
+
+    assert resolve_calib_data_path("secret.txt") == base / "secret.txt"
+
+
+def test_a_path_stored_relative_to_the_working_directory_still_resolves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The project-scoped migration stored these when CALIB_DATA_PATH was relative."""
+    monkeypatch.setenv("CALIB_DATA_PATH", "./calib_data")
+    monkeypatch.chdir(tmp_path)
+    figure = _figure(tmp_path / "calib_data")
+
+    assert resolve_served_calib_data_path(f"calib_data/{FIGURE}") == figure.resolve()
 
 
 CORE_CALIBTASKS = Path(__file__).parents[4] / "src" / "qdash" / "workflow" / "calibtasks"

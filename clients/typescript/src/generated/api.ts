@@ -991,7 +991,8 @@ const transferProjectOwnership = (
  * Parameters
  * ----------
  * path : str
- *     Absolute file path to the calibration figure image
+ *     Path of the calibration figure image as the task result lists it, relative to the
+ *     calibration data root or absolute in older results
  *
  * Returns
  * -------
@@ -3805,7 +3806,7 @@ const setTaskResultExcluded = (
  * Parameters
  * ----------
  * body.paths : list[str]
- *     List of absolute file paths to the calibration figures
+ *     Paths of the calibration figures as the task results list them
  * body.filename : str
  *     Filename for the ZIP archive (default: "figures.zip")
  *
@@ -6276,7 +6277,8 @@ const listUserAvatars = (
  * Parameters
  * ----------
  * path : str
- *     Absolute file path to the file to download
+ *     Path of the file as the task result lists it, relative to the calibration data root
+ *     or absolute in older results
  *
  * Returns
  * -------

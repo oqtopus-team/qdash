@@ -1,10 +1,22 @@
 """Tests for snapshot parameter resolution helpers."""
 
-from typing import Any
+from typing import Any, ClassVar
 
+import numpy as np
 import pytest
+from typing_extensions import override
 
-from qdash.plugin_sdk import InputParameterSpec, ParameterModel, RunParameterModel
+from qdash.plugin_sdk import (
+    BaseBackend,
+    BaseTask,
+    InputParameterSpec,
+    ParameterModel,
+    PostProcessResult,
+    RunParameterModel,
+    RunParameterSpec,
+    RunResult,
+    Unit,
+)
 from qdash.workflow.engine.task.snapshot_parameters import (
     apply_run_overrides,
     ensure_snapshot_inputs_compatible,
@@ -100,6 +112,100 @@ class TestApplyRunOverrides:
         assert result["shots"] == {"value": 512, "value_type": "int"}
         assert result["time_range"]["value"] == (0, 201, 8)
         assert result["time_range"]["value_type"] == "range"
+
+    def test_sweep_override_replays_with_its_own_constructor(self) -> None:
+        declared = {"delays": RunParameterModel(value=(0, 100, 3), value_type="np.linspace")}
+        snapshot = {"delays": {"value": [0, 100, 10], "value_type": "range", "unit": "ns"}}
+
+        result = apply_run_overrides(snapshot, {"delays": (0, 100, 3)}, declared)
+
+        assert result["delays"] == {"value": (0, 100, 3), "value_type": "np.linspace", "unit": "ns"}
+
+    def test_unrelated_override_leaves_absent_historical_options_absent(self) -> None:
+        declared = {
+            "shots": RunParameterModel(value=2048, value_type="int"),
+            "retry_full_band_on_window_miss": RunParameterModel(value=True, value_type="bool"),
+            "retry_readout_power_offset_db": RunParameterModel(value=3.0, value_type="float"),
+        }
+        snapshot = {"shots": {"value": 1024, "value_type": "int"}}
+
+        result = apply_run_overrides(snapshot, {"shots": 2048}, declared)
+
+        assert result == {"shots": {"value": 2048, "value_type": "int"}}
+
+    def test_override_of_a_parameter_missing_from_the_snapshot_is_seeded(self) -> None:
+        declared = {
+            "shots": RunParameterModel(value=2048, value_type="int", unit=""),
+            "interval": RunParameterModel(value=8, value_type="int"),
+        }
+
+        result = apply_run_overrides({"interval": {"value": 4}}, {"shots": 2048}, declared)
+
+        assert result["shots"]["value"] == 2048
+        assert result["shots"]["value_type"] == "int"
+        assert result["interval"] == {"value": 4}
+
+    def test_override_of_an_undeclared_name_replaces_the_entry(self) -> None:
+        result = apply_run_overrides({"legacy": {"value": 1, "unit": "ns"}}, {"legacy": 2}, {})
+
+        assert result == {"legacy": {"value": 2, "unit": "ns"}}
+
+
+class _SweepTask(BaseTask):
+    """An empty name keeps it out of the registry."""
+
+    name = ""
+    task_type = "qubit"
+    run_spec: ClassVar = {
+        "delays": RunParameterSpec(value_type="range", default=(0, 100, 10), unit=Unit.ns),
+        "shots": RunParameterSpec(value_type="int", default=1024),
+        "retry_full_band_on_window_miss": RunParameterSpec(value_type="bool", default=True),
+    }
+
+    @override
+    def resolve_inputs(self, backend: BaseBackend, qid: str) -> None:
+        pass
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        return RunResult(raw_result=None)
+
+    @override
+    def postprocess(
+        self, backend: BaseBackend, qid: str, run_result: RunResult
+    ) -> PostProcessResult:
+        return PostProcessResult(output_parameters={})
+
+
+class TestHistoricalReplayWithOverrides:
+    """A task's own overrides applied on top of a historical run snapshot."""
+
+    def _replay(self, task: BaseTask, snapshot: dict[str, Any]) -> dict[str, RunParameterModel]:
+        merged = apply_run_overrides(snapshot, task.run_overrides, task.run_parameters)
+        return reconstruct_params(RunParameterModel, merged)
+
+    def test_a_linspace_override_of_a_range_sweep_replays_as_linspace(self) -> None:
+        task = _SweepTask({"run": {"delays": {"value": [0, 100, 3], "value_type": "np.linspace"}}})
+        snapshot = {
+            "delays": {"value": [0, 100, 10], "value_type": "range", "unit": "ns"},
+            "shots": {"value": 1024, "value_type": "int"},
+        }
+
+        replayed = self._replay(task, snapshot)
+
+        assert replayed["delays"].value_type == "np.linspace"
+        np.testing.assert_allclose(replayed["delays"].get_value(), np.linspace(0, 100, 3))
+        assert replayed["shots"].value == 1024
+
+    def test_an_unrelated_override_does_not_re_enable_an_absent_opt_in(self) -> None:
+        task = _SweepTask({"run": {"shots": 2048}})
+        snapshot = {"delays": {"value": [0, 100, 10], "value_type": "range", "unit": "ns"}}
+
+        replayed = self._replay(task, snapshot)
+
+        assert set(replayed) == {"delays", "shots"}
+        assert replayed["shots"].value == 2048
+        assert list(replayed["delays"].get_value()) == list(range(0, 100, 10))
 
 
 class TestNormalizeSnapshotInputs:

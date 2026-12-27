@@ -157,7 +157,7 @@ def test_postprocess_uses_final_frequency_and_prioritizes_final_chevron_figure()
         "Q00-ef_measurement": go.Figure(),
         "Q00-ef_transform": go.Figure(),
     }
-    result = _task().postprocess(_backend(), "exec-1", _result(figures=figures), "0")
+    result = _task().postprocess(_backend(), "0", _result(figures=figures))
     assert result.validation_error is None
     assert result.output_parameters["ef_frequency"].value == 4.72
     assert result.output_parameters["qubit_anharmonicity"].value == pytest.approx(-281.0)
@@ -167,7 +167,6 @@ def test_postprocess_uses_final_frequency_and_prioritizes_final_chevron_figure()
         for name, p in result.output_parameters.items()
         if name != "qubit_anharmonicity"
     )
-    assert all(p.execution_id == "exec-1" for p in result.output_parameters.values())
     expected_keys = [
         "Q00-ef_measurement",
         "Q00-ef_transform",
@@ -185,7 +184,7 @@ def test_postprocess_uses_final_frequency_and_prioritizes_final_chevron_figure()
     [(None, 8.5), (np.nan, 8.5), (np.inf, 8.5), (5.01, 8.5), (4.72, None), (4.72, 4.99)],
 )
 def test_postprocess_rejects_invalid_measurements(frequency, ratio) -> None:
-    result = _task().postprocess(_backend(), "exec-1", _result(frequency, ratio), "0")
+    result = _task().postprocess(_backend(), "0", _result(frequency, ratio))
     assert result.validation_error is not None
 
 
@@ -194,7 +193,7 @@ def test_registered_task_saves_both_qubit_metrics() -> None:
         ["CheckAdaptiveEFChevron"], {"CheckAdaptiveEFChevron": {}}, "qubex"
     )["CheckAdaptiveEFChevron"]
     task.input_parameters["control_frequency"] = InputParameterModel(value=5.001)
-    output = task.postprocess(_backend(), "exec-1", _result(), "0").output_parameters
+    output = task.postprocess(_backend(), "0", _result()).output_parameters
     state_manager = MagicMock()
     state_manager.get_task.return_value = SimpleNamespace(
         output_parameters=output, status=TaskStatusModel.RUNNING

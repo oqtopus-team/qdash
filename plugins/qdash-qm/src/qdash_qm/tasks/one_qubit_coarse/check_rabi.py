@@ -174,7 +174,7 @@ class CheckRabi(QMTask):
     )
 
     @override
-    def program_request(self, qubit: str) -> QuaProgramRequest:
+    def build_request(self, qubit: str) -> QuaProgramRequest:
         """Validate the amplitude sweep against QUA's fixed-point range and return the request.
 
         Raises:
@@ -193,8 +193,8 @@ class CheckRabi(QMTask):
         n_avg = check_count("n_avg", self.run_int("n_avg"))
         relaxation_ns = check_wait_ns("relaxation_ns", self.run_int("relaxation_ns"))
         pi_operation = check_name("pi_operation", self.run_str("pi_operation"))
-        drive_hz = self.input_float("qubit_frequency", unit=Unit.Hz)
-        readout_hz = self.input_float("readout_frequency", unit=Unit.Hz)
+        drive_hz = self.inputs.get(params.qubit_frequency, unit=Unit.Hz)
+        readout_hz = self.inputs.get(params.readout_frequency, unit=Unit.Hz)
         return QuaProgramRequest(
             name=PROGRAM_NAME,
             qubit=qubit,
@@ -217,8 +217,14 @@ class CheckRabi(QMTask):
         )
 
     @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        qm_backend = self.qm_backend(backend)
+        request = self.build_request(qm_backend.resolve_qubit(qid))
+        return RunResult(raw_result=qm_backend.run_qua_program(request))
+
+    @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Fit the Rabi oscillation and store the pi scale, or reject an untrustworthy fit."""
         result = self.program_result(run_result)
@@ -267,12 +273,12 @@ class CheckRabi(QMTask):
         pi_error = fit.errors["pi_scale"]
         return self.accept(
             outputs={
-                "pi_scale": (pi_scale, pi_error),
-                "pi_amplitude": (
+                params.pi_scale: (pi_scale, pi_error),
+                params.pi_amplitude: (
                     float(pulse_amplitude) * pi_scale,
                     None if pi_error is None else abs(float(pulse_amplitude)) * pi_error,
                 ),
-                "rabi_amplitude": (fit.params["amplitude"], fit.errors["amplitude"]),
+                params.rabi_amplitude: (fit.params["amplitude"], fit.errors["amplitude"]),
             },
             figures=[figure],
             quality_metrics=quality,

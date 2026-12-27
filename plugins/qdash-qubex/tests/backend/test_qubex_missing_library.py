@@ -8,7 +8,7 @@ import pytest
 
 from qdash.workflow.backends.factory import create_backend
 from qdash_qubex.backend import QubexBackend
-from qdash_qubex.backend.adapter import MISSING_QUBEX_MESSAGE
+from qdash_qubex.backend.runtime import MISSING_QUBEX_MESSAGE
 
 
 @pytest.fixture
@@ -23,7 +23,7 @@ def test_construction_raises_install_guidance() -> None:
         QubexBackend({})
 
     assert str(exc_info.value) == MISSING_QUBEX_MESSAGE
-    assert "backend extra" in str(exc_info.value)
+    assert "worker extra" in str(exc_info.value)
     assert isinstance(exc_info.value.__cause__, ImportError)
 
 

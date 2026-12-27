@@ -119,7 +119,7 @@ class CheckRabi(QbloxTask):
     )
 
     @override
-    def schedule_request(self, element: str, config: NativeConfig) -> ScheduleRequest:
+    def build_request(self, element: str, config: NativeConfig) -> ScheduleRequest:
         """Validate the amplitudes and return the Rabi request.
 
         Raises:
@@ -132,8 +132,8 @@ class CheckRabi(QbloxTask):
             check_uniform_sweep("amplitude_range", self.run_sweep("amplitude_range")),
         )
         repetitions = check_count("repetitions", self.run_int("repetitions"))
-        qubit = self.input_hz("qubit_frequency")
-        readout = self.input_hz("readout_frequency")
+        qubit = self.input_hz(params.qubit_frequency)
+        readout = self.input_hz(params.readout_frequency)
         return ScheduleRequest(
             name=PROGRAM_NAME,
             element=element,
@@ -146,16 +146,24 @@ class CheckRabi(QbloxTask):
             axes={"amplitude": np.asarray(amplitudes)},
             parameters={"repetitions": repetitions},
             inputs={
-                "qubit_frequency_hz": self.frequency_hz("qubit_frequency", config, element, "f01"),
+                "qubit_frequency_hz": self.frequency_hz(
+                    params.qubit_frequency, config, element, "f01"
+                ),
                 "readout_frequency_hz": self.frequency_hz(
-                    "readout_frequency", config, element, "readout"
+                    params.readout_frequency, config, element, "readout"
                 ),
             },
         )
 
     @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        qblox = self.qblox_backend(backend)
+        request = self.build_request(qblox.resolve_element(qid), qblox.native_config)
+        return RunResult(raw_result=qblox.run_schedule(request))
+
+    @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Fit the oscillation and store the pi amplitude, or reject an untrustworthy fit."""
         result = self.measurement(run_result)
@@ -197,7 +205,7 @@ class CheckRabi(QbloxTask):
             figure,
             fit,
             {
-                "pi_amplitude": (pi_amplitude, fit.errors["pi_scale"]),
-                "rabi_amplitude": (fit.params["amplitude"], fit.errors["amplitude"]),
+                params.pi_amplitude: (pi_amplitude, fit.errors["pi_scale"]),
+                params.rabi_amplitude: (fit.params["amplitude"], fit.errors["amplitude"]),
             },
         )

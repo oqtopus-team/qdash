@@ -15,11 +15,9 @@ from qdash.plugin_sdk import (
     InterceptDecision,
     ParameterDef,
     PostProcessResult,
-    PreProcessResult,
     RunParameterSpec,
     RunResult,
     Unit,
-    batch_run_stub,
     inputs,
 )
 from qdash.workflow.engine.task import plugin_overrides
@@ -48,8 +46,8 @@ class OverriddenTask(BaseTask):
     }
 
     @override
-    def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
-        return PreProcessResult(input_parameters=self.input_parameters)
+    def resolve_inputs(self, backend: BaseBackend, qid: str) -> None:
+        pass
 
     @override
     def run(self, backend: BaseBackend, qid: str) -> RunResult:
@@ -57,14 +55,9 @@ class OverriddenTask(BaseTask):
 
     @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         return PostProcessResult(output_parameters={})
-
-    @override
-    @batch_run_stub
-    def batch_run(self, backend: BaseBackend, qids: list[str]) -> RunResult:
-        raise NotImplementedError
 
 
 def test_finite_overrides_are_converted_by_the_task() -> None:
@@ -197,3 +190,20 @@ def test_input_overrides_inside_the_declared_bounds_are_applied() -> None:
     apply_task_overrides(task, {"input": {"detuning": "0.5"}})
 
     assert task.input_overrides == {"detuning": 0.5}
+
+
+def test_run_overrides_go_through_the_public_task_method() -> None:
+    calls: list[Mapping[str, object]] = []
+
+    class RecordingTask(OverriddenTask):
+        @override
+        def set_run_overrides(self, overrides: Mapping[str, object]) -> None:
+            calls.append(dict(overrides))
+            super().set_run_overrides(overrides)
+
+    task = RecordingTask()
+
+    apply_task_overrides(task, {"run": {"shots": "256"}})
+
+    assert calls == [{"shots": "256"}]
+    assert task.run_overrides == {"shots": 256}

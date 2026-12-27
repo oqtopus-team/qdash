@@ -18,10 +18,8 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
-from qdash_qubex.tasks._multiplexed.one_qubit import (
-    OneQubitBatchRunner,
-    optional_r2,
-)
+from qdash_qubex.tasks._multiplexed.one_qubit import OneQubitBatchRunner
+from qdash_qubex.tasks._runtime.fit_quality import optional_r2, reports_fit_r2
 from qdash_qubex.tasks.base import (
     readout_duration_run_parameter,
     required_rabi_normalization_inputs,
@@ -72,6 +70,12 @@ class RandomizedBenchmarking(RBTask):
     )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
+        "interval": RunParameterSpec(
+            unit=Unit.ns,
+            value_type="int",
+            default=DEFAULT_INTERVAL,
+            description="Time interval",
+        ),
         "n_trials": RunParameterSpec(
             unit=Unit.au,
             value_type="int",
@@ -84,12 +88,6 @@ class RandomizedBenchmarking(RBTask):
             default=CALIBRATION_SHOTS,
             description="Number of shots",
         ),
-        "interval": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="int",
-            default=DEFAULT_INTERVAL,
-            description="Time interval",
-        ),
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.average_gate_fidelity,
@@ -97,19 +95,20 @@ class RandomizedBenchmarking(RBTask):
     )
 
     @override
+    @reports_fit_r2
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
-        self.output_parameters["average_gate_fidelity"].value = result[label]["avg_gate_fidelity"]
-        self.output_parameters["average_gate_fidelity"].error = result[label][
-            "avg_gate_fidelity_err"
-        ]
-        self.output_parameters["depolarizing_rate"].value = result[label]["depolarizing_rate"]
-        output_parameters = self.attach_execution_id(execution_id)
-        figures = [result[label]["fig"]]
-        return PostProcessResult(output_parameters=output_parameters, figures=figures)
+        fit = result[label]
+        return self.accept(
+            outputs={
+                "average_gate_fidelity": (fit["avg_gate_fidelity"], fit["avg_gate_fidelity_err"]),
+                "depolarizing_rate": fit["depolarizing_rate"],
+            },
+            figures=[fit["fig"]],
+        )
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
@@ -117,7 +116,7 @@ class RandomizedBenchmarking(RBTask):
         label = self.get_qubit_label(backend, qid)
         with self.session_overrides(
             backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            readout_amplitude={label: self.inputs[params.readout_amplitude]},
         ):
             result = exp.randomized_benchmarking(
                 targets=label,
@@ -125,8 +124,7 @@ class RandomizedBenchmarking(RBTask):
                 **self._rb_sampling_kwargs(),
             )
         self.save_calibration(backend)
-        r2 = result[label]["r2"]
-        return RunResult(raw_result=result, r2={qid: r2})
+        return RunResult(raw_result=result)
 
     @cached_property
     @override
@@ -140,7 +138,6 @@ class RandomizedBenchmarking(RBTask):
             measure_group=self._measure_group,
             max_targets_per_acquisition=GROUP_RB_MAX_TARGETS_PER_ACQUISITION,
             check_qubit=partial(check_drag_hpi_pulse, self),
-            group_r2=self._group_r2,
         )
 
     def _measure_group(self, backend: QubexBackend, qids: list[str]) -> dict[str, Any]:
@@ -154,5 +151,7 @@ class RandomizedBenchmarking(RBTask):
             )
         return dict.fromkeys(qids, result)
 
-    def _group_r2(self, backend: QubexBackend, qid: str, result: Any) -> float | None:
+    @override
+    def fit_r2(self, backend: QubexBackend, qid: str, result: Any) -> float | None:
+        """The R² of the benchmark's decay fit."""
         return optional_r2(result[self.get_qubit_label(backend, qid)]["r2"])

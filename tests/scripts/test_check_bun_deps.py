@@ -146,8 +146,8 @@ def test_root_drift_names_only_the_root_sync_command_on_the_host(repo: Path) -> 
     assert "packages/pi-qcaleval: @earendil-works/pi-ai (installed 1.6.1, lockfile 1.7.0)" in (
         result.stderr
     )
-    assert "  nix develop -c bun install --frozen-lockfile\n" in result.stderr
-    assert "  nix develop -c task check\n" in result.stderr
+    assert "  mise exec -- bun install --frozen-lockfile\n" in result.stderr
+    assert "  mise run check\n" in result.stderr
 
 
 def test_ui_drift_names_the_root_sync_command(repo: Path) -> None:
@@ -157,18 +157,18 @@ def test_ui_drift_names_the_root_sync_command(repo: Path) -> None:
 
     assert result.returncode == 0
     assert "ui: react (installed missing, lockfile 19.2.0)" in result.stderr
-    assert "  nix develop -c bun install --frozen-lockfile\n" in result.stderr
+    assert "  mise exec -- bun install --frozen-lockfile\n" in result.stderr
     assert "--cwd" not in result.stderr
 
 
-def test_devcontainer_guidance_drops_the_nix_prefix(repo: Path) -> None:
+def test_devcontainer_guidance_drops_the_mise_prefix(repo: Path) -> None:
     _install(repo, "zod", "4.0.0")
     _install(repo / "ui", "react", "18.0.0")
 
     result = _run(repo, "--hint-only", devcontainer=True)
 
     assert result.returncode == 0
-    assert "nix develop" not in result.stderr
+    assert "mise" not in result.stderr
     assert "ui: react (installed 18.0.0, lockfile 19.2.0)" in result.stderr
     assert result.stderr.splitlines()[-2:] == [
         "  bun install --frozen-lockfile",
@@ -309,9 +309,11 @@ def test_failing_check_with_stale_deps_keeps_its_error_and_ends_with_the_hint(
     error = lines.index("lint failed: E501")
     hint = lines.index("Installed Bun dependencies differ from the committed lockfile:")
     assert error < hint
-    assert "  nix develop -c bun install --frozen-lockfile" in lines[hint:]
+    assert "  mise exec -- bun install --frozen-lockfile" in lines[hint:]
     # Only go-task's own failure summary may follow the hint.
-    assert lines[-2] == "Inside the DevContainer, omit the 'nix develop -c' prefix."
+    assert lines[-2] == (
+        "Inside the DevContainer, drop the 'mise exec --' prefix and run 'task check'."
+    )
     assert lines[-1].startswith('task: Failed to run task "check":')
 
 

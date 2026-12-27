@@ -99,7 +99,7 @@ class CheckRamsey(LabOneQTask):
         return "delay_s"
 
     @override
-    def experiment_request(self, uid: str, baseline: QuantumElementView) -> ExperimentRequest:
+    def build_request(self, uid: str, baseline: QuantumElementView) -> ExperimentRequest:
         """Convert the delays to seconds and check the detuning resolves on the delay grid.
 
         Raises:
@@ -107,7 +107,7 @@ class CheckRamsey(LabOneQTask):
                 fringe fit resolves on the delay grid, or the count or an input is invalid.
 
         """
-        delays = self.run_increasing_sweep("delay_range") * _S_PER_NS
+        delays = self.increasing_points("delay_range", self.run_sweep("delay_range")) * _S_PER_NS
         detuning = self.run_float("detuning")
         if delays[0] < 0:
             raise ValueError("delay_range must not be negative")
@@ -128,15 +128,20 @@ class CheckRamsey(LabOneQTask):
             sweep=delays,
             temporary_parameters=temporary,
             options={
-                "count": self.run_count("count"),
+                "count": self.positive_count("count", self.run_int("count")),
                 "detuning": detuning,
                 "drive_frequency": drive,
             },
         )
 
     @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        laboneq, request = self._request(backend, qid)
+        return RunResult(raw_result=laboneq.run_experiment(request))
+
+    @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Fit the fringe and store T2* and the refined frequency, or reject the fit."""
         result = self.acquisition(run_result)
@@ -173,12 +178,12 @@ class CheckRamsey(LabOneQTask):
             figure,
             fit,
             {
-                "t2_star": (t2_star_us, None if tau_error is None else tau_error * _US_PER_S),
-                "ramsey_frequency": (
+                params.t2_star: (t2_star_us, None if tau_error is None else tau_error * _US_PER_S),
+                params.ramsey_frequency: (
                     fringe / _HZ_PER_MHZ,
                     None if frequency_error is None else frequency_error / _HZ_PER_MHZ,
                 ),
-                "qubit_frequency": (
+                params.qubit_frequency: (
                     (drive + detuning - fringe) / _HZ_PER_GHZ,
                     None if frequency_error is None else frequency_error / _HZ_PER_GHZ,
                 ),

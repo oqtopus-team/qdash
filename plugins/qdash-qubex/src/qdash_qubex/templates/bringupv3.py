@@ -57,7 +57,7 @@ from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_c
 # do not replace the values selected for bring-up measurements.
 
 # Every bring-up call in run order, the Bring-up v2 task list; each task's
-# batch_run measures the MUXes of a chunk together (bringup_batch).
+# The batch runner measures the MUXes of a chunk together (bringup_batch).
 BRINGUPV3_TASKS: list[TaskCall] = [
     TaskCall(
         name="CheckResonatorSpectroscopy",

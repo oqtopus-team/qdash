@@ -244,11 +244,11 @@ class TestBaselineBootstrap:
     ) -> None:
         base = _base(repo, None)
         stale = copy.deepcopy(live)
-        stale["symbols"].pop("batch_run_stub")
+        stale["symbols"].pop("run_logger")
         repo.write_baseline(stale)
 
         assert _run_check(repo, monkeypatch, live, "--base-ref", base) == 1
-        assert "differs for: batch_run_stub" in capsys.readouterr().err
+        assert "differs for: run_logger" in capsys.readouterr().err
 
 
 class TestMalformedBaselines:

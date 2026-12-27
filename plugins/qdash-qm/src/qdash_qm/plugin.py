@@ -2,9 +2,9 @@
 
 This module imports only the plugin SDK and :mod:`qdash_qm.manifest`. The manifest declares no
 API-side capabilities, so the API treats the backend as database-only; it contributes the
-backend's flow template to the Workflow Editor. The worker imports the
-adapter and the task package the spec names only when it builds the backend and loads its
-tasks.
+backend's flow template to the Workflow Editor. The worker imports the adapter and the task
+package the spec names only when it builds the backend and loads its tasks, and the API imports
+the task package only when it lists the tasks of the declared catalog.
 """
 
 from __future__ import annotations
@@ -37,6 +37,7 @@ PLUGIN: Final = PluginSpec(
             adapter="qdash_qm.backend:QMBackend",
             manifest=MANIFEST,
             task_modules=("qdash_qm.tasks",),
+            task_catalog="qdash_qm.tasks:TASK_CATALOG",
         ),
     ),
 )

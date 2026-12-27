@@ -13,9 +13,10 @@ def test_bring_up_publishes_the_simulated_device_parameters() -> None:
     backend = QubexEmulatorBackend({})
     exp = backend.get_instance()
     label = exp.get_qubit_label(1)
+    declared = {name: model.value for name, model in task.output_parameters.items()}
 
     run_result = task.run(backend, "1")
-    result = task.postprocess(backend, execution_id="exec-1", run_result=run_result, qid="1")
+    result = task.postprocess(backend, qid="1", run_result=run_result)
 
     outputs = result.output_parameters
     assert outputs["qubit_frequency"].value == pytest.approx(exp.get_target(label).frequency)
@@ -29,8 +30,15 @@ def test_bring_up_publishes_the_simulated_device_parameters() -> None:
     assert outputs["control_amplitude"].value == pytest.approx(
         exp.control_params.get_control_amplitude(label)
     )
-    assert all(parameter.execution_id == "exec-1" for parameter in outputs.values())
     assert len(result.figures) == 1
+    assert {name: model.value for name, model in task.output_parameters.items()} == declared
+    assert {name: spec.unit for name, spec in QubexEmulatorBringUp.output_spec.items()} == {
+        "qubit_frequency": "GHz",
+        "resonator_frequency": "GHz",
+        "readout_frequency": "GHz",
+        "readout_amplitude": "a.u.",
+        "control_amplitude": "a.u.",
+    }
 
 
 def test_bring_up_refuses_a_hardware_experiment() -> None:

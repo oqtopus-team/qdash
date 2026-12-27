@@ -10,8 +10,8 @@ import math
 import numbers
 from copy import deepcopy
 from datetime import UTC, datetime
-from decimal import Decimal
-from typing import Any, Final, Literal, Self
+from decimal import Decimal, InvalidOperation
+from typing import Any, Final, Literal, Self, cast
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -336,22 +336,28 @@ class InputParameterSpec(ParameterSpec):
         if self.user_override == "forbidden":
             raise ValueError(f"Input parameter '{name}' does not allow user overrides")
         try:
-            if self.value_type == "float":
-                return float(value)
-            if self.value_type == "int":
-                return int(value)
-        except (TypeError, ValueError) as exc:
+            if self.value_type in ("float", "int"):
+                return _coerce_declared_number(value, self.value_type)
+        except (TypeError, ValueError, OverflowError) as exc:
             raise ValueError(
                 f"Input parameter {name!r} must be a valid {self.value_type}, got {value!r}"
             ) from exc
         return value
 
     def validate_effective_value(self, name: str, value: Any) -> None:
-        """Validate a resolved value without changing it or applying a fallback."""
+        """Validate a resolved value without changing it or applying a fallback.
+
+        Every value must satisfy the ``ParameterModel`` invariants, bounds or not: a bool,
+        a NaN or infinite number, or a string that parses to one is refused, so a value
+        changed after its model was validated cannot reach the run.
+        """
         if value is None:
             if self.resolution == "database_optional":
                 return
             raise ValueError(f"Input parameter '{name}' was not resolved")
+        problem = _measurement_problem(value)
+        if problem is not None:
+            raise ValueError(f"Input parameter '{name}' is invalid ({problem}), got {value!r}")
         if all(
             bound is None
             for bound in (
@@ -411,6 +417,63 @@ def _is_bool_like(value: object) -> bool:
         return True
     kind: object = getattr(getattr(value, "dtype", None), "kind", None)
     return kind == "b"
+
+
+# Most decimal digits an integer string may have; the same default limit CPython puts on
+# int() string conversion, so a value such as "1e1000000" cannot exhaust memory.
+_MAX_INTEGER_DIGITS: Final = 4300
+
+
+def _parse_integer_text(text: str) -> int:
+    """Return the integer a decimal string names exactly, such as ``"153600.0"``.
+
+    The string is read as a ``Decimal``, not a float, so ``"9007199254740993.0"`` stays
+    exact and ``"2.0000000000000001"`` is refused rather than rounded to ``2``.
+
+    Raises:
+        ValueError: ``text`` is not a number, is not finite, is not integral, or has more
+            than ``_MAX_INTEGER_DIGITS`` digits.
+    """
+    try:
+        number = Decimal(text)
+    except InvalidOperation as exc:
+        raise ValueError(f"{text!r} is not a number") from exc
+    if not number.is_finite():
+        raise ValueError(f"{text!r} is not a finite number")
+    if number.adjusted() >= _MAX_INTEGER_DIGITS:
+        raise ValueError(f"{text!r} has more than {_MAX_INTEGER_DIGITS} digits")
+    if number != number.to_integral_value():
+        raise ValueError(f"{text!r} is not an integer")
+    return int(number)
+
+
+def _coerce_declared_number(value: object, value_type: str) -> int | float:
+    """Return ``value`` as the ``int`` or ``float`` a declaration's ``value_type`` names.
+
+    Unlike ``int()`` and ``float()``, a bool (Python or NumPy) is refused rather than read as
+    ``1`` or ``0``, and an ``int`` target refuses a non-integral number (``10.7``,
+    ``"2.9"``) rather than truncating it. An integral float or numeric string, such as
+    ``153600.0`` or ``"153600.0"``, is still accepted for an ``int`` target.
+
+    Raises:
+        ValueError: ``value`` is a bool, a non-numeric string, or not integral for ``int``.
+        TypeError: ``value`` is neither a number nor a string.
+    """
+    if _is_bool_like(value):
+        raise ValueError(f"a bool is not a {value_type}: {value!r}")
+    if isinstance(value, str):
+        text = value.strip()
+        if value_type == "float":
+            return float(text)
+        return _parse_integer_text(text)
+    if value_type == "float":
+        return float(cast("Any", value))
+    if isinstance(value, numbers.Integral):
+        return int(value)
+    number = float(cast("Any", value))
+    if not number.is_integer():
+        raise ValueError(f"{value!r} is not an integer")
+    return int(number)
 
 
 _NON_FINITE_MEASUREMENT = "Parameter measurement must be finite; use None for a missing measurement"

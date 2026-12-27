@@ -1,0 +1,3 @@
+evaluation_models:
+  - provider: openai
+    name: base-eval

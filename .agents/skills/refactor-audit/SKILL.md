@@ -73,7 +73,7 @@ that a shared helper now controls. Run relevant focused checks and the repositor
 checks. When a unit removes `as unknown as` casts, lower or delete the matching entries in
 `_AS_UNKNOWN_AS_BASELINE` in
 `tests/infra/test_code_quality_guardrails.py` in the same unit. For separate PRs, validate each branch on its actual base; a successful combined-tree
-check is not evidence that every subset works. Follow `AGENTS.md` for staging, Nix, commits,
+check is not evidence that every subset works. Follow `AGENTS.md` for staging, the mise toolchain, commits,
 and the full pre-push gate rather than replacing them with a lighter skill-specific check.
 
 Use the existing `document-changes` skill for documentation impact. Report inspected scope,

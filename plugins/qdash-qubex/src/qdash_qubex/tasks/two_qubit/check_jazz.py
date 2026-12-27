@@ -1,7 +1,8 @@
 """Measure static ZZ interaction with Qubex JAZZ."""
 
-from typing import ClassVar
+from typing import Any, ClassVar
 
+import numpy as np
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL, DEFAULT_SHOTS
 from typing_extensions import override
 
@@ -11,12 +12,14 @@ from qdash.plugin_sdk import (
     PostProcessResult,
     RunParameterSpec,
     RunResult,
+    TaskDocumentation,
     Unit,
     inputs,
     outputs,
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
+from qdash_qubex.tasks._runtime.fit_quality import optional_r2, reports_fit_r2
 from qdash_qubex.tasks._runtime.output_units import from_ghz
 from qdash_qubex.tasks._runtime.validation import finite_value_error
 from qdash_qubex.tasks.base import (
@@ -31,8 +34,33 @@ class CheckJAZZ(QubexTask):
 
     name: str = "CheckJAZZ"
     task_type: str = "coupling"
+    documentation: ClassVar[TaskDocumentation] = TaskDocumentation(
+        description=(
+            "Measures the static ZZ interaction with a JAZZ echo sequence (Ramsey on the "
+            "measured qubit with simultaneous pi pulses on both qubits) and writes the signed "
+            "static_zz_interaction in kHz."
+        ),
+        when_to_use=(
+            "Run it to quantify residual ZZ crosstalk on a coupling. Use CheckCouplingStrength "
+            "instead to also estimate the qubit-qubit coupling strength."
+        ),
+        prerequisites=(
+            "The first qid is the measured qubit and the second the spectator.",
+            (
+                "Both qubits have Rabi parameters, control_frequency (or qubit_frequency), "
+                "hpi_amplitude, hpi_duration, readout_frequency (or resonator_frequency), and "
+                "readout_amplitude stored."
+            ),
+        ),
+    )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
+        "interval": RunParameterSpec(
+            unit=Unit.ns,
+            value_type="int",
+            default=DEFAULT_INTERVAL,
+            description="Time interval between shots",
+        ),
         "time_range": RunParameterSpec(
             unit=Unit.ns,
             value_type="np.arange",
@@ -44,12 +72,6 @@ class CheckJAZZ(QubexTask):
             value_type="int",
             default=DEFAULT_SHOTS,
             description="Number of shots",
-        ),
-        "interval": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="int",
-            default=DEFAULT_INTERVAL,
-            description="Time interval between shots",
         ),
     }
 
@@ -82,19 +104,24 @@ class CheckJAZZ(QubexTask):
     )
 
     @override
+    def fit_r2(self, backend: QubexBackend, qid: str, result: Any) -> float | None:
+        """The R² Qubex reports in ``result.data["r2"]``, or ``None``."""
+        return optional_r2(result.data.get("r2"))
+
+    @override
+    @reports_fit_r2
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         data = run_result.raw_result.data
         zeta = data.get("zeta")
+        figures = [figure] if (figure := data.get("fig")) is not None else []
         # Qubex reports zeta in GHz; QDash stores static ZZ in kHz.
-        self.output_parameters["static_zz_interaction"].value = from_ghz(zeta, Unit.kHz)
-        figure = data.get("fig")
-        return PostProcessResult(
-            output_parameters=self.attach_execution_id(execution_id),
-            figures=[figure] if figure is not None else [],
-            validation_error=finite_value_error(zeta, "static_zz_interaction"),
-        )
+        static_zz = from_ghz(zeta, Unit.kHz)
+        error = finite_value_error(zeta, "static_zz_interaction")
+        if error is not None or static_zz is None:
+            return self.reject(error or "static_zz_interaction is missing", figures=figures)
+        return self.accept(outputs={"static_zz_interaction": static_zz}, figures=figures)
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
@@ -103,14 +130,14 @@ class CheckJAZZ(QubexTask):
         result = exp.jazz_experiment(
             target_qubit=measured,
             spectator_qubit=spectator,
-            time_range=self.run_parameters["time_range"].get_value(),
+            time_range=np.asarray(self.run_sweep("time_range")),
             x90={measured: exp.hpi_pulse[measured]},
             x180={
                 measured: exp.hpi_pulse[measured].repeated(2),
                 spectator: exp.hpi_pulse[spectator].repeated(2),
             },
-            n_shots=self.run_parameters["shots"].get_value(),
-            shot_interval=self.run_parameters["interval"].get_value(),
+            n_shots=self.run_int("shots"),
+            shot_interval=self.run_int("interval"),
             plot=False,
         )
-        return RunResult(raw_result=result, r2={qid: result.data.get("r2")})
+        return RunResult(raw_result=result)

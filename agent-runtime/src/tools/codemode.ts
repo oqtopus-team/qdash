@@ -74,6 +74,8 @@ import {
   nestedDataTooLargeMessage,
 } from "@oqtopus-team/pi-qdash/extensions/lib/policy/tool-policy.ts";
 
+import { runtimeAssets } from "../config/runtime-assets.ts";
+
 export { CODEMODE_TOOL_NAME, TOOL_SEARCH_TOOL_NAME };
 
 /** Heap of one script's VM. */
@@ -94,7 +96,7 @@ let wasm: Promise<CodemodeWasmModule> | undefined;
 
 /** QuickJS, compiled once per process and shared by every session's sandbox. */
 function quickjs(): Promise<CodemodeWasmModule> {
-  wasm ??= loadQuickJSWasm().catch((error: unknown) => {
+  wasm ??= (runtimeAssets().codeMode?.loadWasm() ?? loadQuickJSWasm()).catch((error: unknown) => {
     // A failed load is retried by the next script instead of failing them all.
     wasm = undefined;
     throw error;
@@ -130,10 +132,12 @@ export function runningScriptCount(): number {
  * was running resumes with the next sandbox the session opens.
  */
 export function createCodemodeSandbox(): CodemodeSandbox {
+  const workerUrl = runtimeAssets().codeMode?.workerUrl;
   return new CodemodeSandbox({
     wasm: quickjs(),
     memoryLimitBytes: CODEMODE_MEMORY_LIMIT_BYTES,
     acquireWorker,
+    ...(workerUrl === undefined ? {} : { workerUrl }),
   });
 }
 

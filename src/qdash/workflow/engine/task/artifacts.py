@@ -12,10 +12,9 @@ from qdash.workflow.calibtasks.raw_data import to_raw_data_artifacts
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
-    from qdash.plugin_sdk import PostProcessResult, RunResult
+    from qdash.plugin_sdk import BatchRunner, PostProcessResult, RunResult
     from qdash.plugin_sdk.figures import FigureLike
     from qdash.repository import FilesystemCalibDataSaver
-    from qdash.workflow.engine.task.legacy_batch import TaskBatchRunner
     from qdash.workflow.engine.task.state_manager import TaskStateManager
     from qdash.workflow.engine.task.types import BackendProtocol, TaskProtocol
 
@@ -63,29 +62,29 @@ def _save_figures_isolated(
         task_model.warnings = [*task_model.warnings, *warnings]
 
 
-def extract_raw_data(task: TaskProtocol, run_result: RunResult) -> list[Any]:
-    """Extract raw artifacts before task-specific postprocessing."""
-    return list(task.extract_raw_data(run_result))
+def extract_raw_data(
+    task: TaskProtocol, backend: BackendProtocol, qid: str, run_result: RunResult
+) -> list[Any]:
+    """Extract ``qid``'s raw artifacts before task-specific postprocessing."""
+    return list(task.extract_raw_data(backend, qid, run_result))
 
 
 def extract_batch_raw_data(
     task: TaskProtocol,
-    runner: TaskBatchRunner,
+    runner: BatchRunner,
     backend: BackendProtocol,
-    run_result: RunResult,
     qids: list[str],
+    run_result: RunResult,
 ) -> dict[str, list[Any]]:
     """Extract raw artifacts grouped by qid before batch postprocessing.
 
     The task's batch ``runner`` extracts them first; when its extraction returns
-    ``None``, as a contract 1.0 batch task's always does, the task's
-    ``extract_batch_raw_data`` does.
+    ``None``, the task's ``extract_raw_data`` extracts each qid from the batch result.
     """
-    extracted = runner.extract_raw_data(backend, run_result, qids)
+    extracted = runner.extract_raw_data(backend, qids, run_result)
     if extracted is not None:
         return {qid: list(extracted.get(qid, [])) for qid in qids}
-    extracted = task.extract_batch_raw_data(backend, run_result, qids)
-    return {qid: list(extracted.get(qid, [])) for qid in qids}
+    return {qid: extract_raw_data(task, backend, qid, run_result) for qid in qids}
 
 
 class TaskArtifactSaver:

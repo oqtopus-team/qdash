@@ -181,6 +181,7 @@ def test_run_uses_qubex_default_amplitude_range_when_unset(
         ("shots", 0, "shots must be positive"),
         ("interval", float("nan"), "interval must be finite and positive"),
         ("readout_duration", 0.0, "readout_duration must be finite and positive"),
+        ("readout_duration", float("nan"), "readout_duration must be finite and positive"),
         ("amplitude_range", [0.01], "at least two"),
         ("amplitude_range", [0.02, 0.01], "strictly increasing"),
     ],
@@ -207,15 +208,9 @@ def test_postprocess_keeps_only_overview_and_warns_above_one(
 ) -> None:
     task = _task()
 
-    processed = task.postprocess(
-        cast("Any", object()),
-        "exec",
-        RunResult(raw_result=_result(1.08)),
-        "0",
-    )
+    processed = task.postprocess(cast("Any", object()), "0", RunResult(raw_result=_result(1.08)))
 
     assert processed.output_parameters["quantum_efficiency"].value == 1.08
-    assert processed.output_parameters["quantum_efficiency"].execution_id == "exec"
     assert processed.figures == [_result().figures["overview"]]
     assert len(processed.figures) == 1
     assert processed.validation_error is None
@@ -225,17 +220,16 @@ def test_postprocess_keeps_only_overview_and_warns_above_one(
 @pytest.mark.parametrize("efficiency", [float("nan"), float("inf"), -0.1])
 def test_postprocess_rejects_nonfinite_or_negative_efficiency(efficiency: float) -> None:
     processed = _task().postprocess(
-        cast("Any", object()),
-        "exec",
-        RunResult(raw_result=_result(efficiency)),
-        "0",
+        cast("Any", object()), "0", RunResult(raw_result=_result(efficiency))
     )
 
     assert processed.validation_error is not None
 
 
 def test_extract_raw_data_round_trips_compact_numerical_result(tmp_path: Any) -> None:
-    artifact = _task().extract_raw_data(RunResult(raw_result=_result()))[0]
+    artifact = _task().extract_raw_data(
+        cast("Any", object()), "0", RunResult(raw_result=_result())
+    )[0]
 
     assert isinstance(artifact, QuantumEfficiencyData)
     path = tmp_path / "quantum_efficiency.nc"

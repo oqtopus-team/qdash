@@ -1,6 +1,7 @@
-"""The ``qdash`` command of qdash-sdk: ``qdash config init`` writes a starting ``config.toml``.
+"""The ``qdash config`` commands of qdash-sdk: ``qdash config init`` writes a ``config.toml``.
 
-``python -m qdash.sdk`` runs the same command. It makes no network request and never asks for an API token:
+``python -m qdash.sdk`` runs them, and the ``qdash`` command of the ``qdash`` distribution
+hands its ``config`` subcommand here. It makes no network request and never asks for an API token:
 the file holds an empty ``api_token`` to fill in, or, with ``--api-token-env``, names the
 environment variable that holds the token. The ``qdash`` command of the TypeScript SDK writes
 the same file for the same options.

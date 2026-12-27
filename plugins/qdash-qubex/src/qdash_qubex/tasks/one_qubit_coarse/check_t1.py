@@ -25,6 +25,7 @@ from qdash_qubex.tasks._multiplexed.one_qubit import (
     LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION,
     OneQubitBatchRunner,
 )
+from qdash_qubex.tasks._runtime.fit_quality import reports_fit_r2
 from qdash_qubex.tasks._runtime.output_units import from_ns
 from qdash_qubex.tasks.base import (
     QubexTask,
@@ -95,24 +96,23 @@ class CheckT1(QubexTask):
     )
 
     @override
+    @reports_fit_r2
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
-        self.output_parameters["t1"].value = from_ns(result.data[label].t1, Unit.us)
-        self.output_parameters["t1"].error = from_ns(result.data[label].t1_err, Unit.us)
-        output_parameters = self.attach_execution_id(execution_id)
-        figures = [result.data[label].fit()["fig"]]
-        return PostProcessResult(output_parameters=output_parameters, figures=figures)
+        data = result.data[label]
+        return self.accept(
+            outputs={"t1": (from_ns(data.t1, Unit.us), from_ns(data.t1_err, Unit.us))},
+            figures=[data.fit()["fig"]],
+        )
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
         label = self.get_qubit_label(backend, qid)
-        result = self._measure_t1(
-            backend, {label: self._get_calibration_value("readout_amplitude")}
-        )
-        return RunResult(raw_result=result, r2={qid: result.data[label].r2})
+        result = self._measure_t1(backend, {label: self.inputs[params.readout_amplitude]})
+        return RunResult(raw_result=result)
 
     @cached_property
     @override
@@ -148,8 +148,8 @@ class CheckT1(QubexTask):
         """
         with self.session_overrides(backend, readout_amplitude=readout_amplitudes):
             return self.get_experiment(backend).t1_experiment(
-                time_range=self.run_parameters["time_range"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                time_range=np.asarray(self.run_sweep("time_range")),
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_int("interval"),
                 targets=list(readout_amplitudes),
             )

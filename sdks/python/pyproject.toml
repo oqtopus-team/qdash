@@ -22,9 +22,6 @@ Documentation = "https://oqtopus-team.github.io/qdash/"
 Repository = "https://github.com/oqtopus-team/qdash"
 Issues = "https://github.com/oqtopus-team/qdash/issues"
 
-[project.scripts]
-qdash = "qdash.sdk._cli:entrypoint"
-
 [dependency-groups]
 dev = [
     "ty==1.0.0",

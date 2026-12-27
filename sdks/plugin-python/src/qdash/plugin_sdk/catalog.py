@@ -102,6 +102,9 @@ def _input_metadata(spec: InputParameterSpec) -> dict[str, Any]:
 def _run_metadata(spec: RunParameterSpec) -> dict[str, Any]:
     metadata = spec.model_dump(mode="json", exclude_defaults=True)
     metadata.pop("default", None)
+    # Always present, even for the default "float": QDash checks run overrides against it,
+    # and a missing value_type would let any override through.
+    metadata["value_type"] = spec.value_type
     metadata["value"] = spec.model_dump(mode="json", include={"default"})["default"]
     return metadata
 

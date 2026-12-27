@@ -29,6 +29,7 @@ import { SelectedLabel } from "@/components/ui/SelectedLabel";
 import { UserAvatar } from "@/components/ui/UserAvatar";
 import { useAuth } from "@/contexts/AuthContext";
 import { useProject } from "@/contexts/ProjectContext";
+import { useFeatureAvailability } from "@/contexts/RuntimeCapabilitiesContext";
 import { useForumAiReply } from "@/hooks/useForumAiReply";
 import { useForumLabels } from "@/hooks/useForumLabels";
 import { useImageUpload } from "@/hooks/useImageUpload";
@@ -92,6 +93,11 @@ const newThreadSchema = z.object({
 
 export type NewThreadFormValues = z.infer<typeof newThreadSchema>;
 
+/** Whether the text asks the Agent for a reply. */
+function mentionsAgent(content: string): boolean {
+  return /@qdash\b/i.test(content);
+}
+
 /** Page for composing a new forum thread. */
 export function ForumNewPage() {
   const navigate = useNavigate();
@@ -101,6 +107,7 @@ export function ForumNewPage() {
   const { projectId } = useProject();
   const { uploadImage } = useImageUpload("forum");
   const { triggerAiReply } = useForumAiReply();
+  const agent = useFeatureAvailability("agent_runtime");
   const editorSnapshotRef = useRef<ForumBlockSnapshotGetter | null>(null);
   const submitLockRef = useRef(false);
   const createdRef = useRef(false);
@@ -227,6 +234,11 @@ export function ForumNewPage() {
   /** Creates the thread and surfaces API failures as a server error. */
   const submit = async (values: NewThreadFormValues) => {
     setServerError(null);
+    // Posting leaves this page, and with it any word that the requested reply never comes.
+    if (!agent.available && mentionsAgent(values.content)) {
+      setServerError(`@qdash cannot reply: ${agent.reason} Remove @qdash to post the thread.`);
+      return;
+    }
     const hasTarget = !!values.chipId && !!values.targetId;
     try {
       const response = await createMutation.mutateAsync({
@@ -247,7 +259,7 @@ export function ForumNewPage() {
       });
       createdRef.current = true;
       queryClient.invalidateQueries({ queryKey: getListForumPostsQueryKey() });
-      if (/@qdash\b/i.test(values.content)) {
+      if (mentionsAgent(values.content)) {
         triggerAiReply(response.data.id, values.content, () => {
           queryClient.invalidateQueries({ queryKey: getListForumPostsQueryKey() });
         });

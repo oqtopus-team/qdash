@@ -203,6 +203,17 @@ def test_batch_run_scans_every_mux_in_one_call_with_its_own_inputs(monkeypatch) 
     assert raw["Q01"]["estimated_amplitude"] == pytest.approx(0.1)
 
 
+def test_batch_without_target_rabi_rate_uses_the_declared_default(monkeypatch) -> None:
+    task, _ = _task(monkeypatch)
+    del task.run_parameters["target_rabi_rate"]
+    calls = _fake_shim(monkeypatch)
+
+    task.batch_runner.run(_backend(), ["0", "1"])
+
+    default = CheckControlAmplitude.run_spec["target_rabi_rate"].default
+    assert calls[0]["target_rabi_rate"] == pytest.approx(default)
+
+
 def test_each_measurement_unit_runs_inside_the_quel3_port_workaround(monkeypatch) -> None:
     task, _ = _task(monkeypatch, retry_power_offsets_db=[10.0])
     events: list[tuple[str, Any, list[str]]] = []
@@ -297,8 +308,8 @@ def test_postprocess_reads_each_qubits_own_inputs(monkeypatch) -> None:
     backend = _backend()
     run_result = task.batch_runner.run(backend, ["0", "1"])
 
-    rejected = task.postprocess(backend, "exec-1", run_result, "0")
-    floored = task.postprocess(backend, "exec-1", run_result, "1")
+    rejected = task.postprocess(backend, "0", run_result)
+    floored = task.postprocess(backend, "1", run_result)
 
     # A rejected fit keeps this qubit's own control frequency and seed.
     assert rejected.output_parameters["coarse_qubit_frequency"].value == pytest.approx(4.0)
@@ -320,11 +331,11 @@ def test_qubit_without_inputs_fails_alone(monkeypatch) -> None:
     run_result = task.batch_runner.run(backend, ["0", "1", "2"])
 
     assert [call["targets"] for call in calls] == [["Q00", "Q02"]]
-    failed = task.postprocess(backend, "exec-1", run_result, "1")
+    failed = task.postprocess(backend, "1", run_result)
     assert failed.validation_error is not None
     assert "coarse_control_amplitude" in failed.validation_error
     assert failed.output_parameters == {}
-    assert task.postprocess(backend, "exec-1", run_result, "2").validation_error is None
+    assert task.postprocess(backend, "2", run_result).validation_error is None
 
 
 def test_snapshot_inputs_cannot_be_replayed_as_a_batch(monkeypatch) -> None:
@@ -337,7 +348,7 @@ def test_snapshot_inputs_cannot_be_replayed_as_a_batch(monkeypatch) -> None:
 
     assert calls == []
     assert run_result.raw_result == {}
-    failed = task.postprocess(backend, "exec-1", run_result, "0")
+    failed = task.postprocess(backend, "0", run_result)
     assert failed.validation_error is not None
     assert "snapshot" in failed.validation_error
 
@@ -359,7 +370,7 @@ def test_batch_without_multiplexing_runs_each_qubit_with_its_inputs(monkeypatch)
     assert exp.modified_frequency_calls[1] == pytest.approx({"Q01": 4.1, "RQ01": 10.05})
     assert task.input_parameters is shared
     assert set(result.raw_result) == {"Q00", "Q01"}
-    postprocessed = task.postprocess(_backend(exp), "exec-1", result, "1")
+    postprocessed = task.postprocess(_backend(exp), "1", result)
     assert postprocessed.output_parameters["coarse_control_amplitude"].value == pytest.approx(0.1)
 
 

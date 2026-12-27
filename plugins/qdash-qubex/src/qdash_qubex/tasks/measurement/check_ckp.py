@@ -19,6 +19,7 @@ from qdash.plugin_sdk import (
     Unit,
     inputs,
     outputs,
+    r2_quality_metrics,
 )
 from qdash_qubex import params
 from qdash_qubex.tasks._runtime.validation import (
@@ -34,6 +35,7 @@ from qdash_qubex.tasks.base import (
 
 if TYPE_CHECKING:
     from qdash_qubex.backend import QubexBackend
+from qdash_qubex.tasks._runtime.fit_quality import optional_r2
 
 
 class CheckCKP(QubexTask):
@@ -98,9 +100,6 @@ class CheckCKP(QubexTask):
             default=None,
             description="Readout-frequency offsets. Uses Qubex's CKP default when unset.",
         ),
-        "shots": RunParameterSpec(
-            unit=Unit.au, value_type="int", default=1024, description="Shots per CKP point"
-        ),
         "interval": RunParameterSpec(
             unit=Unit.ns, value_type="int", default=153600, description="Shot interval"
         ),
@@ -109,6 +108,12 @@ class CheckCKP(QubexTask):
             value_type="float",
             default=-0.02,
             description="Target minimum Stark-shift detuning during rough search",
+        ),
+        "shots": RunParameterSpec(
+            unit=Unit.au,
+            value_type="int",
+            default=1024,
+            description="Shots per CKP point",
         ),
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
@@ -132,13 +137,14 @@ class CheckCKP(QubexTask):
             raise ValueError(f"{name} must contain finite values")
         return values
 
+    @override
     def get_progress_plan(self) -> ProgressPlan:
         """Return the progress range for Qubex's default rough search."""
         return ProgressPlan(5, 18)
 
     def _run_kwargs(self) -> dict[str, Any]:
         n_shots, interval = validate_shots_interval(
-            self.run_parameters["shots"].get_value(), self.run_parameters["interval"].get_value()
+            self.run_int("shots"), self.run_parameters["interval"].get_value()
         )
         target_min_qubit_detuning = float(
             self.run_parameters["target_min_qubit_detuning"].get_value()
@@ -146,9 +152,9 @@ class CheckCKP(QubexTask):
         if not math.isfinite(target_min_qubit_detuning) or target_min_qubit_detuning >= 0:
             raise ValueError("target_min_qubit_detuning must be finite and negative")
         return {
-            "control_frequency": self._get_calibration_value("control_frequency"),
-            "readout_frequency": self._get_calibration_value("readout_frequency"),
-            "readout_amplitude": self._get_calibration_value("readout_amplitude"),
+            "control_frequency": self.inputs[params.control_frequency],
+            "readout_frequency": self.inputs[params.readout_frequency],
+            "readout_amplitude": self.inputs[params.readout_amplitude],
             "qubit_detuning_range": self._optional_sweep("qubit_detuning_range"),
             "resonator_detuning_range": self._optional_sweep("resonator_detuning_range"),
             "n_shots": n_shots,
@@ -170,12 +176,16 @@ class CheckCKP(QubexTask):
             target=label,
             **self._run_kwargs(),
         )
-        r2: Any = result.data.get("r2")
-        return RunResult(raw_result=result, r2={qid: None if r2 is None else float(r2)})
+        return RunResult(raw_result=result)
+
+    @override
+    def fit_r2(self, backend: QubexBackend, qid: str, result: Any) -> float | None:
+        """The R² Qubex reports in ``result.data["r2"]``, or ``None``."""
+        return optional_r2(result.data.get("r2"))
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Convert CKP units and expose figures for QDash artifact persistence."""
         result = run_result.raw_result
@@ -189,8 +199,6 @@ class CheckCKP(QubexTask):
             "dispersive_shift": 1000.0 * data["chi"],
             "critical_photon_number": data["n_crit"],
         }
-        for name, value in values.items():
-            self.output_parameters[name].value = value
 
         figures_by_name = getattr(result, "figures", {})
         figures = [
@@ -201,7 +209,7 @@ class CheckCKP(QubexTask):
         if not figures and getattr(result, "figure", None) is not None:
             figures = [result.figure]
 
-        r2 = run_result.r2.get(qid) if run_result.r2 is not None else None
+        r2 = self.fit_r2(backend, qid, result)
         r2_validation_error = finite_value_error(r2, "Filtered CKP fit R²", maximum=1.0)
         if (
             r2_validation_error is None
@@ -231,8 +239,7 @@ class CheckCKP(QubexTask):
                 values["critical_photon_number"], "critical_photon_number", minimum=0.0
             ),
         )
-        return PostProcessResult(
-            output_parameters=self.attach_execution_id(execution_id),
-            figures=figures,
-            validation_error=validation_error,
-        )
+        quality_metrics = r2_quality_metrics(r2)
+        if validation_error is not None:
+            return self.reject(validation_error, figures=figures, quality_metrics=quality_metrics)
+        return self.accept(outputs=values, figures=figures, quality_metrics=quality_metrics)

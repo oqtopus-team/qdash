@@ -38,13 +38,13 @@ Workflow Editor offers for the `laboneq` backend.
 ## Python versions and environments
 
 QDash supports Python `>=3.11,<3.14`, and so does this package. The base package depends on
-NumPy, PyYAML, and the plugin SDK only. The `backend` extra adds `laboneq>=26.10,<27` and
+NumPy, PyYAML, and the plugin SDK only. The `worker` extra adds `laboneq>=26.10,<27` and
 `laboneq-applications>=26.10,<27`; only 26.10.1 has been exercised.
 
 | Environment | Installs | What works |
 | --- | --- | --- |
 | QDash API, or a worker that does not run these tasks | QDash and `qdash-laboneq` (no extra) | Plugin discovery, the AST task catalog, `plugins.yaml` wiring, and the offline tests |
-| QDash workflow worker for the setup | QDash and `qdash-laboneq[backend]` | Everything above, plus the tasks in emulation and on hardware |
+| QDash workflow worker for the setup | QDash and `qdash-laboneq[worker]` | Everything above, plus the tasks in emulation and on hardware |
 
 This package is not a member of the QDash uv workspace, and LabOne Q is never installed into
 the root environment or `uv.lock`. Install it into the API environment, or any environment that
@@ -61,7 +61,7 @@ environment below it:
 ```bash
 echo 'setuptools<75' > /tmp/laboneq-build-constraints.txt
 uv pip install --build-constraints /tmp/laboneq-build-constraints.txt \
-  -e 'plugins/qdash-laboneq[backend]'
+  -e 'plugins/qdash-laboneq[worker]'
 ```
 
 `uv pip install` changes the environment outside the lockfile, so a later `uv sync` removes the
@@ -75,7 +75,7 @@ The images are not published; build them from this directory:
 | Image | Dockerfile | Contents |
 | --- | --- | --- |
 | `qdash-laboneq-api` | `Dockerfile.api` | `qdash-api` plus the base package (no laboneq), so the API lists the tasks and the Workflow Editor offers the template |
-| `qdash-laboneq-worker` | `Dockerfile` | `qdash-worker-base-py312` plus the `backend` extra and `examples/` (under `/opt/qdash-laboneq/examples`), on the `laboneq-pool` work pool |
+| `qdash-laboneq-worker` | `Dockerfile` | `qdash-worker-base-py312` plus the `worker` extra and `examples/` (under `/opt/qdash-laboneq/examples`), on the `laboneq-pool` work pool |
 
 ```bash
 docker build --build-arg QDASH_API_IMAGE=ghcr.io/oqtopus-team/qdash-api:latest \
@@ -104,7 +104,7 @@ For a lab setup, point the overlay at your files (paths relative to `deploy/`, o
 
 Exports are kept in the `laboneq-exports` volume, mounted at `/laboneq_exports`.
 
-The deployment's configuration overrides (`QDASH_CONFIG_OVERRIDE_PATH`, `deploy/config` by
+The deployment's configuration overrides (`QDASH_CONFIG_OVERRIDE_DIR`, `deploy/config.d` by
 default) stay in effect. QDash reads a single override directory, so before the other services
 start a one-shot `laboneq-config` service (`python -m qdash_laboneq.compose_config`) copies
 that tree into the `laboneq-config` volume and merges `LABONEQ_PLUGINS` over its
@@ -275,7 +275,7 @@ recabling. It starts with resonator spectroscopy, which reads out without drivin
 
 1. Save the backend options of the setup (the `options` mapping of your `plugins.yaml`, with
    `mode: hardware`) as a YAML file, such as `/laboneq_config/smoke.yaml`.
-2. In an environment with the `backend` extra and pytest (the worker, or the one in
+2. In an environment with the `worker` extra and pytest (the worker, or the one in
    [Develop](#develop)), from `plugins/qdash-laboneq` in a checkout of the repository, run:
 
    ```bash
@@ -385,7 +385,7 @@ rejection, not a zero. The figure, a Plotly JSON `FigureArtifact`, is still save
 
 Measuring never changes the instruments or the QPU file the backend loaded. Applying calibration
 is a separate, explicit step: only when `export_dir` is set does the backend offer a
-`ConfigPersistenceCapability`, and QDash then calls its parameter updater for the outputs of
+`ParameterExportCapability`, and QDash then calls its parameter updater for the outputs of
 results it accepted. The export uses LabOne Q's own serialization:
 
 - `<export_dir>/qpu.json` is the current export, which a later session or another LabOne Q user
@@ -433,13 +433,13 @@ The offline tests replace the LabOne Q API with a fake, so they run in the defau
 development environment without laboneq. From the repository root:
 
 ```bash
-nix develop -c env PYTHONPATH=plugins/qdash-laboneq/src \
+mise exec -- env PYTHONPATH=plugins/qdash-laboneq/src \
   uv run --no-sync pytest plugins/qdash-laboneq/tests -q
-nix develop -c uv run --no-sync ruff check plugins/qdash-laboneq
-nix develop -c sh -c 'cd plugins/qdash-laboneq && uv run --project ../.. --no-sync ty check src tests'
+mise exec -- uv run --no-sync ruff check plugins/qdash-laboneq
+mise exec -- sh -c 'cd plugins/qdash-laboneq && uv run --project ../.. --no-sync ty check src tests'
 ```
 
-The tests under `tests/real_backend/` need the `backend` extra and are skipped without it. Run
+The tests under `tests/real_backend/` need the `worker` extra and are skipped without it. Run
 them in an environment of their own, never the root one:
 
 ```bash
@@ -448,7 +448,7 @@ uv venv /tmp/qdash-laboneq-venv --python 3.12
 echo 'setuptools<75' > /tmp/laboneq-build-constraints.txt
 VIRTUAL_ENV=/tmp/qdash-laboneq-venv uv pip install \
   --build-constraints /tmp/laboneq-build-constraints.txt \
-  -e ../../sdks/plugin-python -e '.[backend]' pytest
+  -e ../../sdks/plugin-python -e '.[worker]' pytest
 PYTHONPATH=src:tests /tmp/qdash-laboneq-venv/bin/python -m pytest tests/real_backend -q
 ```
 

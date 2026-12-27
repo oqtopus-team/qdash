@@ -51,7 +51,6 @@ def build_calib_config(
         connect_backend=connect_backend,
         default_run_parameters=settings.default_run_parameters,
         task_parameters=settings.task_defaults,
-        force_update_params=settings.force_update_params,
         mux_mapping=mux_mapping,
         configuration_mode=(
             configuration_mode

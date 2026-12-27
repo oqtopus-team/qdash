@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
 
 import {
   codeModeByEnv,
@@ -7,6 +8,8 @@ import {
   readOnlyByEnv,
 } from "@oqtopus-team/qdash-mcp";
 
+import { runtimeAssets } from "./config/runtime-assets.ts";
+import { listenAddressOrExit } from "./server/command.ts";
 import {
   ensureRuntimeTokenFile,
   hasBearerToken,
@@ -24,7 +27,10 @@ import { handleAbortChat, handleBranch, handleDeleteSession } from "./server/sto
 import type { ServerContext, StoreHold } from "./server/stores.ts";
 import { SharedRuntime } from "./runtime.ts";
 
-const PORT = Number(process.env.PORT ?? 8002);
+// Only the process started from this file, or as the executable, owns its command line and
+// signals; a test that imports the server keeps its runner's own.
+const OWNS_PROCESS = import.meta.main || runtimeAssets().executable === true;
+const ADDRESS = listenAddressOrExit(OWNS_PROCESS ? process.argv.slice(2) : []);
 // Optional turn budgets, both off by default: a turn runs until it answers or
 // the user stops it (POST /chat/abort). Calibrations take as long as they take,
 // and a tool waiting on one must not be cut off by the clock. Set
@@ -64,6 +70,7 @@ const mcp = QDASH_BASE_URL
       ...(QDASH_WEB_URL ? { webUrl: QDASH_WEB_URL } : {}),
       enableWrites: MCP_ENABLE_WRITES,
       enableCodeMode: MCP_ENABLE_CODE_MODE,
+      ...runtimeAssets().mcp,
     })
   : undefined;
 if (mcp) {
@@ -266,12 +273,24 @@ const shutdown = gracefulShutdown({
   graceMs: shutdownGraceMs(process.env.AGENT_RUNTIME_SHUTDOWN_GRACE_MS),
   exit: (code) => process.exit(code),
 });
-// Only the process started from this file owns the signals; a test that imports
-// the server keeps its runner's own handling.
-if (import.meta.main) {
+if (OWNS_PROCESS) {
   for (const signal of ["SIGTERM", "SIGINT"] as const) {
     process.on(signal, () => void shutdown.shutdown(signal));
   }
+  server.once("error", (error: NodeJS.ErrnoException) => {
+    // The host is left out: it may be a credential pasted into the wrong variable.
+    console.error(
+      `[agent-runtime] cannot listen on port ${ADDRESS.port} (${error.code ?? error.name})`,
+    );
+    process.exit(1);
+  });
 }
 
-server.listen(PORT, () => console.log(`[agent-runtime] listening on :${PORT}`));
+server.listen({ ...ADDRESS }, () => {
+  const bound = server.address() as AddressInfo;
+  // Without a host the server answers on every interface, so only the port is named.
+  const host = bound.family === "IPv6" ? `[${bound.address}]` : bound.address;
+  console.log(
+    `[agent-runtime] listening on ${ADDRESS.host === undefined ? "" : `http://${host}`}:${bound.port}`,
+  );
+});

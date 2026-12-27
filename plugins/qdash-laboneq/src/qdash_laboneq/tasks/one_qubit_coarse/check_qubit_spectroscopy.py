@@ -78,7 +78,7 @@ class CheckQubitSpectroscopy(LabOneQTask):
         return "frequency_hz"
 
     @override
-    def experiment_request(self, uid: str, baseline: QuantumElementView) -> ExperimentRequest:
+    def build_request(self, uid: str, baseline: QuantumElementView) -> ExperimentRequest:
         """Center the sweep on the baseline qubit frequency.
 
         Raises:
@@ -90,14 +90,20 @@ class CheckQubitSpectroscopy(LabOneQTask):
         return ExperimentRequest(
             experiment="qubit_spectroscopy",
             qubit=uid,
-            sweep=center + self.run_increasing_sweep("detuning_range"),
+            sweep=center
+            + self.increasing_points("detuning_range", self.run_sweep("detuning_range")),
             temporary_parameters=temporary,
-            options={"count": self.run_count("count")},
+            options={"count": self.positive_count("count", self.run_int("count"))},
         )
 
     @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        laboneq, request = self._request(backend, qid)
+        return RunResult(raw_result=laboneq.run_experiment(request))
+
+    @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Fit the line and store the qubit frequency, or reject an untrustworthy fit."""
         result = self.acquisition(run_result)
@@ -131,5 +137,5 @@ class CheckQubitSpectroscopy(LabOneQTask):
             result,
             figure,
             fit,
-            {"qubit_frequency": (center_ghz, None if error is None else error / _HZ_PER_GHZ)},
+            {params.qubit_frequency: (center_ghz, None if error is None else error / _HZ_PER_GHZ)},
         )

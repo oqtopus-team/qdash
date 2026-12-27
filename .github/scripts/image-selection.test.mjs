@@ -100,7 +100,15 @@ test("an image with no published revision, or one develop does not descend from,
 });
 
 test("a docs-only change builds no image", () => {
-  assert.deepEqual(select("docs/src/content/docs/index.mdx", "README.md"), { core: [], emulators: [] });
+  assert.deepEqual(select("docs/src/content/docs/index.mdx", "CHANGELOG.md"), { core: [], emulators: [] });
+});
+
+test("the root Dockerfile and the qdash wheel's metadata rebuild the images built from them", () => {
+  const python = ["qdash-api", "qdash-workflow", "qdash-worker-base", "qdash-worker-base-py312", "qdash-worker-base-py313"];
+  // README.md is the qdash distribution's long description, built into the images' wheel.
+  for (const file of ["Dockerfile", "README.md", "hatch_build.py"]) {
+    assert.deepEqual(select(file), { core: python, emulators: allEmulators }, file);
+  }
 });
 
 test("the publishing machinery rebuilds every image", () => {

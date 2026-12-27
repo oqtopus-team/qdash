@@ -29,15 +29,18 @@ Stable versions follow QDash releases. Use `pip install --pre qdash-sdk` for a p
    qdash config init --base-url http://localhost:5714/api --project-id your-project-id
    ```
 
+   The `qdash` command comes with the `qdash` server package. With only `qdash-sdk` installed,
+   run `python -m qdash.sdk config init` with the same options.
+
 3. Open the printed file path and paste your token into `api_token = ""`, or configure
    `--api-token-env` to read it from an environment variable. Keep the file readable only by your
    user, then verify the connection with the [API read example](#access-the-api-through-the-sdk).
 
 ### Initialize a Configuration
 
-`qdash config init` (or `python -m qdash.sdk config init` if `qdash` is not on your `PATH`) creates
-a single-profile TOML file without contacting the server. It creates parent directories, sets
-owner-only permissions on POSIX, and refuses to overwrite an existing file. The template enables
+`qdash config init` (or `python -m qdash.sdk config init`) creates a single-profile TOML file
+without contacting the server. It creates parent directories, sets owner-only permissions on
+POSIX, and refuses to overwrite an existing file. The template enables
 `base_url`, an empty `api_token`, `timeout_sec = 30`, `verify_tls = true`, `read_attempts = 3`,
 and `project_id` when supplied, with commented examples for all other fields.
 

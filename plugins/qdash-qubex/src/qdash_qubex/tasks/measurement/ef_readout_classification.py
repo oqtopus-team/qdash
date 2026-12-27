@@ -90,10 +90,10 @@ class EFReadoutClassification(QubexTask):
     )
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, backend: QubexBackend, qid: str, run_result: RunResult) -> list[Any]:
         """Persist a per-task snapshot of the trained classifier as a NetCDF artifact."""
         return [
-            *super().extract_raw_data(run_result),
+            *super().extract_raw_data(backend, qid, run_result),
             *extract_state_classifier_raw_data(run_result.raw_result),
         ]
 
@@ -104,22 +104,20 @@ class EFReadoutClassification(QubexTask):
         require_ef_configuration(exp, label)
         with self.session_overrides(
             backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            readout_amplitude={label: self.inputs[params.readout_amplitude]},
             frequencies={
-                exp.ctx.resolve_ge_label(label): self._get_calibration_value("control_frequency"),
-                exp.ctx.resolve_ef_label(label): self._get_calibration_value(
-                    "control_frequency_ef"
-                ),
-                exp.ctx.resolve_read_label(label): self._get_calibration_value("readout_frequency"),
+                exp.ctx.resolve_ge_label(label): self.inputs[params.control_frequency],
+                exp.ctx.resolve_ef_label(label): self.inputs[params.control_frequency_ef],
+                exp.ctx.resolve_read_label(label): self.inputs[params.readout_frequency],
             },
         ):
             result = exp.build_classifier(
                 targets=label,
                 n_states=3,
                 save_dir=exp.classifier_dir,
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
-                readout_duration=self.run_parameters["readout_duration"].get_value(),
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_float("interval"),
+                readout_duration=self.run_float("readout_duration"),
                 plot=False,
             )
         self.save_calibration(backend)
@@ -127,32 +125,29 @@ class EFReadoutClassification(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         label = self.get_qubit_label(backend, qid)
         result = run_result.raw_result
         fidelities = result.data["readout_fidelities"][label]
         values = {
-            "average_ef_readout_fidelity": result.data["average_readout_fidelity"][label],
-            "ef_readout_fidelity_g": fidelities[0],
-            "ef_readout_fidelity_e": fidelities[1],
-            "ef_readout_fidelity_f": fidelities[2],
+            "average_ef_readout_fidelity": float(result.data["average_readout_fidelity"][label]),
+            "ef_readout_fidelity_g": float(fidelities[0]),
+            "ef_readout_fidelity_e": float(fidelities[1]),
+            "ef_readout_fidelity_f": float(fidelities[2]),
         }
-        for name, value in values.items():
-            self.output_parameters[name].value = float(value)
         figures_by_name: dict[str, Any] = getattr(result, "figures", None) or {}
         figures = [
             figures_by_name[key]
             for key in (f"{label}_prepared_0", f"{label}_prepared_1", f"{label}_prepared_2")
             if key in figures_by_name
         ]
-        return PostProcessResult(
-            output_parameters=self.attach_execution_id(execution_id),
-            figures=figures,
-            validation_error=first_validation_error(
-                *(
-                    finite_value_error(value, name, minimum=0, maximum=1)
-                    for name, value in values.items()
-                )
-            ),
+        validation_error = first_validation_error(
+            *(
+                finite_value_error(value, name, minimum=0, maximum=1)
+                for name, value in values.items()
+            )
         )
+        if validation_error is not None:
+            return self.reject(validation_error, figures=figures)
+        return self.accept(outputs=values, figures=figures)

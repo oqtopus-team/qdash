@@ -29,10 +29,11 @@ def test_initial_admin_created_by_another_worker_is_not_an_error(
     # This worker checked before the other one inserted.
     missing = MagicMock()
     missing.run.return_value = None
+    stored = UserDocument.find_one({"username": "admin"})
 
     with (
-        patch.object(UserDocument, "find_one", return_value=missing),
-        patch("qdash.api.lifespan.ProjectService") as projects,
+        patch.object(UserDocument, "find_one", side_effect=[missing, stored]),
+        patch("qdash.api.services.admin_bootstrap.ProjectService") as projects,
     ):
         create_initial_admin()
 

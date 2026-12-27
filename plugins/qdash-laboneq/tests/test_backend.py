@@ -8,7 +8,7 @@ from importlib.util import find_spec
 import pytest
 from helpers import device_setup
 
-from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, WiringCapability
+from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, SharedResourceCapability, WiringCapability
 from qdash.plugin_sdk.compatibility import is_sdk_api_compatible
 from qdash_laboneq.backend import (
     LabOneQBackend,
@@ -42,6 +42,11 @@ def test_capabilities_name_the_mode_and_the_setup(make_backend, mode) -> None:
     )
     assert setup.setup_key == expected
     assert not any(isinstance(c, WiringCapability) for c in backend.get_capabilities())
+    assert backend.get_capability(SharedResourceCapability) == setup
+    assert setup.resource_keys == backend.lock_keys()
+    assert setup.lock_keys == setup.resource_keys
+    assert setup.resource_keys
+    assert setup.lock_timeout_s == 5.0
 
 
 def test_invalid_options_fail_at_construction() -> None:
@@ -138,7 +143,7 @@ def test_connecting_without_the_extra_names_it() -> None:
     from helpers import backend_options
 
     backend = LabOneQBackend({"backend_options": backend_options()})
-    with pytest.raises(ImportError, match="backend extra"):
+    with pytest.raises(ImportError, match="worker extra"):
         backend.connect()
 
 

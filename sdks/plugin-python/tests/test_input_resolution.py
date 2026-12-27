@@ -1,4 +1,4 @@
-"""resolve_database_inputs and the optional batch_run default of BaseTask."""
+"""resolve_database_inputs and the optional batch support of BaseTask."""
 
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     ParameterDef,
     PostProcessResult,
-    PreProcessResult,
     RunResult,
     Unit,
     inputs,
@@ -126,8 +125,8 @@ class _SingleQubitTask(BaseTask):
     task_type = "qubit"
 
     @override
-    def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
-        return PreProcessResult(input_parameters={}, run_parameters={})
+    def resolve_inputs(self, backend: BaseBackend, qid: str) -> None:
+        pass
 
     @override
     def run(self, backend: BaseBackend, qid: str) -> RunResult:
@@ -135,14 +134,99 @@ class _SingleQubitTask(BaseTask):
 
     @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         return PostProcessResult(output_parameters={})
 
 
-def test_batch_run_is_optional() -> None:
-    task = _SingleQubitTask()
-
+def test_batch_support_is_optional() -> None:
     assert not _SingleQubitTask.supports_batch_run()
-    with pytest.raises(NotImplementedError, match="_SingleQubitTask does not implement batch_run"):
-        task.batch_run(None, ["0", "1"])  # ty: ignore[invalid-argument-type]
+    assert _SingleQubitTask().batch_runner is None
+
+
+QUBIT_FREQUENCY_HZ = ParameterDef(name="qubit_frequency", unit=Unit.Hz, description="Frequency")
+AMPLITUDE = ParameterDef(name="amplitude", unit=Unit.au, description="Amplitude")
+SHOTS = ParameterDef(name="shots", unit=Unit.none, description="Shots")
+VOLTAGE = ParameterDef(name="voltage", unit="mV", description="Voltage")
+STRICT_SPEC = inputs(
+    QUBIT_FREQUENCY_HZ.required(),
+    AMPLITUDE.optional(),
+    SHOTS.optional(),
+    VOLTAGE.optional(),
+)
+
+
+def test_a_numeric_string_is_converted_like_the_number_it_parses_to() -> None:
+    stored = {"qubit_frequency": {"value": "5.1", "error": "0.002", "unit": "GHz"}}
+
+    resolved = resolve_database_inputs(STRICT_SPEC, stored, _models(STRICT_SPEC))
+
+    frequency = resolved.inputs["qubit_frequency"]
+    assert frequency.value == pytest.approx(5.1e9)
+    assert frequency.error == pytest.approx(2e6)
+    assert frequency.unit == Unit.Hz
+
+
+def test_a_numeric_string_in_the_declared_unit_is_kept_as_its_number() -> None:
+    stored = {"qubit_frequency": {"value": " 5100000000 ", "unit": "Hz"}}
+
+    resolved = resolve_database_inputs(STRICT_SPEC, stored, _models(STRICT_SPEC))
+
+    assert resolved.inputs["qubit_frequency"].value == pytest.approx(5.1e9)
+
+
+def test_a_numeric_string_in_an_incompatible_unit_fails() -> None:
+    stored = {"qubit_frequency": {"value": "5.1", "unit": "ns"}}
+
+    with pytest.raises(ValueError, match="does not convert"):
+        resolve_database_inputs(STRICT_SPEC, stored, _models(STRICT_SPEC))
+
+
+@pytest.mark.parametrize("record", [{"value": 5.1}, {"value": 5.1, "unit": ""}, {"value": "5.1"}])
+def test_a_frequency_without_a_stored_unit_is_not_relabelled(record: dict[str, Any]) -> None:
+    with pytest.raises(ValueError, match="no stored unit"):
+        resolve_database_inputs(STRICT_SPEC, {"qubit_frequency": record}, _models(STRICT_SPEC))
+
+
+def test_a_value_without_a_stored_unit_is_not_relabelled_with_a_declared_label() -> None:
+    stored = {"qubit_frequency": {"value": 5e9, "unit": "Hz"}, "amplitude": {"value": 0.3}}
+
+    with pytest.raises(ValueError, match="'amplitude' has no stored unit"):
+        resolve_database_inputs(STRICT_SPEC, stored, _models(STRICT_SPEC))
+
+
+def test_a_dimensionless_input_accepts_a_value_without_a_stored_unit() -> None:
+    stored = {
+        "qubit_frequency": {"value": 5e9, "unit": "Hz"},
+        "shots": {"value": 1024},
+        "voltage": {"value": "1.5", "unit": "mV"},
+    }
+
+    resolved = resolve_database_inputs(STRICT_SPEC, stored, _models(STRICT_SPEC))
+
+    assert resolved.inputs["shots"].value == 1024
+    assert resolved.inputs["voltage"].value == pytest.approx(1.5)
+    assert resolved.inputs["voltage"].unit == "mV"
+
+
+@pytest.mark.parametrize(("key", "unit"), [("amplitude", "%"), ("voltage", "V"), ("shots", "ns")])
+def test_a_label_that_is_not_the_declared_unit_fails(key: str, unit: str) -> None:
+    stored = {"qubit_frequency": {"value": 5e9, "unit": "Hz"}, key: {"value": 1.0, "unit": unit}}
+
+    with pytest.raises(ValueError, match="does not convert"):
+        resolve_database_inputs(STRICT_SPEC, stored, _models(STRICT_SPEC))
+
+
+def test_the_legacy_kilohertz_spelling_converts() -> None:
+    stored = {"qubit_frequency": {"value": 5_100_000.0, "unit": "KHz"}}
+
+    resolved = resolve_database_inputs(STRICT_SPEC, stored, _models(STRICT_SPEC))
+
+    assert resolved.inputs["qubit_frequency"].value == pytest.approx(5.1e9)
+
+
+def test_a_non_string_stored_unit_is_an_unknown_unit() -> None:
+    stored = {"qubit_frequency": {"value": 5e9, "unit": 9}}
+
+    with pytest.raises(ValueError, match="unknown unit '9'"):
+        resolve_database_inputs(STRICT_SPEC, stored, _models(STRICT_SPEC))

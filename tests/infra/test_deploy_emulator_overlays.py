@@ -139,7 +139,7 @@ def test_overlay_mounts_plugins_yaml_outside_the_read_only_config_mount(overlay:
         service = compose["services"][name]
         assert service["environment"]["QDASH_CONFIG_OVERRIDE_DIR"] == OVERRIDE_DIR
         _inline_plugins(compose, service)
-        # Docker cannot create a config's mount point inside the read-only ./config mount.
+        # Docker cannot create a config's mount point inside the read-only ./config.d mount.
         read_only = [volume["target"] for volume in service["volumes"] if volume.get("read_only")]
         assert not any(PLUGINS_TARGET.startswith(f"{target}/") for target in read_only), name
 
@@ -176,11 +176,11 @@ def test_overlay_makes_the_backend_default_on_its_own_pool(
     # The worker image serves the same pool the configuration names.
     dockerfile = (REPO_ROOT / "plugins" / plugin_dir / "Dockerfile").read_text(encoding="utf-8")
     assert f"QDASH_WORK_POOL={pool}" in dockerfile
-    assert 'uv pip install "/tmp/plugin[backend]"' in dockerfile
+    assert 'uv pip install "/tmp/plugin[worker]"' in dockerfile
 
 
 @pytest.mark.parametrize("overlay", sorted(OVERLAYS))
-def test_overlay_api_base_package_installs_without_the_backend_extra(overlay: str) -> None:
+def test_overlay_api_base_package_installs_without_the_worker_extra(overlay: str) -> None:
     """The API image runs Python 3.11 and installs the plugin with --no-deps."""
     _backend, _worker, _pool, plugin_dir = OVERLAYS[overlay]
     pyproject = REPO_ROOT / "plugins" / plugin_dir / "pyproject.toml"
@@ -188,4 +188,4 @@ def test_overlay_api_base_package_installs_without_the_backend_extra(overlay: st
     allowed = {"numpy", "qdash-plugin-sdk", "typing-extensions"}
     names = {dep.split(">")[0].split("<")[0].split("=")[0] for dep in project["dependencies"]}
     assert names <= allowed
-    assert "backend" in project["optional-dependencies"]
+    assert "worker" in project["optional-dependencies"]

@@ -35,6 +35,57 @@ Bun workspace and `bun.lock`, importing each other by package name. The docs sit
 install. See [Pi Packages](/developer-guide/agent/packages/) for package setup and
 [Pi Extension Design](/developer-guide/agent/extensions/) for extension boundaries.
 
+## Python Distributions
+
+`qdash` is a namespace package: several distributions install modules under it, and none ships
+`qdash/__init__.py`. Each module has exactly one owner.
+
+| Distribution | Project file | Owns |
+| --- | --- | --- |
+| `qdash-app` | `pyproject.toml` | `qdash/agent`, `api`, `common`, `config.py`, `datamodel`, `dbmodel`, `repository`, `runtime`, `workflow`, and the `qdash` and `qdash-app` commands |
+| `qdash-sdk` | `sdks/python/pyproject.toml` | `qdash/sdk`, `qdash/calibration`, and the `qdash config` subcommands, which the `qdash` command runs |
+| `qdash-plugin-sdk` | `sdks/plugin-python/pyproject.toml` | `qdash/plugin_sdk` |
+| `qdash-client` (legacy) | `clients/python/pyproject.toml` | `qdash/client` |
+
+The root `qdash-app` distribution requires the runtime of both the API and the worker, including
+`prefect[dask]`, and the plugins only through its extras: `qubex` installs `qdash-qubex`,
+`emulator` installs `qdash-qubex-emulator`, the `qubex_emulator` backend that
+`qdash server start --demo` runs, and `slack` installs `qdash-slack`. The wheel ships no plugin
+and registers no `qdash.plugins` entry point. All four
+distributions take one version from the `v*` Git tag through `hatch-vcs`.
+
+The root project is the only project of the server: the root `Dockerfile` installs the `qdash-app`
+wheel, with the third-party packages `uv.lock` pins, in every API and worker image
+([Container Images](/developer-guide/wheel-images/)). `tests/infra/test_qdash_distribution.py`
+checks the wheel contents and that no dependency project returns under `src/qdash`. The root
+project pins the locked Prefect release, which `tests/infra/test_prefect_version_alignment.py`
+checks.
+
+The build hook `hatch_build.py` adds three resource trees to the wheel. The default configuration
+files of `config/app` and `config/domain` go to `qdash/_resources/config`, the last fallback of
+`resolve_config_dir()`. The production Caddyfiles of `config/caddy` go to
+`qdash/_resources/caddy`, unchanged. The built UI in `ui/dist` goes to `qdash/web`, which the
+Caddy of `qdash server start` serves at `/` with the API at `/api`; with `--no-proxy`, the API
+process serves it. Build the UI before the wheel; `QDASH_REQUIRE_UI_BUILD=1` fails the build when
+`ui/dist` is missing:
+
+```bash
+bun install --frozen-lockfile
+bun run --cwd ui build
+QDASH_REQUIRE_UI_BUILD=1 uv build --wheel
+```
+
+Without that variable, a wheel built without `ui/dist` leaves the UI out and the server serves
+the API alone. Editable installs bundle none of these trees, so `qdash server start` from a
+source checkout runs the Caddyfiles in `config/caddy` and falls back to the checkout's built
+`ui/dist`; `--ui-dir` takes precedence over the bundled UI, which takes precedence over that
+fallback. The fallback applies only when the running `qdash` package is `src/qdash` of a checkout
+whose root `pyproject.toml` names the `qdash-app` project, and `ui/dist` must resolve inside
+`ui/`. `uv sync` never builds the UI; run `bun run --cwd ui build` first. For UI work with hot
+module replacement, see [native
+development](/developer-guide/setup/#run-natively-without-docker). The Docker Compose stack
+serves the UI from its Caddy image and does not use `qdash/web`.
+
 ## Generated Files
 
 Never edit generated directories or files by hand:
@@ -63,9 +114,17 @@ Host development and Docker containers see different absolute paths. Use the sha
 configuration settings:
 
 - `CALIB_DATA_PATH` (`/app/calib_data` in containers): calibration artifacts and output files.
+  MongoDB stores their paths relative to it (`to_portable_calib_data_path()`), while workflow code
+  uses absolute paths. Read a file by its stored path only through
+  `resolve_served_calib_data_path()`, which also takes the absolute paths of older records, and
+  write or delete it through `resolve_active_calib_data_path()`. Both refuse a path or symlink
+  that leaves the directory.
 - `QDASH_CONFIG_DIR` (`/app/config` in containers): QDash application config (`config/app`,
-  `config/domain`, `config/agent`), separate from `CONFIG_PATH`.
-- `CONFIG_PATH` (`/app/config/qubex-config` in containers): Qubex backend configuration tree.
+  `config/domain`, `config/agent`), separate from `QUBEX_CONFIG_PATH`. Without it, `/app/config`, and a
+  source checkout's `config/`, an installed wheel reads the defaults it bundles.
+- `QUBEX_CONFIG_PATH` (`/app/config/qubex-config` in containers): Qubex backend configuration
+  tree. The legacy `CONFIG_PATH` is read when `QUBEX_CONFIG_PATH` names no directory; Compose sets
+  it empty in the containers.
 - `CALIB_TASKS_EXTRA_PATHS`: container directories of custom tasks added alongside built-in plugin
   tasks; see [Add a custom task outside the package](/developer-guide/workflow/engine-architecture/#add-a-custom-task-outside-the-package).
 - `CALIB_TASKS_PATH` (legacy; Compose also accepts `CALIBTASKS_PATH`): overrides built-in tasks

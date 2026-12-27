@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import copy
 import functools
 import json
 import logging
@@ -67,9 +66,9 @@ from qdash_qubex.tasks.cw._mapping.readout_retry import (
     retry_noisy_columns_at_lower_readout_power,
 )
 from qdash_qubex.tasks.cw._mapping.results import (
-    fill_outputs,
     log_outcomes,
     mapping_figure,
+    mapping_outputs,
     publication_error,
     reassigned_to,
     retained_frequencies,
@@ -407,6 +406,7 @@ class CheckResonatorQubitMapping(QubexTask):
             rep: list(members) for rep, members in participants_by_rep.items()
         }
 
+    @override
     def get_progress_plan(self) -> ProgressPlan:
         """One qubit spectroscopy per measured pair: 2x2 up to 4x4 in a MUX."""
         return ProgressPlan(4, 16)
@@ -429,7 +429,7 @@ class CheckResonatorQubitMapping(QubexTask):
         self._resolve_stored_readouts(backend, qid)
         record_default_max_readout_span(
             self.run_parameters,
-            multiplexed=bool(self._run_value("multiplex_readout")),
+            multiplexed=self.run_bool("multiplex_readout"),
             get_exp=lambda: self.get_experiment(backend),
         )
         self._auto_run_values = {name: self.run_parameters[name].value for name in blank}
@@ -458,7 +458,7 @@ class CheckResonatorQubitMapping(QubexTask):
         parameter = self.run_parameters["frequency_range"]
         if parameter.value is not None:
             return
-        step = float(self._run_value("frequency_step"))
+        step = self.run_float("frequency_step")
         if not math.isfinite(step) or step <= 0.0:
             raise ValueError(f"frequency_step must be finite and positive, got {step}")
         exp = self.get_experiment(backend)
@@ -524,19 +524,9 @@ class CheckResonatorQubitMapping(QubexTask):
         return apply_readout_override(
             canonical_qid(qid),
             stored,
-            self._input_value("readout_frequency", None),
-            self._input_value("readout_amplitude", None),
+            self.inputs.get(params.readout_frequency),
+            self.inputs.get(params.readout_amplitude),
         )
-
-    def _input_value(self, name: str, fallback: float | None) -> float | None:
-        parameter = self.input_parameters.get(name)
-        if parameter is None or parameter.value is None:
-            return fallback
-        try:
-            value = float(parameter.value)
-        except (TypeError, ValueError):
-            return fallback
-        return value if math.isfinite(value) else fallback
 
     def _measure_pair(
         self,
@@ -558,11 +548,11 @@ class CheckResonatorQubitMapping(QubexTask):
                 power_range=power_range,
                 readout_amplitude=candidate.readout_amplitude,
                 readout_frequency=candidate.frequency,
-                n_shots=self._run_value("shots"),
-                shot_interval=self._run_value("interval"),
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_float("interval"),
                 plot=False,
                 save_image=False,
-                simultaneous_drive=self._run_value("simultaneous_drive"),
+                simultaneous_drive=self.run_bool("simultaneous_drive"),
             )
 
     def _sweep(
@@ -575,11 +565,13 @@ class CheckResonatorQubitMapping(QubexTask):
             exp=exp,
             labels=labels,
             frequency_range=self._frequency_range(),
-            shots=self._run_value("shots"),
-            interval=self._run_value("interval"),
-            simultaneous_drive=self._run_value("simultaneous_drive"),
-            multiplex_readout=bool(self._run_value("multiplex_readout")),
-            max_readout_span_ghz=max_readout_span_ghz(self._run_value("max_readout_span_ghz"), exp),
+            shots=self.run_int("shots"),
+            interval=self.run_float("interval"),
+            simultaneous_drive=self.run_bool("simultaneous_drive"),
+            multiplex_readout=self.run_bool("multiplex_readout"),
+            max_readout_span_ghz=max_readout_span_ghz(
+                self._run_optional_float("max_readout_span_ghz"), exp
+            ),
             measure_pair=self._measure_pair,
             task_name=self.name,
             withhold=withhold,
@@ -649,9 +641,10 @@ class CheckResonatorQubitMapping(QubexTask):
     def batch_runner(self) -> CallableBatchRunner:
         """Maps every MUX of a batch with :meth:`_run_batch`."""
         return CallableBatchRunner(
+            self,
             self._run_batch,
             extract_raw_data=self._extract_batch_raw_data,
-            prepare_inputs=self._prepare_batch_inputs,
+            resolve_inputs=self._prepare_batch_inputs,
             prepare_mux_participants=self._prepare_batch_mux_participants,
         )
 
@@ -700,7 +693,15 @@ class CheckResonatorQubitMapping(QubexTask):
         no per-qid inputs and rejects input overrides, so the shared input
         parameters belong to no representative in particular.
         """
-        settings = validated_settings(self._run_value)
+        settings = validated_settings(
+            drive_power=self._run_optional_float("drive_power"),
+            power_range=lambda: self.run_sweep("power_range"),
+            retry_lower_power_offsets_db=self._run_float_list("retry_lower_power_offsets_db"),
+            readout_power_retry_step_db=self._run_optional_float("readout_power_retry_step"),
+            min_response_score=self.run_float("min_response_score"),
+            min_margin_ratio=self.run_float("min_margin_ratio"),
+            window_width=self.run_float("window_width"),
+        )
         exp = self.get_experiment(backend)
         mux_qids = self._mux_qids(backend, qid)
         stored = self._resolve_stored_readouts(backend, qid)
@@ -840,7 +841,7 @@ class CheckResonatorQubitMapping(QubexTask):
         return cast("dict[str, Any]", raw)
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, backend: QubexBackend, qid: str, run_result: RunResult) -> list[Any]:
         """Return each measured (qubit, candidate) spectroscopy for saving before postprocess.
 
         Qubex returns the sweeps as plain arrays, which the generic extraction does not
@@ -854,7 +855,7 @@ class CheckResonatorQubitMapping(QubexTask):
         ]
 
     def _extract_batch_raw_data(
-        self, backend: QubexBackend, run_result: RunResult, qids: list[str]
+        self, backend: QubexBackend, qids: list[str], run_result: RunResult
     ) -> dict[str, list[Any]]:
         """Each MUX's pair spectroscopy under the first batch qid of that MUX."""
         return batch_artifacts(
@@ -866,7 +867,7 @@ class CheckResonatorQubitMapping(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Publish the mapped candidate of ``qid`` or fail without outputs.
 
@@ -905,15 +906,14 @@ class CheckResonatorQubitMapping(QubexTask):
             elif (
                 outcome is not None
                 and outcome.status == "ambiguous"
-                and bool(self._run_value("continue_on_ambiguous"))
+                and self.run_bool("continue_on_ambiguous")
             ):
                 message += (
                     "; keeping the provisional readout settings from "
                     "CheckResonatorSpectroscopy for downstream tasks"
                 )
                 run_logger(logger).warning(message)
-                return PostProcessResult(
-                    output_parameters={},
+                return self.accept(
                     figures=figures,
                     warnings=[
                         TaskWarning(code="ambiguous_resonator_mapping", message=message),
@@ -921,16 +921,10 @@ class CheckResonatorQubitMapping(QubexTask):
                     ],
                 )
             run_logger(logger).error(message)
-            return PostProcessResult(
-                output_parameters={},
-                figures=figures,
-                validation_error=message,
-                warnings=figure_warnings,
-            )
+            return self.reject(message, figures=figures, warnings=figure_warnings)
 
-        output_parameters = copy.deepcopy(self.output_parameters)
         windows = cast("dict[str, QubitFrequencyWindowResult]", raw.get("windows", {}))
-        fill_outputs(output_parameters, candidate, windows.get(member), execution_id)
+        values = mapping_outputs(candidate, windows.get(member))
         moved = (
             "" if candidate.source_qid == member else f" (moved from qid={candidate.source_qid})"
         )
@@ -939,9 +933,7 @@ class CheckResonatorQubitMapping(QubexTask):
             f"{candidate.frequency:.6f} GHz{moved}, readout_amplitude="
             f"{candidate.readout_amplitude:.6f} a.u."
         )
-        return PostProcessResult(
-            output_parameters=output_parameters, figures=figures, warnings=figure_warnings
-        )
+        return self.accept(outputs=values, figures=figures, warnings=figure_warnings)
 
     def _mapping_figures(
         self, raw: dict[str, Any], qid: str

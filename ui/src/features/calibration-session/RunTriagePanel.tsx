@@ -1,3 +1,5 @@
+import { useId } from "react";
+
 import { Bot, MessageSquare } from "lucide-react";
 import { AppLink } from "@/components/ui/AppLink";
 import { toast } from "sonner";
@@ -7,6 +9,7 @@ import { projectRequest } from "@/features/agent-session/useLinkedProject";
 import { sessionAuditHref } from "@/features/execution/agentSessionDisplay";
 import { MarkdownContent } from "@/components/ui/MarkdownContent";
 import { useOptionalChatDock } from "@/contexts/ChatDockContext";
+import { useFeatureAvailability } from "@/contexts/RuntimeCapabilitiesContext";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
 import type { CalibrationPipelineRunResponse, RunTriageState, RunTriageStatus } from "@/schemas";
 
@@ -54,6 +57,8 @@ export function RunTriagePanel({
   onChanged: () => void;
 }) {
   const dock = useOptionalChatDock();
+  const agent = useFeatureAvailability("agent_runtime");
+  const reasonId = useId();
   const trigger = useTriageCalibrationSessionRun({
     request: projectId ? projectRequest(projectId) : undefined,
   });
@@ -128,7 +133,8 @@ export function RunTriagePanel({
             <button
               type="button"
               className="btn btn-xs"
-              disabled={trigger.isPending}
+              disabled={trigger.isPending || !agent.available}
+              aria-describedby={agent.available ? undefined : reasonId}
               onClick={start}
             >
               <Bot data-icon="inline-start" aria-hidden="true" />
@@ -137,6 +143,11 @@ export function RunTriagePanel({
           ) : null}
         </span>
       </div>
+      {canStart && !agent.available ? (
+        <p id={reasonId} className="text-xs text-base-content/60">
+          {agent.reason}
+        </p>
+      ) : null}
       {triage?.error ? <p className="text-xs text-error">{triage.error}</p> : null}
       {triage?.summary ? (
         <div className="max-h-64 overflow-auto rounded-box bg-base-200 px-3 py-2 text-xs">

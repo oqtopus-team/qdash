@@ -22,8 +22,7 @@ from task_helpers import StoredCalibration, execute
 from qdash.plugin_sdk import FigureArtifact, PreFitRawData
 from qdash_qblox.backend import ReplayMismatchError
 from qdash_qblox.replay_fixtures import MODELS
-from qdash_qblox.tasks import (
-    ALL_TASKS,
+from qdash_qblox.tasks.one_qubit_coarse import (
     CheckQubitSpectroscopy,
     CheckRabi,
     CheckRamsey,
@@ -31,6 +30,7 @@ from qdash_qblox.tasks import (
     CheckT1,
 )
 from qdash_qblox.tasks.provenance import PROVENANCE_FORMAT, ProvenanceArtifact
+from qdash_qblox.tasks.registry import ALL_TASKS
 
 Q0 = MODELS["q0"]
 F01_HZ = 5.1e9
@@ -268,9 +268,9 @@ def test_non_finite_live_data_are_rejected_not_coerced(live, fake_qblox, monkeyp
 
 def test_the_provenance_record_keeps_the_full_replay_digest_and_inputs(dummy, tmp_path):
     task = CheckT1()
-    task.preprocess(dummy, "0")
+    task.resolve_inputs(dummy, "0")
     run = task.run(dummy, "0")
-    [_, record] = task.extract_raw_data(run)
+    [_, record] = task.extract_raw_data(dummy, "0", run)
     provenance = run.raw_result.provenance
 
     path = record.write(tmp_path / f"provenance.{record.extension}")
@@ -332,7 +332,7 @@ def test_a_non_positive_frequency_input_is_refused_before_anything_runs(
     backend.connect()
     try:
         task = task_cls()
-        task.preprocess(backend, "0")
+        task.resolve_inputs(backend, "0")
         with pytest.raises(ValueError, match=f"{key}.*positive frequency"):
             task.prepare_run(backend, "0")
         with pytest.raises(ValueError, match="positive frequency"):
@@ -345,9 +345,9 @@ def test_a_non_positive_frequency_input_is_refused_before_anything_runs(
 @pytest.mark.parametrize(("task_cls", "key"), FREQUENCY_INPUTS)
 def test_an_unset_frequency_input_falls_back_to_the_native_clock(live, task_cls, key):
     task = task_cls()
-    task.preprocess(live, "0")
+    task.resolve_inputs(live, "0")
     task.input_parameters[key].value = None
-    request = task.schedule_request("q0", live.native_config)
+    request = task.build_request("q0", live.native_config)
 
     clock = "f01" if key == "qubit_frequency" else "readout"
     native = task.element_hz(live.native_config, "q0", clock)

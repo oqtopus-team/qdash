@@ -13,7 +13,11 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 
-import { DefaultResourceLoader, SettingsManager } from "@earendil-works/pi-coding-agent";
+import {
+  DefaultResourceLoader,
+  SettingsManager,
+  type ExtensionFactory,
+} from "@earendil-works/pi-coding-agent";
 
 /** A pi package bundled into the runtime image. */
 export interface BundledExtension {
@@ -21,6 +25,26 @@ export interface BundledExtension {
   path: string;
   /** The package name from its manifest. */
   name: string;
+  /** Its contents, when the executable carries them; `path` then only identifies the package. */
+  embedded?: EmbeddedPackage;
+}
+
+/** A bundled pi package as the standalone executable carries it (see embedded-packages.ts). */
+export interface EmbeddedPackage {
+  name: string;
+  /** The manifest version with the source hash, as `extensionPackage` reports it. */
+  version: string;
+  skills: EmbeddedSkill[];
+  factory: ExtensionFactory;
+}
+
+interface EmbeddedSkill {
+  name: string;
+  description: string;
+  disableModelInvocation: boolean;
+  /** Relative to the package, with `/` separators. */
+  path: string;
+  text: string;
 }
 
 /** Bundled packages are explicit; arbitrary directories in packages/ never become tools. */
@@ -37,6 +61,36 @@ export function bundledExtensions(packagesDir: string): BundledExtension[] {
     }
     return { path, name };
   });
+}
+
+/** pi's path for the extension a loader runs from the factory named `name`, which has no file. */
+function inlinePath(name: string): string {
+  return `<inline:${name}>`;
+}
+
+/** Embedded packages with the extension of each, which `factories` holds by package name. */
+export function embeddedExtensions(
+  packages: ReadonlyArray<Omit<EmbeddedPackage, "factory">>,
+  factories: Readonly<Record<string, ExtensionFactory>>,
+): BundledExtension[] {
+  return packages.map((embedded) => {
+    const factory = factories[embedded.name];
+    if (!factory) throw new Error(`Invalid bundled extension: ${embedded.name}`);
+    return {
+      name: embedded.name,
+      path: inlinePath(embedded.name),
+      embedded: { ...embedded, factory },
+    };
+  });
+}
+
+/** The skills of embedded packages, which pi's loader, reading files only, does not find. */
+export function embeddedSkills(
+  bundled: readonly BundledExtension[],
+): Array<EmbeddedSkill & { filePath: string }> {
+  return bundled.flatMap(({ path, embedded }) =>
+    (embedded?.skills ?? []).map((skill) => ({ ...skill, filePath: `${path}${sep}${skill.path}` })),
+  );
 }
 
 /**
@@ -57,7 +111,12 @@ export function createBundledResourceLoader(options: {
     cwd: options.cwd,
     agentDir: options.agentDir,
     settingsManager: SettingsManager.inMemory(),
-    additionalExtensionPaths: options.bundled.map(({ path }) => path),
+    additionalExtensionPaths: options.bundled.flatMap(({ path, embedded }) =>
+      embedded ? [] : [path],
+    ),
+    extensionFactories: options.bundled.flatMap(({ name, embedded }) =>
+      embedded ? [{ name, factory: embedded.factory }] : [],
+    ),
     noExtensions: true,
     noSkills: true,
   });
@@ -94,7 +153,8 @@ export function trustedBundleRoots(
 
 /** Whether an extension file lives inside one of the trusted roots. */
 export function isTrustedExtension(extensionPath: string, roots: readonly string[]): boolean {
-  const resolved = resolve(extensionPath);
+  // An embedded extension's path is a name, not a file (see inlinePath).
+  const resolved = extensionPath.startsWith("<inline:") ? extensionPath : resolve(extensionPath);
   return roots.some((root) => resolved === root || resolved.startsWith(root + sep));
 }
 
@@ -104,6 +164,21 @@ export interface ExtensionPackage {
   /** The manifest version, with the bundled source hash for a bundled package. */
   version: string;
   source: "package";
+}
+
+/** The bundled or other package `extensionPath` belongs to; an embedded one carries its own. */
+export function packageOf(
+  extensionPath: string,
+  bundled: readonly BundledExtension[],
+): ExtensionPackage | undefined {
+  const embedded = bundled.find(
+    ({ path, embedded }) => embedded && isTrustedExtension(extensionPath, [path]),
+  )?.embedded;
+  if (embedded) return { name: embedded.name, version: embedded.version, source: "package" };
+  return extensionPackage(
+    extensionPath,
+    bundled.map(({ path }) => path),
+  );
 }
 
 /** The nearest package manifest above an extension file. */
@@ -151,13 +226,14 @@ export function describeBundledExtensions(
   extensions: ReadonlyArray<{ path: string; tools?: ReadonlyMap<string, unknown> }>,
   skills: ReadonlyArray<{ name: string; filePath: string }>,
 ): string[] {
-  return bundled.map(({ path, name }) => {
+  return bundled.map((bundle) => {
+    const { path, name } = bundle;
     const within = (file: string) => isTrustedExtension(file, [path]);
     const tools = extensions
       .filter((extension) => within(extension.path))
       .flatMap((extension) => [...(extension.tools?.keys() ?? [])]);
     const skillNames = skills.filter((skill) => within(skill.filePath)).map((skill) => skill.name);
-    const version = extensionPackage(join(path, "package.json"), [path])?.version ?? "unknown";
+    const version = packageOf(join(path, "package.json"), [bundle])?.version ?? "unknown";
     const trust = trustedRoots.includes(path) ? "trusted" : "allowlisted";
     return `[agent-runtime] bundled extension ${name}@${version} (${path}, ${trust}): ${tools.length} tools, skills: ${skillNames.join(", ") || "none"}`;
   });

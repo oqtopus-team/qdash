@@ -27,8 +27,8 @@ DEFAULT_PLATFORM: Final = "emulator"
 DEFAULT_NSHOTS: Final = 1024
 MISSING_QIBOCAL_MESSAGE: Final = (
     "The qibocal_emulator backend needs qibocal and qibolab. Install the plugin with its "
-    "backend extra into the worker environment: "
-    "`uv pip install -e 'plugins/qdash-qibocal-emulator[backend]'`."
+    "worker extra into the worker environment: "
+    "`uv pip install -e 'plugins/qdash-qibocal-emulator[worker]'`."
 )
 
 QubitTarget = int | str
@@ -255,11 +255,3 @@ class QibocalEmulatorBackend(BaseBackend):
         qubits = [self.target(qid) for qid in targets]
         output = self.get_instance().run_protocol(protocol_name, qubits, merged)
         return replace(output, targets=tuple(qubits))
-
-    def calibration_data(self, qid: str) -> Mapping[str, Any]:
-        """Return the stored calibration parameters of ``qid``, keyed by parameter name.
-
-        QDash binds the reader of the execution's project and chip; without one, such as
-        outside an execution, there is no stored data.
-        """
-        return self.get_qubit_calibration_data(qid)

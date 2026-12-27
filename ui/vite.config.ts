@@ -65,8 +65,15 @@ function backendPathsNotFound(): Plugin {
 // separate Vitest config: route code splitting, the route tree generator, Tailwind, and the dev
 // server middleware stay out of the test run.
 const isVitest = Boolean(process.env.VITEST);
+// Vite stores the dev command lock alongside optimized dependencies. Each managed
+// instance has its own home even when two agents serve the same checkout.
+const instanceHome = process.env.QDASH_HOME;
 
 export default defineConfig({
+  cacheDir:
+    !isVitest && instanceHome && process.env.UI_DEV_PORT
+      ? `${instanceHome}/run/vite-cache`
+      : undefined,
   // The router plugin generates the route tree and code-splits routes, so it runs before react().
   plugins: isVitest
     ? [react()]

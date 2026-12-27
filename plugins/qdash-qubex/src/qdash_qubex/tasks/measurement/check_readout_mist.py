@@ -132,6 +132,12 @@ class CheckReadoutMIST(QubexTask):
             default=True,
             description="Measure and fit a duration-matched blank reference cycle",
         ),
+        "interval": RunParameterSpec(
+            unit=Unit.ns,
+            value_type="float",
+            default=DEFAULT_INTERVAL,
+            description="Interval between shots",
+        ),
         "shots": RunParameterSpec(
             unit=Unit.au,
             value_type="int",
@@ -144,12 +150,6 @@ class CheckReadoutMIST(QubexTask):
             default=DEFAULT_CALIBRATION_SHOTS,
             description="Shots for each shared GEF calibration configuration",
         ),
-        "interval": RunParameterSpec(
-            unit=Unit.ns,
-            value_type="float",
-            default=DEFAULT_INTERVAL,
-            description="Interval between shots",
-        ),
     }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
 
@@ -158,11 +158,11 @@ class CheckReadoutMIST(QubexTask):
         cycle_gap = float(self.run_parameters["cycle_gap"].get_value())
         measure_reference = self.run_parameters["measure_reference"].get_value()
         shots, interval = validate_shots_interval(
-            self.run_parameters["shots"].get_value(),
+            self.run_int("shots"),
             self.run_parameters["interval"].get_value(),
             minimum_shots=2,
         )
-        calibration_shots = int(self.run_parameters["calibration_shots"].get_value())
+        calibration_shots = self.run_int("calibration_shots")
         if not math.isfinite(cycle_gap) or cycle_gap < 0:
             raise ValueError("cycle_gap must be finite and nonnegative")
         if not isinstance(measure_reference, bool):
@@ -178,6 +178,7 @@ class CheckReadoutMIST(QubexTask):
             "plot": False,
         }
 
+    @override
     def get_progress_plan(self) -> ProgressPlan:
         """Count the GEF calibration and population-acquisition sweeps."""
         return ProgressPlan(2, 2)
@@ -193,13 +194,11 @@ class CheckReadoutMIST(QubexTask):
         require_ef_configuration(exp, label)
         with self.session_overrides(
             backend,
-            readout_amplitude={label: self._get_calibration_value("readout_amplitude")},
+            readout_amplitude={label: self.inputs[params.readout_amplitude]},
             frequencies={
-                exp.ctx.resolve_ge_label(label): self._get_calibration_value("control_frequency"),
-                exp.ctx.resolve_ef_label(label): self._get_calibration_value(
-                    "control_frequency_ef"
-                ),
-                exp.ctx.resolve_read_label(label): self._get_calibration_value("readout_frequency"),
+                exp.ctx.resolve_ge_label(label): self.inputs[params.control_frequency],
+                exp.ctx.resolve_ef_label(label): self.inputs[params.control_frequency_ef],
+                exp.ctx.resolve_read_label(label): self.inputs[params.readout_frequency],
             },
         ):
             result = characterize_readout_mist(
@@ -225,7 +224,7 @@ class CheckReadoutMIST(QubexTask):
         return asdict(cast("Any", value))
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, backend: QubexBackend, qid: str, run_result: RunResult) -> list[Any]:
         """Store processed measurements and fits while excluding raw IQ and schedules."""
         payload = self._payload(run_result)
         data = require_mapping(payload.result.data, "data", owner=_RESULT_NAME)
@@ -253,10 +252,10 @@ class CheckReadoutMIST(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Retain both diagnostic figures and require all requested fits to succeed."""
-        del backend, execution_id, qid
+        del backend, qid
         result = self._payload(run_result).result
         data = require_mapping(result.data, "data", owner=_RESULT_NAME)
         analysis = data["analysis"]
@@ -274,8 +273,6 @@ class CheckReadoutMIST(QubexTask):
         figures: list[go.Figure] = [
             figure for figure in (populations, transition_matrix) if figure is not None
         ]
-        return PostProcessResult(
-            output_parameters={},
-            figures=figures,
-            validation_error=validation_error,
-        )
+        if validation_error is not None:
+            return self.reject(validation_error, figures=figures)
+        return self.accept(figures=figures)

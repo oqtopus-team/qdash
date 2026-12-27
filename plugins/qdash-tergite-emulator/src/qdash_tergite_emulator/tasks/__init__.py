@@ -1,29 +1,26 @@
 """Calibration tasks of the ``tergite_emulator`` backend.
 
-This package is the own task module of the ``tergite_emulator`` backend in the plugin spec.
-Importing it imports :mod:`~qdash_tergite_emulator.tasks.registry`, which registers every task
-under ``BaseTask.registry["tergite_emulator"]``; the QDash task loader imports it through the
-spec or a ``task_modules`` entry in ``plugins.yaml``. The tasks live in category packages,
-such as :mod:`~qdash_tergite_emulator.tasks.one_qubit_coarse`.
+This package is the task module of the ``tergite_emulator`` backend in the plugin spec. Importing it
+imports :mod:`~qdash_tergite_emulator.tasks.registry`, which registers every task under
+``BaseTask.registry["tergite_emulator"]``; a new task or category changes only the registry, never
+this module. The plugin names :data:`TASK_CATALOG` as the backend's declared ``task_catalog``,
+so the QDash API lists the live task classes instead of parsing source files. The API imports
+this module only when it lists the backend's tasks.
+
+The tasks live in category packages, such as
+:mod:`~qdash_tergite_emulator.tasks.one_qubit_coarse`.
 """
 
-from qdash_tergite_emulator.tasks.base import TergiteEmulatorTask
-from qdash_tergite_emulator.tasks.one_qubit_coarse import (
-    CheckQubitSpectroscopy,
-    CheckRabi,
-    CheckRamsey,
-    CheckResonatorSpectroscopy,
-    CheckT1,
-)
-from qdash_tergite_emulator.tasks.registry import ALL_TASKS, ONE_QUBIT_COARSE_TASKS
+from __future__ import annotations
 
-__all__ = [
-    "ALL_TASKS",
-    "ONE_QUBIT_COARSE_TASKS",
-    "CheckQubitSpectroscopy",
-    "CheckRabi",
-    "CheckRamsey",
-    "CheckResonatorSpectroscopy",
-    "CheckT1",
-    "TergiteEmulatorTask",
-]
+from typing import TYPE_CHECKING
+
+from qdash_tergite_emulator.tasks.registry import ALL_TASKS
+
+if TYPE_CHECKING:
+    from qdash.plugin_sdk import BaseTask
+
+__all__ = ["ALL_TASKS", "TASK_CATALOG"]
+
+TASK_CATALOG: tuple[type[BaseTask], ...] = ALL_TASKS
+"""Every task the backend offers, in the order the QDash API lists them."""

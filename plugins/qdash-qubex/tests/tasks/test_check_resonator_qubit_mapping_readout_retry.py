@@ -85,14 +85,14 @@ def test_noisy_column_is_retried_alone_and_recovered_qubit_publishes_lower_power
     assert "recovered qid(s) ['1']" in caplog.text
     assert "1" in raw["windows"]
 
-    outputs = task.postprocess(backend, "exec-1", run_result, "1").output_parameters
+    outputs = task.postprocess(backend, "1", run_result).output_parameters
     assert figure_candidates[0][0].readout_amplitude == pytest.approx(RETRIED_AMPLITUDE)
     assert outputs["resonator_frequency"].value == 10.10
     assert outputs["readout_amplitude"].value == pytest.approx(RETRIED_AMPLITUDE)
     assert outputs["optimal_power"].value == pytest.approx(-25.0)
     window_min, window_max = _published_window(outputs)
     assert window_min < 4.3 < window_max
-    untouched = task.postprocess(backend, "exec-1", run_result, "0").output_parameters
+    untouched = task.postprocess(backend, "0", run_result).output_parameters
     assert untouched["readout_amplitude"].value == 0.11
     assert untouched["optimal_power"].value == -19.0
 
@@ -121,7 +121,7 @@ def test_retry_that_publishes_no_additional_qubit_is_discarded(monkeypatch, capl
     assert len(_retry_calls(exp)) == 4
     _assert_initial_mapping_kept(run_result.raw_result)
     assert "publishes no additional qubit" in caplog.text
-    assert task.postprocess(backend, "exec-1", run_result, "1").output_parameters == {}
+    assert task.postprocess(backend, "1", run_result).output_parameters == {}
 
 
 def test_retry_that_loses_a_published_qubit_is_discarded(monkeypatch, caplog) -> None:
@@ -173,13 +173,22 @@ def test_zero_or_blank_retry_step_disables_retry(monkeypatch, step: float | None
     assert mapping.outcomes["1"].status == "no_response"
 
 
-@pytest.mark.parametrize("step", [3.0, math.nan, math.inf])
-def test_positive_or_non_finite_retry_step_fails_before_measuring(monkeypatch, step: float) -> None:
+@pytest.mark.parametrize(
+    ("step", "match"),
+    [
+        (3.0, "readout_power_retry_step must be finite and at most 0"),
+        (math.nan, "'readout_power_retry_step' must be finite"),
+        (math.inf, "'readout_power_retry_step' must be finite"),
+    ],
+)
+def test_positive_or_non_finite_retry_step_fails_before_measuring(
+    monkeypatch, step: float, match: str
+) -> None:
     exp = NoisyReadoutExperiment()
     task, backend = _make_task(monkeypatch, exp)
     task.run_parameters["readout_power_retry_step"].value = step
 
-    with pytest.raises(ValueError, match="readout_power_retry_step must be finite and at most 0"):
+    with pytest.raises(ValueError, match=match):
         task.run(backend, "0")
     assert exp.calls == []
 
@@ -314,6 +323,6 @@ def test_accepted_readout_retry_carries_into_drive_retries_and_pair_fallback(
     raw = run_result.raw_result
     assert raw["mapping"].mapped_qids == ("0", "1", "2", "3")
     np.testing.assert_array_equal(raw["power_range"], [-15.0])
-    outputs = task.postprocess(backend, "exec-1", run_result, "1").output_parameters
+    outputs = task.postprocess(backend, "1", run_result).output_parameters
     assert outputs["readout_amplitude"].value == pytest.approx(RETRIED_AMPLITUDE)
     assert outputs["optimal_power"].value == pytest.approx(-25.0)

@@ -6,7 +6,7 @@ builder, and the task's ``run`` hands the backend a
 the qid, the sweep axis, the run settings, and the calibration inputs it used. The backend
 runs every request the same way and returns a :class:`~qdash_qblox.backend.MeasurementResult`.
 The builders import ``qblox_scheduler`` only when called, so importing a task module never
-needs the ``backend`` extra.
+needs the ``worker`` extra.
 
 The same schedule and the same analysis serve both modes. What differs is where the data come
 from, and the task says so: a replayed result is saved with a ``:replay`` source type, its
@@ -22,6 +22,7 @@ The figure is still saved for inspection.
 from __future__ import annotations
 
 import math
+from abc import abstractmethod
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any, Final
 
@@ -36,6 +37,7 @@ from qdash.plugin_sdk import (
     PreFitRawData,
     RunResult,
     TaskWarning,
+    r2_quality_metrics,
 )
 from qdash_qblox.backend import MeasurementResult, QbloxBackend, ScheduleRequest
 from qdash_qblox.tasks.provenance import ProvenanceArtifact
@@ -43,6 +45,7 @@ from qdash_qblox.tasks.provenance import ProvenanceArtifact
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
+    from qdash.plugin_sdk import ParameterDef
     from qdash_qblox.analysis.fitting import FitResult
     from qdash_qblox.backend import NativeConfig
 
@@ -126,9 +129,10 @@ def check_amplitudes(name: str, values: Sequence[float]) -> tuple[float, ...]:
 class QbloxTask(BaseTask):
     """Base class of the ``qblox`` backend's tasks; registers no task itself.
 
-    A subclass implements :meth:`schedule_request`, which validates its run parameters and
+    A subclass implements :meth:`build_request`, which validates its run parameters and
     inputs against the native configuration and returns the request its own schedule
-    builder serves, and :meth:`postprocess`.
+    builder serves, ``run``, which runs that request through
+    :meth:`QbloxBackend.run_schedule`, and :meth:`postprocess`.
     """
 
     backend: str = "qblox"
@@ -146,17 +150,20 @@ class QbloxTask(BaseTask):
             raise TypeError(f"Qblox tasks need a QbloxBackend, got {type(backend).__name__}")
         return backend
 
-    def schedule_request(self, element: str, config: NativeConfig) -> ScheduleRequest:
+    @abstractmethod
+    def build_request(self, element: str, config: NativeConfig) -> ScheduleRequest:
         """Return this task's schedule request for device element ``element``.
+
+        It only validates and builds: it never touches the instruments, because
+        ``prepare_run`` calls it to fail an invalid run before anything is claimed.
 
         Raises:
             ValueError: If the run parameters or inputs do not make a valid schedule.
 
         """
-        raise NotImplementedError
 
-    def input_hz(self, key: str) -> float | None:
-        """Return frequency input ``key``, declared in GHz, in Hz, or ``None`` when not set.
+    def input_hz(self, parameter: ParameterDef[float]) -> float | None:
+        """Return frequency input ``parameter``, declared in GHz, in Hz, or ``None`` when not set.
 
         ``None`` lets the schedule use the device element's clock; a supplied value must be a
         positive frequency, so a ``0`` is refused rather than mistaken for "not set".
@@ -166,16 +173,20 @@ class QbloxTask(BaseTask):
             ValueError: If the supplied frequency is not finite or not positive.
 
         """
-        value = self.input_float(key)
+        value = self.inputs.get(parameter)
         if value is None:
             return None
         if value <= 0:
-            raise ValueError(f"{self.name} input {key!r} must be a positive frequency: {value!r}")
+            raise ValueError(
+                f"{self.name} input {parameter.name!r} must be a positive frequency: {value!r}"
+            )
         return value * _HZ_PER_GHZ
 
-    def frequency_hz(self, key: str, config: NativeConfig, element: str, clock: str) -> float:
-        """Return frequency input ``key`` in Hz, or the element's ``clock`` when it is not set."""
-        value = self.input_hz(key)
+    def frequency_hz(
+        self, parameter: ParameterDef[float], config: NativeConfig, element: str, clock: str
+    ) -> float:
+        """Return frequency input ``parameter`` in Hz, or the element's ``clock`` when not set."""
+        value = self.input_hz(parameter)
         return self.element_hz(config, element, clock) if value is None else value
 
     @staticmethod
@@ -203,14 +214,7 @@ class QbloxTask(BaseTask):
 
         """
         qblox = self.qblox_backend(backend)
-        self.schedule_request(qblox.resolve_element(qid), qblox.native_config)
-
-    @override
-    def run(self, backend: BaseBackend, qid: str) -> RunResult:
-        """Run this task's schedule on the device element of ``qid``."""
-        qblox = self.qblox_backend(backend)
-        request = self.schedule_request(qblox.resolve_element(qid), qblox.native_config)
-        return RunResult(raw_result=qblox.run_schedule(request))
+        self.build_request(qblox.resolve_element(qid), qblox.native_config)
 
     @staticmethod
     def measurement(run_result: RunResult) -> MeasurementResult:
@@ -230,7 +234,7 @@ class QbloxTask(BaseTask):
         return {name: np.array(values) for name, values in result.request.axes.items()}
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, backend: BaseBackend, qid: str, run_result: RunResult) -> list[Any]:
         """Return the averaged complex signal and its axes, labeled live or replay.
 
         A JSON provenance record goes with it, so the replay digest, the recorded inputs, and
@@ -293,7 +297,7 @@ class QbloxTask(BaseTask):
         result: MeasurementResult,
         figure: FigureArtifact,
         fit: FitResult,
-        outputs: Mapping[str, float | tuple[float, float | None]],
+        outputs: Mapping[ParameterDef[float], float | tuple[float, float | None]],
     ) -> PostProcessResult:
         """Return ``outputs`` with the figure, the fit's R², and the origin warnings."""
         return self.accept(
@@ -322,17 +326,15 @@ class QbloxTask(BaseTask):
     def check_fit(self, fit: FitResult, shape_parameter: str) -> str | None:
         """Return why ``fit`` must not be stored, or ``None`` when it may.
 
-        A fit is refused when its R² or ``shape_parameter`` is not finite, when R² is at or
-        below ``r2_threshold``, or when it ended at the edge of its search range.
+        See :meth:`~qdash.plugin_sdk.BaseTask.check_fit_quality`, applied to the fit's R²,
+        its ``shape_parameter``, and whether it ended at the edge of its search range.
         """
-        value = fit.params[shape_parameter]
-        if not (math.isfinite(fit.r2) and math.isfinite(value)):
-            return f"the fit returned non-finite values (R²={fit.r2}, {shape_parameter}={value})"
-        if self.r2_is_lower_than_threshold(fit.r2):
-            return f"R²={fit.r2:.3f} is at or below the threshold {self.r2_threshold}"
-        if fit.at_bound:
-            return f"the fitted {shape_parameter} lies at the edge of the sweep's search range"
-        return None
+        return self.check_fit_quality(
+            r2=fit.r2,
+            value=fit.params[shape_parameter],
+            parameter_name=shape_parameter,
+            at_bound=fit.at_bound,
+        )
 
     @staticmethod
     def seconds(delays_ns: Sequence[int]) -> np.ndarray:
@@ -342,9 +344,7 @@ class QbloxTask(BaseTask):
 
 def fit_metrics(fit: FitResult | None) -> dict[str, float]:
     """Return the fit's R² as a quality metric, or nothing when there is no finite R²."""
-    if fit is None or not math.isfinite(fit.r2):
-        return {}
-    return {"r2": fit.r2}
+    return r2_quality_metrics(None if fit is None else fit.r2)
 
 
 __all__ = [

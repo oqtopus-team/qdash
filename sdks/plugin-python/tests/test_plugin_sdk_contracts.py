@@ -23,7 +23,6 @@ from qdash.plugin_sdk import (
     ParameterDef,
     ParameterYamlSyncSpec,
     PostProcessResult,
-    PreProcessResult,
     RunParameterModel,
     RunParameterSpec,
     RunResult,
@@ -31,7 +30,6 @@ from qdash.plugin_sdk import (
     TaskResultProvider,
     TaskWarning,
     Unit,
-    batch_run_stub,
     convert_unit,
     inputs,
     outputs,
@@ -90,10 +88,8 @@ class StubTask(BaseTask):
     }
 
     @override
-    def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
-        return PreProcessResult(
-            input_parameters=self.input_parameters, run_parameters=self.run_parameters
-        )
+    def resolve_inputs(self, backend: BaseBackend, qid: str) -> None:
+        pass
 
     @override
     def run(self, backend: BaseBackend, qid: str) -> RunResult:
@@ -101,14 +97,9 @@ class StubTask(BaseTask):
 
     @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         return PostProcessResult(output_parameters=self.output_parameters)
-
-    @override
-    @batch_run_stub
-    def batch_run(self, backend: BaseBackend, qids: list[str]) -> RunResult:
-        raise NotImplementedError
 
 
 class RecordingProvider:

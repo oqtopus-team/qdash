@@ -185,6 +185,27 @@ def test_workflow_does_not_import_api() -> None:
     )
 
 
+def test_api_and_workflow_do_not_import_the_runtime() -> None:
+    """``qdash.runtime`` and ``qdash.cli`` start the API and the worker; neither depends on them."""
+    violations = sorted(
+        _import_counts(["src/qdash/api", "src/qdash/workflow"], ["qdash.runtime", "qdash.cli"])
+    )
+    assert not violations, f"qdash.runtime or qdash.cli imported from: {violations}"
+
+
+def test_runtime_does_not_import_the_cli() -> None:
+    """``qdash.cli`` builds on ``qdash.runtime``, never the reverse.
+
+    ``python -m qdash.runtime`` is a compatibility entry point that only delegates to the CLI.
+    """
+    violations = set(_import_counts(["src/qdash/runtime"], ["qdash.cli"]))
+    violations.discard("src/qdash/runtime/__main__.py")
+    assert not violations, (
+        "The runtime must not import the CLI. Move the shared code to `qdash.runtime`:\n"
+        + "\n".join(sorted(violations))
+    )
+
+
 def test_workflow_backends_do_not_import_calibtasks() -> None:
     """`qdash.workflow.backends` never imports `qdash.workflow.calibtasks`.
 
@@ -281,7 +302,7 @@ def test_common_does_not_import_backend_specific_code() -> None:
 
 
 # The modules of the qdash-qubex plugin that the API imports. They install without the
-# plugin's backend extra, so they must load without `qubex`, Prefect, or the workflow.
+# plugin's worker extra, so they must load without `qubex`, Prefect, or the workflow.
 _QUBEX_PLUGIN_API_LAYER = (
     f"{QUBEX_PLUGIN_SRC}/config",
     f"{QUBEX_PLUGIN_SRC}/manifest.py",

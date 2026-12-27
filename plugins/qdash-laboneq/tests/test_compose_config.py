@@ -134,7 +134,10 @@ def test_the_overlay_points_every_qdash_service_at_the_combined_tree() -> None:
         "/app/laboneq-config",
     ]
     # The deployment's own override tree is the source, read-only.
-    assert "${QDASH_CONFIG_OVERRIDE_PATH:-./config}:/app/config.d:ro" in init["volumes"]
+    assert (
+        "${QDASH_CONFIG_OVERRIDE_DIR:-${QDASH_CONFIG_OVERRIDE_PATH:-./config.d}}:/app/config.d:ro"
+        in init["volumes"]
+    )
     assert "laboneq-config:/app/laboneq-config" in init["volumes"]
     assert init["configs"] == [{"source": "laboneq-plugins", "target": "/laboneq/plugins.yaml"}]
     for name in ("api", "user-flow-worker", "laboneq-worker"):

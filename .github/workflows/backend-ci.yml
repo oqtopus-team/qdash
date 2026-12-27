@@ -5,11 +5,15 @@ on:
     branches: [main, develop]
     paths:
       - "src/qdash/**"
+      - "scripts/generate_plugin_catalog.py"
       - "scripts/generate_task_catalog.py"
       - "scripts/generate_python_client_models.py"
       - "scripts/generate_python_sdk.py"
       - "scripts/codegen/**"
       - "scripts/check_resources.py"
+      - "tach.toml"
+      - "scripts/check_fast.py"
+      - "scripts/ci_test_plan.py"
       - "scripts/pytest_shard.py"
       - "scripts/dist_manifest.py"
       - "scripts/verify_core_without_qubex.py"
@@ -34,7 +38,7 @@ on:
       - "uv.lock"
       - "Taskfile.yaml"
       - "compose.yaml"
-      - "compose.dev-local.yaml"
+      - "Dockerfile"
       - "config/caddy/**"
       - "ui/Dockerfile"
       - ".github/workflows/backend-ci.yml"
@@ -42,11 +46,15 @@ on:
     branches: [main, develop]
     paths:
       - "src/qdash/**"
+      - "scripts/generate_plugin_catalog.py"
       - "scripts/generate_task_catalog.py"
       - "scripts/generate_python_client_models.py"
       - "scripts/generate_python_sdk.py"
       - "scripts/codegen/**"
       - "scripts/check_resources.py"
+      - "tach.toml"
+      - "scripts/check_fast.py"
+      - "scripts/ci_test_plan.py"
       - "scripts/pytest_shard.py"
       - "scripts/dist_manifest.py"
       - "scripts/verify_core_without_qubex.py"
@@ -71,7 +79,7 @@ on:
       - "uv.lock"
       - "Taskfile.yaml"
       - "compose.yaml"
-      - "compose.dev-local.yaml"
+      - "Dockerfile"
       - "config/caddy/**"
       - "ui/Dockerfile"
       - ".github/workflows/backend-ci.yml"
@@ -105,7 +113,7 @@ jobs:
           cache-dependency-glob: "**/uv.lock"
 
       - name: Install Go Task
-        uses: arduino/setup-task@b91d5d2c96a56797b48ac1e0e89220bf64044611 # v2
+        uses: arduino/setup-task@b91d5d2c96a56797b48ac1e0e89220bf64044611 # v2.0.0
         with:
           version: 3.x
           repo-token: ${{ secrets.GITHUB_TOKEN }}
@@ -149,7 +157,7 @@ jobs:
           cache-dependency-glob: "**/uv.lock"
 
       - name: Install Go Task
-        uses: arduino/setup-task@b91d5d2c96a56797b48ac1e0e89220bf64044611 # v2
+        uses: arduino/setup-task@b91d5d2c96a56797b48ac1e0e89220bf64044611 # v2.0.0
         with:
           version: 3.x
           repo-token: ${{ secrets.GITHUB_TOKEN }}
@@ -183,6 +191,14 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+          fetch-depth: 2
+
+      - name: Select affected suites
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/ci_test_plan.py
 
       - name: Install uv
         uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
@@ -198,13 +214,13 @@ jobs:
         run: uv sync --all-packages --all-groups --all-extras
 
       # Only shard 1 runs the proxy tests (scripts/pytest_shard.py keeps them there).
-      # The caddy service builds its image from ui/Dockerfile; the development overlay names
-      # the same Caddy release as a plain image (tests/infra/test_compose_ingress.py checks).
+      # Use the Caddy release in the final stage of the deployed UI image.
       - name: Install deployment Caddy for proxy tests
-        if: matrix.shard == 1
+        if: matrix.shard == 1 && steps.scope.outputs.caddy == 'true'
         shell: bash
         run: |
-          image=$(docker compose --env-file .env.example -f compose.yaml -f compose.dev-local.yaml config --format json --no-env-resolution | jq -r '.services.caddy.image')
+          image=$(awk '$1 == "FROM" { image = $2 } END { print image }' ui/Dockerfile)
+          [[ "$image" == caddy:* ]]
           container=$(docker create "$image")
           trap 'docker rm "$container"' EXIT
           docker cp "$container:/usr/bin/caddy" "$RUNNER_TEMP/caddy"
@@ -212,17 +228,24 @@ jobs:
           "$RUNNER_TEMP/caddy" version
           echo "CADDY_BIN=$RUNNER_TEMP/caddy" >> "$GITHUB_ENV"
 
-      # The flags of task ci-test, over this shard's test files.
-      - name: Run tests with coverage
+      - name: Run selected tests with coverage on full runs
         shell: bash
         env:
           SHARD: ${{ matrix.shard }}
+          API_CHANGES: ${{ steps.scope.outputs.api_changes }}
+          TEST_ROOTS: ${{ steps.scope.outputs.roots }}
+          FULL: ${{ steps.scope.outputs.full }}
         run: |
-          paths="$(python3 scripts/pytest_shard.py --shard "$SHARD" --total 2 tests clients/python/tests sdks/python/tests sdks/plugin-python/tests plugins/qdash-qubex/tests plugins/qdash-qubex-emulator/tests plugins/qdash-slack/tests)"
+          read -ra roots <<< "$TEST_ROOTS"
+          paths="$(python3 scripts/pytest_shard.py --shard "$SHARD" --total 2 --api-changes "$API_CHANGES" "${roots[@]}")"
           mapfile -t files <<< "$paths"
           xdist="$(python3 scripts/check_resources.py --pytest-xdist-args)"
           read -ra xdist_args <<< "$xdist"
           echo "Shard $SHARD/2: ${#files[@]} test files, pytest ${xdist_args[*]}"
+          if [[ "$FULL" == false ]]; then
+            uv run pytest "${files[@]}" "${xdist_args[@]}" -q --tb=short -p no:cov
+            exit 0
+          fi
           uv run pytest "${files[@]}" "${xdist_args[@]}" -v --tb=short \
             --cov=src/qdash --cov=clients/python/src/qdash/client --cov=sdks/python/src/qdash/sdk \
             --cov=sdks/plugin-python/src/qdash/plugin_sdk --cov=plugins/qdash-qubex/src/qdash_qubex \
@@ -236,44 +259,44 @@ jobs:
       # and QuAM are not installed, so these are the mocked suites; the Qibocal and Tergite
       # real_backend tests skip themselves and run in plugin-emulators-real.yml.
       - name: Run qdash-qibocal-emulator plugin tests
-        if: matrix.shard == 1
+        if: matrix.shard == 1 && contains(fromJSON(steps.scope.outputs.offline), 'qdash-qibocal-emulator')
         env:
           PYTHONPATH: plugins/qdash-qibocal-emulator/src
         run: uv run --no-sync pytest plugins/qdash-qibocal-emulator/tests -q
 
       - name: Run qdash-tergite-emulator plugin tests
-        if: matrix.shard == 1
+        if: matrix.shard == 1 && contains(fromJSON(steps.scope.outputs.offline), 'qdash-tergite-emulator')
         env:
           PYTHONPATH: plugins/qdash-tergite-emulator/src
         run: uv run --no-sync pytest plugins/qdash-tergite-emulator/tests -q
 
       - name: Run qdash-qm plugin tests
-        if: matrix.shard == 1
+        if: matrix.shard == 1 && contains(fromJSON(steps.scope.outputs.offline), 'qdash-qm')
         env:
           PYTHONPATH: plugins/qdash-qm/src
         run: uv run --no-sync pytest plugins/qdash-qm/tests -q
 
       - name: Run qdash-laboneq plugin tests
-        if: matrix.shard == 1
+        if: matrix.shard == 1 && contains(fromJSON(steps.scope.outputs.offline), 'qdash-laboneq')
         env:
           PYTHONPATH: plugins/qdash-laboneq/src
         run: uv run --no-sync pytest plugins/qdash-laboneq/tests -q
 
       - name: Run qdash-qblox plugin tests
-        if: matrix.shard == 1
+        if: matrix.shard == 1 && contains(fromJSON(steps.scope.outputs.offline), 'qdash-qblox')
         env:
           PYTHONPATH: plugins/qdash-qblox/src
         run: uv run --no-sync pytest plugins/qdash-qblox/tests -q
 
       - name: Run minimal backend plugin example tests
-        if: matrix.shard == 1
+        if: matrix.shard == 1 && steps.scope.outputs.full == 'true'
         env:
           PYTHONPATH: examples/minimal-backend-plugin/src
         run: uv run --no-sync pytest examples/minimal-backend-plugin/tests -q
 
-      # Codecov merges the uploads of both shards for the commit.
+      # Only upload complete runs. Codecov merges the uploads of both shards for the commit.
       - name: Upload coverage to Codecov
-        if: matrix.python-version == '3.11'
+        if: matrix.python-version == '3.11' && steps.scope.outputs.full == 'true'
         uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v6
         with:
           files: ./coverage.xml
@@ -293,6 +316,14 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+          fetch-depth: 2
+
+      - name: Select affected suites
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/ci_test_plan.py
 
       - name: Install uv
         uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
@@ -317,26 +348,31 @@ jobs:
         run: uv run --no-sync python scripts/verify_core_without_qubex.py
 
       - name: Run qdash-qibocal-emulator plugin tests without Qubex
+        if: contains(fromJSON(steps.scope.outputs.offline), 'qdash-qibocal-emulator')
         env:
           PYTHONPATH: plugins/qdash-qibocal-emulator/src
         run: uv run --no-sync pytest plugins/qdash-qibocal-emulator/tests -q
 
       - name: Run qdash-tergite-emulator plugin tests without Qubex
+        if: contains(fromJSON(steps.scope.outputs.offline), 'qdash-tergite-emulator')
         env:
           PYTHONPATH: plugins/qdash-tergite-emulator/src
         run: uv run --no-sync pytest plugins/qdash-tergite-emulator/tests -q
 
       - name: Run qdash-qm plugin tests without Qubex
+        if: contains(fromJSON(steps.scope.outputs.offline), 'qdash-qm')
         env:
           PYTHONPATH: plugins/qdash-qm/src
         run: uv run --no-sync pytest plugins/qdash-qm/tests -q
 
       - name: Run qdash-laboneq plugin tests without Qubex
+        if: contains(fromJSON(steps.scope.outputs.offline), 'qdash-laboneq')
         env:
           PYTHONPATH: plugins/qdash-laboneq/src
         run: uv run --no-sync pytest plugins/qdash-laboneq/tests -q
 
       - name: Run qdash-qblox plugin tests without Qubex
+        if: contains(fromJSON(steps.scope.outputs.offline), 'qdash-qblox')
         env:
           PYTHONPATH: plugins/qdash-qblox/src
         run: uv run --no-sync pytest plugins/qdash-qblox/tests -q

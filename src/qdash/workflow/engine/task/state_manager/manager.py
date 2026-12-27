@@ -141,8 +141,10 @@ class TaskStateManager(BaseModel):
             task.json_figure_path = []
         task.status = TaskStatusModel.RUNNING
         task.start_at = now()
-        # Warnings describe one attempt's result; a new attempt starts without them.
+        # Warnings and quality metrics describe one attempt's result; a new attempt
+        # starts without them, so a retry that reports no R² keeps no stale one.
         task.warnings = []
+        task.quality_metrics = {}
         # Outputs also belong to one attempt: a failed retry must not report or save
         # the previous attempt's values. calib_data keeps them, since they were valid.
         key = (task_name, task_type, qid)

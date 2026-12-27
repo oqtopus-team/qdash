@@ -1,6 +1,7 @@
 from functools import cached_property
 from typing import ClassVar
 
+import numpy as np
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL
 from typing_extensions import override
@@ -75,18 +76,19 @@ class CheckOptimalReadoutAmplitude(QubexTask):
 
     @override
     def postprocess(
-        self, backend: QubexBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: QubexBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Process the results of the task."""
         result = run_result.raw_result
         label = self.get_qubit_label(backend, qid)
-        self.output_parameters["readout_amplitude"].value = result["optimal_amplitude"]
-        output_parameters = self.attach_execution_id(execution_id)
-        fig1 = result.figures["readout_fidelity"]
-        fig2 = result.figures[f"{label}_prepared_0"]
-        fig3 = result.figures[f"{label}_prepared_1"]
-        figures = [fig1, fig2, fig3]
-        return PostProcessResult(output_parameters=output_parameters, figures=figures)
+        figures = [
+            result.figures["readout_fidelity"],
+            result.figures[f"{label}_prepared_0"],
+            result.figures[f"{label}_prepared_1"],
+        ]
+        return self.accept(
+            outputs={"readout_amplitude": result["optimal_amplitude"]}, figures=figures
+        )
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:
@@ -96,9 +98,9 @@ class CheckOptimalReadoutAmplitude(QubexTask):
 
         result = exp.find_optimal_readout_amplitude(
             target=label,
-            amplitude_range=self.run_parameters["amplitude_range"].get_value(),
-            n_shots=self.run_parameters["shots"].get_value(),
-            shot_interval=self.run_parameters["interval"].get_value(),
+            amplitude_range=np.asarray(self.run_sweep("amplitude_range")),
+            n_shots=self.run_int("shots"),
+            shot_interval=self.run_int("interval"),
         )
 
         self.save_calibration(backend)

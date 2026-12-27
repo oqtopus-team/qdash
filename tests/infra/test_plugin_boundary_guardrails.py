@@ -50,6 +50,7 @@ FLOW_TEMPLATE_DIRS = (
     PLUGINS_DIR / "qdash-qm/src/qdash_qm/templates",
     PLUGINS_DIR / "qdash-laboneq/src/qdash_laboneq/templates",
     PLUGINS_DIR / "qdash-qblox/src/qdash_qblox/templates",
+    EXAMPLES_DIR / "minimal-backend-plugin/src/qdash_minimal_lab/templates",
 )
 
 # Packages known today. Discovery must find each of them, so a pyproject layout change cannot
@@ -270,13 +271,13 @@ def test_core_never_imports_plugin_only_packages() -> None:
 
 
 def test_core_does_not_depend_on_plugin_only_packages() -> None:
-    """No core package declares a plugin-only package as a direct dependency."""
+    """No core package declares a plugin-only package as a direct dependency.
+
+    The root ``qdash`` distribution is core's only project; any project file added under
+    ``src/qdash`` is checked too.
+    """
     offenders = []
-    for pyproject in (
-        REPO_ROOT / "pyproject.toml",
-        CORE_ROOT / "api/pyproject.toml",
-        CORE_ROOT / "workflow/pyproject.toml",
-    ):
+    for pyproject in (REPO_ROOT / "pyproject.toml", *sorted(CORE_ROOT.rglob("pyproject.toml"))):
         dependencies = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"].get(
             "dependencies", []
         )
@@ -342,7 +343,8 @@ def test_flow_template_dirs_are_registered_template_indexes() -> None:
         relative = _relative(directory)
         assert directory.is_dir(), f"Update FLOW_TEMPLATE_DIRS; missing: {relative}"
         if directory.resolve() not in published:
-            plugin_root = PLUGINS_DIR / directory.relative_to(PLUGINS_DIR).parts[0]
+            # Each directory is <plugin root>/src/<package>/templates.
+            plugin_root = directory.parents[2]
             published |= _uninstalled_plugin_template_dirs(plugin_root)
         assert directory.resolve() in published, (
             f"{relative} is no registered backend's flow_templates_dir_resolver result; "

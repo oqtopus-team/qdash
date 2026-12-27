@@ -3,15 +3,18 @@
 import itertools
 import logging
 import math
-import numbers
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Mapping, Sequence
-from typing import Any, ClassVar, TypeVar
+from collections.abc import Mapping, Sequence
+from typing import Any, ClassVar, cast
 
+from typing_extensions import TypeVar
+
+from qdash.plugin_sdk._values import _as_float, _as_int, _as_number, _convert_unit, _is_scalar_bool
 from qdash.plugin_sdk.backend import BaseBackend
-from qdash.plugin_sdk.batch_runner import BatchRunner
+from qdash.plugin_sdk.batch_runner import BatchRunner, _removed_hooks_error
 from qdash.plugin_sdk.figures import FigureLike
 from qdash.plugin_sdk.input_resolution import resolve_database_inputs
+from qdash.plugin_sdk.parameter_spec import ParameterDef, ParameterRef
 from qdash.plugin_sdk.parameters import (
     SWEEP_VALUE_TYPES,
     InputParameterModel,
@@ -23,39 +26,34 @@ from qdash.plugin_sdk.parameters import (
     TaskDocumentation,
     TaskTypes,
     TaskWarning,
+    _coerce_declared_number,
     _is_bool_like,
     compatible_value_type,
 )
+from qdash.plugin_sdk.progress import ProgressPlan
 from qdash.plugin_sdk.qubit import resolve_qid
-from qdash.plugin_sdk.results import PostProcessResult, PreProcessResult, RunResult
-from qdash.plugin_sdk.units import Unit, convert_unit, normalize_unit_label
+from qdash.plugin_sdk.results import PostProcessResult, RunResult, _is_finite_real
+from qdash.plugin_sdk.units import Unit
 
-__all__ = ["BaseTask", "batch_run_stub"]
+__all__ = ["BaseTask", "TaskInputs"]
 
 
 logger = logging.getLogger(__name__)
 
-_BatchRun = TypeVar("_BatchRun", bound=Callable[..., Any])
-_BATCH_RUN_STUB_MARKER = "__qdash_batch_run_stub__"
 _DEFINITION_ORDER = itertools.count(1)
 _QUBIT_ROLES = ("self", "control", "target")
 
 OutputValue = float | int | str | tuple[float | int, float | int | None]
 """One output :meth:`BaseTask.accept` takes: a value, or a ``(value, error)`` pair."""
 
+_V = TypeVar("_V")
 
-def batch_run_stub(method: _BatchRun) -> _BatchRun:
-    """Mark a ``batch_run`` that declares the interface but cannot run a batch.
-
-    :meth:`BaseTask.supports_batch_run` is false for a ``batch_run`` this decorates,
-    unless the task provides a :attr:`BaseTask.batch_runner`. ``BaseTask`` already
-    provides such a default, so a task that runs one qubit at a time needs neither an
-    override nor this decorator. A backend's task base class that still overrides
-    ``batch_run`` with its own placeholder decorates it so that subclasses keep reporting
-    no batch support.
-    """
-    setattr(method, _BATCH_RUN_STUB_MARKER, True)
-    return method
+# Hooks removed from the task contract, each with the hook that replaces it.
+_REMOVED_TASK_HOOKS = {
+    "preprocess": "resolve_inputs(backend, qid) -> None",
+    "batch_run": "a BatchRunner returned from the batch_runner property",
+    "extract_batch_raw_data": "BatchRunner.extract_raw_data(backend, qids, run_result)",
+}
 
 
 class BaseTask(ABC):
@@ -102,6 +100,9 @@ class BaseTask(ABC):
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
+        error = _removed_hooks_error(cls, BaseTask, _REMOVED_TASK_HOOKS, "task")
+        if error is not None:
+            raise error
         cls.__qdash_definition_order__ = next(_DEFINITION_ORDER)
         task_name = cls.name
         # Intermediate base classes (empty name) are neither validated nor registered.
@@ -138,7 +139,7 @@ class BaseTask(ABC):
         # Set by TaskExecutor after a complete re-execution snapshot is applied.
         self.input_parameters_from_snapshot = False
         # Explicit calibration input overrides; TaskExecutor applies them after
-        # preprocess so they replace the database or snapshot baseline.
+        # resolve_inputs so they replace the database or snapshot baseline.
         self.input_overrides: dict[str, Any] = {}
         # Explicit run parameter values; TaskExecutor applies them on top of a
         # re-execution snapshot, which otherwise replaces every run parameter.
@@ -153,14 +154,33 @@ class BaseTask(ABC):
             return True
         return r2 <= self.r2_threshold
 
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
-        """Return raw artifacts to persist before postprocessing.
+    def check_fit_quality(
+        self, *, r2: float, value: float, parameter_name: str, at_bound: bool = False
+    ) -> str | None:
+        """Return why a fit must not be stored, or ``None`` when it may.
+
+        A fit is refused when its R² or fitted ``value`` (named ``parameter_name``) is not
+        a finite number, when R² is at or below ``r2_threshold``, or when the fit ended at
+        the edge of its search range (``at_bound``).
+        """
+        if not (_is_finite_real(r2) and _is_finite_real(value)):
+            return f"the fit returned non-finite values (R²={r2}, {parameter_name}={value})"
+        if self.r2_is_lower_than_threshold(r2):
+            return f"R²={r2:.3f} is at or below the threshold {self.r2_threshold}"
+        if at_bound:
+            return f"the fitted {parameter_name} lies at the edge of the sweep's search range"
+        return None
+
+    def extract_raw_data(self, backend: BaseBackend, qid: str, run_result: RunResult) -> list[Any]:
+        """Return ``qid``'s raw artifacts to persist before postprocessing.
 
         The executor calls this right after ``run()`` and saves each item as one NetCDF
         file before ``postprocess()`` runs, so the data is kept even when the fit fails or
         ``postprocess()`` raises. Return :class:`~qdash.plugin_sdk.NetCDFArtifact` objects,
         such as :class:`~qdash.plugin_sdk.PreFitRawData`, or plain numeric arrays, which
-        QDash wraps in :class:`~qdash.plugin_sdk.ArrayRawData`.
+        QDash wraps in :class:`~qdash.plugin_sdk.ArrayRawData`. In a batch whose
+        :attr:`batch_runner` extracts nothing (its ``extract_raw_data`` returns ``None``),
+        the executor calls this once per qid with the batch ``run_result``.
         """
         return []
 
@@ -176,7 +196,7 @@ class BaseTask(ABC):
         """Return one MUX member's own stored calibration inputs for its result record.
 
         A MUX-level task runs once for the representative qubit, and the executor
-        records each other member's result without running preprocess for it.
+        records each other member's result without running :meth:`resolve_inputs` for it.
         The executor calls this for each such member so its record and provenance
         name the calibration values stored for that member. It must not change
         the task's own ``input_parameters``, which belong to the representative.
@@ -187,23 +207,23 @@ class BaseTask(ABC):
     def resolve_run_parameters(self, backend: BaseBackend, qid: str) -> None:
         """Resolve backend- or input-dependent run parameters before they are recorded.
 
-        In ``TaskExecutor.execute()`` this runs after preprocess, explicit input
-        overrides, and effective-input validation, so ``input_parameters`` hold
+        In ``TaskExecutor.execute()`` this runs after :meth:`resolve_inputs`, explicit
+        input overrides, and effective-input validation, so ``input_parameters`` hold
         their final values; it runs before ``prepare_run()`` and ``run()``.
-        Batch execution has no preprocess, so inputs there come from a snapshot
-        or the task defaults. Keep explicit and snapshot run parameter values.
+        Batch execution calls the :attr:`batch_runner`'s ``resolve_inputs`` instead,
+        so inputs there come from the runner, a snapshot, or the task defaults. Keep
+        explicit and snapshot run parameter values.
         """
 
-    def extract_batch_raw_data(
-        self, backend: BaseBackend, run_result: RunResult, qids: list[str]
-    ) -> dict[str, list[Any]]:
-        """Return raw artifacts grouped by qid for a batch result.
+    def get_progress_plan(self) -> ProgressPlan | None:
+        """Return the bounds on the backend progress phases this task emits, or ``None``.
 
-        Each list follows the rules of :meth:`extract_raw_data`; a qid left out saves
-        nothing. A :attr:`batch_runner` whose ``extract_raw_data`` returns ``None``
-        leaves extraction to this method.
+        A task whose backend reports several sequential measurement phases overrides
+        this to declare their minimum and maximum count. The executor calls it after
+        inputs, overrides, and run parameters are resolved, so the plan may depend on
+        them. The default declares no plan.
         """
-        return {qid: [] for qid in qids}
+        return None
 
     def _convert_value_to_type(self, value: Any, value_type: str) -> Any:
         """Convert value to the specified type.
@@ -216,6 +236,12 @@ class BaseTask(ABC):
         Returns:
         -------
             Converted value
+
+        Raises:
+        ------
+            ValueError: A sweep is not three values, or an ``int`` or ``float`` value is a
+                bool, a non-numeric string, or (for ``int``) not integral.
+            TypeError: An ``int`` or ``float`` value is neither a number nor a string.
 
         """
         if value_type in ["np.linspace", "np.logspace", "np.arange", "range"]:
@@ -230,9 +256,9 @@ class BaseTask(ABC):
                 for p in parts:
                     result *= p
                 return result
-            return int(value)
+            return _coerce_declared_number(value, "int")
         if value_type == "float":
-            return float(value)
+            return _coerce_declared_number(value, "float")
         if value_type == "list":
             if not isinstance(value, (list, tuple)):
                 raise ValueError(f"list requires a JSON array, got {value!r}")
@@ -255,7 +281,7 @@ class BaseTask(ABC):
             self._set_run_parameters(params["input_parameters"])
         # Explicit run parameter values set for this task
         if "run" in params:
-            self._set_run_overrides(params["run"])
+            self.set_run_overrides(params["run"])
 
         # Calibration input overrides. ``calibration_inputs`` is the legacy key.
         if "calibration_inputs" in params:
@@ -291,15 +317,23 @@ class BaseTask(ABC):
                 self.run_parameters[name].value = converted_value
                 self.run_parameters[name].value_type = value_type
 
-    def _set_run_overrides(self, overrides: Mapping[str, Any]) -> None:
+    def set_run_overrides(self, overrides: Mapping[str, Any]) -> None:
         """Set and record explicit run parameter values.
 
+        Each value is converted to the parameter's type, stored on ``run_parameters``,
+        and recorded in ``run_overrides`` so it survives a re-execution snapshot.
         Unlike ``_set_run_parameters``, an undeclared name fails because the value
         was set for this task specifically.
 
         Args:
         ----
             overrides: Run parameter names mapped to a value or ``{"value": ...}``
+
+        Raises:
+        ------
+            ValueError: A name is not declared in ``run_spec``, a value is missing, or a
+                value cannot be converted to the parameter's type.
+            TypeError: An ``int`` or ``float`` value is neither a number nor a string.
 
         """
         for name, data in overrides.items():
@@ -314,6 +348,10 @@ class BaseTask(ABC):
             self.run_parameters[name].value = converted_value
             self.run_parameters[name].value_type = value_type
             self.run_overrides[name] = converted_value
+
+    def _set_run_overrides(self, overrides: Mapping[str, Any]) -> None:
+        """Backward-compatible alias of :meth:`set_run_overrides`."""
+        self.set_run_overrides(overrides)
 
     def _resolve_run_value_type(self, name: str, requested: Any) -> str:
         """Return the ``value_type`` a run value sets on the parameter ``name``.
@@ -337,7 +375,7 @@ class BaseTask(ABC):
 
         Values are validated against ``input_spec`` here, so an undeclared name or a
         forbidden override fails when the task is created rather than being dropped.
-        TaskExecutor applies the recorded values after preprocess.
+        TaskExecutor applies the recorded values after :meth:`resolve_inputs`.
 
         Args:
         ----
@@ -353,7 +391,7 @@ class BaseTask(ABC):
                 raise ValueError(f"Input override {name!r} for {self.name} needs a value")
             self.input_overrides[name] = declaration.coerce_override(name, value)
 
-    def preprocess(self, backend: BaseBackend, qid: str) -> PreProcessResult:
+    def resolve_inputs(self, backend: BaseBackend, qid: str) -> None:
         """Resolve the declared calibration inputs; called before the task runs.
 
         The default reads each ``input_spec`` declaration from the stored calibration of the
@@ -365,7 +403,8 @@ class BaseTask(ABC):
         input overrides afterwards, then validates the effective inputs. After a complete
         re-execution snapshot (``input_parameters_from_snapshot``) the backend is not read.
 
-        A task overrides this to resolve inputs another way or to compute them.
+        A task overrides this to resolve inputs another way or to compute them, and
+        leaves the result in :attr:`input_parameters`, which QDash records.
 
         Args:
         ----
@@ -379,16 +418,13 @@ class BaseTask(ABC):
         """
         if not self.input_parameters_from_snapshot:
             self.input_parameters = self._resolve_inputs_from_backend(backend, qid)
-        return PreProcessResult(
-            input_parameters=self.input_parameters, run_parameters=self.run_parameters
-        )
 
     def _resolve_inputs_from_backend(
         self, backend: BaseBackend, qid: str
     ) -> dict[str, InputParameterModel]:
         """Return :attr:`input_parameters` with every stored declared input resolved.
 
-        See :meth:`preprocess` for how ``qid_role`` picks the stored calibration. The task's
+        See :meth:`resolve_inputs` for how ``qid_role`` picks the stored calibration. The task's
         own ``input_parameters`` are not modified.
 
         Raises:
@@ -412,16 +448,18 @@ class BaseTask(ABC):
 
     @abstractmethod
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Postprocess the task. This method is called after the task is executed.
+
+        QDash stamps the execution and task ids on every returned output, so a task
+        returns its outputs without them.
 
         Args:
         ----
             backend: Backend object for device communication
-            execution_id: execution id
-            run_result: RunResult object
             qid: qubit id
+            run_result: RunResult object
 
         """
 
@@ -442,9 +480,8 @@ class BaseTask(ABC):
 
         A task that measures several qubits in one experiment overrides this, usually
         with ``functools.cached_property`` so one runner serves the whole batch, which
-        makes :meth:`supports_batch_run` true. QDash then runs batches through the
-        runner instead of ``batch_run``. The default, ``None``, leaves batch execution
-        to ``batch_run``.
+        makes :meth:`supports_batch_run` true. The default, ``None``, means the task
+        runs one qid at a time and cannot run a batch.
         """
         return None
 
@@ -452,41 +489,31 @@ class BaseTask(ABC):
     def supports_batch_run(cls) -> bool:
         """Whether this task can run a batch.
 
-        True when the task overrides :attr:`batch_runner` (with anything but ``None``)
-        or overrides ``batch_run`` with a working implementation.
+        True when the task overrides :attr:`batch_runner` with anything but ``None``.
         """
         owner = next(klass for klass in cls.__mro__ if "batch_runner" in vars(klass))
-        if owner is not BaseTask and vars(owner)["batch_runner"] is not None:
-            return True
-        return not getattr(cls.batch_run, _BATCH_RUN_STUB_MARKER, False)
+        return owner is not BaseTask and vars(owner)["batch_runner"] is not None
 
-    @batch_run_stub
-    def batch_run(self, backend: BaseBackend, qids: list[str]) -> RunResult:
-        """Run the task for a batch of qubits.
+    @property
+    def inputs(self) -> "TaskInputs":
+        """Typed access to the resolved calibration inputs, keyed by parameter definition.
 
-        Optional and superseded by :attr:`batch_runner`, which QDash uses instead when
-        a task provides one. A task without a runner that measures several qubits in
-        one experiment may still override this, which makes :meth:`supports_batch_run`
-        true. The default runs nothing.
-
-        Args:
-        ----
-            backend: Backend object for device communication
-            qids: list of qubit ids
-
-        Raises:
-        ------
-            NotImplementedError: The task does not override ``batch_run``.
-
+        ``self.inputs[params.t1]`` returns the input ``input_spec`` declares for that
+        definition, read from :attr:`input_parameters` when called; see :class:`TaskInputs`.
         """
-        raise NotImplementedError(f"{type(self).__name__} does not implement batch_run")
+        return TaskInputs(self)
 
     def _run_model(self, key: str) -> RunParameterModel:
-        try:
-            return self.run_parameters[key]
-        except KeyError:
-            msg = f"{self.name or type(self).__name__} declares no run parameter {key!r}"
-            raise KeyError(msg) from None
+        # A re-execution replays a snapshot recorded before a run parameter was added to
+        # run_spec, so a declared key missing from run_parameters reads its default.
+        model = self.run_parameters.get(key)
+        if model is not None:
+            return model
+        declaration = type(self).run_spec.get(key)
+        if declaration is not None:
+            return declaration.create_model()
+        msg = f"{self.name or type(self).__name__} declares no run parameter {key!r}"
+        raise KeyError(msg)
 
     def _input_model(self, key: str) -> InputParameterModel:
         try:
@@ -539,6 +566,24 @@ class BaseTask(ABC):
         if not isinstance(value, str):
             raise TypeError(f"{self._describe('run', key)} must be a string: {value!r}")
         return value
+
+    def run_bool(self, key: str) -> bool:
+        """Return run parameter ``key`` as a bool.
+
+        A Python bool or a NumPy boolean scalar is accepted; an integer such as ``0`` or
+        ``1``, a string such as ``"true"``, ``None``, and a NumPy boolean array (even a 0-d
+        or one-element one) are rejected.
+
+        Raises:
+        ------
+            KeyError: The task declares no run parameter ``key``.
+            TypeError: The value is not a bool.
+
+        """
+        value = self._run_model(key).value
+        if not _is_scalar_bool(value):
+            raise TypeError(f"{self._describe('run', key)} must be a bool: {value!r}")
+        return bool(value)
 
     def run_sweep(self, key: str) -> tuple[float, ...]:
         """Return the points of sweep run parameter ``key`` as finite floats.
@@ -618,7 +663,8 @@ class BaseTask(ABC):
         ------
             KeyError: The task declares no input parameter ``key``.
             ValueError: The value is a bool or not finite, or it cannot be converted to
-                ``unit`` (no stored unit, an unknown unit, or another unit family).
+                ``unit`` (no stored unit, an unknown unit, another unit family, or a result
+                that overflows to infinity).
             TypeError: The value is not a number.
 
         """
@@ -629,18 +675,7 @@ class BaseTask(ABC):
         value = _as_float(model.value, description)
         if unit is None:
             return value
-        target = normalize_unit_label(unit)
-        source = normalize_unit_label(model.unit)
-        if source == target:
-            return value
-        if source == Unit.none:
-            raise ValueError(f"{description} has no unit to convert to {str(target)!r}")
-        try:
-            return convert_unit(value, source, target)
-        except ValueError as e:
-            raise ValueError(
-                f"{description} in {str(source)!r} does not convert to {str(target)!r}: {e}"
-            ) from e
+        return _convert_unit(value, model.unit, unit, description)
 
     def input_str(self, key: str) -> str | None:
         """Return calibration input ``key`` as a string, or ``None`` when it is missing.
@@ -661,7 +696,10 @@ class BaseTask(ABC):
     def accept(
         self,
         *,
-        outputs: Mapping[str, OutputValue] | None = None,
+        outputs: Mapping[str, OutputValue]
+        | Mapping[ParameterDef[Any], OutputValue]
+        | Mapping[str | ParameterDef[Any], OutputValue]
+        | None = None,
         figures: Sequence[FigureLike] = (),
         raw_data: Sequence[Any] = (),
         warnings: Sequence[TaskWarning] = (),
@@ -669,7 +707,8 @@ class BaseTask(ABC):
     ) -> PostProcessResult:
         """Return an accepted result with ``outputs`` built from :attr:`output_spec`.
 
-        Each output is a value or a ``(value, error)`` pair. Fresh
+        Each output is a value or a ``(value, error)`` pair, keyed by its name or by its
+        :class:`~qdash.plugin_sdk.ParameterDef` (``{params.t1: (t1, t1_error)}``). Fresh
         :class:`~qdash.plugin_sdk.OutputParameterModel` instances are built from the
         declarations, so :attr:`output_parameters` is never changed and one task instance
         can build a result per qid of a batch. Only the outputs given are returned;
@@ -677,11 +716,13 @@ class BaseTask(ABC):
 
         Raises:
         ------
-            ValueError: An output is not declared in ``output_spec``, a value or error is a
-                bool or not finite, or a quality metric is invalid.
+            ValueError: An output is not declared in ``output_spec`` or is given twice (by
+                name and by definition), a value or error is a bool or not finite, or a
+                quality metric is invalid.
+            TypeError: An output key is neither a name nor a ``ParameterDef``.
 
         """
-        given = dict(outputs or {})
+        given = _output_values(outputs)
         declared = type(self).output_spec
         unknown = sorted(set(given) - set(declared))
         if unknown:
@@ -778,54 +819,127 @@ class BaseTask(ABC):
         """Return True if the task is a MUX task."""
         return bool(self.task_type == TaskTypes.MUX)
 
-    def attach_execution_id(self, execution_id: str) -> dict[str, OutputParameterModel]:
-        """Attach the execution id to the output parameters."""
-        for value in self.output_parameters.values():
-            value.execution_id = execution_id
-        return self.output_parameters
 
-    def attach_task_id(self, task_id: str) -> dict[str, OutputParameterModel]:
-        """Attach the task id to the output parameters."""
-        for value in self.output_parameters.values():
-            value.task_id = task_id
-        return self.output_parameters
+class TaskInputs:
+    """Read a task's calibration inputs by parameter definition, typed by the definition.
 
-
-def _as_number(value: object, description: str) -> int | float:
-    """Return ``value`` as a finite ``int`` or ``float``; NumPy numbers are converted.
-
-    Raises:
-        ValueError: ``value`` is a bool (Python or NumPy) or not finite.
-        TypeError: ``value`` is not a real number.
+    ``task.inputs[params.t1]`` finds the ``input_spec`` entry that reads ``params.t1``: the
+    one whose parameter name (``parameter_name``, else its key) is the definition's name and
+    whose ``qid_role`` matches. A bare ``ParameterDef`` matches ``qid_role="self"``; a
+    ``ParameterRef`` such as ``params.t1.role("control")`` matches its role. The value is
+    read from the task's ``input_parameters`` on every access, never cached, so a batch
+    that swaps ``input_parameters`` per qid reads each qid's own values. An input that
+    ``input_spec`` declares is missing when its value is ``None`` or ``input_parameters`` has
+    no entry for it, as after a re-execution snapshot recorded before it was declared. A value
+    is decoded with the input's ``value_type``: ``"int"`` reads as ``int``, any other as a
+    finite ``float``.
     """
-    if _is_bool_like(value):
-        raise ValueError(f"{description} must be a number, not a bool: {value!r}")
-    if not isinstance(value, numbers.Real):
-        raise TypeError(f"{description} must be a number: {value!r}")
-    if isinstance(value, numbers.Integral):
-        return int(value)
-    try:
-        number = float(value)
-    except OverflowError:
-        number = math.inf
-    if not math.isfinite(number):
-        raise ValueError(f"{description} must be finite: {value!r}")
-    return number
+
+    __slots__ = ("_task",)
+
+    def __init__(self, task: BaseTask) -> None:
+        """Bind the view to ``task``; use :attr:`BaseTask.inputs` instead."""
+        self._task = task
+
+    def __getitem__(self, key: ParameterDef[_V] | ParameterRef[_V]) -> _V:
+        """Return the input ``key`` names; it must be resolved.
+
+        Raises:
+            KeyError: ``input_spec`` declares no input for ``key``.
+            ValueError: Several inputs match ``key``, the input is missing, or it is a bool,
+                not finite, or (for an ``"int"`` input) not integral.
+            TypeError: ``key`` is not a definition, or the value is not a number.
+        """
+        name = self._resolve(key)
+        model = self._task.input_parameters.get(name)
+        description = self._task._describe("input", name)
+        if model is None or model.value is None:
+            raise ValueError(f"{description} is missing")
+        return cast("_V", _decode_input(model.value, model.value_type, description))
+
+    def get(
+        self, key: ParameterDef[_V] | ParameterRef[_V], *, unit: Unit | str | None = None
+    ) -> _V | None:
+        """Return the input ``key`` names, or ``None`` when it is missing.
+
+        With ``unit``, a float input stored in another frequency or time unit is converted
+        to it, as :meth:`BaseTask.input_float` does. An ``"int"`` input is never converted.
+
+        Raises:
+            KeyError: ``input_spec`` declares no input for ``key``.
+            ValueError: Several inputs match ``key``; the value is a bool, not finite, or
+                (for an ``"int"`` input) not integral; or it cannot be converted to ``unit``
+                (no stored unit, an unknown unit, another unit family, an ``"int"`` input, or
+                a result that overflows to infinity).
+            TypeError: ``key`` is not a definition, or the value is not a number.
+        """
+        name = self._resolve(key)
+        model = self._task.input_parameters.get(name)
+        if model is None or model.value is None:
+            return None
+        description = self._task._describe("input", name)
+        value = _decode_input(model.value, model.value_type, description)
+        if unit is None:
+            return cast("_V", value)
+        if model.value_type == "int":
+            raise ValueError(f"{description} is an integer and is not converted to a unit")
+        return cast("_V", _convert_unit(float(value), model.unit, unit, description))
+
+    def _resolve(self, key: ParameterDef[Any] | ParameterRef[Any]) -> str:
+        """Return the ``input_spec`` key that reads ``key``."""
+        if isinstance(key, ParameterDef):
+            definition, role = key, "self"
+        elif isinstance(key, ParameterRef):
+            definition, role = key.parameter, key.qid_role or "self"
+        else:
+            raise TypeError(f"Inputs are read by ParameterDef or ParameterRef, not {key!r}")
+        task = self._task
+        matches = [
+            spec_key
+            for spec_key, spec in task.input_spec.items()
+            if (spec.parameter_name or spec_key) == definition.name
+            and (spec.qid_role or "self") == role
+        ]
+        owner = task.name or type(task).__name__
+        if not matches:
+            raise KeyError(
+                f"{owner} declares no input for parameter {definition.name!r} "
+                f"with qid_role {role!r}"
+            )
+        if len(matches) > 1:
+            raise ValueError(
+                f"{owner} declares parameter {definition.name!r} with qid_role {role!r} as "
+                f"several inputs ({', '.join(repr(match) for match in matches)}); read one "
+                "by its key with input_float or input_int"
+            )
+        return matches[0]
 
 
-def _as_float(value: object, description: str) -> float:
-    number = _as_number(value, description)
-    try:
-        return float(number)
-    except OverflowError as e:
-        raise ValueError(f"{description} must be finite: {value!r}") from e
+def _decode_input(value: object, value_type: str, description: str) -> int | float:
+    if value_type == "int":
+        return _as_int(value, description)
+    return _as_float(value, description)
 
 
-def _as_int(value: object, description: str) -> int:
-    number = _as_number(value, description)
-    if isinstance(number, float) and not number.is_integer():
-        raise ValueError(f"{description} must be an integer: {value!r}")
-    return int(number)
+def _output_values(
+    outputs: Mapping[str, OutputValue]
+    | Mapping[ParameterDef[Any], OutputValue]
+    | Mapping[str | ParameterDef[Any], OutputValue]
+    | None,
+) -> dict[str, OutputValue]:
+    """Return ``outputs`` keyed by name, a ``ParameterDef`` key replaced by its name."""
+    given: dict[str, OutputValue] = {}
+    for key, item in (outputs or {}).items():
+        if isinstance(key, ParameterDef):
+            name = key.name
+        elif isinstance(key, str):
+            name = key
+        else:
+            raise TypeError(f"An output is keyed by its name or ParameterDef, not {key!r}")
+        if name in given:
+            raise ValueError(f"Output {name!r} is given more than once")
+        given[name] = item
+    return given
 
 
 def _expand_sweep(value_type: str, bounds: tuple[Any, ...], description: str) -> list[int | float]:

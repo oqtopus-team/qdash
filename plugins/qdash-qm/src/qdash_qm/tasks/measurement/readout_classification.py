@@ -153,7 +153,7 @@ class ReadoutClassification(QMTask):
     )
 
     @override
-    def program_request(self, qubit: str) -> QuaProgramRequest:
+    def build_request(self, qubit: str) -> QuaProgramRequest:
         """Validate the shot count and return the single-shot readout request.
 
         Raises:
@@ -166,8 +166,8 @@ class ReadoutClassification(QMTask):
                 f"n_shots must be at least {MIN_SHOTS} to estimate each state's spread"
             )
         relaxation_ns = check_wait_ns("relaxation_ns", self.run_int("relaxation_ns"))
-        drive_hz = self.input_float("qubit_frequency", unit=Unit.Hz)
-        readout_hz = self.input_float("readout_frequency", unit=Unit.Hz)
+        drive_hz = self.inputs.get(params.qubit_frequency, unit=Unit.Hz)
+        readout_hz = self.inputs.get(params.readout_frequency, unit=Unit.Hz)
         return QuaProgramRequest(
             name=PROGRAM_NAME,
             qubit=qubit,
@@ -188,7 +188,7 @@ class ReadoutClassification(QMTask):
         )
 
     @override
-    def extract_raw_data(self, run_result: RunResult) -> list[Any]:
+    def extract_raw_data(self, backend: BaseBackend, qid: str, run_result: RunResult) -> list[Any]:
         """Return every shot's complex IQ, one row per prepared state, before classifying."""
         result = self.program_result(run_result)
         shots_0, shots_1 = prepared_iq(result)
@@ -205,8 +205,14 @@ class ReadoutClassification(QMTask):
         ]
 
     @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        qm_backend = self.qm_backend(backend)
+        request = self.build_request(qm_backend.resolve_qubit(qid))
+        return RunResult(raw_result=qm_backend.run_qua_program(request))
+
+    @override
     def postprocess(
-        self, backend: BaseBackend, execution_id: str, run_result: RunResult, qid: str
+        self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         """Classify the shots and store the assignment fidelities, or reject the result."""
         result = self.program_result(run_result)
@@ -229,10 +235,10 @@ class ReadoutClassification(QMTask):
             return self.reject(self.rejection(qid, problem or "no result"), figures=figures)
         return self.accept(
             outputs={
-                "average_readout_fidelity": classification.average_fidelity,
-                "readout_fidelity_0": classification.fidelity_0,
-                "readout_fidelity_1": classification.fidelity_1,
-                "readout_snr": classification.snr,
+                params.average_readout_fidelity: classification.average_fidelity,
+                params.readout_fidelity_0: classification.fidelity_0,
+                params.readout_fidelity_1: classification.fidelity_1,
+                params.readout_snr: classification.snr,
             },
             figures=figures,
         )

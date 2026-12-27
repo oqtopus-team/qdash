@@ -1,0 +1,842 @@
+---
+title: "Run Without Docker"
+description: "How to install the qdash-app package, start QDash with qdash server start, sign in with the generated admin, try the Qubex emulator demo, configure the instance, run several instances on one host, and upgrade or roll back."
+---
+
+`qdash server start` runs a complete QDash instance on one machine without Docker: MongoDB, a
+Prefect server, the API, the worker, a standalone `qdash-mcp` server (or a standalone
+`qdash-agent-runtime` when model credentials are configured), and a Caddy proxy that serves the
+web UI, the API, the Prefect UI, and the remote MCP endpoint (`/mcp`) from one address. Use
+`qdash server` to run a fixed installed package without hot reload for evaluation or standalone
+deployments. To develop or verify calibration tasks from a source checkout with persistent data
+and hot reload, use [`mise run lab`](/developer-guide/setup/#persistent-lab) instead.
+
+<Aside type="caution">
+Running without Docker is a preview. Docker Compose remains the supported path for production
+and laboratory hardware; use the [Docker Compose setup](/user-guide/setup/) there.
+</Aside>
+
+## Check the Platform
+
+The command downloads the official MongoDB, Caddy, `qdash-mcp`, and (when model credentials are
+set) `qdash-agent-runtime` builds for the host on first start. Caddy, `qdash-mcp`, and
+`qdash-agent-runtime` publish builds for every platform below, so the command runs where MongoDB
+publishes one:
+
+| Platform | Architectures |
+| --- | --- |
+| macOS | Apple silicon (arm64), Intel (x86_64) |
+| Ubuntu 22.04, 24.04, 26.04 | x86_64, aarch64 |
+| Debian 12, 13 | x86_64 |
+| RHEL 8, RHEL 9 and compatible | x86_64, aarch64 |
+
+It needs Python 3.11, 3.12, or 3.13. Windows is not supported yet; use WSL with Ubuntu. On
+another Linux distribution, point `--mongod-path` (or `QDASH_MONGOD_PATH`) at an installed
+`mongod`.
+
+The first start downloads MongoDB to `~/.cache/qdash/mongod`, Caddy 2.11.9 to
+`~/.cache/qdash/caddy`, `qdash-mcp` to `~/.cache/qdash/mcp`, and (when the managed AI Agent is
+enabled) `qdash-agent-runtime` to `~/.cache/qdash/agent-runtime` (under `$XDG_CACHE_HOME` when it
+is set), matching the installed QDash release and verifying each archive against its SHA-256
+digest. Later starts reuse them, so they work offline. On a host without internet access, install
+MongoDB 9.0, Caddy, `qdash-mcp`, and `qdash-agent-runtime` from your own mirror and pass their
+binaries with `--mongod-path`, `--caddy-path` (or `QDASH_CADDY_PATH`), `--mcp-path` (or
+`QDASH_MCP_PATH`), and `--agent-path` (or `QDASH_AGENT_RUNTIME_PATH`) instead. In a source
+checkout without a matching release, build them with `task build-mcp-binary` or
+`task build-agent-runtime-binary` and pass `--mcp-path` / `--agent-path`, or start with `--no-mcp`
+/ `--no-agent`. To run without Caddy, see [Start Without the Proxy](#start-without-the-proxy).
+
+## Install QDash
+
+QDash is published on PyPI as `qdash-app`, a name it keeps until the `qdash` name is available.
+The package still installs the `qdash` Python package and the `qdash` command, and adds a
+`qdash-app` command that does the same. Install it into a virtual environment:
+
+```bash
+python -m venv ~/.venvs/qdash
+source ~/.venvs/qdash/bin/activate
+pip install qdash-app
+```
+
+To try QDash without installing it, run it with [uv](https://docs.astral.sh/uv/). Either command
+starts a temporary instance:
+
+```bash
+uvx qdash-app server start --ephemeral
+uvx --from qdash-app qdash server start --ephemeral
+```
+
+The package includes the web UI and no calibration backend. Each backend is an extra of
+`qdash-app`:
+
+| Extra | Plugin | Backend |
+| --- | --- | --- |
+| `qdash-app[emulator]` | `qdash-qubex-emulator` | `qubex_emulator`, the Qubex calibration tasks on a simulator; `--demo` runs it |
+| `qdash-app[qubex]` | `qdash-qubex` | `qubex`, the Qubex calibration tasks on hardware |
+
+Neither extra is installable from PyPI yet, because both backends need the `qubex` library from
+Git. Until `qubex` is published on PyPI, run `--demo` from a QDash checkout, as described next,
+or use the [Qubex emulator](/user-guide/setup/qubex-emulator/) or
+[Qubex](/user-guide/setup/qubex-backend/) with Docker Compose. Without the `qubex_emulator`
+plugin, `qdash server start --demo` exits with status 1 before it starts any service and names
+what to install.
+
+## Start QDash with the Qubex Emulator Demo
+
+The `qubex_emulator` backend runs the production Qubex calibration tasks on a simulated
+16-qubit chip. A QDash checkout installs it with the `qubex` library:
+
+<Steps>
+
+1. Install the checkout's packages, all extras included, from the repository root:
+
+   ```bash
+   uv sync --all-packages --all-extras
+   ```
+
+2. Start an instance with the demo chip:
+
+   ```bash
+   uv run qdash server start --demo
+   ```
+
+   The first start downloads MongoDB and Caddy and can take a few minutes. The services table lists the
+   web UI address, `http://127.0.0.1:5714` by default.
+
+3. Copy the username `admin` and the generated password from the terminal. Only the start that
+   creates the admin prints them, and only on an interactive terminal; pass `--no-show-login` to
+   hide them, for example when you share your screen. The **Admin login** file the table names,
+   `~/.local/share/qdash/config/admin-credentials.json` by default, also holds them, readable
+   only by you.
+
+4. Open the web UI, sign in as `admin`, and change the password in **Settings**. The **Local** project holds the chip `demo-16q`
+   on the `qubex_emulator` backend.
+
+5. Run the `qubex_emulator_calibration` workflow template on `demo-16q`, or run its tasks one
+   at a time with **Update calibration values** selected, so each task reads what the previous
+   one recorded: `QubexEmulatorBringUp` records the simulator's device parameters, then
+   `CheckChevron`, `CheckRabi`, and the tasks after them calibrate the qubit.
+
+</Steps>
+
+Press Ctrl-C to stop every service. `qdash server status` and `qdash server stop` show and stop
+an instance started in another terminal.
+
+<Aside type="caution">
+The `qubex_emulator` backend simulates its chip and never contacts hardware. Do not use its
+values for a real device.
+</Aside>
+
+## Choose Persistent or Ephemeral Data
+
+| Command | Data |
+| --- | --- |
+| `qdash server start` | Kept in `~/.local/share/qdash` (`$XDG_DATA_HOME/qdash`, or `--home`, `QDASH_HOME`) across restarts |
+| `qdash server start --demo` | The same, with the demo chip added when it is missing |
+| `qdash server start --ephemeral` | A temporary home on free ports, deleted on exit |
+
+The first start on an empty database creates the `admin` user and the **Local** project, unless
+`QDASH_ADMIN_USERNAME` is set to name your own administrator. Later starts, and any start on a
+database that already has users, change nothing; the exception is a first start that stopped
+before the **Local** project was ready, which the next start completes for the `admin` user
+the credentials file names. Running with
+`--demo` again keeps the existing demo chip, its configuration files, and its calibration
+results, and never changes another chip. `--demo` also makes `qubex_emulator` the default
+backend unless `DEFAULT_BACKEND` names an available backend: one that an installed, enabled
+plugin declares, or one that `app/plugins.yaml` configures with an `adapter`. Any other
+`DEFAULT_BACKEND`, such as `qubex` from a Docker Compose `.env` on a host without the Qubex
+plugin, is replaced with a warning. With `--ephemeral`, `--demo` always uses `qubex_emulator`,
+keeps logs, calibration data, and configuration files in the temporary home, and ignores
+configuration directories, hardware settings, and service credentials in the environment.
+
+The demo chip's configuration files are in `data/plugins/qubex/demo-16q` under the home, the
+configuration tree an instance uses unless `QUBEX_CONFIG_PATH` names another.
+
+A plugin that resolves its data directory with `resolve_plugin_data_dir()` keeps the data it
+writes at run time in `data/plugins/<plugin id>/` under the home by default, because the
+services run with `QDASH_HOME` set. A variable of the plugin's own that names an existing
+directory wins over the home, and Docker Compose mounts, such as `/app/config/qubex-config`,
+come after it; plugin developers read
+[Keep mutable data](/developer-guide/workflow/plugins/backends-and-tasks/#keep-mutable-data).
+
+The Qubex and `qubex_emulator` backends read their configuration tree from `QUBEX_CONFIG_PATH`.
+When it is unset, `qdash server start` sets it to `data/plugins/qubex` under the home, where
+`--demo` writes `demo-16q`. Set `QUBEX_CONFIG_PATH` to use another tree, such as a Git checkout
+of your configuration repository. The legacy `CONFIG_PATH` still works when `QUBEX_CONFIG_PATH` is
+unset or names no directory; `qdash server config validate` warns about it (`deprecated-env-var`).
+The services receive the chosen tree under both names.
+
+These defaults keep each home's plugin data apart. Two instances share it only when you make
+them: by giving both the same `QUBEX_CONFIG_PATH` or plugin variable, or by linking a directory of one
+home into the other.
+
+### Move Calibration Data Between Docker and a Local Instance
+
+Figures and raw data move with the database in both directions, because QDash records their
+paths relative to the calibration data directory. That directory is `data/calib/` or the
+`CALIB_DATA_PATH` of `.env` with Docker Compose, and `data/calib` in the home, unless
+`CALIB_DATA_PATH` names another, with `qdash server start`.
+
+Stop QDash on both sides, copy the database, and copy the contents of the calibration data
+directory, keeping its layout:
+
+```bash
+rsync -a ~/qdash/data/calib/ ~/.local/share/qdash/data/calib/
+```
+
+Swap the two directories to go from a local instance to Docker. Results that QDash 1.11.0 or
+earlier recorded with a `/app/calib_data/...` path need no conversion and open on both sides. A
+result recorded with another absolute path, such as one a worker outside Docker wrote, does not
+open after the move.
+
+## Open the Web UI, API, Prefect, and Remote MCP
+
+Caddy is the only service browsers and remote MCP clients reach. It listens on `--port`, else
+`QDASH_PORT`, else the legacy `API_PORT`, `5714` by default, and on the interface `--host` names,
+`127.0.0.1` by default. Docker Compose publishes its Caddy on the same `QDASH_PORT` with the same
+default, so both deployments open at the same address. They cannot both use it on one host. Only an
+instance that starts without `QDASH_PORT`, for example with `--no-env-file` or a home without
+`.env`, moves to the next free port with a warning when `5714` is busy. An instance whose
+`QDASH_PORT` is set, including the `QDASH_PORT=5714` that `qdash server init` writes to
+`.env`, and Docker Compose stop with an error instead. To run both side by side, pass
+`--port` or set another `QDASH_PORT` for the native instance.
+
+| Address | Serves |
+| --- | --- |
+| `http://127.0.0.1:5714` | Web UI |
+| `http://127.0.0.1:5714/api` | API |
+| `http://127.0.0.1:5714/prefect` | Prefect UI, for signed-in QDash users |
+| `http://127.0.0.1:5714/mcp` | Remote MCP endpoint (Streamable HTTP), for external MCP clients with a QDash bearer token |
+
+`--external` is different: it serves no Caddy, and the API binds `--port`, else `API_PORT`,
+`5715` by default, as the API container does.
+
+As with Docker Compose, administrators can change Prefect objects and other users can only read
+them. The API, the Prefect server, and `qdash-mcp` themselves listen on `127.0.0.1` only, on ports
+of their own.
+
+By default, Caddy proxies `/mcp` to the managed `qdash-mcp` process, which serves QDash's tools,
+skills, and read-only Code Mode (`qdash_search`, `qdash_execute`) in an in-process QuickJS
+sandbox without Docker, Bun, or an LLM API key. To use an external MCP server, set `QDASH_MCP_URL`
+(highest priority) or `PI_AGENT_RUNTIME_URL` (second priority). Both accept an `http://` or
+`https://` address without a path; `QDASH_MCP_URL` may also end in `/mcp`. Caddy forwards caller
+bearer tokens to that server, so name only services you trust. When either variable is set, `qdash server
+start` does not start a managed `qdash-mcp`. Pass `--no-mcp` to disable the managed `qdash-mcp`
+server without affecting an external `QDASH_MCP_URL` or `PI_AGENT_RUNTIME_URL`.
+
+### Start Without the Proxy
+
+`--no-proxy` starts no Caddy and no managed `qdash-mcp`, and downloads neither. The API then
+serves the web UI on that port, and `/prefect` and `/mcp` are not available: open the **Prefect
+server** address in the services table instead.
+
+<Aside type="caution">
+The Prefect server has no sign-in of its own. With `--no-proxy`, anyone who reaches its port can
+change its data. It listens on `127.0.0.1` only; do not publish it without access control.
+</Aside>
+
+## Create an Instance Home
+
+`qdash server init` creates the files a persistent instance reads, before its first start. It
+starts nothing and writes no password; the first `qdash server start` generates the
+credentials:
+
+```bash
+qdash server init
+```
+
+On a terminal, it asks for the home, the default backend, the port, and an optional public URL
+(`CLIENT_URL`), each with its default. Options skip the questions, and `--non-interactive` (`-y`),
+or input that is not a terminal, takes the defaults for the rest:
+
+| Option | Default |
+| --- | --- |
+| `--home` | `QDASH_HOME`, else `~/.local/share/qdash` |
+| `--name` | Unset; uses `$XDG_DATA_HOME/qdash/instances/<name>` and suggests an unused port |
+| `--env-file` | `.env` in the home, which `qdash server start` reads without options |
+| `--backend` | `qubex_emulator`; `qubex` also writes a commented `config.d/plugins/qubex.yaml` and creates `data/plugins/qubex/` when using the default local path |
+| `--port` | `5714` |
+| `--env` | `local` |
+| `--client-url` | Unset |
+
+The settings file (mode `0600`, readable only by you) sets `QDASH_HOME`, `ENV`, `DEFAULT_BACKEND`,
+`QDASH_PORT`, and `CLIENT_URL` when given. It also includes commented sections mirroring
+`.env.example` for `DEFAULT_THEME`, Qubex (`QUBEX_CONFIG_PATH`, `QUBEX_CONFIGURATION_MODE`,
+`CALIB_TASKS_EXTRA_PATHS`), the AI Agent (provider keys, `QDASH_AGENT_PROFILE`, OpenAI-compatible
+endpoints, classifier, Cloudflare Access, Bedrock, and an
+[external Agent Runtime](#connect-an-external-agent-runtime-container)), Slack notifications
+(`qdash-slack`), API and worker tuning, and integrations (`CONFIG_REPO_URL`, `GITHUB_TOKEN`,
+`GITHUB_USER`, `KNOWLEDGE_REPO_URL`). The home then holds:
+
+<FileTree>
+- ~/.local/share/qdash/
+  - .env settings that `qdash server start` reads
+  - config.d/ overrides merged over the bundled configuration
+    - plugins/ one `<plugin id>.yaml` per plugin (`qubex.yaml` for `--backend qubex`)
+    - app/ application overrides such as `settings.yaml`
+    - domain/
+      - topologies/ custom `<topology_id>.yaml` chip topologies
+    - agent/ AI Agent model and profile overrides (`chat.yaml`, `config.yaml`, `profiles/`)
+  - data/
+    - plugins/
+      - qubex/ default Qubex chip configuration tree (created for `--backend qubex`)
+</FileTree>
+
+If the home already has a legacy `config.d/copilot/` directory without `config.d/agent/`,
+`qdash server init` keeps `config.d/copilot/` so existing overrides remain active. The first start
+adds the remaining runtime directories under `data/`, `logs/`, `run/`, and `config/`. The same
+settings and override files serve Docker Compose; the
+[configuration layout](/user-guide/setup/#configuration-layout) compares the two deployments.
+
+Running the command again keeps every existing file and lists it as `kept`; `--force` replaces
+the files it writes. It refuses a home or settings file inside `~/.config/qdash` and a port
+outside `1` to `65535`. It prints a summary of the configuration paths (`Settings`,
+`Qubex config` when `DEFAULT_BACKEND` is `qubex`, `App config`, `Topologies`, and `Agent config`)
+followed by the commands to run next, which name `--name` for a named instance, `--home` only for
+a custom home other than `QDASH_HOME` or the default, and `--env-file` only for a settings file
+other than `.env` in the home:
+
+```bash
+qdash server config validate
+qdash server start
+```
+
+The validation of a new home reports no errors and no warnings.
+
+## Configure the Instance
+
+`qdash server start` and `qdash worker start` read their settings from environment variables,
+like the Docker Compose services, and never read the `.env` of the current directory unless that
+directory is the home: it may belong to a Docker Compose installation, whose host paths and
+service names such as `MONGO_HOST=mongo` do not apply here.
+
+A persistent instance reads the settings file in its home, `.env`, when it exists, as Docker
+Compose reads the `.env` next to `compose.yaml`; a home holds `.env` and `config.d/` where a
+Compose project does. The services run in `run/` under the home, so programs that look for a
+`.env` in their working directory, such as Prefect, never read the home's `.env` themselves:
+`--no-env-file`, `--env-file`, and `--demo` decide alone whether it is read. The home
+is `--home`, else `QDASH_HOME` from the shell, else `~/.local/share/qdash`; a `QDASH_HOME` in the
+file does not move it. A home without the file starts with the defaults. A `.env` that is a
+directory, cannot be read, or holds a line that does not parse stops the command before anything
+starts. `--ephemeral`, `--demo`, and `--external` never read it, and `--no-env-file` skips it.
+
+To read another file, name it with `--env-file`; it replaces `.env` in the home.
+`qdash worker start` reads only the file `--env-file` names:
+
+```bash
+qdash server start --env-file ~/qdash/lab.env
+```
+
+A missing file stops the command before anything starts. Settings take effect in this order,
+from the highest:
+
+1. The variables a local instance sets to connect its own services, such as `MONGO_HOST`,
+   `MONGO_PORT`, `PREFECT_API_URL`, and `QDASH_HOME`.
+2. Command-line options, such as `--port` or `--config-dir`.
+3. Variables set in the shell, even empty ones.
+4. Variables from `--env-file`, or else from `.env` in the home.
+5. The defaults of QDash.
+
+Relative paths are resolved against the directory the command runs in, whether they come from an
+option, the shell, or the file. This applies to `QDASH_CONFIG_DIR`, `QDASH_CONFIG_OVERRIDE_DIR`,
+`QDASH_LOG_DIR`, `CALIB_DATA_PATH`, `QUBEX_CONFIG_PATH`, `CONFIG_PATH`, and each directory in
+`CALIB_TASKS_EXTRA_PATHS`.
+
+The managed native worker started by `qdash server start` sets `OMP_NUM_THREADS`,
+`OPENBLAS_NUM_THREADS`, `MKL_NUM_THREADS`, and `NUMEXPR_NUM_THREADS` to `1`,
+`QDASH_MONGO_MAX_POOL_SIZE` to `10`, `QDASH_MAX_PARALLEL_WORKERS` to `16`, and
+`QDASH_SKIP_FIGURE_PNG_EXPORT` to `false` whenever a variable is unset or blank (empty or
+whitespace-only). Non-blank values in `.env` or the shell take precedence. These match the
+default values of `compose.yaml`, though Compose treats whitespace-only strings as set. A
+standalone `qdash worker start` applies the thread-cap and MongoDB pool defaults the same way;
+see [Limit Parallel Calibration Workers](/user-guide/setup/#limit-parallel-calibration-workers).
+
+### Override the Configuration
+
+The package bundles QDash's configuration, such as `app/settings.yaml` and `app/plugins.yaml`. To
+change it, put a file at the same relative path in the override directory: its keys are
+deep-merged over the bundled file, as files in `/app/config.d` are in Docker Compose. A logging
+file, such as `app/logging/prefect.yaml`, replaces the bundled one instead. The catalogs under
+`domain/` and the logging files ship with QDash and change with each release; override them only
+when you need to, and put every site setting in the override directory rather than in the bundled
+files. The Caddy files in `caddy/` are not read from the override directory: `qdash server start`
+uses the copies in the installed package, and the Docker Compose UI image copies them into
+`/etc/caddy/`.
+
+Plugin settings can go in `app/plugins.yaml` of the override directory, or one file per plugin
+in `plugins/<plugin id>.yaml`, which is merged last. Both hold static settings that you edit,
+and plugins never write to them; the data plugins write goes to the directories described in
+[Choose Persistent or Ephemeral Data](#choose-persistent-or-ephemeral-data). For
+example, `~/.local/share/qdash/config.d/plugins/slack.yaml` configures the `slack` plugin; the
+file format is in
+[Enable and configure the plugin](/developer-guide/workflow/plugins/manifest-and-resources/#enable-and-configure-the-plugin).
+
+The Qubex workflow settings `seed_import`, `params_updater`, and `github` go under `config:` in
+`plugins/qubex.yaml`. For example, this file pushes the configuration repository to the `lab`
+branch:
+
+```yaml title="config.d/plugins/qubex.yaml"
+config:
+  github:
+    branch: lab
+```
+
+They are merged over the bundled `app/workflow.yaml` and over an `app/workflow.yaml` in the
+override directory, which still works but is deprecated: `qdash server config validate` warns
+about it (`deprecated-config-file`) and rejects a misspelled setting in `plugins/qubex.yaml`.
+
+A local instance reads the override directory `config.d` in its home,
+`~/.local/share/qdash/config.d` by default, unless `--config-override-dir` or
+`QDASH_CONFIG_OVERRIDE_DIR` names another directory. `qdash worker start` reads the directory
+those name; without either, it reads `/app/config.d` only when it uses the container's
+`/app/config`, as in Docker Compose. `--ephemeral --demo` reads no override directory, not even
+`/app/config.d`.
+
+Keep QDash's server files out of `~/.config/qdash` (`$XDG_CONFIG_HOME/qdash`). That directory
+holds only the `config.toml` that `qdash config init` writes for the SDK, and the server never
+reads it. `qdash server start` warns when its home or the override directory points into it,
+and `qdash worker start` when the override directory does.
+
+### Set the Public Address
+
+QDash builds the links it returns to its own pages, such as the execution URL of a task run,
+from `CLIENT_URL`. Without it, they use the web UI address in the services table, such as
+`http://127.0.0.1:5714`. Without `QDASH_PORT`, a legacy `UI_PORT` that names another port
+still sets the port of the links. Open QDash at that address: a
+browser signed in at `127.0.0.1` is not signed in at `localhost`. Links to a flow run in the Prefect UI use the same address plus `/prefect`, unless
+`QDASH_PREFECT_PUBLIC_URL` names another; `--ephemeral --demo` always links to its own Prefect.
+
+Set `CLIENT_URL` when browsers reach the instance at another address, such as through a reverse
+proxy that adds HTTPS, and leave `QDASH_PREFECT_PUBLIC_URL` unset. A Docker Compose `.env` from
+`.env.example` sets only `QDASH_PORT`, so you can pass it with `--env-file` unchanged. An older
+`.env` also sets `UI_PORT` and `CLIENT_URL` to the Compose UI port: replace `UI_PORT` with
+`QDASH_PORT`, and remove a `CLIENT_URL` that names `localhost`.
+
+With `--no-proxy`, `QDASH_PREFECT_PUBLIC_URL` defaults to the **Prefect server** address. If you
+set it, the Prefect UI calls its API at that address plus `/api`, so serve the Prefect server at
+the root of a host name of its own.
+
+### Check the Configuration
+
+`qdash server config view` prints the configuration `qdash server start` would give its
+services: the directories, including `plugins_data_dir`, the public URLs, the MongoDB and
+Prefect addresses, the ports, the default backend, the plugin configuration, and the worker
+defaults. For each configured plugin it shows whether the plugin is enabled, the names of its
+`config` settings without their values, and its `plugins/<plugin id>.yaml` file. It starts nothing and shows passwords and tokens as
+`***`. `--show-sources` adds where each value comes from: `cli`, `env` (the shell),
+`env-file` (`--env-file` or `.env` in the home), `instance-default` (set by the local
+instance), or `default`:
+
+```bash
+qdash server config view --show-sources
+```
+
+`qdash server config validate` checks the same configuration. It exits with status 1 on an
+error, such as an invalid port, a `QDASH_CADDY_PATH`, `QDASH_MCP_PATH`, or
+`QDASH_AGENT_RUNTIME_PATH` that is not an executable file, a home or override directory inside
+`~/.config/qdash`, an
+override YAML file that does not parse, or a plugin configuration that cannot load, such as a
+`plugins/*.yaml` file with an unknown setting or a `config` that an enabled, installed plugin's
+`config_schema` rejects. The messages name the plugin and the setting, never its value. It only
+warns about values left over from Docker
+Compose, such as `MONGO_HOST=mongo` or `/app/...` paths that do not exist, and about legacy
+names that still work: `UI_PORT` (use `QDASH_PORT`), `QDASH_CONFIG_OVERRIDE_PATH` (use
+`QDASH_CONFIG_OVERRIDE_DIR`), and `CONFIG_PATH` (use `QUBEX_CONFIG_PATH`) report
+`deprecated-env-var`, and an `app/workflow.yaml` in the override directory reports
+`deprecated-config-file`:
+
+```bash
+qdash server config validate
+```
+
+Both commands read `.env` in the home as `qdash server start` does, and accept `--home`,
+`--env-file`, `--no-env-file`, and the directory options of `qdash server start`,
+so you can check another instance before you start it. Pass `--no-proxy`, `--no-mcp`, or
+`--no-agent` if you start the instance with those flags. `--json` prints the result for scripts,
+and `--external` evaluates the environment as `--external` or a container uses it. With
+`--external`, also pass the `--no-ui` or `--ui-dir` you start the server with. For a container,
+pass `--no-ui`: its proxy serves the web UI and `/prefect`.
+
+### Find the Logs
+
+`logs/` in the home holds the output of each service, such as `server.log` for the API,
+`caddy.log` for the proxy, `mcp.log` for `qdash-mcp`, `agent-runtime.log` for
+`qdash-agent-runtime`, and `worker-stdout.log` for the worker, next to the logs QDash writes
+itself: `api.log`, `worker.log`, and `prefect.log` for flow runs. `--log-dir` or `QDASH_LOG_DIR`
+moves the logs QDash writes.
+
+## Run Multiple Instances on One Host
+
+One host can run several instances, such as `staging` and `dev`, when each has its own home,
+its own settings, and its own ports. Each persistent instance reads the `.env` in its own
+home, or the file its `--env-file` names. An instance keeps its MongoDB data, Prefect database,
+calibration data, logs, run lock, and `config.d` in its home, so two homes share no state. A
+second `qdash server start` on a home that is already running exits with an error.
+
+### Select an Instance by Name
+
+Use `--name` for a persistent instance with its own settings, data, and logs. For example,
+to create two instances, inspect their saved browser ports, and start one:
+
+```bash
+qdash server init --name staging --non-interactive
+qdash server init --name review --non-interactive
+qdash server list
+qdash server config view --name staging
+qdash server start --name staging
+```
+
+Check or stop the running instance from another terminal:
+
+```bash
+qdash server status --name staging
+qdash server stop --name staging
+```
+
+New named homes live in `$XDG_DATA_HOME/qdash/instances/<name>`, normally
+`~/.local/share/qdash/instances/<name>`. `qdash server init --name <name>` suggests a port
+starting at `5714`, skips busy ports and ports saved by other named instances, and prints
+follow-up commands using `--name <name>`. `qdash server list` lists named `server` instances
+and their saved ports by default; when Lab instances created by `mise run lab` exist, it notes
+how many are hidden. Run `qdash server list --all` to list both `server` and `lab` instances
+with their kind column. `qdash server status --name <name>` and
+`qdash server stop --name <name>` work for both kinds; use `status` to see live addresses when
+you override a port at startup.
+
+[Persistent Lab](/developer-guide/setup/#persistent-lab) instances share the same named-instance
+directory. Targeting an existing `server` instance with `mise run lab -- --name staging` (or
+`--home DIR`) from a checkout prints a warning before installing an editable environment into
+`<home>/venv/`: it prompts with `[y/N]` interactively and requires `-y` when stdin is not a
+terminal, refusing without modifying the instance otherwise. Stop the current instance before
+switching modes. If a persistent instance has
+a `<home>/venv/` directory—for example, one created by `mise run lab`—`qdash server start` runs
+inside that Python environment automatically. Otherwise, `qdash server start` uses the invoking
+Python environment, so install the required plugins there before running tasks. Running without
+`--name` still uses the usual instance home. Custom `--home` directories outside the named
+homes and temporary instances do not appear in `qdash server list`.
+
+### Separate the Homes and Settings
+
+Give each instance a home `/srv/qdash/<name>` and a settings file `/etc/qdash/<name>.env`, and
+choose three ports per instance:
+
+| Instance | `QDASH_PORT` (Caddy) | `--prefect-port` | `--mongo-port` |
+| --- | --- | --- | --- |
+| `staging` | `6715` | `4210` | `27028` |
+| `dev` | `7715` | `4220` | `27038` |
+
+Set every port. A port you set stops the start when it is busy, while a default port that is
+busy moves to the next free one with a warning and no longer matches your proxy. The API behind
+Caddy takes any free port. Instances of one account reserve their ports in
+`/tmp/qdash-port-locks-<uid>`, so do not set `PrivateTmp=` in their systemd units.
+
+```bash title="/etc/qdash/staging.env"
+QDASH_PORT=6715
+CLIENT_URL=https://staging.qdash.example.org
+QDASH_MAX_PARALLEL_WORKERS=4
+QDASH_DASK_WORKER_MEMORY_LIMIT=2GiB
+QDASH_MONGO_MAX_POOL_SIZE=5
+```
+
+The file may hold credentials; [Run Each Instance with systemd](#run-each-instance-with-systemd)
+makes it readable only by root and the `qdash` account. Each instance reads its own
+`/srv/qdash/<name>/config.d`. Before the first start, check what the instance would use:
+
+```bash
+qdash server config view --home /srv/qdash/staging --env-file /etc/qdash/staging.env --show-sources
+qdash server config validate --home /srv/qdash/staging --env-file /etc/qdash/staging.env
+```
+
+The view shows the default Prefect and MongoDB ports, because `--prefect-port` and
+`--mongo-port` are options of `qdash server start` only. `qdash server status` and
+`qdash server stop` act on the instance in `--home`, or in `QDASH_HOME` or the default home
+without it, so always name the home:
+`sudo -u qdash /opt/qdash/venv/bin/qdash server status --home /srv/qdash/staging`.
+
+### Run Each Instance with systemd
+
+The services run as a system account from one shared installation. Prepare them once, as
+root:
+
+<Steps>
+
+1. Create the `qdash` account, which cannot log in:
+
+   ```bash
+   sudo useradd --system --home-dir /srv/qdash --shell /usr/sbin/nologin qdash
+   ```
+
+2. Install QDash into a shared virtual environment with Python 3.11, 3.12, or 3.13:
+
+   ```bash
+   sudo python3 -m venv /opt/qdash/venv
+   sudo /opt/qdash/venv/bin/pip install qdash-app
+   ```
+
+3. Create a home for each instance and the shared download cache, owned by `qdash`:
+
+   ```bash
+   sudo install -d -o qdash -g qdash -m 750 /srv/qdash/staging /srv/qdash/dev /var/cache/qdash
+   ```
+
+4. Let `qdash` read the settings files, and nobody else:
+
+   ```bash
+   sudo chown root:qdash /etc/qdash /etc/qdash/*.env
+   sudo chmod 750 /etc/qdash
+   sudo chmod 640 /etc/qdash/*.env
+   ```
+
+</Steps>
+
+A template unit starts the instance its name gives, so `qdash@staging` runs in
+`/srv/qdash/staging` with `/etc/qdash/staging.env`:
+
+```ini title="/etc/systemd/system/qdash@.service"
+[Unit]
+Description=QDash instance %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=qdash
+Group=qdash
+Environment=QDASH_HOME=/srv/qdash/%i
+# One MongoDB and Caddy download for every instance.
+Environment=XDG_CACHE_HOME=/var/cache/qdash
+ExecStart=/opt/qdash/venv/bin/qdash server start --env-file /etc/qdash/%i.env $QDASH_INSTANCE_OPTIONS
+KillMode=mixed
+TimeoutStopSec=180
+Restart=on-failure
+RestartSec=10
+MemoryMax=8G
+CPUQuota=400%
+
+[Install]
+WantedBy=multi-user.target
+```
+
+`KillMode=mixed` sends SIGTERM to the `qdash` supervisor alone, which stops the worker, Caddy,
+the API, Prefect, and MongoDB in order. `MemoryMax=` and `CPUQuota=` cap the instance with every
+process it starts. Set the ports, and any other limits, per instance with `sudo systemctl edit
+qdash@staging`:
+
+```ini title="/etc/systemd/system/qdash@staging.service.d/override.conf"
+[Service]
+Environment="QDASH_INSTANCE_OPTIONS=--prefect-port 4210 --mongo-port 27028"
+MemoryMax=16G
+CPUQuota=800%
+```
+
+Then run `sudo systemctl enable --now qdash@staging`. `journalctl -u qdash@staging` shows the
+supervisor's output; the services write to `logs/` in the home.
+
+### Route Each Instance Through Caddy
+
+Each instance runs its own Caddy on its `QDASH_PORT`. A Caddy server on the host can add HTTPS and
+give each instance one host name, which serves its web UI, API, and Prefect UI. The `CLIENT_URL`
+in each instance's file must name the same address:
+
+```text title="/etc/caddy/Caddyfile"
+staging.qdash.example.org {
+	reverse_proxy 127.0.0.1:6715
+}
+
+dev.qdash.example.org {
+	reverse_proxy 127.0.0.1:7715
+}
+```
+
+`https://staging.qdash.example.org/prefect` requires a QDash sign-in. Do not route a host name to
+the `--prefect-port` itself, because the Prefect server has no sign-in of its own. MongoDB, the
+Prefect server, and the API always listen on `127.0.0.1`, and so does the instance's Caddy unless
+`--host` names another interface, so only the host's proxy is reachable from outside.
+
+### Size the Instances and Share Hardware
+
+Each instance runs its own MongoDB, Prefect server, API, and worker, and its worker starts up to
+`QDASH_MAX_PARALLEL_WORKERS` processes for a parallel step. Divide the host among the instances
+in their files; [Limit Parallel Calibration Workers](/user-guide/setup/#limit-parallel-calibration-workers)
+describes each setting:
+
+| Variable | Per instance |
+| --- | --- |
+| `QDASH_MAX_PARALLEL_WORKERS` | The instance's share of the CPU cores, such as `4` for `CPUQuota=400%`; the default `16` assumes the whole host |
+| `QDASH_DASK_WORKER_MEMORY_LIMIT` | `MemoryMax=` less what MongoDB, Prefect, and the API use, divided by `QDASH_MAX_PARALLEL_WORKERS` |
+| `QDASH_MONGO_MAX_POOL_SIZE` | Lower than the default `10`, such as `5`, so many worker processes keep few connections open |
+
+<Aside type="caution">
+Each instance keeps its execution lock in its own MongoDB, so instances never see each other's
+running calibrations. Let only one instance use a physical quantum device or a given
+`QUBEX_CONFIG_PATH`. Point every other instance at an emulator, such as `qubex_emulator`, or at
+another device.
+</Aside>
+
+## Enable the AI Agent
+
+`qdash server start` runs a managed standalone `qdash-agent-runtime` automatically whenever a
+model provider credential or endpoint is set in the home's `.env` or the shell—such as
+`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `AWS_BEARER_TOKEN_BEDROCK`, or an
+`OPENAI_COMPATIBLE_BASE_URL_*` variable—or when `--agent-path` (`QDASH_AGENT_RUNTIME_PATH`) names
+a binary:
+
+```bash title="~/.local/share/qdash/.env"
+OPENAI_API_KEY=sk-...
+```
+
+`qdash server start` wires the loopback address, generates the shared credential in
+`config/agent-runtime.token` (`0600`), stores durable sessions in `data/agent-runtime/`, and
+passes `config.d` as `QDASH_CONFIG_OVERRIDE_DIR`. To isolate unrelated host secrets, the managed
+runtime inherits only standard runtime settings and recognized provider variables (`OPENAI_*`,
+`ANTHROPIC_*`, `GEMINI_*`, `AWS_*`, `CLASSIFIER_*`, `OPENAI_COMPATIBLE_*`); use those prefixes
+when referencing custom endpoints or keys in `config.d`. The managed `qdash-agent-runtime` also serves
+`/mcp` behind Caddy, so `qdash server start` does not start a separate `qdash-mcp` process (if
+`QDASH_MCP_URL` is set, Caddy routes `/mcp` directly to that external server instead). Workspace tools (`bash`, `read`, `write`, `edit`) stay off
+because no `agent-sandbox` container runs natively. Pass `--no-agent` to disable the managed Agent
+Runtime.
+
+### Connect an External Agent Runtime Container
+
+To run the Agent Runtime in Docker next to a native instance instead of using the managed binary,
+set `PI_AGENT_RUNTIME_URL`. When `PI_AGENT_RUNTIME_URL` is set, `qdash server start` does not
+start a managed `qdash-agent-runtime`, and Caddy routes `/mcp` to that runtime instead of the
+managed `qdash-mcp` (unless `QDASH_MCP_URL` names another server).
+
+<Steps>
+
+1. Create the credential the API and the runtime share, readable only by you:
+
+   ```bash
+   cd ~/.local/share/qdash
+   (umask 077 && openssl rand -hex 32 > agent-runtime-token)
+   (umask 077 && printf 'AGENT_RUNTIME_TOKEN=%s\n' "$(cat agent-runtime-token)" > agent-runtime.env)
+   ```
+
+   Add the model keys of [Connect Model Endpoints](/user-guide/setup/ai/#connect-model-endpoints),
+   such as `OPENAI_API_KEY`, to `agent-runtime.env`.
+
+2. Start the runtime from the image of your QDash release. It calls the instance back at
+   `QDASH_BASE_URL`, the instance's address plus `/api`:
+
+   <Tabs syncKey="docker-host">
+   <TabItem label="Linux">
+
+   ```bash
+   docker run -d --name qdash-agent-runtime --network host \
+     --env-file ~/.local/share/qdash/agent-runtime.env \
+     -e PORT=8002 -e AGENT_SANDBOX_SOCKET= \
+     -e QDASH_BASE_URL=http://127.0.0.1:5714/api \
+     -e QDASH_WEB_URL=http://127.0.0.1:5714 \
+     ghcr.io/oqtopus-team/qdash-agent-runtime:X.Y.Z
+   ```
+
+   With `--network host`, the runtime listens on port `8002` of every interface; block it in
+   the host firewall when the host is reachable from other machines.
+
+   </TabItem>
+   <TabItem label="macOS (Docker Desktop)">
+
+   ```bash
+   docker run -d --name qdash-agent-runtime -p 127.0.0.1:8002:8002 \
+     --env-file ~/.local/share/qdash/agent-runtime.env \
+     -e PORT=8002 -e AGENT_SANDBOX_SOCKET= \
+     -e QDASH_BASE_URL=http://host.docker.internal:5714/api \
+     -e QDASH_WEB_URL=http://127.0.0.1:5714 \
+     ghcr.io/oqtopus-team/qdash-agent-runtime:X.Y.Z
+   ```
+
+   </TabItem>
+   </Tabs>
+
+   An empty `AGENT_SANDBOX_SOCKET` runs the Agent without workspace tools, since no
+   `agent-sandbox` container runs next to it.
+
+3. Add the runtime's address and the credential file to the instance's settings file:
+
+   ```bash title=".env"
+   PI_AGENT_RUNTIME_URL=http://127.0.0.1:8002
+   AGENT_RUNTIME_TOKEN_FILE=/home/you/.local/share/qdash/agent-runtime-token
+   ```
+
+4. Check the configuration. `capabilities` must report `agent_runtime` and `mcp` as available:
+
+   ```bash
+   qdash server config validate
+   qdash server config view --json | jq .capabilities
+   ```
+
+   `validate` exits with status 1 when `PI_AGENT_RUNTIME_URL` is not an `http://` or `https://`
+   address of the runtime's root, without a path or credentials, or when
+   `AGENT_RUNTIME_TOKEN_FILE` names no file. It warns when only one of the address and the
+   credential is set.
+
+5. Restart the instance. Agent chat opens in the web UI, and MCP clients connect to
+   `http://127.0.0.1:5714/mcp` with their QDash token.
+
+</Steps>
+
+QDash does not check that the runtime is running: a stopped runtime still counts as available,
+and Agent requests then fail. With `--no-proxy`, the Agent works but `/mcp` is not served, because
+no Caddy runs.
+
+## Features Not Available Without Docker
+
+Docker Compose layers container isolation and production operations (PostgreSQL, multi-worker
+`gunicorn`, and container resource limits) on top of the same core services:
+
+- **Agent workspace tools (`agent-sandbox`)**: shell and file tools (`bash`, `read`, `write`,
+  `edit`) run only in the isolated `agent-sandbox` container. In-app AI Agent chat, evaluations,
+  QDash tools, and read-only Code Mode run natively once a model credential is set.
+- **Isolated metric script runner (`metric-runner`)**: metric scripts run only in the isolated
+  metric runner container. Without it, you can open and copy a script and change its name,
+  description, and visibility, but not run it or save changed code.
+
+The services table lists **Agent Runtime** under **Not available** until a model credential is set,
+when started with `--no-agent`, or in an unreleased checkout without `--agent-path`—unless an
+external `PI_AGENT_RUNTIME_URL` and its credential are configured. With `--no-proxy`, the table also lists the Prefect
+UI at `/prefect` and the remote MCP endpoint at `/mcp`. With `--no-mcp` (or in an unreleased
+source checkout without `--mcp-path`), the table lists `/mcp` unless `QDASH_MCP_URL` or
+`PI_AGENT_RUNTIME_URL` routes it to an external server.
+
+The web UI turns off the controls that need a missing feature and shows the reason. For scripts,
+`capabilities` in the output of `qdash server config view --json` has `available` and `reason`
+for each feature. `capabilities.mcp` is independent of `capabilities.agent_runtime`: it reports
+`available: true` whenever the proxy routes `/mcp` to the managed `qdash-mcp` or
+`qdash-agent-runtime` process, `QDASH_MCP_URL`, or `PI_AGENT_RUNTIME_URL`. `capabilities.agent_runtime`
+reports `available: true` when the managed `qdash-agent-runtime` runs, or when the API has both an
+external `PI_AGENT_RUNTIME_URL` and its credential (`AGENT_RUNTIME_TOKEN` or
+`AGENT_RUNTIME_TOKEN_FILE`); QDash does not check that an external runtime is running.
+
+## Upgrade and Roll Back
+
+The home directory holds the MongoDB data, the Prefect database, calibration data, logs, the
+generated credentials in `config/`, and configuration overrides in `config.d/`. `qdash server start` applies pending database migrations on
+every start, so an older release may not read data a newer one has migrated. Back up the home
+before you upgrade:
+
+<Steps>
+
+1. Stop the instance:
+
+   ```bash
+   qdash server stop
+   ```
+
+2. Copy the home directory to a backup location:
+
+   ```bash
+   cp -a ~/.local/share/qdash ~/qdash-backup-$(date +%Y%m%d)
+   ```
+
+3. Upgrade the package and start QDash again:
+
+   ```bash
+   pip install --upgrade qdash-app
+   qdash server start
+   ```
+
+</Steps>
+
+To roll back, stop the instance, replace the home directory with the backup, and install the
+earlier release, such as `pip install "qdash-app==1.12.0"`. `qdash version` prints the
+installed release.

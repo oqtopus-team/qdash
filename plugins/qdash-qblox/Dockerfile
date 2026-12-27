@@ -15,11 +15,11 @@ FROM ${QDASH_WORKER_BASE}
 # dummy mode with dummy_cluster: false.
 ARG QBLOX_APPLICATIONS_SPEC=""
 
-# The `backend` extra brings qblox-scheduler and qblox-instruments, which the tasks need to run.
+# The `worker` extra brings qblox-scheduler and qblox-instruments, which the tasks need to run.
 COPY pyproject.toml README.md /tmp/plugin/
 COPY src /tmp/plugin/src
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv pip install "/tmp/plugin[backend]" ${QBLOX_APPLICATIONS_SPEC:+"$QBLOX_APPLICATIONS_SPEC"} \
+    uv pip install "/tmp/plugin[worker]" ${QBLOX_APPLICATIONS_SPEC:+"$QBLOX_APPLICATIONS_SPEC"} \
     && rm -rf /tmp/plugin
 
 ENV QDASH_WORKER_ROLE=backend \

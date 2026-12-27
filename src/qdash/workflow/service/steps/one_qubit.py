@@ -1,8 +1,7 @@
 """The 1-qubit calibration step, ``OneQubit``.
 
-``OneQubit`` runs the task calls it lists on every qubit. The standard call
-lists (``CHECK_1Q_TASKS``, ``FULL_1Q_TASKS_AFTER_CHECK``, ...) live in
-:mod:`qdash.workflow.service.tasks`.
+``OneQubit`` runs the task calls it lists on every qubit; it has no default
+task list, so a step passes explicit ``TaskCall`` entries in ``tasks``.
 
 The step takes an ``execution_mode`` (default ``parallel_by_round``) that decides
 where and when its targets run; see :mod:`qdash.datamodel.one_qubit_execution_mode`
