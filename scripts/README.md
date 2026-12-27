@@ -10,6 +10,7 @@ utilities that talk to a deployment or a chip belong in [`src/tools/`](../src/to
 | `check_fast.py`, `check_resources.py`, `check_bun_deps.py` | `task check-fast`, `task check`, CI |
 | `check_betterleaks_version.sh`, `scan_local_leaks.sh`, `scan_staged_leaks.sh` | `task check`, pre-commit |
 | `code_quality_local.py` | `task code-quality-local`, weekly Code Quality workflow |
+| `generate_deploy_bundle.py` | `task generate-deploy-bundle` (`--sync-deploy` writes the standalone Compose files in `deploy/`), `task check-deploy-bundle` (`--check`) in `task check`, `task check-core`, and CI, and the release workflow (`--archive` packs `qdash-deploy_X.Y.Z.tar.gz`; stdlib only) |
 | `check_deploy_config.py` | `task deploy`, `task deploy-local`, `task deploy-image` (stdlib only, before anything starts) |
 | `source_compose.py` | `task deploy`, `task deploy-local`, `task deploy-local-emulator`, `task restart-api`, `task build-api`, `task build-workflow`, `mise run build` (stdlib only; `docker compose` on the source-build stack, with the checked-out commit as `QDASH_BUILD_REVISION`) |
 | `knowledge-pull.sh`, `run_with_compose_env.py` | `task knowledge-pull`; the second runs the first with the settings it needs from the env files Compose reads |

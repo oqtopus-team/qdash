@@ -2,6 +2,8 @@
 # deploy/compose.build.yaml layers the source builds and the checkout-only mounts over it; the
 # source tasks (`task deploy-local`, `task deploy`) run both:
 #   docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build
+# deploy/compose.yaml, for hosts without a checkout, is generated from this file: after an edit,
+# run `task generate-deploy-bundle`.
 name: ${ENV:-default}
 # Services that read .env and join custom_net (not caddy, the isolated runners, or tunnel).
 x-qdash-service: &qdash-service
@@ -28,8 +30,8 @@ x-workflow-environment: &workflow-environment
   # at /app/calib_data, and a host worker reads both variables instead of /app.
   CALIB_DATA_PATH: /app/calib_data
   QDASH_CONFIG_DIR: /app/config
-  # Files under the host QDASH_CONFIG_OVERRIDE_DIR (default ./config.d, git-ignored; the
-  # legacy QDASH_CONFIG_OVERRIDE_PATH still works) are merged over the image's /app/config.
+  # Files under the host QDASH_CONFIG_OVERRIDE_DIR (default ./config.d; the legacy
+  # QDASH_CONFIG_OVERRIDE_PATH still works) are merged over the image's /app/config.
   QDASH_CONFIG_OVERRIDE_DIR: /app/config.d
   # .env names the host Qubex tree in QUBEX_CONFIG_PATH (or the legacy CONFIG_PATH), mounted
   # here; the legacy name is blanked so neither host path reaches the containers.
@@ -179,6 +181,10 @@ services:
       # Custom calibration tasks the catalog lists next to the built-in ones (also in
       # user-flow-worker); set CALIB_TASKS_EXTRA_PATHS=/app/plugins/calibtasks in .env:
       # - ./plugins/calibtasks:/app/plugins/calibtasks:ro
+      # Legacy: a full copy of the task package that replaces the built-in tasks in the API's
+      # catalog, with CALIB_TASKS_PATH uncommented in the environment below. The worker never
+      # reads it; give it custom tasks through CALIB_TASKS_EXTRA_PATHS instead:
+      # - ./calibtasks:/app/source/qdash/workflow/calibtasks:ro
     # GET /health answers only after migrations; start_period allows a long migration.
     # ProxyHandler({}) ignores HTTP(S)_PROXY from .env, which would route 127.0.0.1 away.
     healthcheck:
@@ -203,6 +209,8 @@ services:
       API_LOG_LEVEL: ${API_LOG_LEVEL:-info}
       PI_AGENT_RUNTIME_URL: http://agent-runtime:${AGENT_RUNTIME_PORT:-8002}
       AGENT_RUNTIME_TOKEN: ${AGENT_RUNTIME_TOKEN:-}
+      # Legacy: replace the built-in tasks with the ./calibtasks mount above.
+      # CALIB_TASKS_PATH: /app/source/qdash/workflow/calibtasks
   agent-runtime:
     # --profile agent: the Pi Agent Runtime backing Agent chat and figure analysis.
     <<: *qdash-service

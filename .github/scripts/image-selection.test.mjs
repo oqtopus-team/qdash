@@ -141,6 +141,20 @@ test("an emulator plugin change builds only that plugin's images", () => {
   });
 });
 
+test("only a plugin's build inputs rebuild its images, not its Compose overlay or tests", () => {
+  for (const plugin of ["qdash-qm", "qdash-qibocal-emulator", "qdash-tergite-emulator"]) {
+    for (const file of ["deploy/compose.yaml", "tests/test_plugin.py"]) {
+      assert.deepEqual(select(`plugins/${plugin}/${file}`), { core: [], emulators: [] }, `${plugin}/${file}`);
+    }
+    const own = { core: [], emulators: [`${plugin}-api`, `${plugin}-worker`] };
+    for (const file of ["Dockerfile", "Dockerfile.api", ".dockerignore", "pyproject.toml", "README.md", "src/pkg/tasks/t1.py"]) {
+      assert.deepEqual(select(`plugins/${plugin}/${file}`), own, `${plugin}/${file}`);
+    }
+  }
+  // Neither do the Compose files generated from the overlays.
+  assert.deepEqual(select("deploy/compose.yaml", "deploy/compose.qm.yaml", "compose.yaml"), { core: [], emulators: [] });
+});
+
 test("a rebuilt base image rebuilds the emulator images that start FROM it", () => {
   const api = select("src/qdash/api/routers/flow.py");
   assert.ok(api.core.includes("qdash-api"));

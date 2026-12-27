@@ -7,7 +7,8 @@
     {
       // Only the Prefect server image is tracked in compose.yaml and deploy/compose.yaml. It
       // must move together with the prefect and prefect-client pins
-      // (tests/infra/test_prefect_version_alignment.py).
+      // (tests/infra/test_prefect_version_alignment.py). deploy/compose.yaml is generated from
+      // compose.yaml; the same edit in both keeps `task check-deploy-bundle` passing.
       customType: "regex",
       managerFilePatterns: ["/^(deploy/)?compose\\.yaml$/"],
       matchStrings: [

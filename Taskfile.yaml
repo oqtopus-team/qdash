@@ -62,6 +62,11 @@ tasks:
     cmds:
       - uv run scripts/generate_plugin_catalog.py
 
+  generate-deploy-bundle:
+    desc: Generate the standalone Compose files in deploy/ from compose.yaml and the plugin overlays
+    cmds:
+      - python3 "{{.ROOT_DIR}}/scripts/generate_deploy_bundle.py" --sync-deploy
+
   generate-task-catalog:
     desc: Generate the API's built-in task catalog manifest from the built-in task sources
     cmds:
@@ -574,6 +579,7 @@ tasks:
       - uv run --no-sync ruff format --check .
       - uv run --no-sync python scripts/codegen/validate_sdk.py --check
       - uv run --no-sync python scripts/check_plugin_sdk_api.py --check
+      - task: check-deploy-bundle
       - uv run --no-sync ty check {{.CORE_TY_PATHS}}
       # The API and workflow suites, and the two files below, exercise the Qubex plugins;
       # verify_core_without_qubex.py covers what core needs from those layers.
@@ -632,6 +638,7 @@ tasks:
     cmds:
       # ci-lint without the Fern SDK check, which check-sdks-generated runs.
       - uv run scripts/generate_plugin_catalog.py --check
+      - task: check-deploy-bundle
       - uv run --all-packages scripts/generate_task_catalog.py --check
       - uv run python scripts/generate_python_client_models.py --check
       - task: check-sdk-codegen-quality
@@ -685,6 +692,7 @@ tasks:
     desc: Check Python linting (no auto-fix)
     cmds:
       - uv run scripts/generate_plugin_catalog.py --check
+      - task: check-deploy-bundle
       - uv run --all-packages scripts/generate_task_catalog.py --check
       - uv run python scripts/generate_python_client_models.py --check
       - task: check-sdk-codegen-quality
@@ -702,6 +710,11 @@ tasks:
     desc: Fail if the stable qdash.plugin_sdk API breaks its committed baseline
     cmds:
       - uv run python scripts/check_plugin_sdk_api.py --check
+
+  check-deploy-bundle:
+    desc: Fail if a standalone Compose file in deploy/ differs from the files it is generated from
+    cmds:
+      - python3 "{{.ROOT_DIR}}/scripts/generate_deploy_bundle.py" --check
 
   update-plugin-sdk-api-baseline:
     desc: Rewrite sdks/plugin-python/api_baseline.json from the installed plugin SDK (review the diff)

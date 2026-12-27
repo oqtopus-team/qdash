@@ -73,9 +73,10 @@ adds `compose.override.yaml` when that file exists. `task deploy` also starts th
 Open http://localhost:5714 and sign in with `QDASH_ADMIN_USERNAME` and `QDASH_ADMIN_PASSWORD`
 from `.env`.
 
-Prebuilt container images (`deploy/compose.yaml`) are a preview in v1.12 for staged evaluation; see
-the [prebuilt image guide](./deploy/README.md). They omit the Qubex emulator, which needs the source
-build above.
+Prebuilt container images are a preview in v1.12 for staged evaluation. Releases after v1.12 attach
+`qdash-deploy_X.Y.Z.tar.gz`, a bundle of Compose files that runs the release's images with Docker
+alone, without a checkout; see the [prebuilt image guide](./deploy/README.md). The images omit the
+Qubex emulator, which needs the source build above.
 
 - [Set up QDash](https://oqtopus-team.github.io/qdash/user-guide/setup/)
 - [Run your first calibration](https://oqtopus-team.github.io/qdash/user-guide/first-calibration/)

@@ -2,7 +2,8 @@ name: Release
 
 # Creates a draft GitHub Release for a QDash tag, with the standalone qdash-mcp and
 # qdash-agent-runtime binaries that `qdash server start` downloads (mcp.py and agent_runtime.py in
-# src/qdash/runtime/binaries/). publish-images.yml pushes the release's images to GHCR in
+# src/qdash/runtime/binaries/), and the qdash-deploy bundle of Compose files that runs the release's
+# images without a checkout (scripts/generate_deploy_bundle.py). publish-images.yml pushes the release's images to GHCR in
 # parallel, so the release stays a draft until a maintainer has confirmed that every image is
 # published, then publishes it, so GitHub never lists a release as latest before its images can be
 # pulled.
@@ -121,9 +122,21 @@ jobs:
             cat "${binary}_${release}_checksums.txt"
           done
 
+      # .env.example in the bundle pins QDASH_VERSION to X.Y.Z, the image tag publish-images.yml
+      # publishes for this Git tag.
+      - name: Build the deployment bundle
+        run: |
+          release="${VERSION#v}"
+          python3 scripts/generate_deploy_bundle.py --check
+          python3 scripts/generate_deploy_bundle.py --version "${VERSION}" \
+            --archive "assets/qdash-deploy_${release}.tar.gz"
+          cd assets
+          sha256sum "qdash-deploy_${release}.tar.gz" > "qdash-deploy_${release}_checksums.txt"
+          cat "qdash-deploy_${release}_checksums.txt"
+
       - name: Create draft release
         run: |
           gh release create "${VERSION}" assets/qdash-mcp_* assets/qdash-agent-runtime_* \
-            --draft --title "${VERSION}" --generate-notes
+            assets/qdash-deploy_* --draft --title "${VERSION}" --generate-notes
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

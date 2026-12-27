@@ -160,6 +160,10 @@ merge commit**, then tag the merged commit on `main` with `vX.Y.Z` and push that
 GitHub Release and the [eight package publications](/developer-guide/agent/packages/#distribution).
 That guide also covers registry setup and retrying a partial publication.
 
+`.github/workflows/release.yaml` creates that GitHub Release as a draft, with the standalone binaries
+and the `qdash-deploy_X.Y.Z.tar.gz` bundle of Compose files. Publish the draft once every image of the
+release is on GHCR, because the bundle pins `QDASH_VERSION` to it.
+
 `.github/workflows/publish-images.yml` publishes the six container images that
 `deploy/compose.yaml` runs, and the
 [`qdash-worker-base`](/developer-guide/workflow/plugins/deployment-and-diagnostics/) image that a

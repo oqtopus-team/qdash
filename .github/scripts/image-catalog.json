@@ -190,7 +190,13 @@
       "base-arg": "QDASH_API_IMAGE",
       "base-image": "qdash-api",
       "arches": ["amd64", "arm64"],
-      "paths": ["plugins/qdash-qibocal-emulator/**"]
+      "paths": [
+        "plugins/qdash-qibocal-emulator/Dockerfile*",
+        "plugins/qdash-qibocal-emulator/.dockerignore",
+        "plugins/qdash-qibocal-emulator/pyproject.toml",
+        "plugins/qdash-qibocal-emulator/README.md",
+        "plugins/qdash-qibocal-emulator/src/**"
+      ]
     },
     {
       "name": "qdash-qibocal-emulator-worker",
@@ -199,7 +205,13 @@
       "base-arg": "QDASH_WORKER_BASE",
       "base-image": "qdash-worker-base-py312",
       "arches": ["amd64", "arm64"],
-      "paths": ["plugins/qdash-qibocal-emulator/**"]
+      "paths": [
+        "plugins/qdash-qibocal-emulator/Dockerfile*",
+        "plugins/qdash-qibocal-emulator/.dockerignore",
+        "plugins/qdash-qibocal-emulator/pyproject.toml",
+        "plugins/qdash-qibocal-emulator/README.md",
+        "plugins/qdash-qibocal-emulator/src/**"
+      ]
     },
     {
       "name": "qdash-tergite-emulator-api",
@@ -208,7 +220,13 @@
       "base-arg": "QDASH_API_IMAGE",
       "base-image": "qdash-api",
       "arches": ["amd64", "arm64"],
-      "paths": ["plugins/qdash-tergite-emulator/**"]
+      "paths": [
+        "plugins/qdash-tergite-emulator/Dockerfile*",
+        "plugins/qdash-tergite-emulator/.dockerignore",
+        "plugins/qdash-tergite-emulator/pyproject.toml",
+        "plugins/qdash-tergite-emulator/README.md",
+        "plugins/qdash-tergite-emulator/src/**"
+      ]
     },
     {
       "name": "qdash-tergite-emulator-worker",
@@ -217,7 +235,13 @@
       "base-arg": "QDASH_WORKER_BASE",
       "base-image": "qdash-worker-base-py313",
       "arches": ["amd64"],
-      "paths": ["plugins/qdash-tergite-emulator/**"]
+      "paths": [
+        "plugins/qdash-tergite-emulator/Dockerfile*",
+        "plugins/qdash-tergite-emulator/.dockerignore",
+        "plugins/qdash-tergite-emulator/pyproject.toml",
+        "plugins/qdash-tergite-emulator/README.md",
+        "plugins/qdash-tergite-emulator/src/**"
+      ]
     },
     {
       "name": "qdash-qm-api",
@@ -226,7 +250,13 @@
       "base-arg": "QDASH_API_IMAGE",
       "base-image": "qdash-api",
       "arches": ["amd64", "arm64"],
-      "paths": ["plugins/qdash-qm/**"]
+      "paths": [
+        "plugins/qdash-qm/Dockerfile*",
+        "plugins/qdash-qm/.dockerignore",
+        "plugins/qdash-qm/pyproject.toml",
+        "plugins/qdash-qm/README.md",
+        "plugins/qdash-qm/src/**"
+      ]
     },
     {
       "name": "qdash-qm-worker",
@@ -235,7 +265,13 @@
       "base-arg": "QDASH_WORKER_BASE",
       "base-image": "qdash-worker-base-py312",
       "arches": ["amd64", "arm64"],
-      "paths": ["plugins/qdash-qm/**"]
+      "paths": [
+        "plugins/qdash-qm/Dockerfile*",
+        "plugins/qdash-qm/.dockerignore",
+        "plugins/qdash-qm/pyproject.toml",
+        "plugins/qdash-qm/README.md",
+        "plugins/qdash-qm/src/**"
+      ]
     }
   ],
   "rebuild-all": [

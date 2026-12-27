@@ -493,7 +493,11 @@ def test_the_emulator_stage_builds_each_plugin_image_from_its_own_directory() ->
         assert image["dockerfile"] == dockerfile, name
         # The plugin directory alone is the context, as the plugin READMEs build it.
         assert image["context"] == str(Path(dockerfile).parent), name
-        assert image["paths"] == [f"{image['context']}/**"], name
+        # The build inputs only, so an edit of deploy/ or tests/ rebuilds nothing.
+        assert image["paths"] == [
+            f"{image['context']}/{path}"
+            for path in ("Dockerfile*", ".dockerignore", "pyproject.toml", "README.md", "src/**")
+        ], name
         assert image["base-image"] == base_image, name
         assert base_image in _images(), name
         # The build argument is the one the Dockerfile's FROM reads, with the same base image.
