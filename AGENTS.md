@@ -60,6 +60,8 @@ Do not manually edit generated files:
 - `sdks/typescript/src/_generated/`
 - `clients/python/src/qdash/client/services/models.py`
 - `docs/oas/openapi.json`
+- `deploy/compose.yaml` and `deploy/compose.{qm,qibocal-emulator,tergite-emulator}.yaml`: edit the root
+  `compose.yaml` or `plugins/qdash-<name>/deploy/compose.yaml`, then run `task generate-deploy-bundle`
 
 When backend API schemas or routes change, run `task generate` from the repository root to regenerate the OpenAPI document, clients, and SDKs.
 SDK-only regeneration uses `task generate-python-sdk` or `task generate-typescript-sdk`; both require Node.js (`npx`) and Docker.

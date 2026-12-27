@@ -170,7 +170,7 @@ def test_deploy_holds_exactly_the_published_overlays() -> None:
 def test_the_deploy_copy_is_identical_to_the_plugin_overlay(name: str) -> None:
     copy = DEPLOY_DIR / f"compose.{name}.yaml"
     assert copy.read_bytes() == (REPO_ROOT / canonical(name)).read_bytes(), (
-        f"{canonical(name)} is the source: copy it to deploy/compose.{name}.yaml"
+        f"{canonical(name)} is the source: run `task generate-deploy-bundle`"
     )
 
 

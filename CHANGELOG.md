@@ -251,6 +251,14 @@ Database migrations of 1.12.0, including the saved-flow import, are not reversed
   Prebuilt image deployment is a preview: use it for staged testing, and
   keep production and laboratory hardware installations on a source checkout (`task deploy` or
   `task deploy-local`).
+- Releases after v1.12 attach `qdash-deploy_X.Y.Z.tar.gz` and its checksums to the GitHub Release: the
+  Compose files, an `.env.example` that pins `QDASH_VERSION` to the release, and the Quantum Machines,
+  Qibocal, and Tergite overlays. The host needs only Docker with Compose. To update, extract the new
+  bundle over the installation, which keeps `.env`, `config.d/`, and `data/`, and set `QDASH_VERSION`
+  in `.env`. `deploy/compose.yaml` and the `deploy/compose.*.yaml` overlays remain downloadable one by
+  one during the transition and are now generated with `task generate-deploy-bundle`; edit the root
+  `compose.yaml` or `plugins/qdash-<name>/deploy/compose.yaml` instead. The LabOne Q and Qblox backends
+  build from a checkout and are not in the bundle.
 - Build backend, task, and notification plugins on the published `qdash-plugin-sdk`, with a
   conformance kit, plugin-contributed topologies, metrics, units, and Prefect work pools.
 - Plugin SDK contract 1.4.0 adds `resolve_plugin_data_dir()`, which gives each plugin a

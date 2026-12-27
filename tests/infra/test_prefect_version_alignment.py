@@ -107,7 +107,8 @@ def test_prefect_server_image_matches_locked_prefect() -> None:
 
 def test_deploy_bundle_runs_the_development_prefect_server_image() -> None:
     assert prefect_server_image("deploy/compose.yaml") == prefect_server_image(), (
-        "deploy/compose.yaml must run the same prefect-server image as compose.yaml"
+        "deploy/compose.yaml must run the same prefect-server image as compose.yaml: "
+        "run `task generate-deploy-bundle`"
     )
 
 

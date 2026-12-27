@@ -32,16 +32,20 @@ In v1.12, deploy a hardware installation from a
 
 An installation from prebuilt images is a preview in v1.12; use it for evaluation, not for
 production and laboratory hardware installations. Create the installation with
-`DEFAULT_BACKEND=qubex` in `.env` as in [Setup](/user-guide/setup/), then, before starting it:
+`DEFAULT_BACKEND=qubex` in `.env` as in [Setup](/user-guide/setup/#create-an-installation), then,
+before starting it, follow these steps. They are for releases after v1.12 and the `develop` build; a
+v1.12 release reads other directories and `CONFIG_PATH`, as
+[its own deployment guide](https://github.com/oqtopus-team/qdash/blob/v1.12.2/deploy/README.md)
+describes.
 
 <Steps>
 
-1. Put the [configuration tree](#place-the-qubex-configuration) in `~/qdash/data/plugins/qubex/`, or set
-   `QUBEX_CONFIG_PATH` in `.env` to its directory.
+1. Put the [configuration tree](#place-the-qubex-configuration) in `data/plugins/qubex/` of the
+   installation directory, or set `QUBEX_CONFIG_PATH` in `.env` to its directory.
 2. Optional: set `QUBEX_CONFIGURATION_MODE` in `.env`, such as `ge-ef-cr`; unset, Qubex uses its
    default mode.
 3. For QuEL hardware, mount the `quelware-client` credentials into the worker in
-   `~/qdash/compose.override.yaml`:
+   `compose.override.yaml` next to `compose.yaml`:
 
    ```yaml title="compose.override.yaml"
    services:
@@ -53,9 +57,9 @@ production and laboratory hardware installations. Create the installation with
    `QUELWARE_CLIENT_PATH` in `.env`, when set, names another credential directory.
 
 4. Optional: put the QDash configuration files you change, such as `app/settings.yaml`, under
-   `~/qdash/config/` at the path they have in QDash's `config/`; each file is merged over the
+   `config.d/` at the path they have in QDash's `config/`; each file is merged over the
    bundled one.
-5. Start QDash with `docker compose up -d` in `~/qdash`.
+5. Start QDash with `docker compose up -d` in the installation directory.
 
 </Steps>
 

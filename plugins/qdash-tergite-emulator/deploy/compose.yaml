@@ -4,9 +4,9 @@
 # deploy/compose.build.yaml when that is used too:
 #   docker compose -f compose.yaml -f plugins/qdash-tergite-emulator/deploy/compose.yaml up -d
 # plugins/qdash-tergite-emulator/deploy/compose.yaml is the source of this file, and
-# deploy/compose.tergite-emulator.yaml is an identical copy: edit the first, then copy it over
-# the second. Use one backend overlay at a time; each replaces the api image and
-# DEFAULT_BACKEND.
+# deploy/compose.tergite-emulator.yaml is an identical copy: edit the first, then run
+# `task generate-deploy-bundle`. Use one backend overlay at a time; each replaces the api image
+# and DEFAULT_BACKEND.
 # It needs no checkout and builds nothing: it pulls two images published with QDash, under the
 # same QDASH_VERSION tag as the rest of the stack.
 # - api: qdash-api plus the plugin's base package (no tergite-tuner), so the API lists the
