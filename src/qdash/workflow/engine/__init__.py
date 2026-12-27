@@ -8,11 +8,11 @@ Architecture Overview
 The engine is organized into layers:
 
 1. **Execution Runner** (ExecutionRunner, CalibConfig)
-   - Runs the tasks of one Execution: backend connection, TaskContext
+   - Runs the tasks of one Execution: backend connection, TaskRunContext
      management, Prefect task execution and result merging
 
 2. **Task Execution** (task/)
-   - TaskContext: Execution context and state container
+   - TaskRunContext: State container and executor of task runs
    - TaskExecutor: Task lifecycle (resolve_inputs → run → postprocess)
    - TaskStateManager: State transitions and parameter storage
    - TaskResultProcessor: R² and fidelity validation
@@ -44,15 +44,15 @@ Component Relationships
     CalibrationSession (high-level API)
            │
            ▼
-    ExecutionRuntime (service layer)
+    CalibrationRuntime (service layer)
            │
            ▼
     ExecutionRunner
            │
     ┌──────┼──────┐
     ▼      ▼      ▼
-  Task   Exec   Backend
-  Context Record
+TaskRun  Exec   Backend
+Context  Record
            │
            ▼
     TaskExecutor
@@ -115,7 +115,7 @@ from qdash.workflow.engine.scheduler.one_qubit_types import (
 )
 
 # Task components
-from qdash.workflow.engine.task.context import TaskContext
+from qdash.workflow.engine.task.context import TaskRunContext
 from qdash.workflow.engine.task.executor import TaskExecutor
 from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
 from qdash.workflow.engine.task.result_processor import (
@@ -150,10 +150,10 @@ __all__ = [
     "OneQubitStageInfo",
     "OrderingContext",
     "R2ValidationError",
-    "TaskContext",
     "TaskExecutionError",
     "TaskExecutor",
     "TaskHistoryRecorder",
     "TaskResultProcessor",
+    "TaskRunContext",
     "TaskStateManager",
 ]

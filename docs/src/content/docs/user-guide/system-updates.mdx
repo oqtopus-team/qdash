@@ -436,8 +436,7 @@ that they stay consistent:
 Earlier releases kept saved flows as files under the checkout's `src/qdash/workflow/user_flows/`,
 which only the source stack mounts. For a v1.12 production installation, update the checkout in
 place with `task deploy` or `task deploy-local`, and keep it on the source stack until prebuilt
-image deployment, a preview in v1.12, stabilizes. To evaluate or move to the prebuilt images,
-move in two steps:
+image deployment, a preview in v1.12, stabilizes. To evaluate or move to the prebuilt images:
 
 1. Deploy the new release from the checkout with `task deploy` or `task deploy-local`. The API
    copies each saved flow's source into MongoDB when it starts.
@@ -446,6 +445,9 @@ move in two steps:
    [switch to the published images](#switch-between-source-and-published-images). A flow whose
    file was missing has no source in MongoDB, and the prebuilt images cannot read the checkout's
    files.
+3. Re-save any pre-migration flow in **Workflow** so QDash re-registers its deployment against
+   MongoDB; workers no longer relocate legacy deployments at startup. Update any flow that still
+   imports `CalibService` to use `CalibrationSession` before saving.
 
 ## Select a Version
 

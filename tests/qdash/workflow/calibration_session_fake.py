@@ -4,7 +4,7 @@ Templates build ``qdash.calibration`` definitions and pass them to
 ``CalibrationSession.from_context(context).run(...)``. The fake converts them with
 the worker's own conversion (``qdash.workflow.service._internal.definitions``), so the tests
 check the runtime steps and targets the worker would run, and records the run
-options in the shape the legacy ``CalibService`` arguments had.
+options as keyword arguments.
 """
 
 from __future__ import annotations

@@ -1682,7 +1682,7 @@ async def test_save_without_create_only_still_overwrites_an_existing_flow(
 async def test_target_override_uses_context_without_adding_unknown_parameters(tmp_path, signature):
     from qdash.datamodel.flow_targets import TARGET_CONTEXT_KEY, FlowTargetOverride
 
-    source = f'def my_flow({signature}):\n    CalibService("user", "chip", qids=["0"])\n'
+    source = f'def my_flow({signature}):\n    CalibrationSession.from_context(resolve_calib_context("user", "chip"))\n'
     coordinator = _StubCoordinator()
     service = _service(
         tmp_path, repo=_FakeFlowRepository(flow=_make_flow(code=source)), coordinator=coordinator
@@ -1699,7 +1699,7 @@ async def test_target_override_uses_context_without_adding_unknown_parameters(tm
         assert call["parameters"]["qids"] is None
     else:
         # A flow that cannot receive MUX targets keeps its saved qids; the
-        # run context still carries the override to CalibService.
+        # run context still carries the override to CalibrationSession.
         assert "mux_ids" not in call["parameters"]
         assert "qids" not in call["parameters"]
 
@@ -1708,7 +1708,8 @@ PAIR_FLOW = """
 def my_flow(username, chip_id, schedule, project_id=None):
     targets = CouplingTargets(pairs=[pair for group in schedule for pair in group])
     steps = [GenerateCRSchedule(), TwoQubit(tasks=PAIR_TASKS)]
-    return CalibService(username, chip_id, project_id=project_id).run(targets, steps=steps)
+    context = resolve_calib_context(username, chip_id, project_id=project_id)
+    return CalibrationSession.from_context(context).run(targets, steps=steps)
 """
 
 
@@ -1790,7 +1791,7 @@ async def test_invalid_pair_overrides_are_rejected_before_dispatch(
 async def test_pair_override_is_rejected_for_qubit_flows(tmp_path: Path) -> None:
     from qdash.datamodel.flow_targets import FlowTargetOverride
 
-    source = 'def my_flow():\n    CalibService("u", "c").run(QubitTargets(["0"]))\n'
+    source = 'def my_flow():\n    CalibrationSession.from_context(resolve_calib_context("u", "c")).run(QubitTargets(["0"]))\n'
     coordinator = _StubCoordinator()
     service = _service(
         tmp_path,

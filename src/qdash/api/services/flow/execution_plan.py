@@ -2,8 +2,7 @@
 
 The execution dialog previews what a run will do. A Python workflow is not
 declarative, so this module only accepts what it can read with certainty: one
-or more ``CalibrationSession.run(targets, steps)`` calls in the entrypoint (or the
-legacy ``CalibrationSession.run``) whose step
+or more ``CalibrationSession.run(targets, steps)`` calls in the entrypoint whose step
 lists are literal constructor calls of built-in steps, with literal or simply
 bound arguments. The bounded resolver of :mod:`.target_defaults` supplies the
 literal values. Anything else (branches on values only known at run time,
@@ -74,7 +73,6 @@ _KNOWN_FUNCTIONS = frozenset(
         *STEP_TYPES,
         *_OVERRIDABLE_TARGETS,
         "TaskCall",
-        "CalibService",
         "CalibrationSession",
         "calibration_flow",
         "resolve_calib_context",
@@ -157,8 +155,7 @@ class StaticStep:
 
 @dataclass(frozen=True)
 class StaticRun:
-    """One ``CalibrationSession.run`` (or ``CalibrationSession.run``) call; ``targets`` is None when
-    not literal."""
+    """One ``CalibrationSession.run`` call; ``targets`` is None when not literal."""
 
     targets: FlowTargetOverride | None
     steps: tuple[StaticStep, ...]
@@ -340,8 +337,7 @@ def _static_steps(node: ast.expr, resolver: _PlanResolver) -> tuple[StaticStep, 
 
 
 def _service_runs(node: ast.AST, resolver: _Resolver) -> list[ast.Call]:
-    """``CalibrationSession.run`` and ``CalibrationSession.run`` calls in ``node``; any other
-    ``.run(...)`` is not followed."""
+    """``CalibrationSession.run`` calls in ``node``; any other ``.run(...)`` is not followed."""
     runs: list[ast.Call] = []
     for child in ast.walk(node):
         if not (isinstance(child, ast.Call) and isinstance(child.func, ast.Attribute)):
@@ -352,7 +348,7 @@ def _service_runs(node: ast.AST, resolver: _Resolver) -> list[ast.Call]:
             root = _root_name(child.func.value)
             raise _Unresolved(
                 f"the entrypoint calls {root + '.' if root is not None else ''}run(), which is not "
-                "a CalibrationSession (or CalibService) created in the entrypoint"
+                "a CalibrationSession created in the entrypoint"
             )
     return runs
 

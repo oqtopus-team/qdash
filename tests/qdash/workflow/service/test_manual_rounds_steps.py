@@ -23,7 +23,7 @@ from qdash.workflow.service.steps.pipeline import StepContext
 from qdash.workflow.service.targets import MuxTargets, QubitTargets
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import CalibrationRuntime
 
 RABI = [TaskCall(name="CheckRabi")]
 CR = [TaskCall(name="CheckCrossResonance")]
@@ -76,7 +76,7 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> Recorder:
     return record
 
 
-def _session() -> ExecutionRuntime:
+def _session() -> CalibrationRuntime:
     session = SimpleNamespace(
         chip_id="chip",
         backend_name="qubex",
@@ -88,7 +88,7 @@ def _session() -> ExecutionRuntime:
         mux_mapping=MuxMapping.legacy(),
     )
     session.record_stage_result = lambda name, result: session.stages.append(name)
-    return cast("ExecutionRuntime", session)
+    return cast("CalibrationRuntime", session)
 
 
 # ---------------------------------------------------------------------------
@@ -261,7 +261,7 @@ def test_automatic_steps_keep_the_default_group_cap(monkeypatch: pytest.MonkeyPa
     logger = SimpleNamespace(info=lambda *_: None, warning=lambda *_: None)
     monkeypatch.setattr("qdash.workflow.service.steps.two_qubit.get_run_logger", lambda: logger)
     session = cast(
-        "ExecutionRuntime",
+        "CalibrationRuntime",
         SimpleNamespace(
             chip_id="c",
             backend_name="qubex",

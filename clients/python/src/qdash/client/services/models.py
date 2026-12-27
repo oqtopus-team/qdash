@@ -10698,7 +10698,7 @@ class ExecutionComparisonResponse(BaseModel):
 
 class ExecutionPlanRun(BaseModel):
     """
-    One CalibrationSession.run (or legacy CalibService.run) call of the entrypoint.
+    One CalibrationSession.run call of the entrypoint.
     """
 
     targets: FlowTargetOverride | None = None
@@ -13097,7 +13097,7 @@ class ExecuteFlowRequest(BaseModel):
 
     target_override: FlowTargetOverride | None = None
     """
-    Targets for this run, overriding the initial targets of every CalibrationSession.run (or legacy CalibService.run) and pipeline
+    Targets for this run, overriding the initial targets of every CalibrationSession.run and pipeline
     """
     parameters: Annotated[dict[str, Any] | None, Field(title="Parameters")] = None
     """

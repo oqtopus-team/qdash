@@ -22,12 +22,12 @@ if TYPE_CHECKING:
 simple_module = importlib.import_module("qdash_qubex.templates.simple")
 
 
-FakeCalibService = fake_session_class()
+FakeSession = fake_session_class()
 
 
 @pytest.fixture(autouse=True)
 def fake_calibration_service(monkeypatch: pytest.MonkeyPatch) -> None:
-    install_fake_session(monkeypatch, simple_module, FakeCalibService)
+    install_fake_session(monkeypatch, simple_module, FakeSession)
 
 
 def _step(result: dict[str, Any]) -> OneQubit:

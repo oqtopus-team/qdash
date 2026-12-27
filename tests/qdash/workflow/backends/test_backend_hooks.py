@@ -217,7 +217,7 @@ def _runtime(
     monkeypatch: pytest.MonkeyPatch, backend_name: str, mapping: MuxMapping
 ) -> tuple[Any, MagicMock]:
     """An owner runtime whose chip topology resolves to ``mapping``, and its runner mock."""
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime, RuntimeRepositories
+    from qdash.workflow.service._internal.runtime import CalibrationRuntime, RuntimeRepositories
     from qdash.workflow.service._internal.settings import GitHubPolicy, RuntimeSettings
 
     lock_repo = MagicMock()
@@ -226,7 +226,7 @@ def _runtime(
     monkeypatch.setattr(f"{LIFECYCLE}.ExecutionRunner", runner)
     monkeypatch.setattr(f"{LIFECYCLE}.GitHubIntegration", MagicMock())
     monkeypatch.setattr(f"{TOPOLOGY}.resolve_chip_mux_mapping", lambda project_id, chip_id: mapping)
-    runtime = ExecutionRuntime(
+    runtime = CalibrationRuntime(
         RuntimeSettings(
             username="alice",
             chip_id="chip-1",
@@ -327,7 +327,7 @@ def test_single_task_layout_comes_from_the_backend(monkeypatch: pytest.MonkeyPat
 
     from qdash.workflow.service._internal.settings import RuntimeSettings
 
-    monkeypatch.setattr(runs, "ExecutionRuntime", Runtime)
+    monkeypatch.setattr(runs, "CalibrationRuntime", Runtime)
     for backend_name in ("lab", "qubex"):
         runs.run_single_task(
             RuntimeSettings(

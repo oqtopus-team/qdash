@@ -52,10 +52,8 @@ FLOW_NAME = "two_step_fake"
 FLOW_SOURCE = """
 from prefect import flow
 
-from qdash.workflow import TaskCall
-from qdash.workflow.service import CalibService, resolve_calib_context
-from qdash.workflow.service.steps import OneQubit
-from qdash.workflow.service.targets import QubitTargets
+from qdash.calibration import OneQubit, QubitTargets, TaskCall
+from qdash.workflow import CalibrationSession, resolve_calib_context
 
 
 @flow
@@ -69,9 +67,10 @@ def two_step_fake(
     tags: list[str] | None = None,
 ):
     context = resolve_calib_context(username, chip_id, project_id=project_id, backend="qubex_emulator")
-    cal = CalibService.from_context(context, flow_name=flow_name, tags=tags)
-    return cal.run(
-        QubitTargets(qids=qids or ["0"]),
+    session = CalibrationSession.from_context(context)
+    return session.run(
+        tags=tags,
+        targets=QubitTargets(qids=qids or ["0"]),
         steps=[
             OneQubit(
                 step_id="bringup",
@@ -116,7 +115,7 @@ def _run_as_worker(
 ) -> Any:
     """Run the saved entrypoint as the worker runs the flow run QDash or Prefect created."""
     from qdash.dbmodel.flow import FlowDocument
-    from qdash.workflow.service._internal import prefect_context
+    from qdash.workflow.service._internal import run_identity
 
     flow_run = SimpleNamespace(
         id=flow_run_id,
@@ -133,7 +132,7 @@ def _run_as_worker(
             get_run_context=lambda: run_context,
         ),
     )
-    monkeypatch.setattr(prefect_context, "read_flow_run_id_from_context", lambda: flow_run_id)
+    monkeypatch.setattr(run_identity, "read_flow_run_id_from_context", lambda: flow_run_id)
     monkeypatch.setattr(MongoExecutionRepository, "claim_scheduled_execution", _claim_in_memory)
     flow = FlowDocument.find_one({"project_id": PROJECT_ID, "name": FLOW_NAME}).run()
     assert flow is not None

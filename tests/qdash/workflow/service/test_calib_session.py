@@ -1,4 +1,4 @@
-"""Tests for the internal ExecutionRuntime lifecycle, reservation and worker policy."""
+"""Tests for the internal CalibrationRuntime lifecycle, reservation and worker policy."""
 
 import asyncio
 import re
@@ -21,7 +21,7 @@ from qdash.workflow.service._internal.lifecycle import (
 )
 from qdash.workflow.service._internal.pipeline_runner import run_pipeline
 from qdash.workflow.service._internal.runtime import (
-    ExecutionRuntime,
+    CalibrationRuntime,
     RuntimeRepositories,
     borrowed_session,
 )
@@ -290,9 +290,9 @@ def _session(
     lock_repo: Any = None,
     counter_repo: Any = None,
     **overrides: Any,
-) -> ExecutionRuntime:
+) -> CalibrationRuntime:
     """An owner session; ``qids`` initializes it the way a step's Execution opens."""
-    session = ExecutionRuntime(
+    session = CalibrationRuntime(
         _settings(**overrides),
         repositories=RuntimeRepositories(lock_repo=lock_repo, counter_repo=counter_repo),
     )
@@ -308,9 +308,9 @@ def _worker(
     execution_id: str = "20240101-001",
     reservation: Any = None,
     **overrides: Any,
-) -> ExecutionRuntime:
+) -> CalibrationRuntime:
     """A worker session borrowing ``execution_id``, initialized for ``qids``."""
-    session = ExecutionRuntime(
+    session = CalibrationRuntime(
         _settings(**overrides).for_worker(),
         lease=WorkerLease(
             execution_id=execution_id,
@@ -416,7 +416,7 @@ def mock_user_repo():
 
 @pytest.fixture
 def mock_flow_session_deps(monkeypatch):
-    """Fixture to mock ExecutionRuntime dependencies."""
+    """Fixture to mock CalibrationRuntime dependencies."""
     monkeypatch.setattr(
         f"{LIFECYCLE}.ExecutionRunner",
         MockExecutionRunner,
@@ -429,7 +429,7 @@ def mock_flow_session_deps(monkeypatch):
         "qdash.workflow.service._internal.runtime.publication.GitHubIntegration",
         MockGitHubIntegration,
     )
-    # Patch the repository imports where they are lazily imported in ExecutionRuntime
+    # Patch the repository imports where they are lazily imported in CalibrationRuntime
     monkeypatch.setattr(
         "qdash.repository.MongoExecutionLockRepository",
         MockExecutionLockRepository,
@@ -440,7 +440,7 @@ def mock_flow_session_deps(monkeypatch):
     )
 
 
-class TestExecutionRuntimeInitialization:
+class TestCalibrationRuntimeInitialization:
     """Owner and worker session initialization."""
 
     def test_owner_session_attributes(self, mock_flow_session_deps, mock_lock_repo):
@@ -504,7 +504,7 @@ class TestExecutionRuntimeInitialization:
 
     def test_unknown_task_default_is_rejected_before_any_session(self):
         with pytest.raises(ValueError, match="CheckRabbi"):
-            ExecutionRuntime(_settings(task_defaults={"CheckRabbi": {"run": {"shots": 1}}}))
+            CalibrationRuntime(_settings(task_defaults={"CheckRabbi": {"run": {"shots": 1}}}))
 
     def test_session_tags_reach_the_execution(self, mock_flow_session_deps, mock_lock_repo):
         session = _session(
@@ -764,7 +764,7 @@ class TestExecutionRuntimeInitialization:
         self, mock_flow_session_deps, monkeypatch
     ):
         """A long-lived Dask worker collects each MUX round's garbage once its backend is gone."""
-        from qdash.workflow.service._internal.runtime import worker as worker_module
+        from qdash.workflow.service._internal.runtime import runtime as runtime_module
 
         settings = _settings()
         spec = WorkerSpec(
@@ -773,7 +773,7 @@ class TestExecutionRuntimeInitialization:
             mux_mapping=LEGACY_MAPPING,
         )
         events: list[str] = []
-        monkeypatch.setattr(worker_module.gc, "collect", lambda: events.append("gc") or 0)
+        monkeypatch.setattr(runtime_module.gc, "collect", lambda: events.append("gc") or 0)
 
         with borrowed_session(spec, ["0"]) as session:
             backend = session.backend
@@ -798,7 +798,7 @@ class TestExecutionRuntimeInitialization:
         assert lock_repo.owner == session.execution_id
 
 
-class TestExecutionRuntimeParameterManagement:
+class TestCalibrationRuntimeParameterManagement:
     """Test parameter get/set operations."""
 
     def test_set_and_get_parameter(self, mock_flow_session_deps, mock_lock_repo, mock_user_repo):
@@ -912,7 +912,7 @@ def pipeline_execution_env(mock_flow_session_deps, monkeypatch):
     # Only the first claim adopts the API reservation; later steps mint their own IDs.
     claims = MagicMock(side_effect=["exec-reserved", *[None] * 9])
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.prefect_context.read_flow_run_id_from_context",
+        "qdash.workflow.service._internal.run_identity.read_flow_run_id_from_context",
         lambda: "flow-1",
     )
     monkeypatch.setattr(
@@ -1003,7 +1003,7 @@ def pipeline_execution_env(mock_flow_session_deps, monkeypatch):
     )
     runtime_mocks = {"record_stage_result": MagicMock()}
     monkeypatch.setattr(
-        ExecutionRuntime, "record_stage_result", runtime_mocks["record_stage_result"]
+        CalibrationRuntime, "record_stage_result", runtime_mocks["record_stage_result"]
     )
     # Publication and task finalization are module-level collaborators of the lifecycle.
     for collaborator in (
@@ -1070,7 +1070,7 @@ def test_pipeline_owns_one_execution_per_calibration_step(
         run_workers(plan=SimpleNamespace(step_id=invocation.step_id), session=self)
         return {qid: {"status": "success", "task_id": f"{name}-{qid}"} for qid in qids}
 
-    monkeypatch.setattr(ExecutionRuntime, "execute_task_batch", run_batch)
+    monkeypatch.setattr(CalibrationRuntime, "execute_task_batch", run_batch)
     # The batch path runs only qubit-level tasks that implement batch_run.
     check_task, fine_task = (
         ("CheckQubitSpectroscopy", "CheckControlAmplitude")
@@ -1531,9 +1531,9 @@ def test_pipeline_rejects_unplanned_targets_before_later_hardware_step(
     assert not pipeline_execution_env.lock.locked
 
 
-def _borrowing_worker(scope: Any, **overrides: Any) -> ExecutionRuntime:
+def _borrowing_worker(scope: Any, **overrides: Any) -> CalibrationRuntime:
     """A worker session of the reservation ``scope`` that has not opened a backend."""
-    return ExecutionRuntime(
+    return CalibrationRuntime(
         _settings(username="alice", chip_id="chip-1", project_id="project-1", **overrides),
         lease=WorkerLease(execution_id="child", reservation=ReservationScope.of(scope)),
         mux_mapping=MuxMapping.legacy(),
@@ -1704,8 +1704,8 @@ class TestAbortClassification:
         assert _is_external_termination(exc) is False
 
 
-def _build_abort_handling_session(mock_lock_repo, mock_user_repo) -> ExecutionRuntime:
-    """Build a ExecutionRuntime the same way TestRunPipelineFailureLogging does."""
+def _build_abort_handling_session(mock_lock_repo, mock_user_repo) -> CalibrationRuntime:
+    """Build a CalibrationRuntime the same way TestRunPipelineFailureLogging does."""
     return _session(
         execution_id="20240101-001",
         qids=["0"],
@@ -1714,7 +1714,7 @@ def _build_abort_handling_session(mock_lock_repo, mock_user_repo) -> ExecutionRu
 
 
 def _mock_terminal_handlers(
-    session: ExecutionRuntime, monkeypatch: pytest.MonkeyPatch
+    session: CalibrationRuntime, monkeypatch: pytest.MonkeyPatch
 ) -> tuple[MagicMock, MagicMock, MagicMock]:
     """Replace the three terminal handlers so the abort branch can be observed."""
     fail, cancel, abandon = MagicMock(), MagicMock(), MagicMock()
@@ -1845,7 +1845,7 @@ def test_worker_spec_inherits_every_measurement_setting(mock_flow_session_deps, 
     from qdash.common.execution_resources import resolve_execution_resource_scope
     from qdash.workflow.backends.adapters import resource_wiring_path
 
-    owner = ExecutionRuntime(
+    owner = CalibrationRuntime(
         _rerun_settings(), repositories=RuntimeRepositories(lock_repo=mock_lock_repo)
     )
     owner.execution_id = "exec-step"
@@ -1923,7 +1923,7 @@ def test_pipeline_steps_share_settings_except_their_metadata(pipeline_execution_
 
     monkeypatch.setattr(OneQubit, "execute", capture)
     base = _rerun_settings(github=GitHubPolicy.disabled())
-    session = ExecutionRuntime(
+    session = CalibrationRuntime(
         base,
         repositories=RuntimeRepositories(
             lock_repo=pipeline_execution_env.lock,
@@ -2017,7 +2017,7 @@ def public_run_env(pipeline_execution_env, monkeypatch):
 
 @pytest.mark.parametrize("outcome", ["completed", "failed", "cancelled"])
 def test_public_run_closes_every_execution_without_a_finish_call(public_run_env, outcome):
-    from qdash.workflow.service import CalibService
+    from qdash.workflow.service import CalibrationSession
     from qdash.workflow.service.steps import OneQubit
     from tests.qdash.workflow.context_helpers import granted_context
 
@@ -2035,16 +2035,16 @@ def test_public_run_closes_every_execution_without_a_finish_call(public_run_env,
         def execute(self, session, targets, ctx):
             return ctx
 
-    cal = CalibService.from_context(granted_context(project_id="project-1"), flow_name="run")
+    session = CalibrationSession.from_context(granted_context(project_id="project-1"))
     steps = [
         First(step_id="first", tasks=[TaskCall(name="CheckRabi")]),
         Last(step_id="last", tasks=[TaskCall(name="CheckRabi")]),
     ]
     if outcome == "completed":
-        cal.run(QubitTargets(["0"]), steps=steps)
+        session.run(QubitTargets(["0"]), steps=steps, name="run")
     else:
         with pytest.raises((RuntimeError, CancelledRun)):
-            cal.run(QubitTargets(["0"]), steps=steps)
+            session.run(QubitTargets(["0"]), steps=steps, name="run")
 
     assert [record.status for record in public_run_env.records] == ["completed", outcome]
     assert public_run_env.lock.locked is False
@@ -2052,7 +2052,7 @@ def test_public_run_closes_every_execution_without_a_finish_call(public_run_env,
 
 
 def test_public_run_leaves_a_terminated_execution_to_the_flow_hooks(public_run_env, monkeypatch):
-    from qdash.workflow.service import CalibService
+    from qdash.workflow.service import CalibrationSession
     from qdash.workflow.service.steps import OneQubit
     from tests.qdash.workflow.context_helpers import granted_context
 
@@ -2060,10 +2060,10 @@ def test_public_run_leaves_a_terminated_execution_to_the_flow_hooks(public_run_e
         raise TerminationSignal("SIGTERM")
 
     monkeypatch.setattr(OneQubit, "execute", terminated)
-    cal = CalibService.from_context(granted_context(project_id="project-1"))
+    session = CalibrationSession.from_context(granted_context(project_id="project-1"))
 
     with pytest.raises(TerminationSignal):
-        cal.run(QubitTargets(["0"]), steps=[OneQubit(tasks=[TaskCall(name="CheckRabi")])])
+        session.run(QubitTargets(["0"]), steps=[OneQubit(tasks=[TaskCall(name="CheckRabi")])])
 
     # Prefect's on_cancellation/on_crashed hooks record the outcome; the run
     # only releases its backend and reservation.

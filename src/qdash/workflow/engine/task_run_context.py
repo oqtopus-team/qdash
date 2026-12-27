@@ -1,4 +1,4 @@
-"""Build the per-call TaskContext that ExecutionRunner hands to one task run."""
+"""Build the per-call TaskRunContext that ExecutionRunner hands to one task run."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from qdash.common.mux_mapping import canonical_qid
 from qdash.datamodel.task import CalibDataModel
-from qdash.workflow.engine.task.context import TaskContext
+from qdash.workflow.engine.task.context import TaskRunContext
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -35,9 +35,9 @@ def scoped_calib_data(session_data: CalibDataModel, qids: list[str]) -> CalibDat
     )
 
 
-def build_execution_context(
+def build_task_run_context(
     config: CalibConfig,
-    session_context: TaskContext,
+    session_context: TaskRunContext,
     qids: list[str],
     upstream_id: str | None,
     *,
@@ -46,14 +46,14 @@ def build_execution_context(
     source_task_id: str | None,
     update_calibration_parameters: bool,
     last_task_id_by_qid: Mapping[str, str],
-) -> TaskContext:
-    """Create a fresh TaskContext for one call on ``qids``.
+) -> TaskRunContext:
+    """Create a fresh TaskRunContext for one call on ``qids``.
 
     It carries a copy of the session calibration data the call may read and chains each
     run to ``upstream_id``, or else to the qid's own previous run in
     ``last_task_id_by_qid``.
     """
-    exec_context = TaskContext(
+    exec_context = TaskRunContext(
         username=config.username,
         execution_id=config.execution_id,
         qids=qids,

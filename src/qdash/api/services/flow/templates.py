@@ -51,7 +51,6 @@ TEMPLATES_INDEX_FILENAME = "templates.json"
 PUBLIC_HELPER_FILES: frozenset[str] = frozenset(
     {
         "__init__.py",
-        "calib_service.py",
         "calibration_flow.py",
         "calibration_session.py",
         "context.py",

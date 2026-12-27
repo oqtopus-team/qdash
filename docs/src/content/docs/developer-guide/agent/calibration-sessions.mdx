@@ -19,7 +19,7 @@ carry `note.calibration_run_id`. Never infer membership from timestamps, names, 
 SDK callers create or open `qdash.sdk.CalibrationSession`, then pass shared targets and steps
 to `run()` or `submit()`. Workflow code uses `qdash.workflow.CalibrationSession.from_context()`;
 it participates in the enclosing flow run rather than creating a remote launch per call.
-The persisted group, public operation handle, and internal `ExecutionRuntime` have separate
+The persisted group, public operation handle, and internal `CalibrationRuntime` have separate
 responsibilities: only the runtime manages hardware reservations.
 
 Templates declare `@calibration_flow(session_name="Coherence check")`. The API reads this literal

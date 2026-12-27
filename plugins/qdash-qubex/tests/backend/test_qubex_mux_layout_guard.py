@@ -385,7 +385,7 @@ def test_runner_checks_a_resolved_mapping_before_saving_notes(
     experiment.assert_not_called()
 
 
-# ------------------------------------------------------------- ExecutionRuntime
+# ------------------------------------------------------------- CalibrationRuntime
 
 LIFECYCLE = "qdash.workflow.service._internal.runtime.execution_lifecycle"
 PIPELINE = "qdash.workflow.service._internal.pipeline_runner"
@@ -399,7 +399,7 @@ def _calib_session(
     lock_repo: MagicMock | None = None,
 ) -> tuple[Any, MagicMock]:
     """An owner session whose chip topology resolves to ``mapping``."""
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime, RuntimeRepositories
+    from qdash.workflow.service._internal.runtime import CalibrationRuntime, RuntimeRepositories
     from qdash.workflow.service._internal.settings import GitHubPolicy, RuntimeSettings
 
     runner = MagicMock()
@@ -409,7 +409,7 @@ def _calib_session(
     monkeypatch.setattr(f"{LIFECYCLE}.ExecutionRunner", runner)
     monkeypatch.setattr(f"{LIFECYCLE}.GitHubIntegration", MagicMock())
     monkeypatch.setattr(f"{TOPOLOGY}.resolve_chip_mux_mapping", lambda project_id, chip_id: mapping)
-    session = ExecutionRuntime(
+    session = CalibrationRuntime(
         RuntimeSettings(
             username="alice",
             chip_id="chip-1",

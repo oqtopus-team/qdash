@@ -5,7 +5,6 @@ Main API:
     calibration_flow: Prefect ``@flow`` with QDash's terminal hooks and a session name
     CalibContext: The checked user, chip and project of a run
     resolve_calib_context: Resolve a CalibContext
-    CalibService: Legacy entry point, kept for saved flows
     generate_execution_id: Generate unique execution IDs
 
 Targets and steps:
@@ -51,7 +50,6 @@ Example:
 
 from qdash.datamodel.task_call import TaskCall
 from qdash.repository.execution_id import generate_execution_id
-from qdash.workflow.service.calib_service import CalibService
 from qdash.workflow.service.calibration_flow import calibration_flow
 from qdash.workflow.service.calibration_session import CalibrationSession
 from qdash.workflow.service.context import (
@@ -91,7 +89,6 @@ __all__ = [
     # === High-level API ===
     "CalibContext",
     "CalibContextError",
-    "CalibService",
     "CalibrationSession",
     "CalibrationStep",
     "ConfigFileType",

@@ -122,8 +122,3 @@ def test_real_prefect_runs_the_step_and_loads_the_registered_entrypoint() -> Non
         "path": None,
         "pull_steps": pull_steps,
     }
-    assert observed["update"] == {
-        "entrypoint": "my_flow.py:f",
-        "path": None,
-        "pull_steps": pull_steps,
-    }

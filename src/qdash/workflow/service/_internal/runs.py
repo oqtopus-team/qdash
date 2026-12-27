@@ -1,9 +1,8 @@
 """Entry points that build typed runtime settings and run them.
 
-Every route into a calibration goes through here: ``CalibrationSession.run`` (and
-the legacy ``CalibService.run``), the declarative pipeline flow and the single-task
-executor. Each builds one :class:`RuntimeSettings` and hands it to an
-:class:`ExecutionRuntime` that owns the
+Every route into a calibration goes through here: ``CalibrationSession.run``, the
+declarative pipeline flow and the single-task executor. Each builds one
+:class:`RuntimeSettings` and hands it to an :class:`CalibrationRuntime` that owns the
 whole lifecycle, so no caller finishes, fails or cancels an Execution itself.
 """
 
@@ -19,8 +18,8 @@ from qdash.workflow.engine.task_parameters import (
     UPDATE_CALIBRATION_PARAMETERS,
     normalize_default_run_parameters,
 )
-from qdash.workflow.service._internal.prefect_context import flow_run_context
-from qdash.workflow.service._internal.runtime import ExecutionRuntime, RuntimeRepositories
+from qdash.workflow.service._internal.run_identity import flow_run_context
+from qdash.workflow.service._internal.runtime import CalibrationRuntime, RuntimeRepositories
 from qdash.workflow.service._internal.settings import (
     GitHubPolicy,
     RuntimeSettings,
@@ -190,7 +189,7 @@ def run_calibration_with_runtime(
     *,
     repositories: RuntimeRepositories | None = None,
     approved_plan: ApprovedPlanCheck | None = None,
-) -> tuple[PipelineResultsDict, ExecutionRuntime]:
+) -> tuple[PipelineResultsDict, CalibrationRuntime]:
     """:func:`run_calibration`, also returning the runtime that ran it.
 
     The runtime's ``run_identity`` and ``run_execution_ids`` name the persisted run and
@@ -203,7 +202,7 @@ def run_calibration_with_runtime(
     from qdash.workflow.service._internal.pipeline_runner import run_pipeline
 
     targets, pipeline_steps = override_pipeline(targets, steps, read_target_override())
-    runtime = ExecutionRuntime(settings, repositories=repositories)
+    runtime = CalibrationRuntime(settings, repositories=repositories)
     if approved_plan is None:
         return run_pipeline(runtime, targets, pipeline_steps), runtime
     return run_pipeline(runtime, targets, pipeline_steps, approved_plan=approved_plan), runtime
@@ -230,7 +229,7 @@ def run_single_task(
     if mode is not None:
         settings = settings.with_configuration_mode(mode)
 
-    session = ExecutionRuntime(settings, repositories=repositories)
+    session = CalibrationRuntime(settings, repositories=repositories)
     with session.owned_execution([qid]):
         if reconfigure:
             # Pass the control on the call so a backend without Configure still

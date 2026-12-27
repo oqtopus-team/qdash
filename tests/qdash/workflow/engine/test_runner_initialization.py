@@ -41,7 +41,7 @@ def test_backend_initialization_failure_is_persisted(monkeypatch, skip_execution
     monkeypatch.setattr(runner, "_create_directories", MagicMock())
     monkeypatch.setattr(runner, "_create_history_recorder", lambda: None)
     monkeypatch.setattr("qdash.workflow.engine.runner.get_run_logger", MagicMock())
-    monkeypatch.setattr("qdash.workflow.engine.runner.TaskContext", MagicMock())
+    monkeypatch.setattr("qdash.workflow.engine.runner.TaskRunContext", MagicMock())
     monkeypatch.setattr(ExecutionRecord, "create", lambda **kwargs: record)
     error = ConnectionError("Instrument connection failed")
     backend = MagicMock()
@@ -98,7 +98,7 @@ def test_delegating_session_keeps_execution_without_connecting_backend(monkeypat
     monkeypatch.setattr(runner, "_create_directories", MagicMock())
     monkeypatch.setattr(runner, "_create_history_recorder", lambda: None)
     monkeypatch.setattr("qdash.workflow.engine.runner.get_run_logger", MagicMock())
-    monkeypatch.setattr("qdash.workflow.engine.runner.TaskContext", MagicMock())
+    monkeypatch.setattr("qdash.workflow.engine.runner.TaskRunContext", MagicMock())
     monkeypatch.setattr(ExecutionRecord, "create", lambda **kwargs: record)
     backend = MagicMock()
     backend.name = "qubex"
@@ -164,7 +164,7 @@ def _initialize_with(monkeypatch, backend: BaseBackend) -> MagicMock:
     monkeypatch.setattr(runner, "_create_directories", MagicMock())
     monkeypatch.setattr(runner, "_create_history_recorder", lambda: None)
     monkeypatch.setattr("qdash.workflow.engine.runner.get_run_logger", lambda: run_logger)
-    monkeypatch.setattr("qdash.workflow.engine.runner.TaskContext", MagicMock())
+    monkeypatch.setattr("qdash.workflow.engine.runner.TaskRunContext", MagicMock())
     monkeypatch.setattr(runner, "_create_backend", lambda: backend)
     monkeypatch.setattr(adapters, "iter_backend_specs", tuple)
 

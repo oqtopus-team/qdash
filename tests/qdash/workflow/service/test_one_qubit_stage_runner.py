@@ -12,7 +12,7 @@ from qdash.workflow.engine.scheduler.one_qubit_types import (
     OneQubitStageInfo,
 )
 from qdash.workflow.service._internal.one_qubit_stage_runner import OneQubitStageRunner
-from qdash.workflow.service._internal.runtime import ExecutionRuntime
+from qdash.workflow.service._internal.runtime import CalibrationRuntime
 from qdash.workflow.service._internal.settings import RuntimeSettings, WorkerLease, WorkerSpec
 from qdash.workflow.service._internal.types import CallResultDict
 
@@ -21,9 +21,9 @@ def _plan(*calls: TaskCall) -> StepCalls:
     return StepCalls(step_id="spectroscopy", calls=normalize_calls(calls))
 
 
-def _session(backend_name: str = "qubex") -> ExecutionRuntime:
+def _session(backend_name: str = "qubex") -> CalibrationRuntime:
     return cast(
-        "ExecutionRuntime",
+        "CalibrationRuntime",
         SimpleNamespace(
             username="alice",
             chip_id="144Q-test",
@@ -152,7 +152,7 @@ class FakeBatchSession:
 
 def test_execute_simultaneous_spectroscopy_schedule_batches_current_session() -> None:
     session = FakeBatchSession()
-    runner = OneQubitStageRunner(cast("ExecutionRuntime", session))
+    runner = OneQubitStageRunner(cast("CalibrationRuntime", session))
     schedule = _batch_schedule(["0", "4"], ["1", "5"])
 
     result = runner.execute_simultaneous_spectroscopy_schedule(
@@ -171,7 +171,7 @@ def test_execute_simultaneous_spectroscopy_schedule_batches_current_session() ->
 
 def test_batch_repeats_a_call_per_batch_and_stops_only_the_failed_qubit() -> None:
     session = FakeBatchSession(failures={"coarse": {"0"}})
-    runner = OneQubitStageRunner(cast("ExecutionRuntime", session))
+    runner = OneQubitStageRunner(cast("CalibrationRuntime", session))
     schedule = _batch_schedule(["0", "4"])
 
     result = runner.execute_simultaneous_spectroscopy_schedule(
@@ -281,6 +281,6 @@ def test_step_preflight_rejects_a_mux_level_simultaneous_spectroscopy_plan(
     for step in (bad, ok):
         monkeypatch.setattr(step, "step_calls", lambda _session, step=step: _plan(*step.tasks))
 
-    ok.preflight(cast("ExecutionRuntime", session))
+    ok.preflight(cast("CalibrationRuntime", session))
     with pytest.raises(ValueError, match=r"CheckResonatorQubitMapping\): task is MUX-level"):
-        bad.preflight(cast("ExecutionRuntime", session))
+        bad.preflight(cast("CalibrationRuntime", session))

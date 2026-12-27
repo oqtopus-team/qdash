@@ -20,9 +20,8 @@ from qdash.workflow.engine.task_parameters import (
     task_settings_from_task_details,
     validate_task_names,
 )
-from qdash.workflow.service._internal.runtime import ExecutionRuntime
+from qdash.workflow.service._internal.runtime import CalibrationRuntime
 from qdash.workflow.service._internal.settings import RuntimeSettings
-from qdash.workflow.service.calib_service import CalibService
 from qdash_qubex.tasks.one_qubit_coarse.check_adaptive_chevron import (
     CheckAdaptiveChevron,
 )
@@ -376,14 +375,6 @@ class TestLegacyTaskRunParameters:
 
 
 class TestPerTaskDefaultsAreInternal:
-    @pytest.mark.parametrize("name", ["task_parameters", "task_run_parameters", "_task_defaults"])
-    def test_calib_service_rejects_per_task_defaults_with_task_call_guidance(
-        self, name: str
-    ) -> None:
-        options: dict[str, Any] = {name: {"CheckRabi": {"run": {"shots": 256}}}}
-        with pytest.raises(TypeError, match=rf"{name}: set run, input and .* on each TaskCall"):
-            CalibService("alice", "chip-1", **options)
-
     def test_bundled_templates_do_not_pass_deprecated_task_settings(self) -> None:
         from pathlib import Path
 
@@ -407,7 +398,7 @@ class TestPerTaskDefaultsAreInternal:
             task_defaults={"CheckRabi": {"run": {"shots": 256}}},
         )
 
-        assert ExecutionRuntime(settings).task_parameters == {
+        assert CalibrationRuntime(settings).task_parameters == {
             "CheckRabi": {"run": {"shots": {"value": 256}}, "input": {}}
         }
         assert not [w for w in recwarn if issubclass(w.category, DeprecationWarning)]
@@ -481,7 +472,7 @@ class TestValidateTaskNames:
 
     def test_session_rejects_misspelled_task_before_starting(self) -> None:
         with pytest.raises(ValueError, match="did you mean 'CheckRabi'"):
-            ExecutionRuntime(
+            CalibrationRuntime(
                 RuntimeSettings(
                     username="alice",
                     chip_id="chip-1",

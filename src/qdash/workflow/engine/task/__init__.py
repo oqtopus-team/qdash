@@ -5,7 +5,7 @@ with proper state management, validation, and persistence.
 
 Components
 ----------
-TaskContext
+TaskRunContext
     Container for task execution state and results.
     Holds task_result (qubit/coupling/global tasks), calib_data,
     for an execution session.
@@ -48,7 +48,7 @@ State Transitions
 
 Usage Example
 -------------
->>> from qdash.workflow.engine.task import TaskContext, TaskExecutor, TaskStateManager
+>>> from qdash.workflow.engine.task import TaskRunContext, TaskExecutor, TaskStateManager
 >>> state_manager = TaskStateManager(task_result, calib_data)
 >>> executor = TaskExecutor(
 ...     state_manager=state_manager,
@@ -71,7 +71,7 @@ FidelityValidationError
 """
 
 from qdash.plugin_sdk import TaskType, TaskTypes
-from qdash.workflow.engine.task.context import TaskContext
+from qdash.workflow.engine.task.context import TaskRunContext
 from qdash.workflow.engine.task.executor import TaskExecutor
 from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
 from qdash.workflow.engine.task.result_processor import (
@@ -87,11 +87,11 @@ __all__ = [
     "FidelityValidationError",
     "R2ValidationError",
     "ResultSaver",
-    "TaskContext",
     "TaskExecutionError",
     "TaskExecutor",
     "TaskHistoryRecorder",
     "TaskResultProcessor",
+    "TaskRunContext",
     "TaskStateManager",
     "TaskType",
     "TaskTypes",

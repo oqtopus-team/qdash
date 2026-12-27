@@ -170,7 +170,7 @@ def test_invalid_overrides_stop_the_run_before_a_session_exists(monkeypatch):
         flow_run=SimpleNamespace(context={TARGET_CONTEXT_KEY: SELECTED.model_dump()})
     )
     created = MagicMock()
-    monkeypatch.setattr(runs, "ExecutionRuntime", created)
+    monkeypatch.setattr(runs, "CalibrationRuntime", created)
     settings = RuntimeSettings(
         username="user", chip_id="chip", project_id="project", backend_name="qubex_emulator"
     )

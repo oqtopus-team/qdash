@@ -1,4 +1,4 @@
-"""Build the Execution an ``ExecutionRuntime`` opens: runner config or history only."""
+"""Build the Execution an ``CalibrationRuntime`` opens: runner config or history only."""
 
 from __future__ import annotations
 

@@ -36,7 +36,7 @@ class CalibConfig:
         enable_provenance_tracking: Whether to track data provenance for lineage
         connect_backend: Whether to connect hardware during session initialization
         configuration_mode: Control layout for the session. ``None`` leaves the
-            choice to the backend; ``ExecutionRuntime`` fills in the backend's
+            choice to the backend; ``CalibrationRuntime`` fills in the backend's
             ``SessionModeCapability.default_mode`` so its workers inherit one value.
         backend_options: Backend-specific session settings. They reach the
             backend as ``backend_options`` in its session config, merged over

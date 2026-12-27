@@ -168,7 +168,7 @@ export function registerFlowAuthoringTools(
       "Save a calibration flow (Python, decorated with @calibration_flow) as a QDash workflow: writes the file, formats it, registers its Prefect deployment, and records it in the project. Saving an existing name replaces that flow. Confirmation-gated write operation: the flow runs later on the workflow worker with hardware access. Start from a template (qdash_query flow_templates / flow_template) or an existing flow (qdash_get_flow).",
     promptSnippet: "Save a calibration flow the user asked you to write as a QDash workflow",
     promptGuidelines: [
-      "Before qdash_save_flow, read a template or the existing flow and keep its structure: the @calibration_flow function (with a literal session_name), the explicit resolve_calib_context and CalibrationSession.from_context, and session.run(targets=..., steps=...) with qdash.calibration targets and steps. Do not write CalibService in new flows.",
+      "Before qdash_save_flow, read a template or the existing flow and keep its structure: the @calibration_flow function (with a literal session_name), the explicit resolve_calib_context and CalibrationSession.from_context, and session.run(targets=..., steps=...) with qdash.calibration targets and steps.",
       "Show the user the whole code and say which chip it is for; the save is confirmation-gated and replaces a flow of the same name.",
       "Saving does not run the flow. Do not run it unless the user asks.",
     ],

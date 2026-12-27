@@ -1,4 +1,4 @@
-"""The hardware reservation and Execution identity an ``ExecutionRuntime`` holds.
+"""The hardware reservation and Execution identity an ``CalibrationRuntime`` holds.
 
 An owner adopts the Execution the API scheduled for its flow run (or mints a new
 one), reserves the hardware its plan needs under a lock owner that stays the same

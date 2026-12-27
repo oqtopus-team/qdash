@@ -22,11 +22,11 @@ from tests.qdash.workflow.task_call_helpers import names, settings
 full_module = importlib.import_module("qdash_qubex.templates.full_calibration")
 
 
-FakeCalibService = fake_session_class()
+FakeSession = fake_session_class()
 
 
 def test_full_calibration_passes_template_task_lists(monkeypatch) -> None:
-    install_fake_session(monkeypatch, full_module, FakeCalibService)
+    install_fake_session(monkeypatch, full_module, FakeSession)
 
     result = full_module.full_calibration(username="alice", chip_id="64Q", mux_ids=[0])
 
@@ -55,7 +55,7 @@ def test_full_calibration_passes_template_task_lists(monkeypatch) -> None:
 
 
 def test_full_calibration_requires_explicit_mux_ids(monkeypatch) -> None:
-    install_fake_session(monkeypatch, full_module, FakeCalibService)
+    install_fake_session(monkeypatch, full_module, FakeSession)
 
     with pytest.raises(ValueError, match="mux_ids is required"):
         full_module.full_calibration(username="alice", chip_id="64Q")
@@ -89,7 +89,7 @@ MEASUREMENT_INTERVALS = {
 
 
 def test_full_calibration_sets_durations_on_every_pulse_call(monkeypatch) -> None:
-    install_fake_session(monkeypatch, full_module, FakeCalibService)
+    install_fake_session(monkeypatch, full_module, FakeSession)
 
     result = full_module.full_calibration(username="alice", chip_id="64Q", mux_ids=[0])
 

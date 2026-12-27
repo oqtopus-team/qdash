@@ -4,7 +4,7 @@ The worker serves one work pool: ``--pool`` or ``QDASH_WORK_POOL``, ``user-flows
 default. Its role, ``--role`` or ``QDASH_WORKER_ROLE``, decides what it sets up first:
 
 - ``default``: the main worker, on ``user-flows-pool`` only. It creates the pool, registers
-  every system flow, relocates legacy saved-flow deployments, and sets up the automations.
+  every system flow, and sets up the automations.
 - ``backend`` (or ``--backend-only``): a worker for a backend's own ``work_pool`` in
   ``config/app/plugins.yaml``, which can run in a separate virtual environment or container.
   It creates its pool and registers only the system flows that run a backend on it.
@@ -211,9 +211,6 @@ def _run_setup(role: str, work_pool: str) -> None:
         return
     subprocess.run([sys.executable, "setup_work_pool.py"], check=True, **options)
     subprocess.run([sys.executable, "register_system_flows.py"], check=True, **options)
-    # Point deployments of flows saved before sources moved to MongoDB at the pull step.
-    # It logs and continues on any failure, so it never blocks the worker from starting.
-    subprocess.run([sys.executable, "relocate_user_flow_deployments.py"], check=False, **options)
     subprocess.run([sys.executable, "setup_automations.py"], check=True, **options)
 
 

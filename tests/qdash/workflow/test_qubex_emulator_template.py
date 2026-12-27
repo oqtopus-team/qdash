@@ -23,7 +23,7 @@ emulator_template = importlib.import_module("qdash_qubex_emulator.templates.qube
 
 
 @pytest.fixture(autouse=True)
-def recording_calib_service(monkeypatch: pytest.MonkeyPatch) -> None:
+def recording_session(monkeypatch: pytest.MonkeyPatch) -> None:
     install_fake_session(monkeypatch, emulator_template)
 
 

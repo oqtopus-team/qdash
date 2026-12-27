@@ -24,11 +24,11 @@ from tests.qdash.workflow.task_call_helpers import effective_settings
 batch_module = importlib.import_module("qdash_qubex.templates.one_qubit_batch")
 one_qubit_module = importlib.import_module("qdash_qubex.templates.one_qubit")
 
-FakeCalibService = fake_session_class()
+FakeSession = fake_session_class()
 
 
 def _run(monkeypatch: pytest.MonkeyPatch, module: Any, function: str, **kwargs: Any) -> Any:
-    install_fake_session(monkeypatch, module, FakeCalibService)
+    install_fake_session(monkeypatch, module, FakeSession)
     return getattr(module, function)(username="alice", chip_id="64Q", **kwargs)
 
 

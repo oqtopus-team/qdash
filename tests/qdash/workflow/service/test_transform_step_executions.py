@@ -40,7 +40,7 @@ from tests.qdash.workflow.service.test_calib_session import (  # noqa: F401 - fi
 )
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import CalibrationRuntime
 
 
 def _check_result(statuses: dict[str, str], metrics: dict[str, dict[str, float]] | None = None):
@@ -104,7 +104,7 @@ class RaiseInTransform(TransformStep):
         raise self.exc
 
 
-def _owner(env: Any, **overrides: Any) -> ExecutionRuntime:
+def _owner(env: Any, **overrides: Any) -> CalibrationRuntime:
     return _session(
         username="alice",
         chip_id="chip-1",

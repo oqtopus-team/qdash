@@ -15,11 +15,11 @@ from tests.qdash.workflow.task_call_helpers import call_ids, effective_settings,
 one_qubit_module = importlib.import_module("qdash_qubex.templates.one_qubit")
 
 
-FakeCalibService = fake_session_class()
+FakeSession = fake_session_class()
 
 
 def test_one_qubit_template_uses_explicit_qids(monkeypatch) -> None:
-    install_fake_session(monkeypatch, one_qubit_module, FakeCalibService)
+    install_fake_session(monkeypatch, one_qubit_module, FakeSession)
 
     result = one_qubit_module.one_qubit(
         username="alice",
@@ -32,7 +32,7 @@ def test_one_qubit_template_uses_explicit_qids(monkeypatch) -> None:
 
 
 def test_one_qubit_template_prefers_mux_ids(monkeypatch) -> None:
-    install_fake_session(monkeypatch, one_qubit_module, FakeCalibService)
+    install_fake_session(monkeypatch, one_qubit_module, FakeSession)
 
     result = one_qubit_module.one_qubit(
         username="alice",
@@ -46,7 +46,7 @@ def test_one_qubit_template_prefers_mux_ids(monkeypatch) -> None:
 
 
 def test_one_qubit_template_requires_explicit_targets(monkeypatch) -> None:
-    install_fake_session(monkeypatch, one_qubit_module, FakeCalibService)
+    install_fake_session(monkeypatch, one_qubit_module, FakeSession)
 
     with pytest.raises(ValueError, match="mux_ids or qids is required"):
         one_qubit_module.one_qubit(username="alice", chip_id="64Q")
@@ -58,7 +58,7 @@ def test_one_qubit_template_passes_template_task_lists(monkeypatch) -> None:
     coarse_one_module = importlib.import_module("qdash_qubex.templates.coarse_one")
     fine_one_module = importlib.import_module("qdash_qubex.templates.fine_one")
     for module in (one_qubit_module, coarse_one_module, fine_one_module):
-        install_fake_session(monkeypatch, module, FakeCalibService)
+        install_fake_session(monkeypatch, module, FakeSession)
 
     result = one_qubit_module.one_qubit(username="alice", chip_id="64Q", mux_ids=[0])
     coarse_step = coarse_one_module.coarse_one(username="alice", chip_id="64Q", mux_ids=[0])[
@@ -98,7 +98,7 @@ MEASUREMENT_INTERVALS = {
 
 @pytest.mark.parametrize("check_only", [False, True])
 def test_one_qubit_template_sets_durations_on_every_pulse_call(monkeypatch, check_only) -> None:
-    install_fake_session(monkeypatch, one_qubit_module, FakeCalibService)
+    install_fake_session(monkeypatch, one_qubit_module, FakeSession)
 
     result = one_qubit_module.one_qubit(
         username="alice", chip_id="64Q", mux_ids=[0], check_only=check_only
@@ -136,7 +136,7 @@ def test_one_qubit_template_sets_durations_on_every_pulse_call(monkeypatch, chec
 
 @pytest.mark.parametrize("check_only", [False, True])
 def test_one_qubit_template_check_calibrates_and_checks_all_pulses(monkeypatch, check_only) -> None:
-    install_fake_session(monkeypatch, one_qubit_module, FakeCalibService)
+    install_fake_session(monkeypatch, one_qubit_module, FakeSession)
 
     result = one_qubit_module.one_qubit(
         username="alice", chip_id="64Q", mux_ids=[0], check_only=check_only
@@ -170,8 +170,8 @@ def test_fine_one_optimizes_readout_before_classification_in_fine_tune_stage(
     from qdash.workflow.service.steps import OneQubit
 
     fine_one_module = importlib.import_module("qdash_qubex.templates.fine_one")
-    install_fake_session(monkeypatch, fine_one_module, FakeCalibService)
-    install_fake_session(monkeypatch, one_qubit_module, FakeCalibService)
+    install_fake_session(monkeypatch, fine_one_module, FakeSession)
+    install_fake_session(monkeypatch, one_qubit_module, FakeSession)
     result = fine_one_module.fine_one(
         username="alice",
         chip_id="64Q",
@@ -255,14 +255,14 @@ def test_fine_one_optimizes_readout_before_classification_in_fine_tune_stage(
 
 def test_fine_one_requires_explicit_targets(monkeypatch) -> None:
     fine_one_module = importlib.import_module("qdash_qubex.templates.fine_one")
-    install_fake_session(monkeypatch, fine_one_module, FakeCalibService)
+    install_fake_session(monkeypatch, fine_one_module, FakeSession)
     with pytest.raises(ValueError, match="mux_ids or qids is required"):
         fine_one_module.fine_one(username="alice", chip_id="64Q")
 
 
 def test_fine_one_names_every_call_after_its_round(monkeypatch) -> None:
     fine_one_module = importlib.import_module("qdash_qubex.templates.fine_one")
-    install_fake_session(monkeypatch, fine_one_module, FakeCalibService)
+    install_fake_session(monkeypatch, fine_one_module, FakeSession)
 
     result = fine_one_module.fine_one(username="alice", chip_id="64Q", qids=["0"])
 

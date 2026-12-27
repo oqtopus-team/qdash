@@ -249,7 +249,6 @@ extend-immutable-calls = [
 "bunnet".msg = "Import ODM primitives from qdash.dbmodel.odm instead of bunnet directly."
 
 [tool.ruff.lint.per-file-ignores]
-"src/qdash/workflow/service/calib_service.py" = ["E402"]  # Circular import avoidance
 "src/qdash/api/routers/*.py" = ["TC001"]  # FastAPI dependency annotations need runtime imports
 "src/qdash/api/routers/auth.py" = ["S106"]  # "bearer" is standard token type
 "src/qdash/api/schemas/auth.py" = ["S105"]  # "bearer" is standard OAuth token type

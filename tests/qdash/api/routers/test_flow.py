@@ -991,15 +991,13 @@ class TestFlowFormat:
 
 
 MANUAL_FLOW = """
-from qdash.workflow import TaskCall
-from qdash.workflow.service import CalibService
-from qdash.workflow.service.steps import OneQubit
-from qdash.workflow.service.targets import QubitTargets
+from qdash.calibration import OneQubit, QubitTargets, TaskCall
+from qdash.workflow import CalibrationSession, resolve_calib_context
 
 
 def run_manual(username, chip_id):
-    cal = CalibService(username, chip_id)
-    return cal.run(
+    session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))
+    return session.run(
         QubitTargets(["0", "8"]),
         steps=[
             OneQubit(

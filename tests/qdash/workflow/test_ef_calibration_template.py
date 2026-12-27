@@ -23,12 +23,12 @@ if TYPE_CHECKING:
 ef_calibration_module = importlib.import_module("qdash_qubex.templates.ef_calibration")
 
 
-FakeCalibService = fake_session_class()
+FakeSession = fake_session_class()
 
 
 @pytest.fixture(autouse=True)
 def fake_calibration_service(monkeypatch: pytest.MonkeyPatch) -> None:
-    install_fake_session(monkeypatch, ef_calibration_module, FakeCalibService)
+    install_fake_session(monkeypatch, ef_calibration_module, FakeSession)
 
 
 def test_ef_calibration_runs_expected_tasks_in_one_synchronized_step() -> None:

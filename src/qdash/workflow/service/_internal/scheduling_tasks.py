@@ -33,7 +33,7 @@ from prefect import get_run_logger, task
 
 # Runtime imports: Prefect resolves the annotations of the flows defined here.
 from qdash.datamodel.task_call import StepCalls  # noqa: TC001
-from qdash.workflow.engine.task_runner import CACHE_POLICY_NO_CACHE
+from qdash.workflow.engine.prefect_tasks import CACHE_POLICY_NO_CACHE
 from qdash.workflow.service._internal.call_runner import (
     aborts_batch_retry,
     chunk_failure_results,
@@ -62,7 +62,7 @@ from qdash.workflow.service._internal.types import (  # noqa: TC001
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
 
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import CalibrationRuntime
     from qdash.workflow.service._internal.runtime_protocol import StepRuntime
 
 _T = TypeVar("_T")
@@ -112,7 +112,7 @@ def _execution_fences(count: int) -> Generator[list[str], None, None]:
 def _run_in_task_session(
     worker: WorkerSpec,
     qids: list[str],
-    body: Callable[[ExecutionRuntime, Any], _T],
+    body: Callable[[CalibrationRuntime, Any], _T],
 ) -> _T:
     """Run ``body(session, logger)`` inside a Prefect task, in a worker session for ``qids``.
 

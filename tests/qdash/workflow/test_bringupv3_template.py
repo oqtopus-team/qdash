@@ -23,7 +23,7 @@ from tests.qdash.workflow.calibration_session_fake import (
 bringupv3_module = importlib.import_module("qdash_qubex.templates.bringupv3")
 bringupv2_module = importlib.import_module("qdash_qubex.templates.bringupv2")
 
-FakeCalibService = fake_session_class()
+FakeSession = fake_session_class()
 
 
 def test_bringupv3_runs_the_bringupv2_tasks_in_their_order() -> None:
@@ -44,7 +44,7 @@ def test_bringupv3_runs_the_bringupv2_tasks_in_their_order() -> None:
 def test_bringupv3_builds_a_single_batch_step(
     monkeypatch: pytest.MonkeyPatch, value: int | None
 ) -> None:
-    install_fake_session(monkeypatch, bringupv3_module, FakeCalibService)
+    install_fake_session(monkeypatch, bringupv3_module, FakeSession)
     flow = bringupv3_module.bringupv3
     muxes = [6, 8, 9, 10, 15, 16, 21, 22, 27]
     result = (
@@ -68,7 +68,7 @@ def test_bringupv3_builds_a_single_batch_step(
 
 
 def test_bringupv3_rejects_a_non_positive_worker_cap(monkeypatch: pytest.MonkeyPatch) -> None:
-    install_fake_session(monkeypatch, bringupv3_module, FakeCalibService)
+    install_fake_session(monkeypatch, bringupv3_module, FakeSession)
 
     with pytest.raises(ValueError, match="max_parallel_workers"):
         bringupv3_module.bringupv3(
@@ -80,7 +80,7 @@ def test_bringupv3_rejects_a_non_positive_worker_cap(monkeypatch: pytest.MonkeyP
 def test_bringupv3_has_no_mode_or_chunk_size_parameter(
     monkeypatch: pytest.MonkeyPatch, removed: str
 ) -> None:
-    install_fake_session(monkeypatch, bringupv3_module, FakeCalibService)
+    install_fake_session(monkeypatch, bringupv3_module, FakeSession)
     # Untyped, because the call passes a parameter the flow signature does not declare.
     flow: Any = bringupv3_module.bringupv3
 
@@ -89,7 +89,7 @@ def test_bringupv3_has_no_mode_or_chunk_size_parameter(
 
 
 def test_bringupv3_requires_explicit_mux_ids(monkeypatch: pytest.MonkeyPatch) -> None:
-    install_fake_session(monkeypatch, bringupv3_module, FakeCalibService)
+    install_fake_session(monkeypatch, bringupv3_module, FakeSession)
 
     with pytest.raises(ValueError, match="mux_ids is required"):
         bringupv3_module.bringupv3(username="alice", chip_id="144Q")
