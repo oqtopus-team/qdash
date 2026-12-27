@@ -16,7 +16,7 @@ import pytest
 from typing_extensions import override
 
 from qdash.runtime import console as ui
-from qdash.runtime import local, local_mongo
+from qdash.runtime import local, local_env, local_mongo
 from qdash.runtime.bootstrap import AdminCredentials, write_admin_credentials
 from qdash.runtime.instance import InstanceLayout, read_state
 from qdash.runtime.local import LocalOptions, Plan, Ports
@@ -994,6 +994,57 @@ def test_the_worker_output_log_leaves_worker_log_to_the_worker(tmp_path: Path) -
     assert isinstance(worker, ServiceSpec)
     assert worker.log_name == "worker-stdout.log"
     assert "worker.log" not in [step.log_name for step in steps]
+
+
+@pytest.mark.parametrize("inherited", [None, "", "  "])
+def test_only_the_worker_gets_the_compose_worker_defaults(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inherited: str | None
+) -> None:
+    for name in local_env.WORKER_DEFAULT_ENV:
+        if inherited is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, inherited)
+    steps = local.build_steps(_plan(tmp_path), ServerOptions(), LocalOptions())
+    for step in steps:
+        given = {name: step.env.get(name) for name in local_env.WORKER_DEFAULT_ENV}
+        if step.name == "QDash worker":
+            assert given == {
+                "OMP_NUM_THREADS": "1",
+                "OPENBLAS_NUM_THREADS": "1",
+                "MKL_NUM_THREADS": "1",
+                "NUMEXPR_NUM_THREADS": "1",
+                "QDASH_MONGO_MAX_POOL_SIZE": "10",
+                "QDASH_MAX_PARALLEL_WORKERS": "16",
+                "QDASH_SKIP_FIGURE_PNG_EXPORT": "false",
+            }
+        else:
+            assert set(given.values()) == {inherited}, step.name
+
+
+def test_explicit_worker_settings_win_over_the_defaults(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in local_env.WORKER_DEFAULT_ENV:
+        monkeypatch.delenv(name, raising=False)
+    explicit = {
+        "OMP_NUM_THREADS": "4",
+        "QDASH_MAX_PARALLEL_WORKERS": "4",
+        "QDASH_SKIP_FIGURE_PNG_EXPORT": "true",
+    }
+    for name, value in explicit.items():
+        monkeypatch.setenv(name, value)
+    steps = local.build_steps(_plan(tmp_path), ServerOptions(), LocalOptions())
+    worker = next(step for step in steps if step.name == "QDash worker")
+    expected = {**local_env.WORKER_DEFAULT_ENV, **explicit}
+    assert {name: worker.env[name] for name in expected} == expected
+
+
+def test_worker_env_leaves_its_argument_untouched() -> None:
+    given = {"PATH": "/bin", "OMP_NUM_THREADS": ""}
+    env = local_env.worker_env(given)
+    assert given == {"PATH": "/bin", "OMP_NUM_THREADS": ""}
+    assert env == {"PATH": "/bin", **local_env.WORKER_DEFAULT_ENV}
 
 
 def test_the_services_table_lists_what_the_instance_does_not_serve(

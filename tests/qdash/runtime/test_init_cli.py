@@ -160,11 +160,12 @@ def test_scaffold_creates_and_reports_every_config_location(tmp_path: Path, back
     override, tree = home / "config.d", home / "data" / "plugins" / "qubex"
 
     assert status == EXIT_OK, err
-    for directory in ("domain/topologies", "agent", "plugins"):
+    for directory in ("app", "domain/topologies", "agent", "plugins"):
         assert (override / directory).is_dir()
         assert f"created     {override / directory}\n" in out
-    assert f"Settings: {home / '.env'}\n" in out
-    assert f"Topologies: {override / 'domain/topologies'}\n" in out
+    assert f"Settings:     {home / '.env'}\n" in out
+    assert f"App config:   {override / 'app'}\n" in out
+    assert f"Topologies:   {override / 'domain/topologies'}\n" in out
     assert f"Agent config: {override / 'agent'} (API keys in .env)\n" in out
     qubex = backend == "qubex"
     assert (override / "plugins" / "qubex.yaml").is_file() is qubex
@@ -452,7 +453,15 @@ def test_a_config_d_link_into_the_sdk_config_dir_is_refused(tmp_path: Path) -> N
 
 
 @pytest.mark.parametrize(
-    "link", ["config.d/copilot", "config.d/domain", "data", "data/plugins", "data/plugins/qubex"]
+    "link",
+    [
+        "config.d/app",
+        "config.d/copilot",
+        "config.d/domain",
+        "data",
+        "data/plugins",
+        "data/plugins/qubex",
+    ],
 )
 @pytest.mark.parametrize("force", [False, True])
 def test_a_scaffolded_directory_linked_into_the_sdk_config_dir_is_refused(

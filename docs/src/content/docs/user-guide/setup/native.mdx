@@ -254,31 +254,47 @@ or input that is not a terminal, takes the defaults for the rest:
 | `--home` | `QDASH_HOME`, else `~/.local/share/qdash` |
 | `--name` | Unset; uses `$XDG_DATA_HOME/qdash/instances/<name>` and suggests an unused port |
 | `--env-file` | `.env` in the home, which `qdash server start` reads without options |
-| `--backend` | `qubex_emulator`; `qubex` also writes a commented `config.d/plugins/qubex.yaml` |
+| `--backend` | `qubex_emulator`; `qubex` also writes a commented `config.d/plugins/qubex.yaml` and creates `data/plugins/qubex/` when using the default local path |
 | `--port` | `5714` |
 | `--env` | `local` |
 | `--client-url` | Unset |
 
-The settings file, readable only by you, sets `QDASH_HOME`, `ENV`, `DEFAULT_BACKEND`,
-`QDASH_PORT`, and `CLIENT_URL` when given, with commented examples for `QUBEX_CONFIG_PATH` and an
-[external Agent Runtime](#connect-an-external-agent-runtime-container). The home then holds:
+The settings file (mode `0600`, readable only by you) sets `QDASH_HOME`, `ENV`, `DEFAULT_BACKEND`,
+`QDASH_PORT`, and `CLIENT_URL` when given. It also includes commented sections mirroring
+`.env.example` for `DEFAULT_THEME`, Qubex (`QUBEX_CONFIG_PATH`, `QUBEX_CONFIGURATION_MODE`,
+`CALIB_TASKS_EXTRA_PATHS`), the AI Agent (provider keys, `QDASH_AGENT_PROFILE`, OpenAI-compatible
+endpoints, classifier, Cloudflare Access, Bedrock, and an
+[external Agent Runtime](#connect-an-external-agent-runtime-container)), Slack notifications
+(`qdash-slack`), API and worker tuning, and integrations (`CONFIG_REPO_URL`, `GITHUB_TOKEN`,
+`GITHUB_USER`, `KNOWLEDGE_REPO_URL`). The home then holds:
 
 <FileTree>
 - ~/.local/share/qdash/
   - .env settings that `qdash server start` reads
   - config.d/ overrides merged over the bundled configuration
-    - plugins/ one `<plugin id>.yaml` per plugin
+    - plugins/ one `<plugin id>.yaml` per plugin (`qubex.yaml` for `--backend qubex`)
+    - app/ application overrides such as `settings.yaml`
+    - domain/
+      - topologies/ custom `<topology_id>.yaml` chip topologies
+    - agent/ AI Agent model and profile overrides (`chat.yaml`, `config.yaml`, `profiles/`)
+  - data/
+    - plugins/
+      - qubex/ default Qubex chip configuration tree (created for `--backend qubex`)
 </FileTree>
 
-The first start adds `data/`, `logs/`, `run/`, and `config/`. The same settings and override
-files serve Docker Compose; the
+If the home already has a legacy `config.d/copilot/` directory without `config.d/agent/`,
+`qdash server init` keeps `config.d/copilot/` so existing overrides remain active. The first start
+adds the remaining runtime directories under `data/`, `logs/`, `run/`, and `config/`. The same
+settings and override files serve Docker Compose; the
 [configuration layout](/user-guide/setup/#configuration-layout) compares the two deployments.
 
 Running the command again keeps every existing file and lists it as `kept`; `--force` replaces
 the files it writes. It refuses a home or settings file inside `~/.config/qdash` and a port
-outside `1` to `65535`. It ends with the commands to run next, which name `--name` for a named
-instance, `--home` only for a custom home other than `QDASH_HOME` or the default, and
-`--env-file` only for a settings file other than `.env` in the home:
+outside `1` to `65535`. It prints a summary of the configuration paths (`Settings`,
+`Qubex config` when `DEFAULT_BACKEND` is `qubex`, `App config`, `Topologies`, and `Agent config`)
+followed by the commands to run next, which name `--name` for a named instance, `--home` only for
+a custom home other than `QDASH_HOME` or the default, and `--env-file` only for a settings file
+other than `.env` in the home:
 
 ```bash
 qdash server config validate
@@ -326,10 +342,14 @@ option, the shell, or the file. This applies to `QDASH_CONFIG_DIR`, `QDASH_CONFI
 `QDASH_LOG_DIR`, `CALIB_DATA_PATH`, `QUBEX_CONFIG_PATH`, `CONFIG_PATH`, and each directory in
 `CALIB_TASKS_EXTRA_PATHS`.
 
-A worker sets `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS`, `MKL_NUM_THREADS`, and
-`NUMEXPR_NUM_THREADS` to `1` and `QDASH_MONGO_MAX_POOL_SIZE` to `10` when they are unset or empty,
-the same defaults the Docker Compose worker uses; see
-[Limit Parallel Calibration Workers](/user-guide/setup/#limit-parallel-calibration-workers).
+The managed native worker started by `qdash server start` sets `OMP_NUM_THREADS`,
+`OPENBLAS_NUM_THREADS`, `MKL_NUM_THREADS`, and `NUMEXPR_NUM_THREADS` to `1`,
+`QDASH_MONGO_MAX_POOL_SIZE` to `10`, `QDASH_MAX_PARALLEL_WORKERS` to `16`, and
+`QDASH_SKIP_FIGURE_PNG_EXPORT` to `false` whenever a variable is unset or blank (empty or
+whitespace-only). Non-blank values in `.env` or the shell take precedence. These match the
+default values of `compose.yaml`, though Compose treats whitespace-only strings as set. A
+standalone `qdash worker start` applies the thread-cap and MongoDB pool defaults the same way;
+see [Limit Parallel Calibration Workers](/user-guide/setup/#limit-parallel-calibration-workers).
 
 ### Override the Configuration
 

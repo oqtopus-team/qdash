@@ -3,8 +3,9 @@
 ``qdash server init`` and ``mise run lab`` create the directories of
 ``init_cli.SCAFFOLD_OVERRIDE_SUBDIRS`` in ``<home>/config.d``. These tests fail when a directory is
 added to or renamed in ``config/`` without a decision about scaffolding it, when a loader no
-longer reads a scaffolded directory, and when the ``.env`` template names a variable QDash
-deprecated or does not know.
+longer reads a scaffolded directory, when the ``.env`` template names a variable QDash
+deprecated or does not know, and when ``.env.example`` and the template list different variables
+without a reason here.
 """
 
 from __future__ import annotations
@@ -40,7 +41,6 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 CONFIG_DIR = REPO_ROOT / "config"
 
 NOT_SCAFFOLDED = {
-    "app": "plugin settings are overridden in plugins/; its other files are rarely overridden",
     "caddy": "the reverse proxy of the containers, never read from the override layer",
     "qubex-config": "the untracked Qubex tree, at data/plugins/qubex in an instance home",
 }
@@ -48,6 +48,39 @@ NOT_SCAFFOLDED = {
 
 OVERRIDE_ONLY = {PLUGIN_OVERRIDE_DIR}
 """Scaffolded directories that exist only in the override layer."""
+
+_COMPOSE_DATA = "a host directory Compose mounts; an instance keeps its data in its home"
+_GENERATED_LOGIN = "the first qdash server start generates the login; init writes no password"
+_COMPOSE_SERVICE = "configures a container the native runtime does not run"
+_MORE_ENDPOINTS = "another suffix of the OPENAI_COMPATIBLE_*_CHAT pair the template explains"
+EXAMPLE_ONLY_ENVS = {
+    "QDASH_ADMIN_USERNAME": _GENERATED_LOGIN,
+    "QDASH_ADMIN_PASSWORD": _GENERATED_LOGIN,
+    "MONGO_INITDB_ROOT_USERNAME": _GENERATED_LOGIN,
+    "MONGO_INITDB_ROOT_PASSWORD": _GENERATED_LOGIN,
+    "MONGO_VERSION": "the image tag of the mongo container",
+    "QDASH_VERSION": "the image tag of the qdash-* containers",
+    "POSTGRES_USER": _COMPOSE_SERVICE,
+    "POSTGRES_PASSWORD": _COMPOSE_SERVICE,
+    "POSTGRES_DB": _COMPOSE_SERVICE,
+    "TUNNEL_TOKEN": _COMPOSE_SERVICE,
+    "MONGO_DATA_PATH": _COMPOSE_DATA,
+    "POSTGRES_DATA_PATH": _COMPOSE_DATA,
+    "CALIB_DATA_PATH": _COMPOSE_DATA,
+    "QDASH_CONFIG_OVERRIDE_DIR": "init scaffolds config.d in the home, the default",
+    "OPENAI_COMPATIBLE_BASE_URL_EVALUATION": _MORE_ENDPOINTS,
+    "OPENAI_COMPATIBLE_API_KEY_EVALUATION": _MORE_ENDPOINTS,
+    "OPENAI_COMPATIBLE_BASE_URL_DEEPSEEK": _MORE_ENDPOINTS,
+    "OPENAI_COMPATIBLE_API_KEY_DEEPSEEK": _MORE_ENDPOINTS,
+}
+"""Variables of ``.env.example`` the ``.env`` template of ``init`` leaves out, and why."""
+
+TEMPLATE_ONLY_ENVS = {
+    "QDASH_HOME": "the home of a native instance; Compose blanks it",
+    "PI_AGENT_RUNTIME_URL": "compose.yaml points the API at its agent-runtime service",
+    "AGENT_RUNTIME_TOKEN_FILE": "compose.yaml shares the token in a volume",
+}
+"""Variables of the template that ``.env.example`` leaves out, and why."""
 
 SELECTION_ENVS = (
     "QDASH_CONFIG_DIR",
@@ -106,6 +139,7 @@ def _unscaffolded(config_dir: Path) -> list[str]:
 def test_the_copied_directory_names_match_their_source() -> None:
     assert init_cli.SCAFFOLD_OVERRIDE_SUBDIRS == (
         PLUGIN_OVERRIDE_DIR,
+        "app",
         TOPOLOGIES_DIR,
         AGENT_CONFIG_DIRNAME,
     )
@@ -212,6 +246,27 @@ def test_a_topology_in_the_scaffolded_directory_is_loaded(
     assert load_topology("scaffold-test-2").couplings == [[0, 1]]
 
 
+def test_an_app_override_in_the_scaffolded_directory_is_loaded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    override = _scaffold(tmp_path) / "config.d"
+    bundled = ConfigLoader.load_settings()
+    assert bundled["ui"]["task_files"]["sort_order"] != "name_only"
+    monkeypatch.setenv("QDASH_CONFIG_OVERRIDE_DIR", str(override))
+    _clear_caches()
+    assert ConfigLoader.load_settings() == bundled, "an empty directory must change nothing"
+
+    settings = {"ui": {"task_files": {"sort_order": "name_only"}}}
+    (override / "app" / "settings.yaml").write_text(yaml.safe_dump(settings), encoding="utf-8")
+    _clear_caches()
+
+    task_files = {**bundled["ui"]["task_files"], "sort_order": "name_only"}
+    assert ConfigLoader.load_settings() == {
+        **bundled,
+        "ui": {**bundled["ui"], "task_files": task_files},
+    }
+
+
 def test_an_agent_override_in_the_scaffolded_directory_is_loaded(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -235,20 +290,41 @@ def _template(tmp_path: Path) -> str:
     return init_cli.render_env_file(settings, _environ(tmp_path))
 
 
+def _env_names(text: str) -> set[str]:
+    """Every variable ``text`` sets or shows commented out, such as ``# NAME=value``."""
+    return set(re.findall(r"^(?:#\s*)?([A-Z][A-Z0-9_]*)=", text, re.MULTILINE))
+
+
+def test_the_env_template_covers_the_compose_example(tmp_path: Path) -> None:
+    example = _env_names((REPO_ROOT / ".env.example").read_text(encoding="utf-8"))
+    template = _env_names(_template(tmp_path))
+    assert sorted(example - template) == sorted(EXAMPLE_ONLY_ENVS), (
+        "add the variable of .env.example to qdash.runtime.init_cli.render_env_file, or to "
+        "EXAMPLE_ONLY_ENVS with the reason a native instance does not use it"
+    )
+    assert sorted(template - example) == sorted(TEMPLATE_ONLY_ENVS)
+
+
 def test_the_env_template_names_only_current_variables(tmp_path: Path) -> None:
-    names = set(re.findall(r"^(?:#\s*)?([A-Z][A-Z0-9_]*)=", _template(tmp_path), re.MULTILINE))
+    names = _env_names(_template(tmp_path))
     assert {"QDASH_HOME", "QUBEX_CONFIG_PATH", "OPENAI_API_KEY"} <= names
     assert names & legacy_env_names().keys() == set()
     unknown = {name for name in names if name not in ENV_VARS and not is_provider_env(name)}
     assert unknown == set()
 
-    credentials = {name for name in names if name.endswith("_API_KEY")}
-    assert credentials == {"OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY"}
+    credentials = {name for name in names if "_API_KEY" in name}
+    assert credentials == {
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "GEMINI_API_KEY",
+        "OPENAI_COMPATIBLE_API_KEY_CHAT",
+        "CLASSIFIER_API_KEY",
+    }
     assert all(is_provider_env(name) for name in credentials)
 
 
 def test_the_env_template_names_the_scaffolded_directories(tmp_path: Path) -> None:
     text = _template(tmp_path)
-    for subdir in (TOPOLOGIES_DIR, AGENT_CONFIG_DIRNAME):
+    for subdir in ("app", TOPOLOGIES_DIR, AGENT_CONFIG_DIRNAME):
         assert subdir in init_cli.SCAFFOLD_OVERRIDE_SUBDIRS
         assert f"config.d/{subdir}/" in text

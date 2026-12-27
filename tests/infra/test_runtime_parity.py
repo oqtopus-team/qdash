@@ -61,10 +61,35 @@ CADDYFILE_COMMON = REPO_ROOT / "config" / "caddy" / "Caddyfile.common"
 CADDY_ENTRYPOINT = REPO_ROOT / "config" / "caddy" / "entrypoint.sh"
 ENV_EXAMPLES = (REPO_ROOT / ".env.example", REPO_ROOT / "deploy" / ".env.example")
 COMPOSE = REPO_ROOT / "compose.yaml"
+COMPOSE_FILES = (COMPOSE, REPO_ROOT / "deploy" / "compose.yaml")
 DOCKERFILE = REPO_ROOT / "Dockerfile"
 
 SYSTEM_ENVS = frozenset({"PATH"})
 """Set by ``service_env`` for the operating system, not QDash: not in the registry."""
+
+_SERVICE_ENV = "the managed instance's own address, login, or directory, from service_env"
+WORKER_ENV_EMPTY_BY_DEFAULT = {
+    "DEFAULT_BACKEND": "plugins.yaml decides",
+    "CALIB_TASKS_EXTRA_PATHS": "no custom tasks",
+    "QDASH_DASK_WORKER_MEMORY_LIMIT": "Dask's own limit",
+}
+"""Variables the Compose worker leaves empty unless the user sets them, and what applies then."""
+
+WORKER_ENV_WITHOUT_NATIVE_DEFAULT = {
+    **WORKER_ENV_EMPTY_BY_DEFAULT,
+    "MONGO_INITDB_ROOT_USERNAME": _SERVICE_ENV,
+    "MONGO_INITDB_ROOT_PASSWORD": _SERVICE_ENV,
+    "PREFECT_API_URL": _SERVICE_ENV,
+    "QDASH_PORT": _SERVICE_ENV,
+    "CALIB_DATA_PATH": _SERVICE_ENV,
+    "QDASH_CONFIG_OVERRIDE_DIR": _SERVICE_ENV,
+    "QUBEX_CONFIG_PATH": _SERVICE_ENV,
+    "CONFIG_PATH": _SERVICE_ENV,
+    "QDASH_HOME": _SERVICE_ENV,
+    "QDASH_CONFIG_DIR": "the container mount; a host reads the checkout or the bundled tree",
+    "PREFECT_LOGGING_SETTINGS_PATH": "the container path; start_worker finds prefect.yaml",
+}
+"""Variables of the Compose worker that ``local_env.WORKER_DEFAULT_ENV`` leaves out, and why."""
 
 TOPOLOGY_KEYS = frozenset(
     {
@@ -202,6 +227,37 @@ def test_copied_runtime_constants_match_their_source() -> None:
     assert local_env.PREFECT_PUBLIC_URL_ENV.lower() in Settings.model_fields
     assert local.DEFAULT_WORK_POOL == DEFAULT_WORK_POOL
     assert worker_resource_defaults() == start_worker.RESOURCE_DEFAULTS
+
+
+@pytest.mark.parametrize("path", COMPOSE_FILES, ids=lambda path: str(path.relative_to(REPO_ROOT)))
+def test_the_native_worker_has_the_compose_worker_defaults(path: Path) -> None:
+    compose = yaml.safe_load(path.read_text(encoding="utf-8"))
+    environment = compose["services"]["user-flow-worker"]["environment"]
+    defaults = {
+        name: _interpolate(value, {})
+        for name, value in environment.items()
+        if name not in WORKER_ENV_WITHOUT_NATIVE_DEFAULT
+    }
+    assert defaults == dict(local_env.WORKER_DEFAULT_ENV), (
+        "update qdash.runtime.local_env.WORKER_DEFAULT_ENV, or add the variable to "
+        "WORKER_ENV_WITHOUT_NATIVE_DEFAULT with the reason a native worker needs no default"
+    )
+    # ${NAME:-default}: a user's value reaches the worker, and an empty one takes the default.
+    for name, default in defaults.items():
+        assert _interpolate(environment[name], {name: "user"}) == "user", name
+        assert _interpolate(environment[name], {name: ""}) == default, name
+    for name in WORKER_ENV_EMPTY_BY_DEFAULT:
+        assert _interpolate(environment[name], {}) == "", (
+            f"{name} now has a default: move it to qdash.runtime.local_env.WORKER_DEFAULT_ENV"
+        )
+
+
+def test_the_worker_default_allowlist_is_current() -> None:
+    names: set[str] = set()
+    for path in COMPOSE_FILES:
+        compose = yaml.safe_load(path.read_text(encoding="utf-8"))
+        names |= compose["services"]["user-flow-worker"]["environment"].keys()
+    assert sorted(WORKER_ENV_WITHOUT_NATIVE_DEFAULT.keys() - names) == []
 
 
 def _example_names(path: Path) -> set[str]:
