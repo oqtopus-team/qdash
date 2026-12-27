@@ -1,0 +1,95 @@
+# Source-build overlay for the repository-root compose.yaml: builds the six QDash images from
+# this checkout and adds the mounts only a checkout has. Run it from the repository root, with
+# compose.yaml first so the relative paths below resolve from there:
+#   docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build
+# `task deploy-local` and `task deploy` run it, followed by compose.override.yaml when present.
+#
+# `pull_policy: build` rebuilds on every `up` (cached when unchanged), so the local tags are
+# never pulled and `git pull && up -d` never runs stale code.
+# QDASH_LOCAL_IMAGE_TAG names the local tag; QDASH_VERSION only versions the wheels, because a
+# PEP 440 version such as 1.13.0+local is not a valid image tag.
+#
+# Backend overlays do not combine with this file yet. Until Phase 3 of issue #2709 moves them,
+# layer deploy/compose.qm.yaml, deploy/compose.qibocal-emulator.yaml,
+# deploy/compose.tergite-emulator.yaml, plugins/qdash-laboneq/compose.laboneq.yaml, and
+# plugins/qdash-qblox/deploy/compose.qblox.yaml over deploy/compose.yaml instead.
+services:
+  caddy:
+    # The image holds the built UI and config/caddy/Caddyfile.
+    image: qdash-ui:${QDASH_LOCAL_IMAGE_TAG:-local}
+    pull_policy: build
+    build:
+      context: .
+      dockerfile: ./ui/Dockerfile
+
+  api:
+    # The installed qdash wheels: no importable source is mounted, so new code needs a rebuild
+    # (`task restart-api`); for hot reload, run the API on the host (`mise run dev`).
+    image: qdash-api:${QDASH_LOCAL_IMAGE_TAG:-local}
+    pull_policy: build
+    build:
+      context: .
+      dockerfile: ./Dockerfile
+      target: api
+      args:
+        # When set, versions the qdash wheels (PEP 440, for example 1.13.0).
+        QDASH_VERSION: ${QDASH_VERSION:-}
+        QDASH_DEFAULT_BACKEND: ${DEFAULT_BACKEND:-}
+    volumes:
+      - ./config:/app/config # QDash app/domain/agent config files
+      # Read-only source the Agent searches when investigating a failure. The API serves
+      # built-in task metadata from its packaged catalog manifest and reads task sources
+      # only from a custom CALIB_TASKS_PATH, through this mount (see environment below).
+      - ./src/qdash:/app/source/qdash:ro
+      - ${CALIB_TASKS_PATH:-${CALIBTASKS_PATH:-./src/qdash/workflow/calibtasks}}:/app/source/qdash/workflow/calibtasks:ro
+    environment:
+      # Point the task catalog at the mounted custom task directory only when one is set;
+      # empty, the API uses its built-in manifest. CALTASKS_PATH carries the legacy name.
+      CALIB_TASKS_PATH: ${CALIB_TASKS_PATH:+/app/source/qdash/workflow/calibtasks}
+      CALTASKS_PATH: ${CALIBTASKS_PATH:+/app/source/qdash/workflow/calibtasks}
+
+  user-flow-worker:
+    # The installed qdash wheels with the workspace plugins.
+    image: qdash-workflow:${QDASH_LOCAL_IMAGE_TAG:-local}
+    pull_policy: build
+    build:
+      context: .
+      dockerfile: ./Dockerfile
+      target: worker
+      args:
+        QDASH_VERSION: ${QDASH_VERSION:-}
+        QDASH_DEFAULT_BACKEND: ${DEFAULT_BACKEND:-}
+    volumes:
+      - ./config:/app/config # QDash app/domain/agent config files
+      - ${QUELWARE_CLIENT_PATH:-${HOME}/.config/quelware-client}:/root/.config/quelware-client # quelware-client PAT path
+
+  agent-runtime:
+    image: qdash-agent-runtime:${QDASH_LOCAL_IMAGE_TAG:-local}
+    pull_policy: build
+    build:
+      context: .
+      dockerfile: ./agent-runtime/Dockerfile
+    # A source deployment runs the Agent without --profile agent.
+    profiles: !reset []
+    volumes:
+      - ./agent-runtime/src:/app/agent-runtime/src
+      - ./agent-runtime/sandbox:/app/agent-runtime/sandbox # Hello protocol shared with agent-sandbox
+      - ./config:/app/config # Read for agent language and model settings only
+
+  agent-sandbox:
+    image: qdash-agent-sandbox:${QDASH_LOCAL_IMAGE_TAG:-local}
+    pull_policy: build
+    build:
+      context: .
+      dockerfile: ./agent-runtime/sandbox/Dockerfile
+    profiles: !reset []
+
+  metric-runner:
+    image: qdash-metric-runner:${QDASH_LOCAL_IMAGE_TAG:-local}
+    pull_policy: build
+    build:
+      context: .
+      dockerfile: ./agent-runtime/metric-runner/Dockerfile
+    volumes:
+      # Live metric worker source; the image also builds it in.
+      - ./src/qdash/api/metric_runtime:/app/metric-runtime/qdash/api/metric_runtime:ro

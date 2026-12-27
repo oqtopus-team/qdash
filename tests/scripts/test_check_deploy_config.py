@@ -44,8 +44,9 @@ def _fill(path: Path, name: str = "file") -> None:
 
 def _errors(project: Path, env: str = "", **shell: str) -> list[str]:
     env_file = project / ".env"
-    env_file.write_text(env)
-    return cast("list[str]", cdc.legacy_layout_errors(env_file, shell))
+    env_file.write_text(env, encoding="utf-8")
+    settings = cdc.compose_environment([env_file], shell)
+    return cast("list[str]", cdc.legacy_layout_errors(project, [env_file], settings))
 
 
 @pytest.mark.parametrize(
@@ -212,8 +213,6 @@ def test_an_unreadable_parent_gives_guidance_instead_of_a_traceback(tmp_path: Pa
 @pytest.mark.parametrize(
     ("env", "problem"),
     [
-        ("\ufeffCALIB_DATA_PATH=./calib_data\n", "byte order mark"),
-        ("CALIB_DATA_PATH: ./calib_data\n", "NAME: value form"),
         ('CALIB_DATA_PATH="./calib_data\n"\n', "continues on the next line"),
         ("export CONFIG_PATH='./qubex-config\n", "continues on the next line"),
     ],
@@ -221,12 +220,19 @@ def test_an_unreadable_parent_gives_guidance_instead_of_a_traceback(tmp_path: Pa
 def test_layout_settings_it_cannot_parse_stop_the_deploy(
     tmp_path: Path, env: str, problem: str
 ) -> None:
-    (tmp_path / ".env").write_text(env, encoding="utf-8")
-
-    [message] = cdc.legacy_layout_errors(tmp_path / ".env", {})
+    [message] = _errors(tmp_path, env)
 
     assert problem in message
     assert "line 1" in message
+
+
+@pytest.mark.parametrize(
+    "env", ["\ufeffCALIB_DATA_PATH=./calib_data\n", "CALIB_DATA_PATH: ./calib_data\n"]
+)
+def test_layout_settings_are_read_in_every_one_line_form(tmp_path: Path, env: str) -> None:
+    """Compose reads both, so the setting keeps the legacy directory in use."""
+    _fill(tmp_path / "calib_data")
+    assert _errors(tmp_path, env) == []
 
 
 def test_other_settings_may_use_any_syntax(tmp_path: Path) -> None:
@@ -251,7 +257,7 @@ def test_a_line_inside_a_multiline_value_is_not_an_assignment(tmp_path: Path, en
     env_file = tmp_path / ".env"
     env_file.write_text(env)
 
-    assert cdc.effective_value("CALIB_DATA_PATH", env_file, {}) is None
+    assert "CALIB_DATA_PATH" not in cdc.compose_environment([env_file], {})
     [message] = _errors(tmp_path, env)
     assert "./calib_data -> ./data/calib" in message
 
@@ -274,3 +280,94 @@ def test_prebuilt_rejects_emulator_without_switching_to_hardware(tmp_path: Path)
     )
     assert result.returncode == 1
     assert "task deploy-local" in result.stderr
+
+
+def _preflight(
+    project: Path, shell: dict[str, str], *arguments: str
+) -> subprocess.CompletedProcess[str]:
+    """Run the check in ``project`` as the deploy tasks do, with only these shell variables."""
+    return subprocess.run(  # noqa: S603 - repository deployment check
+        [sys.executable, str(SCRIPT), *arguments],
+        cwd=project,
+        env=shell,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+OTHER = {"COMPOSE_ENV_FILES": "other.env"}
+
+
+@pytest.mark.parametrize(
+    ("dotenv", "other", "shell", "ok"),
+    [
+        ("DEFAULT_BACKEND=qubex\n", "DEFAULT_BACKEND=fake\n", OTHER, False),
+        ("DEFAULT_BACKEND=fake\n", "DEFAULT_BACKEND=qubex\n", OTHER, True),
+        ("DEFAULT_BACKEND=fake\n", "DEFAULT_BACKEND=qubex\n", {}, False),
+        ("DEFAULT_BACKEND=fake\n", "", {"COMPOSE_DISABLE_ENV_FILE": "true"}, True),
+        ("DEFAULT_BACKEND=fake\n", "", {"COMPOSE_DISABLE_ENV_FILE": "false"}, False),
+        (
+            "DEFAULT_BACKEND=qubex\n",
+            "DEFAULT_BACKEND=fake\n",
+            {"COMPOSE_DISABLE_ENV_FILE": "true", **OTHER},
+            False,
+        ),
+        ("\ufeffDEFAULT_BACKEND=fake\n", "", {}, False),
+        ("\ufeffDEFAULT_BACKEND=qubex\n", "", {}, True),
+        ("DEFAULT_BACKEND: fake\n", "", {}, False),
+    ],
+)
+def test_the_preflight_reads_the_env_files_compose_reads(
+    tmp_path: Path, dotenv: str, other: str, shell: dict[str, str], *, ok: bool
+) -> None:
+    (tmp_path / ".env").write_text(dotenv, encoding="utf-8")
+    (tmp_path / "other.env").write_text(other, encoding="utf-8")
+    result = _preflight(tmp_path, shell)
+    assert result.returncode == (0 if ok else 1), result.stderr
+    assert ("DEFAULT_BACKEND=fake is no longer supported" in result.stderr) is not ok
+
+
+def test_named_env_files_keep_the_project_directory(tmp_path: Path) -> None:
+    """Compose resolves paths against the project, not against the directory of an env file."""
+    _fill(tmp_path / "calib_data")
+    (tmp_path / "envs").mkdir()
+    env_file = tmp_path / "envs/site.env"
+    env_file.write_text("DEFAULT_BACKEND=qubex\n")
+    shell = {"COMPOSE_ENV_FILES": "envs/site.env"}
+    assert "./calib_data -> ./data/calib" in _preflight(tmp_path, shell).stderr
+    env_file.write_text("CALIB_DATA_PATH=./calib_data\n")
+    assert _preflight(tmp_path, shell).returncode == 0
+
+
+@pytest.mark.parametrize(
+    ("named", "missing"),
+    [
+        ("missing.env", "'missing.env'"),
+        ("base.env,missing.env", "'missing.env'"),
+        ("missing.env,base.env", "'missing.env'"),
+        ("base.env, base.env", "' base.env'"),
+        ("directory", "'directory'"),
+    ],
+)
+def test_a_missing_named_env_file_stops_the_deploy(
+    tmp_path: Path, named: str, missing: str
+) -> None:
+    (tmp_path / "directory").mkdir()
+    (tmp_path / "base.env").write_text("DEFAULT_BACKEND=qubex\n")
+    for shell in (
+        {"COMPOSE_ENV_FILES": named},
+        {"COMPOSE_ENV_FILES": named, "COMPOSE_DISABLE_ENV_FILE": "true"},
+    ):
+        result = _preflight(tmp_path, shell, "--skip-default-backend")
+        assert result.returncode == 1
+        assert f"COMPOSE_ENV_FILES names {missing}, which is not a file" in result.stderr
+        assert "Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize(
+    "shell", [{}, {"COMPOSE_ENV_FILES": ""}, {"COMPOSE_ENV_FILES": os.devnull}]
+)
+def test_the_default_env_file_is_optional(tmp_path: Path, shell: dict[str, str]) -> None:
+    result = _preflight(tmp_path, shell)
+    assert result.returncode == 0, result.stderr

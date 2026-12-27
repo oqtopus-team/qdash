@@ -8,8 +8,9 @@ this process, before the server starts.
 ``--server gunicorn`` is how the API image serves: after the migrations this process is replaced
 (``exec``) by gunicorn with uvicorn workers, so in a container gunicorn is PID 1 and receives the
 stop signal itself. It serves the API alone, because Caddy serves the UI there, and only with
-``--external``. ``--workers`` then defaults to ``API_WORKERS``, else 4; uvicorn ignores that
-variable and keeps one process.
+``--external``. ``--workers`` then defaults to ``API_WORKERS``, else 4, and ``--log-level`` to
+``API_LOG_LEVEL``, else gunicorn's own default; uvicorn ignores both variables and keeps one
+process.
 
 When a built web UI is available, the server also serves it from the same origin through
 ``qdash.runtime.web`` (the UI at ``/``, the API at ``/api``), as Caddy does in the Docker
@@ -66,6 +67,8 @@ ServerName = Literal["uvicorn", "gunicorn"]
 GUNICORN_WORKER_CLASS = "uvicorn.workers.UvicornWorker"
 API_WORKERS_ENV = "API_WORKERS"
 DEFAULT_GUNICORN_WORKERS = 4
+API_LOG_LEVEL_ENV = "API_LOG_LEVEL"
+"""The level of gunicorn's own logs; ``LOG_LEVEL`` is the level of the QDash logs."""
 
 logger = logging.getLogger(__name__)
 
@@ -94,7 +97,7 @@ class ServerOptions:
     forwarded_allow_ips: str | None = None
     """Peers whose X-Forwarded headers are trusted; None leaves ``FORWARDED_ALLOW_IPS``."""
     log_level: str | None = None
-    """The ``--log-level`` of gunicorn; None leaves gunicorn's own default."""
+    """The ``--log-level`` of gunicorn; None is ``API_LOG_LEVEL``, else gunicorn's own default."""
 
 
 def is_decimal(text: str) -> bool:
@@ -194,6 +197,19 @@ def worker_count(options: ServerOptions, environ: Mapping[str, str] | None = Non
     return parse_workers(API_WORKERS_ENV, value) if value.strip() else DEFAULT_GUNICORN_WORKERS
 
 
+def gunicorn_log_level(
+    options: ServerOptions, environ: Mapping[str, str] | None = None
+) -> str | None:
+    """The log level of gunicorn: ``--log-level``, else ``API_LOG_LEVEL``, else None.
+
+    None leaves gunicorn's own default (``info``).
+    """
+    if options.log_level is not None:
+        return options.log_level
+    env = os.environ if environ is None else environ
+    return env.get(API_LOG_LEVEL_ENV, "").strip() or None
+
+
 def gunicorn_argv(options: ServerOptions) -> list[str]:
     """The gunicorn command line that serves the API with ``options``."""
     host = options.host
@@ -205,8 +221,9 @@ def gunicorn_argv(options: ServerOptions) -> list[str]:
     ]  # fmt: skip
     if options.forwarded_allow_ips is not None:
         argv.append(f"--forwarded-allow-ips={options.forwarded_allow_ips}")
-    if options.log_level is not None:
-        argv += ["--log-level", options.log_level]
+    log_level = gunicorn_log_level(options)
+    if log_level is not None:
+        argv += ["--log-level", log_level]
     return argv
 
 

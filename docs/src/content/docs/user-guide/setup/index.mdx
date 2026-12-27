@@ -208,8 +208,23 @@ Then start the stack, or run `task deploy-local`, which also pulls the configure
 repository:
 
 ```bash
-docker compose up -d --build
+docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build
 ```
+
+Add `-f compose.override.yaml` last when you have that file; Compose does not load it by itself
+once you pass `-f`.
+
+<Aside type="caution" title="Name the source files in every Compose command">
+Without `deploy/compose.build.yaml`, `docker compose` in a checkout uses only `compose.yaml`: it
+runs the published images instead of your source, and the Agent only with `--profile agent`. To run
+the `docker compose` commands of these guides on the source stack, name its files once in `.env`:
+
+```dotenv title=".env"
+COMPOSE_FILE=compose.yaml:deploy/compose.build.yaml
+```
+
+Append `:compose.override.yaml` when you have that file. The `task` commands follow this setting.
+</Aside>
 
 [System Updates](/user-guide/system-updates/) covers updating a checkout deployment.
 
@@ -219,11 +234,12 @@ docker compose up -d --build
 and `task deploy-local` switches back to the source stack. The
 [deployment README](https://github.com/oqtopus-team/qdash/blob/develop/deploy/README.md#switch-between-source-and-prebuilt-images-in-a-checkout)
 lists the settings both stacks must share. The prebuilt stack does not mount the QuEL
-credentials that the checkout's `compose.yaml` mounts, so keep the source stack for QuEL hardware.
+credentials that `deploy/compose.build.yaml` mounts, so keep the source stack for QuEL hardware.
 
 ## Optional Settings
 
-Run the `docker compose` commands below in the installation directory or the checkout.
+Run the `docker compose` commands below in the installation directory, or in a checkout whose
+`.env` [names the source files](#run-from-a-source-checkout).
 
 ### Configure AI
 
@@ -335,4 +351,4 @@ TUNNEL_TOKEN=<cloudflare-tunnel-token>
 COMPOSE_PROFILES=tunnel
 ```
 
-Apply with `docker compose up -d`; in a checkout, use `docker compose up -d --build` or `task deploy`.
+Apply with `docker compose up -d`; in a checkout, use `task deploy`.

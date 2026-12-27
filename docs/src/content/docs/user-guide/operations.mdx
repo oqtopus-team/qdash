@@ -6,7 +6,9 @@ description: "Commands to start, stop, inspect, restart, and troubleshoot a Dock
 Run these commands in the installation directory, or in the repository root of a source
 checkout, to operate a Docker Compose deployment. `docker compose` takes `ENV` and
 `COMPOSE_PROJECT_NAME` from shell exports before `.env`, so unset both in the shell to stay on the
-right installation.
+right installation. In a checkout, first
+[name the source files in `.env`](/user-guide/setup/#run-from-a-source-checkout); otherwise these
+commands use only `compose.yaml`, which runs published images and leaves out the Agent.
 
 ## Start QDash
 
@@ -14,11 +16,12 @@ Start an installation from prebuilt images with `docker compose up -d` in its di
 checkout, build and start the stack:
 
 ```bash
-docker compose up -d --build
+docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build
 ```
 
-`task deploy-local` also updates the configured knowledge repository. For host-side processes,
-use [developer setup](/developer-guide/setup/).
+Add `-f compose.override.yaml` last when you have that file. `task deploy-local` adds it for you and
+also updates the configured knowledge repository. For host-side processes, use
+[developer setup](/developer-guide/setup/).
 
 ## Check Service Health
 
@@ -38,7 +41,8 @@ Replace `api` with `caddy`, `user-flow-worker`, `prefect-server`, `agent-runtime
 ## Restart a Service
 
 Use `docker compose restart api` for a transient failure. After `.env` changes, recreate with
-`docker compose up -d api`; after source or dependency changes, add `--build`.
+`docker compose up -d api`. After source or dependency changes, run `task restart-api`, which
+rebuilds the API image from the checkout.
 
 ## Auth Cache TTL
 

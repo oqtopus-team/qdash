@@ -197,9 +197,15 @@ and the `qdash-api` and `qdash-workflow` dependency projects are removed: the ro
 project is the server's only project, and `uv sync --package qdash-workflow` no longer works. Use
 `uv sync --package qdash-app` for the server alone.
 
-- `compose.yaml` builds `api` and `user-flow-worker` from the root `Dockerfile` and mounts no
-  `src/qdash`, SDK, or plugin source, so a source change needs `docker compose up -d --build`
-  (`task restart-api` for the API). Use `task dev-local` for hot reload. The API runs
+- In a checkout, `docker compose` alone no longer builds from source: `compose.yaml` runs the
+  published images, with the Agent only under `--profile agent`, and `deploy/compose.build.yaml`
+  adds the source build. Use `task deploy-local`, or pass both files:
+  `docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build`, with
+  `-f compose.override.yaml` last when you have one. If you set `COMPOSE_FILE`, add
+  `deploy/compose.build.yaml` to it.
+- `deploy/compose.build.yaml` builds `api` and `user-flow-worker` from the root `Dockerfile` and
+  mounts no importable `src/qdash`, SDK, or plugin source, so a source change needs a rebuild with
+  `task deploy-local` (`task restart-api` for the API). Use `task dev-local` for hot reload. The API runs
   `qdash server start --external --no-ui --server gunicorn`, which applies the migrations and then
   runs gunicorn, and the worker `qdash worker start`; update a `compose.override.yaml` that sets
   `command: python start_worker.py` or `gunicorn main:app`. `API_WORKERS` and `API_PORT` keep

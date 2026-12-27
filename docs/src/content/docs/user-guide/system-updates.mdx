@@ -127,6 +127,13 @@ such as `MONGO_DATA_PATH=./mongo_data/data/db`.
 
 ## Check a Source Checkout
 
+`compose.yaml` now runs the published images, and `deploy/compose.build.yaml` adds the source
+build. `task deploy` and `task deploy-local` use both files. If you run `docker compose` yourself,
+[name both files](/user-guide/setup/#run-from-a-source-checkout); otherwise it replaces your
+source-built containers with published images and leaves out the Agent. If `.env` or the shell sets
+`COMPOSE_FILE`, add `deploy/compose.build.yaml` after `compose.yaml` there, because the deploy tasks
+keep your setting and only print a warning.
+
 If your deployment uses `DEFAULT_BACKEND=qubex_emulator`, keep that setting and rebuild both
 images with `task deploy-local` from a [source checkout](/user-guide/setup/#run-from-a-source-checkout).
 The standard prebuilt API and worker images omit the emulator. Switching to `qubex` selects real hardware.
@@ -245,9 +252,13 @@ delete and reclone the checkout on failure. Before deploying, merge knowledge ch
 or copy them outside `config/task-knowledge`.
 
 Both commands pass `--remove-orphans`, so Compose stops the containers of services a release
-removed or renamed. Without Go Task, use `docker compose up -d --build --remove-orphans`,
-retaining your deployment's Compose files and profiles; this does not update knowledge or
-add the tunnel profile.
+removed or renamed. Without Go Task, run the source stack directly, adding your deployment's
+other Compose files, such as `-f compose.override.yaml`, and profiles; this does not update
+knowledge or add the tunnel profile:
+
+```bash
+docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build --remove-orphans
+```
 
 ## Verify the Deployment
 

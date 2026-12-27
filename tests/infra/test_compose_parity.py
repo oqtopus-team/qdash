@@ -1,9 +1,10 @@
-"""Check that the repository compose.yaml and deploy/compose.yaml stay interchangeable.
+"""Check that the canonical, source-build, and deploy stacks stay interchangeable.
 
-`task deploy-local` runs compose.yaml (source mounts) and `task deploy-image` runs
-deploy/compose.yaml (prebuilt images) with the repository root as the project directory.
-Both read the same .env, so switching between them must keep the same Compose project,
-services, host data directories, configuration overrides, health checks, and sandboxing.
+compose.yaml is the canonical topology of published images. `task deploy-local` layers
+deploy/compose.build.yaml over it to build from source, and `task deploy-image` runs
+deploy/compose.yaml with the repository root as the project directory. All read the same .env,
+so switching between them must keep the same Compose project, services, host data directories,
+configuration overrides, runtime environment, health checks, and sandboxing.
 These tests need the Docker Compose CLI and skip without it.
 """
 
@@ -21,7 +22,14 @@ pytestmark = pytest.mark.xdist_group("compose_parity")
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ROOT_COMPOSE = REPO_ROOT / "compose.yaml"
+BUILD_COMPOSE = REPO_ROOT / "deploy" / "compose.build.yaml"
 DEPLOY_COMPOSE = REPO_ROOT / "deploy" / "compose.yaml"
+STACKS = {
+    "canonical": (ROOT_COMPOSE,),
+    "source": (ROOT_COMPOSE, BUILD_COMPOSE),
+    "deploy": (DEPLOY_COMPOSE,),
+}
+IMAGE_STACKS = ("canonical", "deploy")
 ENV_EXAMPLE = REPO_ROOT / ".env.example"
 
 ALL_PROFILES = ("agent", "tunnel")
@@ -35,25 +43,66 @@ SHARED_MOUNTS = {
 }
 OVERRIDE_SERVICES = ("api", "user-flow-worker", "agent-runtime")
 ISOLATED_RUNNERS = ("agent-sandbox", "metric-runner")
-# The development stack runs the Agent without --profile agent.
-ROOT_ONLY_CORE_SERVICES = {"agent-runtime", "agent-sandbox"}
+AGENT_SERVICES = {"agent-runtime", "agent-sandbox"}
+# The QDash images, by the service that runs each one.
+QDASH_IMAGES = {
+    "caddy": "qdash-ui",
+    "api": "qdash-api",
+    "user-flow-worker": "qdash-workflow",
+    "agent-runtime": "qdash-agent-runtime",
+    "agent-sandbox": "qdash-agent-sandbox",
+    "metric-runner": "qdash-metric-runner",
+}
+# Mount targets only the source stack has, by service: each source is a path of the checkout or,
+# for quelware-client, of the operator's home.
+CHECKOUT_MOUNTS = {
+    "api": {
+        "/app/config",
+        "/app/source/qdash",
+        "/app/source/qdash/workflow/calibtasks",
+    },
+    "user-flow-worker": {"/app/config", "/root/.config/quelware-client"},
+    "agent-runtime": {
+        "/app/agent-runtime/src",
+        "/app/agent-runtime/sandbox",
+        "/app/config",
+    },
+    "metric-runner": {"/app/metric-runtime/qdash/api/metric_runtime"},
+}
+# The API variables that only point at the source stack's task mount.
+CHECKOUT_API_ENV = {"CALIB_TASKS_PATH", "CALTASKS_PATH"}
 
 
-def render(compose_file: Path, *profiles: str) -> dict[str, Any]:
-    """Render a compose file as `task deploy-image` and `task deploy-local` run it."""
+def render(
+    compose_files: tuple[Path, ...],
+    *profiles: str,
+    shell: dict[str, str] | None = None,
+    project: Path | None = None,
+    resolve_env_files: bool = False,
+) -> dict[str, Any]:
+    """Render compose files as `task deploy-image` and `task deploy-local` run them.
+
+    ``shell`` adds variables to the environment, which wins over the env file. ``project``
+    renders another project directory with its own ``.env``, and ``resolve_env_files`` merges
+    each service's ``env_file`` into its environment, as ``up`` does.
+    """
     if shutil.which("docker") is None:
         pytest.skip("Docker Compose CLI is not installed")
-    command = ["docker", "compose", "--project-directory", str(REPO_ROOT)]
-    command += ["-f", str(compose_file), "--env-file", str(ENV_EXAMPLE)]
+    command = ["docker", "compose", "--project-directory", str(project or REPO_ROOT)]
+    for compose_file in compose_files:
+        command += ["-f", str(compose_file)]
+    command += ["--env-file", str(ENV_EXAMPLE if project is None else project / ".env")]
     for profile in profiles:
         command += ["--profile", profile]
-    command += ["config", "--format", "json", "--no-env-resolution"]
+    command += ["config", "--format", "json"]
+    if not resolve_env_files:
+        command.append("--no-env-resolution")
     # Keep the caller's shell variables (UI_PORT, COMPOSE_PROFILES and so on) out of it.
     environment = {
         key: value
         for key, value in os.environ.items()
         if key in {"PATH", "HOME"} or key.startswith("DOCKER_")
-    }
+    } | (shell or {})
     result = subprocess.run(  # noqa: S603
         command, capture_output=True, check=False, cwd=REPO_ROOT, env=environment, text=True
     )
@@ -64,36 +113,109 @@ def render(compose_file: Path, *profiles: str) -> dict[str, Any]:
 
 @pytest.fixture(scope="module")
 def stacks() -> dict[str, dict[str, Any]]:
-    """Both stacks rendered with the repository .env.example and every profile."""
-    return {
-        "root": render(ROOT_COMPOSE, *ALL_PROFILES),
-        "deploy": render(DEPLOY_COMPOSE, *ALL_PROFILES),
-    }
+    """Every stack rendered with the repository .env.example and every profile."""
+    return {name: render(files, *ALL_PROFILES) for name, files in STACKS.items()}
 
 
 def mounts(service: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {volume["target"]: volume for volume in service.get("volumes", [])}
 
 
-def test_both_stacks_share_the_compose_project(stacks: dict[str, dict[str, Any]]) -> None:
+def test_the_stacks_share_the_compose_project(stacks: dict[str, dict[str, Any]]) -> None:
     """With ENV in .env, switching stacks replaces containers instead of adding a project."""
-    assert stacks["root"]["name"] == stacks["deploy"]["name"] == "dev"
+    assert {compose["name"] for compose in stacks.values()} == {"dev"}
 
 
-def test_both_stacks_define_the_same_services(stacks: dict[str, dict[str, Any]]) -> None:
-    assert set(stacks["root"]["services"]) == set(stacks["deploy"]["services"])
+def test_the_stacks_define_the_same_services(stacks: dict[str, dict[str, Any]]) -> None:
+    canonical = set(stacks["canonical"]["services"])
+    for stack, compose in stacks.items():
+        assert set(compose["services"]) == canonical, stack
 
 
-def test_core_stacks_differ_only_in_the_agent_profile() -> None:
-    root = set(render(ROOT_COMPOSE)["services"])
-    deploy = set(render(DEPLOY_COMPOSE)["services"])
-    assert root - deploy == ROOT_ONLY_CORE_SERVICES
-    assert not deploy - root
+def test_the_agent_is_opt_in_except_in_the_source_stack() -> None:
+    core = {stack: set(render(files)["services"]) for stack, files in STACKS.items()}
+    assert core["canonical"] == core["deploy"]
+    assert not core["canonical"] & AGENT_SERVICES
+    assert core["source"] - core["canonical"] == AGENT_SERVICES
+    assert not core["canonical"] - core["source"]
+    for stack in IMAGE_STACKS:
+        agent = set(render(STACKS[stack], "agent")["services"])
+        assert agent == core["source"], stack
+
+
+@pytest.mark.parametrize("stack", IMAGE_STACKS)
+def test_image_stacks_only_run_published_images(
+    stacks: dict[str, dict[str, Any]], stack: str
+) -> None:
+    services = stacks[stack]["services"]
+    for name, service in services.items():
+        assert not {"build", "pull_policy"} & set(service), name
+    for name, image in QDASH_IMAGES.items():
+        assert services[name]["image"] == f"ghcr.io/oqtopus-team/{image}:latest", name
+
+
+@pytest.mark.parametrize("stack", IMAGE_STACKS)
+def test_image_stacks_follow_the_registry_and_version(stack: str) -> None:
+    shell = {"QDASH_IMAGE_REGISTRY": "registry.example/qdash", "QDASH_VERSION": "1.13.0"}
+    services = render(STACKS[stack], *ALL_PROFILES, shell=shell)["services"]
+    for name, image in QDASH_IMAGES.items():
+        assert services[name]["image"] == f"registry.example/qdash/{image}:1.13.0", name
+
+
+@pytest.mark.parametrize(
+    ("settings", "tag"),
+    [
+        ({}, "local"),
+        ({"QDASH_VERSION": "1.13.0"}, "local"),
+        # A PEP 440 local version is a valid wheel version but not a valid image tag.
+        ({"QDASH_VERSION": "1.13.0+local"}, "local"),
+        ({"QDASH_VERSION": "1.13.0", "QDASH_LOCAL_IMAGE_TAG": "lab"}, "lab"),
+    ],
+)
+def test_the_source_stack_builds_local_images_and_never_pulls_them(
+    settings: dict[str, str], tag: str
+) -> None:
+    """Even with a registry and version for `task deploy-image` in .env, source mode builds."""
+    shell = {"QDASH_IMAGE_REGISTRY": "ghcr.io/oqtopus-team", **settings}
+    services = render(STACKS["source"], *ALL_PROFILES, shell=shell)["services"]
+    assert {name for name, service in services.items() if "build" in service} == set(QDASH_IMAGES)
+    for name, image in QDASH_IMAGES.items():
+        assert services[name]["image"] == f"{image}:{tag}", name
+        assert "+" not in services[name]["image"], name
+        assert services[name]["pull_policy"] == "build", name
+        assert services[name]["build"]["context"] == str(REPO_ROOT), name
+    for name in ("api", "user-flow-worker"):
+        assert services[name]["build"]["args"]["QDASH_VERSION"] == settings.get(
+            "QDASH_VERSION", ""
+        ), name
+
+
+def test_only_the_source_stack_mounts_the_checkout(stacks: dict[str, dict[str, Any]]) -> None:
+    canonical, source = stacks["canonical"]["services"], stacks["source"]["services"]
+    for name, service in canonical.items():
+        shared = mounts(service)
+        added = {k: v for k, v in mounts(source[name]).items() if k not in shared}
+        assert set(added) == CHECKOUT_MOUNTS.get(name, set()), name
+        assert {k: v for k, v in mounts(source[name]).items() if k in shared} == shared, name
+        assert shared == mounts(stacks["deploy"]["services"][name]), name
+
+
+def test_the_stacks_share_the_runtime_environment(stacks: dict[str, dict[str, Any]]) -> None:
+    canonical = stacks["canonical"]["services"]
+    for name, service in canonical.items():
+        expected = service.get("environment")
+        assert stacks["deploy"]["services"][name].get("environment") == expected, name
+        source = dict(stacks["source"]["services"][name].get("environment") or {})
+        if name == "api":
+            assert {key: source.pop(key) for key in CHECKOUT_API_ENV} == dict.fromkeys(
+                CHECKOUT_API_ENV, ""
+            )
+        assert source == (expected or {}), name
 
 
 @pytest.mark.parametrize("target", sorted(SHARED_MOUNTS))
 def test_host_data_mounts_match(stacks: dict[str, dict[str, Any]], target: str) -> None:
-    """The same .env points both stacks at the same host directory for each mount."""
+    """The same .env points every stack at the same host directory for each mount."""
     sources: dict[str, dict[str, str]] = {}
     for stack, compose in stacks.items():
         sources[stack] = {
@@ -102,7 +224,7 @@ def test_host_data_mounts_match(stacks: dict[str, dict[str, Any]], target: str) 
             if target in mounts(service)
         }
         assert set(sources[stack]) == SHARED_MOUNTS[target], stack
-    assert sources["root"] == sources["deploy"]
+    assert sources["canonical"] == sources["source"] == sources["deploy"]
 
 
 @pytest.mark.parametrize("name", OVERRIDE_SERVICES)
@@ -113,10 +235,7 @@ def test_config_overrides_are_read_only_and_announced(
         service = compose["services"][name]
         assert service["environment"]["QDASH_CONFIG_OVERRIDE_DIR"] == "/app/config.d", stack
         assert mounts(service)["/app/config.d"]["read_only"] is True, stack
-    # Both stacks default to ./config.d next to their compose file.
-    assert mounts(stacks["root"]["services"][name])["/app/config.d"]["source"] == str(
-        REPO_ROOT / "config.d"
-    )
+        assert mounts(service)["/app/config.d"]["source"] == str(REPO_ROOT / "config.d"), stack
 
 
 @pytest.mark.parametrize("name", ["api", "user-flow-worker"])
@@ -139,19 +258,74 @@ def test_health_checks_match(stacks: dict[str, dict[str, Any]]) -> None:
             if "healthcheck" in service
         }
 
-    root, deploy = healthchecks(stacks["root"]), healthchecks(stacks["deploy"])
-    assert set(root) == {"api", "mongo", "postgres", "agent-runtime"}
-    assert root == deploy
+    canonical = healthchecks(stacks["canonical"])
+    assert set(canonical) == {"api", "mongo", "postgres", "agent-runtime"}
+    assert canonical == healthchecks(stacks["source"]) == healthchecks(stacks["deploy"])
 
 
-def test_api_runs_the_unified_server_command(stacks: dict[str, dict[str, Any]]) -> None:
-    """compose.yaml names the command; the deploy stack uses the image's CMD, which matches it."""
-    command = stacks["root"]["services"]["api"]["command"]
-    assert command[:4] == ["qdash", "server", "start", "--external"]
-    assert command[command.index("--server") + 1] == "gunicorn"
-    assert stacks["deploy"]["services"]["api"].get("command") is None
+@pytest.mark.parametrize("name", ["api", "user-flow-worker"])
+def test_the_image_command_runs_in_every_stack(
+    stacks: dict[str, dict[str, Any]], name: str
+) -> None:
+    """The Dockerfile's CMD is the one definition of how the API and the worker start."""
     for stack, compose in stacks.items():
-        assert compose["services"]["api"].get("entrypoint") is None, stack
+        assert compose["services"][name].get("command") is None, stack
+        assert compose["services"][name].get("entrypoint") is None, stack
+
+
+@pytest.mark.parametrize("stack", STACKS)
+@pytest.mark.parametrize(
+    ("shell", "port", "workers", "log_level"),
+    [
+        ({}, "5715", "4", "info"),
+        (
+            {"API_PORT": "6000", "API_WORKERS": "2", "API_LOG_LEVEL": "debug"},
+            "6000",
+            "2",
+            "debug",
+        ),
+    ],
+    ids=["default", "shell"],
+)
+def test_api_server_settings_agree_across_services(
+    stack: str, shell: dict[str, str], port: str, workers: str, log_level: str
+) -> None:
+    services = render(STACKS[stack], *ALL_PROFILES, shell=shell)["services"]
+    api = services["api"]
+    assert api["environment"]["API_PORT"] == port
+    assert api["environment"]["API_WORKERS"] == workers
+    assert api["environment"]["API_LOG_LEVEL"] == log_level
+    assert f"http://127.0.0.1:{port}/health" in api["healthcheck"]["test"][-1]
+    assert services["caddy"]["environment"]["QDASH_API_UPSTREAM"] == f"api:{port}"
+    assert services["agent-runtime"]["environment"]["QDASH_BASE_URL"] == f"http://api:{port}"
+
+
+@pytest.mark.parametrize("stack", STACKS)
+def test_shell_api_settings_win_over_the_env_file(stack: str, tmp_path: Path) -> None:
+    """With env_file resolved, as at `up`, .env must not reach the API past the shell values."""
+    (tmp_path / ".env").write_text(
+        "MONGO_VERSION=9.0.8\nAPI_PORT=7000\nAPI_WORKERS=7\nAPI_LOG_LEVEL=error\n"
+    )
+
+    def api_settings(shell: dict[str, str]) -> tuple[list[str], str, str]:
+        services = render(STACKS[stack], shell=shell, project=tmp_path, resolve_env_files=True)[
+            "services"
+        ]
+        env = services["api"]["environment"]
+        return (
+            [env[name] for name in ("API_PORT", "API_WORKERS", "API_LOG_LEVEL")],
+            str(services["caddy"]["environment"]["QDASH_API_UPSTREAM"]),
+            str(services["api"]["healthcheck"]["test"][-1]),
+        )
+
+    values, upstream, probe = api_settings({})
+    assert (values, upstream) == (["7000", "7", "error"], "api:7000")
+    assert "http://127.0.0.1:7000/health" in probe
+
+    shell = {"API_PORT": "6000", "API_WORKERS": "2", "API_LOG_LEVEL": "debug"}
+    values, upstream, probe = api_settings(shell)
+    assert (values, upstream) == (["6000", "2", "debug"], "api:6000")
+    assert "http://127.0.0.1:6000/health" in probe
 
 
 def test_worker_waits_for_a_healthy_api(stacks: dict[str, dict[str, Any]]) -> None:
@@ -163,10 +337,47 @@ def test_worker_waits_for_a_healthy_api(stacks: dict[str, dict[str, Any]]) -> No
 @pytest.mark.parametrize("name", ISOLATED_RUNNERS)
 def test_isolated_runners_keep_their_sandbox(stacks: dict[str, dict[str, Any]], name: str) -> None:
     sandbox = ("read_only", "network_mode", "cap_drop", "cap_add", "security_opt")
-    root = {key: stacks["root"]["services"][name].get(key) for key in sandbox}
-    deploy = {key: stacks["deploy"]["services"][name].get(key) for key in sandbox}
-    assert root["read_only"] is True
-    assert root["network_mode"] == "none"
-    assert root["cap_drop"] == ["ALL"]
-    assert root["security_opt"] == ["no-new-privileges:true"]
-    assert root == deploy
+    canonical = {key: stacks["canonical"]["services"][name].get(key) for key in sandbox}
+    assert canonical["read_only"] is True
+    assert canonical["network_mode"] == "none"
+    assert canonical["cap_drop"] == ["ALL"]
+    assert canonical["security_opt"] == ["no-new-privileges:true"]
+    for stack, compose in stacks.items():
+        assert {key: compose["services"][name].get(key) for key in sandbox} == canonical, stack
+
+
+SITE_OVERRIDE = """\
+services:
+  api:
+    environment:
+      SITE_SETTING: "on"
+    volumes:
+      - /nas/calib_data:/app/calib_data
+  user-flow-worker:
+    mem_limit: 48g
+    volumes:
+      - /nas/tasks:/app/plugins/calibtasks:ro
+"""
+
+
+def test_a_site_override_layers_over_the_source_stack(
+    stacks: dict[str, dict[str, Any]], tmp_path: Path
+) -> None:
+    override = tmp_path / "compose.override.yaml"
+    override.write_text(SITE_OVERRIDE)
+    base = stacks["source"]["services"]
+    services = render((*STACKS["source"], override), *ALL_PROFILES)["services"]
+
+    api, worker = services["api"], services["user-flow-worker"]
+    assert api["environment"] == {**base["api"]["environment"], "SITE_SETTING": "on"}
+    api_mounts = mounts(api)
+    assert api_mounts.pop("/app/calib_data")["source"] == "/nas/calib_data"
+    assert api_mounts == {k: v for k, v in mounts(base["api"]).items() if k != "/app/calib_data"}
+    worker_mounts = mounts(worker)
+    assert worker_mounts.pop("/app/plugins/calibtasks")["source"] == "/nas/tasks"
+    assert worker_mounts == mounts(base["user-flow-worker"])
+    assert "mem_limit" in worker
+    for name in ("api", "user-flow-worker"):
+        assert services[name]["image"] == base[name]["image"], name
+        assert services[name]["build"] == base[name]["build"], name
+        assert services[name]["pull_policy"] == "build", name

@@ -488,9 +488,13 @@ def _image_api_command() -> list[str]:
     return [str(argument) for argument in json.loads(command)]
 
 
-def _compose_api_command(environ: Mapping[str, str]) -> list[str]:
+API_SERVER_ENVS = ("API_PORT", "API_WORKERS", "API_LOG_LEVEL")
+
+
+def _compose_api_service() -> dict[str, Any]:
     service = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"]["api"]
-    return [_interpolate(argument, environ) for argument in service["command"]]
+    assert isinstance(service, dict)
+    return service
 
 
 def _container_options(command: list[str]) -> server.ServerOptions:
@@ -500,34 +504,36 @@ def _container_options(command: list[str]) -> server.ServerOptions:
     return options
 
 
-@pytest.mark.parametrize("environ", [{}, {"API_PORT": "6000", "API_WORKERS": "2"}])
-def test_the_image_and_compose_start_the_same_api_server(
+@pytest.mark.parametrize(
+    "environ", [{}, {"API_PORT": "6000", "API_WORKERS": "2", "API_LOG_LEVEL": "debug"}]
+)
+def test_the_image_command_serves_with_the_settings_compose_passes(
     monkeypatch: pytest.MonkeyPatch, environ: dict[str, str]
 ) -> None:
-    for name in ("API_PORT", "API_WORKERS"):
+    """Compose replaces neither CMD nor ENTRYPOINT; it configures the image's command by env."""
+    service = _compose_api_service()
+    assert not {"command", "entrypoint"} & set(service)
+    for name in API_SERVER_ENVS:
         monkeypatch.delenv(name, raising=False)
-    for name, value in environ.items():
-        monkeypatch.setenv(name, value)
     image = _container_options(_image_api_command())
-    compose = _container_options(_compose_api_command(environ))
+    assert "--log-level" not in server.gunicorn_argv(image)
 
-    # Both migrate first; an ENTRYPOINT would also migrate for one-off commands.
+    for name in API_SERVER_ENVS:
+        monkeypatch.setenv(name, _interpolate(service["environment"][name], environ))
+
+    # Migrates first; an ENTRYPOINT would also migrate for one-off commands.
     assert not image.skip_migrations
-    assert not compose.skip_migrations
     port, workers = environ.get("API_PORT", "5715"), environ.get("API_WORKERS", "4")
-    argv = server.gunicorn_argv(image)
-    assert argv == [
+    assert server.gunicorn_argv(image) == [
         "gunicorn", "qdash.api.main:app", "--workers", workers,
         "--worker-class", "uvicorn.workers.UvicornWorker", "--bind", f"0.0.0.0:{port}",
-        "--forwarded-allow-ips=*",
+        "--forwarded-allow-ips=*", "--log-level", environ.get("API_LOG_LEVEL", "info"),
     ]  # fmt: skip
-    assert server.gunicorn_argv(compose) == [*argv, "--log-level", "info"]
 
 
 def test_api_container_variables_are_registered_with_their_defaults() -> None:
-    service = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"]["api"]
-    defaults = dict(re.findall(r"\$\{(\w+):-([^}]*)\}", " ".join(service["command"])))
-    assert set(defaults) == {"API_PORT", "API_WORKERS", "API_LOG_LEVEL"}
+    environment = _compose_api_service()["environment"]
+    defaults = {name: _interpolate(environment[name], {}) for name in API_SERVER_ENVS}
     assert {name: ENV_VARS[name].default for name in defaults} == defaults
     assert ENV_VARS[server.API_WORKERS_ENV].default == str(server.DEFAULT_GUNICORN_WORKERS)
 

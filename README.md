@@ -61,7 +61,11 @@ task deploy-local
 ```
 
 `task deploy-local` checks the configuration, pulls the configured knowledge repository, and runs
-`docker compose up -d --build --remove-orphans`. Use `task deploy` instead to also start the
+`docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build --remove-orphans`, adding
+`-f compose.override.yaml` when that file exists. `docker compose` without these files runs the
+published images instead of your source; see
+[Run from a Source Checkout](https://oqtopus-team.github.io/qdash/user-guide/setup/#run-from-a-source-checkout).
+Use `task deploy` instead to also start the
 `tunnel` profile for
 [remote access](https://oqtopus-team.github.io/qdash/user-guide/setup/#enable-remote-access).
 Open http://localhost:5714 and sign in with `QDASH_ADMIN_USERNAME` and `QDASH_ADMIN_PASSWORD`

@@ -1,7 +1,9 @@
 # Deploy QDash from Prebuilt Images
 
 This directory runs QDash from published container images, without a repository checkout or
-a local build. The repository-root `compose.yaml` remains the development stack.
+a local build. In a checkout, the repository-root `compose.yaml` describes the same services, and
+`compose.build.yaml` in this directory builds them from source; a prebuilt installation needs
+neither.
 
 Prebuilt image deployment is a preview in v1.12. Use it to try QDash with the Qubex emulator or
 for staged evaluation. Until it stabilizes, deploy production and laboratory hardware
@@ -209,14 +211,24 @@ The images include the default QDash configuration. Operators supply the rest:
 ## Switch Between Source and Prebuilt Images in a Checkout
 
 In a repository checkout, the two stacks share `.env` and the host data directories, so you can
-switch between them without moving data. `task deploy-local` builds the images from source and
-mounts it (the repository-root `compose.yaml`); `task deploy-image` runs this `compose.yaml`
-with the repository root as the project directory:
+switch between them without moving data. `task deploy-local` builds the images from source (the
+repository-root `compose.yaml` with `deploy/compose.build.yaml`); `task deploy-image` runs this
+`compose.yaml` with the repository root as the project directory:
 
 ```bash
 task deploy-image    # prebuilt images, same .env and data
 task deploy-local    # back to the source stack
 ```
+
+Without Go Task, start the source stack from the repository root, adding
+`-f compose.override.yaml` last when you have that file:
+
+```bash
+docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build
+```
+
+`docker compose` without these files runs the repository-root `compose.yaml` alone: published
+images, and the Agent only with `--profile agent`.
 
 `task deploy-image` pulls the `latest` images unless `.env` sets `QDASH_VERSION`; set it to the
 release your checkout is on, or to `beta` for a `develop` checkout.

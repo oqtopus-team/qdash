@@ -1,4 +1,7 @@
-"""Check the rendered compose.yaml: Caddy on QDASH_PORT (or UI_PORT) is the only published port.
+"""Check the rendered stacks: Caddy on QDASH_PORT (or UI_PORT) is the only published port.
+
+Unless a test names its files, it renders the source stack that `task deploy-local` runs:
+compose.yaml with deploy/compose.build.yaml over it.
 
 The MongoDB image tests check that MONGO_VERSION in .env selects the image and that
 Compose refuses an .env without it, since no default release fits existing data.
@@ -24,6 +27,7 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 UI_DOCKERFILE = REPO_ROOT / "ui/Dockerfile"
+SOURCE_FILES = (REPO_ROOT / "compose.yaml", REPO_ROOT / "deploy/compose.build.yaml")
 
 # URL and port settings of the .env.example shipped before Caddy, which existing
 # deployments still use unchanged, plus the one MONGO_VERSION line that such a
@@ -65,7 +69,7 @@ def run_config(
     tmp_path: Path,
     env: str = LEGACY_ENV,
     *profiles: str,
-    files: tuple[Path, ...] = (REPO_ROOT / "compose.yaml",),
+    files: tuple[Path, ...] = SOURCE_FILES,
     shell_env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run `docker compose config` with only the given .env content and shell variables."""
@@ -95,7 +99,7 @@ def render(
     tmp_path: Path,
     env: str = LEGACY_ENV,
     *profiles: str,
-    files: tuple[Path, ...] = (REPO_ROOT / "compose.yaml",),
+    files: tuple[Path, ...] = SOURCE_FILES,
 ) -> dict[str, Any]:
     """Render the compose files with only the given .env content for interpolation."""
     result = run_config(tmp_path, env, *profiles, files=files)
@@ -278,8 +282,8 @@ def test_api_applies_migrations_before_the_worker_starts(tmp_path: Path) -> None
     services = render(tmp_path)["services"]
     assert "calibration-migration" not in services
     api = services["api"]
-    assert api["command"][:4] == ["qdash", "server", "start", "--external"]
-    assert "--skip-migrations" not in api["command"]
+    # The image's CMD runs the migrations; a compose command would replace it.
+    assert api.get("command") is None
     probe = api["healthcheck"]["test"][-1]
     assert "http://127.0.0.1:5715/health" in probe
     # A proxy from .env must not intercept the loopback probe.
@@ -794,7 +798,7 @@ def test_ui_image_ignores_browser_urls_from_env(tmp_path: Path) -> None:
         environment(caddy)
     )
     assert "ARG" not in UI_DOCKERFILE.read_text().split()
-    # A plain `docker compose up -d` rebuilds the UI instead of reusing an old image.
+    # A plain `up -d` of the source stack rebuilds the UI instead of reusing an old image.
     assert caddy["pull_policy"] == "build"
 
 
@@ -832,7 +836,8 @@ def test_custom_ports_follow_env(tmp_path: Path) -> None:
         "ENV": "dev-fake",
         "DEFAULT_THEME": "light",
     }
-    assert "--port 5730" in " ".join(services["api"]["command"])
+    assert environment(services["api"])["API_PORT"] == "5730"
+    assert "http://127.0.0.1:5730/health" in services["api"]["healthcheck"]["test"][-1]
 
 
 # The API mounts the tasks only for the Agent's source search and, when CALIB_TASKS_PATH
@@ -950,10 +955,11 @@ def test_services_run_the_installed_wheels_of_the_root_dockerfile(
     assert {"/app/config", "/app/config.d", "/app/calib_data", "/app/logs"} <= targets
 
 
-def test_the_worker_starts_through_the_qdash_command(tmp_path: Path) -> None:
+def test_the_worker_starts_through_the_command_of_its_image(tmp_path: Path) -> None:
     worker = render(tmp_path)["services"]["user-flow-worker"]
 
-    assert worker["command"] == ["qdash", "worker", "start"]
+    assert worker.get("command") is None
+    assert worker.get("entrypoint") is None
 
 
 def test_only_the_worker_loads_the_prefect_logging_settings(tmp_path: Path) -> None:
@@ -1048,8 +1054,9 @@ def test_caddy_gets_client_url_and_the_api_trusts_its_scheme(tmp_path: Path) -> 
     services = render(tmp_path, env)["services"]
 
     assert environment(services["caddy"])["CLIENT_URL"] == "https://qdash.example.com"
-    command = services["api"]["command"]
-    assert command[command.index("--forwarded-allow-ips") + 1] == "*"
+    # The image's CMD trusts Caddy's X-Forwarded-Proto.
+    assert services["api"].get("command") is None
+    assert '"--forwarded-allow-ips", "*"]' in (REPO_ROOT / "Dockerfile").read_text()
 
     without_client_url = LEGACY_ENV.replace("CLIENT_URL=http://localhost:${UI_PORT}\n", "")
     caddy = render(tmp_path, without_client_url)["services"]["caddy"]
@@ -1300,8 +1307,6 @@ SMOKE_CADDY_OVERRIDE = """\
 services:
   caddy:
     image: %s
-    build: !reset null
-    pull_policy: missing
     volumes:
       - ./config/caddy/Caddyfile.dev:/etc/caddy/Caddyfile:ro
       - ./config/caddy/Caddyfile.common:/etc/caddy/Caddyfile.common:ro
@@ -1315,9 +1320,9 @@ def smoke_stacks(tmp_path: Path) -> Iterator[list[tuple[str, int]]]:
     """Start Caddy and MongoDB of two stacks from the repository compose.yaml.
 
     Both stacks keep every internal port setting of LEGACY_ENV and differ only in
-    ENV, UI_PORT and data paths. So that nothing is built, an override runs the plain Caddy
-    image, proxying the UI to an upstream that is not started:
-    Caddy answers 502; the test checks host bindings, not the application.
+    ENV, UI_PORT and data paths. An override runs the plain Caddy image, proxying the UI to an
+    upstream that is not started: Caddy answers 502; the test checks host bindings, not the
+    application.
     """
     if os.environ.get("QDASH_COMPOSE_SMOKE") != "1":
         pytest.skip("set QDASH_COMPOSE_SMOKE=1 to start containers")
@@ -1355,7 +1360,7 @@ def smoke_stacks(tmp_path: Path) -> Iterator[list[tuple[str, int]]]:
 
     try:
         for _, _, directory in stacks:
-            started = compose(directory, "up", "-d", "--no-deps", "--no-build", "caddy", "mongo")
+            started = compose(directory, "up", "-d", "--no-deps", "caddy", "mongo")
             assert started.returncode == 0, started.stderr
             # Each stack keeps its MongoDB data in its own MONGO_DATA_PATH.
             assert (directory / "mongo").is_dir()

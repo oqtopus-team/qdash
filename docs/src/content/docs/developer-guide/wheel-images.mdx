@@ -4,7 +4,7 @@ description: "How the root Dockerfile builds the QDash API and worker images fro
 ---
 
 The root `Dockerfile` builds every QDash API and worker image from wheels of the current
-commit. `compose.yaml` builds its `api` and `user-flow-worker` services from it, and
+commit. `deploy/compose.build.yaml` builds the source stack's `api` and `user-flow-worker` services from it, and
 `.github/workflows/publish-images.yml` publishes its targets to GHCR under the image names that
 `deploy/compose.yaml` and the plugin Dockerfiles use.
 
@@ -45,10 +45,10 @@ Rebuild both images when changing this setting.
 copy of `src/qdash` at `/app/source/qdash`, which the Agent searches when it investigates a
 failure. The worker starts with `qdash worker start`.
 
-The API starts with `qdash server start --external --no-ui --server gunicorn`, the command that
-`compose.yaml` also runs. It applies pending database migrations once, then replaces itself with
+The API starts with `qdash server start --external --no-ui --server gunicorn`, which every
+Compose stack leaves in place. It applies pending database migrations once, then replaces itself with
 `gunicorn qdash.api.main:app`, which receives the container's stop signal directly. gunicorn runs
-`API_WORKERS` workers, 4 by default, on `API_PORT`. The command is the image's `CMD`, not an
+`API_WORKERS` workers, 4 by default, on `API_PORT`, and logs at `API_LOG_LEVEL`. The command is the image's `CMD`, not an
 `ENTRYPOINT`, so a one-off command such as `docker compose run --rm api python` skips the
 migrations.
 
@@ -71,7 +71,7 @@ The build context carries no Git metadata, so the wheel versions come from `QDAS
 packages of the same commit get: `1.13.0` for a release and `1.13.1b42` for a beta. The image
 tags keep the npm spelling, such as `1.13.1-beta.42`, which is not a PEP 440 version.
 
-Left empty, as in `compose.yaml` without `QDASH_VERSION` in `.env`, the build reads the
+Left empty, as in `deploy/compose.build.yaml` without `QDASH_VERSION` in `.env`, the build reads the
 `qdash-plugin-sdk>=` floor from `qdash-app`'s dependencies in `pyproject.toml` and adds a local
 label, for example `1.12.3b0+local`. The floor is a `b0` pre-release, so every one of these
 versions, betas included, satisfies `qdash-app`'s own requirement, and uv keeps the installed SDK
@@ -85,8 +85,9 @@ docker build --target worker-base --build-arg QDASH_VERSION=1.12.3 -t qdash-work
 
 ## Development Stack
 
-`compose.yaml` mounts no source into the `api` and `user-flow-worker` containers, so they run
-the installed wheels, and a source change needs a rebuild: `docker compose up -d --build`, or
+`compose.yaml` runs the published images, and `deploy/compose.build.yaml` over it builds them from
+the checkout. No importable source is mounted into the `api` and `user-flow-worker` containers, so
+they run the installed wheels, and a source change needs a rebuild: `task deploy-local`, or
 `task restart-api` for the API alone. For hot reload,
 [run QDash natively](/developer-guide/setup/#run-natively-without-docker) with `mise run dev`.
 
@@ -97,7 +98,7 @@ replaces tasks only in the API's catalog.
 ## Verify a Change
 
 `tests/infra/test_dockerfile.py` checks the stages, the locked exports, the absence of
-`PYTHONPATH`, the plugin-free `worker-base`, and the `compose.yaml` builds.
+`PYTHONPATH`, the plugin-free `worker-base`, and the `deploy/compose.build.yaml` builds.
 `tests/infra/test_publish_images_workflow.py` checks that the image catalog lists every path
 each target copies and that the build passes `QDASH_VERSION`. After changing the `Dockerfile`,
 build each target and check its imports:

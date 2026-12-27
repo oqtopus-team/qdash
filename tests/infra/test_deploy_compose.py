@@ -91,6 +91,7 @@ def test_caddy_serves_the_ui_from_the_ui_image(deploy_compose: dict[str, Any]) -
     assert caddy["image"] == "ghcr.io/oqtopus-team/qdash-ui:latest"
     assert caddy["environment"] == {
         "QDASH_API_UPSTREAM": "api:5715",
+        "QDASH_AGENT_RUNTIME_UPSTREAM": "agent-runtime:8002",
         # Unset in deploy/.env.example: links are built from QDASH_PORT.
         "CLIENT_URL": "",
         "ENV": "qdash",
