@@ -2,129 +2,87 @@
 
 QDash release notes cover changes to calibration workflows, deployments, and daily use.
 
-## 1.12.0 (unreleased)
+## 1.13.0 (unreleased)
 
-QDash 1.12.0 moves backends, calibration tasks, and Slack notifications into plugins built on
-`qdash-plugin-sdk`, stores saved flows in MongoDB, and publishes prebuilt images with a
-`deploy/compose.yaml` bundle, as a preview, for installations without a source checkout. Read
-every item below before updating; the [System Updates](https://oqtopus-team.github.io/qdash/user-guide/system-updates/)
-guide has the procedures.
+QDash 1.13.0 unifies the host data and configuration layout (`./data`, `./config.d`, and
+`QDASH_PORT`) across Docker Compose and local `qdash server start` installations, installs QDash
+as wheels in container images with a separate `deploy/compose.build.yaml` source-build overlay,
+publishes versioned standalone deploy bundles, and standardizes calibration-run terminology. Read
+every item below before updating; the
+[System Updates](https://oqtopus-team.github.io/qdash/user-guide/system-updates/) guide covers the
+general update procedures.
+
+### Upgrading a `task deploy` checkout from v1.12.x
+
+This release changes the default host data directories, splits source builds into
+`deploy/compose.build.yaml`, and runs irreversible MongoDB startup migrations. Update an existing
+v1.12.x `task deploy` deployment in this order:
+
+1. **Wait for active calibrations to finish and stop the stack:**
+
+   ```bash
+   docker compose ps
+   docker compose --profile tunnel down
+   ```
+
+2. **Back up the MongoDB data directory** before running startup migrations (the default host path
+   in v1.12.x is `./mongo_data/data/db` when `MONGO_DATA_PATH` is unset):
+
+   ```bash
+   mkdir -p backups
+   cp -a ./mongo_data/data/db "backups/mongo_$(date +%Y%m%d_%H%M%S)"
+   ```
+
+   Use `sudo cp -a` if container file ownership blocks the copy.
+
+3. **Pull the release:**
+
+   ```bash
+   git fetch origin
+   git pull --ff-only
+   ```
+
+4. **Check `.env` and `compose.override.yaml`:**
+   - Keep `ENV` unchanged so Compose keeps using existing named volumes (such as
+     `agent-runtime-state`).
+   - Keep `MONGO_VERSION` at the running MongoDB release.
+   - If `.env` or the shell sets `COMPOSE_FILE`, add `deploy/compose.build.yaml` after
+     `compose.yaml`.
+   - If `compose.override.yaml` builds from the removed `src/qdash/api/Dockerfile` or
+     `src/qdash/workflow/Dockerfile`, or overrides `command:` with `python start_worker.py` or
+     `gunicorn main:app`, update it for the root `Dockerfile` (`target: api` / `target: worker`).
+
+5. **Migrate legacy host data directories to `./data/` and `./config.d/`** (if `./mongo_data`,
+   `./postgres_data`, `./calib_data`, `./config.local`, or `./config/qubex-config` still hold
+   files and their path variables are unset):
+
+   ```bash
+   bash scripts/migrate-layout.sh --dry-run
+   bash scripts/migrate-layout.sh --execute
+   ```
+
+   If permission errors stop a move, run the printed `sudo mv` commands and rerun `--execute`. To
+   keep the legacy paths instead, skip the script and set `MONGO_DATA_PATH`, `POSTGRES_DATA_PATH`,
+   `CALIB_DATA_PATH`, `QDASH_CONFIG_OVERRIDE_DIR`, and `QUBEX_CONFIG_PATH` explicitly in `.env`.
+
+6. **Deploy** (this validates the configuration, builds from source, starts the stack, and runs
+   pending database migrations automatically):
+
+   ```bash
+   task deploy
+   ```
+
+7. **Verify the containers and migration ledger:**
+
+   ```bash
+   python3 scripts/source_compose.py ps
+   python3 scripts/source_compose.py exec -T mongo sh -c \
+     'mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "db.getSiblingDB(\"${MONGO_DB_NAME:-qdash}\").migration_ledger.find({}, {_id: 0, migration_id: 1, status: 1, stats: 1}).forEach(printjson)"'
+   ```
+
+   Confirm every entry reports `status: "completed"`.
 
 ### Breaking changes and upgrade requirements
-
-#### MongoDB stays at the release in `.env`
-
-QDash 1.12.0 does not pin MongoDB 9.0 in `compose.yaml`, which withdraws the notice in the 1.11.0
-release notes. `compose.yaml` and `deploy/compose.yaml` start the release that `MONGO_VERSION` in
-`.env` names, and the update never changes it. Keep `MONGO_VERSION` at the release that wrote your
-data; the `9.0.8` in `.env.example` is for a new installation with empty data. Upgrade MongoDB
-separately with the [MongoDB upgrade guide](https://oqtopus-team.github.io/qdash/user-guide/mongodb-upgrade/).
-
-#### `fake` backend renamed to `qubex_emulator`
-
-The `fake` backend is now the `qubex_emulator` backend of the `qdash-qubex-emulator` plugin. Set
-`DEFAULT_BACKEND=qubex_emulator` in `.env`. Keep `ENV` unchanged, so Compose keeps using the
-existing project's Docker volumes. `task deploy`, `task deploy-local`, and `task deploy-image` stop
-before starting anything while `DEFAULT_BACKEND` is `fake`.
-
-#### `qubex` and `emulator` extras of `qdash-app`
-
-The `qubex` extra of `qdash-app` now installs only `qdash-qubex`; `qdash-qubex-emulator` moved to
-the new `emulator` extra. An installation that used `qdash-app[qubex]` for the `qubex_emulator`
-backend installs `qdash-app[qubex,emulator]`. An image built with custom `API_UV_EXTRAS` or
-`WORKFLOW_UV_EXTRAS` adds `--extra emulator` to keep that backend; the defaults include it.
-
-#### Backends and tasks move into plugins
-
-- Rename `config/app/backend.yaml` to `config/app/plugins.yaml`, in `config/` and in the
-  configuration override directory. The services refuse to start while a directory has only the
-  old file, and the deploy tasks check `config/` before starting anything.
-- A backend with a `tasks` list in `plugins.yaml` still exposes only the listed tasks. If you
-  copied a custom list from `backend.yaml`, tasks added in this release stay hidden until you add
-  them; a backend without a list exposes every task it defines.
-- Remove `CALIB_TASKS_PATH="./src/qdash/workflow/calibtasks"`, which the 1.11.0 `.env.example`
-  set, from `.env`. That directory no longer holds the built-in tasks, so the setting would hide
-  them. Set `CALIB_TASKS_PATH` only to a directory of your own tasks, or add custom tasks with
-  `CALIB_TASKS_EXTRA_PATHS`. The deploy tasks refuse the old value, and an API started with
-  `docker compose up` ignores it with a warning.
-- Qubex is the `qdash-qubex` plugin, and the `qdash.workflow.engine.backend` package is gone.
-  Custom tasks and adapters that imported `qdash.workflow.calibtasks.qubex.*` or
-  `qdash.workflow.engine.backend.*` must import `qdash.plugin_sdk` (for example `BaseBackend`)
-  or the plugin modules, such as `qdash_qubex.tasks` and
-  `qdash_qubex.backend.adapter:QubexBackend`.
-- `qdash.workflow.calibtasks` no longer re-exports `BaseTask`, `PostProcessResult`,
-  `RunResult`, or the built-in tasks. Import the task contract from `qdash.plugin_sdk`.
-- Custom tasks written against an earlier `qdash-plugin-sdk` preview follow the new task
-  lifecycle; a task class that still defines `preprocess`, `batch_run`, or
-  `extract_batch_raw_data` raises `TypeError` when it is defined:
-  - Rename `preprocess(backend, qid)` to `resolve_inputs(backend, qid)`, leave the resolved
-    inputs in `self.input_parameters`, and return `None`. `PreProcessResult` is removed. The
-    default `resolve_inputs` already resolves `input_spec` from stored calibration.
-  - Change `postprocess(backend, execution_id, run_result, qid)` to
-    `postprocess(backend, qid, run_result)` and `extract_raw_data(run_result)` to
-    `extract_raw_data(backend, qid, run_result)`. Return `self.output_parameters` instead of
-    `attach_execution_id(...)`; QDash stamps the execution and task ids. `attach_execution_id`
-    and `attach_task_id` are removed.
-  - Move a `batch_run` into a `BatchRunner` returned from the task's `batch_runner` property; a
-    task without one no longer runs in a batch. `batch_run_stub` and `extract_batch_raw_data`
-    are removed: rename `BatchRunner.prepare_inputs` to `resolve_inputs`, and reorder
-    `BatchRunner.extract_raw_data` to `(backend, qids, run_result)` and
-    `BatchRunner.postprocess` to `(backend, qid, run_result)`. When the runner's
-    `extract_raw_data` returns `None`, QDash calls the task's `extract_raw_data` for each qid.
-  - `assert_task_conforms` in `qdash.plugin_sdk.testing` no longer takes `execution_id`.
-  - `RunResult.r2` and `RunResult.has_r2` are removed, and `RunResult` refuses any field but
-    `raw_result`. Report a fit's R² from `postprocess` as
-    `PostProcessResult(quality_metrics={"r2": value})`, or with `r2_quality_metrics(r2)`, which
-    leaves out a missing or non-finite R². QDash checks only that reported R² against
-    `r2_threshold`; a result that reports none is not judged on R². `BaseTask.check_fit_quality`
-    returns the reason a fit cannot be trusted. The built-in Qubex tasks that fit a curve now
-    fail with "R² value is missing" when the fit returns no R², instead of completing without
-    updating parameters.
-- Backends written against an earlier `qdash-plugin-sdk` preview replace
-  `ConfigPersistenceCapability`, which is removed, with two capabilities. Implement
-  `create_params_updater` on a `ParameterExportCapability`, and move `layout` and
-  `supports_sync` to a `ConfigSyncCapability`. A backend that only writes parameter files the
-  configuration repository does not track offers a `ParameterExportCapability` alone, without
-  `supports_sync=False`. A backend that leases shared lab resources can report the lease as a
-  `SharedResourceCapability`.
-- `qdash.plugin_sdk.quality_warnings` is removed from `qdash-plugin-sdk`. Its
-  `frequency_edge_warning` is a Qubex CW spectroscopy heuristic and now lives in the
-  `qdash-qubex` plugin; a plugin that imported it defines its own edge check.
-
-#### Slack notifications move to the `qdash-slack` plugin
-
-- Rename `SLACK_BOT_TOKEN`, `SLACK_CHANNEL_ID`, `SLACK_AGENT_CHANNEL_ID`, and
-  `SLACK_WEBHOOK_URL` to `QDASH_SLACK_BOT_TOKEN`, `QDASH_SLACK_CHANNEL_ID`,
-  `QDASH_SLACK_AGENT_CHANNEL_ID`, and `QDASH_SLACK_WEBHOOK_URL`.
-- `SLACK_FORUM_CHANNEL_ID` has no replacement: Forum events post to the main channel.
-- `SLACK_FORUM_NOTIFICATION` and `SLACK_AGENT_NOTIFICATION` are gone. Once Slack is configured,
-  the plugin posts `task.failed`, `parameters.updated`, the Forum events, and the agent events by
-  default, and an unset or empty `QDASH_SLACK_EVENTS` selects those defaults.
-- If both switches were off, keep Slack silent by leaving `QDASH_SLACK_WEBHOOK_URL`,
-  `QDASH_SLACK_BOT_TOKEN`, and `QDASH_SLACK_CHANNEL_ID` unset (remove the old `SLACK_*` variables
-  instead of renaming them, and set no credentials under the `slack` plugin's `config` in
-  `config/app/plugins.yaml`), or disable the plugin with `plugins: {slack: {enabled: false}}` in
-  `config/app/plugins.yaml`.
-- If either switch was on, list its events in `QDASH_SLACK_EVENTS`. With both on, set
-  `QDASH_SLACK_EVENTS=forum.post.created,forum.reply.created,forum.status.changed,agent.intervention,agent.session`;
-  with one on, keep only the three `forum.*` events or `agent.intervention,agent.session`.
-
-#### Saved flows move into MongoDB
-
-When the API starts, the `import-user-flows-to-mongodb-v1` migration copies the source of each
-saved flow from `src/qdash/workflow/user_flows/` into MongoDB. Only the source stack mounts those
-files, so a source deployment that moves to the prebuilt images does it in two steps: first
-deploy 1.12.0 from the checkout (`task deploy` or `task deploy-local`), then confirm in the
-`migration_ledger` collection that the migration is `completed` with `stats.files_missing` of 0
-before switching. A run that misses a file stays `incomplete` and runs again at the next start.
-
-The migration copies a flow's source unchanged. A saved flow that still imports a pipeline spec
-version 2 step class (`OneQubitCheck`, `OneQubitFineTune`, `CustomOneQubit`,
-`TwoQubitCalibration`, or `CustomTwoQubit`) fails with an `ImportError` that names its
-replacement; change it to `OneQubit` or `TwoQubit` as described in
-[Migrating from version 2](https://oqtopus-team.github.io/qdash/developer-guide/workflow/calibration-pipeline/#migrating-from-version-2)
-and save it again in QDash. Import `BaseTask` and its result types from `qdash.plugin_sdk`
-instead of `qdash.workflow.calibtasks`.
 
 #### One public port and one override directory
 
@@ -182,14 +140,6 @@ setting the workflow would refuse fails validation instead of a calibration run.
 a `qubex` entry with `enabled: false` are not applied. Move
 its settings under `config:` in `config.d/plugins/qubex.yaml`.
 
-#### Compose services removed or renamed
-
-The `ui`, `deployment-service`, `calibration-migration`, `mongo-express`, and
-`agent-runtime-auth` services are gone: Caddy serves the UI, and the API applies migrations when
-it starts. `agent-exec` is now `agent-sandbox`, with new, empty volumes. Remove these services from
-`compose.override.yaml`, deploy with `--remove-orphans` (the deploy tasks pass it), and remove the
-`agent-exec-workspace` and `agent-exec-socket` volumes when you no longer need their files.
-
 #### Images install QDash as wheels
 
 The root `Dockerfile` replaces `src/qdash/api/Dockerfile` and `src/qdash/workflow/Dockerfile`,
@@ -223,21 +173,51 @@ project is the server's only project, and `uv sync --package qdash-workflow` no 
 - A plugin image built `FROM` `qdash-worker-base` gets `qdash-plugin-sdk` at the QDash release
   or beta version, such as `1.13.1b42`, instead of `0.0.0`, and no `PYTHONPATH`.
 
-#### API and SDK changes
+#### `qubex` and `emulator` extras of `qdash-app`
 
-Regenerate or update API clients:
+The `qubex` extra of `qdash-app` now installs only `qdash-qubex`; `qdash-qubex-emulator` moved to
+the new `emulator` extra. An installation that used `qdash-app[qubex]` for the `qubex_emulator`
+backend installs `qdash-app[qubex,emulator]`. An image built with custom `API_UV_EXTRAS` or
+`WORKFLOW_UV_EXTRAS` adds `--extra emulator` to keep that backend; the defaults include it.
 
-- `retryAgentInterventionNotification`
-  (`POST /agent-sessions/{session_id}/interventions/{intervention_id}/notification/retry`) is
-  removed, with the `notification` field of `AgentInterventionResponse`, the
-  `start_notification` and `end_notification` fields of `AgentSessionResponse`, and their
-  notification schemas.
-- `CalibrationExperimentMeasurement` replaces `gate_fidelity`, `gate_time_ns`,
-  `cr_duration_ns`, and `cr_amplitude` with `measurements`, a map of output parameter names to
-  values.
-- `SettingsResponse` drops `slack_channel_id`, and `ValidateCalibrationSpecResponse` (formerly
-  `ValidatePipelineResponse`) drops `migrated_spec`. `BackendConfigResponse.default_backend` is
-  now always present.
+#### Plugin SDK task lifecycle and capability updates
+
+- Custom tasks written against an earlier `qdash-plugin-sdk` preview follow the new task
+  lifecycle; a task class that still defines `preprocess`, `batch_run`, or
+  `extract_batch_raw_data` raises `TypeError` when it is defined:
+  - Rename `preprocess(backend, qid)` to `resolve_inputs(backend, qid)`, leave the resolved
+    inputs in `self.input_parameters`, and return `None`. `PreProcessResult` is removed. The
+    default `resolve_inputs` already resolves `input_spec` from stored calibration.
+  - Change `postprocess(backend, execution_id, run_result, qid)` to
+    `postprocess(backend, qid, run_result)` and `extract_raw_data(run_result)` to
+    `extract_raw_data(backend, qid, run_result)`. Return `self.output_parameters` instead of
+    `attach_execution_id(...)`; QDash stamps the execution and task ids. `attach_execution_id`
+    and `attach_task_id` are removed.
+  - Move a `batch_run` into a `BatchRunner` returned from the task's `batch_runner` property; a
+    task without one no longer runs in a batch. `batch_run_stub` and `extract_batch_raw_data`
+    are removed: rename `BatchRunner.prepare_inputs` to `resolve_inputs`, and reorder
+    `BatchRunner.extract_raw_data` to `(backend, qids, run_result)` and
+    `BatchRunner.postprocess` to `(backend, qid, run_result)`. When the runner's
+    `extract_raw_data` returns `None`, QDash calls the task's `extract_raw_data` for each qid.
+  - `assert_task_conforms` in `qdash.plugin_sdk.testing` no longer takes `execution_id`.
+  - `RunResult.r2` and `RunResult.has_r2` are removed, and `RunResult` refuses any field but
+    `raw_result`. Report a fit's R² from `postprocess` as
+    `PostProcessResult(quality_metrics={"r2": value})`, or with `r2_quality_metrics(r2)`, which
+    leaves out a missing or non-finite R². QDash checks only that reported R² against
+    `r2_threshold`; a result that reports none is not judged on R². `BaseTask.check_fit_quality`
+    returns the reason a fit cannot be trusted. The built-in Qubex tasks that fit a curve now
+    fail with "R² value is missing" when the fit returns no R², instead of completing without
+    updating parameters.
+- Backends written against an earlier `qdash-plugin-sdk` preview replace
+  `ConfigPersistenceCapability`, which is removed, with two capabilities. Implement
+  `create_params_updater` on a `ParameterExportCapability`, and move `layout` and
+  `supports_sync` to a `ConfigSyncCapability`. A backend that only writes parameter files the
+  configuration repository does not track offers a `ParameterExportCapability` alone, without
+  `supports_sync=False`. A backend that leases shared lab resources can report the lease as a
+  `SharedResourceCapability`.
+- `qdash.plugin_sdk.quality_warnings` is removed from `qdash-plugin-sdk`. Its
+  `frequency_edge_warning` is a Qubex CW spectroscopy heuristic and now lives in the
+  `qdash-qubex` plugin; a plugin that imported it defines its own edge check.
 
 #### Calibration run terminology
 
@@ -254,6 +234,7 @@ together:
   `runs_omitted`; `pipeline_run_id` becomes `calibration_run_id`; `pipeline_dispatch_status`
   becomes `run_dispatch_status`; `pipeline_name` is removed in favor of `run_name`; and
   `CalibrationRunKind` uses `"spec"` instead of `"pipeline"`.
+  `ValidatePipelineResponse` is renamed to `ValidateCalibrationSpecResponse`.
 - **SDKs and `qdash-client`**: Python replaces `QDash.pipelines` with `QDash.calibration_runs`,
   `qdash.sdk.pipeline.Pipeline` with `qdash.sdk.calibration_spec.CalibrationSpec`, and
   `qdash.calibration.pipeline_spec` with `calibration_spec`. TypeScript replaces `qdash.pipelines`
@@ -271,17 +252,13 @@ together:
 
 #### Rolling back
 
-Database migrations of 1.12.0, including the saved-flow import, are not reversed. To return to
-1.11.0, restore the database backup taken before the update together with the earlier
-`compose.yaml` and `.env`; an earlier release may not read the migrated data.
+Database migrations of 1.13.0 (including `rename-calibration-run-collections-v1` and
+`rename-quel3-capture-delay-ns-v1`) are not reversed by checking out an earlier tag. To return to
+v1.12.x, restore the MongoDB backup taken before the update together with `.env.bak` and the
+earlier directory layout if you ran `scripts/migrate-layout.sh`.
 
-### Deployment and plugin highlights
+### Deployment and runtime highlights
 
-- Run QDash from multi-architecture images on GHCR with `deploy/compose.yaml` and
-  `deploy/.env.example`, without a source checkout; `task deploy-image` runs them from a checkout.
-  Prebuilt image deployment is a preview: use it for staged testing, and
-  keep production and laboratory hardware installations on a source checkout (`task deploy` or
-  `task deploy-local`).
 - Releases after v1.12 attach `qdash-deploy_X.Y.Z.tar.gz` and its checksums to the GitHub Release: the
   Compose files, an `.env.example` that pins `QDASH_VERSION` to the release, and the Quantum Machines,
   Qibocal, and Tergite overlays. The host needs only Docker with Compose. To update, extract the new
@@ -290,8 +267,6 @@ Database migrations of 1.12.0, including the saved-flow import, are not reversed
   one during the transition and are now generated with `task generate-deploy-bundle`; edit the root
   `compose.yaml` or `plugins/qdash-<name>/deploy/compose.yaml` instead. The LabOne Q and Qblox backends
   build from a checkout and are not in the bundle.
-- Build backend, task, and notification plugins on the published `qdash-plugin-sdk`, with a
-  conformance kit, plugin-contributed topologies, metrics, units, and Prefect work pools.
 - Plugin SDK contract 1.4.0 adds `resolve_plugin_data_dir()`, which gives each plugin a
   mutable data directory: the plugin's own variable, such as `CONFIG_PATH`, when it names an
   existing path, then `$QDASH_HOME/data/plugins/<plugin id>`, then the container or repository
@@ -310,7 +285,6 @@ Database migrations of 1.12.0, including the saved-flow import, are not reversed
   join new ones to its calibration data directory; QDash 1.11.0 cannot open the new paths.
   Reanalysis, manual correction, and the agent now open only figures inside the calibration data
   directory, as downloads already did; a symlink there that leads outside is refused.
-- Run QDash and its plugins on Python 3.13.
 - Try QDash without Docker, as a preview: `pip install qdash-app` and `qdash server start`, or `uvx
   qdash-app server start --ephemeral`, create a local admin with a generated password. `qdash server
   start --demo` adds the `demo-16q` chip on the `qubex_emulator` backend, which runs the Qubex
@@ -375,6 +349,128 @@ Database migrations of 1.12.0, including the saved-flow import, are not reversed
   `PYTHONPATH`. The GHCR image names stay `qdash-api`, `qdash-workflow`, and
   `qdash-worker-base*`. See
   [Container Images](https://oqtopus-team.github.io/qdash/developer-guide/wheel-images/).
+
+## 1.12.0
+
+QDash 1.12.0 moves backends, calibration tasks, and Slack notifications into plugins built on
+`qdash-plugin-sdk`, stores saved flows in MongoDB, and publishes prebuilt images with a
+`deploy/compose.yaml` bundle, as a preview, for installations without a source checkout. Read
+every item below before updating; the [System Updates](https://oqtopus-team.github.io/qdash/user-guide/system-updates/)
+guide has the procedures.
+
+### Breaking changes and upgrade requirements
+
+#### MongoDB stays at the release in `.env`
+
+QDash 1.12.0 does not pin MongoDB 9.0 in `compose.yaml`, which withdraws the notice in the 1.11.0
+release notes. `compose.yaml` and `deploy/compose.yaml` start the release that `MONGO_VERSION` in
+`.env` names, and the update never changes it. Keep `MONGO_VERSION` at the release that wrote your
+data; the `9.0.8` in `.env.example` is for a new installation with empty data. Upgrade MongoDB
+separately with the [MongoDB upgrade guide](https://oqtopus-team.github.io/qdash/user-guide/mongodb-upgrade/).
+
+#### `fake` backend renamed to `qubex_emulator`
+
+The `fake` backend is now the `qubex_emulator` backend of the `qdash-qubex-emulator` plugin. Set
+`DEFAULT_BACKEND=qubex_emulator` in `.env`. Keep `ENV` unchanged, so Compose keeps using the
+existing project's Docker volumes. `task deploy`, `task deploy-local`, and `task deploy-image` stop
+before starting anything while `DEFAULT_BACKEND` is `fake`.
+
+#### Backends and tasks move into plugins
+
+- Rename `config/app/backend.yaml` to `config/app/plugins.yaml`, in `config/` and in the
+  configuration override directory. The services refuse to start while a directory has only the
+  old file, and the deploy tasks check `config/` before starting anything.
+- A backend with a `tasks` list in `plugins.yaml` still exposes only the listed tasks. If you
+  copied a custom list from `backend.yaml`, tasks added in this release stay hidden until you add
+  them; a backend without a list exposes every task it defines.
+- Remove `CALIB_TASKS_PATH="./src/qdash/workflow/calibtasks"`, which the 1.11.0 `.env.example`
+  set, from `.env`. That directory no longer holds the built-in tasks, so the setting would hide
+  them. Set `CALIB_TASKS_PATH` only to a directory of your own tasks, or add custom tasks with
+  `CALIB_TASKS_EXTRA_PATHS`. The deploy tasks refuse the old value, and an API started with
+  `docker compose up` ignores it with a warning.
+- Qubex is the `qdash-qubex` plugin, and the `qdash.workflow.engine.backend` package is gone.
+  Custom tasks and adapters that imported `qdash.workflow.calibtasks.qubex.*` or
+  `qdash.workflow.engine.backend.*` must import `qdash.plugin_sdk` (for example `BaseBackend`)
+  or the plugin modules, such as `qdash_qubex.tasks` and
+  `qdash_qubex.backend.adapter:QubexBackend`.
+- `qdash.workflow.calibtasks` no longer re-exports `BaseTask`, `PreProcessResult`,
+  `PostProcessResult`, `RunResult`, or the built-in tasks. Import the task contract from
+  `qdash.plugin_sdk`.
+
+#### Slack notifications move to the `qdash-slack` plugin
+
+- Rename `SLACK_BOT_TOKEN`, `SLACK_CHANNEL_ID`, `SLACK_AGENT_CHANNEL_ID`, and
+  `SLACK_WEBHOOK_URL` to `QDASH_SLACK_BOT_TOKEN`, `QDASH_SLACK_CHANNEL_ID`,
+  `QDASH_SLACK_AGENT_CHANNEL_ID`, and `QDASH_SLACK_WEBHOOK_URL`.
+- `SLACK_FORUM_CHANNEL_ID` has no replacement: Forum events post to the main channel.
+- `SLACK_FORUM_NOTIFICATION` and `SLACK_AGENT_NOTIFICATION` are gone. Once Slack is configured,
+  the plugin posts `task.failed`, `parameters.updated`, the Forum events, and the agent events by
+  default, and an unset or empty `QDASH_SLACK_EVENTS` selects those defaults.
+- If both switches were off, keep Slack silent by leaving `QDASH_SLACK_WEBHOOK_URL`,
+  `QDASH_SLACK_BOT_TOKEN`, and `QDASH_SLACK_CHANNEL_ID` unset (remove the old `SLACK_*` variables
+  instead of renaming them, and set no credentials under the `slack` plugin's `config` in
+  `config/app/plugins.yaml`), or disable the plugin with `plugins: {slack: {enabled: false}}` in
+  `config/app/plugins.yaml`.
+- If either switch was on, list its events in `QDASH_SLACK_EVENTS`. With both on, set
+  `QDASH_SLACK_EVENTS=forum.post.created,forum.reply.created,forum.status.changed,agent.intervention,agent.session`;
+  with one on, keep only the three `forum.*` events or `agent.intervention,agent.session`.
+
+#### Saved flows move into MongoDB
+
+When the API starts, the `import-user-flows-to-mongodb-v1` migration copies the source of each
+saved flow from `src/qdash/workflow/user_flows/` into MongoDB. Only the source stack mounts those
+files, so a source deployment that moves to the prebuilt images does it in two steps: first
+deploy 1.12.0 from the checkout (`task deploy` or `task deploy-local`), then confirm in the
+`migration_ledger` collection that the migration is `completed` with `stats.files_missing` of 0
+before switching. A run that misses a file stays `incomplete` and runs again at the next start.
+
+The migration copies a flow's source unchanged. A saved flow that still imports a pipeline spec
+version 2 step class (`OneQubitCheck`, `OneQubitFineTune`, `CustomOneQubit`,
+`TwoQubitCalibration`, or `CustomTwoQubit`) fails with an `ImportError` that names its
+replacement; change it to `OneQubit` or `TwoQubit` as described in
+[Migrating from version 2](https://oqtopus-team.github.io/qdash/developer-guide/workflow/calibration-pipeline/#migrating-from-version-2)
+and save it again in QDash. Import `BaseTask` and its result types from `qdash.plugin_sdk`
+instead of `qdash.workflow.calibtasks`.
+
+#### Compose services removed or renamed
+
+The `ui`, `deployment-service`, `calibration-migration`, `mongo-express`, and
+`agent-runtime-auth` services are gone: Caddy serves the UI, and the API applies migrations when
+it starts. `agent-exec` is now `agent-sandbox`, with new, empty volumes. Remove these services from
+`compose.override.yaml`, deploy with `--remove-orphans` (the deploy tasks pass it), and remove the
+`agent-exec-workspace` and `agent-exec-socket` volumes when you no longer need their files.
+
+#### API and SDK changes
+
+Regenerate or update API clients:
+
+- `retryAgentInterventionNotification`
+  (`POST /agent-sessions/{session_id}/interventions/{intervention_id}/notification/retry`) is
+  removed, with the `notification` field of `AgentInterventionResponse`, the
+  `start_notification` and `end_notification` fields of `AgentSessionResponse`, and their
+  notification schemas.
+- `CalibrationExperimentMeasurement` replaces `gate_fidelity`, `gate_time_ns`,
+  `cr_duration_ns`, and `cr_amplitude` with `measurements`, a map of output parameter names to
+  values.
+- `SettingsResponse` drops `slack_channel_id`, and `ValidatePipelineResponse` drops
+  `migrated_spec`. `BackendConfigResponse.default_backend` is now always present.
+
+#### Rolling back
+
+Database migrations of 1.12.0, including the saved-flow import, are not reversed. To return to
+1.11.0, restore the database backup taken before the update together with the earlier
+`compose.yaml` and `.env`; an earlier release may not read the migrated data.
+
+### Deployment and plugin highlights
+
+- Run QDash from multi-architecture images on GHCR with `deploy/compose.yaml` and
+  `deploy/.env.example`, without a source checkout; `task deploy-image` runs them from a checkout.
+  Prebuilt image deployment is a preview: use it for staged testing, and
+  keep production and laboratory hardware installations on a source checkout (`task deploy` or
+  `task deploy-local`).
+- Build backend, task, and notification plugins on the published `qdash-plugin-sdk`, with a
+  conformance kit, plugin-contributed topologies, metrics, units, and Prefect work pools.
+- Run QDash and its plugins on Python 3.13.
 
 ## 1.11.0
 
