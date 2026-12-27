@@ -10,8 +10,8 @@ import pytest
 from qdash.workflow import sweep
 from qdash.workflow.engine.config import CalibConfig
 from qdash.workflow.engine.runner import ExecutionRunner
-from qdash.workflow.engine.task.executor import TaskExecutor
 from qdash.workflow.engine.task.parameter_resolver import TaskParameterResolver
+from qdash.workflow.engine.task.runner import TaskRunner
 from qdash.workflow.engine.task_parameters import (
     merge_task_parameters,
     normalize_default_run_parameters,
@@ -520,13 +520,15 @@ def test_coarse_control_amplitude_override_survives_database_resolution() -> Non
     task._populate_parameters({"": [calibration_data], "self": [calibration_data]})
     assert task.input_parameters["coarse_control_amplitude"].value == 0.2
 
-    executor = TaskExecutor(
-        state_manager=MagicMock(),
+    task_runner = TaskRunner(
+        state=MagicMock(),
         calib_dir="/tmp/calib",
         execution_id="exec-1",
         task_manager_id="tm-1",
     )
-    executor._parameter_resolver.apply_input_overrides(task, "CheckAdaptiveChevron", "qubit", "0")
+    task_runner._parameter_resolver.apply_input_overrides(
+        task, "CheckAdaptiveChevron", "qubit", "0"
+    )
     TaskParameterResolver.validate_effective_inputs(task)
 
     assert task.input_parameters["coarse_control_amplitude"].value == 0.05

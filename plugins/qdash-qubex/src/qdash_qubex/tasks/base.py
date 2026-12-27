@@ -129,7 +129,7 @@ class QubexTask(BaseTask):
         Each stored record is read and converted by the SDK's ``resolve_database_inputs``,
         but Qubex tasks rely on behavior ``BaseTask.resolve_inputs`` does not have: a
         coupling task's ``control`` and ``target`` inputs fall back to the coupling record,
-        a missing ``database_required`` input raises here with its role (which the executor
+        a missing ``database_required`` input raises here with its role (which the task runner
         defers until input overrides are applied), a malformed optional record is ignored,
         and nothing is read without a project and chip. A system task, a call without a qid, a task without inputs,
         and a re-execution with a complete snapshot read nothing.
@@ -387,7 +387,7 @@ class QubexTask(BaseTask):
     ) -> bool:
         """Whether a batch result is keyed by qubit labels, so it belongs to other qubits.
 
-        The executor extracts qid by qid when a batch extraction fails; a one-qid call
+        The task runner extracts qid by qid when a batch extraction fails; a one-qid call
         must then not claim the other qubits' results as its own.
         """
         if result_by_label is None:
@@ -548,7 +548,7 @@ class QubexTask(BaseTask):
         """Apply readout_amplitude, control_amplitude, and control_frequency overrides.
 
         Overrides are declared on the workflow ``TaskCall`` input and applied to
-        ``input_parameters`` by TaskExecutor after resolve_inputs. Modified amplitudes are
+        ``input_parameters`` by TaskRunner after resolve_inputs. Modified amplitudes are
         restored on exit, even if an exception occurs.
 
         readout_frequency is not handled here because ``resonator.frequency`` is

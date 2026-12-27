@@ -50,7 +50,7 @@ def _metrics(r2: float, **others: float) -> PostProcessResult:
 
 
 def _execute(harness: _Harness, task: _Task, qid: str) -> TaskExecutionResult:
-    _, result = harness.executor.execute(
+    _, result = harness.runner.execute(
         cast("Any", task), cast("Any", harness.backend), qid, execution_record=harness.record
     )
     return result

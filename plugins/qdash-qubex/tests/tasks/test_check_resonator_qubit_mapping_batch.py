@@ -209,7 +209,7 @@ def _make_task(
 def _resolve_batch(
     task: CheckResonatorQubitMapping, backend: QubexBackend, qids: list[str]
 ) -> dict[str, dict[str, Any]]:
-    """Resolve each qid as the executor does and return what it records per qid."""
+    """Resolve each qid as the task runner does and return what it records per qid."""
     recorded: dict[str, dict[str, Any]] = {}
     for qid in qids:
         task.batch_runner.resolve_inputs(backend, qid)

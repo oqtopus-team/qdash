@@ -1,8 +1,8 @@
-"""Postprocess acceptance rules applied by TaskExecutor.
+"""Postprocess acceptance rules applied by TaskRunner.
 
 These rules decide whether one qid's postprocess outputs are stored and saved, or
 only its calibration note is recorded. They take collaborators as arguments so the
-executor keeps ownership of state and persistence.
+task runner keeps ownership of state and persistence.
 
 Outputs are validated before they touch task state: diagnostics are saved first,
 then the postprocess ``validation_error``, the output values, and R² are judged,
@@ -37,7 +37,7 @@ if TYPE_CHECKING:
     from qdash.workflow.engine.task.artifacts import TaskArtifactSaver
     from qdash.workflow.engine.task.mux_distributor import MuxDistributor
     from qdash.workflow.engine.task.result_processor import TaskResultProcessor
-    from qdash.workflow.engine.task.state_manager import TaskStateManager
+    from qdash.workflow.engine.task.state import TaskState
     from qdash.workflow.engine.task.types import TaskProtocol
 
 logger = logging.getLogger(__name__)
@@ -72,7 +72,7 @@ def postprocess_r2(postprocess_result: PostProcessResult | None) -> float | None
 
 
 def record_quality_metrics(
-    state_manager: TaskStateManager,
+    state: TaskState,
     task_name: str,
     task_type: str,
     qid: str,
@@ -88,7 +88,7 @@ def record_quality_metrics(
     metrics = postprocess_result.quality_metrics
     if not metrics:
         return
-    task_model = state_manager.get_task(task_name, task_type, qid)
+    task_model = state.get_task(task_name, task_type, qid)
     for name, value in metrics.items():
         if is_invalid_measurement(value):
             logger.warning(
@@ -169,7 +169,7 @@ class ValidatedOutputs:
 
 def validate_output_parameters(
     *,
-    state_manager: TaskStateManager,
+    state: TaskState,
     result_processor: TaskResultProcessor,
     execution_id: str,
     task: TaskProtocol,
@@ -192,7 +192,7 @@ def validate_output_parameters(
     except TaskResultProcessingError as e:
         raise ValueError(str(e)) from e
 
-    task_model = state_manager.get_task(task_name, task_type, qid)
+    task_model = state.get_task(task_name, task_type, qid)
     processed_params = result_processor.attach_metadata(
         output_parameters, execution_id, task_model.task_id
     )
@@ -215,15 +215,13 @@ def _keep_parameter(
     return parameter
 
 
-def commit_output_parameters(
-    state_manager: TaskStateManager, outputs: ValidatedOutputs, *, publish: bool
-) -> None:
+def commit_output_parameters(state: TaskState, outputs: ValidatedOutputs, *, publish: bool) -> None:
     """Store validated outputs on the task and, when ``publish``, in ``calib_data``.
 
     Staged outputs (``publish=False``) stay on the task result only, so they
     reach neither downstream tasks nor the execution's published calib_data.
     """
-    state_manager.put_output_parameters(
+    state.put_output_parameters(
         outputs.task_name,
         outputs.parameters,
         outputs.task_type,
@@ -235,7 +233,7 @@ def commit_output_parameters(
 
 def store_output_parameters(
     *,
-    state_manager: TaskStateManager,
+    state: TaskState,
     result_processor: TaskResultProcessor,
     execution_id: str,
     task: TaskProtocol,
@@ -252,14 +250,14 @@ def store_output_parameters(
         of range; nothing is stored.
     """
     outputs = validate_output_parameters(
-        state_manager=state_manager,
+        state=state,
         result_processor=result_processor,
         execution_id=execution_id,
         task=task,
         output_parameters=output_parameters,
         qid=qid,
     )
-    commit_output_parameters(state_manager, outputs, publish=publish)
+    commit_output_parameters(state, outputs, publish=publish)
 
 
 def fans_out(task: TaskProtocol, execution_record: ExecutionRecord | None) -> bool:
@@ -285,7 +283,7 @@ class PostprocessApplier:
     def __init__(
         self,
         *,
-        state_manager: TaskStateManager,
+        state: TaskState,
         result_processor: TaskResultProcessor,
         execution_id: str,
         artifacts: TaskArtifactSaver,
@@ -294,7 +292,7 @@ class PostprocessApplier:
         mux_distributor: MuxDistributor,
         publish_outputs: bool = True,
     ) -> None:
-        self._state_manager = state_manager
+        self._state = state
         self._result_processor = result_processor
         self._execution_id = execution_id
         self._artifacts = artifacts
@@ -338,17 +336,17 @@ class PostprocessApplier:
         task_type = task.get_task_type()
         # Quality warnings are kept even when the result is rejected. Warnings already
         # on this attempt (a raw data save failure before postprocess) come first.
-        task_model = self._state_manager.get_task(task_name, task_type, qid)
+        task_model = self._state.get_task(task_name, task_type, qid)
         task_model.warnings = [*task_model.warnings, *postprocess_result.warnings]
 
         self._artifacts.save_postprocess_artifacts(postprocess_result, task_name, task_type, qid)
         # Quality metrics, like warnings, are kept on a rejected result.
-        record_quality_metrics(self._state_manager, task_name, task_type, qid, postprocess_result)
+        record_quality_metrics(self._state, task_name, task_type, qid, postprocess_result)
         self._reject_validation_error(task, backend, postprocess_result, qid, execution_record)
 
         outputs = (
             validate_output_parameters(
-                state_manager=self._state_manager,
+                state=self._state,
                 result_processor=self._result_processor,
                 execution_id=self._execution_id,
                 task=task,
@@ -366,17 +364,15 @@ class PostprocessApplier:
         committed = False
         try:
             if outputs is not None:
-                commit_output_parameters(
-                    self._state_manager, outputs, publish=self._publish_outputs
-                )
+                commit_output_parameters(self._state, outputs, publish=self._publish_outputs)
                 committed = True
             self._save_result(task, backend, qid, execution_record)
         except BaseException:
             if committed:
-                self._state_manager.clear_output_parameters(task_name, task_type, qid)
+                self._state.clear_output_parameters(task_name, task_type, qid)
             raise
 
-        return dict(self._state_manager.get_task(task_name, task_type, qid).output_parameters)
+        return dict(self._state.get_task(task_name, task_type, qid).output_parameters)
 
     def distribute(
         self,

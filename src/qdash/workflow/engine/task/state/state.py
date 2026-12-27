@@ -1,4 +1,4 @@
-"""TaskStateManager class for managing task state and lifecycle."""
+"""TaskState: the in-memory results of an Execution's tasks and their lifecycle."""
 
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -15,14 +15,14 @@ from qdash.datamodel.task import (
     TaskStatusModel,
 )
 from qdash.plugin_sdk import ParameterModel, TaskTypes
-from qdash.workflow.engine.task.state_manager import data as data_ops
-from qdash.workflow.engine.task.state_manager import lookup
+from qdash.workflow.engine.task.state import data as data_ops
+from qdash.workflow.engine.task.state import lookup
 
 _FINISHED_STATUSES = frozenset({TaskStatusModel.COMPLETED, TaskStatusModel.FAILED})
 
 
-class TaskStateManager(BaseModel):
-    """Manager for task state and lifecycle.
+class TaskState(BaseModel):
+    """The task results and calibration data of one Execution, and their transitions.
 
     This class handles:
     - Task creation and lookup

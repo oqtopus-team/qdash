@@ -9,7 +9,7 @@ from qdash.datamodel.task import CalibDataModel, TaskResultModel, TaskStatusMode
 from qdash.plugin_sdk import ParameterModel
 from qdash.workflow.engine.run_tracking import DistributedRunTracker, PublishedParameterTracker
 from qdash.workflow.engine.runner import ExecutionRunner
-from qdash.workflow.engine.task.state_manager import TaskStateManager
+from qdash.workflow.engine.task.state import TaskState
 
 if TYPE_CHECKING:
     from qdash.workflow.engine.task.context import TaskRunContext
@@ -130,13 +130,13 @@ def test_successful_rerun_removes_only_aliases_still_owned_by_task(batch: bool) 
     runner._last_executed_task_id_by_qid = {}
     runner._distributed_runs = DistributedRunTracker()
     runner._published_parameters = PublishedParameterTracker()
-    parent_state = TaskStateManager(qids=["0"])
+    parent_state = TaskState(qids=["0"])
     runner._task_context = cast("TaskRunContext", SimpleNamespace(state=parent_state))
     execution_data = CalibDataModel(qubit={"0": {}}, coupling={})
     runner._execution_record = cast("Any", SimpleNamespace(calib_data=execution_data))
 
     def run(task_name: str, value: float, targets: tuple[str, ...]) -> None:
-        child_state = TaskStateManager(qids=["0"])
+        child_state = TaskState(qids=["0"])
         child_state.calib_data = parent_state.calib_data.model_copy(deep=True)
         child_state.put_output_parameters(
             task_name,

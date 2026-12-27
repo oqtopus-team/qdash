@@ -19,7 +19,7 @@ T0 = datetime(2026, 12, 3, 9, 0, tzinfo=UTC)
 
 VALIDATION_TRACE = (
     "Traceback (most recent call last):\n"
-    '  File "qdash/workflow/engine/task/executor.py", line 732, in _apply_postprocess_result\n'
+    '  File "qdash/workflow/engine/task/runner.py", line 732, in _apply_postprocess_result\n'
     "    raise PostprocessValidationError(validation_error)\n"
     "qdash.workflow.engine.task.types.PostprocessValidationError: Chevron RMS 3.1 < 5.0\n"
 )

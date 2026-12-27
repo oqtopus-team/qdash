@@ -1,4 +1,4 @@
-"""TaskExecutor runs a task's batch through its ``BatchRunner``, which a batch requires."""
+"""TaskRunner runs a task's batch through its ``BatchRunner``, which a batch requires."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from qdash.plugin_sdk import (
     RunResult,
 )
 from qdash.workflow.engine.task.artifacts import extract_batch_raw_data
-from qdash.workflow.engine.task.executor import TaskExecutor
+from qdash.workflow.engine.task.runner import TaskRunner
 from qdash.workflow.engine.task.types import TaskExecutionError
 
 if TYPE_CHECKING:
@@ -151,7 +151,7 @@ class TaskWithoutRunner(RunnerTask):
 
 
 @pytest.fixture
-def state_manager() -> MagicMock:
+def state() -> MagicMock:
     manager = MagicMock()
     manager.get_task.return_value = QubitTaskModel(
         name="CheckRunner", qid="0", task_id="task-001", status=TaskStatusModel.RUNNING
@@ -167,13 +167,13 @@ def data_saver() -> MagicMock:
     return saver
 
 
-def _executor(
-    state_manager: MagicMock, data_saver: MagicMock, snapshot_loader: Any = None
-) -> TaskExecutor:
+def _task_runner(
+    state: MagicMock, data_saver: MagicMock, snapshot_loader: Any = None
+) -> TaskRunner:
     result_processor = MagicMock()
     result_processor.attach_metadata.return_value = {}
-    return TaskExecutor(
-        state_manager=state_manager,
+    return TaskRunner(
+        state=state,
         calib_dir="/tmp/calib",
         execution_id="exec-001",
         task_manager_id="tm-001",
@@ -183,23 +183,23 @@ def _executor(
     )
 
 
-def _record_puts(state_manager: MagicMock, events: list[str]) -> None:
-    state_manager.put_input_parameters.side_effect = lambda _name, params, _type, qid: (
-        events.append(f"put_inputs:{qid}:{params['readout_amplitude'].value}")
+def _record_puts(state: MagicMock, events: list[str]) -> None:
+    state.put_input_parameters.side_effect = lambda _name, params, _type, qid: events.append(
+        f"put_inputs:{qid}:{params['readout_amplitude'].value}"
     )
-    state_manager.put_run_parameters.side_effect = lambda _name, params, _type, qid: events.append(
+    state.put_run_parameters.side_effect = lambda _name, params, _type, qid: events.append(
         f"put_run:{qid}:{params['shots']['value']}"
     )
 
 
-def test_the_executor_drives_every_runner_hook_in_order(
-    state_manager: MagicMock, data_saver: MagicMock
+def test_the_task_runner_drives_every_runner_hook_in_order(
+    state: MagicMock, data_saver: MagicMock
 ) -> None:
     task = RunnerTask()
     task.batch_runner.raw_data = {"0": [{"raw": 0}], "4": [{"raw": 4}], "8": []}
-    _record_puts(state_manager, task.events)
+    _record_puts(state, task.events)
 
-    _, results = _executor(state_manager, data_saver).execute_batch(
+    _, results = _task_runner(state, data_saver).execute_batch(
         task,
         _Session(),  # ty: ignore[invalid-argument-type]
         ["0", "4", "8"],
@@ -239,7 +239,7 @@ def test_the_executor_drives_every_runner_hook_in_order(
 
 
 def test_each_qid_records_the_run_parameters_its_own_snapshot_replays(
-    state_manager: MagicMock, data_saver: MagicMock
+    state: MagicMock, data_saver: MagicMock
 ) -> None:
     snapshot_loader = MagicMock()
     snapshot_loader.requires_snapshot.return_value = True
@@ -247,7 +247,7 @@ def test_each_qid_records_the_run_parameters_its_own_snapshot_replays(
     snapshot_loader.get_snapshot.side_effect = lambda _name, qid, *_rest: ({}, replayed[qid])
     task = RunnerTask()
 
-    _executor(state_manager, data_saver, snapshot_loader).execute_batch(
+    _task_runner(state, data_saver, snapshot_loader).execute_batch(
         task,
         _Session(),  # ty: ignore[invalid-argument-type]
         ["0", "4"],
@@ -260,22 +260,22 @@ def test_each_qid_records_the_run_parameters_its_own_snapshot_replays(
 def test_mux_participants_go_to_the_runner_with_each_representative_first() -> None:
     task = RunnerTask()
 
-    TaskExecutor._prepare_batch_mux_participants(task.batch_runner, {"0": ["1", "2"], "4": []})
+    TaskRunner._prepare_batch_mux_participants(task.batch_runner, {"0": ["1", "2"], "4": []})
     assert task.batch_runner.participants == {"0": ["0", "1", "2"], "4": ["4"]}
 
-    TaskExecutor._prepare_batch_mux_participants(task.batch_runner, None)
+    TaskRunner._prepare_batch_mux_participants(task.batch_runner, None)
     assert task.batch_runner.participants == {}
     assert "legacy:prepare_batch_mux_participants" not in task.events
 
 
 def test_run_parameters_the_runner_changed_are_recorded_again_after_the_run(
-    state_manager: MagicMock, data_saver: MagicMock
+    state: MagicMock, data_saver: MagicMock
 ) -> None:
     task = RunnerTask()
     task.batch_runner.changed = {"4": {"shots": RunParameterModel(value=4096, value_type="int")}}
-    _record_puts(state_manager, task.events)
+    _record_puts(state, task.events)
 
-    _executor(state_manager, data_saver).execute_batch(
+    _task_runner(state, data_saver).execute_batch(
         task,
         _Session(),  # ty: ignore[invalid-argument-type]
         ["0", "4"],
@@ -286,15 +286,15 @@ def test_run_parameters_the_runner_changed_are_recorded_again_after_the_run(
 
 
 def test_run_parameters_the_runner_changed_are_recorded_when_its_run_fails(
-    state_manager: MagicMock, data_saver: MagicMock
+    state: MagicMock, data_saver: MagicMock
 ) -> None:
     task = RunnerTask()
     task.batch_runner.changed = {"0": {"shots": RunParameterModel(value=4096, value_type="int")}}
     task.batch_runner.error = RuntimeError("instrument timeout")
-    _record_puts(state_manager, task.events)
+    _record_puts(state, task.events)
 
     with pytest.raises(TaskExecutionError) as raised:
-        _executor(state_manager, data_saver).execute_batch(
+        _task_runner(state, data_saver).execute_batch(
             task,
             _Session(),  # ty: ignore[invalid-argument-type]
             ["0", "4"],
@@ -332,13 +332,13 @@ def test_runner_raw_data_is_limited_to_the_requested_qids() -> None:
     ids=["none", "mock", "not-a-runner"],
 )
 def test_a_batch_fails_before_any_hardware_work_without_a_batch_runner(
-    state_manager: MagicMock, data_saver: MagicMock, value: object
+    state: MagicMock, data_saver: MagicMock, value: object
 ) -> None:
     task: Any = TaskWithoutRunner()
     task.batch_runner = value
 
     with pytest.raises(TaskExecutionError) as raised:
-        _executor(state_manager, data_saver).execute_batch(
+        _task_runner(state, data_saver).execute_batch(
             task,
             _Session(),  # ty: ignore[invalid-argument-type]
             ["0", "4"],
@@ -347,7 +347,7 @@ def test_a_batch_fails_before_any_hardware_work_without_a_batch_runner(
     assert isinstance(raised.value.__cause__, NotImplementedError)
     assert "does not support batch execution" in str(raised.value.__cause__)
     assert task.events == []
-    failed = state_manager.update_task_status_to_failed.call_args_list
+    failed = state.update_task_status_to_failed.call_args_list
     assert sorted(call.args[3] for call in failed) == ["0", "4"]
 
 
@@ -365,12 +365,12 @@ class PostprocessingRunner(RecordingRunner):
 
 
 def test_a_runner_postprocess_replaces_the_tasks_and_none_falls_back_to_it(
-    state_manager: MagicMock, data_saver: MagicMock
+    state: MagicMock, data_saver: MagicMock
 ) -> None:
     task = RunnerTask()
     task.batch_runner = PostprocessingRunner(task)
 
-    _, results = _executor(state_manager, data_saver).execute_batch(
+    _, results = _task_runner(state, data_saver).execute_batch(
         task,
         _Session(),  # ty: ignore[invalid-argument-type]
         ["0", "4"],
@@ -387,7 +387,7 @@ def test_a_runner_postprocess_replaces_the_tasks_and_none_falls_back_to_it(
 
 
 def test_a_single_run_never_calls_the_runner_postprocess(
-    state_manager: MagicMock, data_saver: MagicMock
+    state: MagicMock, data_saver: MagicMock
 ) -> None:
     class SingleRunTask(RunnerTask):
         @override
@@ -405,7 +405,7 @@ def test_a_single_run_never_calls_the_runner_postprocess(
     task = SingleRunTask()
     task.batch_runner = PostprocessingRunner(task)
 
-    _, result = _executor(state_manager, data_saver).execute(
+    _, result = _task_runner(state, data_saver).execute(
         task,
         _Session(),  # ty: ignore[invalid-argument-type]
         "0",

@@ -577,7 +577,7 @@ def assert_task_conforms(
     must hold one parameter model per declaration.
 
     With a connected ``backend`` and ``run_execution``, the task runs through the steps the
-    QDash executor calls for one qid: ``resolve_inputs``, ``resolve_run_parameters``,
+    QDash task runner calls for one qid: ``resolve_inputs``, ``resolve_run_parameters``,
     ``prepare_run``, the ``before_task_run`` of the backend's ``BeforeTaskRunHook``, ``run``,
     ``extract_raw_data``, and ``postprocess``. ``resolve_inputs`` must return ``None`` and
     every other step its result type, the result must carry no
@@ -595,7 +595,7 @@ def assert_task_conforms(
     task that supports batch runs also runs its ``batch_runner`` once on ``[qid]``, and the
     batch raw data extraction (the runner's ``extract_raw_data`` or, when it returns
     ``None``, the task's) must map that qid to raw data under the same rules. The batch
-    result is then postprocessed for that qid as the executor does, by the runner's
+    result is then postprocessed for that qid as the task runner does, by the runner's
     ``postprocess`` or, when it returns ``None``, by the task's ``postprocess``, and must
     pass the same checks as the single-qid result.
 
@@ -673,10 +673,10 @@ def _check_batch_run(
     *,
     require_raw_data: bool,
 ) -> None:
-    """Run the task's ``batch_runner`` on ``[qid]`` as the executor does and check its results.
+    """Run the task's ``batch_runner`` on ``[qid]`` as the task runner does and check its results.
 
     Raw data comes from the runner's ``extract_raw_data`` or, when it returns ``None``,
-    from the task's. The qid is then postprocessed as the executor does: by the runner's
+    from the task's. The qid is then postprocessed as the task runner does: by the runner's
     ``postprocess``, or by the task's ``postprocess`` when the runner returns ``None``.
     """
     task = task_cls()

@@ -34,7 +34,7 @@ from qdash.workflow.engine.run_tracking import (
 )
 from qdash.workflow.engine.task.context import TaskRunContext
 from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
-from qdash.workflow.engine.task.state_manager.lookup import ensure_planned_call
+from qdash.workflow.engine.task.state.lookup import ensure_planned_call
 from qdash.workflow.engine.task_parameters import (
     resolve_task_instance_params,
     should_update_calibration_parameters,
@@ -338,7 +338,7 @@ class ExecutionRunner:
 
         ``mux_fanout`` opts a MUX-level batch into fanning each listed representative's
         result out to the listed MUX members only; without it a batch publishes only
-        its own qids (see ``TaskExecutor.execute_batch``).
+        its own qids (see ``TaskRunner.execute_batch``).
 
         ``update_calibration_parameters`` in the service's task settings controls whether
         validated outputs replace current calibration parameters. A call-level value in
@@ -517,14 +517,14 @@ class ExecutionRunner:
         """Fail the runs a Prefect timeout left running, keeping ``error`` as the cause.
 
         On ``timeout_seconds`` Prefect cancels the task with a ``BaseException`` the
-        executor does not catch, then raises ``TaskRunTimeoutError`` here. Without
+        task runner does not catch, then raises ``TaskRunTimeoutError`` here. Without
         this, the runs stay ``running`` and the execution's completion later
         overwrites the timeout with a generic message. A failure here is logged and
         never replaces ``error``; termination signals are ``BaseException`` and do
         not reach this path.
         """
         try:
-            record = exec_context.executor.fail_running_tasks(
+            record = exec_context.runner.fail_running_tasks(
                 task_name,
                 task_type,
                 qids,

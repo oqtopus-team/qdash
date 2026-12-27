@@ -3,7 +3,7 @@
 A Qubex task whose batch measures whole MUXes (the CW bring-up tasks, Configure,
 CheckAdaptiveChevron, CheckWaveform) keeps the batch logic beside its single-qubit logic, because both
 share the task's per-MUX state. It returns a :class:`CallableBatchRunner` of those
-steps as its ``batch_runner``, so the executor drives them without the task
+steps as its ``batch_runner``, so the task runner drives them without the task
 overriding any batch hook of ``BaseTask``. One-qubit tasks that measure each MUX
 slot as a group use ``OneQubitBatchRunner`` instead.
 """

@@ -1,6 +1,6 @@
 """Map a task's measured outputs to the calibration parameter names they publish.
 
-Postprocess acceptance, the state manager's ``calib_data`` write, and the result saver's
+Postprocess acceptance, the task state's ``calib_data`` write, and the result saver's
 database and backend writes expand outputs through :func:`expand_publish_targets`, so
 they agree on the published names and refuse the same collisions.
 """

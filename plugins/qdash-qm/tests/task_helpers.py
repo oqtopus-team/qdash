@@ -1,10 +1,10 @@
-"""Helpers the task tests share: the executor's call sequence and stored calibration."""
+"""Helpers the task tests share: the task runner's call sequence and stored calibration."""
 
 from __future__ import annotations
 
 
 def execute(task, backend, qid="0"):
-    """Drive the steps the QDash executor calls for one qid."""
+    """Drive the steps the QDash task runner calls for one qid."""
     task.resolve_inputs(backend, qid)
     task.prepare_run(backend, qid)
     run = task.run(backend, qid)

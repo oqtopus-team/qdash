@@ -20,7 +20,7 @@ from qdash.datamodel.task_invocation import TaskInvocation
 from qdash.plugin_sdk import TaskTypes
 from qdash.workflow.engine.config import CalibConfig
 from qdash.workflow.engine.runner import DistributedRun, ExecutionRunner
-from qdash.workflow.engine.task.state_manager import TaskStateManager
+from qdash.workflow.engine.task.state import TaskState
 
 if TYPE_CHECKING:
     from qdash.workflow.engine.task.context import TaskRunContext
@@ -90,7 +90,7 @@ class FakeRun:
             raise RuntimeError("specified timecount is too late to schedule")
         self._execute(task_instance, context, [qid])
         if qid in self.rejected_representatives:
-            # Mirrors TaskExecutor: the representative's error is raised after fan-out.
+            # Mirrors TaskRunner: the representative's error is raised after fan-out.
             raise RuntimeError(f"Task {task_instance.name} failed: rejected")
         return context
 
@@ -107,7 +107,7 @@ class FakeRun:
 
     def links(self, task_name: str, qids: list[str]) -> dict[str, tuple[str, str]]:
         """Return ``qid -> (upstream_id, task_id)`` for the last run of ``task_name``."""
-        state: TaskStateManager = self.last_context.state
+        state: TaskState = self.last_context.state
         result: dict[str, tuple[str, str]] = {}
         for qid in qids:
             task = state.get_task(task_name, self.task_type, qid)
@@ -659,8 +659,8 @@ def test_siblings_stop_when_a_rerun_fails_while_being_prepared(
     assert fake.ran == []
 
 
-def test_state_manager_resolves_qubit_aliases_but_keeps_coupling_ids() -> None:
-    state = TaskStateManager(qids=["Q01"])
+def test_task_state_resolves_qubit_aliases_but_keeps_coupling_ids() -> None:
+    state = TaskState(qids=["Q01"])
     state.set_upstream_task_ids_by_qid({"1": "task-1", "Q00": "task-0", "0-1": "task-01"})
 
     assert state.ensure_task_exists("CheckRabi", TaskTypes.QUBIT, "Q01").upstream_id == "task-1"
@@ -698,8 +698,8 @@ def test_global_task_keeps_first_target_upstream(fake: FakeRun) -> None:
     assert task.upstream_id == previous
 
 
-def test_state_manager_explicit_upstream_clears_per_qid_ids() -> None:
-    state = TaskStateManager(qids=["0", "1"])
+def test_task_state_explicit_upstream_clears_per_qid_ids() -> None:
+    state = TaskState(qids=["0", "1"])
     state.set_upstream_task_ids_by_qid({"0": "task-0"}, fallback_task_id="fallback")
     state.set_upstream_task_id("explicit")
 
@@ -708,8 +708,8 @@ def test_state_manager_explicit_upstream_clears_per_qid_ids() -> None:
     assert task.upstream_id == "explicit"
 
 
-def test_state_manager_per_qid_ids_resolve_by_task_type() -> None:
-    state = TaskStateManager(qids=["0", "1"])
+def test_task_state_per_qid_ids_resolve_by_task_type() -> None:
+    state = TaskState(qids=["0", "1"])
     state.set_upstream_task_ids_by_qid({"0": "task-0"}, fallback_task_id="fallback")
 
     assert state.ensure_task_exists("CheckRabi", TaskTypes.QUBIT, "0").upstream_id == "task-0"

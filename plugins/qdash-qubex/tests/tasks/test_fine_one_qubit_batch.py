@@ -55,7 +55,7 @@ def _runner(task: BaseTask) -> OneQubitBatchRunner:
 def _postprocess(
     task: BaseTask, backend: Any, run_result: RunResult, qid: str
 ) -> PostProcessResult:
-    """Postprocess batch qid ``qid`` as the executor does, through ``task``'s runner."""
+    """Postprocess batch qid ``qid`` as the task runner does, through ``task``'s runner."""
     result = _runner(task).postprocess(backend, qid, run_result)
     assert result is not None
     return result

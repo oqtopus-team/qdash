@@ -372,7 +372,7 @@ class CorrectCaptureDelay(QubexTask):
             if not result.captures or any(error is failed for failed in measurement_errors):
                 raise
             # The analysis that picks the next capture failed; the captures already
-            # measured are returned so the executor saves them, and postprocess fails.
+            # measured are returned so the task runner saves them, and postprocess fails.
             logger.warning("%s MUX%d analysis failed", self.name, mux, exc_info=True)
             result.error = f"analysis failed ({type(error).__name__}: {error})"
         return RunResult(raw_result=result)

@@ -11,9 +11,9 @@ from typing_extensions import override
 from qdash.datamodel.task import QubitTaskModel, TaskStatusModel
 from qdash.plugin_sdk import BackendCapability, BaseBackend, BeforeTaskRunHook, RunParameterModel
 from qdash.workflow.engine.task.errors import aborts_batch_retry
-from qdash.workflow.engine.task.executor import TaskExecutor
+from qdash.workflow.engine.task.runner import TaskRunner
 from qdash.workflow.engine.task.types import TaskExecutionError
-from tests.qdash.workflow.engine.task.test_executor_batch_runner import RunnerTask
+from tests.qdash.workflow.engine.task.test_task_runner_batch_runner import RunnerTask
 
 
 @dataclass(frozen=True)
@@ -64,7 +64,7 @@ class _HookedBackend(BaseBackend):
 
 
 @pytest.fixture
-def state_manager() -> MagicMock:
+def state() -> MagicMock:
     manager = MagicMock()
     manager.get_task.return_value = QubitTaskModel(
         name="CheckRunner", qid="0", task_id="task-001", status=TaskStatusModel.RUNNING
@@ -72,14 +72,14 @@ def state_manager() -> MagicMock:
     return manager
 
 
-def _executor(state_manager: MagicMock) -> TaskExecutor:
+def _task_runner(state: MagicMock) -> TaskRunner:
     data_saver = MagicMock()
     data_saver.save_figures.return_value = ([], [])
     data_saver.save_raw_data.return_value = []
     result_processor = MagicMock()
     result_processor.attach_metadata.return_value = {}
-    return TaskExecutor(
-        state_manager=state_manager,
+    return TaskRunner(
+        state=state,
         calib_dir="/tmp/calib",
         execution_id="exec-001",
         task_manager_id="tm-001",
@@ -94,11 +94,11 @@ def _measurements(events: list[str]) -> list[str]:
     ]
 
 
-def test_each_qid_is_checked_once_before_the_runner_measures(state_manager: MagicMock) -> None:
+def test_each_qid_is_checked_once_before_the_runner_measures(state: MagicMock) -> None:
     task = RunnerTask()
     backend = _HookedBackend(_RecordingHook(events=task.events))
 
-    _, results = _executor(state_manager).execute_batch(task, backend, ["0", "4", "8"])
+    _, results = _task_runner(state).execute_batch(task, backend, ["0", "4", "8"])
 
     assert all(result.success for result in results.values())
     assert _measurements(task.events) == [
@@ -110,7 +110,7 @@ def test_each_qid_is_checked_once_before_the_runner_measures(state_manager: Magi
     ]
 
 
-def test_a_legacy_backend_level_hook_runs_for_each_qid(state_manager: MagicMock) -> None:
+def test_a_legacy_backend_level_hook_runs_for_each_qid(state: MagicMock) -> None:
     task = RunnerTask()
 
     class _LegacySession:
@@ -119,7 +119,7 @@ def test_a_legacy_backend_level_hook_runs_for_each_qid(state_manager: MagicMock)
         def before_task_run(self, task_name: str, qid: str) -> None:
             task.events.append(f"before_task_run:{task_name}:{qid}")
 
-    _executor(state_manager).execute_batch(
+    _task_runner(state).execute_batch(
         task,
         _LegacySession(),  # ty: ignore[invalid-argument-type]
         ["0", "4"],
@@ -134,13 +134,13 @@ def test_a_legacy_backend_level_hook_runs_for_each_qid(state_manager: MagicMock)
 
 
 def test_a_refused_qid_fails_the_batch_before_any_hardware_work(
-    state_manager: MagicMock,
+    state: MagicMock,
 ) -> None:
     task = RunnerTask()
     hook = _RecordingHook(events=task.events, refuse={"4": RuntimeError("Q04 element offline")})
 
     with pytest.raises(TaskExecutionError, match="Q04 element offline") as caught:
-        _executor(state_manager).execute_batch(task, _HookedBackend(hook), ["0", "4", "8"])
+        _task_runner(state).execute_batch(task, _HookedBackend(hook), ["0", "4", "8"])
 
     # The batch stops at the refused qid and never measures.
     assert _measurements(task.events) == [
@@ -151,38 +151,36 @@ def test_a_refused_qid_fails_the_batch_before_any_hardware_work(
     assert not any(event.startswith(("postprocess", "extract")) for event in task.events)
     # Nothing ran, so the call runner may still retry the healthy MUXes on their own.
     assert not aborts_batch_retry(caught.value)
-    failed = [call.args[3] for call in state_manager.update_task_status_to_failed.call_args_list]
+    failed = [call.args[3] for call in state.update_task_status_to_failed.call_args_list]
     assert failed == ["0", "4", "8"]
-    ended = [call.args[2] for call in state_manager.end_task.call_args_list]
+    ended = [call.args[2] for call in state.end_task.call_args_list]
     assert ended == ["0", "4", "8"]
 
 
 def test_a_validation_error_from_the_check_reaches_the_caller_unwrapped(
-    state_manager: MagicMock,
+    state: MagicMock,
 ) -> None:
     task = RunnerTask()
     refusal = ValueError("Q00 has no element")
     hook = _RecordingHook(events=task.events, refuse={"0": refusal})
 
     with pytest.raises(ValueError, match="Q00 has no element") as caught:
-        _executor(state_manager).execute_batch(task, _HookedBackend(hook), ["0", "4"])
+        _task_runner(state).execute_batch(task, _HookedBackend(hook), ["0", "4"])
 
     assert caught.value is refusal
     assert "run:0,4" not in task.events
 
 
 def test_the_post_run_parameters_are_not_recorded_when_the_check_refuses(
-    state_manager: MagicMock,
+    state: MagicMock,
 ) -> None:
     task = RunnerTask()
     task.batch_runner.changed = {"0": {"shots": RunParameterModel(value=4096, value_type="int")}}
     hook = _RecordingHook(events=task.events, refuse={"0": RuntimeError("busy")})
 
     with pytest.raises(TaskExecutionError, match="busy"):
-        _executor(state_manager).execute_batch(task, _HookedBackend(hook), ["0"])
+        _task_runner(state).execute_batch(task, _HookedBackend(hook), ["0"])
 
     assert "run:0" not in task.events
-    recorded = [
-        call.args[1]["shots"]["value"] for call in state_manager.put_run_parameters.call_args_list
-    ]
+    recorded = [call.args[1]["shots"]["value"] for call in state.put_run_parameters.call_args_list]
     assert recorded == [128]

@@ -1,4 +1,4 @@
-"""Raw data and figure artifacts that TaskExecutor saves for each qid."""
+"""Raw data and figure artifacts that TaskRunner saves for each qid."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from qdash.plugin_sdk import BatchRunner, PostProcessResult, RunResult
     from qdash.plugin_sdk.figures import FigureLike
     from qdash.repository import FilesystemCalibDataSaver
-    from qdash.workflow.engine.task.state_manager import TaskStateManager
+    from qdash.workflow.engine.task.state import TaskState
     from qdash.workflow.engine.task.types import BackendProtocol, TaskProtocol
 
 
@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 
 def _save_figures_isolated(
-    state_manager: TaskStateManager,
+    state: TaskState,
     data_saver: FilesystemCalibDataSaver,
     figures: Sequence[FigureLike],
     task_name: str,
@@ -56,9 +56,9 @@ def _save_figures_isolated(
                 message=f"Figures of {task_name} were not saved ({type(err).__name__}: {err})",
             )
         )
-    state_manager.set_figure_paths(task_name, task_type, qid, png_paths, json_paths)
+    state.set_figure_paths(task_name, task_type, qid, png_paths, json_paths)
     if warnings:
-        task_model = state_manager.get_task(task_name, task_type, qid)
+        task_model = state.get_task(task_name, task_type, qid)
         task_model.warnings = [*task_model.warnings, *warnings]
 
 
@@ -90,10 +90,8 @@ def extract_batch_raw_data(
 class TaskArtifactSaver:
     """Save a qid's raw data and figures and record their paths on its task."""
 
-    def __init__(
-        self, state_manager: TaskStateManager, data_saver: FilesystemCalibDataSaver
-    ) -> None:
-        self._state_manager = state_manager
+    def __init__(self, state: TaskState, data_saver: FilesystemCalibDataSaver) -> None:
+        self._state = state
         self._data_saver = data_saver
 
     def save_raw_data(
@@ -124,8 +122,8 @@ class TaskArtifactSaver:
             )
             self.record_raw_data_failure(task_name, task_type, qid, err, stage="saved")
         if saved:
-            task_model = self._state_manager.get_task(task_name, task_type, qid)
-            self._state_manager.set_raw_data_paths(
+            task_model = self._state.get_task(task_name, task_type, qid)
+            self._state.set_raw_data_paths(
                 task_name, task_type, qid, [*task_model.raw_data_path, *saved]
             )
         return saved
@@ -134,7 +132,7 @@ class TaskArtifactSaver:
         self, task_name: str, task_type: str, qid: str, error: Exception, *, stage: str
     ) -> None:
         """Append a ``raw_data_save_failed`` warning for raw data that was not ``stage``."""
-        task_model = self._state_manager.get_task(task_name, task_type, qid)
+        task_model = self._state.get_task(task_name, task_type, qid)
         task_model.warnings = [
             *task_model.warnings,
             TaskWarning(
@@ -202,7 +200,7 @@ class TaskArtifactSaver:
         """
         if postprocess_result.figures:
             _save_figures_isolated(
-                self._state_manager,
+                self._state,
                 self._data_saver,
                 postprocess_result.figures,
                 task_name,
@@ -211,6 +209,6 @@ class TaskArtifactSaver:
             )
 
         if postprocess_result.raw_data:
-            task_model = self._state_manager.get_task(task_name, task_type, qid)
+            task_model = self._state.get_task(task_name, task_type, qid)
             if not task_model.raw_data_path:
                 self.save_raw_data(postprocess_result.raw_data, task_name, task_type, qid)

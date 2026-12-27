@@ -1,4 +1,4 @@
-"""Helpers the tests share: example paths, backend options, the executor's call sequence."""
+"""Helpers the tests share: example paths, backend options, the task runner's call sequence."""
 
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ def backend_options(mode: str = "emulation", **overrides: object) -> dict[str, o
 
 
 def execute(task, backend, qid="0"):
-    """Drive the steps the QDash executor calls for one qid."""
+    """Drive the steps the QDash task runner calls for one qid."""
     task.resolve_inputs(backend, qid)
     task.prepare_run(backend, qid)
     run = task.run(backend, qid)

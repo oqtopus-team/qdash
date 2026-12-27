@@ -9,7 +9,7 @@ MuxDistributor runs postprocess for each non-representative qubit and hands
 the result to the same applier the representative uses (``PostprocessApplier.apply``),
 so every member is validated, saved and persisted like a qid that ran itself.
 
-Extracted from TaskExecutor to isolate MUX distribution concerns.
+Extracted from TaskRunner to isolate MUX distribution concerns.
 """
 
 import logging
@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from qdash.plugin_sdk import BaseBackend, PostProcessResult, RunResult
     from qdash.workflow.engine.execution.record import ExecutionRecord
     from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
-    from qdash.workflow.engine.task.state_manager import TaskStateManager
+    from qdash.workflow.engine.task.state import TaskState
     from qdash.workflow.engine.task.types import TaskProtocol
 
 logger = logging.getLogger(__name__)
@@ -64,8 +64,8 @@ class MuxDistributor:
 
     Parameters
     ----------
-    state_manager : TaskStateManager
-        Manager for task state
+    state : TaskState
+        Task state the distributed runs are recorded in
     execution_id : str
         Current execution ID
     history_recorder : TaskHistoryRecorder
@@ -77,7 +77,7 @@ class MuxDistributor:
         resolve): MUX fan-out then raises :class:`MuxMappingError` and never
         reads the chip topology itself.
     parameter_resolver : TaskParameterResolver | None
-        Resolves each distributed qid's own inputs. Pass the executor's resolver
+        Resolves each distributed qid's own inputs. Pass the task runner's resolver
         so a re-execution records the qid's snapshot inputs; None resolves them
         from stored calibration only.
     on_outcome : OutcomeListener | None
@@ -89,7 +89,7 @@ class MuxDistributor:
 
     def __init__(
         self,
-        state_manager: "TaskStateManager",
+        state: "TaskState",
         execution_id: str,
         history_recorder: "TaskHistoryRecorder",
         mux_mapping: "MuxMapping | None" = None,
@@ -97,11 +97,11 @@ class MuxDistributor:
         on_outcome: OutcomeListener | None = None,
         source_task_id: str | None = None,
     ) -> None:
-        self._state_manager = state_manager
+        self._state = state
         self._execution_id = execution_id
         self.history_recorder = history_recorder
         self._mux_mapping = mux_mapping
-        self._parameter_resolver = parameter_resolver or TaskParameterResolver(state_manager)
+        self._parameter_resolver = parameter_resolver or TaskParameterResolver(state)
         self._on_outcome = on_outcome
         self._source_task_id = source_task_id or None
 
@@ -127,7 +127,7 @@ class MuxDistributor:
         other qid of the batch belongs to the same MUX, so a batch that already
         names a MUX's members keeps each member's own result. Qids the pinned
         mapping does not place in a MUX never fan out. A batch fans out only the
-        qualifying qids its caller asks for (``TaskExecutor.execute_batch``'s
+        qualifying qids its caller asks for (``TaskRunner.execute_batch``'s
         ``mux_fanout``).
         """
         mapping = self._mux_mapping
@@ -195,7 +195,7 @@ class MuxDistributor:
 
         # Distributed results belong to the same planned call, and the same run,
         # as the representative.
-        representative = self._state_manager.get_task(
+        representative = self._state.get_task(
             task.get_name(), task.get_task_type(), representative_qid
         )
         # Members are canonical IDs; compare the representative in the same form
@@ -272,15 +272,15 @@ class MuxDistributor:
         logger.debug("Processing MUX result for qid=%s (task=%s)", target_qid, task_name)
 
         try:
-            distributed = self._state_manager.ensure_task_exists(task_name, task_type, target_qid)
+            distributed = self._state.ensure_task_exists(task_name, task_type, target_qid)
             distributed.invocation = invocation
-            self._state_manager.start_task(task_name, task_type, target_qid)
+            self._state.start_task(task_name, task_type, target_qid)
             # Recorded before postprocess so a rejected or failed result still
             # names the calibration and sweep it used and gets provenance USED edges.
             self._record_inputs(task, backend, target_qid, invocation)
             # Always replaced, even when empty, so a repeated attempt does not keep
             # the previous attempt's sweep.
-            self._state_manager.put_run_parameters(
+            self._state.put_run_parameters(
                 task_name, deepcopy(run_parameters), task_type, target_qid
             )
             postprocess_result = task.postprocess(backend, target_qid, run_result)
@@ -288,7 +288,7 @@ class MuxDistributor:
                 # Each member is judged on its own R², not the representative's.
                 apply(task, backend, postprocess_result, target_qid, execution_record)
 
-            self._state_manager.update_task_status_to_completed(
+            self._state.update_task_status_to_completed(
                 task_name, f"{task_name} completed (MUX distribution)", task_type, target_qid
             )
             self._notify(task_name, task_type, target_qid, None)
@@ -362,8 +362,8 @@ class MuxDistributor:
         The representative's measurement already ran, so a failed history write
         surfaces as ``TaskPersistenceError``: retrying the batch would measure again.
         """
-        self._state_manager.end_task(task_name, task_type, target_qid)
-        executed_task = self._state_manager.get_task(task_name, task_type, target_qid)
+        self._state.end_task(task_name, task_type, target_qid)
+        executed_task = self._state.get_task(task_name, task_type, target_qid)
         try:
             self.history_recorder.record_task_result(executed_task, execution_record.to_datamodel())
             if self._source_task_id is not None:
@@ -410,22 +410,22 @@ class MuxDistributor:
             )
             return
         if resolved:
-            self._state_manager.put_input_parameters(
+            self._state.put_input_parameters(
                 task_name, dict(resolved), task.get_task_type(), target_qid
             )
 
     def _record_failure(
         self, task_name: str, task_type: str, target_qid: str, error: BaseException
     ) -> None:
-        """Mark one distributed qid as failed, matching ``TaskExecutor._record_failure``.
+        """Mark one distributed qid as failed, matching ``TaskRunner._record_failure``.
 
         Outputs committed before the failure (for example when the database save
         raised) are rolled back, restoring the calib_data values they replaced.
         Must be called from the ``except`` block handling ``error`` so the active
         traceback is recorded.
         """
-        self._state_manager.clear_output_parameters(task_name, task_type, target_qid)
-        self._state_manager.update_task_status_to_failed(
+        self._state.clear_output_parameters(task_name, task_type, target_qid)
+        self._state.update_task_status_to_failed(
             task_name,
             str(error),
             task_type,

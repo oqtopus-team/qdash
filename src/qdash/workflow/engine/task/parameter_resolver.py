@@ -1,6 +1,6 @@
 """Resolve a task's effective calibration inputs and run parameters.
 
-The executor applies these steps in a fixed order around ``resolve_inputs``:
+The task runner applies these steps in a fixed order around ``resolve_inputs``:
 snapshot overrides before it, explicit input overrides after it, validation of
 the resulting inputs, and finally run-parameter resolution.
 """
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
         RunParameterModel,
     )
     from qdash.workflow.engine.task.snapshot_loader import SnapshotParameterLoader
-    from qdash.workflow.engine.task.state_manager import TaskStateManager
+    from qdash.workflow.engine.task.state import TaskState
     from qdash.workflow.engine.task.types import BackendProtocol, TaskProtocol
 
 logger = logging.getLogger(__name__)
@@ -77,10 +77,10 @@ class TaskParameterResolver:
 
     def __init__(
         self,
-        state_manager: "TaskStateManager",
+        state: "TaskState",
         snapshot_loader: "SnapshotParameterLoader | None" = None,
     ) -> None:
-        self.state_manager = state_manager
+        self.state = state
         self.snapshot_loader = snapshot_loader
 
     def apply_snapshot_if_configured(
@@ -121,14 +121,14 @@ class TaskParameterResolver:
         """Apply snapshot parameter overrides from a previous execution.
 
         Replaces the task's input_parameters and run_parameters with values
-        from the snapshot, and updates state_manager accordingly. The snapshot
+        from the snapshot, and updates ``state`` accordingly. The snapshot
         data itself is resolved by :mod:`snapshot_parameters`.
         """
         from qdash.plugin_sdk import InputParameterModel, RunParameterModel
 
         if self.snapshot_loader is None:
             raise RuntimeError("snapshot_loader is not set")
-        invocation = self.state_manager.get_task(task_name, task_type, qid).invocation
+        invocation = self.state.get_task(task_name, task_type, qid).invocation
         snapshot = self.snapshot_loader.get_snapshot(task_name, qid, invocation)
         if snapshot is None:
             if self.snapshot_loader.requires_snapshot(task_name):
@@ -174,7 +174,7 @@ class TaskParameterResolver:
                 InputParameterModel, snap_input
             )
             task.input_parameters = reconstructed_input
-            self.state_manager.put_input_parameters(task_name, reconstructed_input, task_type, qid)
+            self.state.put_input_parameters(task_name, reconstructed_input, task_type, qid)
 
         if requires_snapshot:
             task.input_parameters_from_snapshot = True
@@ -183,7 +183,7 @@ class TaskParameterResolver:
             reconstructed_run = snapshot_parameters.reconstruct_params(RunParameterModel, snap_run)
             task.run_parameters = reconstructed_run
             run_params_dict = {k: v.model_dump() for k, v in reconstructed_run.items()}
-            self.state_manager.put_run_parameters(task_name, run_params_dict, task_type, qid)
+            self.state.put_run_parameters(task_name, run_params_dict, task_type, qid)
 
     @staticmethod
     def run_resolve_inputs(task: "TaskProtocol", backend: "BackendProtocol", qid: str) -> bool:
@@ -192,7 +192,7 @@ class TaskParameterResolver:
         A task's ``resolve_inputs`` raises ``ValueError`` when the calibration database
         lacks a required input (``ResolvedInputs.raise_for_missing`` in the plugin SDK) and
         keeps whatever it did resolve. Only then, while a required declared input is
-        still unresolved, is the error deferred: the executor applies the explicit input
+        still unresolved, is the error deferred: the task runner applies the explicit input
         overrides, which may supply exactly the missing inputs, and effective-input
         validation fails the task before any hardware work if one is still missing.
 
@@ -200,7 +200,7 @@ class TaskParameterResolver:
         ``run``: a Pydantic ``ValidationError``, a ``ValueError`` while every required
         input is resolved (or the task declares none), and any other exception, such
         as a database outage or a bug in the task. Inputs a successful ``resolve_inputs``
-        left are validated again before the executor records them, so a value the task
+        left are validated again before the task runner records them, so a value the task
         changed after its model was built (a NaN, an infinity, or a bool) fails the task.
         """
         try:
@@ -258,7 +258,7 @@ class TaskParameterResolver:
                 param.value = converted_value
                 logger.info("User override applied: input.%s = %s", key, converted_value)
         revalidate_input_parameters(task.input_parameters)
-        self.state_manager.put_input_parameters(
+        self.state.put_input_parameters(
             task_name,
             task.input_parameters,
             task_type,
@@ -322,15 +322,13 @@ class TaskParameterResolver:
     ) -> dict[str, Any]:
         """Resolve backend- and input-dependent run parameters and record them.
 
-        Returns the recorded values so the executor can re-record them when the
+        Returns the recorded values so the task runner can re-record them when the
         task changes them while running.
         """
         task.resolve_run_parameters(backend, qid)
         run_params = {k: v.model_dump() for k, v in task.run_parameters.items()}
         if run_params:
-            self.state_manager.put_run_parameters(
-                task.get_name(), run_params, task.get_task_type(), qid
-            )
+            self.state.put_run_parameters(task.get_name(), run_params, task.get_task_type(), qid)
         return run_params
 
     def resolve_and_record_batch_run_parameters(
@@ -352,7 +350,7 @@ class TaskParameterResolver:
         inputs = runner.input_parameters(qid)
         if inputs is not None:
             revalidate_input_parameters(inputs)
-            self.state_manager.put_input_parameters(
+            self.state.put_input_parameters(
                 task.get_name(), dict(inputs), task.get_task_type(), qid
             )
         run_params = self.resolve_and_record_run_parameters(task, backend, qid)
@@ -372,7 +370,7 @@ class TaskParameterResolver:
             parameters = runner.post_run_parameters(qid)
             if parameters is None:
                 continue
-            self.state_manager.put_run_parameters(
+            self.state.put_run_parameters(
                 task.get_name(),
                 {name: parameter.model_dump() for name, parameter in parameters.items()},
                 task.get_task_type(),
@@ -390,6 +388,6 @@ class TaskParameterResolver:
             name: parameter.model_dump() for name, parameter in task.run_parameters.items()
         }
         if effective_run_parameters != initial_run_parameters:
-            self.state_manager.put_run_parameters(
+            self.state.put_run_parameters(
                 task.get_name(), effective_run_parameters, task.get_task_type(), qid
             )

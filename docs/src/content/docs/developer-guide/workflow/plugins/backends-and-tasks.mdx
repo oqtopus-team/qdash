@@ -116,7 +116,7 @@ backend without a capability gets the behavior in the Default column.
 | `ParameterExportCapability.create_params_updater(chip_id)` | `ResultSaver`, parameter sync, publication, and agent candidate apply (reads target files from `target_files(parameters)`) | `None`, so no params files are written |
 | `SessionModeCapability.default_mode` | `build_calib_config` when the run sets no layout | `None` |
 | `SessionModeCapability.task_mode(task_name)` | Single-task runs | `None` |
-| `BeforeTaskRunHook.before_task_run(task_name, qid)` | `TaskExecutor`, just before a task measures; raising refuses the run | No check |
+| `BeforeTaskRunHook.before_task_run(task_name, qid)` | `TaskRunner`, just before a task measures; raising refuses the run | No check |
 | `CalibrationNoteCapability.save_note(...)`, `update_note(...)` | `ResultSaver` (`update_note`, for accepted and rejected results); backend-owned setup/persistence (`save_note`) | No calibration note |
 | `SharedResourceCapability.resource_keys`, `mode`, `lock_scope`, `lock_timeout_s`, `cross_process` | `ExecutionRunner`, which logs these fields with the backend name after `connect()` succeeds; the backend acquires and releases the lease itself | No shared resource; nothing is logged |
 
@@ -386,7 +386,7 @@ Each read takes the value from `input_parameters` at that moment, so a batch tha
 output keyed by its name or its `ParameterDef` and given as a value or a `(value, error)` pair.
 `reject(reason)` returns a rejected one that keeps its figures and raw data.
 
-`TaskExecutor` calls the task's methods in this order for each qid:
+`TaskRunner` calls the task's methods in this order for each qid:
 
 | Method | Responsibility |
 | --- | --- |
@@ -397,7 +397,7 @@ output keyed by its name or its `ParameterDef` and given as a value or a `(value
 | `extract_raw_data(backend, qid, run_result)` | Optional; return the measured data to save before postprocessing; see [Save raw data](#save-raw-data) |
 | `postprocess(backend, qid, run_result)` | Fill `output_parameters` in their declared units and return `PostProcessResult` with figures, and with the fit's R² in `quality_metrics` for a fitted curve |
 
-`PostProcessResult.validation_error` rejects a result: the executor saves its figures and raw
+`PostProcessResult.validation_error` rejects a result: `TaskRunner` saves its figures and raw
 data, then marks the task failed. `warnings` record borderline quality and leave the task
 completed. QDash stamps the execution and task ids on every returned output, so `postprocess`
 returns its outputs without them.
@@ -457,7 +457,7 @@ class CheckT1(BaseTask):
         return T1Batch(self)
 ```
 
-Only `run` is required. Batch execution runs no task `resolve_inputs` or `prepare_run`, and the executor
+Only `run` is required. Batch execution runs no task `resolve_inputs` or `prepare_run`, and `TaskRunner`
 calls the other hooks, which default to doing nothing, in this order:
 
 | Hook | When |

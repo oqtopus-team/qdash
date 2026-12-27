@@ -294,12 +294,12 @@ def _execute_spectroscopy(
     task: CheckQubitSpectroscopy,
     db_inputs: dict[str, float],
 ) -> tuple[MagicMock, MagicMock]:
-    """Run the task through TaskExecutor.execute() with a stubbed DB and Qubex session.
+    """Run the task through TaskRunner.execute() with a stubbed DB and Qubex session.
 
-    Returns the Qubex experiment mock and the executor's state manager.
+    Returns the Qubex experiment mock and the task runner's task state.
     """
     from qdash.datamodel.task import QubitTaskModel, TaskStatusModel
-    from qdash.workflow.engine.task.executor import TaskExecutor
+    from qdash.workflow.engine.task.runner import TaskRunner
 
     exp = MagicMock()
     exp.ctx.experiment_system.get_control_box_for_qubit.return_value = SimpleNamespace(
@@ -326,28 +326,28 @@ def _execute_spectroscopy(
     )
     monkeypatch.setattr(task, "_recover_f01", lambda _exp, _qid, _label, result, **_kw: result)
 
-    state_manager = MagicMock()
-    state_manager.get_task.return_value = QubitTaskModel(
+    state = MagicMock()
+    state.get_task.return_value = QubitTaskModel(
         name=task.name, qid="0", task_id="task-001", status=TaskStatusModel.RUNNING
     )
-    executor = TaskExecutor(
-        state_manager=state_manager,
+    task_runner = TaskRunner(
+        state=state,
         calib_dir="/tmp/calib",
         execution_id="exec-1",
         task_manager_id="tm-1",
         result_processor=MagicMock(),
         data_saver=MagicMock(),
     )
-    executor.execute(task, cast("Any", object()), "0")
-    return exp, state_manager
+    task_runner.execute(task, cast("Any", object()), "0")
+    return exp, state
 
 
 _CALIBRATED_READOUT = {"readout_frequency": 6.0, "readout_amplitude": 0.04}
 
 
-def _recorded_sweep(exp: MagicMock, state_manager: MagicMock) -> Any:
+def _recorded_sweep(exp: MagicMock, state: MagicMock) -> Any:
     swept = list(exp.qubit_spectroscopy.call_args.kwargs["frequency_range"])
-    recorded = state_manager.put_run_parameters.call_args.args[1]["frequency_range"]["value"]
+    recorded = state.put_run_parameters.call_args.args[1]["frequency_range"]["value"]
     # The executed sweep must be exactly the recorded one, not a re-derived range.
     assert swept == pytest.approx(list(np.arange(*recorded)))
     return recorded
@@ -357,7 +357,7 @@ def test_execute_narrows_sweep_to_database_frequency_window(monkeypatch) -> None
     """A window published by CheckQubitFrequencyWindow narrows the executed sweep."""
     task = CheckQubitSpectroscopy()
 
-    exp, state_manager = _execute_spectroscopy(
+    exp, state = _execute_spectroscopy(
         monkeypatch,
         task,
         {
@@ -367,7 +367,7 @@ def test_execute_narrows_sweep_to_database_frequency_window(monkeypatch) -> None
         },
     )
 
-    assert _recorded_sweep(exp, state_manager) == (4.8, 4.905, 0.005)
+    assert _recorded_sweep(exp, state) == (4.8, 4.905, 0.005)
 
 
 def test_execute_narrows_sweep_to_overridden_frequency_window(monkeypatch) -> None:
@@ -376,7 +376,7 @@ def test_execute_narrows_sweep_to_overridden_frequency_window(monkeypatch) -> No
         {"input": {"qubit_frequency_window_min": 5.0, "qubit_frequency_window_max": 5.2}}
     )
 
-    exp, state_manager = _execute_spectroscopy(
+    exp, state = _execute_spectroscopy(
         monkeypatch,
         task,
         {
@@ -386,14 +386,14 @@ def test_execute_narrows_sweep_to_overridden_frequency_window(monkeypatch) -> No
         },
     )
 
-    assert _recorded_sweep(exp, state_manager) == (5.0, 5.2, 0.005)
+    assert _recorded_sweep(exp, state) == (5.0, 5.2, 0.005)
 
 
 def test_execute_keeps_explicit_frequency_range_over_window(monkeypatch) -> None:
     """An explicit frequency_range run parameter is never replaced by the window."""
     task = CheckQubitSpectroscopy({"run": {"frequency_range": [3.0, 3.3, 0.1]}})
 
-    exp, state_manager = _execute_spectroscopy(
+    exp, state = _execute_spectroscopy(
         monkeypatch,
         task,
         {
@@ -403,7 +403,7 @@ def test_execute_keeps_explicit_frequency_range_over_window(monkeypatch) -> None
         },
     )
 
-    assert _recorded_sweep(exp, state_manager) == (3.0, 3.3, 0.1)
+    assert _recorded_sweep(exp, state) == (3.0, 3.3, 0.1)
     exp.ctx.experiment_system.get_control_box_for_qubit.assert_not_called()
 
 
@@ -419,9 +419,9 @@ def test_execute_uses_control_box_default_without_valid_window(monkeypatch, wind
     """A missing or unusable window falls back to the control box default sweep."""
     task = CheckQubitSpectroscopy()
 
-    exp, state_manager = _execute_spectroscopy(monkeypatch, task, {**_CALIBRATED_READOUT, **window})
+    exp, state = _execute_spectroscopy(monkeypatch, task, {**_CALIBRATED_READOUT, **window})
 
-    assert _recorded_sweep(exp, state_manager) == (3.0, 5.75, 0.005)
+    assert _recorded_sweep(exp, state) == (3.0, 5.75, 0.005)
 
 
 @pytest.mark.parametrize(
@@ -439,7 +439,7 @@ def test_window_snapping_keeps_exact_grid_points_and_real_offsets(
     """Grid snapping absorbs float error but never discards a genuine offset."""
     task = CheckQubitSpectroscopy()
 
-    exp, state_manager = _execute_spectroscopy(
+    exp, state = _execute_spectroscopy(
         monkeypatch,
         task,
         {
@@ -449,13 +449,13 @@ def test_window_snapping_keeps_exact_grid_points_and_real_offsets(
         },
     )
 
-    assert _recorded_sweep(exp, state_manager) == expected
+    assert _recorded_sweep(exp, state) == expected
 
 
 def test_snapshot_reexecution_keeps_recorded_frequency_range_over_window(monkeypatch) -> None:
     """A re-execution sweeps the recorded range even when window inputs are present."""
     from qdash.datamodel.task import QubitTaskModel, TaskStatusModel
-    from qdash.workflow.engine.task.executor import TaskExecutor
+    from qdash.workflow.engine.task.runner import TaskRunner
 
     recorded_range = (4.5, 4.7, 0.005)
     snapshot_loader = MagicMock()
@@ -493,12 +493,12 @@ def test_snapshot_reexecution_keeps_recorded_frequency_range_over_window(monkeyp
         "postprocess",
         lambda *_args, **_kwargs: PostProcessResult(output_parameters={}),
     )
-    state_manager = MagicMock()
-    state_manager.get_task.return_value = QubitTaskModel(
+    state = MagicMock()
+    state.get_task.return_value = QubitTaskModel(
         name=task.name, qid="0", task_id="task-001", status=TaskStatusModel.RUNNING
     )
-    executor = TaskExecutor(
-        state_manager=state_manager,
+    task_runner = TaskRunner(
+        state=state,
         calib_dir="/tmp/calib",
         execution_id="exec-1",
         task_manager_id="tm-1",
@@ -507,9 +507,9 @@ def test_snapshot_reexecution_keeps_recorded_frequency_range_over_window(monkeyp
         snapshot_loader=snapshot_loader,
     )
 
-    executor.execute(task, cast("Any", object()), "0")
+    task_runner.execute(task, cast("Any", object()), "0")
 
-    assert _recorded_sweep(exp, state_manager) == recorded_range
+    assert _recorded_sweep(exp, state) == recorded_range
     load_from_db.assert_not_called()
     exp.ctx.experiment_system.get_control_box_for_qubit.assert_not_called()
 

@@ -327,7 +327,7 @@ class CreateZX90(QubexTask):
     ) -> PostProcessResult:
         """Check the stored fit, build the gate, and publish or put the CR entry back.
 
-        These checks run here, after the executor saved the measured scans, so a failed
+        These checks run here, after the task runner saved the measured scans, so a failed
         check fails the task without losing the measurement. Any failure, including one
         raised here, puts the pair's CR note entry back to the one the run started from.
         """
@@ -409,7 +409,7 @@ class CreateZX90(QubexTask):
         if validation_error is None:
             self.save_calibration(backend)
         else:
-            # Keep the rejected fit out of the Qubex note before the executor records it.
+            # Keep the rejected fit out of the Qubex note before the task runner records it.
             put_back_cr_entry(exp.calib_note, result["label"], result["previous_cr_entry"])
         # Collected after the note decision so a missing figure cannot skip it.
         figures, figure_warnings = build_figures(

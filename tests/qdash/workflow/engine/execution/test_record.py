@@ -89,10 +89,10 @@ class TestExecutionRecordCreation:
             repository=mock_repo,
         )
 
-        assert record.state_manager.name == "Test Execution"
-        assert record.state_manager.tags == ["tag1", "tag2"]
+        assert record.state.name == "Test Execution"
+        assert record.state.tags == ["tag1", "tag2"]
         # note is now an ExecutionNote model with extra data in .extra
-        assert record.state_manager.note.extra == {"key": "value"}
+        assert record.state.note.extra == {"key": "value"}
 
 
 class TestExecutionRecordBackend:

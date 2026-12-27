@@ -19,7 +19,7 @@ class MethodBatchRunner(BatchRunner):
 
     The optional task methods ``batch_raw_data(backend, qids, run_result)``,
     ``post_run_parameters(qid)``, and ``prepare_batch_mux_participants(participants)``
-    back the runner hooks of the same purpose. Without them the executor extracts each
+    back the runner hooks of the same purpose. Without them the task runner extracts each
     qid with the task's ``extract_raw_data`` and keeps the run parameters it recorded
     before the run. Each lookup happens at call time, so a test can replace a task
     method with a mock after the runner exists.

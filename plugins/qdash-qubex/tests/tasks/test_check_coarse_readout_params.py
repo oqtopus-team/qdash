@@ -17,8 +17,8 @@ from qubex.contrib.experiment.readout_parameters_characterization import (
 from qdash.datamodel.task import TaskStatusModel
 from qdash.plugin_sdk import InputParameterModel, ProgressPlan, TaskProgress
 from qdash.workflow.engine.progress import resolve_progress_plan
-from qdash.workflow.engine.task.executor import TaskExecutor
-from qdash.workflow.engine.task.state_manager import TaskStateManager
+from qdash.workflow.engine.task.runner import TaskRunner
+from qdash.workflow.engine.task.state import TaskState
 from qdash_qubex.backend.progress import (
     ReportingTqdm,
     capture_qubex_progress,
@@ -217,11 +217,11 @@ def test_rejected_selected_fit_preserves_figure_and_blocks_outputs(
     r2: Any,
 ) -> None:
     coarse_readout.rabi_results[4].rabi_params["Q00"].r2 = r2
-    state = TaskStateManager(qids=["0"])
+    state = TaskState(qids=["0"])
     saver = MagicMock()
     saver.save_figures.return_value = (["heatmap.png"], ["heatmap.json"])
-    executor = TaskExecutor(
-        state_manager=state,
+    task_runner = TaskRunner(
+        state=state,
         calib_dir=str(tmp_path),
         execution_id="exec-1",
         username="test",
@@ -230,7 +230,7 @@ def test_rejected_selected_fit_preserves_figure_and_blocks_outputs(
     )
 
     with pytest.raises(ValueError, match="R²"):
-        executor.execute_task(coarse_readout.task, coarse_readout.backend, "0")
+        task_runner.execute_task(coarse_readout.task, coarse_readout.backend, "0")
 
     model = state.get_task(coarse_readout.task.name, "qubit", "0")
     assert model.status == TaskStatusModel.FAILED
@@ -248,8 +248,8 @@ def test_rejected_selected_fit_preserves_figure_and_blocks_outputs(
     monkeypatch.setattr(
         "qdash.repository.MongoCouplingCalibrationRepository", lambda: coupling_repo
     )
-    monkeypatch.setattr(executor._result_saver, "_update_backend_params", update_params)
-    executor._result_saver.save(
+    monkeypatch.setattr(task_runner._result_saver, "_update_backend_params", update_params)
+    task_runner._result_saver.save(
         coarse_readout.task,
         cast("Any", SimpleNamespace(chip_id="chip", project_id="project", execution_id="exec-1")),
         "0",

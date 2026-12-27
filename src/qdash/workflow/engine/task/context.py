@@ -1,4 +1,4 @@
-"""TaskRunContext: the task state of a set of targets and the executor that runs on it."""
+"""TaskRunContext: the task state of a set of targets and the task runner that runs on it."""
 
 import json
 import logging
@@ -11,11 +11,11 @@ from qdash.datamodel.task import CalibDataModel, TaskResultModel
 from qdash.plugin_sdk import TaskTypes
 from qdash.repository import FilesystemCalibDataSaver
 from qdash.workflow.calibtasks.raw_data import to_raw_data_artifacts
-from qdash.workflow.engine.task.executor import TaskExecutor
 from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
 from qdash.workflow.engine.task.result_processor import TaskResultProcessor
+from qdash.workflow.engine.task.runner import TaskRunner
 from qdash.workflow.engine.task.snapshot_loader import SnapshotParameterLoader
-from qdash.workflow.engine.task.state_manager import TaskStateManager
+from qdash.workflow.engine.task.state import TaskState
 
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 
 class TaskRunContext:
-    """The task state and executor for runs on ``qids`` within one Execution.
+    """The task state and task runner for runs on ``qids`` within one Execution.
 
     ExecutionRunner keeps one for the whole Execution and builds a fresh one for each
     task call (see :func:`~qdash.workflow.engine.task_run_context.build_task_run_context`).
@@ -39,10 +39,11 @@ class TaskRunContext:
         Execution identifier
     calib_dir : str
         Calibration data directory
-    state : TaskStateManager
+    state : TaskState
         Direct access to task state (no sync needed)
-    executor : TaskExecutor
-        Task executor for running calibration tasks
+    runner : TaskRunner
+        Runs calibration tasks on ``state``
+
     Example
     -------
     Production usage::
@@ -59,15 +60,15 @@ class TaskRunContext:
 
     Testing with dependency injection::
 
-        mock_state = MagicMock(spec=TaskStateManager)
-        mock_executor = MagicMock(spec=TaskExecutor)
+        mock_state = MagicMock(spec=TaskState)
+        mock_runner = MagicMock(spec=TaskRunner)
         session = TaskRunContext(
             username="test",
             execution_id="test-001",
             qids=["0"],
             calib_dir="/tmp/test",
-            state_manager=mock_state,
-            executor=mock_executor,
+            state=mock_state,
+            runner=mock_runner,
         )
     """
 
@@ -78,9 +79,9 @@ class TaskRunContext:
         qids: list[str],
         calib_dir: str,
         *,
-        state_manager: TaskStateManager | None = None,
+        state: TaskState | None = None,
         data_saver: FilesystemCalibDataSaver | None = None,
-        executor: TaskExecutor | None = None,
+        runner: TaskRunner | None = None,
         result_processor: TaskResultProcessor | None = None,
         history_recorder: TaskHistoryRecorder | None = None,
         context_id: str | None = None,
@@ -93,17 +94,17 @@ class TaskRunContext:
         self.username = username
         self.execution_id = execution_id
         self.calib_dir = calib_dir
-        # Initialize state manager (the source of truth)
+        # Initialize task state (the source of truth)
         # Use injected or create default
-        self.state: TaskStateManager = state_manager or TaskStateManager(qids=qids)
+        self.state: TaskState = state or TaskState(qids=qids)
 
         # Initialize data saver
         self.data_saver = data_saver or FilesystemCalibDataSaver(calib_dir)
 
-        # Initialize executor with state manager
+        # Initialize task runner with task state
         # Use injected or create default
-        self.executor = executor or TaskExecutor(
-            state_manager=self.state,
+        self.runner = runner or TaskRunner(
+            state=self.state,
             calib_dir=calib_dir,
             execution_id=execution_id,
             task_manager_id=self.id,
@@ -117,8 +118,8 @@ class TaskRunContext:
             mux_mapping=mux_mapping,
         )
 
-        # Initialize containers for coupling qids (only if state_manager was not injected)
-        if state_manager is None:
+        # Initialize containers for coupling qids (only if state was not injected)
+        if state is None:
             for qid in qids:
                 if self._is_coupling_format(qid):
                     self.state.calib_data.coupling[qid] = {}
@@ -127,12 +128,12 @@ class TaskRunContext:
 
     @property
     def task_result(self) -> TaskResultModel:
-        """Get task result directly from state manager."""
+        """Get task result directly from task state."""
         return self.state.task_result
 
     @property
     def calib_data(self) -> CalibDataModel:
-        """Get calibration data directly from state manager."""
+        """Get calibration data directly from task state."""
         return self.state.calib_data
 
     # === Format Checking ===
@@ -150,7 +151,7 @@ class TaskRunContext:
     def set_upstream_task_ids_by_qid(
         self, upstream_ids: Mapping[str, str], fallback_task_id: str = ""
     ) -> None:
-        """Set per-qid upstream task IDs; see TaskStateManager for the rules."""
+        """Set per-qid upstream task IDs; see TaskState for the rules."""
         self.state.set_upstream_task_ids_by_qid(upstream_ids, fallback_task_id)
 
     # === Figure/Data Saving ===

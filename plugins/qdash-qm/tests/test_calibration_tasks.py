@@ -1,6 +1,6 @@
 """Qubit spectroscopy, Rabi, Ramsey, echo, and readout tasks on the offline runner.
 
-Each test drives the executor's steps and checks the stored outputs against the values the
+Each test drives the task runner's steps and checks the stored outputs against the values the
 fake cluster synthesized, and that data the fits cannot trust are rejected without storing
 anything while the raw data and figures are kept.
 """

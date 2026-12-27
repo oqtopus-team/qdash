@@ -254,7 +254,7 @@ class CheckCrossResonance(QubexTask):
     ) -> PostProcessResult:
         """Check the stored fit and publish it, or put the CR entry back.
 
-        These checks run here, after the executor saved the tomography history, so a
+        These checks run here, after the task runner saved the tomography history, so a
         failed check fails the task without losing the measurement. Any failure,
         including one raised here, puts the pair's CR note entry back to the one the run
         started from.
@@ -349,7 +349,7 @@ class CheckCrossResonance(QubexTask):
         if validation_error is None:
             self.save_calibration(backend)
         else:
-            # Keep the rejected fit out of the Qubex note before the executor records it.
+            # Keep the rejected fit out of the Qubex note before the task runner records it.
             put_back_cr_entry(exp.calib_note, label, raw["previous_cr_entry"])
 
         # Built after the note decision so a plotting error cannot skip it.

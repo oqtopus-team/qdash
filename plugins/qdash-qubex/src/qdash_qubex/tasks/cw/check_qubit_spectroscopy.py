@@ -742,7 +742,7 @@ class CheckQubitSpectroscopy(QubexTask):
     def _post_batch_run_parameters(self, qid: str) -> dict[str, RunParameterModel] | None:
         """``qid``'s run parameters with the full band it was re-measured on, if it was.
 
-        The executor recorded every qid's narrowed sweep before the batch run; only a qubit
+        The task runner recorded every qid's narrowed sweep before the batch run; only a qubit
         a full-band retry recovered is recorded again, with the sweep that found its f01.
         """
         resolved = self._resolved_frequency_ranges.get(qid)
