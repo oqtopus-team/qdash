@@ -202,10 +202,14 @@ project is the server's only project, and `uv sync --package qdash-workflow` no 
   adds the source build. Use `task deploy-local`, or pass both files:
   `docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build`, with
   `-f compose.override.yaml` last when you have one. If you set `COMPOSE_FILE`, add
-  `deploy/compose.build.yaml` to it.
+  `deploy/compose.build.yaml` to it. `mise run build` and `mise run deploy` are optional shortcuts.
+- Images built with the `task` and `mise run` commands carry their commit in the
+  `org.opencontainers.image.revision` label, as the published images do. `mise run build` only builds
+  the images. After a new commit, the next deployment, such as `mise run deploy` or
+  `task deploy-local`, recreates the QDash containers even when the build is cached.
 - `deploy/compose.build.yaml` builds `api` and `user-flow-worker` from the root `Dockerfile` and
   mounts no importable `src/qdash`, SDK, or plugin source, so a source change needs a rebuild with
-  `task deploy-local` (`task restart-api` for the API). Use `task dev-local` for hot reload. The API runs
+  `task deploy-local` (`task restart-api` for the API). Use `mise run dev` for hot reload. The API runs
   `qdash server start --external --no-ui --server gunicorn`, which applies the migrations and then
   runs gunicorn, and the worker `qdash worker start`; update a `compose.override.yaml` that sets
   `command: python start_worker.py` or `gunicorn main:app`. `API_WORKERS` and `API_PORT` keep
@@ -244,7 +248,7 @@ Database migrations of 1.12.0, including the saved-flow import, are not reversed
 
 - Run QDash from multi-architecture images on GHCR with `deploy/compose.yaml` and
   `deploy/.env.example`, without a source checkout; `task deploy-image` runs them from a checkout.
-  Prebuilt image deployment is a preview: use it for emulator evaluation and staged testing, and
+  Prebuilt image deployment is a preview: use it for staged testing, and
   keep production and laboratory hardware installations on a source checkout (`task deploy` or
   `task deploy-local`).
 - Build backend, task, and notification plugins on the published `qdash-plugin-sdk`, with a

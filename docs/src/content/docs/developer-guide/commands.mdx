@@ -20,7 +20,18 @@ mise run dev-core        # start without the demo chip or emulator dependencies
 task -l                  # list tasks
 ```
 
-To test the full deployment, follow [Setup](/user-guide/setup/) and run `task deploy-local`.
+To test the full Docker Compose deployment, follow [Setup](/user-guide/setup/). These optional
+shortcuts run the same Compose files as the [documented `docker compose` commands](/user-guide/operations/#start-qdash)
+and record the checked-out commit in the images:
+
+```bash
+mise run build           # build every image of the stack
+mise run build -- api    # arguments go to docker compose build, such as --no-cache
+mise run deploy          # task deploy-local: check settings, pull knowledge, build, and start
+task restart-api         # rebuild and restart the API, with the services it depends on
+```
+
+`mise run build` builds container images; `task build` builds only the UI.
 
 ## Checks
 

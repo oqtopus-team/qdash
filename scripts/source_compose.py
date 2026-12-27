@@ -4,19 +4,21 @@
 The stack is the shared topology ``compose.yaml`` with ``deploy/compose.build.yaml`` over it,
 which builds the QDash images here. Naming files with ``-f`` turns off Compose's automatic
 override file, so the site's ``compose.override.yaml`` is appended when it exists. A
-``COMPOSE_FILE`` in the shell or the env files Compose reads is the operator's own choice of
+``COMPOSE_FILE`` in the shell or the env files Compose reads, ``--env-file`` included, is the operator's own choice of
 files: Compose then reads it itself, and no ``-f`` is passed. A choice of ``compose.yaml`` without
 the build overlay runs published images, so it gets a warning.
 
 A leading ``--add-profile NAME`` enables a profile next to the ones ``COMPOSE_PROFILES`` selects;
 Compose's own ``--profile`` replaces those of ``COMPOSE_PROFILES``. Every other argument goes to
-``docker compose`` unchanged. Stdlib only, because the deploy tasks run
-it on hosts without the project environment.
+``docker compose`` unchanged. ``QDASH_BUILD_REVISION``, unless already set, becomes the commit
+checked out here, which the build overlay records as the revision label of the images. Stdlib
+only, because the deploy tasks run it on hosts without the project environment.
 """
 
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -24,7 +26,7 @@ from typing import TYPE_CHECKING
 from check_deploy_config import MissingEnvFileError, compose_env_files, compose_environment
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
 ROOT = Path(__file__).resolve().parents[1]
 CANONICAL_FILE = "compose.yaml"
@@ -37,6 +39,35 @@ OVERRIDE_FILES = (
     "docker-compose.override.yml",
     "docker-compose.override.yaml",
 )
+REVISION_ENV = "QDASH_BUILD_REVISION"
+# The options of `docker compose` before its command that take the next argument as their value.
+VALUE_OPTIONS = frozenset(
+    {
+        "--ansi",
+        "--env-file",
+        "--file",
+        "--parallel",
+        "--profile",
+        "--progress",
+        "--project-directory",
+        "--project-name",
+        "--workdir",
+        "-f",
+        "-p",
+    }
+)
+# Set by a Git hook, for example, these make Git answer for another repository than its directory.
+GIT_REPOSITORY_ENVS = frozenset(
+    {
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_CEILING_DIRECTORIES",
+        "GIT_COMMON_DIR",
+        "GIT_DIR",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_WORK_TREE",
+    }
+)
 WARNING = (
     "source_compose.py: warning: COMPOSE_FILE={value} selects compose.yaml without "
     "deploy/compose.build.yaml, so this runs the published images instead of building this "
@@ -44,14 +75,40 @@ WARNING = (
 )
 
 
-def project_settings(project: Path, environ: Mapping[str, str]) -> dict[str, str]:
-    """The variables Compose sees when it runs in ``project``."""
+def env_file_options(arguments: Sequence[str]) -> list[str]:
+    """The ``--env-file`` values before the Compose command; ``run --env-file`` is another option."""
+    names: list[str] = []
+    remaining = iter(arguments)
+    for argument in remaining:
+        if argument == "--" or not argument.startswith("-"):
+            break
+        option, separator, value = argument.partition("=")
+        if not separator and option in VALUE_OPTIONS:
+            value = next(remaining, "")
+        if option == "--env-file" and value:
+            names.append(value)
+    return names
+
+
+def project_settings(
+    project: Path, environ: Mapping[str, str], arguments: Sequence[str] = ()
+) -> dict[str, str]:
+    """The variables Compose sees when it runs ``arguments`` in ``project``.
+
+    ``--env-file`` options replace ``.env`` and ``COMPOSE_ENV_FILES``, as they do in Compose,
+    which also reports a missing one.
+    """
+    named = env_file_options(arguments)
+    if named:
+        return compose_environment([project / name for name in named], environ)
     return compose_environment(compose_env_files(project, environ), environ)
 
 
-def bypass_warning(project: Path, environ: Mapping[str, str]) -> str | None:
+def bypass_warning(
+    project: Path, environ: Mapping[str, str], arguments: Sequence[str] = ()
+) -> str | None:
     """A warning when ``COMPOSE_FILE`` selects ``compose.yaml`` without the build overlay."""
-    settings = project_settings(project, environ)
+    settings = project_settings(project, environ, arguments)
     value = settings.get("COMPOSE_FILE", "")
     separator = settings.get("COMPOSE_PATH_SEPARATOR") or os.pathsep
     chosen = {(project / name).resolve() for name in value.split(separator) if name}
@@ -61,10 +118,12 @@ def bypass_warning(project: Path, environ: Mapping[str, str]) -> str | None:
     return None
 
 
-def compose_files(project: Path, environ: Mapping[str, str]) -> list[str]:
+def compose_files(
+    project: Path, environ: Mapping[str, str], arguments: Sequence[str] = ()
+) -> list[str]:
     """The ``-f`` files of the source stack, or none when ``COMPOSE_FILE`` chooses them."""
     # An empty COMPOSE_FILE chooses nothing; -f keeps Compose from reading it as a path.
-    if project_settings(project, environ).get("COMPOSE_FILE", "") != "":
+    if project_settings(project, environ, arguments).get("COMPOSE_FILE", "") != "":
         return []
     override = [name for name in OVERRIDE_FILES if (project / name).is_file()]
     return [*SOURCE_FILES, *override[:1]]
@@ -72,15 +131,47 @@ def compose_files(project: Path, environ: Mapping[str, str]) -> list[str]:
 
 def compose_command(project: Path, environ: Mapping[str, str], arguments: list[str]) -> list[str]:
     """The ``docker compose`` command line that runs ``arguments`` on the source stack."""
-    files = [part for name in compose_files(project, environ) for part in ("-f", name)]
+    files = [part for name in compose_files(project, environ, arguments) for part in ("-f", name)]
     return ["docker", "compose", *files, *arguments]
 
 
-def with_profile(project: Path, environ: Mapping[str, str], profile: str) -> dict[str, str]:
+def with_profile(
+    project: Path, environ: Mapping[str, str], profile: str, arguments: Sequence[str] = ()
+) -> dict[str, str]:
     """``environ`` with ``profile`` added to the ``COMPOSE_PROFILES`` Compose sees."""
-    selected = project_settings(project, environ).get("COMPOSE_PROFILES", "")
+    selected = project_settings(project, environ, arguments).get("COMPOSE_PROFILES", "")
     profiles = [name for name in selected.split(",") if name.strip()]
     return {**environ, "COMPOSE_PROFILES": ",".join([*profiles, profile])}
+
+
+def checked_out_commit(project: Path, environ: Mapping[str, str]) -> str | None:
+    """The commit checked out in ``project``, or None when Git cannot tell."""
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel", "HEAD"],  # noqa: S607 - git from PATH
+            cwd=project,
+            env={k: v for k, v in environ.items() if k not in GIT_REPOSITORY_ENVS},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return None
+    lines = result.stdout.splitlines()
+    # An exported source tree inside another repository must not get that repository's commit.
+    if result.returncode != 0 or len(lines) != 2 or Path(lines[0]).resolve() != project.resolve():
+        return None
+    return lines[1]
+
+
+def with_revision(
+    project: Path, environ: Mapping[str, str], arguments: Sequence[str] = ()
+) -> dict[str, str]:
+    """``environ`` with the checked-out commit, unless the shell or an env file sets one."""
+    if REVISION_ENV in project_settings(project, environ, arguments):
+        return dict(environ)
+    commit = checked_out_commit(project, environ)
+    return dict(environ) if commit is None else {**environ, REVISION_ENV: commit}
 
 
 def main() -> None:
@@ -88,9 +179,11 @@ def main() -> None:
     environ, arguments = dict(os.environ), sys.argv[1:]
     try:
         if arguments[:1] == ["--add-profile"] and len(arguments) > 1:
-            environ, arguments = with_profile(ROOT, environ, arguments[1]), arguments[2:]
+            profile, arguments = arguments[1], arguments[2:]
+            environ = with_profile(ROOT, environ, profile, arguments)
         command = compose_command(ROOT, environ, arguments)
-        warning = bypass_warning(ROOT, environ)
+        warning = bypass_warning(ROOT, environ, arguments)
+        environ = with_revision(ROOT, environ, arguments)
     except MissingEnvFileError as err:
         sys.exit(str(err))
     if warning is not None:

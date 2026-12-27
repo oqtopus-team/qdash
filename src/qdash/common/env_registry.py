@@ -213,6 +213,9 @@ def _specs() -> tuple[EnvVarSpec, ...]:
           "440 version of the wheels"),
         s("QDASH_LOCAL_IMAGE_TAG", "compose", ("compose",), default="local",
           description="Tag of the images deploy/compose.build.yaml builds from source"),
+        s("QDASH_BUILD_REVISION", "compose", ("compose",), default="",
+          description="Commit recorded as the org.opencontainers.image.revision label of the "
+          "images deploy/compose.build.yaml builds; the source tasks set it from Git"),
         s("QDASH_IMAGE_REGISTRY", "compose", ("compose",), default="ghcr.io/oqtopus-team"),
         s("MONGO_EXPRESS_PORT", "compose", ("compose",), default="8081", kind="port"),
         s("POSTGRES_PORT", "compose", ("compose",), default="5432", kind="port"),

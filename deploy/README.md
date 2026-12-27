@@ -5,8 +5,9 @@ a local build. In a checkout, the repository-root `compose.yaml` describes the s
 `compose.build.yaml` in this directory builds them from source; a prebuilt installation needs
 neither.
 
-Prebuilt image deployment is a preview in v1.12. Use it to try QDash with the Qubex emulator or
-for staged evaluation. Until it stabilizes, deploy production and laboratory hardware
+Prebuilt image deployment is a preview in v1.12, for staged evaluation. The standard images omit
+the Qubex emulator, which needs a
+[source build](https://oqtopus-team.github.io/qdash/user-guide/setup/qubex-emulator/). Until it stabilizes, deploy production and laboratory hardware
 installations from a source checkout with `task deploy-local` or `task deploy`, as
 [Setup](https://oqtopus-team.github.io/qdash/user-guide/setup/#run-from-a-source-checkout)
 describes.
@@ -62,6 +63,18 @@ The script never overwrites a non-empty destination, rewrites the old default pa
 after saving it as `.env.bak`, and prints the `sudo mv` commands for a directory it cannot move.
 [System Updates](https://oqtopus-team.github.io/qdash/user-guide/system-updates/#move-data-to-the-data-layout)
 has the details.
+
+Before you start, or when the stack does not start, check the settings with the `qdash` command
+inside the image. The host needs no Python, and `--no-deps` keeps the databases stopped. Images
+after v1.12 include the command; for a v1.12 image, run only `docker compose config --quiet`:
+
+```bash
+docker compose config --quiet
+docker compose run --rm --no-deps api qdash server config validate --external --no-ui
+```
+
+[Operations](https://oqtopus-team.github.io/qdash/user-guide/operations/) covers logs, restarts,
+stopping, and how to read the commit of a running image.
 
 ## Enable Optional Services
 
@@ -211,34 +224,31 @@ The images include the default QDash configuration. Operators supply the rest:
 ## Switch Between Source and Prebuilt Images in a Checkout
 
 In a repository checkout, the two stacks share `.env` and the host data directories, so you can
-switch between them without moving data. `task deploy-local` builds the images from source (the
-repository-root `compose.yaml` with `deploy/compose.build.yaml`); `task deploy-image` runs this
-`compose.yaml` with the repository root as the project directory:
+switch between them without moving data. Switch in a maintenance window, with the running stack
+stopped and backed up, as
+[System Updates](https://oqtopus-team.github.io/qdash/user-guide/system-updates/#switch-between-source-and-published-images)
+describes. From the repository root, add `-f compose.override.yaml` last when you have that file:
 
 ```bash
-task deploy-image    # prebuilt images, same .env and data
-task deploy-local    # back to the source stack
-```
-
-Without Go Task, start the source stack from the repository root, adding
-`-f compose.override.yaml` last when you have that file:
-
-```bash
+# Published images; leave out --profile agent to run without the Agent
+docker compose -f compose.yaml --profile agent pull
+docker compose -f compose.yaml --profile agent up -d
+# Source build; first remove an image tag such as QDASH_VERSION=beta from .env
 docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build
 ```
 
-`docker compose` without these files runs the repository-root `compose.yaml` alone: published
-images, and the Agent only with `--profile agent`.
+`task deploy-image` remains for existing setups. It checks the configuration, then runs this
+directory's `compose.yaml` with the repository root as the project directory; `task deploy-local`
+runs the source stack.
 
-`task deploy-image` pulls the `latest` images unless `.env` sets `QDASH_VERSION`; set it to the
-release your checkout is on, or to `beta` for a `develop` checkout.
+The published images are `latest` unless `.env` sets `QDASH_VERSION`; set it to the release your
+checkout is on, or to `beta` for a `develop` checkout.
 
-Keep `ENV` and `QUBEX_CONFIG_PATH` set in `.env`, as the repository's `.env.example` does: the two
-files default `QUBEX_CONFIG_PATH` differently, while both mount `./config.d` (or
-`QDASH_CONFIG_OVERRIDE_DIR`) for overrides, and the same `ENV` makes
-each switch replace the other stack's containers instead of starting a second project. The
-source stack runs the Agent without a profile; set `COMPOSE_PROFILES=agent` to keep it with the
-prebuilt images. Switching to a checkout older than the image release can fail when the newer
+Keep `ENV` set in `.env`, as the repository's `.env.example` does: the repository-root
+`compose.yaml` and this directory's default to different project names, and the same `ENV` makes each
+switch replace the other stack's containers instead of starting a second project. The source stack
+runs the Agent without a profile; set `COMPOSE_PROFILES=agent` to keep it with the prebuilt images.
+Switching to a checkout older than the image release can fail when the newer
 release has already migrated the database.
 
 Earlier releases kept saved flows as files in the checkout, which only the source stack mounts.

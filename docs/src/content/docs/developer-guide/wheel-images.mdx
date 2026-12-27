@@ -83,12 +83,18 @@ version:
 docker build --target worker-base --build-arg QDASH_VERSION=1.12.3 -t qdash-worker-base:local .
 ```
 
+The commit is separate from the version: the `org.opencontainers.image.revision` label holds it.
+`publish-images.yml` sets the label on published images, and `deploy/compose.build.yaml` sets it from
+`QDASH_BUILD_REVISION`, which `scripts/source_compose.py` fills with the checked-out commit. A new
+commit therefore gives every image a new ID, and the next `up` recreates its container even when
+the build is cached.
+
 ## Development Stack
 
 `compose.yaml` runs the published images, and `deploy/compose.build.yaml` over it builds them from
 the checkout. No importable source is mounted into the `api` and `user-flow-worker` containers, so
 they run the installed wheels, and a source change needs a rebuild: `task deploy-local`, or
-`task restart-api` for the API alone. For hot reload,
+`task restart-api` for the API and the services it depends on. For hot reload,
 [run QDash natively](/developer-guide/setup/#run-natively-without-docker) with `mise run dev`.
 
 The worker imports the built-in calibration tasks from its installed packages. Custom tasks load

@@ -190,6 +190,27 @@ def test_the_source_stack_builds_local_images_and_never_pulls_them(
         ), name
 
 
+REVISION_LABEL = "org.opencontainers.image.revision"
+
+
+@pytest.mark.parametrize(
+    ("shell", "revision"),
+    [({"QDASH_BUILD_REVISION": "0123abc"}, "0123abc"), ({}, "")],
+    ids=["set", "unset"],
+)
+def test_source_builds_label_every_image_with_the_revision(
+    shell: dict[str, str], revision: str
+) -> None:
+    """The label publish-images.yml gives the published images; only the source stack builds."""
+    services = render(STACKS["source"], *ALL_PROFILES, shell=shell)["services"]
+    labels = {
+        name: service["build"]["labels"] for name, service in services.items() if "build" in service
+    }
+    assert labels == {name: {REVISION_LABEL: revision} for name in QDASH_IMAGES}
+    workflow = (REPO_ROOT / ".github/workflows/publish-images.yml").read_text()
+    assert f"{REVISION_LABEL}=${{{{ github.sha }}}}" in workflow
+
+
 def test_only_the_source_stack_mounts_the_checkout(stacks: dict[str, dict[str, Any]]) -> None:
     canonical, source = stacks["canonical"]["services"], stacks["source"]["services"]
     for name, service in canonical.items():
@@ -225,6 +246,70 @@ def test_host_data_mounts_match(stacks: dict[str, dict[str, Any]], target: str) 
         }
         assert set(sources[stack]) == SHARED_MOUNTS[target], stack
     assert sources["canonical"] == sources["source"] == sources["deploy"]
+
+
+def test_named_volumes_match(stacks: dict[str, dict[str, Any]]) -> None:
+    """The same project and volume names, so the Agent's state survives a switch."""
+
+    def volumes(compose: dict[str, Any]) -> dict[str, str]:
+        return {name: volume["name"] for name, volume in compose["volumes"].items()}
+
+    canonical = volumes(stacks["canonical"])
+    assert canonical["agent-runtime-state"] == "dev_agent-runtime-state"
+    assert canonical == volumes(stacks["source"]) == volumes(stacks["deploy"])
+
+
+# Host paths of a site's own .env, by the mount target each one feeds.
+SITE_DATA = {
+    "MONGO_DATA_PATH": ("/srv/lab/mongo", "/data/db"),
+    "POSTGRES_DATA_PATH": ("/srv/lab/postgres", "/var/lib/postgresql/data"),
+    "CALIB_DATA_PATH": ("/srv/lab/calib", "/app/calib_data"),
+    "QUBEX_CONFIG_PATH": ("/srv/lab/qubex", "/app/config/qubex-config"),
+    "QDASH_CONFIG_OVERRIDE_DIR": ("/srv/lab/config.d", "/app/config.d"),
+}
+DEFAULT_DATA = {
+    "/data/db": "data/mongo",
+    "/var/lib/postgresql/data": "data/postgres",
+    "/app/calib_data": "data/calib",
+    "/app/config/qubex-config": "data/plugins/qubex",
+    "/app/config.d": "config.d",
+}
+
+
+@pytest.mark.parametrize("custom", [False, True], ids=["default-paths", "site-paths"])
+def test_switching_modes_with_one_env_file_keeps_the_project_and_data(
+    tmp_path: Path, *, custom: bool
+) -> None:
+    settings = {"ENV": "lab", "MONGO_VERSION": "9.0.8"}
+    if custom:
+        settings |= {name: source for name, (source, _) in SITE_DATA.items()}
+        expected = {target: source for source, target in SITE_DATA.values()}
+    else:
+        expected = {target: str(tmp_path / path) for target, path in DEFAULT_DATA.items()}
+    (tmp_path / ".env").write_text("".join(f"{k}={v}\n" for k, v in settings.items()))
+    for stack, files in STACKS.items():
+        compose = render(files, *ALL_PROFILES, project=tmp_path)
+        assert compose["name"] == "lab", stack
+        for service in compose["services"].values():
+            mounted = {k: v["source"] for k, v in mounts(service).items() if k in expected}
+            assert mounted == {target: expected[target] for target in mounted}, stack
+        assert {
+            target
+            for service in compose["services"].values()
+            for target in mounts(service)
+            if target in expected
+        } == set(expected), stack
+
+
+def test_the_emulator_mode_needs_only_docker_compose() -> None:
+    """The settings of `task deploy-local-emulator`, given to the source files directly."""
+    shell = {"DEFAULT_BACKEND": "qubex_emulator", "ENV": "dev-fake"}
+    compose = render(STACKS["source"], shell=shell)
+    assert compose["name"] == "dev-fake"
+    for name in ("api", "user-flow-worker"):
+        service = compose["services"][name]
+        assert service["environment"]["DEFAULT_BACKEND"] == "qubex_emulator", name
+        assert service["build"]["args"]["QDASH_DEFAULT_BACKEND"] == "qubex_emulator", name
 
 
 @pytest.mark.parametrize("name", OVERRIDE_SERVICES)
@@ -267,7 +352,11 @@ def test_health_checks_match(stacks: dict[str, dict[str, Any]]) -> None:
 def test_the_image_command_runs_in_every_stack(
     stacks: dict[str, dict[str, Any]], name: str
 ) -> None:
-    """The Dockerfile's CMD is the one definition of how the API and the worker start."""
+    """The Dockerfile's CMD is the one definition of how the API and the worker start.
+
+    Without an entrypoint, `docker compose run --rm api qdash --help` replaces that command and
+    runs no migrations; tests/infra/test_dockerfile.py checks the image's side of it.
+    """
     for stack, compose in stacks.items():
         assert compose["services"][name].get("command") is None, stack
         assert compose["services"][name].get("entrypoint") is None, stack
