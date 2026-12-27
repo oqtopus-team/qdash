@@ -77,6 +77,15 @@ describe("evaluationTargets", () => {
     ]);
     expect(evaluationTargets(undefined)).toEqual([]);
   });
+
+  it("counts the figures of results read as summaries", () => {
+    expect(
+      evaluationTargets({
+        "0": { task_id: "t0", status: "completed", figure_count: 1 },
+        "1": { task_id: "t1", status: "completed", figure_count: 0 },
+      }),
+    ).toEqual([{ qid: "0" }, { qid: "1", blocked: "no figure" }]);
+  });
 });
 
 describe("buildEvaluationRunRequest", () => {

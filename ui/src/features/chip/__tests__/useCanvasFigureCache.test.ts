@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { act, renderHook } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { executionFigureUrl } from "@/lib/utils/executionFiles";
 import {
@@ -9,8 +9,14 @@ import {
   installFigureImageStub,
   pendingFrameCount,
 } from "@/test/chipCanvas";
+import { deferred } from "@/test/deferred";
 
+import type { CellFigure } from "../cellFigure";
 import { useCanvasFigureCache, type CanvasFigureCache } from "../useCanvasFigureCache";
+
+const { loadCellThumbnail } = vi.hoisted(() => ({ loadCellThumbnail: vi.fn() }));
+
+vi.mock("../cellThumbnail", () => ({ loadCellThumbnail }));
 
 let restoreImages: () => void;
 
@@ -20,10 +26,16 @@ beforeEach(() => {
 
 afterEach(() => restoreImages());
 
-/** Request `paths` as one drawn frame would. */
-function drawFrame(cache: CanvasFigureCache, paths: readonly string[]) {
+/** Request figures as one drawn frame would; a string is the path of a stored one. */
+function drawFrame(cache: CanvasFigureCache, figures: readonly (string | CellFigure)[]) {
   cache.beginFrame();
-  return paths.map((path) => cache.getImage(path));
+  const images = figures.map((figure) =>
+    cache.getImage(
+      typeof figure === "string" ? { kind: "file", key: figure, path: figure } : figure,
+    ),
+  );
+  cache.endFrame();
+  return images;
 }
 
 describe("useCanvasFigureCache", () => {
@@ -118,5 +130,116 @@ describe("useCanvasFigureCache", () => {
     expect(second.onload).toBeNull();
     second.load();
     expect(pendingFrameCount()).toBe(0);
+  });
+});
+
+describe("useCanvasFigureCache thumbnails", () => {
+  const thumbnail = (taskId: string): CellFigure => ({ kind: "thumbnail", key: taskId, taskId });
+  const [a, b, c] = ["a", "b", "c"].map(thumbnail);
+
+  let answers: Map<string, { signal: AbortSignal; finish: () => Promise<void>; fail: () => void }>;
+  const revokeObjectURL = vi.fn();
+
+  beforeEach(() => {
+    answers = new Map();
+    loadCellThumbnail.mockReset().mockImplementation((taskId: string, signal: AbortSignal) => {
+      const { promise, resolve, reject } = deferred<Blob>();
+      const finish = async () => {
+        resolve(new Blob([taskId]));
+        await promise;
+      };
+      answers.set(taskId, { signal, finish, fail: () => reject(new Error("down")) });
+      return promise;
+    });
+    revokeObjectURL.mockReset();
+    vi.spyOn(URL, "createObjectURL").mockImplementation(
+      () => `blob:${vi.mocked(URL.createObjectURL).mock.calls.length}`,
+    );
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(revokeObjectURL);
+  });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  /** Finish the request and the decoding of a thumbnail, then the redraw. */
+  async function load(taskId: string) {
+    await answers.get(taskId)!.finish();
+    figureImages().forEach((image) => {
+      if (image.src && !image.complete) image.load();
+    });
+    flushFrames();
+  }
+
+  it("draws a thumbnail from an object URL and revokes it on unmount", async () => {
+    const { result, unmount } = renderHook(() => useCanvasFigureCache());
+    expect(drawFrame(result.current, [a, a])).toEqual([null, null]);
+    expect(loadCellThumbnail).toHaveBeenCalledTimes(1);
+
+    await load("a");
+
+    expect(result.current.revision).toBe(1);
+    expect(drawFrame(result.current, [a])).toEqual(figureImages());
+    expect(figureImages()[0].src).toBe("blob:1");
+    expect(revokeObjectURL).not.toHaveBeenCalled();
+    unmount();
+    expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith("blob:1");
+  });
+
+  it("revokes the URL of an evicted thumbnail", async () => {
+    const { result } = renderHook(() => useCanvasFigureCache(1));
+    drawFrame(result.current, [a]);
+    await load("a");
+
+    drawFrame(result.current, [b]);
+
+    expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith("blob:1");
+  });
+
+  it("drops requests for cells that left the screen and asks again when they return", async () => {
+    const { result } = renderHook(() => useCanvasFigureCache());
+    drawFrame(result.current, [a, b]);
+    await load("a");
+    expect(answers.get("b")!.signal.aborted).toBe(false);
+
+    // One frame without b is enough; no later redraw has to follow.
+    drawFrame(result.current, [a, c]);
+    expect(answers.get("b")!.signal.aborted).toBe(true);
+    expect(answers.get("c")!.signal.aborted).toBe(false);
+    // A loaded thumbnail stays for when its cell returns.
+    drawFrame(result.current, [c]);
+    expect(revokeObjectURL).not.toHaveBeenCalled();
+
+    drawFrame(result.current, [a, b, c]);
+    expect(loadCellThumbnail.mock.calls.map(([taskId]) => taskId)).toEqual(["a", "b", "c", "b"]);
+  });
+
+  it("drops every pending request in a frame that draws no cell", () => {
+    const { result } = renderHook(() => useCanvasFigureCache());
+    drawFrame(result.current, [a, b]);
+
+    drawFrame(result.current, []);
+
+    expect([...answers.values()].map(({ signal }) => signal.aborted)).toEqual([true, true]);
+  });
+
+  it("never asks again for a thumbnail that failed", async () => {
+    const { result } = renderHook(() => useCanvasFigureCache());
+    drawFrame(result.current, [a]);
+    answers.get("a")!.fail();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(drawFrame(result.current, [a])).toEqual([null]);
+    expect(loadCellThumbnail).toHaveBeenCalledTimes(1);
+  });
+
+  it("aborts requests on unmount and creates no URL for a late answer", async () => {
+    const { result, unmount } = renderHook(() => useCanvasFigureCache());
+    drawFrame(result.current, [a]);
+
+    unmount();
+    await answers.get("a")!.finish();
+
+    expect(answers.get("a")!.signal.aborted).toBe(true);
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
   });
 });
