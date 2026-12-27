@@ -1,4 +1,4 @@
-"""Open and close the Executions an :class:`CalibrationRuntime` runs in.
+"""Open and close the Executions a :class:`CalibrationRuntime` runs in.
 
 :func:`open_execution` reserves the targets (or validates a worker's borrowed
 reservation) and starts the runner of a calibration step. An owner's Execution is

@@ -2,7 +2,7 @@
 
 Every route into a calibration goes through here: ``CalibrationSession.run``, the
 declarative pipeline flow and the single-task executor. Each builds one
-:class:`RuntimeSettings` and hands it to an :class:`CalibrationRuntime` that owns the
+:class:`RuntimeSettings` and hands it to a :class:`CalibrationRuntime` that owns the
 whole lifecycle, so no caller finishes, fails or cancels an Execution itself.
 """
 
