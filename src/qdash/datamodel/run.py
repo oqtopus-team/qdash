@@ -15,10 +15,9 @@ valid, retryable, and bindable, and nothing about a run's guarantees is read fro
 session. A session can stop new runs from joining it (a close); it can never invalidate a run
 already admitted, and it never authorizes an operation.
 
-The stored data keeps some earlier names: the collection is ``calibration_pipeline_runs``, and
-a run of a spec recorded by an earlier release has the kind ``pipeline``, which is read as
-``spec`` (:class:`CalibrationRunKind`). ``RunKind``, ``RunTrigger``, and ``RunDispatchStatus``
-are the short names used in code.
+A run of a spec recorded by an earlier release is stored with the kind ``pipeline``, which is
+read as ``spec`` (:class:`CalibrationRunKind`). ``RunKind``, ``RunTrigger``, and
+``RunDispatchStatus`` are the short names used in code.
 """
 
 from __future__ import annotations
@@ -55,7 +54,7 @@ class CalibrationRunKind(StrEnum):
         """Read the kind runs of a spec were stored with before it was named ``spec``.
 
         Enum lookup and Pydantic validation both resolve unknown values here, so documents
-        and raw projections of ``calibration_pipeline_runs`` normalize alike.
+        and raw projections of ``calibration_runs`` normalize alike.
         """
         return cls.SPEC if value == _LEGACY_SPEC_KIND else None
 

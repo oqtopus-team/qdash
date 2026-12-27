@@ -263,9 +263,11 @@ together:
   `qdash_get_calibration_catalog`, `qdash_plan_pipeline` becomes
   `qdash_validate_calibration_spec`, `qdash_create_pipeline_plan` becomes
   `qdash_create_calibration_plan`, and `qdash_run_pipeline` becomes `qdash_run_calibration`.
-- **MongoDB collections**: Existing collection names (`calibration_pipeline_runs`,
-  `calibration_pipeline_plans`, and `pipeline_launches`) are unchanged; no database migration is
-  required.
+- **MongoDB collections**: The `rename-calibration-run-collections-v1` startup migration
+  automatically renames `calibration_pipeline_runs` to `calibration_runs`,
+  `calibration_pipeline_plans` to `calibration_plans`, and `pipeline_launches` to `run_launches`
+  (unless `--skip-migrations` is passed). Stop old API and worker processes before upgrading and
+  back up MongoDB beforehand; older releases do not read the renamed collections after rollback.
 
 #### Rolling back
 

@@ -18,7 +18,7 @@ from pymongo import ASCENDING, IndexModel
 from qdash.common.utils.datetime import now
 from qdash.dbmodel.odm import Document
 
-PLAN_COLLECTION = "calibration_pipeline_plans"
+PLAN_COLLECTION = "calibration_plans"
 # How long a stored plan can be executed. Expiry is checked on every read, independent of
 # the deletion below; an expired plan is never made executable again.
 PLAN_TTL = timedelta(hours=24)

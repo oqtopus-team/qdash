@@ -39,7 +39,7 @@ class RunLaunchDocument(Document):
     class Settings:
         """MongoDB collection settings."""
 
-        name = "pipeline_launches"
+        name = "run_launches"
         indexes: ClassVar = [
             IndexModel(
                 [("project_id", ASCENDING), ("flow_run_id", ASCENDING)],

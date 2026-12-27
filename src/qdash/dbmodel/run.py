@@ -1,8 +1,9 @@
 """Persistence model for runs: one record per launch, written before the launch.
 
-The collection keeps its original name, ``calibration_pipeline_runs``. Renaming it would make
-two ledgers for one launch during an upgrade or a rollback, and a retry looked up in one of
-them could launch a run the other already holds; one collection with additive fields cannot.
+The startup migration ``rename-calibration-run-collections-v1`` moves the runs an earlier
+release stored under another collection name here, before the API or a worker of this release
+reads them. All runs must be in one collection: a retry looked up in one of two could launch
+a run the other already holds.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ from qdash.datamodel.run import (
 from qdash.datamodel.run_triage import RunTriageState  # noqa: TC001 - Pydantic field
 from qdash.dbmodel.odm import Document
 
-RUN_COLLECTION = "calibration_pipeline_runs"
+RUN_COLLECTION = "calibration_runs"
 # The unique index of the run scope (see ``RunDocument.idempotency_scope``).
 RUN_SCOPE_INDEX = "run_idempotency_scope_unique"
 # The unique index runs were keyed by before they had a scope. It is no longer declared, so it
