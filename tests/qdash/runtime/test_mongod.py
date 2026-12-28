@@ -350,6 +350,31 @@ def test_http_failures_are_mongod_errors(tmp_path: Path, monkeypatch: pytest.Mon
         mongod.download("https://fastdl.mongodb.org/x.tgz", tmp_path / "x.tgz")
 
 
+@pytest.mark.parametrize("mid_transfer", [False, True])
+def test_an_interrupt_in_the_download_thread_reaches_the_caller(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mid_transfer: bool
+) -> None:
+    import httpx
+
+    class _InterruptedReply(_FakeReply):
+        @override
+        def iter_bytes(self) -> Iterator[bytes]:
+            yield b"partial"
+            raise KeyboardInterrupt("stopped")
+
+    def stream(*_args: object, **_kwargs: object) -> _FakeReply:
+        if mid_transfer:
+            return _InterruptedReply([], [])
+        raise KeyboardInterrupt("stopped")
+
+    unhandled: list[threading.ExceptHookArgs] = []
+    monkeypatch.setattr(threading, "excepthook", unhandled.append)
+    monkeypatch.setattr(httpx, "stream", stream)
+    with pytest.raises(KeyboardInterrupt, match="stopped"):
+        mongod.download("https://fastdl.mongodb.org/x.tgz", tmp_path / "x.tgz")
+    assert unhandled == []
+
+
 def test_a_cancelled_install_leaves_no_cache_entry(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

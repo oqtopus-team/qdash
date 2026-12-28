@@ -249,7 +249,8 @@ def test_the_backend_worker_has_the_main_worker_s_data_and_dependencies(name: st
     assert worker["depends_on"] == main["depends_on"]
     assert worker["networks"] == main["networks"]
     shared, own = mounts(main), mounts(worker)
-    assert own.pop("/app/logs")["source"] == f"{OVERLAYS[name].worker}-logs"
+    own_logs = own.pop("/app/logs")
+    assert own_logs["source"] == f"{OVERLAYS[name].worker}-logs"
     shared.pop("/app/logs")
     assert {target: own[target]["source"] for target in shared} == {
         target: volume["source"] for target, volume in shared.items()

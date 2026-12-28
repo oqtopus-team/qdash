@@ -235,8 +235,10 @@ def test_the_build_versions_the_wheels_with_the_pep440_release() -> None:
     args = build["with"]["build-args"].splitlines()
     assert args == [
         "${{ matrix.image.build-args }}",
-        "${{ matrix.image.qdash-version && format('QDASH_VERSION={0}', "
-        "needs.plan.outputs.python_version) || '' }}",
+        (
+            "${{ matrix.image.qdash-version && format('QDASH_VERSION={0}', "
+            "needs.plan.outputs.python_version) || '' }}"
+        ),
     ]
     assert build["with"]["target"] == "${{ matrix.image.target }}"
 

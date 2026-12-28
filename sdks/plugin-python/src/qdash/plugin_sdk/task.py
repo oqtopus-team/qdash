@@ -850,6 +850,10 @@ class TaskInputs:
                 not finite, or (for an ``"int"`` input) not integral.
             TypeError: ``key`` is not a definition, or the value is not a number.
         """
+        return self._read_required(key)
+
+    def _read_required(self, key: ParameterDef[_V] | ParameterRef[_V]) -> _V:
+        """Return the input ``key`` names, or raise ``ValueError`` when it is missing."""
         name = self._resolve(key)
         model = self._task.input_parameters.get(name)
         description = self._task._describe("input", name)

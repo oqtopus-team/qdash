@@ -93,6 +93,9 @@ def test_session_overrides_apply_inside_and_restore_after_the_block() -> None:
 def test_session_overrides_restore_when_the_measurement_raises() -> None:
     exp = _Experiment()
 
+    def _fail() -> None:
+        raise RuntimeError("measurement failed")
+
     with (
         pytest.raises(RuntimeError, match="measurement failed"),
         CheckT1().session_overrides(
@@ -102,7 +105,7 @@ def test_session_overrides_restore_when_the_measurement_raises() -> None:
             frequencies={"Q00": 5.1},
         ),
     ):
-        raise RuntimeError("measurement failed")
+        _fail()
 
     assert exp.params.readout_amplitude == {"Q00": 0.01}
     assert exp.params.control_amplitude == {"Q00": 0.05}

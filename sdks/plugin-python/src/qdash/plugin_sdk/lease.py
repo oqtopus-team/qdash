@@ -68,6 +68,25 @@ def _process_lock(namespace: str, key: str) -> threading.Lock:
         return _PROCESS_LOCKS.setdefault((namespace, key), threading.Lock())
 
 
+class _LockFile:
+    """An open lock file whose ``flock`` this process holds until :meth:`close`."""
+
+    __slots__ = ("_fd",)
+
+    def __init__(self, fd: int) -> None:
+        self._fd = fd
+
+    def close(self) -> None:
+        """Clear the recorded holder and drop the ``flock``; call it exactly once."""
+        # Closing the descriptor drops the flock; clear the holder first so a waiting user
+        # does not report a stale one.
+        try:
+            with suppress(OSError):
+                os.ftruncate(self._fd, 0)
+        finally:
+            os.close(self._fd)
+
+
 class ResourceLease:
     """One exclusive claim on every key it names, released by :meth:`release`.
 
@@ -126,7 +145,7 @@ class ResourceLease:
         self._sleep = sleep
         self._state = threading.Lock()
         # The keys taken so far, in acquisition order: the process lock and the lock file.
-        self._taken: list[tuple[threading.Lock, int | None]] = []
+        self._taken: list[tuple[threading.Lock, _LockFile | None]] = []
         self._held = False
 
     @property
@@ -193,16 +212,23 @@ class ResourceLease:
                 holder="another lease in this process",
                 what="the process lock",
             )
+        lock_file: _LockFile | None = None
         try:
-            fd = None
             if self.lock_dir is not None:
-                fd = self._lock_file(key, self.lock_file_path(key), start)
+                lock_file = self._lock_file(key, self.lock_file_path(key), start)
+            self._taken.append((thread_lock, lock_file))
         except BaseException:
-            thread_lock.release()
+            # An interrupt can arrive just after the append; acquire() then releases the entry,
+            # and releasing it here too would free a lock someone else may hold by then.
+            if not any(taken is thread_lock for taken, _ in self._taken):
+                try:
+                    if lock_file is not None:
+                        lock_file.close()
+                finally:
+                    thread_lock.release()
             raise
-        self._taken.append((thread_lock, fd))
 
-    def _lock_file(self, key: str, path: Path, start: float) -> int:
+    def _lock_file(self, key: str, path: Path, start: float) -> _LockFile:
         try:
             import fcntl
         except ImportError as e:
@@ -229,24 +255,30 @@ class ResourceLease:
                     self._sleep(min(self.poll_interval_s, self.timeout_s - waited))
             # Only the holder writes the file, so a waiting process never truncates it.
             _write_holder(fd, key)
+            lock_file = _LockFile(fd)
         except BaseException:
             os.close(fd)
             raise
-        return fd
+        return lock_file
 
     def _release_taken(self) -> None:
-        """Release the keys taken so far, last first; the caller holds ``_state``."""
-        while self._taken:
-            thread_lock, fd = self._taken.pop()
-            try:
-                if fd is not None:
-                    # Closing the descriptor drops the flock; clear the holder first so a
-                    # waiting user does not report a stale one.
-                    with suppress(OSError):
-                        os.ftruncate(fd, 0)
-                    os.close(fd)
-            finally:
-                thread_lock.release()
+        """Release the keys taken so far, last first; the caller holds ``_state``.
+
+        A cleanup that raises, as when interrupted, does not keep the other keys claimed: they
+        are released too, and the first error propagates.
+        """
+        try:
+            while self._taken:
+                thread_lock, lock_file = self._taken.pop()
+                try:
+                    if lock_file is not None:
+                        lock_file.close()
+                finally:
+                    thread_lock.release()
+        except BaseException:
+            with suppress(BaseException):
+                self._release_taken()
+            raise
 
     def release(self) -> None:
         """Release every key; releasing a lease that is not held does nothing."""

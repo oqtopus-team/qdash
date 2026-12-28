@@ -17,7 +17,7 @@ class StoredCalibration:
     """Stored calibration of each qid, shaped like QubitDocument.data."""
 
     def __init__(self, data: dict[str, dict[str, dict[str, object]]] | None = None) -> None:
-        self.data = data or {}
+        self.data = {} if data is None else data
 
     def get_qubit_calibration_data(self, qid: str) -> dict[str, dict[str, object]]:
         return self.data.get(qid, {})

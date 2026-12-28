@@ -66,7 +66,8 @@ def test_worker_install(tmp_path: Path, uv: Mock, backend: str) -> None:
     assert lab_setup.install(tmp_path, record) == python
     assert uv.call_count == calls
     metadata = json.loads((tmp_path / "venv/.qdash-venv.json").read_text())
-    assert metadata.pop("fingerprint")
+    fingerprint = metadata.pop("fingerprint")
+    assert fingerprint
     assert metadata == {
         "state": "ready",
         "backend": backend,

@@ -242,9 +242,8 @@ def test_the_stacks_share_the_runtime_environment(stacks: dict[str, dict[str, An
         assert stacks["deploy"]["services"][name].get("environment") == expected, name
         source = dict(stacks["source"]["services"][name].get("environment") or {})
         if name == "api":
-            assert {key: source.pop(key) for key in CHECKOUT_API_ENV} == dict.fromkeys(
-                CHECKOUT_API_ENV, ""
-            )
+            checkout_env = {key: source.pop(key) for key in CHECKOUT_API_ENV}
+            assert checkout_env == dict.fromkeys(CHECKOUT_API_ENV, "")
         assert source == (expected or {}), name
 
 
@@ -511,10 +510,12 @@ def test_a_site_override_layers_over_the_source_stack(
     api, worker = services["api"], services["user-flow-worker"]
     assert api["environment"] == {**base["api"]["environment"], "SITE_SETTING": "on"}
     api_mounts = mounts(api)
-    assert api_mounts.pop("/app/calib_data")["source"] == "/nas/calib_data"
+    calib_data_mount = api_mounts.pop("/app/calib_data")
+    assert calib_data_mount["source"] == "/nas/calib_data"
     assert api_mounts == {k: v for k, v in mounts(base["api"]).items() if k != "/app/calib_data"}
     worker_mounts = mounts(worker)
-    assert worker_mounts.pop("/app/plugins/calibtasks")["source"] == "/nas/tasks"
+    calibtasks_mount = worker_mounts.pop("/app/plugins/calibtasks")
+    assert calibtasks_mount["source"] == "/nas/tasks"
     assert worker_mounts == mounts(base["user-flow-worker"])
     assert "mem_limit" in worker
     for name in ("api", "user-flow-worker"):

@@ -35,8 +35,11 @@ def test_concurrent_startups_on_one_home_are_rejected(layout: InstanceLayout) ->
             [
                 sys.executable,
                 "-c",
-                "import sys; from qdash.runtime import instance as s;"
-                "print(s.lock_is_held(s.InstanceLayout(__import__('pathlib').Path(sys.argv[1]))))",
+                (
+                    "import sys; from qdash.runtime import instance as s;"
+                    "print(s.lock_is_held("
+                    "s.InstanceLayout(__import__('pathlib').Path(sys.argv[1]))))"
+                ),
                 str(layout.home),
             ],
             capture_output=True,
@@ -463,12 +466,12 @@ def test_a_wedged_migration_is_recorded_and_stopped_after_the_supervisor_dies(
     supervisor = sv.Supervisor(
         layout, [task], Recorder(), threading.Event(), on_change=states.append
     )
-    errors: list[BaseException] = []
+    errors: list[Exception] = []
 
     def run() -> None:
         try:
             supervisor.start()
-        except BaseException as exc:
+        except Exception as exc:
             errors.append(exc)
 
     runner = threading.Thread(target=run)

@@ -113,7 +113,7 @@ def wait_started(pid: int) -> str:
         if started is not None:
             return started
         time.sleep(0.05)
-    pytest.fail("ps did not report the process")
+    raise AssertionError("ps did not report the process")
 
 
 @pytest.fixture
