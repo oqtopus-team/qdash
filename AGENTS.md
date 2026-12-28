@@ -202,7 +202,7 @@ procedures are in `docs/src/content/docs/developer-guide/workflow/plugins/compat
 - The test tasks run pytest-xdist with `--dist loadgroup`, so tests must not depend on order or on sharing a process. A module that uses a `scope="module"` fixture sets `pytestmark = pytest.mark.xdist_group("<name>")` (enforced by `tests/infra/test_xdist_groups.py`).
 - Ruff enforces rules agents often trip on: annotate functions (`ANN`); no `assert` in production code (`S101`); no `print` (`T20`); no commented-out code (`ERA`); pass logging arguments with `%s` instead of f-strings (`G`); chain re-raised errors with `raise ... from err` (`B904`, `TRY`); and FastAPI, pytest-style, and naming rules (`FAST`, `PT`, `N`). Fix the code rather than adding `# noqa`.
 - Prefer structured contract types (Pydantic models, dataclasses, `TypedDict`, `Protocol`) over untyped `dict` values across repository, service, and workflow boundaries.
-- Avoid changing `tools`, `scripts`, or generated requirement exports unless the task is specifically about those areas.
+- Avoid changing `scripts` or generated requirement exports unless the task is specifically about those areas.
 - Persistence uses the synchronous PyMongo + Pydantic ODM in `qdash.dbmodel.odm`. Import ODM primitives from there; Ruff `TID251` bans direct `bunnet` imports.
 - Trust typed schemas and ODM documents. Do not add `getattr(obj, "field", None)` fallbacks for required fields; let contract mismatches fail fast.
 - In API and workflow services, re-raise `AppError` (or `HTTPException` where still raised) before any broad `except Exception` handler. Catch `ImportError`, not `Exception`, around optional imports.

@@ -2,8 +2,7 @@
 
 This directory holds repository automation: scripts that mise tasks, CI workflows, or
 pre-commit hooks run, and generators whose output is committed. Scripts here must not need a
-running QDash deployment unless their name and docstring say so. Operator and calibration
-utilities that talk to a deployment or a chip belong in [`src/tools/`](../src/tools/README.md).
+running QDash deployment unless their name and docstring say so.
 
 `mise tasks` lists the developer commands from `mise.toml` (core entrypoints) and
 `mise/tasks/*.toml` (grouped tasks). Most run the `ci.sh` or `generate.sh` task of the same name.
