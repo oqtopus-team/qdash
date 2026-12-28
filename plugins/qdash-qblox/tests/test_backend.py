@@ -146,8 +146,10 @@ def test_preflight_reports_without_touching_instruments(make_backend, fake_qblox
     backend = make_backend("hardware")
     assert backend.preflight() == []
     assert backend.preflight(["0", "5"]) == [
-        "QDash target '5' maps to device element 'q5', which quantum device <inline> does not "
-        "define; it defines q0, q1"
+        (
+            "QDash target '5' maps to device element 'q5', which quantum device <inline> does not "
+            "define; it defines q0, q1"
+        )
     ]
     assert fake_qblox.FakeHardwareAgent.instances == []
 

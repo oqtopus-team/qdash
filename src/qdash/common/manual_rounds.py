@@ -228,7 +228,7 @@ def parse_pair_rounds(value: object, *, step: str) -> PairRounds:
             shared = next((other for other in pairs if set(other) & set(pair)), None)
             if shared is not None:
                 other = f"{shared[0]}-{shared[1]}"
-                qubit = sorted(set(shared) & set(pair), key=int)[0]
+                qubit = min(set(shared) & set(pair), key=int)
                 issues.append(
                     RoundIssue(
                         f"pairs {other} and {label} share qubit {qubit}",

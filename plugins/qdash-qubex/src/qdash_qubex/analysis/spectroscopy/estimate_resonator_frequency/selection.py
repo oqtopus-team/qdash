@@ -130,11 +130,10 @@ def _rebalance_edge_resonances(
     ):
         return list(selected)
 
-    left_edge = sorted(
+    left_edge = max(
         left_edge_candidates,
         key=lambda resonance: (resonance.high_power_x_span, resonance.max_prominence),
-        reverse=True,
-    )[0]
+    )
 
     return [left_edge, *selected[:-1]]
 
@@ -195,11 +194,7 @@ def _select_local_resonance(resonances: Sequence[Resonance]) -> tuple[Resonance,
     if not adjacent_low_candidates:
         return selected, sorted_resonances[1:]
 
-    selected = sorted(
-        adjacent_low_candidates,
-        key=attrgetter("high_power_prominence"),
-        reverse=True,
-    )[0]
+    selected = max(adjacent_low_candidates, key=attrgetter("high_power_prominence"))
     return selected, [resonance for resonance in sorted_resonances if resonance is not selected]
 
 

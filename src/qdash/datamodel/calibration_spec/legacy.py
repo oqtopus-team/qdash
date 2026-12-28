@@ -99,8 +99,10 @@ def legacy_spec_problems(spec: Mapping[str, Any]) -> list[tuple[str, str]]:
         problems.append(
             (
                 "spec_version",
-                f"spec_version {version!r} is no longer accepted; this QDash reads "
-                f"spec_version {SPEC_VERSION}",
+                (
+                    f"spec_version {version!r} is no longer accepted; this QDash reads "
+                    f"spec_version {SPEC_VERSION}"
+                ),
             )
         )
     steps = spec.get("steps")
@@ -126,8 +128,10 @@ def legacy_spec_problems(spec: Mapping[str, Any]) -> list[tuple[str, str]]:
             problems.append(
                 (
                     where,
-                    f"metric {metric!r} was a step-level metric of a removed one-qubit "
-                    f"step; set call_id and an output parameter, {_metric_hint(metric)}",
+                    (
+                        f"metric {metric!r} was a step-level metric of a removed one-qubit "
+                        f"step; set call_id and an output parameter, {_metric_hint(metric)}"
+                    ),
                 )
             )
     return problems

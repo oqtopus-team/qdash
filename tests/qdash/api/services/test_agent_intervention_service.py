@@ -599,8 +599,10 @@ def test_resume_blockers_keep_policy_order_before_in_flight_operations(
             2,
             2,
             False,
-            "Node rabi already ran 2 times, the plan's limit; "
-            "choose another node or start a newly authorized session",
+            (
+                "Node rabi already ran 2 times, the plan's limit; "
+                "choose another node or start a newly authorized session"
+            ),
         ),
         ("chevron", 0, 2, True, ""),
     ]

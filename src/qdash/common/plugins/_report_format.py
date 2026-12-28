@@ -83,8 +83,10 @@ def format_plugin_doctor(report: PluginDiagnosticsReport) -> str:
     errors = [issue for issue in report.issues if issue.severity == "error"]
     warnings = [issue for issue in report.issues if issue.severity == "warning"]
     lines = [
-        f"Plugin SDK API {report.installed_sdk_api_version}: {len(report.plugins)} "
-        "qdash.plugins plugin(s)"
+        (
+            f"Plugin SDK API {report.installed_sdk_api_version}: {len(report.plugins)} "
+            "qdash.plugins plugin(s)"
+        )
     ]
     lines.extend(
         f"{issue.severity.upper()} [{issue.code}] {issue.message}" for issue in [*errors, *warnings]

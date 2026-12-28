@@ -81,7 +81,7 @@ def to_turn_schema(
 
 
 def to_response(
-    doc: AgentChatSessionRecord, *, turn_project: str | None | _NoTurn = NO_TURN
+    doc: AgentChatSessionRecord, *, turn_project: str | _NoTurn | None = NO_TURN
 ) -> AgentChatSessionResponse:
     """The session as returned to its owner; ``turn`` only for a reader in ``turn_project``."""
     return AgentChatSessionResponse(

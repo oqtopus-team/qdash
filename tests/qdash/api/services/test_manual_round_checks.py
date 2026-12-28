@@ -136,8 +136,10 @@ def test_config_tree_backend_reports_unparseable_wiring(
 def test_db_only_backend_rejects_a_reversed_coupling(monkeypatch: pytest.MonkeyPatch) -> None:
     result = check_rounds("coupling", ((("1", "0"),),), _db_only_model(monkeypatch), ["0", "1"])
     assert [issue.reason for issue in result.issues] == [
-        "1-0 is not a coupling of the chip; 0-1 is, so swap control and target "
-        "to run that direction"
+        (
+            "1-0 is not a coupling of the chip; 0-1 is, so swap control and target "
+            "to run that direction"
+        )
     ]
 
 

@@ -65,6 +65,7 @@ CORS_ORIGINS_ENV = "API_CORS_ORIGINS"
 
 ServerName = Literal["uvicorn", "gunicorn"]
 GUNICORN_WORKER_CLASS = "uvicorn.workers.UvicornWorker"
+"""gunicorn's own ``asgi`` worker ignores X-Forwarded-For and rejects request lines over 4094 bytes."""
 API_WORKERS_ENV = "API_WORKERS"
 DEFAULT_GUNICORN_WORKERS = 4
 API_LOG_LEVEL_ENV = "API_LOG_LEVEL"

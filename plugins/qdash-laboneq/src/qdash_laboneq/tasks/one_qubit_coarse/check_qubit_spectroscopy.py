@@ -47,8 +47,10 @@ class CheckQubitSpectroscopy(LabOneQTask):
         ),
         when_to_use="Run it after CheckResonatorSpectroscopy to locate the qubit.",
         prerequisites=(
-            "A TunableTransmonQubit for the qid with a resonance_frequency_ge, a "
-            "drive_lo_frequency, and spectroscopy pulse parameters.",
+            (
+                "A TunableTransmonQubit for the qid with a resonance_frequency_ge, a "
+                "drive_lo_frequency, and spectroscopy pulse parameters."
+            ),
             "Optionally, readout_frequency stored by CheckResonatorSpectroscopy.",
         ),
     )

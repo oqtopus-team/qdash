@@ -185,8 +185,10 @@ def _modes(body: str, prefix: str = "") -> list[TargetMode]:
     [
         (PAIR_RUN.format(targets=PAIRS, steps=AUTOMATIC), ["coupling_pairs"]),
         (
-            f"t = {PAIRS}\nsteps = {AUTOMATIC}\nsteps.append(ConfigureAll())\n"
-            "with CalibrationSession.from_context(resolve_calib_context(u, c)) as session:\n    session.run(t, steps)",
+            (
+                f"t = {PAIRS}\nsteps = {AUTOMATIC}\nsteps.append(ConfigureAll())\n"
+                "with CalibrationSession.from_context(resolve_calib_context(u, c)) as session:\n    session.run(t, steps)"
+            ),
             ["coupling_pairs"],
         ),
         # Automatic steps schedule only the directed target pairs.

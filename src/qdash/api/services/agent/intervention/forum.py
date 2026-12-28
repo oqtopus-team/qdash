@@ -455,8 +455,10 @@ class AgentInterventionForumService:
         if doc.node_id is not None and doc.node_id != "":
             details.append(f"- **Plan node:** {_inline(doc.node_id)}")
         details += [
-            f"- **Session:** [{_inline(doc.session_id)}]({session_link}) "
-            f"([graph]({graph_link})), run by {_inline(doc.created_by)}",
+            (
+                f"- **Session:** [{_inline(doc.session_id)}]({session_link}) "
+                f"([graph]({graph_link})), run by {_inline(doc.created_by)}"
+            ),
             f"- **Agent model:** {_inline(model_label(doc.model) or 'not reported')}",
             f"- **Recorded:** {_iso(doc.created_at)}",
         ]
@@ -530,8 +532,10 @@ class AgentInterventionForumService:
                 [
                     attribution,
                     "",
-                    f"The request did not fit in a Forum post; see the {intervention_page} and "
-                    f"the [session]({session_link}).",
+                    (
+                        f"The request did not fit in a Forum post; see the {intervention_page} and "
+                        f"the [session]({session_link})."
+                    ),
                 ]
             )
             + "\n"

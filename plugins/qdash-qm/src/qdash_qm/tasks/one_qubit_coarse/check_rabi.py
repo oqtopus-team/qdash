@@ -127,10 +127,14 @@ class CheckRabi(QMTask):
         ),
         prerequisites=(
             "A QuAM qubit for the qid with xy and resonator channels.",
-            "An x180 operation with a numeric amplitude on the xy channel and a readout "
-            "operation on the resonator.",
-            "Optionally, qubit_frequency and readout_frequency stored by the spectroscopy "
-            "tasks; without them the QuAM frequencies are used.",
+            (
+                "An x180 operation with a numeric amplitude on the xy channel and a readout "
+                "operation on the resonator."
+            ),
+            (
+                "Optionally, qubit_frequency and readout_frequency stored by the spectroscopy "
+                "tasks; without them the QuAM frequencies are used."
+            ),
         ),
     )
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(

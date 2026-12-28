@@ -27,16 +27,16 @@ Issues = "https://github.com/oqtopus-team/qdash/issues"
 # Tests and the API check run with only the runtime dependencies above, so they prove the
 # SDK works without the server's libraries.
 dev = [
-    "ty==1.0.0",
-    "pytest==9.0.3",
-    "ruff==0.15.14",
+    "ty==1.5.0",
+    "pytest==9.2.0",
+    "ruff==0.17.8",
 ]
 # The optional libraries the SDK imports lazily, for type checking only; the constraints
 # follow the floors and the Prefect pin of the root pyproject.toml.
 typecheck = [
     "numpy>=1.26.0",
     "netcdf4>=1.7.4",
-    "prefect==3.9.8",
+    "prefect==3.9.9",
 ]
 
 [build-system]

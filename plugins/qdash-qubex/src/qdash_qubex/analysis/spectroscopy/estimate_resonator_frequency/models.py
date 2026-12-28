@@ -35,7 +35,7 @@ class PeakGroup:
     @functools.cached_property
     def bottom(self) -> Peak:
         """Get the peak with the lowest y (power) value."""
-        return sorted(self.peaks, key=attrgetter("y"))[0]
+        return min(self.peaks, key=attrgetter("y"))
 
     @property
     def x(self) -> int:

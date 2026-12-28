@@ -160,7 +160,7 @@ def test_inputs_rejects_values_that_are_not_finite_numbers(
 def test_inputs_rejects_a_numpy_bool() -> None:
     np = pytest.importorskip("numpy")
     task = _inputs_task()
-    task.input_parameters["t1"].value = np.bool_(True)
+    task.input_parameters["t1"].value = np.bool_(True)  # ty: ignore[invalid-assignment]
 
     with pytest.raises(ValueError, match="not a bool"):
         task.inputs[t1]

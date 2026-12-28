@@ -373,8 +373,10 @@ def _status(t: float) -> tuple[str, str]:
     group = _current_group(t)
     if t == 0:
         return (
-            f"G1 starts: four pairs run at once, one per worker (max_parallel_ops = "
-            f"{MAX_PARALLEL_OPS}).",
+            (
+                f"G1 starts: four pairs run at once, one per worker (max_parallel_ops = "
+                f"{MAX_PARALLEL_OPS})."
+            ),
             "G2 to G4 are queued until the group before them is done.",
         )
     if group == len(SPANS):
@@ -390,8 +392,10 @@ def _status(t: float) -> tuple[str, str]:
             names = _joined([_pair_name(r.pair) for r in waiting])
             verb = "waits" if len(waiting) == 1 else "wait"
             return (
-                f"{names} finished and {verb} for {_pair_name(slowest.pair)}, "
-                f"the slowest pair, still on {TASKS[slowest.task_at(t) or 0][0]}.",
+                (
+                    f"{names} finished and {verb} for {_pair_name(slowest.pair)}, "
+                    f"the slowest pair, still on {TASKS[slowest.task_at(t) or 0][0]}."
+                ),
                 "G2 starts only when every pair of G1 is done.",
             )
         by_task: dict[int, list[str]] = {}

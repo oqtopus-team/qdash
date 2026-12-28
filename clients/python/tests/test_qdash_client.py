@@ -704,7 +704,8 @@ def test_agent_read_only_resource_methods_return_models_and_objects() -> None:
             case "/provenance/changes":
                 assert request.url.params.get("parameter_names") == "t1"
                 return httpx.Response(200, json={"changes": [], "total_count": 0})
-        return httpx.Response(404, json={"detail": "missing"})
+            case _:
+                return httpx.Response(404, json={"detail": "missing"})
 
     client = _build_client(httpx.MockTransport(handler), api_token="api-token")
     try:
@@ -766,7 +767,8 @@ def test_chip_topology_read_helpers_return_models() -> None:
                     200,
                     json={"qid": "Q00-Q01", "chip_id": "chip-a", "status": "ready"},
                 )
-        return httpx.Response(404, json={"detail": "missing"})
+            case _:
+                return httpx.Response(404, json={"detail": "missing"})
 
     client = _build_client(httpx.MockTransport(handler), api_token="api-token")
     try:
@@ -917,7 +919,8 @@ def test_task_file_and_flow_read_helpers_return_models() -> None:
                         "updated_at": "2026-01-01T00:00:00Z",
                     },
                 )
-        return httpx.Response(404, json={"detail": "missing"})
+            case _:
+                return httpx.Response(404, json={"detail": "missing"})
 
     client = _build_client(httpx.MockTransport(handler), api_token="api-token")
     try:
@@ -962,7 +965,8 @@ def test_file_and_git_write_helpers_send_json_bodies() -> None:
             case ("POST", "/files/git/push"):
                 assert request_json(request) == {"commit_message": "Update flow"}
                 return httpx.Response(200, json={"status": "pushed"})
-        return httpx.Response(404, json={"detail": "missing"})
+            case _:
+                return httpx.Response(404, json={"detail": "missing"})
 
     client = _build_client(httpx.MockTransport(handler), api_token="api-token")
     try:
@@ -1035,7 +1039,8 @@ def test_flow_and_execution_write_helpers_return_models() -> None:
                         "message": "cancelled",
                     },
                 )
-        return httpx.Response(404, json={"detail": "missing"})
+            case _:
+                return httpx.Response(404, json={"detail": "missing"})
 
     client = _build_client(httpx.MockTransport(handler), api_token="api-token")
     try:
@@ -1164,7 +1169,8 @@ def test_task_result_and_issue_write_helpers_return_models() -> None:
                 return httpx.Response(200, json={**knowledge_payload, "status": "rejected"})
             case ("POST", "/issues/issue-1/extract-knowledge"):
                 return httpx.Response(201, json=knowledge_payload)
-        return httpx.Response(404, json={"detail": "missing"})
+            case _:
+                return httpx.Response(404, json={"detail": "missing"})
 
     client = _build_client(httpx.MockTransport(handler), api_token="api-token")
     try:

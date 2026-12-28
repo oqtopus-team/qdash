@@ -218,7 +218,7 @@ class MongoFlowRepository:
         tags: list[str] | None = None,
         folder: str | None = None,
         code: str | None = None,
-        backend: str | None | Literal[Unset.TOKEN] = UNSET,
+        backend: str | Literal[Unset.TOKEN] | None = UNSET,
     ) -> FlowDocument:
         """Update an existing flow document.
 

@@ -148,8 +148,10 @@ class CheckQubitSpectroscopy(QMTask):
         ),
         prerequisites=(
             "A QuAM qubit for the qid with xy and resonator channels.",
-            "A drive operation on the xy channel (saturation by default) with a numeric "
-            "amplitude, and an xy RF frequency within the sweep of the qubit.",
+            (
+                "A drive operation on the xy channel (saturation by default) with a numeric "
+                "amplitude, and an xy RF frequency within the sweep of the qubit."
+            ),
             "Optionally, readout_frequency stored by CheckResonatorSpectroscopy.",
         ),
     )

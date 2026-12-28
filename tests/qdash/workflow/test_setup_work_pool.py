@@ -35,9 +35,11 @@ class _ClientCtx:
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> Any:
     """A Prefect client stand-in with plain Prefect errors and schema."""
-    exceptions = sys.modules["prefect.exceptions"]
-    monkeypatch.setattr(exceptions, "ObjectNotFound", _ObjectNotFoundError)
-    monkeypatch.setattr(exceptions, "ObjectAlreadyExists", _ObjectAlreadyExistsError)
+    # Replace the module: undoing setattr on the shared MagicMock deletes the attribute for good.
+    exceptions = SimpleNamespace(
+        ObjectNotFound=_ObjectNotFoundError, ObjectAlreadyExists=_ObjectAlreadyExistsError
+    )
+    monkeypatch.setitem(sys.modules, "prefect.exceptions", exceptions)
     monkeypatch.setattr(pool_setup, "WorkPoolCreate", lambda **fields: fields)
     fake = SimpleNamespace(
         read_work_pool=AsyncMock(return_value=SimpleNamespace(id=uuid.uuid4())),

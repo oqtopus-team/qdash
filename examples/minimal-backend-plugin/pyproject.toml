@@ -56,6 +56,8 @@ known-first-party = ["qdash_minimal_lab"]
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
+# No test is async; skipping pytest-asyncio avoids its unset loop scope warning where installed.
+addopts = "-p no:asyncio"
 
 # `ty check src tests` resolves the package from src/, as an editable install would.
 [tool.ty.environment]

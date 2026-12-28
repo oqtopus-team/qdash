@@ -310,8 +310,10 @@ def test_the_same_task_runs_twice_in_one_step_with_its_own_settings() -> None:
     [
         (
             [{"name": "CheckRamsey"}, {"name": "CheckRamsey", "call_id": "fine"}],
-            r"runs 2 times in this step; give every occurrence its own call_id "
-            r"\(missing at tasks\[0\]\)",
+            (
+                r"runs 2 times in this step; give every occurrence its own call_id "
+                r"\(missing at tasks\[0\]\)"
+            ),
         ),
         (
             [{"name": "CheckT1", "call_id": "x"}, {"name": "CheckT2Echo", "call_id": "x"}],

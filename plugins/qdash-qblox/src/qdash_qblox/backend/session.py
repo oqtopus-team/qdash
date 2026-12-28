@@ -62,8 +62,10 @@ class InstrumentBusyError(ResourceBusyError):
         super().__init__(key, waited_s, holder=holder, what=what)
         held_by = "" if holder is None else f"; held by {holder}"
         self.args = (
-            f"Qblox instruments {key} stayed busy for {waited_s:.1f} s while waiting for "
-            f"{what}{held_by}",
+            (
+                f"Qblox instruments {key} stayed busy for {waited_s:.1f} s while waiting for "
+                f"{what}{held_by}"
+            ),
         )
 
 

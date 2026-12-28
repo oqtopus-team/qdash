@@ -184,9 +184,11 @@ class CheckResonatorQubitMapping(QubexTask):
             "false it fails."
         ),
         prerequisites=(
-            "readout_frequency (or resonator_frequency) and readout_amplitude are stored on "
-            "at least two qubits of the MUX, normally by CheckResonatorSpectroscopy. The "
-            "representative qubit may have none.",
+            (
+                "readout_frequency (or resonator_frequency) and readout_amplitude are stored on "
+                "at least two qubits of the MUX, normally by CheckResonatorSpectroscopy. The "
+                "representative qubit may have none."
+            ),
         ),
         evaluation_guidance=(
             "Broadband noise across every qubit row on one candidate column, which leaves the "

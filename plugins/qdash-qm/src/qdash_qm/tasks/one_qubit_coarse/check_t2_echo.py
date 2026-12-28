@@ -132,8 +132,10 @@ class CheckT2Echo(QMTask):
         ),
         prerequisites=(
             "A QuAM qubit for the qid with xy and resonator channels.",
-            "Calibrated x90 and x180 operations on the xy channel and a readout operation on "
-            "the resonator.",
+            (
+                "Calibrated x90 and x180 operations on the xy channel and a readout operation on "
+                "the resonator."
+            ),
             "Optionally, qubit_frequency and readout_frequency stored by earlier tasks.",
         ),
     )
