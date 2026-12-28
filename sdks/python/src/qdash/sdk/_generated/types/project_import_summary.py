@@ -8,6 +8,7 @@ from ..core.pydantic_utilities import UniversalBaseModel
 from .project_import_counts import ProjectImportCounts
 from .project_import_selection import ProjectImportSelection
 from .project_import_summary_conflict_policy import ProjectImportSummaryConflictPolicy
+from .project_import_summary_source_kind import ProjectImportSummarySourceKind
 from .project_import_summary_status import ProjectImportSummaryStatus
 
 
@@ -31,6 +32,26 @@ class ProjectImportSummary(UniversalBaseModel):
     status: typing.Optional[ProjectImportSummaryStatus] = pydantic.Field(default=None)
     """
     running while the import writes, failed when it stopped after writing some items
+    """
+
+    source_kind: typing.Optional[ProjectImportSummarySourceKind] = pydantic.Field(default=None)
+    """
+    project for a local project, archive for an uploaded archive, whose source project and chip IDs belong to the deployment that exported it
+    """
+
+    source_namespace: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    Deployment an archive was exported from
+    """
+
+    archive_digest: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    SHA-256 of the imported archive
+    """
+
+    exported_at: typing.Optional[dt.datetime] = pydantic.Field(default=None)
+    """
+    When the archive was exported
     """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

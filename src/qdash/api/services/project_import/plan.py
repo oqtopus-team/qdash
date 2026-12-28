@@ -13,7 +13,6 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass, field
-from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from qdash.api.schemas.project_import import (
@@ -21,31 +20,27 @@ from qdash.api.schemas.project_import import (
     ProjectImportPreviewItem,
     ProjectImportRequest,
 )
-from qdash.api.services.project_import.values import normalize_parameter, units_compatible
-from qdash.common.errors import ConflictError
+from qdash.api.services.project_import.values import (
+    as_datetime,
+    normalize_parameter,
+    portable_parameter,
+    units_compatible,
+)
+from qdash.common.errors import ConflictError, ValidationError
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    from qdash.api.services.project_import.source import ImportSource, LineageRef, TargetData
     from qdash.datamodel.chip import ChipModel
     from qdash.datamodel.project_import import ImportAction, ImportParameterTargetType
-
-TargetData = dict[str, dict[str, Any]]
-
-
-@dataclass(frozen=True)
-class LineageRef:
-    """Where a destination parameter was last imported from, and what was written."""
-
-    source_project_id: str
-    source_chip_id: str
-    fingerprint: str
-    import_id: str = ""
-    imported_at: datetime | None = None
 
 
 @dataclass(frozen=True)
 class ImportSnapshot:
     """The source and destination state one plan is built from."""
 
+    source: ImportSource
     source_chip: ChipModel
     destination_chip: ChipModel | None
     source_targets: dict[ImportParameterTargetType, TargetData]
@@ -109,18 +104,6 @@ def natural_key(value: str) -> list[int | str]:
     return [int(part) if part.isdigit() else part for part in re.split(r"(\d+)", value)]
 
 
-def as_datetime(value: object) -> datetime | None:
-    """A stored calibration time as a datetime, or None when absent or unreadable."""
-    if isinstance(value, datetime):
-        return value
-    if isinstance(value, str) and value:
-        try:
-            return datetime.fromisoformat(value)
-        except ValueError:
-            return None
-    return None
-
-
 def as_parameter(value: object) -> dict[str, Any] | None:
     """A stored parameter as a dict; a bare stored value becomes ``{"value": value}``."""
     if value is None:
@@ -180,9 +163,25 @@ def _chip_item(snapshot: ImportSnapshot) -> PlannedItem:
     )
 
 
+def _matches(
+    source: dict[str, Any], destination: dict[str, Any], import_source: ImportSource
+) -> bool:
+    """Whether the destination already holds the source parameter.
+
+    An archive carries only the portable fields, with times in one format, so a destination
+    value is compared in that form too. Otherwise a value recorded locally would conflict
+    with its own export.
+    """
+    if destination == source:
+        return True
+    return (
+        import_source.source_kind == "archive"
+        and normalize_parameter(portable_parameter(destination))[0] == source
+    )
+
+
 def _classify(
     *,
-    request: ProjectImportRequest,
     snapshot: ImportSnapshot,
     key: tuple[ImportParameterTargetType, str, str],
     source: dict[str, Any],
@@ -196,7 +195,7 @@ def _classify(
             # "skip" would silently undo that deletion.
             return "conflict", "Deleted in the destination after an earlier import", False
         return "import", "Not present in the destination", False
-    if destination == source:
+    if _matches(source, destination, snapshot.source):
         return "unchanged", "Destination already matches the source", False
     source_unit = str(source.get("unit") or "")
     destination_unit = str(destination.get("unit") or "")
@@ -208,8 +207,7 @@ def _classify(
         )
     untouched_import = (
         lineage is not None
-        and lineage.source_project_id == request.source_project_id
-        and lineage.source_chip_id == request.source_chip_id
+        and snapshot.source.is_origin_of(lineage)
         and lineage.fingerprint == parameter_fingerprint(destination)
     )
     if untouched_import:
@@ -223,7 +221,6 @@ def _classify(
 
 def _parameter_item(
     *,
-    request: ProjectImportRequest,
     snapshot: ImportSnapshot,
     target_type: ImportParameterTargetType,
     qid: str,
@@ -233,7 +230,6 @@ def _parameter_item(
     source, problem = normalize_parameter(raw_source)
     destination = as_parameter(snapshot.destination_targets[target_type].get(qid, {}).get(name))
     action, reason, blocked = _classify(
-        request=request,
         snapshot=snapshot,
         key=(target_type, qid, name),
         source=source,
@@ -279,20 +275,21 @@ def _missing_item(target_type: ImportParameterTargetType, qid: str, name: str = 
     )
 
 
-def _parameter_items(request: ProjectImportRequest, snapshot: ImportSnapshot) -> list[PlannedItem]:
+def _parameter_items(
+    request: ProjectImportRequest, snapshot: ImportSnapshot
+) -> Iterator[PlannedItem]:
     explicit = bool(request.qids or request.coupling_ids)
     requested: dict[ImportParameterTargetType, list[str]] = {
         "qubit": request.qids,
         "coupling": request.coupling_ids,
     }
-    items: list[PlannedItem] = []
     for target_type in ("qubit", "coupling"):
         source_targets = snapshot.source_targets[target_type]
         target_ids = requested[target_type] if explicit else list(source_targets)
         for qid in sorted(target_ids, key=natural_key):
             source_data = source_targets.get(qid)
             if source_data is None:
-                items.append(_missing_item(target_type, qid))
+                yield _missing_item(target_type, qid)
                 continue
             names = request.parameter_names or list(source_data)
             for name in sorted(names):
@@ -301,26 +298,38 @@ def _parameter_items(request: ProjectImportRequest, snapshot: ImportSnapshot) ->
                     # Selecting every target with named parameters must not report each
                     # target that never carries one, such as a coupling for a qubit metric.
                     if explicit:
-                        items.append(_missing_item(target_type, qid, name))
+                        yield _missing_item(target_type, qid, name)
                     continue
-                items.append(
-                    _parameter_item(
-                        request=request,
-                        snapshot=snapshot,
-                        target_type=target_type,
-                        qid=qid,
-                        name=name,
-                        raw_source=source,
-                    )
+                yield _parameter_item(
+                    snapshot=snapshot,
+                    target_type=target_type,
+                    qid=qid,
+                    name=name,
+                    raw_source=source,
                 )
-    return items
 
 
-def build_plan(request: ProjectImportRequest, snapshot: ImportSnapshot) -> ImportPlan:
-    """Classify every selected item of an import."""
+def build_plan(
+    request: ProjectImportRequest, snapshot: ImportSnapshot, *, max_items: int
+) -> ImportPlan:
+    """Classify every selected item of an import.
+
+    A small request can select millions of items, one per named parameter of each named
+    target, so the limit is applied while the items are produced.
+
+    Raises:
+        ValidationError: The selection expands to more than ``max_items`` items.
+    """
     plan = ImportPlan()
     if request.include_chip_metadata or snapshot.destination_chip is None:
         plan.items.append(_chip_item(snapshot))
     if request.include_parameters:
-        plan.items.extend(_parameter_items(request, snapshot))
+        for item in _parameter_items(request, snapshot):
+            if len(plan.items) >= max_items:
+                raise ValidationError(
+                    f"The selection expands to more than the {max_items} items one import may "
+                    "hold; select fewer qubits, couplings, or parameters",
+                    status_code=422,
+                )
+            plan.items.append(item)
     return plan

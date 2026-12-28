@@ -7876,6 +7876,268 @@
         }
       }
     },
+    "/projects/{project_id}/exports/calibration": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Export a chip's calibration data as an archive",
+        "description": "Download a ZIP file another QDash deployment can import.\n\nHolds one chip's size, topology, and selected current calibration parameters, and no\nusers, roles, configuration, or history. The project is only read.",
+        "operationId": "exportProjectCalibration",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Project identifier",
+              "title": "Project Id"
+            },
+            "description": "Project identifier"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectExportRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The calibration archive",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{project_id}/imports/archive/preview": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Upload a calibration archive and preview its import",
+        "description": "Validate and stage an archive, and classify each selected item; no data is imported.\n\nThe returned ``archive_id`` lets the same user preview the archive again or import it for\n30 minutes. Requires editor access to the destination project.",
+        "operationId": "previewProjectArchiveImport",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Project identifier",
+              "title": "Project Id"
+            },
+            "description": "Project identifier"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_previewProjectArchiveImport"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectArchiveImportPreviewResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{project_id}/imports/archive/preview/{archive_id}": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Preview a staged calibration archive with other options",
+        "description": "Preview an archive the caller uploaded earlier without uploading it again.",
+        "operationId": "repreviewProjectArchiveImport",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "archive_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Archive Id"
+            }
+          },
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Project identifier",
+              "title": "Project Id"
+            },
+            "description": "Project identifier"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectArchiveImportOptions"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectArchiveImportPreviewResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/projects/{project_id}/imports/archive/apply": {
+      "post": {
+        "tags": [
+          "projects"
+        ],
+        "summary": "Import from a staged calibration archive",
+        "description": "Import the selected items of an archive the caller uploaded, then discard the archive.\n\nConflicts, the ``preview_token``, and concurrent imports are handled as for an import from\na local project.",
+        "operationId": "applyProjectArchiveImport",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Project identifier",
+              "title": "Project Id"
+            },
+            "description": "Project identifier"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectArchiveImportApplyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectImportRecordResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/projects/{project_id}/imports": {
       "get": {
         "tags": [
@@ -29811,6 +30073,34 @@
         ],
         "title": "Body_login"
       },
+      "Body_previewProjectArchiveImport": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "description": "Archive written by a calibration export"
+          },
+          "options": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Options",
+            "description": "JSON-encoded ProjectArchiveImportOptions; defaults when omitted"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_previewProjectArchiveImport"
+      },
       "Body_reExecuteTaskResult": {
         "properties": {
           "parameter_overrides": {
@@ -48111,6 +48401,278 @@
         "title": "Position",
         "description": "Position of the qubit on the device."
       },
+      "ProjectArchiveImportApplyRequest": {
+        "properties": {
+          "include_chip_metadata": {
+            "type": "boolean",
+            "title": "Include Chip Metadata",
+            "description": "Include chip size and topology",
+            "default": true
+          },
+          "include_parameters": {
+            "type": "boolean",
+            "title": "Include Parameters",
+            "description": "Include calibration parameters",
+            "default": true
+          },
+          "qids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 2048,
+            "title": "Qids",
+            "description": "Qubit IDs to include"
+          },
+          "coupling_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 2048,
+            "title": "Coupling Ids",
+            "description": "Coupling IDs to include"
+          },
+          "parameter_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 2048,
+            "title": "Parameter Names",
+            "description": "Parameter names to include"
+          },
+          "target_chip_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9_.-]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Chip Id",
+            "description": "Destination chip; defaults to the archive's chip ID"
+          },
+          "conflict_policy": {
+            "type": "string",
+            "enum": [
+              "skip",
+              "overwrite"
+            ],
+            "title": "Conflict Policy",
+            "description": "Whether to overwrite destination values that differ",
+            "default": "skip"
+          },
+          "archive_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Archive Id",
+            "description": "The archive_id of the preview"
+          },
+          "preview_token": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Preview Token",
+            "description": "The preview_token of the reviewed preview; the import is refused with 409 when the selection or destination has changed since"
+          }
+        },
+        "type": "object",
+        "required": [
+          "archive_id",
+          "preview_token"
+        ],
+        "title": "ProjectArchiveImportApplyRequest",
+        "description": "An import of a previewed archive, bound to the reviewed preview."
+      },
+      "ProjectArchiveImportOptions": {
+        "properties": {
+          "include_chip_metadata": {
+            "type": "boolean",
+            "title": "Include Chip Metadata",
+            "description": "Include chip size and topology",
+            "default": true
+          },
+          "include_parameters": {
+            "type": "boolean",
+            "title": "Include Parameters",
+            "description": "Include calibration parameters",
+            "default": true
+          },
+          "qids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 2048,
+            "title": "Qids",
+            "description": "Qubit IDs to include"
+          },
+          "coupling_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 2048,
+            "title": "Coupling Ids",
+            "description": "Coupling IDs to include"
+          },
+          "parameter_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 2048,
+            "title": "Parameter Names",
+            "description": "Parameter names to include"
+          },
+          "target_chip_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9_.-]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Chip Id",
+            "description": "Destination chip; defaults to the archive's chip ID"
+          },
+          "conflict_policy": {
+            "type": "string",
+            "enum": [
+              "skip",
+              "overwrite"
+            ],
+            "title": "Conflict Policy",
+            "description": "Whether to overwrite destination values that differ",
+            "default": "skip"
+          }
+        },
+        "type": "object",
+        "title": "ProjectArchiveImportOptions",
+        "description": "What to import from an uploaded archive, and how to treat conflicts.\n\nEmpty lists select everything the archive holds."
+      },
+      "ProjectArchiveImportPreviewResponse": {
+        "properties": {
+          "destination_project_id": {
+            "type": "string",
+            "title": "Destination Project Id"
+          },
+          "source_project_id": {
+            "type": "string",
+            "title": "Source Project Id"
+          },
+          "source_chip_id": {
+            "type": "string",
+            "title": "Source Chip Id"
+          },
+          "target_chip_id": {
+            "type": "string",
+            "title": "Target Chip Id"
+          },
+          "target_chip_exists": {
+            "type": "boolean",
+            "title": "Target Chip Exists"
+          },
+          "conflict_policy": {
+            "type": "string",
+            "enum": [
+              "skip",
+              "overwrite"
+            ],
+            "title": "Conflict Policy"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ProjectImportCounts"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectImportPreviewItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "repair_count": {
+            "type": "integer",
+            "title": "Repair Count",
+            "description": "Unchanged values whose records an earlier interrupted import left unfinished; an import completes them",
+            "default": 0
+          },
+          "preview_token": {
+            "type": "string",
+            "title": "Preview Token",
+            "description": "Digest of the previewed state; pass it to apply to detect changes"
+          },
+          "archive_id": {
+            "type": "string",
+            "title": "Archive Id",
+            "description": "Identifies the staged archive to preview again or apply"
+          },
+          "source_kind": {
+            "type": "string",
+            "enum": [
+              "project",
+              "archive"
+            ],
+            "title": "Source Kind",
+            "default": "archive"
+          },
+          "source_namespace": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Namespace",
+            "description": "Deployment the archive was exported from"
+          },
+          "archive_digest": {
+            "type": "string",
+            "title": "Archive Digest",
+            "description": "SHA-256 of the uploaded archive"
+          },
+          "exported_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Exported At"
+          },
+          "source_qdash_version": {
+            "type": "string",
+            "title": "Source Qdash Version",
+            "description": "QDash version that wrote the archive"
+          }
+        },
+        "type": "object",
+        "required": [
+          "destination_project_id",
+          "source_project_id",
+          "source_chip_id",
+          "target_chip_id",
+          "target_chip_exists",
+          "conflict_policy",
+          "counts",
+          "items",
+          "preview_token",
+          "archive_id",
+          "archive_digest",
+          "exported_at",
+          "source_qdash_version"
+        ],
+        "title": "ProjectArchiveImportPreviewResponse",
+        "description": "A preview of an archive import; the archive stays staged for a short time.\n\nThe source project and chip IDs belong to the deployment that exported the archive."
+      },
       "ProjectCreate": {
         "properties": {
           "name": {
@@ -48149,6 +48711,63 @@
         ],
         "title": "ProjectCreate",
         "description": "Request schema for creating a new project."
+      },
+      "ProjectExportRequest": {
+        "properties": {
+          "include_chip_metadata": {
+            "type": "boolean",
+            "title": "Include Chip Metadata",
+            "description": "Include chip size and topology",
+            "default": true
+          },
+          "include_parameters": {
+            "type": "boolean",
+            "title": "Include Parameters",
+            "description": "Include calibration parameters",
+            "default": true
+          },
+          "qids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 2048,
+            "title": "Qids",
+            "description": "Qubit IDs to include"
+          },
+          "coupling_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 2048,
+            "title": "Coupling Ids",
+            "description": "Coupling IDs to include"
+          },
+          "parameter_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 2048,
+            "title": "Parameter Names",
+            "description": "Parameter names to include"
+          },
+          "chip_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_.-]+$",
+            "title": "Chip Id",
+            "description": "Chip to export"
+          }
+        },
+        "type": "object",
+        "required": [
+          "chip_id"
+        ],
+        "title": "ProjectExportRequest",
+        "description": "What to export from the project in the path as a calibration archive.\n\nEmpty ``qids`` and ``coupling_ids`` select every qubit and coupling of the chip; an empty\n``parameter_names`` selects every current parameter of each selected target. The archive\nalways names the chip's size and topology, which an import needs to check compatibility."
       },
       "ProjectImportApplyRequest": {
         "properties": {
@@ -48548,6 +49167,53 @@
             "description": "running while the import writes, failed when it stopped after writing some items",
             "default": "completed"
           },
+          "source_kind": {
+            "type": "string",
+            "enum": [
+              "project",
+              "archive"
+            ],
+            "title": "Source Kind",
+            "description": "project for a local project, archive for an uploaded archive, whose source project and chip IDs belong to the deployment that exported it",
+            "default": "project"
+          },
+          "source_namespace": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Namespace",
+            "description": "Deployment an archive was exported from"
+          },
+          "archive_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archive Digest",
+            "description": "SHA-256 of the imported archive"
+          },
+          "exported_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exported At",
+            "description": "When the archive was exported"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/ProjectImportResultItem"
@@ -48876,6 +49542,53 @@
             "title": "Status",
             "description": "running while the import writes, failed when it stopped after writing some items",
             "default": "completed"
+          },
+          "source_kind": {
+            "type": "string",
+            "enum": [
+              "project",
+              "archive"
+            ],
+            "title": "Source Kind",
+            "description": "project for a local project, archive for an uploaded archive, whose source project and chip IDs belong to the deployment that exported it",
+            "default": "project"
+          },
+          "source_namespace": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Namespace",
+            "description": "Deployment an archive was exported from"
+          },
+          "archive_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archive Digest",
+            "description": "SHA-256 of the imported archive"
+          },
+          "exported_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exported At",
+            "description": "When the archive was exported"
           }
         },
         "type": "object",

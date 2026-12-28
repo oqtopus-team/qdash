@@ -382,6 +382,47 @@ def test_a_path_stored_relative_to_the_working_directory_still_resolves(
 CORE_CALIBTASKS = Path(__file__).parents[4] / "src" / "qdash" / "workflow" / "calibtasks"
 
 
+@pytest.mark.parametrize("name", ["0123.zip", "0123.meta.json"])
+def test_staged_import_archives_are_never_served(
+    docker_and_native: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    docker, native = docker_and_native
+    monkeypatch.setenv("CALIB_DATA_PATH", str(native))
+    relative = f"projects/p1/import-staging/{name}"
+    link = native / "link"
+    link.symlink_to(_figure(native, relative))
+    directory_link = native / "linked"
+    directory_link.symlink_to(native / "projects" / "p1")
+
+    for path in (
+        relative,
+        native / relative,
+        _figure(docker, relative),
+        link,
+        "link",
+        f"linked/import-staging/{name}",
+        f"Projects/p1/IMPORT-STAGING/{name}",
+        "projects/p1/import-staging",
+    ):
+        with pytest.raises(PathOutsideCalibData):
+            resolve_served_calib_data_path(path)
+
+
+@pytest.mark.parametrize(
+    "relative",
+    [FIGURE, "projects/p1/knowledge/import-staging/a.zip", "admin/import-staging/a.zip"],
+)
+def test_files_outside_the_staging_directory_are_still_served(
+    docker_and_native: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch, relative: str
+) -> None:
+    _, native = docker_and_native
+    monkeypatch.setenv("CALIB_DATA_PATH", str(native))
+    stored = _figure(native, relative)
+
+    assert resolve_served_calib_data_path(relative) == stored.resolve()
+    assert resolve_served_calib_data_path(stored) == stored.resolve()
+
+
 def _copy_core_calibtasks(root: Path) -> Path:
     """Copy the core package's modules to ``root/qdash/workflow/calibtasks``, as a mount would."""
     target = root / "qdash" / "workflow" / "calibtasks"

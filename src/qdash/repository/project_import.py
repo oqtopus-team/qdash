@@ -18,6 +18,7 @@ from qdash.common.utils.datetime import now
 from qdash.datamodel.coupling import CouplingModel
 from qdash.datamodel.project_import import (
     ImportParameterTargetType,
+    ImportSourceKind,
     ProjectImportItemModel,
     ProjectImportLineageModel,
     ProjectImportRecordModel,
@@ -246,6 +247,9 @@ class MongoProjectImportRepository:
         source_chip_id: str,
         target_chip_id: str,
         running_before: datetime,
+        source_kind: ImportSourceKind = "project",
+        source_namespace: str | None = None,
+        archive_digest: str | None = None,
     ) -> dict[LineageKey, FailedWrite]:
         """Parameters unfinished imports from one source wrote, with the latest such import.
 
@@ -255,13 +259,33 @@ class MongoProjectImportRepository:
         ``running`` record's planned writes count too, since its process may have stopped
         right after storing one; the caller compares the fingerprint with the current value
         to tell a value that landed from one that did not.
+
+        Local projects and archives never mix, and neither do archives exported from
+        different deployments, even when their project and chip IDs are equal. An archive
+        without a namespace does not say where it came from, so only an import of the
+        identical file, by ``archive_digest``, counts as the same source.
         """
+        source: dict[str, Any]
+        if source_kind == "project":
+            # Records stored before archives existed have no source kind.
+            source = {"source_kind": {"$in": [None, "project"]}}
+        elif source_namespace is not None:
+            source = {"source_kind": source_kind, "source_namespace": source_namespace}
+        elif archive_digest is not None:
+            source = {
+                "source_kind": source_kind,
+                "source_namespace": None,
+                "archive_digest": archive_digest,
+            }
+        else:
+            return {}
         docs = ProjectImportDocument.find(
             {
                 "project_id": project_id,
                 "source_project_id": source_project_id,
                 "source_chip_id": source_chip_id,
                 "target_chip_id": target_chip_id,
+                **source,
                 "$or": [
                     {"status": "failed"},
                     {"status": "running", "imported_at": {"$lt": running_before}},

@@ -25,12 +25,17 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  BodyPreviewProjectArchiveImport,
   HTTPValidationError,
   ListProjectImportsParams,
   MemberInvite,
   MemberResponse,
   MemberUpdate,
+  ProjectArchiveImportApplyRequest,
+  ProjectArchiveImportOptions,
+  ProjectArchiveImportPreviewResponse,
   ProjectCreate,
+  ProjectExportRequest,
   ProjectImportApplyRequest,
   ProjectImportListResponse,
   ProjectImportPreviewResponse,
@@ -950,6 +955,286 @@ export const useApplyProjectImport = <TError = void | HTTPValidationError,
         TContext
       > => {
       return useMutation(getApplyProjectImportMutationOptions(options), queryClient);
+    }
+    /**
+ * Download a ZIP file another QDash deployment can import.
+ *
+ * Holds one chip's size, topology, and selected current calibration parameters, and no
+ * users, roles, configuration, or history. The project is only read.
+ * @summary Export a chip's calibration data as an archive
+ */
+export const exportProjectCalibration = (
+    projectId: string,
+    projectExportRequest: ProjectExportRequest,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<Blob>(
+      {url: `/projects/${projectId}/exports/calibration`, method: 'POST',
+      headers: {'Content-Type': 'application/json', },
+      data: projectExportRequest,
+        responseType: 'blob', signal
+    },
+      options);
+    }
+
+
+
+
+export const getExportProjectCalibrationMutationOptions = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof exportProjectCalibration>>, TError,{projectId: string;data: ProjectExportRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof exportProjectCalibration>>, TError,{projectId: string;data: ProjectExportRequest}, TContext> => {
+
+const mutationKey = ['exportProjectCalibration'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof exportProjectCalibration>>, {projectId: string;data: ProjectExportRequest}> = (props) => {
+          const {projectId,data} = props ?? {};
+
+          return  exportProjectCalibration(projectId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ExportProjectCalibrationMutationResult = NonNullable<Awaited<ReturnType<typeof exportProjectCalibration>>>
+    export type ExportProjectCalibrationMutationBody = ProjectExportRequest
+    export type ExportProjectCalibrationMutationError = void | HTTPValidationError
+
+    /**
+ * @summary Export a chip's calibration data as an archive
+ */
+export const useExportProjectCalibration = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof exportProjectCalibration>>, TError,{projectId: string;data: ProjectExportRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof exportProjectCalibration>>,
+        TError,
+        {projectId: string;data: ProjectExportRequest},
+        TContext
+      > => {
+      return useMutation(getExportProjectCalibrationMutationOptions(options), queryClient);
+    }
+    /**
+ * Validate and stage an archive, and classify each selected item; no data is imported.
+ *
+ * The returned ``archive_id`` lets the same user preview the archive again or import it for
+ * 30 minutes. Requires editor access to the destination project.
+ * @summary Upload a calibration archive and preview its import
+ */
+export const previewProjectArchiveImport = (
+    projectId: string,
+    bodyPreviewProjectArchiveImport: BodyPreviewProjectArchiveImport,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+      const formData = new FormData();
+formData.append(`file`, bodyPreviewProjectArchiveImport.file);
+if(bodyPreviewProjectArchiveImport.options !== undefined && bodyPreviewProjectArchiveImport.options !== null) {
+ formData.append(`options`, bodyPreviewProjectArchiveImport.options);
+ }
+
+      return customInstance<ProjectArchiveImportPreviewResponse>(
+      {url: `/projects/${projectId}/imports/archive/preview`, method: 'POST',
+      headers: {'Content-Type': 'multipart/form-data', },
+       data: formData, signal
+    },
+      options);
+    }
+
+
+
+
+export const getPreviewProjectArchiveImportMutationOptions = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewProjectArchiveImport>>, TError,{projectId: string;data: BodyPreviewProjectArchiveImport}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof previewProjectArchiveImport>>, TError,{projectId: string;data: BodyPreviewProjectArchiveImport}, TContext> => {
+
+const mutationKey = ['previewProjectArchiveImport'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof previewProjectArchiveImport>>, {projectId: string;data: BodyPreviewProjectArchiveImport}> = (props) => {
+          const {projectId,data} = props ?? {};
+
+          return  previewProjectArchiveImport(projectId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PreviewProjectArchiveImportMutationResult = NonNullable<Awaited<ReturnType<typeof previewProjectArchiveImport>>>
+    export type PreviewProjectArchiveImportMutationBody = BodyPreviewProjectArchiveImport
+    export type PreviewProjectArchiveImportMutationError = void | HTTPValidationError
+
+    /**
+ * @summary Upload a calibration archive and preview its import
+ */
+export const usePreviewProjectArchiveImport = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof previewProjectArchiveImport>>, TError,{projectId: string;data: BodyPreviewProjectArchiveImport}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof previewProjectArchiveImport>>,
+        TError,
+        {projectId: string;data: BodyPreviewProjectArchiveImport},
+        TContext
+      > => {
+      return useMutation(getPreviewProjectArchiveImportMutationOptions(options), queryClient);
+    }
+    /**
+ * Preview an archive the caller uploaded earlier without uploading it again.
+ * @summary Preview a staged calibration archive with other options
+ */
+export const repreviewProjectArchiveImport = (
+    projectId: string,
+    archiveId: string,
+    projectArchiveImportOptions: ProjectArchiveImportOptions,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<ProjectArchiveImportPreviewResponse>(
+      {url: `/projects/${projectId}/imports/archive/preview/${archiveId}`, method: 'POST',
+      headers: {'Content-Type': 'application/json', },
+      data: projectArchiveImportOptions, signal
+    },
+      options);
+    }
+
+
+
+
+export const getRepreviewProjectArchiveImportMutationOptions = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof repreviewProjectArchiveImport>>, TError,{projectId: string;archiveId: string;data: ProjectArchiveImportOptions}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof repreviewProjectArchiveImport>>, TError,{projectId: string;archiveId: string;data: ProjectArchiveImportOptions}, TContext> => {
+
+const mutationKey = ['repreviewProjectArchiveImport'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof repreviewProjectArchiveImport>>, {projectId: string;archiveId: string;data: ProjectArchiveImportOptions}> = (props) => {
+          const {projectId,archiveId,data} = props ?? {};
+
+          return  repreviewProjectArchiveImport(projectId,archiveId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RepreviewProjectArchiveImportMutationResult = NonNullable<Awaited<ReturnType<typeof repreviewProjectArchiveImport>>>
+    export type RepreviewProjectArchiveImportMutationBody = ProjectArchiveImportOptions
+    export type RepreviewProjectArchiveImportMutationError = void | HTTPValidationError
+
+    /**
+ * @summary Preview a staged calibration archive with other options
+ */
+export const useRepreviewProjectArchiveImport = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof repreviewProjectArchiveImport>>, TError,{projectId: string;archiveId: string;data: ProjectArchiveImportOptions}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof repreviewProjectArchiveImport>>,
+        TError,
+        {projectId: string;archiveId: string;data: ProjectArchiveImportOptions},
+        TContext
+      > => {
+      return useMutation(getRepreviewProjectArchiveImportMutationOptions(options), queryClient);
+    }
+    /**
+ * Import the selected items of an archive the caller uploaded, then discard the archive.
+ *
+ * Conflicts, the ``preview_token``, and concurrent imports are handled as for an import from
+ * a local project.
+ * @summary Import from a staged calibration archive
+ */
+export const applyProjectArchiveImport = (
+    projectId: string,
+    projectArchiveImportApplyRequest: ProjectArchiveImportApplyRequest,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<ProjectImportRecordResponse>(
+      {url: `/projects/${projectId}/imports/archive/apply`, method: 'POST',
+      headers: {'Content-Type': 'application/json', },
+      data: projectArchiveImportApplyRequest, signal
+    },
+      options);
+    }
+
+
+
+
+export const getApplyProjectArchiveImportMutationOptions = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof applyProjectArchiveImport>>, TError,{projectId: string;data: ProjectArchiveImportApplyRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof applyProjectArchiveImport>>, TError,{projectId: string;data: ProjectArchiveImportApplyRequest}, TContext> => {
+
+const mutationKey = ['applyProjectArchiveImport'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof applyProjectArchiveImport>>, {projectId: string;data: ProjectArchiveImportApplyRequest}> = (props) => {
+          const {projectId,data} = props ?? {};
+
+          return  applyProjectArchiveImport(projectId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ApplyProjectArchiveImportMutationResult = NonNullable<Awaited<ReturnType<typeof applyProjectArchiveImport>>>
+    export type ApplyProjectArchiveImportMutationBody = ProjectArchiveImportApplyRequest
+    export type ApplyProjectArchiveImportMutationError = void | HTTPValidationError
+
+    /**
+ * @summary Import from a staged calibration archive
+ */
+export const useApplyProjectArchiveImport = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof applyProjectArchiveImport>>, TError,{projectId: string;data: ProjectArchiveImportApplyRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof applyProjectArchiveImport>>,
+        TError,
+        {projectId: string;data: ProjectArchiveImportApplyRequest},
+        TContext
+      > => {
+      return useMutation(getApplyProjectArchiveImportMutationOptions(options), queryClient);
     }
     /**
  * List the project's import audit records, newest first.

@@ -13,6 +13,7 @@ ImportAction = Literal["import", "unchanged", "conflict", "missing"]
 ImportOutcome = Literal["applied", "skipped", "none"]
 ImportConflictPolicy = Literal["skip", "overwrite"]
 ImportStatus = Literal["running", "completed", "failed"]
+ImportSourceKind = Literal["project", "archive"]
 
 
 class ProjectImportSelectionModel(BaseModel):
@@ -77,7 +78,12 @@ class ProjectImportItemModel(BaseModel):
 
 
 class ProjectImportRecordModel(BaseModel):
-    """Audit record of one cross-project import; ``project_id`` is the destination."""
+    """Audit record of one import; ``project_id`` is the destination.
+
+    For an ``archive`` source, the source project and chip IDs name resources of the deployment
+    that exported it, identified by ``source_namespace``. They are external metadata and never
+    refer to a local project, even one with the same ID.
+    """
 
     import_id: str
     project_id: str
@@ -94,6 +100,10 @@ class ProjectImportRecordModel(BaseModel):
     chip_created: bool = False
     provenance_activity_id: str = ""
     status: ImportStatus = "completed"
+    source_kind: ImportSourceKind = "project"
+    source_namespace: str | None = None
+    archive_digest: str | None = None
+    exported_at: datetime | None = None
 
 
 class ProjectImportLineageModel(BaseModel):
@@ -110,3 +120,5 @@ class ProjectImportLineageModel(BaseModel):
     import_id: str
     imported_at: datetime = Field(default_factory=now)
     lock_epoch: int | None = None
+    source_kind: ImportSourceKind = "project"
+    source_namespace: str | None = None

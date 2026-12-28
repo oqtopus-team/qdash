@@ -15,6 +15,8 @@ from qdash.common.config.paths import (
     CALIB_DATA_PATH_ENV,
     FIGURE_PREVIEW_CACHE_DIR_NAME,
     FIGURE_PREVIEW_CACHE_MARK,
+    IMPORT_STAGING_DIR_NAME,
+    PROJECTS_DATA_DIR_NAME,
     SERVICE_DIR,
     TEMPLATES_DIR,
     env_dir,
@@ -359,6 +361,24 @@ def resolve_active_calib_data_path(path: str | Path) -> Path:
     return _resolve_within(path, (resolve_calib_data_base().resolve(),))
 
 
+def _is_import_staging(resolved: Path) -> bool:
+    """Whether a resolved path is in ``projects/<project_id>/import-staging`` of any root.
+
+    Case is ignored, since on a case-insensitive filesystem another spelling opens the same
+    file and ``resolve()`` keeps the spelling it was given.
+    """
+    for root in calib_data_roots():
+        if not resolved.is_relative_to(root):
+            continue
+        parts = [part.casefold() for part in resolved.relative_to(root).parts[:3]]
+        if len(parts) == 3 and (parts[0], parts[2]) == (
+            PROJECTS_DATA_DIR_NAME,
+            IMPORT_STAGING_DIR_NAME,
+        ):
+            return True
+    return False
+
+
 def resolve_served_calib_data_path(path: str | Path) -> Path:
     """Resolve a stored or client-supplied calibration data path for reading.
 
@@ -369,14 +389,22 @@ def resolve_served_calib_data_path(path: str | Path) -> Path:
     root, a relative one only under the root this process writes to. The API's cache of resized
     figures lies in the tree too, but it holds no calibration data and is refused.
 
+    Uploaded calibration archives staged for import are private to their uploader, while some
+    callers serve files without authentication, so they are refused like a path outside the tree.
+
     Raises:
-        PathOutsideCalibData: If the path leaves the calibration data tree, names a file of the
-            preview cache, or cannot name a file.
+        PathOutsideCalibData: If the path leaves the calibration data tree, names a preview
+            cache file or a staged import archive, or cannot name a file.
 
     """
-    if not Path(path).is_absolute():
-        return resolve_active_calib_data_path(path)
-    return _resolve_within(path, calib_data_roots())
+    resolved = (
+        _resolve_within(path, calib_data_roots())
+        if Path(path).is_absolute()
+        else resolve_active_calib_data_path(path)
+    )
+    if _is_import_staging(resolved):
+        raise PathOutsideCalibData(str(path))
+    return resolved
 
 
 def execution_calib_data_dir(username: str, execution_id: str) -> Path:

@@ -41,6 +41,9 @@ vi.mock("@/features/settings/ApiAccessTokenPanel", () => ({
 vi.mock("@/features/settings/ProjectSettingsPanel", () => ({
   ProjectSettingsPanel: () => <h2>Project panel</h2>,
 }));
+vi.mock("@/features/project-import/ProjectExportPanel", () => ({
+  ProjectExportPanel: () => <h2>Export panel</h2>,
+}));
 vi.mock("@/features/project-import/ProjectImportPanel", () => ({
   ProjectImportPanel: () => null,
 }));
@@ -94,6 +97,14 @@ describe("SettingsPageContent API token tab", () => {
     expect(screen.queryByText("API token panel")).toBeNull();
     expect(screen.queryByText("API Token", { selector: ".tab" })).toBeNull();
     expect(headings()).toEqual(["Appearance panel"]);
+  });
+});
+
+describe("SettingsPageContent project tab", () => {
+  it("shows the calibration export after the project settings", async () => {
+    await renderSettings("/settings?tab=project");
+
+    expect(headings()).toEqual(["Project panel", "Export panel"]);
   });
 });
 

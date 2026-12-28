@@ -482,6 +482,9 @@ from .types import (
     PluginIssueSeverity,
     PluginsConfigInfo,
     Position,
+    ProjectArchiveImportPreviewResponse,
+    ProjectArchiveImportPreviewResponseConflictPolicy,
+    ProjectArchiveImportPreviewResponseSourceKind,
     ProjectImportCounts,
     ProjectImportListResponse,
     ProjectImportPreviewItem,
@@ -491,6 +494,7 @@ from .types import (
     ProjectImportPreviewResponseConflictPolicy,
     ProjectImportRecordResponse,
     ProjectImportRecordResponseConflictPolicy,
+    ProjectImportRecordResponseSourceKind,
     ProjectImportRecordResponseStatus,
     ProjectImportResultItem,
     ProjectImportResultItemAction,
@@ -499,6 +503,7 @@ from .types import (
     ProjectImportSelection,
     ProjectImportSummary,
     ProjectImportSummaryConflictPolicy,
+    ProjectImportSummarySourceKind,
     ProjectImportSummaryStatus,
     ProjectListItem,
     ProjectResponse,
@@ -730,7 +735,12 @@ from .metric_script import (
     MetricScriptUpdateRequestVisibility,
 )
 from .metrics import DownloadMetricsPdfRequestSelectionMode, GetChipMetricsRequestSelectionMode
-from .projects import ProjectImportApplyRequestConflictPolicy, ProjectImportRequestConflictPolicy
+from .projects import (
+    ProjectArchiveImportApplyRequestConflictPolicy,
+    ProjectArchiveImportOptionsConflictPolicy,
+    ProjectImportApplyRequestConflictPolicy,
+    ProjectImportRequestConflictPolicy,
+)
 from .task_result import GetTaskResultFigureRequestVariant, ListTaskResultsRequestSortOrder
 
 __all__ = [
@@ -1243,6 +1253,11 @@ __all__ = [
     "PluginIssueSeverity",
     "PluginsConfigInfo",
     "Position",
+    "ProjectArchiveImportApplyRequestConflictPolicy",
+    "ProjectArchiveImportOptionsConflictPolicy",
+    "ProjectArchiveImportPreviewResponse",
+    "ProjectArchiveImportPreviewResponseConflictPolicy",
+    "ProjectArchiveImportPreviewResponseSourceKind",
     "ProjectImportApplyRequestConflictPolicy",
     "ProjectImportCounts",
     "ProjectImportListResponse",
@@ -1253,6 +1268,7 @@ __all__ = [
     "ProjectImportPreviewResponseConflictPolicy",
     "ProjectImportRecordResponse",
     "ProjectImportRecordResponseConflictPolicy",
+    "ProjectImportRecordResponseSourceKind",
     "ProjectImportRecordResponseStatus",
     "ProjectImportRequestConflictPolicy",
     "ProjectImportResultItem",
@@ -1262,6 +1278,7 @@ __all__ = [
     "ProjectImportSelection",
     "ProjectImportSummary",
     "ProjectImportSummaryConflictPolicy",
+    "ProjectImportSummarySourceKind",
     "ProjectImportSummaryStatus",
     "ProjectListItem",
     "ProjectResponse",

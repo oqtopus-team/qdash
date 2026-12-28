@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { Cpu, TriangleAlert } from "lucide-react";
 
+import { ProjectExportPanel } from "@/features/project-import/ProjectExportPanel";
 import { ProjectImportPanel } from "@/features/project-import/ProjectImportPanel";
 import { ApiAccessTokenPanel } from "@/features/settings/ApiAccessTokenPanel";
 import { AppearanceSettingsPanel } from "@/features/settings/AppearanceSettingsPanel";
@@ -186,6 +187,7 @@ export function SettingsPageContent() {
           ) : activeTab === "project" ? (
             <>
               <ProjectSettingsPanel />
+              <ProjectExportPanel />
               <ProjectImportPanel />
             </>
           ) : activeTab === "agent" ? (
