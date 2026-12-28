@@ -325,6 +325,10 @@ qdash server start --mcp-path packages/qdash-mcp/dist/qdash-mcp
   `qdash://guide/tool-routing` names the tools to start with per request type (stored values,
   diagnosis, measurement preparation), from pi-qdash's `tool-intents.ts`; the `initialize`
   instructions include the same guide.
+- **Skills over MCP**: the `io.modelcontextprotocol/skills` extension
+  ([SEP-2640](https://modelcontextprotocol.io/seps/2640-skills-extension)), offered over MCP
+  `2025-11-25`, the latest protocol version the MCP SDK this server uses supports. See
+  [Skills over MCP](#skills-over-mcp).
 - **Prompts**: read-only starting points a client can offer as commands. Each names only
   offered tools and `qdash://` resources; every argument is optional except `target`.
 
@@ -334,6 +338,27 @@ qdash server start --mcp-path packages/qdash-mcp/dist/qdash-mcp
   | `triage-execution` | `executionId`, `chipId` | Diagnose an execution's failed or warned tasks |
   | `investigate-target` | `target`, `chipId` | Recent behavior and drift of a qubit or coupling |
   | `calibration-guide` | `chipId`, `target`, `goal` | Plan calibration steps without running them |
+
+## Skills over MCP
+
+The server declares `io.modelcontextprotocol/skills` in the `extensions` of its `initialize`
+capabilities. MCP `2026-07-28` and its `server/discover` are not supported yet; they will be
+enabled once the MCP SDK supports them.
+
+- `skills/list` returns every skill in one page, with its front matter and the URI, SHA-256
+  digest, and size of each of its files. `skills/get` returns one skill by its
+  `skill://<skill>/SKILL.md`.
+- `resources/read` serves the same documents as `qdash://skills/...` under
+  `skill://<skill>/<path>`. `resources/list` shows only the `qdash://` URIs.
+- These results carry `resultType`, `ttlMs`, and `cacheScope`. An unknown `skill://` URI is an
+  invalid-params error (`-32602`); any other unknown resource stays `-32002`.
+- The optional `directoryRead` is not offered.
+
+Only Markdown files (`.md`, up to 512 KiB each) are loaded. The extension requires an entry to
+name every file of its skill, so a skill that holds anything else, such as a script, an image, a
+symlink, or a hidden file, is left out of `skills/list` and `skill://`. So is one whose front
+matter breaks the [Agent Skills specification](https://agentskills.io/specification) or cannot
+be written as JSON unchanged. The Markdown documents of both stay available under `qdash://`.
 
 ## Writes and approval
 

@@ -3,6 +3,8 @@
  * `qdash://skills/<skill>/<path>` another Markdown document of it (such as a reference). The
  * documents are indexed and read once, when the server starts, from regular files under the
  * skills directory; a read only looks a URI up in that index, so no request names a path.
+ * The same documents also answer to the `skill://` URIs of the skills' entries
+ * (skill-entries.ts), which `resources/list` leaves to `skills/list`.
  * The compiled binary carries the same files instead of a directory (embedded-skills.ts).
  */
 import { lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
@@ -11,16 +13,33 @@ import { fileURLToPath } from "node:url";
 
 import type { ReadResourceResult, Resource } from "@modelcontextprotocol/sdk/types.js";
 
+import {
+  PATH_SEGMENT,
+  SKILL_ENTRY_URI_PREFIX,
+  SKILL_FILE,
+  SKILL_RESULT_FIELDS,
+  skillEntry,
+  type SkillEntry,
+} from "./skill-entries.ts";
+
 export const SKILL_URI_PREFIX = "qdash://skills/";
 const MARKDOWN = "text/markdown";
-// One URI path segment: no separators, no dot segments, nothing a client could misread.
-const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 // A skill holds a handful of documents; these bounds only stop a broken tree from loading.
 const MAX_DEPTH = 4;
 const MAX_DOCUMENT_BYTES = 512 * 1024;
 
 /** Skill documents by path relative to the skills directory, with `/` separators. */
 export type SkillFiles = Readonly<Record<string, string>>;
+
+/** What a skills directory holds, as far as this server loads it. */
+export interface SkillSource {
+  readonly files: SkillFiles;
+  /**
+   * The skills with something `files` leaves out. An entry must name every file of its skill,
+   * so these are offered as `qdash://` resources only.
+   */
+  readonly incomplete: readonly string[];
+}
 
 interface SkillDocument {
   readonly resource: Resource;
@@ -29,6 +48,8 @@ interface SkillDocument {
 
 export interface SkillResources {
   readonly resources: readonly Resource[];
+  /** The skills as the Skills over MCP extension lists them; `read` answers their URIs too. */
+  readonly skills: readonly SkillEntry[];
   read(uri: string): ReadResourceResult | undefined;
 }
 
@@ -94,20 +115,35 @@ export function markdownDescription(text: string): string | undefined {
   return parts.length > 0 ? clipped(parts.join(": ")) : undefined;
 }
 
-/** Regular Markdown files under `directory`, as paths relative to `root`; symlinks are skipped. */
-function markdownFiles(root: string, directory: string, depth: number): string[] {
-  if (depth > MAX_DEPTH) return [];
+/**
+ * Regular Markdown files under `directory`, as paths relative to `root`. The path of anything
+ * else, such as a symlink, a script, or a document out of bounds, is added to `skipped`.
+ */
+function markdownFiles(
+  root: string,
+  directory: string,
+  depth: number,
+  skipped: string[],
+): string[] {
+  // Before the directory is read: one out of bounds may be unreadable, which must not throw.
+  if (depth > MAX_DEPTH) {
+    skipped.push(relative(root, directory));
+    return [];
+  }
   const files: string[] = [];
   for (const entry of readdirSync(directory, { withFileTypes: true }).sort((a, b) =>
     a.name.localeCompare(b.name),
   )) {
-    if (!SEGMENT.test(entry.name)) continue;
     const path = join(directory, entry.name);
     const stat = lstatSync(path);
-    if (stat.isSymbolicLink()) continue;
-    if (stat.isDirectory()) files.push(...markdownFiles(root, path, depth + 1));
-    else if (stat.isFile() && entry.name.endsWith(".md") && stat.size <= MAX_DOCUMENT_BYTES) {
+    if (!PATH_SEGMENT.test(entry.name)) {
+      skipped.push(relative(root, path));
+    } else if (stat.isDirectory()) {
+      files.push(...markdownFiles(root, path, depth + 1, skipped));
+    } else if (stat.isFile() && entry.name.endsWith(".md") && stat.size <= MAX_DOCUMENT_BYTES) {
       files.push(relative(root, path));
+    } else {
+      skipped.push(relative(root, path));
     }
   }
   return files;
@@ -121,24 +157,27 @@ function listingKey(path: string): string {
 }
 
 /** Read the Markdown documents under `skillsDir`. */
-export function readSkillFiles(skillsDir: string): SkillFiles {
+export function readSkills(skillsDir: string): SkillSource {
   const root = realpathSync(skillsDir);
-  return Object.fromEntries(
-    markdownFiles(root, root, 0).map((path) => [
+  const skipped: string[] = [];
+  const files = Object.fromEntries(
+    markdownFiles(root, root, 0, skipped).map((path) => [
       path.split(sep).join("/"),
       readFileSync(join(root, path), "utf8"),
     ]),
   );
+  return { files, incomplete: [...new Set(skipped.map((path) => path.split(sep)[0] ?? ""))] };
 }
 
 /** Index the skills under `skillsDir` (default: pi-qdash's). */
 export function loadSkillResources(skillsDir: string = piQdashSkillsDir()): SkillResources {
-  return skillResources(readSkillFiles(skillsDir));
+  return skillResources(readSkills(skillsDir));
 }
 
-/** Index the skills of `files`. */
-export function skillResources(files: SkillFiles): SkillResources {
+/** Index the skills of `source`. */
+export function skillResources({ files, incomplete }: SkillSource): SkillResources {
   const documents = new Map<string, SkillDocument>();
+  const filesBySkill = new Map<string, Map<string, string>>();
   const entries = Object.entries(files).sort(([a], [b]) =>
     listingKey(a).localeCompare(listingKey(b)),
   );
@@ -147,7 +186,9 @@ export function skillResources(files: SkillFiles): SkillResources {
     const [skill, ...rest] = segments;
     // Only documents of a skill directory; loose files at the root belong to no skill.
     if (!skill || rest.length === 0) continue;
-    const isSkill = rest.length === 1 && rest[0] === "SKILL.md";
+    const skillFiles = filesBySkill.get(skill) ?? new Map<string, string>();
+    filesBySkill.set(skill, skillFiles.set(rest.join("/"), text));
+    const isSkill = rest.length === 1 && rest[0] === SKILL_FILE;
     const uri = isSkill
       ? `${SKILL_URI_PREFIX}${skill}`
       : `${SKILL_URI_PREFIX}${segments.join("/")}`;
@@ -166,9 +207,25 @@ export function skillResources(files: SkillFiles): SkillResources {
       },
     });
   }
+  const skills: SkillEntry[] = [];
+  const entryTexts = new Map<string, string>();
+  for (const [skill, skillFiles] of filesBySkill) {
+    const entry = incomplete.includes(skill) ? undefined : skillEntry(skill, skillFiles);
+    if (!entry) continue;
+    skills.push(entry);
+    for (const [path, text] of skillFiles) {
+      entryTexts.set(`${SKILL_ENTRY_URI_PREFIX}${skill}/${path}`, text);
+    }
+  }
   return {
     resources: [...documents.values()].map((document) => document.resource),
+    skills,
     read(uri) {
+      const entryText = entryTexts.get(uri);
+      if (entryText !== undefined) {
+        const contents = [{ uri, mimeType: MARKDOWN, text: entryText }];
+        return { ...SKILL_RESULT_FIELDS, contents };
+      }
       const document = documents.get(uri);
       if (!document) return undefined;
       return { contents: [{ uri, mimeType: MARKDOWN, text: document.text }] };

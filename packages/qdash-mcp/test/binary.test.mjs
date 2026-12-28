@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { ResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { setDefaultTimeout } from "bun:test";
 
 import { loadSkillResources } from "../src/index.ts";
@@ -69,6 +70,20 @@ test("it serves every skill of the source tree", async () => {
   assert.deepEqual(skills, source.resources);
   for (const { uri } of skills) {
     assert.deepEqual((await client.readResource({ uri })).contents, source.read(uri).contents);
+  }
+  const listed = await client.request({ method: "skills/list" }, ResultSchema);
+  assert.deepEqual(listed.skills, source.skills);
+  for (const skill of source.skills) {
+    const params = { uri: skill.uri };
+    const got = await client.request({ method: "skills/get", params }, ResultSchema);
+    assert.deepEqual(got.skill, skill);
+    for (const { uri } of skill.resources) {
+      const read = await client.request(
+        { method: "resources/read", params: { uri } },
+        ResultSchema,
+      );
+      assert.deepEqual(read, source.read(uri), uri);
+    }
   }
   await client.close();
 });

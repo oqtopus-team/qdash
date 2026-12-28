@@ -4,10 +4,19 @@ export {
   loadSkillResources,
   markdownDescription,
   piQdashSkillsDir,
-  readSkillFiles,
+  readSkills,
   SKILL_URI_PREFIX,
   skillResources,
+  type SkillFiles,
+  type SkillSource,
 } from "./resources.ts";
+export {
+  SKILL_ENTRY_URI_PREFIX,
+  SKILLS_EXTENSION,
+  type SkillEntry,
+  type SkillFileEntry,
+  type SkillFrontMatter,
+} from "./skill-entries.ts";
 export { TOOL_ROUTING_GUIDE_URI, toolRoutingGuide, withToolRoutingGuide } from "./guide.ts";
 export { getQDashPrompt, promptTexts, QDASH_PROMPTS } from "./prompts.ts";
 export {
@@ -33,6 +42,7 @@ export {
   registerMcpTools,
   registerPrompts,
   registerSkillResources,
+  registerSkillsExtension,
   serverInstructions,
   type McpToolBinding,
 } from "./mcp-server.ts";

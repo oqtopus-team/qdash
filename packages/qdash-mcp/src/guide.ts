@@ -34,6 +34,7 @@ export function withToolRoutingGuide(
   };
   return {
     resources: [resource, ...skills.resources],
+    skills: skills.skills,
     read(uri) {
       if (uri === TOOL_ROUTING_GUIDE_URI) {
         return { contents: [{ uri, mimeType: MARKDOWN, text }] };
