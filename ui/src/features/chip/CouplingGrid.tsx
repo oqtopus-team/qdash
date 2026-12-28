@@ -1,8 +1,6 @@
 import { ArrowRightLeft, Check } from "lucide-react";
 import { useState, useMemo, useRef, useCallback, type CSSProperties } from "react";
 
-import type { Task } from "@/schemas";
-
 import {
   GridDownloadConfirmModal,
   GridDownloadControls,
@@ -12,7 +10,8 @@ import {
   hasDownloadableArtifacts,
   useGridArtifactDownload,
 } from "@/features/chip/useGridArtifactDownload";
-import { TaskFigure } from "@/components/charts/TaskFigure";
+import { cellFigure } from "@/features/chip/cellFigure";
+import { CellFigureImage } from "@/features/chip/CellFigureImage";
 import { CouplingTaskHistoryModal } from "@/features/chip/modals/CouplingTaskHistoryModal";
 import { gridFullscreenPanelClass } from "@/components/ui/GridFullscreenButton";
 import {
@@ -37,7 +36,7 @@ import {
   muxLabelPosition,
   type MuxGroupBox,
 } from "@/lib/utils/mux-groups";
-import { firstFigurePath } from "@/lib/utils/executionFiles";
+import type { ChipTaskRow, ChipTaskRows } from "@/lib/utils/chipTaskRow";
 import { calculateGridDimension } from "@/lib/utils/grid-layout";
 
 const NO_MUX_GROUPS: MuxGroupBox[] = [];
@@ -58,8 +57,10 @@ interface SelectedTaskInfo {
   taskName: string;
 }
 
-interface ExtendedTask extends Task {
+interface CouplingTaskRow extends ChipTaskRow {
   couplingId: string;
+  baseQid1: number;
+  baseQid2: number;
 }
 
 interface CouplingStatusDotProps {
@@ -189,7 +190,7 @@ export function CouplingGrid({
     startAt,
     endAt,
   });
-  const taskResultMap = useMemo(
+  const taskResultMap = useMemo<ChipTaskRows>(
     () => taskResponse?.data?.result ?? {},
     [taskResponse?.data?.result],
   );
@@ -235,21 +236,11 @@ export function CouplingGrid({
   }, [taskResultMap, topologyCouplings]);
 
   const displayedCouplingTasks = useMemo(() => {
-    return baseCouplingPairs
-      .map(([qid1, qid2]) => {
-        const couplingId = isDirectionReversed ? `${qid2}-${qid1}` : `${qid1}-${qid2}`;
-        const task = taskResultMap[couplingId];
-        if (!task) return null;
-        return {
-          ...task,
-          couplingId,
-          baseQid1: qid1,
-          baseQid2: qid2,
-        } as ExtendedTask & { baseQid1: number; baseQid2: number };
-      })
-      .filter((task): task is ExtendedTask & { baseQid1: number; baseQid2: number } =>
-        Boolean(task),
-      );
+    return baseCouplingPairs.flatMap(([qid1, qid2]): CouplingTaskRow[] => {
+      const couplingId = isDirectionReversed ? `${qid2}-${qid1}` : `${qid1}-${qid2}`;
+      const task = taskResultMap[couplingId];
+      return task ? [{ ...task, couplingId, baseQid1: qid1, baseQid2: qid2 }] : [];
+    });
   }, [baseCouplingPairs, isDirectionReversed, taskResultMap]);
 
   const downloadableCouplingIds = useMemo(
@@ -425,7 +416,7 @@ export function CouplingGrid({
         .map((task) => {
           const qid1 = task.baseQid1;
           const qid2 = task.baseQid2;
-          const figurePath = firstFigurePath(task.figure_path);
+          const figure = cellFigure(task);
           const pos1 = getQubitPosition(qid1);
           const pos2 = getQubitPosition(qid2);
           const row1 = pos1.row;
@@ -455,7 +446,7 @@ export function CouplingGrid({
           const label = `${task.couplingId}: ${task.status}`;
 
           // Without a figure: status-colored dot
-          if (!figurePath) {
+          if (!figure) {
             return (
               <CouplingStatusDot
                 key={task.couplingId}
@@ -519,12 +510,7 @@ export function CouplingGrid({
                   } ${download.isSelecting && !canBeDownloaded ? "opacity-40 cursor-not-allowed" : ""}`}
                 >
                   <div className={`absolute ${compactFigures ? "inset-0" : "inset-px"}`}>
-                    <TaskFigure
-                      path={figurePath}
-                      qid={String(task.couplingId)}
-                      className="w-full h-full object-contain"
-                      hideExpandButton
-                    />
+                    <CellFigureImage figure={figure} qid={task.couplingId} />
                   </div>
                   <TaskTileStatusMark
                     status={task.status}

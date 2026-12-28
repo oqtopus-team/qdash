@@ -3,8 +3,9 @@ import type { ReactNode } from "react";
 import { History, Keyboard, X } from "lucide-react";
 
 import { AppLink } from "@/components/ui/AppLink";
-import type { Task } from "@/schemas";
+import { type ChipTaskRow, detailTaskId } from "@/lib/utils/chipTaskRow";
 
+import { SummaryInspectorDetails } from "./SummaryInspectorDetails";
 import { TaskInspectorDetails } from "./TaskInspectorDetails";
 
 const STATUS_BADGE: Record<string, string> = {
@@ -21,7 +22,7 @@ interface TaskInspectorPanelProps {
   /** ID the figure belongs to, passed to `TaskFigure`. */
   figureId: string;
   taskName: string;
-  task: Task | null;
+  task: ChipTaskRow | null;
   /** Unit of the arrow-key hint, such as "qubits". */
   stepNoun: string;
   onOpenHistory: () => void;
@@ -31,8 +32,8 @@ interface TaskInspectorPanelProps {
 }
 
 /**
- * Side panel for the item selected on a chip task canvas: status, then the details of the
- * result already loaded for the canvas. It stays open while the arrow keys step the selection,
+ * Side panel for the item selected on a chip task canvas: status, then the details of its
+ * result, loaded for the selected item alone when the canvas holds only a summary. It stays open while the arrow keys step the selection,
  * so neighboring qubits or couplings can be compared without reopening a dialog. On wide
  * screens it scrolls within the canvas height instead of stretching the page.
  */
@@ -48,6 +49,7 @@ export function TaskInspectorPanel({
   actions,
 }: TaskInspectorPanelProps) {
   const status = task?.status ?? null;
+  const summaryTaskId = detailTaskId(task);
 
   return (
     <aside
@@ -75,7 +77,16 @@ export function TaskInspectorPanel({
         </button>
       </div>
 
-      <TaskInspectorDetails taskName={taskName} task={task} figureId={figureId} />
+      {task && summaryTaskId !== null ? (
+        <SummaryInspectorDetails
+          taskName={taskName}
+          summary={task}
+          taskId={summaryTaskId}
+          figureId={figureId}
+        />
+      ) : (
+        <TaskInspectorDetails taskName={taskName} task={task} figureId={figureId} />
+      )}
 
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn btn-sm" onClick={onOpenHistory}>

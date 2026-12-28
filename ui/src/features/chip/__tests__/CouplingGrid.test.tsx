@@ -5,7 +5,8 @@ import { expectNoA11yViolations } from "@/test/a11y";
 
 import { CouplingGrid } from "../CouplingGrid";
 
-const { taskResults, downloadFiguresAsZip, toastError } = vi.hoisted(() => ({
+const { taskResults, downloadFiguresAsZip, getTaskResultFigure, toastError } = vi.hoisted(() => ({
+  getTaskResultFigure: vi.fn(),
   taskResults: { current: {} as Record<string, unknown> },
   downloadFiguresAsZip: vi.fn(),
   toastError: vi.fn(),
@@ -52,7 +53,10 @@ vi.mock("@/hooks/useGridLayout", () => ({
   }),
 }));
 
-vi.mock("@/client/task-result/task-result", () => ({ downloadFiguresAsZip }));
+vi.mock("@/client/task-result/task-result", () => ({
+  downloadFiguresAsZip,
+  getTaskResultFigure,
+}));
 
 vi.mock("@/components/ui/Toast", () => ({
   useToast: () => ({ error: toastError }),
@@ -71,6 +75,7 @@ afterEach(cleanup);
 beforeEach(() => {
   taskResults.current = {};
   downloadFiguresAsZip.mockReset();
+  getTaskResultFigure.mockReset();
   toastError.mockReset();
 });
 
@@ -194,5 +199,54 @@ describe("CouplingGrid figures", () => {
     expect(screen.queryByRole("img", { name: /Result for QID/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "0-1: failed" })).toHaveClass("bg-error");
     await expectNoA11yViolations(container);
+  });
+});
+
+describe("CouplingGrid summaries", () => {
+  it("shows the thumbnail of a summary and frees it on unmount", async () => {
+    taskResults.current = { "0-1": { task_id: "t0", status: "completed", figure_count: 2 } };
+    getTaskResultFigure.mockResolvedValue({ data: new Blob(["webp"]) });
+    const revokeObjectURL = vi.fn();
+    Object.assign(window.URL, { createObjectURL: () => "blob:t0", revokeObjectURL });
+
+    const { container, unmount } = render(
+      <CouplingGrid
+        chipId="chip"
+        topologyId="wide"
+        selectedTask="CheckZX90"
+        selectedDate="latest"
+        gridSize={12}
+      />,
+    );
+
+    const image = await screen.findByRole("img", { name: "Result for QID 0-1" });
+    expect(image).toHaveAttribute("src", "blob:t0");
+    expect(getTaskResultFigure).toHaveBeenCalledExactlyOnceWith(
+      "t0",
+      0,
+      { variant: "thumbnail" },
+      expect.anything(),
+      expect.any(AbortSignal),
+    );
+    await expectNoA11yViolations(container);
+
+    unmount();
+    expect(revokeObjectURL).toHaveBeenCalledExactlyOnceWith("blob:t0");
+  });
+
+  it("shows a status tile for a summary without a figure", () => {
+    taskResults.current = { "0-1": { task_id: "t0", status: "completed", figure_count: 0 } };
+    render(
+      <CouplingGrid
+        chipId="chip"
+        topologyId="wide"
+        selectedTask="CheckZX90"
+        selectedDate="latest"
+        gridSize={12}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "0-1: completed" })).toHaveClass("bg-success");
+    expect(getTaskResultFigure).not.toHaveBeenCalled();
   });
 });

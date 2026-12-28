@@ -7,7 +7,7 @@ import type { CanvasThemeColors } from "@/components/canvas/useCanvasThemeColors
 import { useChipCanvasLayout } from "@/hooks/useChipCanvasLayout";
 import { useQubitTaskResults } from "@/hooks/useQubitTaskResults";
 import { taskTileLabel } from "@/components/ui/TaskTileStatus";
-import type { Task } from "@/schemas";
+import type { ChipTaskRow, ChipTaskRows } from "@/lib/utils/chipTaskRow";
 
 import { GridDownloadConfirmModal, GridDownloadControls } from "./GridDownloadControls";
 import { GridLoadingPanel, GridTaskRequestAlerts } from "./GridTaskStatus";
@@ -43,7 +43,7 @@ export function QubitTaskCanvas({
     isError,
     error,
   } = useQubitTaskResults({ chipId, task: selectedTask, selectedDate, startAt, endAt });
-  const taskResultMap = useMemo(
+  const taskResultMap = useMemo<ChipTaskRows>(
     () => taskResponse?.data?.result ?? {},
     [taskResponse?.data?.result],
   );
@@ -69,7 +69,7 @@ export function QubitTaskCanvas({
     [resultKeyByNumber],
   );
   const taskOf = useCallback(
-    (qid: string): Task | null => {
+    (qid: string): ChipTaskRow | null => {
       const key = resultKeyOf(qid);
       return key !== null ? (taskResultMap[key] ?? null) : null;
     },

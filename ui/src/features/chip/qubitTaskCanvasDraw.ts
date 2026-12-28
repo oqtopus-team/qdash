@@ -6,7 +6,7 @@ import {
   traceRoundedRect,
 } from "@/components/canvas/chipCanvasDraw";
 import type { ChipCanvasLayout } from "@/hooks/useChipCanvasLayout";
-import type { Task } from "@/schemas";
+import type { ChipTaskRow } from "@/lib/utils/chipTaskRow";
 
 import {
   drawDownloadSelection,
@@ -22,7 +22,7 @@ import {
 export interface QubitTaskDrawState {
   layout: ChipCanvasLayout;
   /** Task of the qubit in a cell, by the cell's qid. */
-  taskOf: (qid: string) => Task | null;
+  taskOf: (qid: string) => ChipTaskRow | null;
   isDownloadMode: boolean;
   isSelectedForDownload: (qid: string) => boolean;
   canBeDownloaded: (qid: string) => boolean;
@@ -38,10 +38,15 @@ export interface QubitTaskDrawState {
  * qubits without artifacts are dimmed and selected ones carry a primary ring and check mark.
  */
 export function drawQubitTaskFrame(frame: ChipCanvasFrame, state: QubitTaskDrawState): void {
+  state.figures?.beginFrame();
+  drawQubits(frame, state);
+  state.figures?.endFrame();
+}
+
+function drawQubits(frame: ChipCanvasFrame, state: QubitTaskDrawState): void {
   const { ctx, visible, lod, cellPx, colors, cellOrigin } = frame;
   const { layout } = state;
   if (!visible) return;
-  state.figures?.beginFrame();
   const radius = cellPx * 0.14;
 
   for (let row = visible.rowStart; row <= visible.rowEnd; row++) {

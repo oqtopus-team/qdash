@@ -14,7 +14,8 @@ import { useToast } from "@/components/ui/Toast";
 import { useFeatureAvailability } from "@/contexts/RuntimeCapabilitiesContext";
 import { useEvaluationModelSelection } from "@/hooks/useEvaluationModelSelection";
 import { resolveEvaluationModelOption, type ModelOverride } from "@/lib/agentChat/agentModels";
-import type { CreateEvaluationRunRequest, KnowledgeDraftResponse, Task } from "@/schemas";
+import { type ChipTaskRows, rowFigureCount } from "@/lib/utils/chipTaskRow";
+import type { CreateEvaluationRunRequest, KnowledgeDraftResponse } from "@/schemas";
 
 import { examplesLabel, modeLabel } from "./evaluationDisplay";
 import { KnowledgeDraftPicker } from "./KnowledgeDraftPicker";
@@ -56,12 +57,15 @@ function compareQids(left: string, right: string): number {
  * judge them: a result still running, or without a figure, cannot be
  * evaluated and is offered only as information.
  */
-export function evaluationTargets(results: Record<string, Task> | undefined): EvaluationTarget[] {
+export function evaluationTargets(results: ChipTaskRows | undefined): EvaluationTarget[] {
   return Object.entries(results ?? {})
     .map(([qid, task]) => {
       const finished = task.status === "completed" || task.status === "failed";
-      const figures = task.figure_path?.length ?? 0;
-      const blocked = !finished ? "not finished" : figures === 0 ? "no figure" : undefined;
+      const blocked = !finished
+        ? "not finished"
+        : rowFigureCount(task) === 0
+          ? "no figure"
+          : undefined;
       return { qid, ...(blocked ? { blocked } : {}) };
     })
     .sort((a, b) => compareQids(a.qid, b.qid));

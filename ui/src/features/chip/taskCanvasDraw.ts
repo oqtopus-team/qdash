@@ -1,7 +1,8 @@
 import { canvasFont, drawCheckBadge, traceRoundedRect } from "@/components/canvas/chipCanvasDraw";
 import type { CanvasThemeColors } from "@/components/canvas/useCanvasThemeColors";
-import { firstFigurePath } from "@/lib/utils/executionFiles";
-import type { Task } from "@/schemas";
+import type { ChipTaskRow } from "@/lib/utils/chipTaskRow";
+
+import { type CellFigure, cellFigure } from "./cellFigure";
 
 type TaskStatusKind = "completed" | "failed" | "running" | "waiting";
 
@@ -93,8 +94,10 @@ const FIGURE_MIN_PX = 16;
 export interface TaskFigureSource {
   /** Called once at the start of every drawn frame, before any `getImage`. */
   beginFrame: () => void;
-  /** Loaded figure of a stored figure path, or null while it loads or after it failed. */
-  getImage: (path: string) => HTMLImageElement | null;
+  /** Called once at the end of every drawn frame, even one that drew no cell. */
+  endFrame: () => void;
+  /** Loaded image of a cell's figure, or null while it loads or after it failed. */
+  getImage: (figure: CellFigure) => HTMLImageElement | null;
 }
 
 /**
@@ -102,13 +105,13 @@ export interface TaskFigureSource {
  * the status tile. Smaller cards neither fetch nor draw figures.
  */
 export function loadedTaskFigure(
-  task: Task | null,
+  task: ChipTaskRow | null,
   sidePx: number,
   figures: TaskFigureSource | undefined,
 ): HTMLImageElement | null {
   if (!task || !figures || sidePx < FIGURE_MIN_PX) return null;
-  const path = firstFigurePath(task.figure_path);
-  return path !== null ? figures.getImage(path) : null;
+  const figure = cellFigure(task);
+  return figure !== null ? figures.getImage(figure) : null;
 }
 
 // Figures are plots on white, so the card stays white in every theme, like the DOM grid.
