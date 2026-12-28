@@ -242,11 +242,14 @@ test("skills/get returns the listed entry, and invalid params for anything else"
 test("qdash:// resources are listed and read as before; skill:// URIs outside the index are not found", async () => {
   await withRemote("stateless", async (client) => {
     const uris = (await client.listResources()).resources.map(({ uri }) => uri);
+    assert.ok(!uris.some((uri) => uri.startsWith("skill://")));
     assert.deepEqual(
-      uris.filter((uri) => uri !== "qdash://guide/tool-routing").sort(),
-      sourceFiles()
-        .map((path) => `qdash://skills/${path.replace(/\/SKILL\.md$/, "")}`)
-        .sort(),
+      uris.sort(),
+      [
+        "qdash://environment",
+        "qdash://guide/tool-routing",
+        ...sourceFiles().map((path) => `qdash://skills/${path.replace(/\/SKILL\.md$/, "")}`),
+      ].sort(),
     );
     for (const path of ["qdash", "qdash-metric-scripts/references/api.md"]) {
       const file = path === "qdash" ? "qdash/SKILL.md" : path;

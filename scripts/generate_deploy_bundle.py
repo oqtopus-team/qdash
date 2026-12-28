@@ -47,6 +47,7 @@ STANDALONE_HEADER = """\
 STANDALONE_REPLACEMENTS = (
     ("name: ${ENV:-default}\n", "name: ${ENV:-qdash}\n"),
     ("      ENV: ${ENV:-dev}\n", "      ENV: ${ENV:-qdash}\n"),
+    ("      - ENV=${ENV:-dev}\n", "      - ENV=${ENV:-qdash}\n"),
     (
         "see docs/src/content/docs/user-guide/mongodb-upgrade.mdx}",
         "see https://oqtopus-team.github.io/qdash/user-guide/mongodb-upgrade/}",

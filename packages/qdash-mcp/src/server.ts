@@ -26,6 +26,7 @@ import {
 import { callerConnection, verifyCaller, type QDashUpstream } from "./connection.ts";
 import { admittedWhileDraining, readJsonBody } from "./draining.ts";
 import type { CodeModeOptions } from "./code-mode.ts";
+import { MAX_ENVIRONMENT_LENGTH, parseEnvironmentName } from "./instance-identity.ts";
 import { createQDashMcpServer } from "./mcp-server.ts";
 import { loadSkillResources, type SkillResources } from "./resources.ts";
 import { McpSessionStore, type McpSession } from "./sessions.ts";
@@ -46,9 +47,16 @@ export interface QDashMcpOptions extends QDashUpstream {
   readonly allowedOrigins?: readonly string[];
   /**
    * The QDash web UI address for links in tool results, from the server's own configuration
-   * (never a request); without it, links derive from `baseUrl`.
+   * (never a request); without it, links derive from `baseUrl`. An address that is not an
+   * http(s) URL, or has credentials, a query, or a fragment, counts as none.
    */
   readonly webUrl?: string;
+  /**
+   * The name of this QDash environment, such as `staging`, which tells a client's QDash servers
+   * apart. From the server's own configuration, like `webUrl`; one line of at most 128
+   * characters, or the handler is not created.
+   */
+  readonly environment?: string;
   /** Check each request's token, and its project when named, with QDash (default true). */
   readonly verifyCaller?: boolean;
   /** Largest request body read, in bytes (default 4 MiB). */
@@ -163,6 +171,12 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
   const allowedOrigins = new Set(options.allowedOrigins ?? []);
   const verify = options.verifyCaller ?? true;
   const webUrl = options.webUrl?.trim() || undefined;
+  const { environment, invalid } = parseEnvironmentName(options.environment);
+  if (invalid) {
+    throw new TypeError(
+      `environment must be one line of at most ${MAX_ENVIRONMENT_LENGTH} characters without control characters`,
+    );
+  }
   const maxBody = options.maxRequestBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
   const log = options.log ?? ((message: string) => console.log(message));
   let active = 0;
@@ -181,6 +195,8 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
       connect: callerConnection(upstream, caller),
       scrub: (text) => withoutSecret(text, caller),
       ...(webUrl ? { webUrl } : {}),
+      ...(environment ? { environment } : {}),
+      ...(caller.projectId ? { projectId: caller.projectId } : {}),
       log,
       ...(options.waitProgressMs ? { waitProgressMs: options.waitProgressMs } : {}),
       ...(options.approvalTimeoutMs ? { approvalTimeoutMs: options.approvalTimeoutMs } : {}),

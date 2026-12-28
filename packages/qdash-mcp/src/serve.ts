@@ -12,6 +12,12 @@ import { type AddressInfo, isIP, type Socket } from "node:net";
 import type { ServerAssets } from "./assets.ts";
 import { codeModeByEnv } from "./code-mode.ts";
 import type { StdioDiagnostics } from "./diagnostics.ts";
+import {
+  isHttpUrl,
+  isWebUrl,
+  MAX_ENVIRONMENT_LENGTH,
+  parseEnvironmentName,
+} from "./instance-identity.ts";
 import { parseListenArgs, type Environment } from "./listen-args.ts";
 import { createQDashMcpHandler, isMcpRequestTarget } from "./server.ts";
 import { readOnlyByEnv } from "./write-mode.ts";
@@ -37,6 +43,7 @@ Serve QDash's MCP tools and skills over Streamable HTTP at /mcp, with a health c
 Environment:
   QDASH_BASE_URL       The QDash API, such as http://127.0.0.1:5714/api (required)
   QDASH_WEB_URL        The QDash web UI, for links in tool results
+  ENV                  The name of this QDash environment, such as staging, shown to clients
   QDASH_MCP_READ_ONLY  1 or true offers the read-only tools only
   QDASH_MCP_CODE_MODE  0 or false leaves out qdash_search and qdash_execute
 `;
@@ -46,6 +53,7 @@ export interface ServeConfig {
   readonly port: number;
   readonly baseUrl: string;
   readonly webUrl?: string;
+  readonly environment?: string;
   readonly enableWrites: boolean;
   readonly enableCodeMode: boolean;
 }
@@ -54,16 +62,6 @@ export type ServeArgs =
   | { kind: "run"; config: ServeConfig }
   | { kind: "help" }
   | { kind: "error"; message: string };
-
-/** Whether `value` is an http(s) URL without credentials, which fetch would refuse. */
-function isHttpUrl(value: string): boolean {
-  try {
-    const url = new URL(value);
-    return /^https?:$/.test(url.protocol) && url.username === "" && url.password === "";
-  } catch {
-    return false;
-  }
-}
 
 /** The configuration of `qdash-mcp serve`: an option wins over its variable. */
 export function parseServeArgs(argv: readonly string[], env: Environment): ServeArgs {
@@ -77,13 +75,19 @@ export function parseServeArgs(argv: readonly string[], env: Environment): Serve
   const baseUrl = env.QDASH_BASE_URL?.trim();
   if (!baseUrl) return error("QDASH_BASE_URL is required: set it to the QDash API's address");
   const webUrl = env.QDASH_WEB_URL?.trim();
-  for (const [name, value] of [
-    ["QDASH_BASE_URL", baseUrl],
-    ["QDASH_WEB_URL", webUrl],
-  ]) {
-    if (value && !isHttpUrl(value)) {
-      return error(`${name} must be an http:// or https:// URL without credentials`);
-    }
+  if (!isHttpUrl(baseUrl)) {
+    return error("QDASH_BASE_URL must be an http:// or https:// URL without credentials");
+  }
+  if (webUrl && !isWebUrl(webUrl)) {
+    return error(
+      "QDASH_WEB_URL must be an http:// or https:// URL without credentials, a query, or a fragment",
+    );
+  }
+  const { environment, invalid } = parseEnvironmentName(env.ENV);
+  if (invalid) {
+    return error(
+      `ENV must be one line of at most ${MAX_ENVIRONMENT_LENGTH} characters without control characters`,
+    );
   }
   return {
     kind: "run",
@@ -92,6 +96,7 @@ export function parseServeArgs(argv: readonly string[], env: Environment): Serve
       port: listenArgs.port ?? DEFAULT_SERVE_PORT,
       baseUrl,
       ...(webUrl ? { webUrl } : {}),
+      ...(environment ? { environment } : {}),
       enableWrites: !readOnlyByEnv(env),
       enableCodeMode: codeModeByEnv(env),
     },
@@ -134,6 +139,7 @@ export async function startServer(
   const mcp = createQDashMcpHandler({
     baseUrl: config.baseUrl,
     ...(config.webUrl ? { webUrl: config.webUrl } : {}),
+    ...(config.environment ? { environment: config.environment } : {}),
     enableWrites: config.enableWrites,
     enableCodeMode: config.enableCodeMode,
     ...options.assets,

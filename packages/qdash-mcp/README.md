@@ -298,6 +298,12 @@ QDASH_BASE_URL=http://127.0.0.1:5714/api qdash-mcp serve [--host 127.0.0.1] [--p
 for links, and `QDASH_MCP_READ_ONLY` and `QDASH_MCP_CODE_MODE` work as below. The server holds no
 credential: every request carries its caller's QDash token.
 
+`ENV`, the deployment's environment name (such as `staging`), tells an agent connected to several
+QDash servers which one this is. The `initialize` answer carries it in the server title,
+`QDash (staging)`, and in the first line of the instructions, with the web UI address and the
+request's project. `qdash-mcp serve` refuses to start with an `ENV` that has control characters or
+more than 128 characters; the Agent Runtime, which reads the same variable, ignores such a value.
+
 `packages/qdash-mcp/scripts/build-binary.ts` compiles the command, its skills, and the Code Mode sandbox into
 `packages/qdash-mcp/dist/qdash-mcp`, which needs neither Bun nor a checkout. A source checkout or a
 beta of QDash has no released binary, so build one for it:
@@ -324,7 +330,9 @@ qdash server start --mcp-path packages/qdash-mcp/dist/qdash-mcp
   described by its first heading and sentence. Read `qdash://skills/qdash` first.
   `qdash://guide/tool-routing` names the tools to start with per request type (stored values,
   diagnosis, measurement preparation), from pi-qdash's `tool-intents.ts`; the `initialize`
-  instructions include the same guide.
+  instructions include the same guide. `qdash://environment` is JSON that names the connected
+  QDash: `environment`, `webUrl`, and `projectId` when known, and whether `writesEnabled` and
+  `codeMode` are on.
 - **Skills over MCP**: the `io.modelcontextprotocol/skills` extension
   ([SEP-2640](https://modelcontextprotocol.io/seps/2640-skills-extension)), offered over MCP
   `2025-11-25`, the latest protocol version the MCP SDK this server uses supports. See
@@ -582,8 +590,9 @@ set, schemas, and output scrubbing, but connects as the profile it was started w
   a token QDash rejects `401 invalid_token`, a project the user may not read `403
   insufficient_scope`, and a project QDash does not have `404`. The server never reads
   `config.toml`, `config.ini`, `QDASH_TOKEN`, or any other `QDASH_*` variable for a request.
-  Its QDash API URL and the web URL for links in tool results are handler options; the
-  Agent Runtime sets them once at startup from its own `QDASH_BASE_URL` and `QDASH_WEB_URL`.
+  Its QDash API URL, the web URL for links in tool results, and the environment name are
+  handler options; the Agent Runtime sets them once at startup from its own `QDASH_BASE_URL`,
+  `QDASH_WEB_URL`, and `ENV`.
 - **No connection arguments.** `profile`, `configPath`, and `useEnv` are removed from every
   offered schema and dropped from every call, so a caller cannot redirect the server to
   another QDash or make it read a local file.

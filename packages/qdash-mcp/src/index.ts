@@ -18,6 +18,12 @@ export {
   type SkillFrontMatter,
 } from "./skill-entries.ts";
 export { TOOL_ROUTING_GUIDE_URI, toolRoutingGuide, withToolRoutingGuide } from "./guide.ts";
+export {
+  ENVIRONMENT_URI,
+  isWebUrl,
+  MAX_ENVIRONMENT_LENGTH,
+  parseEnvironmentName,
+} from "./instance-identity.ts";
 export { getQDashPrompt, promptTexts, QDASH_PROMPTS } from "./prompts.ts";
 export {
   createQDashMcpHandler,

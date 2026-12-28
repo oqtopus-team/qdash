@@ -249,6 +249,8 @@ services:
       - QDASH_CONFIG_OVERRIDE_DIR=/app/config.d
       # Empty offers no workspace tools; AGENT_EXEC_SOCKET is the name before agent-sandbox.
       - AGENT_SANDBOX_SOCKET=${AGENT_SANDBOX_SOCKET-${AGENT_EXEC_SOCKET-/run/agent-sandbox/sandbox.sock}}
+      # Names this deployment to clients of the remote MCP endpoint.
+      - ENV=${ENV:-dev}
       # Browser-facing address for links in Agent answers.
       - QDASH_WEB_URL=${CLIENT_URL:-http://localhost:${QDASH_PORT:-${UI_PORT:-5714}}}
       # Pi hides models without a credential; the placeholder keeps keyless endpoints usable.
