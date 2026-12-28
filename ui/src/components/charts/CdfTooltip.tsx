@@ -1,7 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
-
-/** Distance in px between the crosshair and the tooltip, and from the top of the chart. */
-const GAP = 8;
+import { ChartTooltip } from "@/components/charts/ChartTooltip";
 
 interface CdfTooltipRow {
   id: string;
@@ -18,31 +15,10 @@ interface CdfTooltipProps {
   rows: readonly CdfTooltipRow[];
 }
 
-const clamp = (value: number, max: number) => Math.max(0, Math.min(value, max));
-
-/** Readout beside the crosshair, kept inside its positioned parent whatever its content. */
+/** Percentage each series holds at the hovered value. */
 export function CdfTooltip({ anchor, heading, rows }: CdfTooltipProps) {
-  const ref = useRef<HTMLDivElement>(null);
-
-  // Runs after every render, because the text decides the size. Setting the style directly
-  // places the tooltip before paint without a second render.
-  useLayoutEffect(() => {
-    const element = ref.current;
-    const parent = element?.parentElement;
-    if (!element || !parent) return;
-    const right = anchor + GAP;
-    const fitsRight = right + element.offsetWidth <= parent.clientWidth;
-    const left = fitsRight ? right : anchor - GAP - element.offsetWidth;
-    element.style.left = `${clamp(left, parent.clientWidth - element.offsetWidth)}px`;
-    element.style.top = `${clamp(GAP, parent.clientHeight - element.offsetHeight)}px`;
-  });
-
   return (
-    <div
-      ref={ref}
-      data-testid="cdf-tooltip"
-      className="pointer-events-none absolute z-10 max-h-full w-max max-w-[min(100%,20rem)] overflow-hidden rounded-box border border-base-300 bg-base-100 px-2 py-1.5 text-xs text-base-content shadow-sm"
-    >
+    <ChartTooltip anchor={anchor} testId="cdf-tooltip">
       <div className="flex flex-wrap justify-between gap-x-4">
         <span className="font-medium tabular-nums">{heading}</span>
         <span className="text-base-content/80">Cumulative %</span>
@@ -58,6 +34,6 @@ export function CdfTooltip({ anchor, heading, rows }: CdfTooltipProps) {
           <span className="ml-auto shrink-0 pl-4 tabular-nums">{percent.toFixed(1)}%</span>
         </div>
       ))}
-    </div>
+    </ChartTooltip>
   );
 }
