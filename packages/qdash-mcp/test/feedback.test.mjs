@@ -215,8 +215,9 @@ for (const enableWrites of [true, false]) {
     await withClient({ enableWrites }, async (client, give) => {
       assert.equal(await listsFeedback(client), false);
       const refused = await give();
-      assert.equal(refused.isError, true);
-      assert.match(textOf(refused), /turned off for this user in this project/);
+      assert.notEqual(refused.isError, true);
+      assert.match(textOf(refused), /not recorded: feedback is turned off for this user in this/);
+      assert.match(textOf(refused), /continue it, and do not call/);
       assert.equal(received.length, 0);
       // The mode is read again for each listing.
       mode = "ask";
@@ -501,12 +502,24 @@ test("a rate limit, a server error, and a dropped connection leave the session w
   }
 });
 
-test("a refusal the caller can act on stays an error", async () => {
+test("a report QDash does not allow is no error and uses up no report", async () => {
   answer = () => [403, { detail: "Insufficient permissions" }];
+  await withClient({}, async (_client, give) => {
+    for (let call = 0; call < 4; call += 1) {
+      const result = await give();
+      assert.notEqual(result.isError, true);
+      assert.match(textOf(result), /not recorded: QDash does not allow it for this user/);
+    }
+    assert.equal(received.length, 4);
+  });
+});
+
+test("a refusal the caller can act on stays an error", async () => {
+  answer = () => [422, { detail: "Invalid report" }];
   await withClient({}, async (_client, give) => {
     const result = await give();
     assert.equal(result.isError, true);
-    assert.match(textOf(result), /403/);
+    assert.match(textOf(result), /422/);
   });
 });
 

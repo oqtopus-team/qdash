@@ -407,7 +407,7 @@ export function registerFeedbackTool(pi: Pick<ExtensionAPI, "registerTool">): vo
     name: "qdash_give_feedback",
     label: "QDash Give Feedback",
     description: [
-      "Report a problem with QDash itself, or with these tools, to the people who maintain it. It opens a Forum thread the project's members can read. The user chose whether agents may post it, post it only after they approve it, or not at all.",
+      "Report a problem with QDash itself, or with these tools, to the people who maintain it. It opens a Forum thread the project's members can read, or adds to the one already open for the same problem. The user chose whether agents may post it, post it only after they approve it, or not at all.",
       "Use it when a tool fails unexpectedly, a capability you need is missing, a description or response misled you, or a workflow took needlessly many calls.",
       "Do not use it for routine tasks, normal hardware or calibration failures, or a problem you already reported in this session.",
       "Never include tokens, passwords, personal information, or measurement data: describe the problem in general terms.",
@@ -456,7 +456,9 @@ export function registerFeedbackTool(pi: Pick<ExtensionAPI, "registerTool">): vo
         return toTextToolResult(outcome.text, { recorded: false }, { tool: "qdash_give_feedback" });
       }
       const url = qdashWebUrl(client, forumPostPagePath(outcome.response.post_id));
-      return toTextToolResult(`Feedback recorded: ${url}\nContinue your task.`, outcome.response, {
+      const { deduplicated, occurrence_count: reports } = outcome.response;
+      const known = deduplicated ? ` (a known problem, now reported ${reports} times)` : "";
+      return toTextToolResult(`Feedback recorded: ${url}${known}\nContinue your task.`, outcome.response, {
         tool: "qdash_give_feedback",
         url,
       });

@@ -197,8 +197,29 @@ _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], Callable[[re.Match[str]], str]], 
         _keep_prefix,
     ),
 )
-# Provider API keys that carry no name before them, such as sk-... or sk-proj-....
-_BARE_KEY = re.compile(rf"{WORD_START}sk-[A-Za-z0-9_-]{{16,}}")
+# Vendor tokens that carry no name before them, known by their prefix, also inside a longer
+# identifier or right after a letter, and up to their last segment. Three prefixes also end ordinary
+# words: after a letter, sk- needs a long key mixing cases and digits (task-<hex ID> has none),
+# sk_test_ never counts, and hf_ needs a long first segment, a segment mixing letters and digits, or
+# hyphens and capitals (chf_sweep_result_01 has none).
+_BARE_KEY = re.compile(
+    r"(?<![A-Za-z0-9])(?:sk-[A-Za-z0-9_-]{16,}"
+    r"|[rs]k_test_[A-Za-z0-9]{16,}[A-Za-z0-9_-]*)"
+    r"|sk-(?:proj|ant|svcacct|or-v1)-[A-Za-z0-9_-]{16,}"
+    r"|sk-(?=[a-z0-9]*[A-Z])(?=[A-Z0-9]*[a-z])(?=[A-Za-z]*[0-9])[A-Za-z0-9]{32,}"
+    r"|[rs]k_live_[A-Za-z0-9]{16,}[A-Za-z0-9_-]*"
+    r"|hf_[A-Za-z0-9]{20,}[A-Za-z0-9_-]*"
+    r"|hf_(?=(?:[A-Za-z0-9]+[_-])*(?=[A-Za-z]*[0-9])(?=[0-9]*[A-Za-z])[A-Za-z0-9]{8}"
+    r"|[A-Za-z0-9_]*-[A-Za-z0-9_-]*[A-Z]|[a-z0-9_]*[A-Z][A-Za-z0-9_]*-"
+    r")[A-Za-z0-9_-]{20,}"
+    r"|gh[pousr]_[A-Za-z0-9]{20,}[A-Za-z0-9_-]*"
+    r"|github_pat_[A-Za-z0-9_]{20,}"
+    r"|glpat-[A-Za-z0-9_-]{16,}"
+    r"|AIza[A-Za-z0-9_-]{20,}"
+    r"|npm_[A-Za-z0-9]{20,}[A-Za-z0-9_-]*"
+    r"|xox[a-z]-[A-Za-z0-9-]{10,}"
+    r"|(?:AKIA|ASIA)[A-Z0-9]{16}"
+)
 # pi-qdash applies the same patterns before a value leaves a tool
 # (packages/pi-qdash/extensions/lib/query/credential-redaction.ts); the shared cases in
 # packages/pi-qdash/tests/fixtures/credential-redaction-cases.json keep them in step.

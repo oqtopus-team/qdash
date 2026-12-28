@@ -4,6 +4,10 @@ An agent that hits a QDash bug, a missing capability, or a confusing tool report
 ``POST /forum/agent-feedback``, and QDash opens one root thread in the reporter's project,
 under the system ``qdash`` author.
 
+While that thread is unresolved, further reports with the same fingerprint are added to it: its
+occurrence count goes up, and each of the first ``MAX_CONTEXT_REPLIES`` leaves a short reply. Once
+it is resolved or deleted, the next report opens a new thread.
+
 Each member decides for their own agents, per project, whether a report is taken
 (``agent_feedback_mode`` of their membership): ``off`` refuses it, ``ask`` takes it only when the
 client states that the user approved it, and ``auto`` takes it without. ``QDASH_MCP_FEEDBACK=0``
@@ -18,17 +22,20 @@ The report is the agent's text, so before it is stored:
   that reads a thread again when it is edited. The title is plain text everywhere it is shown,
   so it only loses its mentions.
 
-Plugin hooks such as Slack hear about the thread as about any other. In-app notifications,
-which fan out from mentions, are never sent. The thread keeps the reporter's ``user_id``, so the
-reporter can withdraw the report; nobody can edit its text (:meth:`ForumService.update_post`).
+Plugin hooks such as Slack hear about a new thread as about any other, and never about a report
+added to one. In-app notifications, which fan out from mentions, are never sent. The thread and
+the replies keep their reporter's ``user_id``, so the reporter can withdraw them; nobody can edit
+their text (:meth:`ForumService.update_post`).
 
-The rate limits are reserved before the thread is written, in one atomic update of the user's
-quota (:mod:`qdash.repository.agent_feedback_quota`), so concurrent reports cannot exceed them.
+The rate limits cover every report and are reserved before it is written, in one atomic update of
+the user's quota (:mod:`qdash.repository.agent_feedback_quota`), so concurrent reports cannot
+exceed them.
 """
 
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import re
 import unicodedata
@@ -52,6 +59,7 @@ from qdash.api.services.forum.agent_threads import (
 from qdash.api.services.forum.normalization import normalize_forum_status
 from qdash.api.services.forum.notifications import ForumNotifier
 from qdash.api.services.forum.numbering import next_thread_number
+from qdash.api.services.forum.responses import as_utc
 from qdash.api.services.triage_tool_trace import (
     BARE_VALUE,
     QUOTED_VALUE,
@@ -76,14 +84,16 @@ if TYPE_CHECKING:
 
     from fastapi import BackgroundTasks
 
-    from qdash.api.schemas.forum import AgentFeedbackCreate
+    from qdash.api.schemas.forum import AgentFeedbackCreate, AgentFeedbackSessionContext
     from qdash.datamodel.agent_feedback import AgentFeedbackMode
+
+logger = logging.getLogger(__name__)
 
 # The deployment's switch, which the MCP servers read too: 0 or false (any case) is off.
 FEEDBACK_ENV = "QDASH_MCP_FEEDBACK"
 # Default label keys applied when the project still has a live label with that key.
 FEEDBACK_LABELS = ("agent", "software")
-# Threads one user's agents may open in one project, per sliding window.
+# Reports one user's agents may make in one project, per sliding window.
 RATE_LIMITS = ((10, timedelta(hours=1)), (30, timedelta(days=1)))
 # Characters of the objective and of the problem that take part in the fingerprint: reports of
 # one problem agree on how they start more often than on how they end.
@@ -92,7 +102,23 @@ ATTRIBUTION = (
     "> QDash opened this thread for product feedback a user's agent reported. The text below is "
     "the agent's words."
 )
+REPLY_ATTRIBUTION = (
+    "> QDash added this reply for another report of this thread's problem, number {occurrence}. The "
+    "text below is the reporting agent's words."
+)
 SHORTENED = "(Shortened to fit a Forum post.)"
+# Repeated reports that leave a reply in the thread; later ones only count.
+MAX_CONTEXT_REPLIES = 5
+# Characters such a reply keeps of the problem and of the suggestion.
+MAX_REPLY_TEXT_CHARS = 500
+# Reporters, versions, clients, and tools a thread remembers, each.
+MAX_MERGED_VALUES = 20
+# Tries to open a thread while others report the same problem.
+_MAX_OPEN_ATTEMPTS = 20
+# How a session context names a tool the MCP server does not offer.
+REFUSED_TOOL = "(refused)"
+_CALL_SOURCES = {"mcp": "MCP", "code_mode": "Code Mode"}
+_TRUNCATED = {True: "yes", False: "no", None: "unknown"}
 
 # pi-qdash redacts a report the same way before its user reviews it
 # (packages/pi-qdash/extensions/lib/forum/feedback-redaction.ts); the shared cases in
@@ -121,14 +147,12 @@ _API_KEYS = tuple(
         rf"({_API_KEY}s\s*[:=]\s*){_ITEM}(?:(?:{_COMMA}|{_CONJUNCTION}){_ITEM})*",
     )
 )
-# Tokens recognizable without a name before them. QDash's own tools are named ``qdash_...``
-# too, in lower case without digits, so a QDash key must hold a digit or an upper-case letter.
+# QDash keys and JSON Web Tokens; ``sanitize`` replaces the tokens of other vendors. QDash's own
+# tools are named ``qdash_...`` too, in lower case without digits, so a QDash key must hold a digit
+# or an upper-case letter.
 _BARE_TOKEN = re.compile(
-    rf"{WORD_START}(?:"
+    r"(?:"
     r"qdash_(?=[A-Za-z0-9_-]*[A-Z0-9])[A-Za-z0-9_-]{16,}"
-    r"|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}"
-    r"|xox[a-z]-[A-Za-z0-9-]{10,}"
-    r"|(?:AKIA|ASIA)[A-Z0-9]{16}"
     r"|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*"
     r")"
 )
@@ -221,7 +245,10 @@ class AgentFeedbackForumService:
         secrets: Sequence[str] = (),
         background_tasks: BackgroundTasks | None = None,
     ) -> AgentFeedbackResponse:
-        """Open the thread of one report; *secrets* are values it must never store."""
+        """Record one report in a new thread, or in the one already open for its problem.
+
+        *secrets* are values it must never store.
+        """
         mode = self.effective_mode(project_id, user_id)
         if mode == "off":
             raise PermissionDeniedError("Agent feedback is turned off for you in this project")
@@ -235,7 +262,7 @@ class AgentFeedbackForumService:
                 "Agent feedback limit reached: 10 reports per hour and 30 per day in this project"
             )
         try:
-            post, feedback = self._open_thread(
+            post, feedback, deduplicated = self._record(
                 project_id=project_id,
                 user_id=user_id,
                 username=username,
@@ -244,24 +271,27 @@ class AgentFeedbackForumService:
         except Exception:
             self._quota.release(project_id, user_id, reservation)
             raise
-        self._notifier.post_created(
-            doc=post,
-            root_doc=None,
-            actor_username=AGENT_THREAD_AUTHOR,
-            background_tasks=background_tasks,
-        )
+        if not deduplicated:
+            self._notifier.post_created(
+                doc=post,
+                root_doc=None,
+                actor_username=AGENT_THREAD_AUTHOR,
+                background_tasks=background_tasks,
+            )
         return AgentFeedbackResponse(
             post_id=str(post.id),
             category=feedback.category,
             fingerprint=feedback.fingerprint,
             occurrence_count=feedback.occurrence_count,
             status=normalize_forum_status(post.status),
-            created_at=post.system_info.created_at,
+            created_at=as_utc(post.system_info.created_at),
+            deduplicated=deduplicated,
         )
 
-    def _open_thread(
+    def _record(
         self, *, project_id: str, user_id: str, username: str, report: AgentFeedbackCreate
-    ) -> tuple[ForumPostRecord, AgentFeedbackRecord]:
+    ) -> tuple[ForumPostRecord, AgentFeedbackRecord, bool]:
+        """The thread that holds *report*, its feedback, and whether it was open already."""
         timestamp = now()
         feedback = AgentFeedbackRecord(
             category=report.category,
@@ -278,7 +308,70 @@ class AgentFeedbackForumService:
             client_names=[report.client_name] if report.client_name is not None else [],
             related_tools=report.related_tools,
         )
-        post = ForumPostRecord(
+        post: ForumPostRecord | None = None
+        for _ in range(_MAX_OPEN_ATTEMPTS):
+            thread = self._posts.add_agent_feedback_occurrence(
+                project_id, feedback, max_values=MAX_MERGED_VALUES
+            )
+            if thread is not None and thread.agent_feedback is not None:
+                self._add_context_reply(
+                    thread, thread.agent_feedback.occurrence_count, user_id, username, report
+                )
+                return thread, thread.agent_feedback, True
+            if post is None:
+                post = self._new_thread(project_id, user_id, username, report, feedback)
+            if self._posts.insert_agent_feedback_thread(post):
+                return post, feedback, False
+        raise RuntimeError("Failed to open an agent feedback thread")
+
+    def _add_context_reply(
+        self,
+        thread: ForumPostRecord,
+        occurrence: int,
+        user_id: str,
+        username: str,
+        report: AgentFeedbackCreate,
+    ) -> None:
+        """Add what *report* says to *thread*, unless enough earlier reports did.
+
+        The occurrence is unique to the report, so concurrent ones cannot exceed the cap. The
+        report is counted by now: a reply that cannot be written does not fail it. A thread
+        deleted meanwhile archived its replies before this one existed, so they are archived again.
+        """
+        if occurrence - 1 > MAX_CONTEXT_REPLIES:
+            return
+        reply = ForumPostRecord(
+            project_id=thread.project_id,
+            number=thread.number,
+            category=thread.category,
+            user_id=user_id,
+            username=AGENT_THREAD_AUTHOR,
+            content=feedback_reply_content(report, username, occurrence),
+            labels=list(thread.labels),
+            status=thread.status,
+            chip_id=thread.chip_id,
+            target_type=thread.target_type,
+            target_id=thread.target_id,
+            cooldown_id=thread.cooldown_id,
+            assignee_username=thread.assignee_username,
+            parent_id=str(thread.id),
+        )
+        try:
+            self._posts.insert(reply)
+            if self._posts.find_live_thread(thread.project_id, str(thread.id)) is None:
+                self._posts.archive_live_replies(thread.project_id, str(thread.id))
+        except Exception:
+            logger.exception("Failed to add a reply to agent feedback thread %s", thread.id)
+
+    def _new_thread(
+        self,
+        project_id: str,
+        user_id: str,
+        username: str,
+        report: AgentFeedbackCreate,
+        feedback: AgentFeedbackRecord,
+    ) -> ForumPostRecord:
+        return ForumPostRecord(
             project_id=project_id,
             number=next_thread_number(project_id),
             category=active_category(project_id, (), categories=self._categories),
@@ -290,8 +383,6 @@ class AgentFeedbackForumService:
             status="open",
             agent_feedback=feedback,
         )
-        self._posts.insert(post)
-        return post, feedback
 
 
 def _redacted(request: AgentFeedbackCreate, secrets: Sequence[str]) -> AgentFeedbackCreate:
@@ -311,8 +402,27 @@ def _redacted(request: AgentFeedbackCreate, secrets: Sequence[str]) -> AgentFeed
             "client_name": clean(request.client_name),
             "mcp_version": clean(request.mcp_version),
             "environment": clean(request.environment),
+            "session_context": _redacted_context(request.session_context, secrets),
         }
     )
+
+
+def _redacted_context(
+    context: AgentFeedbackSessionContext | None, secrets: Sequence[str]
+) -> AgentFeedbackSessionContext | None:
+    """*context* without a credential in its only text, the tool names a caller may choose.
+
+    No tool's name holds one, so a name that does is recorded as refused, and no part of it.
+    """
+    if context is None:
+        return None
+    calls = [
+        call
+        if redact_feedback(call.tool, secrets) == call.tool
+        else call.model_copy(update={"tool": REFUSED_TOOL})
+        for call in context.recent_calls
+    ]
+    return context.model_copy(update={"recent_calls": calls})
 
 
 def feedback_title(report: AgentFeedbackCreate) -> str:
@@ -322,32 +432,70 @@ def feedback_title(report: AgentFeedbackCreate) -> str:
 
 
 def feedback_content(report: AgentFeedbackCreate, username: str) -> str:
-    """The thread body as Markdown of at most ``MAX_CONTENT_CHARS``; agent text is escaped.
-
-    The execution context is always kept. When the rest does not fit, the objective, the
-    problem, and the suggestion share the remaining room and are marked as shortened.
-    """
-
-    def cell(value: str | None) -> str:
-        return escape_inline(without_mentions(value or ""))
-
-    context = [
-        "| Field | Value |",
-        "| --- | --- |",
-        f"| Category | {cell(report.category)} |",
-        f"| Related tools | {', '.join(cell(tool) for tool in report.related_tools) or '-'} |",
-        f"| Client | {cell(report.client_name)} |",
-        f"| MCP version | {cell(report.mcp_version)} |",
-        f"| Environment | {cell(report.environment)} |",
-        f"| Reported by | {cell(username)} |",
-    ]
+    """The thread body as Markdown of at most ``MAX_CONTENT_CHARS``; agent text is escaped."""
     sections = [("Objective", report.objective), ("Problem", report.problem)]
     if report.suggestion is not None:
         sections.append(("Suggestion", report.suggestion))
+    return _content(ATTRIBUTION, sections, _execution_context(report, username))
+
+
+def feedback_reply_content(report: AgentFeedbackCreate, username: str, occurrence: int) -> str:
+    """The reply a repeated *report* leaves: what it adds to the thread, cut short, and its context."""
+    sections = [("Problem", bounded(report.problem, MAX_REPLY_TEXT_CHARS))]
+    if report.suggestion is not None:
+        sections.append(("Suggestion", bounded(report.suggestion, MAX_REPLY_TEXT_CHARS)))
+    return _content(
+        REPLY_ATTRIBUTION.format(occurrence=occurrence),
+        sections,
+        _execution_context(report, username),
+    )
+
+
+def _cell(value: str | None) -> str:
+    return escape_inline(without_mentions(value or ""))
+
+
+def _execution_context(report: AgentFeedbackCreate, username: str) -> list[str]:
+    """The Markdown lines on who reported from where, and on the session's latest tool calls."""
+    lines = [
+        "| Field | Value |",
+        "| --- | --- |",
+        f"| Category | {_cell(report.category)} |",
+        f"| Related tools | {', '.join(_cell(tool) for tool in report.related_tools) or '-'} |",
+        f"| Client | {_cell(report.client_name)} |",
+        f"| MCP version | {_cell(report.mcp_version)} |",
+        f"| Environment | {_cell(report.environment)} |",
+        f"| Reported by | {_cell(username)} |",
+    ]
+    if report.session_context is None:
+        return lines
+    lines += [
+        "",
+        "Tool calls of the session before the report, oldest first:",
+        "",
+        "| Tool | Source | Outcome | Duration | Response | Truncated | Retries |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for call in report.session_context.recent_calls:
+        outcome = f"{call.outcome} ({call.error_code})" if call.error_code else call.outcome
+        lines.append(
+            f"| {_cell(call.tool)} | {_CALL_SOURCES[call.source]} | {_cell(outcome)} "
+            f"| {call.duration_ms} ms | {call.response_bytes} B "
+            f"| {_TRUNCATED[call.truncated]} | {call.retry_count} |"
+        )
+    return lines
+
+
+def _content(attribution: str, sections: list[tuple[str, str]], context: list[str]) -> str:
+    """A post of *sections* and the *context*, of at most ``MAX_CONTENT_CHARS``.
+
+    The context is always kept. When the rest does not fit, the sections share the remaining
+    room and are marked as shortened.
+    """
     texts = [without_mentions(text) for _, text in sections]
 
     def assemble(blocks: list[str]) -> str:
-        lines = [ATTRIBUTION]
+        lines = [attribution]
         for (heading, _), block in zip(sections, blocks, strict=True):
             lines += ["", f"### {heading}", "", block]
         return "\n".join([*lines, "", "### Execution Context", "", *context]) + "\n"

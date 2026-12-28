@@ -14,10 +14,19 @@ function isEdited(createdAt: string, updatedAt: string): boolean {
   return Math.abs(new Date(updatedAt).getTime() - new Date(createdAt).getTime()) > 1000;
 }
 
+/** Whether `post` is a reply QDash wrote for an agent's report; its `user_id` is the reporter. */
+function isFeedbackReply(post: ForumPostResponse): boolean {
+  return (
+    post.username === "qdash" && !post.is_ai_reply && Boolean(post.parent_id) && !!post.user_id
+  );
+}
+
 /** A single thread post or reply, switching to an inline block editor while editing. */
 export function ForumPostBody({
   post,
   currentUsername,
+  currentUserId,
+  isOwner = false,
   canEdit: canEditOverride,
   onEdit,
   onDelete,
@@ -36,6 +45,9 @@ export function ForumPostBody({
 }: {
   post: ForumPostResponse;
   currentUsername?: string;
+  currentUserId?: string;
+  /** Whether the user owns the project, and may withdraw any agent report from it. */
+  isOwner?: boolean;
   canEdit?: boolean;
   onEdit: () => void;
   onDelete?: () => void;
@@ -55,6 +67,10 @@ export function ForumPostBody({
 }) {
   const canEdit = canEditOverride ?? currentUsername === post.username;
   const isAi = post.is_ai_reply || post.username === "qdash";
+  const showsEdit = canEdit && !isAi;
+  const showsDelete =
+    !!onDelete &&
+    (showsEdit || (isFeedbackReply(post) && (isOwner || post.user_id === currentUserId)));
 
   return (
     <div
@@ -75,22 +91,24 @@ export function ForumPostBody({
             <span className="text-xs italic text-base-content/30">(edited)</span>
           )}
         </div>
-        {canEdit && !editing && !isAi && (
+        {(showsEdit || showsDelete) && !editing && (
           <div className="flex items-center gap-1">
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  className="btn btn-ghost btn-sm btn-square text-base-content/40 hover:text-primary"
-                  onClick={onEdit}
-                  aria-label="Edit"
-                >
-                  <Pencil className="h-4 w-4" aria-hidden="true" />
-                </button>
-              </TooltipTrigger>
-              <TooltipContent>Edit</TooltipContent>
-            </Tooltip>
-            {onDelete && (
+            {showsEdit && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm btn-square text-base-content/40 hover:text-primary"
+                    onClick={onEdit}
+                    aria-label="Edit"
+                  >
+                    <Pencil className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent>Edit</TooltipContent>
+              </Tooltip>
+            )}
+            {showsDelete && (
               <Tooltip>
                 <TooltipTrigger asChild>
                   <button

@@ -57,6 +57,18 @@ export class StdioDiagnostics {
   write(text: string): void {
     this.#stderr.write(this.scrub(text));
   }
+
+  /**
+   * Write the JSON line of a tool call (telemetry.ts). Only the client's name, the one text in it
+   * that is not the server's own, is scrubbed: a short secret such as `0` would otherwise be
+   * replaced inside its numbers.
+   */
+  writeEvent(line: string): void {
+    const event = JSON.parse(line, (key, value: unknown) =>
+      key === "client_name" && typeof value === "string" ? this.scrub(value) : value,
+    ) as unknown;
+    this.#stderr.write(`${JSON.stringify(event)}\n`);
+  }
 }
 
 type ConsoleMethod = "log" | "info" | "debug" | "warn" | "error";

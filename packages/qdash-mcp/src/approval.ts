@@ -32,6 +32,8 @@ import { errorText } from "@oqtopus-team/pi-qdash/extensions/lib/connection/erro
 import type { QDashConnection } from "@oqtopus-team/pi-qdash/extensions/lib/connection/qdash-connection.ts";
 import { preApprovalProblems } from "@oqtopus-team/pi-qdash/extensions/lib/policy/agent-session-policy.ts";
 
+import { errorCodeOf, type ToolCallErrorCode } from "./telemetry.ts";
+
 /** What the user is asked to approve: one call, described by pi-qdash's review text. */
 export interface WriteApprovalRequest {
   readonly toolName: string;
@@ -52,7 +54,12 @@ export type ReviewedWrite =
       params: Record<string, unknown>;
       approval: HostWriteApproval;
     }
-  | { ok: false; message: string };
+  | {
+      ok: false;
+      message: string;
+      /** The category of the refusal, for telemetry. */
+      code: ToolCallErrorCode;
+    };
 
 /** Why a reviewed write was refused on a client that cannot ask its user. */
 export function elicitationRequiredMessage(toolName: string): string {
@@ -71,8 +78,8 @@ function deepFrozen<T>(value: T): T {
   return value;
 }
 
-function refused(message: string): ReviewedWrite {
-  return { ok: false, message };
+function refused(message: string, code: ToolCallErrorCode): ReviewedWrite {
+  return { ok: false, message, code };
 }
 
 /**
@@ -92,12 +99,13 @@ export async function approveReviewedWrite(
 ): Promise<ReviewedWrite> {
   const { signal } = options;
   const canonical = canonicalArgs(params);
-  if (canonical === undefined) return refused(unserializableArgsMessage(toolName));
+  if (canonical === undefined)
+    return refused(unserializableArgsMessage(toolName), "validation_error");
   const problems = preApprovalProblems(toolName, JSON.parse(canonical));
-  if (problems) return refused(problems);
+  if (problems) return refused(problems, "validation_error");
   // Checked before any plan is fetched: a client that cannot ask costs QDash nothing.
-  if (!options.approve) return refused(elicitationRequiredMessage(toolName));
-  if (signal?.aborted) return refused(cancelledApprovalMessage(toolName));
+  if (!options.approve) return refused(elicitationRequiredMessage(toolName), "not_approved");
+  if (signal?.aborted) return refused(cancelledApprovalMessage(toolName), "cancelled");
 
   let preview: ApprovalPreview | undefined;
   if (needsApprovalPreview(toolName, JSON.parse(canonical))) {
@@ -109,19 +117,22 @@ export async function approveReviewedWrite(
       );
       preview = deepFrozen(structuredClone(fetched));
     } catch (error) {
-      return refused(`${toolName} was not run: ${errorText(error)}`);
+      return refused(`${toolName} was not run: ${errorText(error)}`, errorCodeOf(error, signal));
     }
   }
-  if (signal?.aborted) return refused(cancelledApprovalMessage(toolName));
+  if (signal?.aborted) return refused(cancelledApprovalMessage(toolName), "cancelled");
 
   const decision = await options.approve({
     toolName,
     message: gateDialogMessage(toolName, canonical, preview),
     ...(signal ? { signal } : {}),
   });
-  if (signal?.aborted) return refused(cancelledApprovalMessage(toolName));
+  if (signal?.aborted) return refused(cancelledApprovalMessage(toolName), "cancelled");
   if (!decision.approved) {
-    return refused(`${toolName} was not run: the user did not approve it (${decision.reason}).`);
+    return refused(
+      `${toolName} was not run: the user did not approve it (${decision.reason}).`,
+      "not_approved",
+    );
   }
   return {
     ok: true,

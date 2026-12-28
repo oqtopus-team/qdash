@@ -186,6 +186,16 @@ class ForumPostDocument(Document):
             ),
         ),
     ]
+    agent_feedback_key: Annotated[
+        str | None,
+        Field(
+            default=None,
+            description=(
+                "The fingerprint of agent_feedback while this thread is unresolved and not "
+                "deleted, else None. Unique in the project: one thread collects the reports."
+            ),
+        ),
+    ]
     system_info: Annotated[
         SystemInfoModel, Field(default_factory=SystemInfoModel, description="System timestamps")
     ]
@@ -298,6 +308,12 @@ class ForumPostDocument(Document):
                 ],
                 name="project_agent_feedback_status_deleted_idx",
                 partialFilterExpression={"agent_feedback.fingerprint": {"$type": "string"}},
+            ),
+            IndexModel(
+                [("project_id", ASCENDING), ("agent_feedback_key", ASCENDING)],
+                unique=True,
+                name="project_agent_feedback_key_unique_idx",
+                partialFilterExpression={"agent_feedback_key": {"$type": "string"}},
             ),
         ]
 

@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { AXIOS_INSTANCE } from "@/lib/api/custom-instance";
 import { renderWithRouter } from "@/test/router";
 
 import { ForumPageContent } from "../ForumPageContent";
@@ -78,11 +79,13 @@ describe("ForumPageContent status switch", () => {
     );
   });
 
-  it("selects All from the URL and clears the status filter", () => {
+  it("selects All from the URL and asks for every status", () => {
     renderWithRouter(<ForumPageContent />, { url: "/forum?forum_status=all" });
 
     expect(screen.getByRole("tab", { selected: true }).textContent).toBe("All7");
-    expect(mocks.listParams[mocks.listParams.length - 1]?.status).toBeNull();
+    const params = mocks.listParams[mocks.listParams.length - 1];
+    // A null would be left out of the request, and the API lists open threads by default.
+    expect(AXIOS_INSTANCE.getUri({ url: "/forum/posts", params })).toContain("status=all");
   });
 
   it("hides the count badge while the list loads", () => {

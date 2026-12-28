@@ -15,6 +15,7 @@ import {
   type ForumLabelDefinition,
 } from "./categories";
 import { ForumLabelBadge } from "./ForumLabelBadge";
+import { ForumOccurrenceBadge } from "./ForumOccurrenceBadge";
 import { formatTargetLabel, postTargetContext } from "./forumTargets";
 
 function taskStatusClass(status: string): string {
@@ -81,6 +82,7 @@ export function ForumThreadCard({
             </div>
 
             <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+              <ForumOccurrenceBadge post={post} />
               <span
                 className={`badge badge-sm gap-1 ${category.badgeClass}`}
                 title={category.label}
