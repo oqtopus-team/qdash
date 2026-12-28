@@ -154,6 +154,7 @@ lock shared by the repository's linked worktrees, so full checks take turns; cal
 - Docs dev server: `mise run docs`
 - Docs build: `mise run build-docs` (Nimbus on Astro; needs Node.js 22.23.4 or later, provided by mise)
 - Docs checks: `mise run check-docs` (Nimbus check, lint, and type check after a build), `mise run check-docs-links`, `mise run check-docs-mermaid`
+- GitHub Actions workflow checks (host mise, GitHub API): `mise run check-actions` (lint workflows and verify `actions.lock`), `mise run update-actions-lock` (regenerate `.github/workflows/actions.lock` after changing a `uses:` line)
 - Optional local CodeQL (GitHub Code Quality) check, when the `codeql` CLI bundle is on `PATH`: `mise run code-quality-local`
 
 ## Plugin Compatibility Guardrails

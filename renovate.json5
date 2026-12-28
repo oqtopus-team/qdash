@@ -22,7 +22,7 @@
   ],
   constraints: {
     // The gh-actions-lock release that regenerates .github/workflows/actions.lock. Keep it in
-    // step with GH_ACTIONS_LOCK_VERSION in .github/workflows/arbitre.yml, which verifies it.
+    // step with github:github/gh-actions-lock in mise.toml, which verifies it in CI.
     ghActionsLock: "v0.5.1",
   },
   minimumReleaseAge: "3 days",

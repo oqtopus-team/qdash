@@ -11,6 +11,8 @@ on:
       - "action.yaml"
       - "**/action.yml"
       - "**/action.yaml"
+      - "mise.toml"
+      - "mise.lock"
   pull_request:
     branches:
       - main
@@ -21,6 +23,8 @@ on:
       - "action.yaml"
       - "**/action.yml"
       - "**/action.yaml"
+      - "mise.toml"
+      - "mise.lock"
   workflow_dispatch:
 
 permissions: {}
@@ -28,6 +32,13 @@ permissions: {}
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
+
+env:
+  # The same release as min_version in mise.toml. Each job installs only the tools it names, at the
+  # versions in mise.lock, and adds their directories to PATH. env and add_shims_to_path stay off:
+  # both apply the [env] of mise.toml, which fails without the Python of mise.toml and would
+  # replace the UV_PYTHON of a job.
+  MISE_VERSION: "2026.11.15"
 
 jobs:
   arbitre:
@@ -41,49 +52,33 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install verified arbitre
-        shell: bash
-        env:
-          ARBITRE_SHA256: 158fc62366da34cf3461e2b606ca64026c62bbc1c85b2e4b97d31a64ed9a13e9
-          ARBITRE_VERSION: 3.1.0
+      - name: Install arbitre and gh-actions-lock
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: --locked github:jdx/arbitre github:github/gh-actions-lock
+          env: false
+          add_shims_to_path: false
+
+      - name: Add the tools to PATH
+        id: tools
         run: |
-          install_dir="${RUNNER_TEMP}/arbitre"
-          archive="${RUNNER_TEMP}/arbitre.tar.gz"
-          mkdir -p "${install_dir}"
-          curl --fail --location --silent --show-error \
-            --output "${archive}" \
-            "https://github.com/jdx/arbitre/releases/download/v${ARBITRE_VERSION}/arbitre_${ARBITRE_VERSION}_linux_amd64.tar.gz"
-          echo "${ARBITRE_SHA256}  ${archive}" | sha256sum --check -
-          tar -xzf "${archive}" -C "${install_dir}"
+          mise bin-paths >> "$GITHUB_PATH"
+          arbitre="$(mise which arbitre)"
+          echo "arbitre=${arbitre}" >> "$GITHUB_OUTPUT"
 
       # Checks the workflows, composite actions, Dependabot configuration and
       # .github/workflows/actions.lock.
       - name: Lint GitHub Actions workflows
         uses: jdx/arbitre@e96132ce6c8d7f0053b56b652f86d8b5ae3e8ef5 # v3.1.0
         with:
-          executable: ${{ runner.temp }}/arbitre/arbitre
-
-      # Keep the version in step with constraints.ghActionsLock in renovate.json5.
-      - name: Install verified gh-actions-lock
-        shell: bash
-        env:
-          GH_ACTIONS_LOCK_SHA256: 94009f287cfcc046ff371824824c203a8a44c981ca2dac344052744897c29c3a
-          GH_ACTIONS_LOCK_VERSION: 0.5.1
-        run: |
-          install_dir="${RUNNER_TEMP}/gh-actions-lock"
-          binary="${install_dir}/gh-actions-lock"
-          mkdir -p "${install_dir}"
-          curl --fail --location --silent --show-error \
-            --output "${binary}" \
-            "https://github.com/github/gh-actions-lock/releases/download/v${GH_ACTIONS_LOCK_VERSION}/linux-amd64"
-          echo "${GH_ACTIONS_LOCK_SHA256}  ${binary}" | sha256sum --check -
-          chmod +x "${binary}"
+          executable: ${{ steps.tools.outputs.arbitre }}
 
       # Frozen check: fails when actions.lock is missing an entry or a pinned
       # commit no longer matches its ref. Regenerate it with
-      # `gh actions-lock --no-narrow`, which keeps the commit pins of `uses:` lines.
+      # `mise run update-actions-lock`, which keeps the commit pins of `uses:` lines.
       - name: Verify actions.lock
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: '"${RUNNER_TEMP}/gh-actions-lock/gh-actions-lock" --verify --no-interactive'
+        run: gh-actions-lock --verify --no-interactive

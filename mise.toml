@@ -2,6 +2,10 @@
 # releases from the URLs and checksums in mise.lock. The DevContainer (.devcontainer/Dockerfile)
 # remains supported; tests/scripts/test_tool_versions.py keeps the Dockerfile and package.json
 # pins equal to the versions below.
+
+# The oldest mise tested with this file. MISE_VERSION of the CI workflows is the same release.
+min_version = "2026.11.15"
+
 [tools]
 python = "3.11.14"
 node = "26.15.1"
@@ -25,6 +29,11 @@ trufflehog = "3.95.3"
 # The static musl builds on Linux, as .devcontainer/install-lychee.sh installs: the glibc builds
 # need glibc 2.39 or later.
 "github:lycheeverse/lychee" = { version = "0.24.2", version_prefix = "lychee-v", platforms = { linux-x64 = { asset_pattern = "lychee-x86_64-unknown-linux-musl.tar.gz" }, linux-arm64 = { asset_pattern = "lychee-aarch64-unknown-linux-musl.tar.gz" } } }
+# mise run check-actions lints the workflows with arbitre and verifies actions.lock with
+# gh-actions-lock, which publishes bare binaries named after the platform. Keep gh-actions-lock in
+# step with constraints.ghActionsLock in renovate.json5, and arbitre with the jdx/arbitre action.
+"github:jdx/arbitre" = "3.1.0"
+"github:github/gh-actions-lock" = { version = "0.5.1", bin = "gh-actions-lock" }
 
 [settings]
 lockfile = true
@@ -245,6 +254,25 @@ run = "./scripts/ci.sh lint-ts"
 [tasks.lint-dockerfiles]
 description = "Lint every tracked Dockerfile with hadolint"
 run = "./scripts/ci.sh lint-dockerfiles"
+
+# arbitre checks the shell scripts of the workflows when shellcheck works, as on the CI runners. A
+# mise shim of a shellcheck that this file does not pin would make it fail instead.
+[tasks.check-actions]
+description = "Lint the GitHub Actions workflows and verify actions.lock (GitHub API)"
+run = """
+set -e
+if shellcheck --version >/dev/null 2>&1; then
+  arbitre
+else
+  echo "shellcheck is not available: skipping the shell scripts of the workflows" >&2
+  arbitre --shellcheck=
+fi
+gh-actions-lock --verify --no-interactive
+"""
+
+[tasks.update-actions-lock]
+description = "Update .github/workflows/actions.lock after changing a uses: line (GitHub API)"
+run = "gh-actions-lock --no-narrow"
 
 [tasks.knip]
 description = "Check for unused exports, dependencies, and files in the UI"

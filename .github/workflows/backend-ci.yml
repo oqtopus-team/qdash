@@ -46,6 +46,7 @@ on:
       - "pyproject.toml"
       - "uv.lock"
       - "mise.toml"
+      - "mise.lock"
       - "compose.yaml"
       - "deploy/compose.yaml"
       - "deploy/compose.build.yaml"
@@ -104,6 +105,7 @@ on:
       - "pyproject.toml"
       - "uv.lock"
       - "mise.toml"
+      - "mise.lock"
       - "compose.yaml"
       - "deploy/compose.yaml"
       - "deploy/compose.build.yaml"
@@ -127,6 +129,11 @@ concurrency:
 
 env:
   NODE_OPTIONS: --use-system-ca
+  # The same release as min_version in mise.toml. Each job installs only the tools it names, at the
+  # versions in mise.lock, and adds their directories to PATH. env and add_shims_to_path stay off:
+  # both apply the [env] of mise.toml, which fails without the Python of mise.toml and would
+  # replace the UV_PYTHON of a job.
+  MISE_VERSION: "2026.11.15"
 
 jobs:
   lint:
@@ -139,12 +146,25 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+      # ci-lint regenerates qdash.sdk._generated with the pinned Fern CLI (npx) and its
+      # generator image (Docker, preinstalled on the runner) to check it is fresh.
+      - name: Install uv and Node.js
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: "latest"
-          enable-cache: true
-          cache-dependency-glob: "**/uv.lock"
+          version: ${{ env.MISE_VERSION }}
+          install_args: --locked github:astral-sh/uv node
+          env: false
+          add_shims_to_path: false
+
+      - name: Add the tools to PATH
+        run: mise bin-paths >> "$GITHUB_PATH"
+
+      - name: Cache uv packages
+        id: uv-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ runner.os }}-all-3.11-${{ hashFiles('uv.lock') }}
 
       - name: Set up Python
         run: uv python install 3.11
@@ -152,12 +172,10 @@ jobs:
       - name: Install dependencies
         run: uv sync --all-packages --all-groups --all-extras
 
-      # ci-lint regenerates qdash.sdk._generated with the pinned Fern CLI (npx) and its
-      # generator image (Docker, preinstalled on the runner) to check it is fresh.
-      - name: Set up Node.js
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: 24
+      # Save only the wheels built from source; the others download again quickly.
+      - name: Prune the uv cache
+        if: steps.uv-cache.outputs.cache-hit != 'true'
+        run: uv cache prune --ci
 
       - name: Run lint check
         run: ./scripts/ci.sh ci-lint
@@ -178,17 +196,33 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: "latest"
-          enable-cache: true
-          cache-dependency-glob: "**/uv.lock"
+          version: ${{ env.MISE_VERSION }}
+          install_args: --locked github:astral-sh/uv
+          env: false
+          add_shims_to_path: false
+
+      - name: Add the tools to PATH
+        run: mise bin-paths >> "$GITHUB_PATH"
+
+      - name: Cache uv packages
+        id: uv-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ runner.os }}-all-3.11-${{ hashFiles('uv.lock') }}
 
       - name: Set up Python
         run: uv python install 3.11
 
       - name: Install dependencies
         run: uv sync --all-packages --all-groups --all-extras
+
+      # Save only the wheels built from source; the others download again quickly.
+      - name: Prune the uv cache
+        if: steps.uv-cache.outputs.cache-hit != 'true'
+        run: uv cache prune --ci
 
       - name: Run type check
         run: ./scripts/ci.sh ci-typecheck
@@ -223,17 +257,37 @@ jobs:
         run: python3 scripts/ci_test_plan.py
 
       - name: Install uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: "latest"
-          enable-cache: true
-          cache-dependency-glob: "**/uv.lock"
+          version: ${{ env.MISE_VERSION }}
+          install_args: --locked github:astral-sh/uv
+          env: false
+          add_shims_to_path: false
+
+      - name: Add the tools to PATH
+        run: mise bin-paths >> "$GITHUB_PATH"
+
+      - name: Cache uv packages
+        id: uv-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ runner.os }}-all-${{ matrix.python-version }}-${{ hashFiles('uv.lock') }}
 
       - name: Set up Python ${{ matrix.python-version }}
         run: uv python install ${{ matrix.python-version }}
 
       - name: Install dependencies
         run: uv sync --all-packages --all-groups --all-extras
+
+      # Save only the wheels built from source; the others download again quickly.
+      - name: Prune the uv cache
+        if: steps.uv-cache.outputs.cache-hit != 'true'
+        run: uv cache prune --ci
+
+      - name: Verify the matrix Python
+        shell: bash
+        run: uv run --no-sync python --version | grep -F "Python ${UV_PYTHON}."
 
       # Only shard 1 runs the proxy tests (scripts/pytest_shard.py keeps them there).
       # Use the Caddy release in the final stage of the deployed UI image.
@@ -348,11 +402,22 @@ jobs:
         run: python3 scripts/ci_test_plan.py
 
       - name: Install uv
-        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          version: "latest"
-          enable-cache: true
-          cache-dependency-glob: "**/uv.lock"
+          version: ${{ env.MISE_VERSION }}
+          install_args: --locked github:astral-sh/uv
+          env: false
+          add_shims_to_path: false
+
+      - name: Add the tools to PATH
+        run: mise bin-paths >> "$GITHUB_PATH"
+
+      - name: Cache uv packages
+        id: uv-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/uv
+          key: uv-${{ runner.os }}-core-3.11-${{ hashFiles('uv.lock') }}
 
       - name: Set up Python
         run: uv python install 3.11
@@ -360,6 +425,11 @@ jobs:
       # No --all-extras: the qubex extras are what install the qubex and qxcore libraries.
       - name: Install dependencies
         run: uv sync --all-packages --all-groups
+
+      # Save only the wheels built from source; the others download again quickly.
+      - name: Prune the uv cache
+        if: steps.uv-cache.outputs.cache-hit != 'true'
+        run: uv cache prune --ci
 
       - name: Uninstall the Qubex plugins
         run: uv pip uninstall qdash-qubex qdash-qubex-emulator
