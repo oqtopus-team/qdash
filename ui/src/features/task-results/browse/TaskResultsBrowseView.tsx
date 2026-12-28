@@ -75,15 +75,14 @@ export function TaskResultsBrowseView({ selectedTaskId, onSelect }: TaskResultsB
 
   return (
     <section aria-label="Compact preview" className="flex min-h-0 flex-1 flex-col">
-      <BrowseFilterBar live={live} hasFilters={hasFilters} />
-      <BrowseStatusBar
-        index={index}
-        criteria={criteria}
-        onChange={live.update}
-        onRefresh={refresh}
-        autoUpdate={autoUpdate}
-        onAutoUpdateChange={setAutoUpdate}
-      />
+      <BrowseFilterBar live={live} hasFilters={hasFilters} statusCounts={index.statusCounts}>
+        <BrowseStatusBar
+          index={index}
+          onRefresh={refresh}
+          autoUpdate={autoUpdate}
+          onAutoUpdateChange={setAutoUpdate}
+        />
+      </BrowseFilterBar>
 
       {index.isRefreshError && (
         <RefreshErrorAlert
