@@ -48,8 +48,9 @@ esac
 """
 
 
-RESTORE_SIGINT = (
-    "import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL);"
+RESTORE_SIGNALS = (
+    "import os, signal, sys;"
+    "[signal.signal(sig, signal.SIG_DFL) for sig in (signal.SIGHUP, signal.SIGINT)];"
     "os.execv(sys.argv[1], sys.argv[1:])"
 )
 
@@ -466,7 +467,7 @@ def start(sandbox: Sandbox, tmp_path: Path) -> Iterator[Callable[[str], subproce
         process = subprocess.Popen(  # noqa: S603 - the repository's own script with stub tools
             # A shell cannot trap a signal that is ignored when it starts, as nohup or a CI runner
             # may.
-            [sys.executable, "-c", RESTORE_SIGINT, "/bin/bash", "scripts/ci.sh", task],
+            [sys.executable, "-c", RESTORE_SIGNALS, "/bin/bash", "scripts/ci.sh", task],
             cwd=sandbox.root,
             env={
                 "PATH": f"{sandbox.root.parent / 'bin'}:/usr/bin:/bin",
@@ -485,11 +486,14 @@ def start(sandbox: Sandbox, tmp_path: Path) -> Iterator[Callable[[str], subproce
     yield start
     for process in processes:
         for pid in _group(process.pid):
-            os.kill(pid, signal.SIGKILL)
+            with suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
         process.wait()
 
 
-@pytest.mark.parametrize(("sent", "status"), [(signal.SIGINT, 130), (signal.SIGTERM, 143)])
+@pytest.mark.parametrize(
+    ("sent", "status"), [(signal.SIGHUP, 129), (signal.SIGINT, 130), (signal.SIGTERM, 143)]
+)
 @pytest.mark.parametrize(("task", "commands"), [("check-lanes", 5), ("ci-ui", 2), ("knip", 1)])
 def test_a_signal_stops_the_jobs_but_no_sibling(
     sandbox: Sandbox,
@@ -528,6 +532,54 @@ def test_ctrl_c_stops_every_job(
     os.killpg(process.pid, signal.SIGINT)
 
     assert process.wait(timeout=30) == 130
+    _wait_until(lambda: not _group(process.pid))
+    assert list((tmp_path / "tmp").iterdir()) == []
+
+
+def _family(cleanup: float) -> str:
+    """A tool that starts a copy of itself; each takes `cleanup` seconds to end after SIGTERM."""
+    return f"""#!/bin/sh
+name=child
+trap 'echo "stopping $name" >>"$LOG"; /bin/sleep {cleanup}; echo "end $name" >>"$LOG"; exit' TERM
+if [ "$1" != child ]; then
+  name=parent
+  "$0" child &
+fi
+echo "start $name" >>"$LOG"
+while :; do /bin/sleep 0.05; done
+"""
+
+
+# Each generation has five seconds to clean up, however long its children took.
+@pytest.mark.parametrize("cleanup", [0.5, 3])
+def test_a_process_is_stopped_only_after_its_children_ended(
+    sandbox: Sandbox, start: Callable[[str], subprocess.Popen[bytes]], cleanup: float
+) -> None:
+    # macOS may hang up the whole group, siblings included, when an orphan ends while other
+    # members are paused. It does so only in the session of launchd, so this checks the order.
+    (sandbox.root.parent / "bin/bun").write_text(_family(cleanup))
+    process = start("knip")
+    _wait_until(lambda: len(sandbox.commands()) >= 2)
+    process.send_signal(signal.SIGTERM)
+
+    assert process.wait(timeout=30) == 143
+    assert [event for event in sandbox.events() if event.startswith("end ")] == [
+        "end child",
+        "end parent",
+    ]
+
+
+def test_a_hangup_of_the_group_does_not_interrupt_the_stop(
+    sandbox: Sandbox, tmp_path: Path, start: Callable[[str], subprocess.Popen[bytes]]
+) -> None:
+    (sandbox.root.parent / "bin/bun").write_text(_family(0.5))
+    process = start("knip")
+    _wait_until(lambda: len(sandbox.commands()) >= 2)
+    process.send_signal(signal.SIGTERM)
+    _wait_until(lambda: "stopping child" in sandbox.events())
+    os.killpg(process.pid, signal.SIGHUP)
+
+    assert process.wait(timeout=30) == 143
     _wait_until(lambda: not _group(process.pid))
     assert list((tmp_path / "tmp").iterdir()) == []
 

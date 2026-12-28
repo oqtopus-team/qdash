@@ -234,55 +234,69 @@ run_job() {
 
 # --- Stopping jobs ---
 
-# Prints the parent and the ID of every process. The DevContainer has no ps, but Linux has /proc,
-# where a process that ends meanwhile only makes grep fail.
+# Prints the parent and the ID of every process that has not ended; a stopped parent leaves its
+# ended children behind as zombies. The DevContainer has no ps, but Linux has /proc, where a
+# process that ends meanwhile only makes grep fail.
 process_parents() {
   if [ -r /proc/self/status ]; then
-    { grep -Hs '^PPid:' /proc/[0-9]*/status || true; } \
-      | sed -E 's#^/proc/([0-9]+)/status:PPid:[[:space:]]*([0-9]+)$#\2 \1#'
+    { grep -EHs '^(State|PPid):' /proc/[0-9]*/status || true; } \
+      | awk -F '[/: \t]+' '
+          $5 == "State" { state = $6 }
+          $5 == "PPid" && state !~ /^[ZX]/ { print $6, $3 }'
   else
-    ps -A -o ppid=,pid=
+    ps -A -o ppid=,pid=,stat= | awk '$3 !~ /^Z/ { print $1, $2 }'
   fi
 }
 
 # Terminates processes and all their descendants, and nothing else in the process group. Each
 # generation is paused before its children are listed, so none can start a process unseen.
+#
+# The deepest generation is terminated first, and its parents only after it ended, so no process
+# loses its parent while others are paused. (On macOS, SIGTERM ends even a paused process.) Otherwise
+# macOS may send SIGHUP to the whole process group: in the session of launchd, where CI runners
+# start their commands, it takes a group for orphaned once enough members adopted by launchd ended,
+# and hangs up an orphaned group that has a stopped member.
+#
+# Each generation has at least 5 seconds to clean up, or 2 once one had to be killed.
 stop_tree() {
-  local tree="" generation="$*" tries
+  local generations=() generation="$*" grace=5 deadline
   while [ -n "$generation" ]; do
     # shellcheck disable=SC2086 # A list of process IDs, here and below.
     kill -STOP $generation 2>/dev/null || true
-    tree="$generation $tree"
+    generations=("$generation" ${generations[@]+"${generations[@]}"})
     generation="$(process_parents \
       | awk -v parents=" $generation " 'index(parents, " " $1 " ") { printf "%s ", $2 }')"
   done
-  # shellcheck disable=SC2086
-  kill -TERM $tree 2>/dev/null || true
-  # shellcheck disable=SC2086
-  kill -CONT $tree 2>/dev/null || true
-  for ((tries = 0; tries < 50; tries++)); do
+  for generation in "${generations[@]}"; do
     # shellcheck disable=SC2086
-    any_alive $tree || return 0
-    sleep 0.1
+    kill -TERM $generation 2>/dev/null || true
+    # shellcheck disable=SC2086
+    kill -CONT $generation 2>/dev/null || true
+    deadline=$((SECONDS + grace))
+    while any_alive "$generation"; do
+      # SECONDS counts whole seconds, so -ge could cut the last one short.
+      if [ "$SECONDS" -gt "$deadline" ]; then
+        # shellcheck disable=SC2086
+        kill -KILL $generation 2>/dev/null || true
+        grace=2
+        break
+      fi
+      sleep 0.05
+    done
   done
-  # shellcheck disable=SC2086
-  kill -KILL $tree 2>/dev/null || true
 }
 
+# Whether any process of a space-separated list has not ended.
 any_alive() {
-  local pid
-  for pid in "$@"; do
-    if kill -0 "$pid" 2>/dev/null; then
-      return 0
-    fi
-  done
-  return 1
+  [ -n "$(process_parents | awk -v pids=" $1 " 'index(pids, " " $2 " ")')" ]
 }
 
 # Ends this shell on a signal together with the background jobs it started.
 stop() {
   local children
-  trap '' INT TERM
+  # On Ctrl-C every ci.sh process of the group stops its jobs at once, and tools end in any order,
+  # so macOS may still send the SIGHUP described above. The commands below ignore it as well.
+  trap '' HUP INT TERM
   # The IDs come one per line; stop_tree expects spaces between them.
   children="$(jobs -pr | tr '\n' ' ')"
   children="${children% }"
@@ -292,6 +306,7 @@ stop() {
 
 # Subshells drop the traps of their parent, so one that starts jobs calls this again.
 stop_jobs_on_signals() {
+  trap 'stop 129' HUP
   trap 'stop 130' INT
   trap 'stop 143' TERM
 }
