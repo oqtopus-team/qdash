@@ -17,6 +17,10 @@
   setting the variable in ``.env``, even to the legacy path, keeps them where they are. A
   ``QDASH_HOME`` outside the project directory places the defaults there on purpose, so the
   project's legacy directories are not checked.
+- ``MONGO_DATA_PATH`` or ``POSTGRES_DATA_PATH`` naming the project's legacy ``./mongo_data/data/db``,
+  ``./mongo_data``, or ``./postgres_data`` while that directory is absent or empty and
+  ``data/mongo/db`` or ``data/postgres`` holds files, as an interrupted migration leaves them. The
+  stack would start an empty database beside the real one.
 - MongoDB files directly in ``data/mongo``, where development builds before 1.13.0 kept them, while
   ``MONGO_DATA_PATH`` is unset and ``data/mongo/db``, which Compose mounts, is absent or empty.
 - A Compose home, ``QDASH_HOME`` or else the project directory, that is the home of a native
@@ -467,10 +471,49 @@ LEGACY_LAYOUT_MESSAGE = (
     "These directories of the layout before data/ still hold files, but Compose now mounts "
     "the new default, which is absent or empty, so QDash would start without them:\n"
     "{findings}\n"
+    "{move}\n"
+    "Or keep a directory where it is by setting its variable in .env, for example {example}."
+)
+
+
+MOVE_BY_SCRIPT = (
     "Move them to the new layout with the stack stopped (docker compose down):\n"
     "  bash scripts/migrate-layout.sh --dry-run\n"
-    "  bash scripts/migrate-layout.sh --execute   # or: task migrate-layout -- --execute\n"
-    "Or keep a directory where it is by setting its variable in .env, for example {example}."
+    "  bash scripts/migrate-layout.sh --execute   # or: task migrate-layout -- --execute"
+)
+MOVE_BY_HAND = (
+    "Move them to the new layout by hand with the stack stopped (docker compose down). Do not run "
+    "scripts/migrate-layout.sh: it could point MONGO_DATA_PATH at ./data/mongo/db, which is, or "
+    "may be, the database of a native qdash server start instance."
+)
+DATABASE_VARIABLES = frozenset({"MONGO_DATA_PATH", "POSTGRES_DATA_PATH"})
+SPLIT_DATABASE_MESSAGE = (
+    "{name}={value} names {configured}, which is absent or empty, while {target} {state}. Docker "
+    "Compose would start an empty database in {configured} and leave {target} unused. {remedy}"
+)
+STOP_STACK = "Stop the stack (docker compose --profile '*' down), then "
+MIGRATE_COMMAND = "bash scripts/migrate-layout.sh --execute"
+FILE_REMEDY = STOP_STACK + "set {name}={target} in {env_file} before deploying."
+MIGRATE_REMEDY = (
+    STOP_STACK + "finish the migration with " + MIGRATE_COMMAND + ", or set {name}={target} in "
+    "{env_file}, before deploying."
+)
+# The shell wins over the env files, and migrate-layout.sh refuses a legacy path it exports.
+SHELL_REMEDY = (
+    STOP_STACK + "run unset {name}, because the shell exports it and wins over {env_file}, and set "
+    "{name}={target} in {env_file} before deploying. To keep it in the shell, export "
+    "{name}={target} there instead."
+)
+SHELL_MIGRATE_REMEDY = (
+    " Only after that, run " + MIGRATE_COMMAND + " to move any other directories; it refuses while "
+    "the shell exports the legacy path."
+)
+UNKNOWN_OWNER_REMEDY = (
+    "This check cannot tell whether {target} is the database of a native qdash server start "
+    "instance, which Compose must not share: {path} cannot be inspected ({error}). Make the "
+    "directories on the way to it searchable, or run this as a user who can read them, then check "
+    "again. Until you have confirmed that no native instance owns {target}, do not point {name} at "
+    "it and do not run scripts/migrate-layout.sh."
 )
 
 
@@ -594,6 +637,139 @@ def home_errors(home: Path, label: str, settings: Mapping[str, str]) -> list[str
     return [MISPLACED_MONGO_MESSAGE.format(root=root)]
 
 
+class UnknownDatabaseOwnerError(Exception):
+    """A marker of a native instance cannot be inspected, so a database may belong to one."""
+
+    def __init__(self, path: Path, error: str) -> None:
+        super().__init__(f"{path}: {error}")
+        self.path = path
+        self.error = error
+
+
+def _is_native_database(home: Path) -> bool:
+    """Return whether the MongoDB directory of ``home`` belongs to ``qdash server start``.
+
+    The native instance is looked for in ``home`` and, because the directory or one above it may be
+    a link, in the home of the directory it resolves to, ``<home>/data/mongo/db``.
+
+    Raises:
+        UnknownDatabaseOwnerError: No marker was found, but one could not be looked for.
+    """
+    database = home / MONGO_ROOT / MONGO_DATABASE
+    homes = [home]
+    unknown: UnknownDatabaseOwnerError | None = None
+    try:
+        homes.append(database.resolve(strict=True).parent.parent.parent)
+    except (OSError, RuntimeError) as err:
+        # pathlib reports a symlink loop as RuntimeError before Python 3.13.
+        unknown = UnknownDatabaseOwnerError(database, str(getattr(err, "strerror", None) or err))
+    for candidate in homes:
+        for marker in NATIVE_MARKERS:
+            path = candidate / marker
+            try:
+                # Not os.path.lexists, which reports a marker it may not look for as absent.
+                path.lstat()
+            except (FileNotFoundError, NotADirectoryError):
+                continue
+            except OSError as err:
+                unknown = unknown or UnknownDatabaseOwnerError(path, str(err.strerror or err))
+            else:
+                return True
+    if unknown is not None:
+        raise unknown
+    return False
+
+
+def _migration_may_adopt_native_database(project_dir: Path) -> bool:
+    """Return whether ``scripts/migrate-layout.sh`` could point Compose at a native database.
+
+    The script rewrites every legacy path in ``.env`` at once, ``MONGO_DATA_PATH`` to the project's
+    ``data/mongo/db`` included, so this rules it out for the other directories too.
+    """
+    if not _occupied(project_dir / MONGO_ROOT / MONGO_DATABASE)[0]:
+        return False
+    try:
+        return _is_native_database(project_dir)
+    except UnknownDatabaseOwnerError:
+        return True
+
+
+def _emptied_legacy_path(entry: LegacyDirectory, value: str, project_dir: Path) -> str | None:
+    """Return the legacy default that ``value`` names while it is absent or empty, or None."""
+    try:
+        path = resolve_host_path(value, project_dir)
+        legacy = next((old for old in entry.legacy if path == (project_dir / old).resolve()), None)
+    except (OSError, RuntimeError):
+        # A symlink loop or an unknown ~user, which is no legacy default.
+        return None
+    return None if _occupied(path)[0] else legacy
+
+
+def split_database_errors(
+    project_dir: Path,
+    home: Path,
+    env_files: Sequence[Path],
+    settings: Mapping[str, str],
+    environ: Mapping[str, str],
+) -> list[str]:
+    """Return a message for each database whose variable names an empty legacy directory.
+
+    That is an error only while a new default holds the data: the one in ``project_dir``, where
+    ``scripts/migrate-layout.sh`` moves a directory its variable names, or the one in ``home``.
+    A directory that cannot be read counts as holding data, on either side. The database of a
+    native instance is not the data that Compose would miss.
+    """
+    # migrate-layout.sh refuses to run when Compose reads any other env file.
+    default_env_file = all(same_file(path, project_dir / ".env") for path in env_files)
+    env_file = ".env" if default_env_file else "the env file Compose reads"
+    script_helps = default_env_file and not _migration_may_adopt_native_database(project_dir)
+    errors: list[str] = []
+    for entry in LEGACY_DIRECTORIES:
+        name = entry.variables[0]
+        value = settings.get(name)
+        if name not in DATABASE_VARIABLES or not value:
+            continue
+        legacy = _emptied_legacy_path(entry, value, project_dir)
+        if legacy is None:
+            continue
+        for base in (project_dir, home):
+            occupied, unreadable = _occupied(base / entry.target)
+            if not occupied:
+                continue
+            in_project = same_file(base, project_dir)
+            target = f"./{entry.target}" if in_project else str(base / entry.target)
+            # The script rewrites only the first legacy path, and only to the project's default.
+            migrates = in_project and script_helps and legacy == entry.legacy[0]
+            if name in environ:
+                remedy = SHELL_REMEDY + (SHELL_MIGRATE_REMEDY if migrates else "")
+            else:
+                remedy = MIGRATE_REMEDY if migrates else FILE_REMEDY
+            remedy = remedy.format(name=name, target=target, env_file=env_file)
+            try:
+                # A native instance has no PostgreSQL database.
+                if name == "MONGO_DATA_PATH" and _is_native_database(base):
+                    continue
+            except UnknownDatabaseOwnerError as err:
+                remedy = UNKNOWN_OWNER_REMEDY.format(
+                    name=name, target=target, path=err.path, error=err.error
+                )
+            state = "already holds data"
+            if unreadable is not None:
+                state = f"cannot be read ({unreadable}) and may already hold the data"
+            errors.append(
+                SPLIT_DATABASE_MESSAGE.format(
+                    name=name,
+                    value=value,
+                    configured=f"./{legacy}",
+                    target=target,
+                    state=state,
+                    remedy=remedy,
+                )
+            )
+            break
+    return errors
+
+
 HOME_VARIABLE = "QDASH_HOME"
 LAYOUT_VARIABLES = frozenset(
     {HOME_VARIABLE, *(name for entry in LEGACY_DIRECTORIES for name in entry.variables)}
@@ -659,12 +835,16 @@ def home_is_elsewhere(project_dir: Path, settings: Mapping[str, str]) -> bool:
 
 
 def legacy_layout_errors(
-    project_dir: Path, env_files: Sequence[Path], settings: Mapping[str, str]
+    project_dir: Path,
+    env_files: Sequence[Path],
+    settings: Mapping[str, str],
+    environ: Mapping[str, str],
 ) -> list[str]:
     """Return a message for each way Compose's default data directories would miss or share data.
 
-    That is a legacy directory its new default would shadow, or a problem :func:`home_errors`
-    finds in the directory that holds the defaults.
+    That is a legacy directory its new default would shadow, a database variable that still names
+    an emptied legacy directory, or a problem :func:`home_errors` finds in the directory that holds
+    the defaults. ``environ`` is the shell, which ``settings`` already includes.
     """
     syntax_errors = [
         error for path in env_files for error in unsupported_layout_syntax_errors(path)
@@ -674,10 +854,14 @@ def legacy_layout_errors(
     try:
         if home_is_elsewhere(project_dir, settings):
             home = resolve_host_path(settings[HOME_VARIABLE], project_dir)
-            return home_errors(home, str(home), settings)
+            return [
+                *home_errors(home, str(home), settings),
+                *split_database_errors(project_dir, home, env_files, settings, environ),
+            ]
     except UnusableHomeError as err:
         return [str(err)]
     errors = home_errors(project_dir, ".", settings)
+    errors += split_database_errors(project_dir, project_dir, env_files, settings, environ)
     findings: list[str] = []
     example: str | None = None
     for entry in LEGACY_DIRECTORIES:
@@ -697,8 +881,13 @@ def legacy_layout_errors(
                 example = f"{entry.variables[0]}=./{legacy}"
             break
     if findings:
+        by_hand = _migration_may_adopt_native_database(project_dir)
         errors.append(
-            LEGACY_LAYOUT_MESSAGE.format(findings="\n".join(findings), example=example)
+            LEGACY_LAYOUT_MESSAGE.format(
+                findings="\n".join(findings),
+                move=MOVE_BY_HAND if by_hand else MOVE_BY_SCRIPT,
+                example=example,
+            )
         )
     return errors
 
@@ -830,7 +1019,7 @@ def main(argv: list[str] | None = None) -> int:
         env_files = [args.env_file]
     settings = compose_environment(env_files, os.environ)
     errors = legacy_tasks_path_errors(project_dir, settings)
-    errors += legacy_layout_errors(project_dir, env_files, settings)
+    errors += legacy_layout_errors(project_dir, env_files, settings, os.environ)
     files = args.file
     if not files and not args.prebuilt:
         # `task deploy-image` names its own file with -f, so Compose ignores COMPOSE_FILE there.

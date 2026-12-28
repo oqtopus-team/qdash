@@ -878,14 +878,62 @@ def test_a_directory_it_cannot_move_stops_before_anything_moves(tmp_path: Path, 
         postgres.chmod(0o755)
 
     assert_refused(result, "nothing was moved")
-    [hint] = [line for line in result.stderr.splitlines() if line.strip().startswith("sudo ")]
+    [hint] = [line for line in result.stderr.splitlines() if " && sudo mv " in line]
     # The paths are quoted for the shell and name the project in full.
     base = str(project.resolve())
     assert shlex.split(hint) == [
-        "sudo", "mkdir", "-p", f"{base}/data", "&&",
+        "mkdir", "-p", f"{base}/data", "&&",
         "sudo", "mv", f"{base}/postgres_data", f"{base}/data/postgres",
     ]  # fmt: skip
     assert tree(project) == {"calib_data/calib.json", "postgres_data/PG_VERSION"}
+
+
+@non_root
+@pytest.mark.parametrize(
+    ("data_mode", "make_parent"),
+    [(None, "mkdir"), (0o755, "mkdir"), (0o500, "sudo mkdir")],
+    ids=["absent", "writable", "read-only"],
+)
+def test_the_sudo_hint_creates_parents_as_the_operator_where_possible(
+    tmp_path: Path, data_mode: int | None, make_parent: str
+) -> None:
+    """A ./data that sudo mkdir creates belongs to root and blocks the moves that need no sudo."""
+    database = tmp_path / "mongo_data/data/db"
+    fill(database, "collection.wt")
+    database.chmod(0o500)
+    data = tmp_path / "data"
+    if data_mode is not None:
+        data.mkdir()
+        data.chmod(data_mode)
+    try:
+        result = run(tmp_path, "--execute", "--skip-running-check")
+    finally:
+        database.chmod(0o755)
+        if data_mode is not None:
+            data.chmod(0o755)
+
+    assert_refused(result, "nothing was moved")
+    hints = [line.strip() for line in result.stderr.splitlines() if " && sudo mv " in line]
+    assert hints == [
+        f"{make_parent} -p ./data/mongo && sudo mv ./mongo_data/data/db ./data/mongo/db"
+    ]
+
+
+def test_a_run_after_moving_the_databases_by_hand_rewrites_env(tmp_path: Path) -> None:
+    """The state the sudo hints leave, which check_deploy_config.py sends back here."""
+    fill(tmp_path / "data/mongo/db", "collection.wt")
+    fill(tmp_path / "data/postgres", "PG_VERSION")
+    (tmp_path / "mongo_data/data").mkdir(parents=True)
+    (tmp_path / ".env").write_text(
+        "MONGO_DATA_PATH=./mongo_data/data/db\nPOSTGRES_DATA_PATH=./postgres_data\n"
+    )
+
+    result = run(tmp_path, "--execute", "--skip-running-check")
+
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / ".env").read_text() == (
+        "MONGO_DATA_PATH=./data/mongo/db\nPOSTGRES_DATA_PATH=./data/postgres\n"
+    )
 
 
 @non_root
@@ -920,7 +968,8 @@ def test_running_containers_stop_the_move(tmp_path: Path) -> None:
 
     result = run(project, "--execute", shell={"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"})
 
-    assert_refused(result, "docker compose down")
+    # A plain `docker compose down` leaves the containers of a profile, such as tunnel, running.
+    assert_refused(result, "docker compose --profile '*' down")
     assert (project / "calib_data/calib.json").is_file()
 
 
@@ -933,6 +982,7 @@ def test_a_failing_docker_fails_closed(tmp_path: Path) -> None:
     result = run(project, "--execute", shell={"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"})
 
     assert_refused(result, "--skip-running-check")
+    assert "docker compose --profile '*' down" in result.stderr
     assert (project / "calib_data/calib.json").is_file()
 
 
@@ -951,6 +1001,7 @@ def test_a_missing_docker_cli_fails_closed(tmp_path: Path) -> None:
 
     assert_refused(result, "the docker CLI is not on PATH")
     assert "--skip-running-check" in result.stderr
+    assert "docker compose --profile '*' down" in result.stderr
     assert tree(project) == {"calib_data/calib.json", "compose.yaml"}
 
 
