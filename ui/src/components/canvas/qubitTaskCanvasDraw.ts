@@ -1,10 +1,5 @@
-import type { ChipCanvasFrame } from "@/components/canvas/ChipCanvasViewport";
-import {
-  canvasFont,
-  drawMuxLabels,
-  drawMuxOutlines,
-  traceRoundedRect,
-} from "@/components/canvas/chipCanvasDraw";
+import type { ChipCanvasFrame } from "./ChipCanvasViewport";
+import { canvasFont, drawMuxLabels, drawMuxOutlines, traceRoundedRect } from "./chipCanvasDraw";
 import type { ChipCanvasLayout } from "@/hooks/useChipCanvasLayout";
 import type { ChipTaskRow } from "@/lib/utils/chipTaskRow";
 
@@ -16,16 +11,18 @@ import {
   drawStatusGlyph,
   loadedTaskFigure,
   taskStatusColors,
+  type TaskDownloadSelection,
   type TaskFigureSource,
 } from "./taskCanvasDraw";
 
-export interface QubitTaskDrawState {
+interface QubitTaskDrawState {
   layout: ChipCanvasLayout;
   /** Task of the qubit in a cell, by the cell's qid. */
   taskOf: (qid: string) => ChipTaskRow | null;
-  isDownloadMode: boolean;
-  isSelectedForDownload: (qid: string) => boolean;
-  canBeDownloaded: (qid: string) => boolean;
+  /** How many tasks a qubit's cell stands for, shown when more than one; 1 by default. */
+  countOf?: (qid: string) => number;
+  /** Set only while the user picks qubits to download. */
+  download?: TaskDownloadSelection | null;
   /** Source of the qubits' result figures; without one, every qubit is a status tile. */
   figures?: TaskFigureSource;
 }
@@ -34,7 +31,8 @@ export interface QubitTaskDrawState {
  * Draw each qubit's result figure on a white card with a status mark, plus a QID pill from
  * `compact` up, once a cell is large enough to show one. Until the figure has loaded, or when there is none, the
  * qubit is a status-colored tile: plain in `overview`, plus QID and a status glyph in
- * `compact`, plus the status word in `detail`. MUX labels join in `detail`. In download mode,
+ * `compact`, plus the status word in `detail`. A qubit with several tasks also shows their count
+ * at its top-right corner. MUX labels join in `detail`. In download mode,
  * qubits without artifacts are dimmed and selected ones carry a primary ring and check mark.
  */
 export function drawQubitTaskFrame(frame: ChipCanvasFrame, state: QubitTaskDrawState): void {
@@ -45,7 +43,7 @@ export function drawQubitTaskFrame(frame: ChipCanvasFrame, state: QubitTaskDrawS
 
 function drawQubits(frame: ChipCanvasFrame, state: QubitTaskDrawState): void {
   const { ctx, visible, lod, cellPx, colors, cellOrigin } = frame;
-  const { layout } = state;
+  const { layout, download } = state;
   if (!visible) return;
   const radius = cellPx * 0.14;
 
@@ -72,7 +70,8 @@ function drawQubits(frame: ChipCanvasFrame, state: QubitTaskDrawState): void {
         continue;
       }
 
-      const unavailable = qid !== undefined && state.isDownloadMode && !state.canBeDownloaded(qid);
+      const unavailable = qid !== undefined && !!download && !download.isAvailable(qid);
+      const count = qid !== undefined ? (state.countOf?.(qid) ?? 1) : 1;
       const status = taskStatusColors(task.status, colors);
       ctx.globalAlpha = unavailable ? 0.35 : 1;
       const figure = loadedTaskFigure(ctx, task, cellPx, cellPx, state.figures);
@@ -83,7 +82,12 @@ function drawQubits(frame: ChipCanvasFrame, state: QubitTaskDrawState): void {
         const card = { x, y, width: cellPx, height: cellPx, radius };
         drawFigureCard(ctx, figure, card, colors, state.figures);
         if (lod !== "overview") {
-          drawFigureLabel(ctx, qid, x + inset, y + inset, Math.min(cellPx * 0.15, 12), colors);
+          const fontPx = Math.min(cellPx * 0.15, 12);
+          drawFigureLabel(ctx, qid, x + inset, y + inset, fontPx, colors);
+          if (count > 1) {
+            const right = x + cellPx - inset;
+            drawFigureLabel(ctx, String(count), right, y + inset, fontPx, colors, "right");
+          }
         }
         drawFigureStatusMark(
           ctx,
@@ -105,6 +109,10 @@ function drawQubits(frame: ChipCanvasFrame, state: QubitTaskDrawState): void {
         ctx.textAlign = "left";
         ctx.textBaseline = "top";
         ctx.fillText(qid, x + pad, y + pad);
+        if (count > 1) {
+          ctx.textAlign = "right";
+          ctx.fillText(String(count), x + cellPx - pad, y + pad);
+        }
         drawStatusGlyph(
           ctx,
           task.status,
@@ -124,7 +132,7 @@ function drawQubits(frame: ChipCanvasFrame, state: QubitTaskDrawState): void {
       }
       ctx.globalAlpha = 1;
 
-      if (qid !== undefined && state.isDownloadMode && state.isSelectedForDownload(qid)) {
+      if (qid !== undefined && download?.isSelected(qid)) {
         drawDownloadSelection(ctx, x, y, cellPx, cellPx, colors);
       }
     }

@@ -18,7 +18,7 @@ vi.mock("@/client/task/task", () => ({
   getGetTaskResultQueryKey: (taskId: string) => [taskId],
   useGetTaskResult,
 }));
-vi.mock("../cellThumbnail", () => ({ loadCellThumbnail }));
+vi.mock("@/components/canvas/cellThumbnail", () => ({ loadCellThumbnail }));
 vi.mock("@/components/charts/TaskFigure", () => ({
   TaskFigure: ({ path, jsonFigurePath }: { path: string; jsonFigurePath?: string | null }) => (
     <p data-testid="task-figure" data-json-figure={jsonFigurePath ?? ""}>

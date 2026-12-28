@@ -1,12 +1,12 @@
-import type { CanvasCoupling } from "@/components/canvas/chipCanvasCouplings";
-import type { ChipCanvasFrame } from "@/components/canvas/ChipCanvasViewport";
+import type { CanvasCoupling } from "./chipCanvasCouplings";
+import type { ChipCanvasFrame } from "./ChipCanvasViewport";
 import {
   canvasFont,
   drawMuxLabels,
   drawMuxOutlines,
   drawQubitBackdrop,
   traceRoundedRect,
-} from "@/components/canvas/chipCanvasDraw";
+} from "./chipCanvasDraw";
 import type { ChipCanvasLayout } from "@/hooks/useChipCanvasLayout";
 import type { ChipTaskRow } from "@/lib/utils/chipTaskRow";
 
@@ -18,6 +18,7 @@ import {
   drawStatusGlyph,
   loadedTaskFigure,
   taskStatusColors,
+  type TaskDownloadSelection,
   type TaskFigureSource,
 } from "./taskCanvasDraw";
 
@@ -34,13 +35,16 @@ export const COUPLING_TASK_HALF_HEIGHT = 0.26;
 /** Smallest card height, in CSS pixels, whose ID pill is still legible over the figure. */
 const FIGURE_LABEL_MIN_PX = 40;
 
-export interface CouplingTaskDrawState {
+interface CouplingTaskDrawState {
   layout: ChipCanvasLayout;
   couplings: readonly CanvasCoupling[];
   taskOf: (couplingId: string) => ChipTaskRow | null;
-  isDownloadMode: boolean;
-  isSelectedForDownload: (couplingId: string) => boolean;
-  canBeDownloaded: (couplingId: string) => boolean;
+  /** Text of a coupling's ID pill; its direction, such as `0→1`, by default. */
+  labelOf?: (coupling: CanvasCoupling) => string;
+  /** How many tasks a coupling's card stands for, shown when more than one; 1 by default. */
+  countOf?: (couplingId: string) => number;
+  /** Set only while the user picks couplings to download. */
+  download?: TaskDownloadSelection | null;
   /** Source of the couplings' result figures; without one, every coupling is a badge. */
   figures?: TaskFigureSource;
 }
@@ -49,7 +53,8 @@ export interface CouplingTaskDrawState {
  * Draw subtle qubit cells, MUX outlines, and a card per coupling: its result figure with an
  * ID pill and a status mark once the card is large enough to read one, and otherwise (or
  * until the figure has loaded) a status-colored badge, plain in `overview`, plus a status
- * glyph in `compact`, plus the coupling ID in `detail`. MUX labels join in `detail`. In
+ * glyph in `compact`, plus the coupling ID in `detail`. A coupling with several tasks also shows
+ * their count at its top-right corner. MUX labels join in `detail`. In
  * download mode, couplings without artifacts are dimmed and selected ones carry a primary
  * ring and check mark.
  */
@@ -61,7 +66,7 @@ export function drawCouplingTaskFrame(frame: ChipCanvasFrame, state: CouplingTas
 
 function drawCouplings(frame: ChipCanvasFrame, state: CouplingTaskDrawState): void {
   const { ctx, lod, cellPx, colors, cellOrigin, viewport } = frame;
-  const { layout } = state;
+  const { layout, download } = state;
   drawQubitBackdrop(frame, layout.qidAt, layout.cols);
   if (layout.showMux) drawMuxOutlines(frame, layout.muxGroups);
 
@@ -75,8 +80,9 @@ function drawCouplings(frame: ChipCanvasFrame, state: CouplingTaskDrawState): vo
     if (x + width < 0 || y + height < 0 || x > viewport.width || y > viewport.height) continue;
     const task = state.taskOf(coupling.id);
     const status = taskStatusColors(task?.status, colors);
-    const unavailable = state.isDownloadMode && !state.canBeDownloaded(coupling.id);
-    const label = `${coupling.source}→${coupling.target}`;
+    const unavailable = !!download && !download.isAvailable(coupling.id);
+    const label = state.labelOf?.(coupling) ?? `${coupling.source}→${coupling.target}`;
+    const count = state.countOf?.(coupling.id) ?? 1;
     ctx.globalAlpha = unavailable ? 0.35 : 1;
 
     const figure = loadedTaskFigure(ctx, task, width, height, state.figures);
@@ -85,7 +91,12 @@ function drawCouplings(frame: ChipCanvasFrame, state: CouplingTaskDrawState): vo
       const inset = Math.min(height * 0.05, 4);
       drawFigureCard(ctx, figure, { x, y, width, height, radius }, colors, state.figures);
       if (height >= FIGURE_LABEL_MIN_PX) {
-        drawFigureLabel(ctx, label, x + inset, y + inset, Math.min(height * 0.16, 12), colors);
+        const fontPx = Math.min(height * 0.16, 12);
+        drawFigureLabel(ctx, label, x + inset, y + inset, fontPx, colors);
+        if (count > 1) {
+          const right = x + width - inset;
+          drawFigureLabel(ctx, String(count), right, y + inset, fontPx, colors, "right");
+        }
       }
       drawFigureStatusMark(
         ctx,
@@ -108,6 +119,13 @@ function drawCouplings(frame: ChipCanvasFrame, state: CouplingTaskDrawState): vo
           height * 0.4,
           status.content,
         );
+        if (count > 1) {
+          ctx.fillStyle = status.content;
+          ctx.font = canvasFont(height * 0.2, 700);
+          ctx.textAlign = "right";
+          ctx.textBaseline = "top";
+          ctx.fillText(String(count), x + width - height * 0.1, y + height * 0.1);
+        }
       }
       if (lod === "detail") {
         ctx.fillStyle = status.content;
@@ -118,7 +136,7 @@ function drawCouplings(frame: ChipCanvasFrame, state: CouplingTaskDrawState): vo
       }
     }
     ctx.globalAlpha = 1;
-    if (state.isDownloadMode && state.isSelectedForDownload(coupling.id)) {
+    if (download?.isSelected(coupling.id)) {
       drawDownloadSelection(ctx, x, y, width, height, colors);
     }
   }

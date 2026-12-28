@@ -42,7 +42,6 @@ import {
   buildTaskOccurrences,
   distinctCallId,
 } from "@/features/execution/executionTopologyTasks";
-import { gridFullscreenPanelClass } from "@/components/ui/GridFullscreenButton";
 import { ExecutionDetailPageSkeleton } from "@/components/ui/Skeleton/PageSkeletons";
 import { TaskMessagePanel } from "@/components/ui/TaskMessagePanel";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/Tooltip";
@@ -51,7 +50,6 @@ import { ViewSwitch } from "@/components/ui/ViewSwitch";
 import { useProject } from "@/contexts/ProjectContext";
 import { useBrowseExecution } from "@/hooks/useBrowseQueries";
 import { useExecutionCancellation } from "@/hooks/useExecutionCancellation";
-import { useFullscreenPanel } from "@/hooks/useFullscreenPanel";
 import { Combobox } from "@/components/ui/Combobox";
 import { saveBlob } from "@/lib/utils/download";
 
@@ -91,7 +89,6 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
   // Folded by default; the comparison is fetched only once the user opens it.
   const [parameterChangesOpen, setParameterChangesOpen] = useState(false);
-  const { isFullscreen, toggleFullscreen } = useFullscreenPanel();
 
   // The project the execution was read from; links to its calibration session stay in it.
   const { projectId } = useProject();
@@ -412,12 +409,8 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
           )}
 
         {!transformStep && (
-          <div className={isFullscreen ? gridFullscreenPanelClass : "card bg-base-100 p-4 sm:p-6"}>
-            <div
-              className={`flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 ${
-                isFullscreen ? "shrink-0" : "mb-4"
-              }`}
-            >
+          <div className="card bg-base-100 p-4 sm:p-6">
+            <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 mb-4">
               <div>
                 <h2 className="text-sm font-medium">Task Topology</h2>
                 <p className="mt-1 text-xs text-base-content/60">
@@ -441,9 +434,7 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
             </div>
 
             {/* Filter Controls */}
-            <div
-              className={`flex flex-col sm:flex-row gap-2 sm:gap-4 ${isFullscreen ? "shrink-0" : "mb-4"}`}
-            >
+            <div className="flex flex-col sm:flex-row gap-2 sm:gap-4">
               <div className="form-control flex-1 min-w-0">
                 <label className="label py-1" htmlFor="execution-task-filter">
                   <span className="label-text text-xs font-medium">Task Name</span>
@@ -466,8 +457,6 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
               tasks={execution.task || []}
               topologyMode={topologyMode}
               occurrenceKey={activeOccurrenceKey}
-              isFullscreen={isFullscreen}
-              onToggleFullscreen={toggleFullscreen}
             />
           </div>
         )}

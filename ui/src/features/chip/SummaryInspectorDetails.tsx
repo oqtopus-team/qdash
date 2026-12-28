@@ -3,7 +3,7 @@ import { RotateCw } from "lucide-react";
 import { getGetTaskResultQueryKey, useGetTaskResult } from "@/client/task/task";
 import { type ChipTaskRow, rowVersion } from "@/lib/utils/chipTaskRow";
 
-import { cellFigure } from "./cellFigure";
+import { cellFigure } from "@/components/canvas/cellFigure";
 import { CellFigureImage } from "./CellFigureImage";
 import { TaskInspectorDetails } from "./TaskInspectorDetails";
 

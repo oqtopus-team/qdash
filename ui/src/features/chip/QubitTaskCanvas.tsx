@@ -13,10 +13,10 @@ import { GridDownloadConfirmModal, GridDownloadControls } from "./GridDownloadCo
 import { GridLoadingPanel, GridTaskRequestAlerts } from "./GridTaskStatus";
 import { TaskHistoryModal } from "./modals/TaskHistoryModal";
 import type { QubitGridProps } from "./QubitGrid";
-import { drawQubitTaskFrame } from "./qubitTaskCanvasDraw";
+import { drawQubitTaskFrame } from "@/components/canvas/qubitTaskCanvasDraw";
 import { QubitTaskInspector } from "./QubitTaskInspector";
-import { taskStatusColors } from "./taskCanvasDraw";
-import { useCanvasFigureCache } from "./useCanvasFigureCache";
+import { taskStatusColors } from "@/components/canvas/taskCanvasDraw";
+import { useCanvasFigureCache } from "@/components/canvas/useCanvasFigureCache";
 import { hasDownloadableArtifacts, useGridArtifactDownload } from "./useGridArtifactDownload";
 
 const numericId = (qid: string) => parseInt(qid.replace(/\D/g, ""), 10);
@@ -105,12 +105,15 @@ export function QubitTaskCanvas({
       drawQubitTaskFrame(frame, {
         layout,
         taskOf,
-        isDownloadMode: isSelecting,
-        isSelectedForDownload: (qid) => {
-          const key = resultKeyOf(qid);
-          return key !== null && selectedIds.has(key);
-        },
-        canBeDownloaded: (qid) => hasDownloadableArtifacts(taskOf(qid)),
+        download: isSelecting
+          ? {
+              isSelected: (qid) => {
+                const key = resultKeyOf(qid);
+                return key !== null && selectedIds.has(key);
+              },
+              isAvailable: (qid) => hasDownloadableArtifacts(taskOf(qid)),
+            }
+          : null,
         figures,
       }),
     [layout, taskOf, resultKeyOf, isSelecting, selectedIds, figures],

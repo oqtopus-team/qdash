@@ -1,5 +1,5 @@
 import { getTaskResultFigure } from "@/client/task-result/task-result";
-import { createRequestQueue } from "@/features/chip/requestQueue";
+import { createRequestQueue } from "@/lib/utils/requestQueue";
 import { getApiErrorStatus } from "@/lib/utils/apiError";
 
 /**

@@ -4,8 +4,8 @@ import { ImageOff } from "lucide-react";
 
 import { TaskFigure } from "@/components/charts/TaskFigure";
 
-import type { CellFigure } from "./cellFigure";
-import { loadCellThumbnail } from "./cellThumbnail";
+import type { CellFigure } from "@/components/canvas/cellFigure";
+import { loadCellThumbnail } from "@/components/canvas/cellThumbnail";
 
 /** The object URL of a thumbnail while mounted; undefined while it loads, null when it failed. */
 function useThumbnailUrl(taskId: string): string | null | undefined {

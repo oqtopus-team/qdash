@@ -20,13 +20,13 @@ import {
   COUPLING_TASK_HALF_HEIGHT,
   COUPLING_TASK_HALF_WIDTH,
   drawCouplingTaskFrame,
-} from "./couplingTaskCanvasDraw";
+} from "@/components/canvas/couplingTaskCanvasDraw";
 import { CouplingTaskInspector } from "./CouplingTaskInspector";
 import { GridDownloadConfirmModal, GridDownloadControls } from "./GridDownloadControls";
 import { GridLoadingPanel, GridTaskRequestAlerts } from "./GridTaskStatus";
 import { CouplingTaskHistoryModal } from "./modals/CouplingTaskHistoryModal";
-import { taskStatusColors } from "./taskCanvasDraw";
-import { useCanvasFigureCache } from "./useCanvasFigureCache";
+import { taskStatusColors } from "@/components/canvas/taskCanvasDraw";
+import { useCanvasFigureCache } from "@/components/canvas/useCanvasFigureCache";
 import { hasDownloadableArtifacts, useGridArtifactDownload } from "./useGridArtifactDownload";
 
 const NO_QIDS: string[] = [];
@@ -104,9 +104,12 @@ export function CouplingTaskCanvas({
         layout,
         couplings,
         taskOf,
-        isDownloadMode: isSelecting,
-        isSelectedForDownload: (id) => selectedIds.has(id),
-        canBeDownloaded: (id) => hasDownloadableArtifacts(taskOf(id)),
+        download: isSelecting
+          ? {
+              isSelected: (id) => selectedIds.has(id),
+              isAvailable: (id) => hasDownloadableArtifacts(taskOf(id)),
+            }
+          : null,
         figures,
       }),
     [layout, couplings, taskOf, isSelecting, selectedIds, figures],

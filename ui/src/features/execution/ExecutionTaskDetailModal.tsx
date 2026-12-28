@@ -43,7 +43,8 @@ interface ExecutionTaskDetailModalProps {
   onClose: () => void;
 }
 
-function statusBadgeClass(status?: string | null) {
+/** Badge color of one task's status. */
+export function statusBadgeClass(status?: string | null) {
   if (status === "completed") return "badge-success";
   if (status === "failed") return "badge-error";
   if (status === "cancelled") return "badge-neutral";
@@ -65,6 +66,10 @@ export function ExecutionTaskDetailModal({
   const [selectedTaskIndex, setSelectedTaskIndex] = useState(initialTaskIndex);
   const [mobileTab, setMobileTab] = useState<ExecutionHistoryMobileTab>("tasks");
   const { openMiniChat } = useChatDock();
+  // The dialog has no trigger element, so Radix cannot return the focus itself.
+  const [returnFocus] = useState(() =>
+    document.activeElement instanceof HTMLElement ? document.activeElement : null,
+  );
 
   const selectedTask = tasks[selectedTaskIndex] ?? null;
 
@@ -362,7 +367,14 @@ export function ExecutionTaskDetailModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-sm:top-auto max-sm:bottom-0 max-sm:translate-y-0 max-sm:rounded-b-none w-full max-w-[112rem] h-[90vh] sm:h-[95vh] p-0 !overflow-hidden flex flex-col">
+      <DialogContent
+        className="max-sm:top-auto max-sm:bottom-0 max-sm:translate-y-0 max-sm:rounded-b-none w-full max-w-[112rem] h-[90vh] sm:h-[95vh] p-0 !overflow-hidden flex flex-col"
+        onCloseAutoFocus={(event) => {
+          if (!returnFocus?.isConnected) return;
+          event.preventDefault();
+          returnFocus.focus({ preventScroll: true });
+        }}
+      >
         <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-base-300 flex items-center justify-between">
           <div className="min-w-0 flex-1">
             <DialogTitle className="text-sm font-medium truncate">

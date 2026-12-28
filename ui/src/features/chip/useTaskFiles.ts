@@ -4,7 +4,7 @@ import { getTaskResult } from "@/client/task/task";
 import { isExecutionTerminal } from "@/lib/executionStatus";
 import { type ChipTaskRow, detailTaskId, rowVersion } from "@/lib/utils/chipTaskRow";
 
-import { createRequestQueue } from "./requestQueue";
+import { createRequestQueue } from "@/lib/utils/requestQueue";
 
 const MAX_CONCURRENT_RESULTS = 4;
 
