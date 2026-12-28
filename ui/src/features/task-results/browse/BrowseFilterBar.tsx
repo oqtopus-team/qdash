@@ -28,11 +28,6 @@ type TextFilter =
 
 const MORE_FILTERS = ["startFrom", "startTo", "message", "username"] as const;
 
-const SORT_ORDERS = [
-  { sortOrder: "desc", label: "Newest" },
-  { sortOrder: "asc", label: "Oldest" },
-] as const;
-
 /** Such as "Failed (3)"; without the number while it is not known. */
 function statusOptionLabel(status: string, counts: Record<string, number> | null): string {
   const label = statusTabLabel(status);
@@ -219,19 +214,6 @@ export function BrowseFilterBar({
               Clear all
             </button>
           )}
-          <div className="join" role="group" aria-label="Sort by start time">
-            {SORT_ORDERS.map(({ sortOrder, label }) => (
-              <button
-                key={sortOrder}
-                type="button"
-                aria-pressed={criteria.sortOrder === sortOrder}
-                className={`btn btn-xs join-item ${criteria.sortOrder === sortOrder ? "btn-primary" : ""}`}
-                onClick={() => update({ sortOrder })}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
         </div>
         {children}
       </div>

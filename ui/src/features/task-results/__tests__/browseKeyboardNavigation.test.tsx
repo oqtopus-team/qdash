@@ -64,6 +64,8 @@ function Page({ items = allItems }: { items?: TaskResultListItem[] }) {
           }}
           onScroll={() => undefined}
           onPreviewOpenChange={() => undefined}
+          sortOrder="desc"
+          onSortOrderChange={() => undefined}
         />
       </section>
       {selected && (

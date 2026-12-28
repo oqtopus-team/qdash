@@ -1,4 +1,5 @@
 import { observeElementRect, useVirtualizer } from "@tanstack/react-virtual";
+import { ArrowDown, ArrowUp } from "lucide-react";
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 
 import { BrowseTableRow } from "@/features/task-results/browse/BrowseTableRow";
@@ -9,6 +10,7 @@ import {
   useScrollPrefetch,
 } from "@/features/task-results/browse/useFigurePrefetch";
 import { useBrowseKeyboardNavigation } from "@/features/task-results/browse/useBrowseKeyboardNavigation";
+import type { TaskResultsCriteria } from "@/features/task-results/browse/taskResultsFilter";
 import type { TaskResultListItem } from "@/schemas";
 
 /** Every row has this height, whatever its content, so positions never need measuring. */
@@ -18,12 +20,13 @@ const OVERSCAN = 6;
 // layout-less environments), so the table never collapses to zero rendered rows.
 const FALLBACK_VIEWPORT_HEIGHT = 600;
 
+const STARTED_COLUMN = "Started / Duration";
 const COLUMNS = [
   { label: "Status", width: "w-28" },
   { label: "Task", width: "w-56" },
   { label: "Target", width: "w-24" },
   { label: "Execution", width: "w-40" },
-  { label: "Started / Duration", width: "w-44" },
+  { label: STARTED_COLUMN, width: "w-44" },
   { label: "Figures", width: "w-64" },
   { label: "Message", width: "" },
 ] as const;
@@ -42,6 +45,8 @@ function rowAnchor(scroller: HTMLElement | null, taskId: string): HTMLElement | 
   return row?.querySelector<HTMLElement>('[data-testid="figure-strip"] button') ?? row ?? null;
 }
 
+type SortOrder = TaskResultsCriteria["sortOrder"];
+
 interface BrowseTableProps {
   items: TaskResultListItem[];
   scopeKey: string;
@@ -53,6 +58,9 @@ interface BrowseTableProps {
   onEndInView?: () => void;
   /** Reports whether a figure is enlarged. */
   onPreviewOpenChange: (isOpen: boolean) => void;
+  /** The order of the start times. */
+  sortOrder: SortOrder;
+  onSortOrderChange: (sortOrder: SortOrder) => void;
 }
 
 /** The compact table: only the rows near the viewport are rendered, between two spacer rows. */
@@ -65,6 +73,8 @@ export function BrowseTable({
   onScroll,
   onEndInView,
   onPreviewOpenChange,
+  sortOrder,
+  onSortOrderChange,
 }: BrowseTableProps) {
   const [preview, setPreview] = useState<OpenPreview | null>(null);
   const previewTaskId = preview?.taskId;
@@ -212,11 +222,21 @@ export function BrowseTable({
         >
           <thead className="sticky top-0 z-10 bg-base-100">
             <tr aria-rowindex={1}>
-              {COLUMNS.map(({ label, width }) => (
-                <th key={label} className={width}>
-                  {label}
-                </th>
-              ))}
+              {COLUMNS.map(({ label, width }) =>
+                label === STARTED_COLUMN ? (
+                  <th
+                    key={label}
+                    className={width}
+                    aria-sort={sortOrder === "asc" ? "ascending" : "descending"}
+                  >
+                    <StartedSortButton sortOrder={sortOrder} onChange={onSortOrderChange} />
+                  </th>
+                ) : (
+                  <th key={label} className={width}>
+                    {label}
+                  </th>
+                ),
+              )}
             </tr>
           </thead>
           <tbody>
@@ -249,6 +269,32 @@ export function BrowseTable({
         />
       )}
     </>
+  );
+}
+
+function StartedSortButton({
+  sortOrder,
+  onChange,
+}: {
+  sortOrder: SortOrder;
+  onChange: (sortOrder: SortOrder) => void;
+}) {
+  const isNewestFirst = sortOrder === "desc";
+  const Icon = isNewestFirst ? ArrowDown : ArrowUp;
+  return (
+    <button
+      type="button"
+      className="inline-flex cursor-pointer items-center gap-1 rounded hover:text-base-content focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+      title={
+        isNewestFirst
+          ? "Newest first — click to sort oldest first"
+          : "Oldest first — click to sort newest first"
+      }
+      onClick={() => onChange(isNewestFirst ? "asc" : "desc")}
+    >
+      {STARTED_COLUMN}
+      <Icon className="h-3 w-3" aria-hidden="true" />
+    </button>
   );
 }
 

@@ -211,6 +211,8 @@ const type = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 /** Offer updates instead of merging them, as this browser chose earlier. */
 const turnAutoUpdateOff = () => localStorage.setItem("qdash_task_results_auto_update", "false");
+const sortByStart = () =>
+  fireEvent.click(screen.getByRole("button", { name: "Started / Duration" }));
 const lastSearch = (urlUpdates: { searchStr: string }[]) =>
   new URLSearchParams(urlUpdates[urlUpdates.length - 1].searchStr);
 
@@ -294,8 +296,34 @@ describe("view toggle", () => {
   });
 });
 
+describe("sorting by start time", () => {
+  it("switches between newest and oldest first from the column header", async () => {
+    const { urlUpdates } = await renderPage();
+    const header = screen.getByRole("columnheader", { name: "Started / Duration" });
+    const button = within(header).getByRole("button");
+    expect(header).toHaveAttribute("aria-sort", "descending");
+    expect(button).toHaveAttribute("title", "Newest first — click to sort oldest first");
+    expect(document.querySelectorAll("th[aria-sort]")).toHaveLength(1);
+
+    button.focus();
+    fireEvent.click(button);
+    expect(header).toHaveAttribute("aria-sort", "ascending");
+    expect(button).toHaveAttribute("title", "Oldest first — click to sort newest first");
+    expect(button).toHaveFocus();
+    expect(shownTasks()[0]).toBe("task-0005");
+    await advance();
+    expect(lastSearch(urlUpdates).get("sort")).toBe("oldest");
+
+    fireEvent.click(button);
+    expect(header).toHaveAttribute("aria-sort", "descending");
+    expect(shownTasks()[0]).toBe("task-0000");
+    await advance();
+    expect(lastSearch(urlUpdates).has("sort")).toBe(false);
+  });
+});
+
 describe("compact layout", () => {
-  it("keeps the actions, the order, and the status line in one row below the filters", async () => {
+  it("keeps the actions and the status line in one row below the filters", async () => {
     await renderPage("view=compact&username=admin");
     const toolbar = screen.getByTestId("browse-status-line").parentElement;
     if (!toolbar) throw new Error("The status line has no toolbar");
@@ -306,8 +334,6 @@ describe("compact layout", () => {
       "More filters1",
       "Clear user filterUser: admin",
       "Clear all",
-      "Newest",
-      "Oldest",
       "Auto",
       "Refresh",
     ]);
@@ -408,7 +434,7 @@ describe("live filters", () => {
     fireEvent.click(screen.getByRole("option", { name: "CheckRabi" }));
     expect(shownTasks()).toEqual(["task-0000", "task-0002", "task-0004"]);
 
-    fireEvent.click(screen.getByRole("button", { name: "Oldest" }));
+    sortByStart();
     expect(shownTasks()).toEqual(["task-0004", "task-0002", "task-0000"]);
     const status = screen.getByLabelText("Status");
     expect(
@@ -493,7 +519,7 @@ describe("large projects", () => {
     await renderPage();
     expect(shownTasks()[0]).toBe("task-0000");
 
-    fireEvent.click(screen.getByRole("button", { name: "Oldest" }));
+    sortByStart();
     await advance(1);
     expect(listRequests[listRequests.length - 1]).toEqual({
       sort_order: "asc",

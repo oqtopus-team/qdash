@@ -407,7 +407,7 @@ describe("totals of a large project", () => {
     await settle();
   };
   const chooseOldest = async () => {
-    fireEvent.click(screen.getByRole("button", { name: "Oldest" }));
+    fireEvent.click(screen.getByRole("button", { name: "Started / Duration" }));
     await settle();
   };
 

@@ -116,6 +116,8 @@ export function TaskResultsBrowseView({ selectedTaskId, onSelect }: TaskResultsB
             onScroll={onScroll}
             onEndInView={loadsOnScroll ? loadMore : undefined}
             onPreviewOpenChange={setIsPreviewOpen}
+            sortOrder={criteria.sortOrder}
+            onSortOrderChange={(sortOrder) => live.update({ sortOrder })}
           />
           {index.source === "server" && !index.exhaustive && (
             <div className="mt-2 flex min-h-8 items-center gap-3 text-xs text-base-content/70">
