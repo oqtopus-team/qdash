@@ -382,6 +382,34 @@ def test_recorder_joins_the_pages_of_a_list_the_ui_filters(recorder: Any, writer
     assert recorded(writer, "/task-results")["total"] == 5
 
 
+def test_records_the_metric_series_the_history_modals_read(script: Any, writer: Any) -> None:
+    answers: dict[str, Any] = {
+        "/chips/c": {},
+        "/chips/c/dates": {"data": []},
+        "/chips/c/muxes": {"muxes": {}},
+        "/chips/c/qubits": {"qubits": []},
+        "/chips/c/couplings": {"couplings": []},
+        "/metrics/chips/c/metrics": {
+            "qubit_metrics": {"t1": {"0": {}}},
+            "coupling_metrics": {"zx90_gate_fidelity": {"0-1": {}}},
+        },
+        "/metrics/chips/c/qubits/0/series": {"points": []},
+        "/metrics/chips/c/couplings/0-1/series": {"points": []},
+    }
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        body = answers.get(request.url.path.removeprefix("/api"))
+        return httpx.Response(404 if body is None else 200, json=body)
+
+    client = httpx.Client(base_url="http://test/api", transport=httpx.MockTransport(answer))
+    script.record_chip(script.Recorder(client, writer), "c")
+
+    assert [key for key in writer.entries if "/series" in key or "/history" in key] == [
+        "/metrics/chips/c/qubits/0/series?limit=100&metric=t1&within_days=365",
+        "/metrics/chips/c/couplings/0-1/series?limit=100&metric=zx90_gate_fidelity&within_days=365",
+    ]
+
+
 def test_replaces_only_a_directory_marked_as_a_snapshot(script: Any, tmp_path: Path) -> None:
     script.check_output_dir(tmp_path / "new")
     script.check_output_dir(tmp_path)

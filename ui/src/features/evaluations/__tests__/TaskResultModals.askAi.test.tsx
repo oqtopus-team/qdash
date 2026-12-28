@@ -19,19 +19,17 @@ const mocks = vi.hoisted(() => {
     qid,
     end_at: "2026-11-10T00:00:00Z",
   });
-  const historyItem = (qid: string) => ({
+  const metricPoint = (qid: string) => ({
     value: 1,
     execution_id: "exec-1",
     task_id: `task-${qid}`,
     timestamp: "2026-11-10T00:00:00Z",
     calibrated_at: null,
     name: "CheckRabi",
-    input_parameters: null,
-    output_parameters: null,
   });
   return {
     task,
-    historyItem,
+    metricPoint,
     openMiniChat: vi.fn(),
     focusTaskChat: vi.fn(),
     askAiButton: vi.fn(),
@@ -58,13 +56,13 @@ vi.mock("@/client/execution/execution", () => ({
   }),
 }));
 vi.mock("@/client/metrics/metrics", () => ({
-  useGetQubitMetricHistory: () => ({
-    data: { data: { history: [mocks.historyItem("3")] } },
+  useGetQubitMetricSeries: () => ({
+    data: { data: { points: [mocks.metricPoint("3")] } },
     isLoading: false,
     isError: false,
   }),
-  useGetCouplingMetricHistory: () => ({
-    data: { data: { history: [mocks.historyItem("0-1")] } },
+  useGetCouplingMetricSeries: () => ({
+    data: { data: { points: [mocks.metricPoint("0-1")] } },
     isLoading: false,
     isError: false,
   }),
