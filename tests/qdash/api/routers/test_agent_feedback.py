@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import functools
+import inspect
 import json
 import re
 import threading
@@ -10,8 +12,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import mongomock
 import pytest
+from mongomock.collection import Collection, Cursor
+from mongomock.store import DatabaseStore, ServerStore
 
 from qdash.api.schemas.forum import (
     AgentFeedbackCreate,
@@ -1211,18 +1214,35 @@ def test_thirty_reports_a_day(test_client: TestClient) -> None:
 
 @pytest.fixture
 def _atomic_updates(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Apply each single update atomically, as MongoDB does and mongomock does not.
+    """Run each database operation alone, as MongoDB isolates them and mongomock does not.
 
-    Nothing else is serialized, so a check made in one operation and used in another still races.
+    mongomock changes stored documents in place while other threads read them. It also takes
+    ``_id`` out of a query's projection and puts it back for each document, and the ODM passes
+    every query of a model the same projection. A cursor reads when it is iterated, not in
+    ``find``, so its read is locked as well.
+
+    The lock is held within one operation only, so a check made in one operation and used in
+    another still races.
     """
-    lock = threading.Lock()
-    update = mongomock.Collection._update
+    lock = threading.RLock()
 
-    def locked(self: Any, *args: Any, **kwargs: Any) -> Any:
-        with lock:
-            return update(self, *args, **kwargs)
+    def serialize(owner: type, name: str) -> None:
+        operation = getattr(owner, name)
 
-    monkeypatch.setattr(mongomock.Collection, "_update", locked)
+        @functools.wraps(operation)
+        def locked(*args: Any, **kwargs: Any) -> Any:
+            with lock:
+                return operation(*args, **kwargs)
+
+        monkeypatch.setattr(owner, name, locked)
+
+    for name, member in list(vars(Collection).items()):
+        if inspect.isfunction(member) and not name.startswith("_"):
+            serialize(Collection, name)
+    serialize(Cursor, "_compute_results")
+    # Looking a database or collection up creates it.
+    serialize(ServerStore, "__getitem__")
+    serialize(DatabaseStore, "__getitem__")
 
 
 @pytest.mark.usefixtures("_atomic_updates")
