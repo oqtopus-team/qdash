@@ -1,0 +1,126 @@
+# Linters and checks; `check`, `check-core`, and `check-full` are in mise.toml.
+
+[lint]
+description = "Lint and format Python, the UI, and the TypeScript packages (auto-fix)"
+run = "./scripts/ci.sh lint"
+
+[lint-python]
+description = "Lint and format Python (auto-fix)"
+run = "./scripts/ci.sh lint-python"
+
+[lint-ui]
+description = "Lint and format the UI (auto-fix)"
+run = "./scripts/ci.sh lint-ui"
+
+[lint-ts]
+description = "Lint and format the TypeScript packages outside ui/ (auto-fix)"
+run = "./scripts/ci.sh lint-ts"
+
+[lint-dockerfiles]
+description = "Lint every tracked Dockerfile with hadolint"
+run = "./scripts/ci.sh lint-dockerfiles"
+
+# arbitre checks the shell scripts of the workflows when shellcheck works, as on the CI runners. A
+# mise shim of a shellcheck that mise.toml does not pin would make it fail instead.
+[check-actions]
+description = "Lint the GitHub Actions workflows and verify actions.lock (GitHub API)"
+run = """
+set -e
+if shellcheck --version >/dev/null 2>&1; then
+  arbitre
+else
+  echo "shellcheck is not available: skipping the shell scripts of the workflows" >&2
+  arbitre --shellcheck=
+fi
+gh-actions-lock --verify --no-interactive
+"""
+
+[update-actions-lock]
+description = "Update .github/workflows/actions.lock after changing a uses: line (GitHub API)"
+run = "gh-actions-lock --no-narrow"
+
+[knip]
+description = "Check for unused exports, dependencies, and files in the UI"
+run = "./scripts/ci.sh knip"
+
+[knip-fix]
+description = "Remove unused exports and dependencies from the UI"
+run = "./scripts/ci.sh knip-fix"
+
+[check-fast]
+description = "Run fast checks on the changed files only"
+run = "python3 scripts/check_fast.py"
+
+[check-lanes]
+description = "Run the read-only checks of check-full in parallel, without the leak scan"
+run = "./scripts/ci.sh check-lanes"
+
+[check-locks]
+description = "Check that uv.lock is up to date"
+run = "./scripts/ci.sh check-locks"
+
+[check-deploy-bundle]
+description = "Check that the Compose files in deploy/ are up to date"
+run = "./scripts/ci.sh check-deploy-bundle"
+
+[check-plugin-sdk-api]
+description = "Check the plugin SDK API against its baseline"
+run = "./scripts/ci.sh check-plugin-sdk-api"
+
+[check-sdk-codegen-quality]
+description = "Check the names and imports of the generated SDKs"
+run = "./scripts/ci.sh check-sdk-codegen-quality"
+
+[check-python-sdk-generated]
+description = "Check that the generated Python SDK is up to date (npx, Docker)"
+run = "./scripts/ci.sh check-python-sdk-generated"
+
+[check-typescript-sdk-generated]
+description = "Check that the generated TypeScript SDK is up to date (npx, Docker)"
+run = "./scripts/ci.sh check-typescript-sdk-generated"
+
+[check-sdk-ts-package]
+description = "Check and test the TypeScript SDK without the generation check"
+run = "./scripts/ci.sh check-sdk-ts-package"
+
+[ci]
+description = "Run ci-lint, ci-typecheck, and ci-test"
+run = "./scripts/ci.sh ci"
+
+[ci-lint]
+description = "Check Python linting and generated files (no auto-fix)"
+run = "./scripts/ci.sh ci-lint"
+
+[ci-typecheck]
+description = "Run ty type checking"
+run = "./scripts/ci.sh ci-typecheck"
+
+[ci-test]
+description = "Run all Python tests with coverage, as CI does"
+run = "./scripts/ci.sh ci-test"
+
+[ci-ui]
+description = "Run the UI tests, static checks, and audit"
+run = "./scripts/ci.sh ci-ui"
+
+[ci-ui-static]
+description = "Run the UI static checks and audit without the tests"
+run = "./scripts/ci.sh ci-ui-static"
+
+[ci-ui-build]
+description = "Build the UI for production"
+run = "./scripts/ci.sh ci-ui-build"
+
+[ci-ts-lint]
+description = "Check the TypeScript packages outside ui/ (no auto-fix)"
+run = "./scripts/ci.sh ci-ts-lint"
+
+[ci-pi-packages]
+description = "Check and test the pi packages and the MCP server"
+depends = ["build-client-ts"]
+run = "./scripts/ci.sh --done build-client-ts ci-pi-packages"
+
+[ci-agent-runtime]
+description = "Check and test agent-runtime"
+depends = ["build-client-ts"]
+run = "./scripts/ci.sh --done build-client-ts ci-agent-runtime"

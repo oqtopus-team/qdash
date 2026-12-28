@@ -5,12 +5,14 @@ pre-commit hooks run, and generators whose output is committed. Scripts here mus
 running QDash deployment unless their name and docstring say so. Operator and calibration
 utilities that talk to a deployment or a chip belong in [`src/tools/`](../src/tools/README.md).
 
-`mise tasks` lists the developer commands of `mise.toml`. Most run the `ci.sh` or `generate.sh`
-task of the same name. The DevContainer has no mise, so run `./scripts/ci.sh <name>` or
-`./scripts/generate.sh <name>` there.
+`mise tasks` lists the developer commands from `mise.toml` (core entrypoints) and
+`mise/tasks/*.toml` (grouped tasks). Most run the `ci.sh` or `generate.sh` task of the same name.
+The DevContainer has no mise, so run `./scripts/ci.sh <name>` or `./scripts/generate.sh <name>`
+there.
 
 | Script | Run by |
 | --- | --- |
+| `bootstrap.sh` | First-time host setup and `mise run sync` (trusts `mise.toml`, installs locked tools, workspace dependencies, and Git hooks; pass `--core` for Core only without plugins) |
 | `ci.sh` | Backend and Frontend CI, the setup, test, lint, check, and docs tasks of mise, and `check_fast.py` (`--list` prints its tasks; Bash 3.2) |
 | `generate.sh` | `mise run generate` and the other `mise run generate-*` tasks (`--list` prints its tasks; Bash 3.2). It regenerates the committed catalogs, OpenAPI document, clients, SDKs, and Compose files; the matching checks are in `ci.sh` |
 | `check_fast.py`, `check_resources.py`, `check_bun_deps.py` | `mise run check`, `mise run check-fast`, `ci.sh`, CI |

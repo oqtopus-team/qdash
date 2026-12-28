@@ -124,9 +124,9 @@ update the matching `.devcontainer/Dockerfile` ARG (enforced by
 lock shared by the repository's linked worktrees, so full checks take turns; calling
 `./scripts/ci.sh check` directly bypasses it. `mise run check-core` takes no lock.
 
-- Show available tasks: `mise tasks`
-- First-time setup after cloning or creating a worktree (trusts `mise.toml`, installs locked tools, workspace plugins/extras, and Git hooks): `./scripts/bootstrap.sh`
-- Synchronize the locked toolchain, workspace dependencies (all plugins and extras), and Git hooks after pulling: `mise run sync`
+- Show available tasks: `mise tasks` (defined in `mise.toml` and `mise/tasks/*.toml`)
+- First-time setup after cloning or creating a worktree (trusts `mise.toml`, installs locked tools, workspace plugins/extras, and Git hooks): `./scripts/bootstrap.sh` (`./scripts/bootstrap.sh --core` for Core only without plugins)
+- Synchronize the locked toolchain, workspace dependencies (all plugins and extras), and Git hooks after pulling: `mise run sync` (`mise run sync -- --core` for Core only)
 - Core-only setup without plugins or Docker: `mise run setup`; add every plugin and extra: `mise run setup-plugins`
 - Isolated per-worktree instance with API reload and Vite HMR, no Docker or `.env`: `mise run dev` (extra flags after `--`, such as `mise run dev -- --no-ui`; use `mise run dev-core` for a blank project without the emulator)
 - Docker-free Core check without the Qubex plugins: `mise run check-core`

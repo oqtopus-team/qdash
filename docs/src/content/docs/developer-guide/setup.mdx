@@ -13,7 +13,7 @@ without Docker or a `.env` file.
 | Core, UI, or SDK changes and parallel worktrees (ephemeral, clean state) | `mise run dev` (`--dev --ephemeral`, hot reload, no Docker or `.env`) |
 | Testing new tasks or backends with persistent data (editable checkout) | [`mise run lab`](#persistent-lab) (`<home>/venv/`, `--dev`, `QDASH_LAB_MODE=1`, saved database and calibration data) |
 | Native evaluation or standalone deployment (preview; fixed package, no reload) | `qdash server init --name <name>` and `qdash server start --name <name>` ([Run Without Docker](/user-guide/setup/native/)) |
-| Core-only development without emulator dependencies | `mise run setup` then `mise run dev-core` |
+| Core-only development without emulator dependencies | `./scripts/bootstrap.sh --core` (or `mise run setup`) then `mise run dev-core` |
 | Agent Runtime with model credentials or site configuration | `mise run dev-core` with the required settings |
 | The isolated metric runner | The full Docker Compose stack, `mise run deploy-local` (`compose.yaml`), with `.env` |
 | A containerized editor | [DevContainer](#devcontainer) |
@@ -32,8 +32,10 @@ For day-to-day Core and UI work, run these from the repository root with mise:
 
    The script trusts `mise.toml`, installs the [pinned tools](#mise-host-toolchain), syncs
    Python and Bun [dependencies](#install-dependencies) including workspace plugins, and
-   installs the Git hooks. After pulling updates in a trusted checkout, run `mise run sync`
-   to refresh the same tools, dependencies, and hooks.
+   installs the Git hooks. Pass `--core` (`./scripts/bootstrap.sh --core`) for Core-only setup
+   without the Qubex and Slack plugins. After pulling updates in a trusted checkout, run
+   `mise run sync` (or `mise run sync -- --core` for Core only) to refresh the same tools,
+   dependencies, and hooks.
 
 2. Start an isolated instance with API reload and Vite hot reload, without `.env` or Docker:
 
@@ -181,12 +183,10 @@ Install [mise](https://mise.jdx.dev/) and run `./scripts/bootstrap.sh` from the 
 The script skips the user mise configuration so personal tools don't need entries in `mise.lock`.
 This setting applies only while the script runs.
 
-For a Core-only environment, install the tools and Core dependencies separately instead:
+For a Core-only environment without the Qubex and Slack plugins, pass `--core`:
 
 ```bash
-mise trust
-MISE_IGNORED_CONFIG_PATHS="$HOME/.config/mise" mise install --locked
-mise run setup
+./scripts/bootstrap.sh --core
 ```
 
 `mise.toml` pins Python, uv, Node.js, Bun, Betterleaks, Trufflehog, Lefthook, Hadolint,
@@ -242,11 +242,15 @@ mise run sync
 ```
 
 `mise run sync` runs `./scripts/bootstrap.sh`, updating the locked mise tools, all workspace
-packages and extras (via `mise run setup-plugins`), and the Git hooks. Because it runs
-`mise run setup-plugins`, it installs the Qubex and Slack plugins even in a checkout previously
-configured for Core only.
+packages and extras (via `mise run setup-plugins`), and the Git hooks. To refresh the locked
+tools, Core dependencies, and hooks without the Qubex and Slack plugins (removing plugin packages
+installed by an earlier run), pass `--core`:
 
-To switch to Core only without plugins, run:
+```bash
+mise run sync -- --core
+```
+
+To switch to Core only without reinstalling mise tools, run:
 
 ```bash
 mise run setup

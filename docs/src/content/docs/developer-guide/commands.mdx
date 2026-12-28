@@ -24,11 +24,11 @@ Run `./scripts/bootstrap.sh` once after cloning or creating a worktree (before `
 
 | Command | Purpose |
 | --- | --- |
-| `./scripts/bootstrap.sh` | First-time setup after cloning or creating a worktree |
-| `mise tasks` | List every task defined in `mise.toml` |
+| `./scripts/bootstrap.sh` | First-time setup after cloning or creating a worktree (pass `--core` for Core only) |
+| `mise tasks` | List every task from `mise.toml` (core entrypoints) and `mise/tasks/*.toml` (grouped tasks) |
 | `mise run setup` | Install the Core development environment (no plugins, no Docker) |
 | `mise run setup-plugins` | Install every workspace package and extra, including Qubex and Slack |
-| `mise run sync` | Sync pinned tools, workspace dependencies, and Git hooks after pulling |
+| `mise run sync` | Sync pinned tools, workspace dependencies, and Git hooks after pulling (`-- --core` for Core only) |
 | `mise run dev` | Start QDash with the 16-qubit Qubex emulator, API reload, and Vite HMR |
 | `mise run dev-core` | Start QDash without the demo chip or emulator dependencies |
 | `mise run dev-ui` | Start the standalone Vite dev server of the UI |

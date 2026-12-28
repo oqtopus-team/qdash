@@ -1,0 +1,49 @@
+# Code generators whose output is committed.
+
+[generate]
+description = "Generate the catalogs, the OpenAPI document, and every client and SDK"
+run = "./scripts/generate.sh generate"
+
+[generate-plugin-catalog]
+description = "Generate the offline plugin catalog and its JSON Schema"
+run = "./scripts/generate.sh generate-plugin-catalog"
+
+[generate-task-catalog]
+description = "Generate the API's catalog of the built-in tasks"
+run = "./scripts/generate.sh generate-task-catalog"
+
+[generate-triage-report-contract]
+description = "Generate pi-qdash's triage report contract"
+run = "./scripts/generate.sh generate-triage-report-contract"
+
+[generate-openapi]
+description = "Generate the OpenAPI document from the API"
+run = "./scripts/generate.sh generate-openapi"
+
+[generate-python-schema]
+description = "Generate the Python client's models from the OpenAPI document"
+run = "./scripts/generate.sh generate-python-schema"
+
+[generate-python-sdk]
+description = "Generate the Python SDK from the OpenAPI document (npx, Docker)"
+run = "./scripts/generate.sh generate-python-sdk"
+
+[generate-typescript-sdk]
+description = "Generate the TypeScript SDK from the OpenAPI document (npx, Docker)"
+run = "./scripts/generate.sh generate-typescript-sdk"
+
+[generate-ui-client]
+description = "Generate the UI's client and schemas from the OpenAPI document"
+run = "./scripts/generate.sh generate-ui-client"
+
+[generate-client-ts]
+description = "Generate the TypeScript client from the OpenAPI document"
+run = "./scripts/generate.sh generate-client-ts"
+
+[generate-deploy-bundle]
+description = "Generate the standalone Compose files in deploy/"
+run = "./scripts/generate.sh generate-deploy-bundle"
+
+[update-plugin-sdk-api-baseline]
+description = "Rewrite the plugin SDK API baseline (review the diff)"
+run = "./scripts/ci.sh update-plugin-sdk-api-baseline"

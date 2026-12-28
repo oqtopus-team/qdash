@@ -46,14 +46,27 @@ lockfile_platforms = ["linux-x64", "linux-arm64", "macos-arm64", "macos-x64"]
 UV_PYTHON = { value = "{{ tools.python.path }}/bin/python3", tools = true }
 UV_PYTHON_DOWNLOADS = "never"
 
-# `mise tasks` lists these tasks and `mise run <name>` runs one. Most call a script of the same
-# task name, so the DevContainer, which has no mise, runs `./scripts/ci.sh <name>` or
+# `mise tasks` lists every task and `mise run <name>` runs one. Most call a script of the same task
+# name, so the DevContainer, which has no mise, runs `./scripts/ci.sh <name>` or
 # `./scripts/generate.sh <name>` instead. The scripts must not call mise back.
 # Arguments after -- go to the end of the command, such as `mise run build -- api`.
 # A task that reads a build declares it in depends, so tasks run together share one build instead of
 # writing the same directory at once; --done tells ci.sh that the build already ran.
 
-# --- Setup ---
+# The other tasks, grouped by area. An included file names a task [<name>], not [tasks.<name>].
+# mise loads only the files listed here.
+[task_config]
+includes = [
+  "mise/tasks/dev.toml",
+  "mise/tasks/compose.toml",
+  "mise/tasks/test.toml",
+  "mise/tasks/check.toml",
+  "mise/tasks/scan.toml",
+  "mise/tasks/codegen.toml",
+  "mise/tasks/docs.toml",
+]
+
+# The main entrypoints.
 
 [tasks.setup]
 description = "Install the Core development environment (no plugins, no Docker)"
@@ -68,8 +81,6 @@ run = "./scripts/ci.sh setup-plugins"
 description = "Synchronize the locked toolchain, workspace dependencies, and Git hooks"
 run = "./scripts/bootstrap.sh"
 
-# --- Development ---
-
 # Each invocation has its own temporary home and ports, so worktrees can run in parallel.
 [tasks.dev]
 description = "Start QDash with the 16-qubit Qubex emulator, API reload and Vite HMR"
@@ -80,216 +91,19 @@ run = "uv run --locked --all-packages --all-extras qdash server start --dev --ep
 description = "Start QDash without a demo chip or emulator dependencies"
 run = "uv run --locked qdash server start --dev --ephemeral --show-login"
 
-[tasks.dev-ui]
-description = "Start the standalone Vite dev server of the UI"
-dir = "ui"
-run = "bun run dev"
-
 [tasks.lab]
 description = "Set up and run a persistent plugin development environment"
 run = "uv run --no-sync python -m qdash.cli.lab"
-
-[tasks.pi-local]
-description = "Run the pi CLI with pi-qdash and the Agent chat models of .env"
-depends = ["build-client-ts"]
-run = "bun agent-runtime/src/local-cli.ts"
-
-[tasks.scaffold-plugin]
-description = "Generate a backend plugin package (-- --name my-lab --output ../qdash-my-lab)"
-run = "uv run python scripts/scaffold_plugin.py"
-
-# --- Docker Compose ---
-
-# Optional shortcuts for the Docker Compose stack built from this checkout; `docker compose` with
-# the same files works without mise.
-[tasks.compose]
-description = "Run docker compose on the source-build stack of this checkout, forwarding arguments"
-run = "./scripts/compose.sh"
-
-[tasks.build]
-description = "Build the Docker Compose images of this checkout"
-run = "./scripts/compose.sh build"
-
-[tasks.build-api]
-description = "Check uv.lock, then build the API image without the cache"
-run = "./scripts/ci.sh check-locks && ./scripts/compose.sh build --no-cache api"
-
-[tasks.build-workflow]
-description = "Check uv.lock, then build the workflow worker image without the cache"
-run = "./scripts/ci.sh check-locks && ./scripts/compose.sh build --no-cache user-flow-worker"
-
-[tasks.deploy]
-description = "Check the configuration, then build and start the Docker Compose stack with the tunnel profile"
-run = "./scripts/deploy.sh --tunnel"
-
-[tasks.deploy-local]
-description = "Check the configuration, then build and start the Docker Compose stack of this checkout"
-run = "./scripts/deploy.sh"
-
-# The Compose project name stays dev-fake so existing local volumes and networks are kept.
-[tasks.deploy-local-emulator]
-description = "Like deploy-local, with the Qubex emulator backend"
-env = { DEFAULT_BACKEND = "qubex_emulator", ENV = "dev-fake" }
-run = "./scripts/deploy.sh"
-
-[tasks.deploy-local-emulator-down]
-description = "Stop the stack of deploy-local-emulator"
-env = { ENV = "dev-fake" }
-run = "./scripts/compose.sh down"
-
-# Kept for existing setups. The repository root is the project directory, so this stack reads the
-# same .env and host data directories as deploy-local. It leaves out the build overlay and
-# compose.override.yaml, and does not remove the containers of the other stack.
-[tasks.deploy-image]
-description = "Check the configuration, then start the published images with this checkout's .env and data"
-run = "python3 scripts/check_deploy_config.py --prebuilt && docker compose --project-directory . -f deploy/compose.yaml up -d"
-
-# The images carry the installed qdash wheel, so new code needs a rebuild. --force-recreate also
-# restarts the service when only mounted settings changed.
-[tasks.restart-api]
-description = "Rebuild and restart the API service, with the services it depends on"
-run = "./scripts/compose.sh up -d --build --force-recreate api"
-
-[tasks.restart-worker]
-description = "Rebuild and restart the workflow worker, with the services it depends on"
-run = "./scripts/compose.sh up -d --build --force-recreate user-flow-worker"
-
-[tasks.knowledge-pull]
-description = "Pull task-knowledge.json from the knowledge repository (KNOWLEDGE_REPO_URL)"
-run = "python3 scripts/run_with_compose_env.py KNOWLEDGE_REPO_URL GITHUB_USER GITHUB_TOKEN -- sh scripts/knowledge-pull.sh"
-
-[tasks.check-upgrade]
-description = "Check .env, data directories, and configuration for changes an upgrade needs; read-only unless -- --fix"
-run = "bash scripts/check-upgrade.sh"
-
-[tasks.migrate-layout]
-description = "Move legacy host data directories to the data/ layout; dry run unless -- --execute"
-run = "bash scripts/migrate-layout.sh"
-
-# --- Tests ---
-
-[tasks.test]
-description = "Run all Python tests"
-run = "./scripts/ci.sh test"
-
-[tasks.test-fast]
-description = "Run all Python tests, stopping at the first failure"
-run = "./scripts/ci.sh test-fast"
-
-[tasks.test-parallel]
-description = "Run all Python tests on every core"
-run = "./scripts/ci.sh test-parallel"
-
-[tasks.test-coverage]
-description = "Run all Python tests with a terminal and HTML coverage report"
-run = "./scripts/ci.sh test-coverage"
-
-[tasks.test-watch]
-description = "Rerun the Python tests on every change"
-run = "uv run --with pytest-watch ptw -- -v --tb=short"
-
-[tasks.test-api]
-description = "Run the API router tests"
-run = "./scripts/ci.sh test-api"
-
-[tasks.test-workflow]
-description = "Run the workflow engine and Qubex plugin tests"
-run = "./scripts/ci.sh test-workflow"
-
-[tasks.test-repository]
-description = "Run the workflow repository tests"
-run = "./scripts/ci.sh test-repository"
-
-[tasks.test-compatibility]
-description = "Run the frozen historical plugin compatibility suite"
-run = "./scripts/ci.sh test-compatibility"
-
-[tasks.test-client]
-description = "Run the Python client tests"
-run = "./scripts/ci.sh test-client"
-
-[tasks.test-sdk]
-description = "Run the Python SDK tests"
-run = "./scripts/ci.sh test-sdk"
-
-[tasks.test-plugin-sdk]
-description = "Run the Python plugin SDK tests"
-run = "./scripts/ci.sh test-plugin-sdk"
-
-[tasks.test-client-ts]
-description = "Check and test the TypeScript client"
-run = "./scripts/ci.sh test-client-ts"
-
-[tasks.test-sdk-ts]
-description = "Check that the generated TypeScript SDK is up to date, then check and test the SDK"
-run = "./scripts/ci.sh test-sdk-ts"
-
-[tasks.test-ui]
-description = "Run the UI tests"
-run = "./scripts/ci.sh test-ui"
-
-[tasks.validate-agent-fake-loop]
-description = "Validate the agent loop with a real model against a local Qubex emulator QDash"
-depends = ["build-client-ts"]
-run = "bun agent-runtime/validation/fake-loop/run.ts"
-
-# --- Lint and checks ---
-
-[tasks.lint]
-description = "Lint and format Python, the UI, and the TypeScript packages (auto-fix)"
-run = "./scripts/ci.sh lint"
-
-[tasks.lint-python]
-description = "Lint and format Python (auto-fix)"
-run = "./scripts/ci.sh lint-python"
-
-[tasks.lint-ui]
-description = "Lint and format the UI (auto-fix)"
-run = "./scripts/ci.sh lint-ui"
-
-[tasks.lint-ts]
-description = "Lint and format the TypeScript packages outside ui/ (auto-fix)"
-run = "./scripts/ci.sh lint-ts"
-
-[tasks.lint-dockerfiles]
-description = "Lint every tracked Dockerfile with hadolint"
-run = "./scripts/ci.sh lint-dockerfiles"
-
-# arbitre checks the shell scripts of the workflows when shellcheck works, as on the CI runners. A
-# mise shim of a shellcheck that this file does not pin would make it fail instead.
-[tasks.check-actions]
-description = "Lint the GitHub Actions workflows and verify actions.lock (GitHub API)"
-run = """
-set -e
-if shellcheck --version >/dev/null 2>&1; then
-  arbitre
-else
-  echo "shellcheck is not available: skipping the shell scripts of the workflows" >&2
-  arbitre --shellcheck=
-fi
-gh-actions-lock --verify --no-interactive
-"""
-
-[tasks.update-actions-lock]
-description = "Update .github/workflows/actions.lock after changing a uses: line (GitHub API)"
-run = "gh-actions-lock --no-narrow"
-
-[tasks.knip]
-description = "Check for unused exports, dependencies, and files in the UI"
-run = "./scripts/ci.sh knip"
-
-[tasks.knip-fix]
-description = "Remove unused exports and dependencies from the UI"
-run = "./scripts/ci.sh knip-fix"
-
-[tasks.check-fast]
-description = "Run fast checks on the changed files only"
-run = "python3 scripts/check_fast.py"
 
 # In the DevContainer: ./scripts/ci.sh check-affected.
 [tasks.check]
 description = "Check affected areas before push, falling back to check-full"
 run = "python3 scripts/check_fast.py --push host"
+
+[tasks.check-core]
+description = "Run the Docker-free Core checks in a Core-only environment"
+# No lock: focused checks in different worktrees may run at the same time.
+run = "./scripts/ci.sh check-core"
 
 [tasks.check-full]
 description = "Run the full pre-push check, one worktree at a time"
@@ -298,221 +112,3 @@ alias = "check-all"
 # competing for CPU and RAM. Calling scripts/ci.sh check directly bypasses it.
 lock = true
 run = "./scripts/ci.sh check"
-
-[tasks.check-core]
-description = "Run the Docker-free Core checks in a Core-only environment"
-# No lock: focused checks in different worktrees may run at the same time.
-run = "./scripts/ci.sh check-core"
-
-[tasks.check-lanes]
-description = "Run the read-only checks of check-full in parallel, without the leak scan"
-run = "./scripts/ci.sh check-lanes"
-
-[tasks.check-locks]
-description = "Check that uv.lock is up to date"
-run = "./scripts/ci.sh check-locks"
-
-[tasks.check-deploy-bundle]
-description = "Check that the Compose files in deploy/ are up to date"
-run = "./scripts/ci.sh check-deploy-bundle"
-
-[tasks.check-plugin-sdk-api]
-description = "Check the plugin SDK API against its baseline"
-run = "./scripts/ci.sh check-plugin-sdk-api"
-
-[tasks.check-sdk-codegen-quality]
-description = "Check the names and imports of the generated SDKs"
-run = "./scripts/ci.sh check-sdk-codegen-quality"
-
-[tasks.check-python-sdk-generated]
-description = "Check that the generated Python SDK is up to date (npx, Docker)"
-run = "./scripts/ci.sh check-python-sdk-generated"
-
-[tasks.check-typescript-sdk-generated]
-description = "Check that the generated TypeScript SDK is up to date (npx, Docker)"
-run = "./scripts/ci.sh check-typescript-sdk-generated"
-
-[tasks.check-sdk-ts-package]
-description = "Check and test the TypeScript SDK without the generation check"
-run = "./scripts/ci.sh check-sdk-ts-package"
-
-[tasks.ci]
-description = "Run ci-lint, ci-typecheck, and ci-test"
-run = "./scripts/ci.sh ci"
-
-[tasks.ci-lint]
-description = "Check Python linting and generated files (no auto-fix)"
-run = "./scripts/ci.sh ci-lint"
-
-[tasks.ci-typecheck]
-description = "Run ty type checking"
-run = "./scripts/ci.sh ci-typecheck"
-
-[tasks.ci-test]
-description = "Run all Python tests with coverage, as CI does"
-run = "./scripts/ci.sh ci-test"
-
-[tasks.ci-ui]
-description = "Run the UI tests, static checks, and audit"
-run = "./scripts/ci.sh ci-ui"
-
-[tasks.ci-ui-static]
-description = "Run the UI static checks and audit without the tests"
-run = "./scripts/ci.sh ci-ui-static"
-
-[tasks.ci-ui-build]
-description = "Build the UI for production"
-run = "./scripts/ci.sh ci-ui-build"
-
-[tasks.ci-ts-lint]
-description = "Check the TypeScript packages outside ui/ (no auto-fix)"
-run = "./scripts/ci.sh ci-ts-lint"
-
-[tasks.ci-pi-packages]
-description = "Check and test the pi packages and the MCP server"
-depends = ["build-client-ts"]
-run = "./scripts/ci.sh --done build-client-ts ci-pi-packages"
-
-[tasks.ci-agent-runtime]
-description = "Check and test agent-runtime"
-depends = ["build-client-ts"]
-run = "./scripts/ci.sh --done build-client-ts ci-agent-runtime"
-
-# --- Leak and secret scans ---
-
-[tasks.check-betterleaks-version]
-description = "Check that betterleaks is the release pinned above"
-run = "./scripts/ci.sh check-betterleaks-version"
-
-[tasks.scan-leaks]
-description = "Scan the full Git history for leaks"
-run = "./scripts/ci.sh scan-leaks"
-
-[tasks.scan-leaks-staged]
-description = "Scan the staged files for leaks, as the pre-commit hook does"
-run = "./scripts/ci.sh scan-leaks-staged"
-
-[tasks.scan-leaks-local]
-description = "Scan tracked files and commits not in LEAKS_BASE (origin/develop) for leaks"
-run = "./scripts/ci.sh scan-leaks-local"
-
-[tasks.scan-secrets]
-description = "Scan the Git history for verified secrets with TruffleHog"
-run = "./scripts/ci.sh scan-secrets"
-
-[tasks.scan-secrets-all]
-description = "Scan the Git history for verified and unverified secrets with TruffleHog"
-run = "./scripts/ci.sh scan-secrets-all"
-
-[tasks.code-quality-local]
-description = "Run the GitHub Code Quality CodeQL suites (codeql CLI bundle; -- --languages python --extended)"
-run = "python3 scripts/code_quality_local.py"
-
-# --- Code generation ---
-
-[tasks.generate]
-description = "Generate the catalogs, the OpenAPI document, and every client and SDK"
-run = "./scripts/generate.sh generate"
-
-[tasks.generate-plugin-catalog]
-description = "Generate the offline plugin catalog and its JSON Schema"
-run = "./scripts/generate.sh generate-plugin-catalog"
-
-[tasks.generate-task-catalog]
-description = "Generate the API's catalog of the built-in tasks"
-run = "./scripts/generate.sh generate-task-catalog"
-
-[tasks.generate-triage-report-contract]
-description = "Generate pi-qdash's triage report contract"
-run = "./scripts/generate.sh generate-triage-report-contract"
-
-[tasks.generate-openapi]
-description = "Generate the OpenAPI document from the API"
-run = "./scripts/generate.sh generate-openapi"
-
-[tasks.generate-python-schema]
-description = "Generate the Python client's models from the OpenAPI document"
-run = "./scripts/generate.sh generate-python-schema"
-
-[tasks.generate-python-sdk]
-description = "Generate the Python SDK from the OpenAPI document (npx, Docker)"
-run = "./scripts/generate.sh generate-python-sdk"
-
-[tasks.generate-typescript-sdk]
-description = "Generate the TypeScript SDK from the OpenAPI document (npx, Docker)"
-run = "./scripts/generate.sh generate-typescript-sdk"
-
-[tasks.generate-ui-client]
-description = "Generate the UI's client and schemas from the OpenAPI document"
-run = "./scripts/generate.sh generate-ui-client"
-
-[tasks.generate-client-ts]
-description = "Generate the TypeScript client from the OpenAPI document"
-run = "./scripts/generate.sh generate-client-ts"
-
-[tasks.generate-deploy-bundle]
-description = "Generate the standalone Compose files in deploy/"
-run = "./scripts/generate.sh generate-deploy-bundle"
-
-[tasks.update-plugin-sdk-api-baseline]
-description = "Rewrite the plugin SDK API baseline (review the diff)"
-run = "./scripts/ci.sh update-plugin-sdk-api-baseline"
-
-# --- Docs ---
-
-[tasks.docs]
-description = "Start the docs dev server"
-dir = "docs"
-run = "bun install && bun run docs:dev --host"
-
-[tasks.build-docs]
-description = "Build the documentation site"
-run = "./scripts/ci.sh build-docs"
-
-[tasks.check-docs]
-description = "Build the docs, then check, lint, and type check them"
-depends = ["build-docs"]
-run = "./scripts/ci.sh --done build-docs check-docs"
-
-[tasks.check-docs-links]
-description = "Build the docs, then check links and anchors"
-depends = ["build-docs"]
-run = "./scripts/ci.sh --done build-docs check-docs-links"
-
-[tasks.check-docs-mermaid]
-description = "Build the docs, then render every Mermaid diagram in Chromium"
-depends = ["build-docs"]
-run = "./scripts/ci.sh --done build-docs check-docs-mermaid"
-
-[tasks.docs-gif]
-description = "Record a user-guide GIF from a scenario of docs/demos/scenarios (-- login); needs a running QDash"
-usage = 'arg "<scenario>" help="The scenario file name without .yaml"'
-run = 'uv run --with playwright python3 docs/demos/record.py --scenario "docs/demos/scenarios/${usage_scenario?}.yaml"'
-
-[tasks.docs-video]
-description = "Render the demo video, README GIF, and poster (ffmpeg)"
-run = "./scripts/ci.sh docs-video"
-
-[tasks.drawio-export]
-description = "Export docs/diagrams/*.drawio to PNG (draw.io CLI, xvfb-run)"
-run = "./scripts/ci.sh drawio-export"
-
-# --- Utilities ---
-
-[tasks.build-client-ts]
-description = "Build the local TypeScript client and SDK for the pi packages and the runtime"
-run = "./scripts/ci.sh build-client-ts"
-
-[tasks.build-mcp-binary]
-description = "Compile the standalone qdash-mcp (-- --version, --target, --outfile)"
-depends = ["build-client-ts"]
-run = "bun packages/qdash-mcp/scripts/build-binary.ts"
-
-[tasks.build-agent-runtime-binary]
-description = "Compile the standalone qdash-agent-runtime (-- --version, --target, --outfile)"
-depends = ["build-client-ts"]
-run = "bun agent-runtime/scripts/build-binary.ts"
-
-[tasks.upgrade-uv-lock]
-description = "Upgrade the packages in uv.lock and sync the environment"
-run = "./scripts/ci.sh upgrade-uv-lock"

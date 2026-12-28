@@ -22,8 +22,29 @@ def test_missing_mise(tmp_path: Path) -> None:
     assert "Install mise" in result.stderr
 
 
-@pytest.mark.parametrize("install_status", [0, 42])
-def test_bootstrap(tmp_path: Path, install_status: int) -> None:
+@pytest.mark.parametrize("flag", ["-h", "--help"])
+def test_help_runs_nothing(tmp_path: Path, flag: str) -> None:
+    # Only the interpreter's directories: the help must not need mise.
+    result = subprocess.run(
+        ["/bin/bash", "scripts/bootstrap.sh", "--core", flag],
+        cwd=ROOT,
+        env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0
+    assert result.stdout.startswith("Usage: ./scripts/bootstrap.sh [--core]")
+    assert result.stderr == ""
+
+
+@pytest.mark.parametrize(
+    ("arguments", "install_status", "setup"),
+    [([], 0, "setup-plugins"), (["--core"], 0, "setup"), ([], 42, None), (["--core"], 42, None)],
+)
+def test_bootstrap(
+    tmp_path: Path, arguments: list[str], install_status: int, setup: str | None
+) -> None:
     mise = tmp_path / "mise"
     mise.write_text(
         "#!/bin/sh\n"
@@ -33,7 +54,7 @@ def test_bootstrap(tmp_path: Path, install_status: int) -> None:
     mise.chmod(0o755)
     log = tmp_path / "calls"
     result = subprocess.run(
-        ["./scripts/bootstrap.sh"],
+        ["./scripts/bootstrap.sh", *arguments],
         cwd=ROOT,
         env={
             "PATH": f"{tmp_path}:/usr/bin:/bin",
@@ -46,11 +67,30 @@ def test_bootstrap(tmp_path: Path, install_status: int) -> None:
     )
     assert result.returncode == install_status
     commands = ["trust mise.toml", "install --locked"]
-    if install_status == 0:
-        commands.append("run setup-plugins")
+    if setup is not None:
+        commands.append(f"run {setup}")
     assert log.read_text().splitlines() == [
         f"{ROOT}|/existing:{tmp_path}/.config/mise|{command}" for command in commands
     ]
+
+
+@pytest.mark.parametrize("arguments", [["--cor"], ["--core", "extra"], [""]])
+def test_unknown_arguments_run_nothing(tmp_path: Path, arguments: list[str]) -> None:
+    log = tmp_path / "calls"
+    mise = tmp_path / "mise"
+    mise.write_text('#!/bin/sh\necho "$*" >> "$LOG"\n')
+    mise.chmod(0o755)
+    result = subprocess.run(
+        ["./scripts/bootstrap.sh", *arguments],
+        cwd=ROOT,
+        env={"PATH": f"{tmp_path}:/usr/bin:/bin", "HOME": str(tmp_path), "LOG": str(log)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 2
+    assert f"unknown argument: {arguments[-1]}\n" in result.stderr
+    assert not log.exists()
 
 
 def test_sync_task_runs_bootstrap() -> None:

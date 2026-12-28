@@ -4,11 +4,12 @@ import os
 import re
 import shutil
 import subprocess
-import tomllib
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+
+from tests.mise_tasks import MISE_TASKS
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/generate.sh"
@@ -92,8 +93,9 @@ def test_script_is_executable_and_lists_every_task_function() -> None:
 
 
 def test_mise_exposes_every_task_under_the_same_name() -> None:
-    tasks = tomllib.loads((ROOT / "mise.toml").read_text())["tasks"]
-    exposed = {name: task["run"] for name, task in tasks.items() if "generate.sh" in task["run"]}
+    exposed = {
+        name: task["run"] for name, task in MISE_TASKS.items() if "generate.sh" in task["run"]
+    }
     assert exposed == {name: f"./scripts/generate.sh {name}" for name in LISTED}
 
 

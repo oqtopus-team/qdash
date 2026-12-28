@@ -1,0 +1,67 @@
+# The Docker Compose stack, its images, and its host data.
+
+# Optional shortcuts for the Docker Compose stack built from this checkout; `docker compose` with
+# the same files works without mise.
+[compose]
+description = "Run docker compose on the source-build stack of this checkout, forwarding arguments"
+run = "./scripts/compose.sh"
+
+[build]
+description = "Build the Docker Compose images of this checkout"
+run = "./scripts/compose.sh build"
+
+[build-api]
+description = "Check uv.lock, then build the API image without the cache"
+run = "./scripts/ci.sh check-locks && ./scripts/compose.sh build --no-cache api"
+
+[build-workflow]
+description = "Check uv.lock, then build the workflow worker image without the cache"
+run = "./scripts/ci.sh check-locks && ./scripts/compose.sh build --no-cache user-flow-worker"
+
+[deploy]
+description = "Check the configuration, then build and start the Docker Compose stack with the tunnel profile"
+run = "./scripts/deploy.sh --tunnel"
+
+[deploy-local]
+description = "Check the configuration, then build and start the Docker Compose stack of this checkout"
+run = "./scripts/deploy.sh"
+
+# The Compose project name stays dev-fake so existing local volumes and networks are kept.
+[deploy-local-emulator]
+description = "Like deploy-local, with the Qubex emulator backend"
+env = { DEFAULT_BACKEND = "qubex_emulator", ENV = "dev-fake" }
+run = "./scripts/deploy.sh"
+
+[deploy-local-emulator-down]
+description = "Stop the stack of deploy-local-emulator"
+env = { ENV = "dev-fake" }
+run = "./scripts/compose.sh down"
+
+# Kept for existing setups. The repository root is the project directory, so this stack reads the
+# same .env and host data directories as deploy-local. It leaves out the build overlay and
+# compose.override.yaml, and does not remove the containers of the other stack.
+[deploy-image]
+description = "Check the configuration, then start the published images with this checkout's .env and data"
+run = "python3 scripts/check_deploy_config.py --prebuilt && docker compose --project-directory . -f deploy/compose.yaml up -d"
+
+# The images carry the installed qdash wheel, so new code needs a rebuild. --force-recreate also
+# restarts the service when only mounted settings changed.
+[restart-api]
+description = "Rebuild and restart the API service, with the services it depends on"
+run = "./scripts/compose.sh up -d --build --force-recreate api"
+
+[restart-worker]
+description = "Rebuild and restart the workflow worker, with the services it depends on"
+run = "./scripts/compose.sh up -d --build --force-recreate user-flow-worker"
+
+[knowledge-pull]
+description = "Pull task-knowledge.json from the knowledge repository (KNOWLEDGE_REPO_URL)"
+run = "python3 scripts/run_with_compose_env.py KNOWLEDGE_REPO_URL GITHUB_USER GITHUB_TOKEN -- sh scripts/knowledge-pull.sh"
+
+[check-upgrade]
+description = "Check .env, data directories, and configuration for changes an upgrade needs; read-only unless -- --fix"
+run = "bash scripts/check-upgrade.sh"
+
+[migrate-layout]
+description = "Move legacy host data directories to the data/ layout; dry run unless -- --execute"
+run = "bash scripts/migrate-layout.sh"
