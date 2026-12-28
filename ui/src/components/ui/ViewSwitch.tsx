@@ -23,6 +23,16 @@ interface ViewSwitchProps<T extends string> {
   ariaLabel: string;
   size?: ViewSwitchSize;
   className?: string;
+  /**
+   * ID of the `tabpanel` the switch controls. Each tab then gets the ID
+   * `viewSwitchTabId(panelId, value)` for the panel's `aria-labelledby`.
+   */
+  panelId?: string;
+}
+
+/** ID of the tab for `value` in a `ViewSwitch` that controls `panelId`. */
+export function viewSwitchTabId(panelId: string, value: string) {
+  return `${panelId}-tab-${value}`;
 }
 
 // Literal class names keep the daisyUI tab size classes visible to Tailwind's scanner.
@@ -51,6 +61,7 @@ export function ViewSwitch<T extends string>({
   ariaLabel,
   size = "md",
   className = "",
+  panelId,
 }: ViewSwitchProps<T>) {
   const buttonRefs = useRef<(HTMLButtonElement | null)[]>([]);
   // Per instance, so two switches on one page never trade their surfaces.
@@ -110,6 +121,8 @@ export function ViewSwitch<T extends string>({
               }}
               type="button"
               role="tab"
+              id={panelId && viewSwitchTabId(panelId, item.value)}
+              aria-controls={panelId}
               aria-selected={selected}
               aria-label={item.ariaLabel}
               title={item.title}

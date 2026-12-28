@@ -28,6 +28,7 @@ import {
   piQdashSkillsDir,
   promptTexts,
   remoteGuidelines,
+  serverInstructions,
   TOOL_ROUTING_GUIDE_URI,
 } from "../src/index.ts";
 
@@ -580,7 +581,12 @@ test("initialize instructions carry the tool routing guide for the offered tools
     assert.ok(instructions.includes(TOOL_ROUTING_GUIDE_URI));
     // No write request type, no pi-only search advice, no tool the server refuses.
     assert.doesNotMatch(instructions, /^- Writes |tool_search/m);
-    for (const name of toolReferences(instructions)) assert.ok(OFFERED.has(name), name);
+    // Skill descriptions name more than tools, such as the qdash_metrics Python API.
+    const withoutSkills = instructions
+      .split("\n")
+      .filter((line) => !line.startsWith("- qdash://skills/"))
+      .join("\n");
+    for (const name of toolReferences(withoutSkills)) assert.ok(OFFERED.has(name), name);
 
     const { resources } = await client.listResources();
     assert.equal(resources[0].uri, TOOL_ROUTING_GUIDE_URI);
@@ -591,6 +597,48 @@ test("initialize instructions carry the tool routing guide for the offered tools
   } finally {
     await client.close();
   }
+});
+
+test("initialize instructions index every skill with its description, without references", async () => {
+  const client = await connect(alice);
+  try {
+    const lines = client.getInstructions().split("\n");
+    const start = lines.indexOf("Skills (read via resources/read):");
+    assert.notEqual(start, -1);
+    const index = lines.slice(start + 1, lines.indexOf("", start));
+
+    const { resources } = await client.listResources();
+    const isSkill = ({ uri }) => /^qdash:\/\/skills\/[^/]+$/.test(uri);
+    assert.ok(resources.some(({ uri }) => /^qdash:\/\/skills\/[^/]+\/.+/.test(uri)));
+    assert.deepEqual(
+      index,
+      resources.filter(isSkill).map(({ uri, description }) => `- ${uri}: ${description}`),
+    );
+    for (const skill of ["qdash", "qdash-one-qubit-calibration", "qdash-two-qubit-calibration"]) {
+      assert.ok(
+        index.some((line) => line.startsWith(`- qdash://skills/${skill}: `)),
+        skill,
+      );
+    }
+  } finally {
+    await client.close();
+  }
+});
+
+test("the skill index lists a skill without a description and is left out when empty", () => {
+  const reference = { uri: "qdash://skills/a/references/notes.md", name: "a/notes" };
+  const guide = { uri: TOOL_ROUTING_GUIDE_URI, name: "tool-routing", description: "Routing" };
+  const names = ["qdash_list_chips"];
+  assert.match(
+    serverInstructions(names, {
+      skills: [guide, { uri: "qdash://skills/a", name: "a" }, reference],
+    }),
+    /\n\nSkills \(read via resources\/read\):\n- qdash:\/\/skills\/a(\n\n|$)/,
+  );
+  const without = serverInstructions(names);
+  assert.doesNotMatch(without, /Skills \(read via/);
+  assert.equal(serverInstructions(names, { skills: [] }), without);
+  assert.equal(serverInstructions(names, { skills: [guide, reference] }), without);
 });
 
 test("tool descriptions carry pi-qdash's promptGuidelines that an MCP client can follow", async () => {

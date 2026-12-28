@@ -3,6 +3,7 @@ import { Cpu, TriangleAlert } from "lucide-react";
 
 import { ProjectExportPanel } from "@/features/project-import/ProjectExportPanel";
 import { ProjectImportPanel } from "@/features/project-import/ProjectImportPanel";
+import { AgentIntegrationPanel } from "@/features/settings/AgentIntegrationPanel";
 import { ApiAccessTokenPanel } from "@/features/settings/ApiAccessTokenPanel";
 import { AppearanceSettingsPanel } from "@/features/settings/AppearanceSettingsPanel";
 import { PasswordChangeCard } from "@/features/settings/PasswordChangeCard";
@@ -115,8 +116,8 @@ function AgentSettingsPanel() {
 export function SettingsPageContent() {
   const { user } = useAuth();
   const { tab, setTab: setActiveTab } = useSettingsUrlState();
-  // The demo has no API to call: its panel would send the test request to the host of the page.
-  const activeTab = IS_DEMO_MODE && tab === "api" ? "appearance" : tab;
+  // The demo has no API or MCP endpoint: these panels would point at the host of the page.
+  const activeTab = IS_DEMO_MODE && (tab === "api" || tab === "integrations") ? "appearance" : tab;
   const mustChangePassword = user?.must_change_password === true;
 
   // A temporary password sends the user to the Account tab first.
@@ -131,7 +132,7 @@ export function SettingsPageContent() {
         description={
           IS_DEMO_MODE
             ? "Appearance, project, Agent and account"
-            : "Appearance, project, Agent, account and API tokens"
+            : "Appearance, project, Agent, agent integration, account and API tokens"
         }
       />
       {mustChangePassword && (
@@ -167,6 +168,15 @@ export function SettingsPageContent() {
           >
             Agent
           </a>
+          {!IS_DEMO_MODE && (
+            <button
+              type="button"
+              className={`tab ${activeTab === "integrations" ? "tab-active" : ""}`}
+              onClick={() => setActiveTab("integrations")}
+            >
+              Agent Integration
+            </button>
+          )}
           <a
             className={`tab ${activeTab === "account" ? "tab-active" : ""}`}
             onClick={() => setActiveTab("account")}
@@ -193,6 +203,8 @@ export function SettingsPageContent() {
             </>
           ) : activeTab === "agent" ? (
             <AgentSettingsPanel />
+          ) : activeTab === "integrations" ? (
+            <AgentIntegrationPanel onOpenApiTokenTab={() => setActiveTab("api")} />
           ) : activeTab === "account" ? (
             <div className="space-y-4" key="account">
               {/* Keyed siblings, so the reorder after a password change moves the cards instead

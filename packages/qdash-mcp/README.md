@@ -1,16 +1,24 @@
 # @oqtopus-team/qdash-mcp
 
 A [Model Context Protocol](https://modelcontextprotocol.io/) server that gives MCP clients
-such as Claude Code, Codex, and Antigravity access to QDash: its reads, and its writes, each reviewed write
-approved by the user in the MCP client (see [Writes and approval](#writes-and-approval)). It
+such as Claude Code, Codex (CLI and App), OpenCode, and Antigravity access to QDash: its reads,
+and its writes, each reviewed write
+approved by the user in the MCP client (see [Writes and approval](#writes-and-approval)). For the
+Pi CLI, use the native [`@oqtopus-team/pi-qdash`](../pi-qdash/) extension instead of MCP. It
 runs in two modes:
 
-- **Remote** (Streamable HTTP at `/mcp`): runs inside the QDash Agent Runtime, or as
+- **Remote** (Streamable HTTP at `/mcp`, recommended): runs inside the QDash Agent Runtime, or as
   `qdash-mcp serve` beside `qdash server start` (see
   [Run the remote endpoint on its own](#run-the-remote-endpoint-on-its-own)), and is
   published through Caddy at `<QDash URL>/mcp`. Each request carries the user's QDash token.
-- **Local** (stdio, the `qdash-mcp` command): runs on your machine with your QDash client
-  configuration, the same `~/.config/qdash/config.toml` profiles pi CLI and the SDKs use.
+- **Local** (stdio, the `qdash-mcp` command): fallback for desktop clients (such as Claude
+  Desktop) that cannot read HTTP headers from environment variables; runs on your machine with your
+  QDash client configuration, the same `~/.config/qdash/config.toml` profiles pi CLI and the SDKs
+  use.
+
+Cloud-hosted OAuth-only connectors (such as standard ChatGPT Web/App chat connectors and Claude.ai
+Web) are not supported yet because QDash Remote MCP authenticates with a Bearer token rather than
+OAuth 2.1.
 
 The server keeps no tool code of its own. It offers the tools of
 [`@oqtopus-team/pi-qdash`](../pi-qdash/), the same definitions and handlers that pi CLI and
@@ -18,37 +26,39 @@ the QDash web Agent run, and serves the pi-qdash skills as MCP resources.
 
 ## Ask your agent to set it up
 
-Paste one of these prompts into Claude Code, Codex, or Antigravity, with the placeholders
-filled in, and the agent configures QDash MCP for itself. Both keep secrets out of the
+Paste one of these prompts into Claude Code, Codex (CLI or App), OpenCode, or Antigravity, with
+the placeholders filled in, and the agent configures QDash MCP for itself. You can also copy a
+pre-filled prompt from **Settings → Agent Integration** in QDash. Both keep secrets out of the
 client's configuration and check the connection with a read only.
 
-Remote endpoint (Streamable HTTP):
+Remote endpoint (Streamable HTTP, recommended):
 
 ```text
 Add the QDash MCP server to this agent's MCP configuration as "qdash": the project's
-.mcp.json for Claude Code, ~/.codex/config.toml for Codex, or
+.mcp.json for Claude Code, ~/.codex/config.toml for Codex, opencode.json for OpenCode, or
 ~/.gemini/config/mcp_config.json for Antigravity. Use the Streamable HTTP endpoint
 <QDash URL>/mcp, sending "Authorization: Bearer <token>" from the QDASH_API_TOKEN
 environment variable and "X-Project-Id: <project ID>". Follow
 packages/qdash-mcp/README.md in the QDash repository. Never write a token, password, or
 Cloudflare Access secret into a configuration file: refer to environment variables, and if
 this client cannot read a header from the environment, set up the local stdio server with a
-~/.config/qdash/config.toml profile instead. Then verify upstream access with one read-only
-call, qdash_list_chips, and make no writes.
+~/.config/qdash/config.toml profile instead. Then read qdash://skills/qdash and verify
+upstream access with one read-only call, qdash_list_chips, and make no writes.
 ```
 
 Local stdio:
 
 ```text
 Add the QDash MCP server to this agent's MCP configuration as "qdash": the project's
-.mcp.json for Claude Code, ~/.codex/config.toml for Codex, or
+.mcp.json for Claude Code, ~/.codex/config.toml for Codex, opencode.json for OpenCode, or
 ~/.gemini/config/mcp_config.json for Antigravity. Run it over stdio as
-`bun <QDash checkout>/packages/qdash-mcp/src/cli.ts --profile <profile>`, following
-packages/qdash-mcp/README.md; run `bun install` at the checkout's root first if needed. The
-profile lives in ~/.config/qdash/config.toml; if it is missing, ask me for its values. Never
-write a token, password, or Cloudflare Access secret into the MCP configuration or
-config.toml: use the profile's api_token_env (or another *_env setting) to name an
-environment variable. Then verify upstream access with one read-only call, qdash_list_chips,
+`bun <QDash checkout>/packages/qdash-mcp/src/cli.ts --profile <profile>` (or `--use-env`
+behind Cloudflare Access), following packages/qdash-mcp/README.md; run `bun install` and
+`bun run build:sdk` at the checkout's root first if needed. The profile lives in
+~/.config/qdash/config.toml; if it is missing, ask me for its values. Never write a token,
+password, or Cloudflare Access secret into the MCP configuration or config.toml: use the
+profile's api_token_env (or `--use-env`) to refer to environment variables. Then read
+qdash://skills/qdash and verify upstream access with one read-only call, qdash_list_chips,
 and make no writes.
 ```
 
@@ -58,15 +68,24 @@ You need a QDash API token from **Settings → API Token**. Every request sends 
 `Authorization: Bearer <token>`; add `X-Project-Id: <project ID>` to read a project other
 than your default one.
 
-Claude Code:
+Claude Code (`.mcp.json`, keeping the token in `QDASH_API_TOKEN`):
 
-```sh
-claude mcp add --transport http qdash https://qdash.example.com/mcp \
-  --header "Authorization: Bearer $QDASH_API_TOKEN" \
-  --header "X-Project-Id: <project ID>"
+```json
+{
+  "mcpServers": {
+    "qdash": {
+      "type": "http",
+      "url": "https://qdash.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${QDASH_API_TOKEN}",
+        "X-Project-Id": "<project ID>"
+      }
+    }
+  }
+}
 ```
 
-Codex (`~/.codex/config.toml`):
+Codex CLI and App (`~/.codex/config.toml`):
 
 ```toml
 [mcp_servers.qdash]
@@ -75,13 +94,33 @@ bearer_token_env_var = "QDASH_API_TOKEN"
 http_headers = { "X-Project-Id" = "<project ID>" }
 ```
 
+OpenCode (`opencode.json`; V2 uses `mcp.servers`, while V1 places `qdash` directly under `mcp`):
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "qdash": {
+        "type": "remote",
+        "url": "https://qdash.example.com/mcp",
+        "oauth": false,
+        "headers": {
+          "Authorization": "Bearer {env:QDASH_API_TOKEN}",
+          "X-Project-Id": "<project ID>"
+        }
+      }
+    }
+  }
+}
+```
+
 Antigravity (`~/.gemini/config/mcp_config.json`):
 
 ```json
 {
   "mcpServers": {
     "qdash": {
-      "url": "https://qdash.example.com/mcp",
+      "serverUrl": "https://qdash.example.com/mcp",
       "headers": {
         "Authorization": "Bearer <token>",
         "X-Project-Id": "<project ID>"
@@ -106,10 +145,11 @@ redirect or a non-MCP answer they start MCP's own OAuth discovery
 (`/.well-known/oauth-protected-resource`), which Access does not serve, so the connection
 fails. A deployment behind Access has two options:
 
-- **Service token** (recommended): create a Cloudflare Access service token, allow it in a
-  Service Auth policy of the QDash application, and send it with every request in
-  `CF-Access-Client-Id` and `CF-Access-Client-Secret`, next to the QDash bearer token.
-  Access checks the service token; QDash still checks the user's token.
+- **Service token** (recommended): ask your QDash administrator for a Cloudflare Access
+  service token (or create one and allow it in a Service Auth policy of the QDash
+  application), and send it with every request in `CF-Access-Client-Id` and
+  `CF-Access-Client-Secret`, next to the QDash bearer token. Access checks the service
+  token; QDash still checks the user's token.
 - **Bypass Access on `/mcp`**: add a Bypass policy for the `/mcp` path and rely on QDash's
   own authentication, which every request already passes (see
   [Security boundary](#security-boundary)).
@@ -151,11 +191,34 @@ env_http_headers = { "CF-Access-Client-Id" = "CF_ACCESS_CLIENT_ID", "CF-Access-C
 
 Codex reads the variables when it connects, so its configuration holds names only.
 
+OpenCode (`opencode.json`), reading all three values from the environment:
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "qdash": {
+        "type": "remote",
+        "url": "https://qdash.example.com/mcp",
+        "oauth": false,
+        "headers": {
+          "Authorization": "Bearer {env:QDASH_API_TOKEN}",
+          "X-Project-Id": "<project ID>",
+          "CF-Access-Client-Id": "{env:CF_ACCESS_CLIENT_ID}",
+          "CF-Access-Client-Secret": "{env:CF_ACCESS_CLIENT_SECRET}"
+        }
+      }
+    }
+  }
+}
+```
+
 ## Run it locally over stdio
 
 The `qdash-mcp` command serves the same tools and skills over stdio, connected with a profile
 of your QDash client configuration instead of a per-request token. It needs Bun and a checkout
-of this repository with dependencies installed (`bun install` at the repository root).
+of this repository with dependencies installed and the workspace SDK built (`bun install` and
+`bun run build:sdk` at the repository root).
 
 ```text
 qdash-mcp [--profile <name>] [--config <path>] [--use-env] [--read-only] [--no-code-mode]
