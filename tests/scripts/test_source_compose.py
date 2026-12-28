@@ -6,12 +6,13 @@ import re
 import shutil
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
 from types import ModuleType
-from typing import Any, cast
+from typing import Any
 
 import pytest
+
+from tests.mise_tasks import MISE_TASKS
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/source_compose.py"
@@ -215,11 +216,6 @@ def test_the_script_runs_docker_compose_from_the_repository_root(
     assert result.returncode == 3, result.stderr
     assert result.stdout.splitlines() == [str(ROOT), "compose up -d"]
     assert ("warning: COMPOSE_FILE=compose.yaml" in result.stderr) is warns
-
-
-MISE_TASKS = cast(
-    "dict[str, dict[str, Any]]", tomllib.loads((ROOT / "mise.toml").read_text())["tasks"]
-)
 
 
 def test_the_source_tasks_run_the_source_stack() -> None:

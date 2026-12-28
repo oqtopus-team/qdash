@@ -441,6 +441,8 @@ def test_every_package_the_qdash_wheel_ships_beside_qdash_is_type_checked() -> N
     "path",
     [
         "uv.lock",
+        "mise.toml",
+        "mise/tasks/check.toml",
         "src/qdash/api/routers/jobs.py",
         "src/qdash/api/schemas/jobs.py",
         "src/qdash/common/plugins/registry.py",

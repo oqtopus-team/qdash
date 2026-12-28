@@ -1,0 +1,66 @@
+# Test suites.
+
+[test]
+description = "Run all Python tests"
+run = "./scripts/ci.sh test"
+
+[test-fast]
+description = "Run all Python tests, stopping at the first failure"
+run = "./scripts/ci.sh test-fast"
+
+[test-parallel]
+description = "Run all Python tests on every core"
+run = "./scripts/ci.sh test-parallel"
+
+[test-coverage]
+description = "Run all Python tests with a terminal and HTML coverage report"
+run = "./scripts/ci.sh test-coverage"
+
+[test-watch]
+description = "Rerun the Python tests on every change"
+run = "uv run --with pytest-watch ptw -- -v --tb=short"
+
+[test-api]
+description = "Run the API router tests"
+run = "./scripts/ci.sh test-api"
+
+[test-workflow]
+description = "Run the workflow engine and Qubex plugin tests"
+run = "./scripts/ci.sh test-workflow"
+
+[test-repository]
+description = "Run the workflow repository tests"
+run = "./scripts/ci.sh test-repository"
+
+[test-compatibility]
+description = "Run the frozen historical plugin compatibility suite"
+run = "./scripts/ci.sh test-compatibility"
+
+[test-client]
+description = "Run the Python client tests"
+run = "./scripts/ci.sh test-client"
+
+[test-sdk]
+description = "Run the Python SDK tests"
+run = "./scripts/ci.sh test-sdk"
+
+[test-plugin-sdk]
+description = "Run the Python plugin SDK tests"
+run = "./scripts/ci.sh test-plugin-sdk"
+
+[test-client-ts]
+description = "Check and test the TypeScript client"
+run = "./scripts/ci.sh test-client-ts"
+
+[test-sdk-ts]
+description = "Check that the generated TypeScript SDK is up to date, then check and test the SDK"
+run = "./scripts/ci.sh test-sdk-ts"
+
+[test-ui]
+description = "Run the UI tests"
+run = "./scripts/ci.sh test-ui"
+
+[validate-agent-fake-loop]
+description = "Validate the agent loop with a real model against a local Qubex emulator QDash"
+depends = ["build-client-ts"]
+run = "bun agent-runtime/validation/fake-loop/run.ts"

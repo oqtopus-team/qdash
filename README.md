@@ -96,7 +96,8 @@ Qubex emulator, which needs the source build above.
 ## Local Development
 
 Install [mise](https://mise.jdx.dev/) to run QDash locally without Docker or a `.env` file.
-Review [mise.toml](./mise.toml) before running the bootstrap script, which trusts this file.
+Review [mise.toml](./mise.toml) and [mise/tasks/](./mise/tasks/) before running the bootstrap
+script, which trusts `mise.toml`.
 
 ```sh
 git clone --branch develop https://github.com/oqtopus-team/qdash.git
@@ -110,8 +111,9 @@ includes `demo-16q`, a simulated 16-qubit chip on `qubex_emulator`. Open **Workf
 `qubex_emulator_calibration` to calibrate all 16 qubits in parallel across MUXes 0–3.
 Ctrl-C stops the instance and deletes its data.
 
-Use `mise run dev-core` for a blank project without the demo chip. After each `git pull`,
-run `mise run sync` to sync the pinned tools, Python and Bun dependencies, and Git hooks.
+Use `./scripts/bootstrap.sh --core` and `mise run dev-core` for a Core-only environment without
+the demo chip or plugins. After each `git pull`, run `mise run sync` (or `mise run sync -- --core`
+for Core only) to sync the pinned tools, Python and Bun dependencies, and Git hooks.
 
 For persistent task development, run [`mise run lab`](https://oqtopus-team.github.io/qdash/developer-guide/setup/#persistent-lab).
 Choose a named instance or create one; the default Lab backend, Qubex, targets real hardware.

@@ -8,6 +8,7 @@ on:
     paths:
       - "mise.toml"
       - "mise.lock"
+      - "mise/**"
       - "pyproject.toml"
       - "uv.lock"
       - "package.json"
@@ -26,6 +27,7 @@ on:
     paths:
       - "mise.toml"
       - "mise.lock"
+      - "mise/**"
       - "pyproject.toml"
       - "uv.lock"
       - "package.json"

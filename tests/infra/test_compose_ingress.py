@@ -17,13 +17,13 @@ import shutil
 import socket
 import subprocess
 import time
-import tomllib
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from tests.mise_tasks import MISE_TASKS
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 UI_DOCKERFILE = REPO_ROOT / "ui/Dockerfile"
@@ -348,7 +348,6 @@ def test_devcontainer_marks_its_toolchain_and_shares_the_network(tmp_path: Path)
     assert compose["networks"]["custom_net"]["name"] == "dev-fake_custom_net"
 
 
-MISE_TASKS = tomllib.loads((REPO_ROOT / "mise.toml").read_text())["tasks"]
 CHECK_CONFIG = REPO_ROOT / "scripts/check_deploy_config.py"
 
 

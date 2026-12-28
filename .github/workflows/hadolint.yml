@@ -13,6 +13,7 @@ on:
       - ".hadolint.yaml"
       - "mise.toml"
       - "mise.lock"
+      - "mise/**"
       - ".github/workflows/hadolint.yml"
   pull_request:
     branches:
@@ -26,6 +27,7 @@ on:
       - ".hadolint.yaml"
       - "mise.toml"
       - "mise.lock"
+      - "mise/**"
       - ".github/workflows/hadolint.yml"
   workflow_dispatch:
 

@@ -93,11 +93,12 @@ def test_scoped_jobs_install_named_locked_tools_without_the_mise_env(name: str) 
         assert steps[index].get("if") == steps[index + 1].get("if"), job
 
 
-@pytest.mark.parametrize("name", SCOPED_WORKFLOWS)
-def test_toolchain_changes_run_the_scoped_workflows(name: str) -> None:
+@pytest.mark.parametrize("name", ["mise-core-dev.yml", *SCOPED_WORKFLOWS])
+def test_toolchain_and_task_changes_run_the_mise_workflows(name: str) -> None:
     # PyYAML reads the key `on` as true.
     for event in ("push", "pull_request"):
-        assert {"mise.toml", "mise.lock"} <= set(workflow(name)[True][event]["paths"]), event
+        paths = set(workflow(name)[True][event]["paths"])
+        assert {"mise.toml", "mise.lock", "mise/**"} <= paths, event
 
 
 def test_backend_ci_tests_every_supported_python() -> None:

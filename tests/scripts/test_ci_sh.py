@@ -8,7 +8,6 @@ import signal
 import subprocess
 import sys
 import time
-import tomllib
 from collections.abc import Callable, Iterator
 from contextlib import suppress
 from dataclasses import dataclass
@@ -18,6 +17,8 @@ from typing import Any
 
 import pytest
 import yaml
+
+from tests.mise_tasks import MISE_TASKS
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/ci.sh"
@@ -70,7 +71,6 @@ def _listed() -> list[str]:
 
 
 LISTED = _listed()
-MISE: dict[str, dict[str, Any]] = tomllib.loads((ROOT / "mise.toml").read_text())["tasks"]
 
 
 @dataclass
@@ -576,23 +576,23 @@ def test_check_fast_and_the_ci_plan_name_only_listed_tasks(
 def test_mise_tasks_call_the_script_task_of_their_own_name() -> None:
     called = {
         name: re.findall(r"\./scripts/ci\.sh (?:--done \S+ )?(\S+)", task["run"])
-        for name, task in MISE.items()
+        for name, task in MISE_TASKS.items()
     }
 
     assert {name for names in called.values() for name in names} <= set(LISTED)
     renamed = {"setup": ["setup-core"], "check-full": ["check"]}
     # check-affected is the DevContainer's variant of the mise task check.
-    assert MISE["check"]["run"] == "python3 scripts/check_fast.py --push host"
-    for name in (set(LISTED) & set(MISE)) - {"check"}:
-        done = "".join(f"--done {build} " for build in MISE[name].get("depends", []))
-        assert MISE[name]["run"] == f"./scripts/ci.sh {done}{name}", name
+    assert MISE_TASKS["check"]["run"] == "python3 scripts/check_fast.py --push host"
+    for name in (set(LISTED) & set(MISE_TASKS)) - {"check"}:
+        done = "".join(f"--done {build} " for build in MISE_TASKS[name].get("depends", []))
+        assert MISE_TASKS[name]["run"] == f"./scripts/ci.sh {done}{name}", name
     for name, tasks in renamed.items():
         assert called[name] == tasks
 
 
 def test_mise_tasks_that_read_a_build_share_it() -> None:
     """Tasks started together, as in `mise run a ::: b`, must not write one directory at once."""
-    depends = {name: task["depends"] for name, task in MISE.items() if "depends" in task}
+    depends = {name: task["depends"] for name, task in MISE_TASKS.items() if "depends" in task}
     assert depends == {
         **dict.fromkeys(("check-docs", "check-docs-links", "check-docs-mermaid"), ["build-docs"]),
         **dict.fromkeys(
@@ -608,7 +608,7 @@ def test_mise_tasks_that_read_a_build_share_it() -> None:
         ),
     }
     # The full check builds inside its lock.
-    assert MISE["check-full"]["lock"]
+    assert MISE_TASKS["check-full"]["lock"]
 
 
 def test_ci_workflows_run_the_script() -> None:
