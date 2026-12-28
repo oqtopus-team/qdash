@@ -78,7 +78,7 @@ export function McpAccessCard({ status, refresh }: Props) {
           <h2 id="mcp-access-title" className="card-title">
             Connect Codex
           </h2>
-          <span className="badge badge-soft">Read-only</span>
+          <span className="badge badge-soft">Project permissions</span>
         </div>
         <p className="text-sm">
           <strong>{env || status.host}</strong> /{" "}
@@ -97,8 +97,8 @@ export function McpAccessCard({ status, refresh }: Props) {
           <>
             <p className="text-sm">
               {status.matches ? "Linked" : "Link"} <strong>{status.email}</strong> to QDash account{" "}
-              <strong>{username}</strong>. This identity can read projects available to your
-              account.
+              <strong>{username}</strong>. Codex uses your QDash project permissions. If writes are
+              enabled, review each forum post or experiment run before approving it.
             </p>
             <pre className="rounded-box border border-base-300 bg-base-100 p-3 text-xs whitespace-pre-wrap break-all">
               {command}

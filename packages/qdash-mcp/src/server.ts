@@ -14,6 +14,7 @@
  * the client's name nor its earlier calls, and adds none of them to a report or a log line. Its
  * usage report (usage.ts) is sent once the response is.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
@@ -176,6 +177,13 @@ function sendRpcError(
 
 /** Build the handler of the MCP endpoint; the tools and skills are indexed once, here. */
 export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler {
+  return createHandler(options, false);
+}
+
+function createHandler(options: QDashMcpOptions, delegated: boolean): QDashMcpHandler {
+  // A signed Access assertion can rotate between requests, including during elicitation.
+  // Never use the initialize request's assertion as a long-lived credential.
+  const context = new AsyncLocalStorage<RemoteCaller>();
   const upstream: QDashUpstream = {
     baseUrl: new URL(options.baseUrl).href.replace(/\/+$/, ""),
     ...(options.fetch ? { fetch: options.fetch } : {}),
@@ -214,7 +222,15 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
 
   /** An MCP server acting as `caller`; call `endReports` once it is closed. */
   function serverFor(caller: RemoteCaller) {
-    const connect = callerConnection(upstream, caller);
+    const current = () => {
+      if (!delegated) return caller;
+      const activeCaller = context.getStore();
+      if (!activeCaller) throw new Error("Missing verified Access request");
+      return activeCaller;
+    };
+    const connect = delegated
+      ? () => callerConnection(upstream, current())()
+      : callerConnection(upstream, caller);
     const usage =
       options.enableTelemetry !== false
         ? createUsageReporter({
@@ -231,7 +247,7 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
     };
     const mcp = createQDashMcpServer(catalog, skills, {
       connect,
-      scrub: (text) => withoutSecret(text, caller),
+      scrub: (text) => withoutSecret(text, current()),
       ...(webUrl ? { webUrl } : {}),
       ...(environment ? { environment } : {}),
       ...(caller.projectId ? { projectId: caller.projectId } : {}),
@@ -372,6 +388,7 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
       );
       return;
     }
+    let caller = auth.caller;
     if (verify) {
       const verified = await verifyCaller(
         callerConnection(upstream, auth.caller),
@@ -383,10 +400,21 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
           sendRpcError(res, 502, -32000, "QDash could not be reached to check the bearer token.");
         return;
       }
+      if (delegated) {
+        if (!verified.userId) {
+          sendRpcError(res, 403, -32000, "Missing linked account");
+          return;
+        }
+        caller = { ...caller, accessUserId: verified.userId };
+      }
       // The transport hands it to the calls of this request, which then need not ask again.
       Object.assign(req, { auth: verifiedAuth(auth.caller.token, verified.defaultProjectId) });
     }
-    const caller = auth.caller;
+    if (!delegated) return dispatch(req, res, caller);
+    return context.run(caller, () => dispatch(req, res, caller));
+  }
+
+  async function dispatch(req: IncomingMessage, res: ServerResponse, caller: RemoteCaller) {
     if (draining) {
       await answerWhileDraining(req, res, caller);
       return;
@@ -447,7 +475,7 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
   };
 }
 
-/** Serve both authentication modes on the existing runtime port, with separate tool catalogs. */
+/** Serve both authentication modes on the existing runtime port, with isolated sessions. */
 export function createRuntimeMcpHandler(
   options: QDashMcpOptions & { enableAccess: boolean },
 ): QDashMcpHandler {
@@ -457,20 +485,14 @@ export function createRuntimeMcpHandler(
     ?.toLowerCase();
   const access =
     options.enableAccess && host
-      ? createQDashMcpHandler({
-          ...options,
-          verifyCaller: true,
-          enableWrites: false,
-          enableFeedback: false,
-          enableTelemetry: false,
-        })
+      ? createHandler({ ...options, verifyCaller: true, enableTelemetry: false }, true)
       : undefined;
   return {
     get active() {
       return standard.active + (access?.active ?? 0);
     },
     get sessions() {
-      return standard.sessions;
+      return standard.sessions + (access?.sessions ?? 0);
     },
     drain() {
       standard.drain();

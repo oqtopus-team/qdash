@@ -153,3 +153,51 @@ def test_link_read_revoke_and_account_boundaries(
         )
         assert client.delete(PATH, headers=browser).status_code == 204
         assert client.get("/auth/me", headers=reader).status_code == 403
+
+
+def test_access_uses_project_permissions_for_writes(
+    test_client: TestClient, signing_key: rsa.RSAPrivateKey
+) -> None:
+    from qdash.datamodel.project import ProjectRole
+    from qdash.dbmodel.identity.project import ProjectDocument
+    from qdash.dbmodel.identity.project_membership import ProjectMembershipDocument
+
+    UserDocument(
+        user_id="member",
+        username="member",
+        hashed_password="hash",
+        access_token="fixture-member",
+        cloudflare_access_identity=f"{ISSUER}/person",
+        system_info=SystemInfoModel(),
+    ).insert()
+    for project in ("shared", "private"):
+        ProjectDocument(
+            project_id=project, name=project, owner_user_id="owner", owner_username="owner"
+        ).insert()
+    ProjectMembershipDocument(
+        project_id="shared",
+        user_id="member",
+        username="member",
+        role=ProjectRole.VIEWER,
+        status="active",
+        invited_by_user_id="owner",
+        invited_by="owner",
+    ).insert()
+    headers = {
+        "Authorization": "Bearer cfmcp." + assertion(signing_key, MCP),
+        "X-Project-Id": "shared",
+    }
+    thread = {"category": "qubit", "title": "Observation", "content": "Test observation"}
+    response = test_client.post("/forum/posts", headers=headers, json=thread)
+    assert response.status_code == 201
+    assert response.json()["username"] == "member"
+    reply = {"category": "qubit", "content": "Reply", "parent_id": response.json()["id"]}
+    assert test_client.post("/forum/posts", headers=headers, json=reply).status_code == 201
+    outside = {**headers, "X-Project-Id": "private"}
+    assert test_client.post("/forum/posts", headers=outside, json=thread).status_code == 403
+    for credential in (headers["Authorization"], "Bearer fixture-member"):
+        viewer = {**headers, "Authorization": credential}
+        assert (
+            test_client.post("/calibration-runs/execute", headers=viewer, json={}).status_code
+            == 403
+        )

@@ -155,11 +155,10 @@ docker compose --profile agent --profile tunnel up -d
 
 Without the `agent` profile, QDash runs normally; only the Agent features are unavailable.
 
-## Optional read-only MCP with Cloudflare Managed OAuth
+## Optional Remote MCP with Cloudflare Managed OAuth
 
 Keep the existing HTTPS origin, DNS, Tunnel, published port and Caddy routes. The Agent
-Runtime serves both the existing bearer endpoint at `/mcp` and a separate, stateless read-only
-tool catalog at `/mcp/<project-id>`. Users need a browser and an OAuth-capable MCP client.
+Runtime serves both the existing bearer endpoint at `/mcp` and the OAuth endpoint at `/mcp/<project-id>`. Users need a browser and an OAuth-capable MCP client.
 They do not install QDash or configure API tokens or Cloudflare service credentials.
 
 1. Keep the web Access application and its policies. In the same Cloudflare account, create
@@ -186,9 +185,12 @@ They do not install QDash or configure API tokens or Cloudflare service credenti
    signed-in account, copy the command and approve Codex in the browser with a regular member's
    email. Check a chip read, project denial and revocation. Never log assertions or tokens.
 
-The API links a verified web issuer and subject to one QDash user. Each delegated read verifies
+The API links a verified web issuer and subject to one QDash user. Each delegated request verifies
 the MCP audience, link, account and project access. The client cannot override the project with
-a header. Feedback, usage reporting and write tools are disabled on this route. To disable OAuth,
+a header. Both paths use the same tool policy and QDash permissions. Forum posts and calibration
+runs require an explicit approval form for each call. Keep `QDASH_MCP_READ_ONLY=1` and
+`QDASH_MCP_FEEDBACK=0` in the Agent Runtime environment to restrict both paths to reads.
+The OAuth route does not submit usage reports. To disable OAuth,
 unset the three identifiers and redeploy, then remove the path application. Existing links remain
 stored until disconnected.
 

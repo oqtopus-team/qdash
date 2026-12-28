@@ -1,8 +1,8 @@
 /**
  * Streamable HTTP sessions of the remote endpoint with writes enabled. A session exists so the
  * server can ask its user (elicitation) and report progress while a call runs; it is bound to
- * the caller that created it: the SHA-256 digest of its bearer token, compared in constant
- * time, and its `X-Project-Id`. A request naming a session it does not own is answered as if
+ * the project and a digest of the bearer token or verified Access account. Comparing the
+ * digest takes constant time. A request naming a session it does not own is answered as if
  * the session did not exist, so no caller can use, probe, or end another caller's session.
  *
  * The store holds a bounded number of sessions and closes one left idle (no request open and
@@ -36,9 +36,15 @@ export interface SessionStoreOptions {
   readonly now?: () => number;
 }
 
-/** The digest a session keeps of its creator's token; the token itself is never kept. */
+/** The session store keeps a digest of the verified owner, never a raw credential. */
 export function tokenDigest(token: string): Buffer {
   return createHash("sha256").update(token, "utf8").digest();
+}
+
+function ownerDigest(caller: RemoteCaller): Buffer {
+  return tokenDigest(
+    caller.accessUserId ? "access:" + caller.accessUserId : "bearer:" + caller.token,
+  );
 }
 
 export class McpSessionStore {
@@ -82,7 +88,7 @@ export class McpSessionStore {
       id,
       transport,
       mcp,
-      tokenDigest: tokenDigest(caller.token),
+      tokenDigest: ownerDigest(caller),
       projectId: caller.projectId,
       open: 0,
       lastSeen: this.#now(),
@@ -95,7 +101,7 @@ export class McpSessionStore {
   owned(id: string, caller: RemoteCaller): McpSession | undefined {
     const session = this.#sessions.get(id);
     if (!session) return undefined;
-    const sameToken = timingSafeEqual(session.tokenDigest, tokenDigest(caller.token));
+    const sameToken = timingSafeEqual(session.tokenDigest, ownerDigest(caller));
     return sameToken && session.projectId === caller.projectId ? session : undefined;
   }
 

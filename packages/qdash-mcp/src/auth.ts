@@ -12,6 +12,8 @@ export { scrubSecrets };
 /** The QDash identity of one request. Never logged, and never put in a response. */
 export interface RemoteCaller {
   readonly token: string;
+  /** Only set after the API verifies a delegated assertion and resolves the linked account. */
+  readonly accessUserId?: string;
   readonly projectId?: string;
 }
 

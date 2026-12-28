@@ -20,7 +20,7 @@ The standard Remote MCP endpoint uses bearer tokens. Administrators can enable
 
 ## Connect Codex with Cloudflare
 
-If **Settings → Agent Integration** shows **Connect Codex**, use this read-only option.
+If **Settings → Agent Integration** shows **Connect Codex**, you can sign in through your browser.
 You need an existing QDash account and access to both Cloudflare applications.
 
 1. Select your project in QDash. Check the displayed account and Cloudflare email.
@@ -30,6 +30,14 @@ You need an existing QDash account and access to both Cloudflare applications.
    `codex mcp login <server-name>` with the name from the copied command.
 4. Restart Codex and ask it to read `qdash://environment` on that server. Confirm the project
    before asking for a single `qdash_list_chips` read.
+
+QDash links your signed-in account to the verified Cloudflare user ID and issuer. It does
+not match accounts by email. Only one QDash account per instance can claim that identity.
+
+Codex acts with your QDash project permissions. If the deployment allows writes, check
+the project and details before approving a forum post or calibration run. These actions
+require a client that can display MCP approval forms. Some other tools, such as creating
+a calibration plan, can write without a separate prompt.
 
 The link covers your account. The command selects the current project. You can repeat this
 for another project without linking again. **Disconnect Cloudflare from QDash** revokes

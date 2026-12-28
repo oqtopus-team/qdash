@@ -85,7 +85,7 @@ afterEach(() => {
 describe("AgentIntegrationPanel", () => {
   it("links the signed-in account and copies a project-scoped command", async () => {
     const status = {
-      host: "lobster-mcp.example.org",
+      host: "lobster-qdash.example.org",
       email: "member@example.org",
       linked: false,
       matches: false,
@@ -95,11 +95,12 @@ describe("AgentIntegrationPanel", () => {
     mocks.link.mockResolvedValue({ data: { ...status, linked: true, matches: true } });
     vi.stubEnv("VITE_ENV", "Lobster");
     const { container } = renderPanel();
+    expect(screen.getByText(/Codex uses your QDash project permissions/)).toBeInTheDocument();
     expect(mocks.link).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Link account and copy command" }));
     await waitFor(() =>
       expect(mocks.copyText).toHaveBeenCalledWith(
-        "codex mcp add qdash-lobster-proj-1 --url https://lobster-mcp.example.org/mcp/proj-1",
+        "codex mcp add qdash-lobster-proj-1 --url https://lobster-qdash.example.org/mcp/proj-1",
       ),
     );
     expect(mocks.link).toHaveBeenCalledOnce();

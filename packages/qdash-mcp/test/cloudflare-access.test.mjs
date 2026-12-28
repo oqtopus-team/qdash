@@ -12,7 +12,9 @@ test("Access route takes a project from the path and ignores client credentials"
     if (req.headers.authorization !== "Bearer cfmcp.test.only.fixture")
       return res.writeHead(403).end("{}");
     if (req.url === "/auth/me")
-      return res.end(JSON.stringify({ username: "alice", default_project_id: "p" }));
+      return res.end(
+        JSON.stringify({ user_id: "alice", username: "alice", default_project_id: "p" }),
+      );
     if (req.url === "/projects/p") return res.end(JSON.stringify({ project_id: "p" }));
     if (req.url === "/chips") return res.end(JSON.stringify({ chips: [] }));
     res.writeHead(403).end("{}");
@@ -20,6 +22,8 @@ test("Access route takes a project from the path and ignores client credentials"
   api.listen(0, "127.0.0.1");
   await once(api, "listening");
   const options = {
+    enableWrites: false,
+    enableFeedback: false,
     webUrl: "https://lab.example.org/",
     baseUrl: "http://127.0.0.1:" + api.address().port,
   };

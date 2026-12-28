@@ -16,8 +16,11 @@ runs in two modes:
   QDash client configuration, the same `~/.config/qdash/config.toml` profiles pi CLI and the SDKs
   use.
 
-For browser login in Codex, see [Cloudflare Managed OAuth](../../deploy/README.md#optional-read-only-mcp-with-cloudflare-managed-oauth).
-The Agent Runtime serves a read-only catalog at `/mcp/<project-id>` on the existing web host.
+For browser login in Codex, see [Cloudflare Managed OAuth](../../deploy/README.md#optional-remote-mcp-with-cloudflare-managed-oauth).
+The Agent Runtime serves `/mcp/<project-id>` on the existing web host with the same
+[writes and approval](#writes-and-approval) rules as `/mcp`. OAuth sessions belong to the
+verified QDash account and URL project. Each request supplies its current signed assertion.
+The OAuth endpoint does not submit usage reports.
 The private QDash API verifies the signed Access assertion and checks project membership.
 The exact `/mcp` path keeps its regular QDash bearer authentication. Standalone `serve` and
 local stdio do not use this OAuth integration.
@@ -418,11 +421,11 @@ Agent Runtime. Read-only, the remote endpoint is stateless (see
   aborts the wait.
 - **Sessions on the remote endpoint.** Elicitation and progress need a stream to the client,
   so `/mcp` keeps Streamable HTTP sessions (`Mcp-Session-Id`): `POST` creates one with
-  `initialize`, `GET` opens its stream, and `DELETE` ends it. A session belongs to the token
-  and `X-Project-Id` that created it. Ownership is checked against a SHA-256 digest of the
-  token, compared in constant time; any other token or project gets `404`, as if the session
-  did not exist. The session's tools still need the token itself to call QDash as that user,
-  so it stays in the session's memory (never logged or stored) until the session closes. At
+  `initialize`, `GET` opens its stream, and `DELETE` ends it. On `/mcp`, sessions
+  belong to the bearer token and `X-Project-Id`. On `/mcp/<project-id>`, the API verifies the
+  signed assertion on every request, so the same linked QDash user can continue after a token
+  refresh. The two routes keep separate session stores. Another owner or project gets `404`.
+  The bearer endpoint keeps the credential in memory until the session closes. At
   most 64 sessions are open; one idle for 30 minutes is closed, and a shutdown closes them all.
   Every request of a session is checked with QDash again, like a stateless request.
   While the Agent Runtime drains for a shutdown, `/mcp` starts no new work and answers `503`,

@@ -23,7 +23,7 @@ BCRYPT_MAX_PASSWORD_BYTES = 72
 
 
 class _QDashBearer(HTTPBearer):
-    """Restrict delegated Access assertions to reads, even outside the MCP tool catalog."""
+    """Keep account management outside the delegated MCP tool surface."""
 
     @override
     async def __call__(self, request: HTTPConnection) -> HTTPAuthorizationCredentials | None:
@@ -31,9 +31,12 @@ class _QDashBearer(HTTPBearer):
         if (
             auth
             and auth.credentials.startswith(MCP_PREFIX)
+            and "/auth/" in request.scope["path"]
             and request.scope.get("method") != "GET"
         ):
-            raise HTTPException(status_code=403, detail="Cloudflare MCP is read-only")
+            raise HTTPException(
+                status_code=403, detail="Use the QDash web application to manage your account"
+            )
         return auth
 
 
@@ -154,7 +157,7 @@ def _authenticated_user(
 
     token = credentials.credentials
     if token.startswith(MCP_PREFIX):
-        # Recheck expiry, account status and revocation on every delegated read.
+        # Recheck expiry, account status and revocation on every delegated request.
         identity = verified_identity(token.removeprefix(MCP_PREFIX), web=False)
         record = MongoUserRepository().find_one({"cloudflare_access_identity": identity.key})
         if record is None or record.must_change_password:

@@ -20,13 +20,19 @@ import { QDashConnection } from "@oqtopus-team/pi-qdash/extensions/lib/connectio
 
 import {
   CODE_MODE_TOOL_NAMES,
-  createQDashMcpHandler,
+  createRuntimeMcpHandler,
   createQDashStdioServer,
   readOnlyByEnv,
   REMOTE_TOOL_ANNOTATIONS,
 } from "../src/index.ts";
 
-const USERS = { "token-alice": "alice", "token-bob": "bob" };
+const USERS = {
+  "cfmcp.a.one.signature": "alice",
+  "cfmcp.a.two.signature": "alice",
+  "cfmcp.b.one.signature": "bob",
+  "token-alice": "alice",
+  "token-bob": "bob",
+};
 const PROJECTS = { "p-a": ["alice"], "p-b": ["alice", "bob"] };
 const PLAN = "plan-ok";
 
@@ -68,7 +74,7 @@ async function fakeQDash(req, res) {
   const user = USERS[(authorization ?? "").replace(/^Bearer /, "")];
   if (!user) return json(401, { detail: "Not authenticated" });
   const path = url.pathname;
-  if (path === "/auth/me") return json(200, { username: user });
+  if (path === "/auth/me") return json(200, { username: user, user_id: user });
   const project = /^\/projects\/([^/]+)$/.exec(path);
   if (project) {
     const members = PROJECTS[project[1]];
@@ -508,13 +514,17 @@ test("the caller's token is scrubbed from the approval message, progress, and er
 async function remoteServer(options = {}) {
   const logs = [];
   // Writes and sessions are the handler's default; `options` may turn them off.
-  const handler = createQDashMcpHandler({
+  const handler = createRuntimeMcpHandler({
+    enableAccess: false,
     baseUrl,
     waitProgressMs: 20,
     log: (message) => logs.push(message),
     ...options,
   });
-  const server = createServer((req, res) => void handler.handle(req, res));
+  const server = createServer((req, res) => {
+    if (options.enableAccess) req.headers.host = "lab.example.org";
+    void handler.handle(req, res);
+  });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const url = new URL(`http://127.0.0.1:${server.address().port}/mcp`);
   return {
@@ -765,6 +775,63 @@ test("remote read-only stays stateless: GET and DELETE are 405 and no session is
     assert.equal(remote.handler.sessions, 0);
     await client.close();
   } finally {
+    await remote.close();
+  }
+});
+
+test("Access sessions use current assertions and preserve write approvals and project ownership", async () => {
+  const remote = await remoteServer({ enableAccess: true, webUrl: "https://lab.example.org" });
+  const url = new URL("/mcp/p-b", remote.url);
+  const headers = { "cf-access-jwt-assertion": "a.one.signature" };
+  const form = elicitations(ACCEPT);
+  const approved = await connectRemote(url, headers, form);
+  const plain = await connectRemote(url, headers);
+  const declined = await connectRemote(
+    url,
+    headers,
+    elicitations(() => ({ action: "decline" })),
+  );
+  try {
+    const post = {
+      name: "qdash_create_forum_post",
+      arguments: { request: { category: "qubit", title: "t", content: "c" } },
+    };
+    const before = writes().length;
+    for (const caller of [plain, declined]) {
+      assert.equal((await caller.client.callTool(post)).isError, true);
+    }
+    assert.equal(writes().length, before);
+    for (const [path, assertion] of [
+      ["/mcp/p-b", "b.one.signature"],
+      ["/mcp/p-a", "a.one.signature"],
+    ]) {
+      const res = await fetch(new URL(path, url), {
+        method: "POST",
+        headers: {
+          "cf-access-jwt-assertion": assertion,
+          "mcp-session-id": approved.transport.sessionId,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", method: "tools/list", id: 7 }),
+      });
+      assert.equal(res.status, 404);
+      await res.text();
+    }
+    headers["cf-access-jwt-assertion"] = "a.two.signature";
+    const result = await approved.client.callTool(post);
+    assert.equal(result.isError, undefined, textOf(result));
+    assert.equal(writes().at(-1).authorization, "Bearer cfmcp.a.two.signature");
+    const run = await approved.client.callTool({
+      name: "qdash_run_calibration",
+      arguments: { chipId: "C1", planId: PLAN },
+    });
+    assert.equal(run.isError, undefined, textOf(run));
+    assert.equal(form.asked.length, 2);
+    assert.equal(writes().length, before + 2);
+    assert.doesNotMatch(JSON.stringify(form.asked), /signature/);
+  } finally {
+    await Promise.all([approved.client.close(), plain.client.close(), declined.client.close()]);
     await remote.close();
   }
 });
