@@ -21,6 +21,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { loadSkillResources } from "@oqtopus-team/qdash-mcp";
 import { setDefaultTimeout } from "bun:test";
 
 import {
@@ -209,6 +210,7 @@ test("/mcp serves the tools and skills, with scripts in the embedded sandbox", a
   assert.ok(tools.includes("qdash_search") && tools.includes("qdash_execute"));
   const { resources } = await mcp("resources/list");
   assert.ok(resources.some(({ uri }) => uri === "qdash://skills/qdash"));
+  assert.deepEqual((await mcp("skills/list")).skills, loadSkillResources().skills);
   const found = await mcp("tools/call", {
     name: "qdash_search",
     arguments: { toolNames: ["qdash_list_chips"] },

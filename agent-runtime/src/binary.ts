@@ -16,7 +16,7 @@ import piImagesWasmPath from "@earendil-works/pi-images/pi-images.wasm" with { t
 import qcalevalExtension from "@oqtopus-team/pi-qcaleval/extensions/qcaleval.ts";
 import qdashExtension from "@oqtopus-team/pi-qdash/extensions/qdash.ts";
 import { skillResources } from "@oqtopus-team/qdash-mcp";
-import { embeddedSkillFiles } from "@oqtopus-team/qdash-mcp/embedded-skills" with { type: "macro" };
+import { embeddedSkills } from "@oqtopus-team/qdash-mcp/embedded-skills" with { type: "macro" };
 import quickJSWasmPath from "quickjs-wasi/quickjs.wasm" with { type: "file" };
 
 import { embeddedExtensions } from "./config/bundled-extensions.ts";
@@ -52,7 +52,7 @@ if (argv[0] === RELAY_COMMAND) {
     }),
     agentConfig: embeddedAgentConfig(),
     codeMode,
-    mcp: { skills: skillResources(embeddedSkillFiles()), codeMode },
+    mcp: { skills: skillResources(embeddedSkills()), codeMode },
     // On the calling thread: pi-durable's own image worker is not exported to embed.
     createImages: () =>
       createPiImages(

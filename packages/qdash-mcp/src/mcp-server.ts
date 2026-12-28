@@ -1,6 +1,7 @@
 /**
  * The MCP server both transports answer with: the fail-closed tool catalog (with writes unless
- * built read-only), the skill resources and tool routing guide, and the diagnostic prompts.
+ * built read-only), the skill resources and tool routing guide, the skills extension, and the
+ * diagnostic prompts.
  * The remote endpoint builds one per session, or per HTTP request when read-only,
  * acting as its caller; the local stdio server builds one for the profile it was started with.
  * Either way the instance works with any MCP transport, so tests can connect it in memory.
@@ -8,6 +9,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
   CallToolRequestSchema,
+  ErrorCode,
   GetPromptRequestSchema,
   ListPromptsRequestSchema,
   ListResourcesRequestSchema,
@@ -17,17 +19,31 @@ import {
   type Resource,
 } from "@modelcontextprotocol/sdk/types.js";
 import type { QDashConnection } from "@oqtopus-team/pi-qdash/extensions/lib/connection/qdash-connection.ts";
+import * as z from "zod";
 
 import { TOOL_ROUTING_GUIDE_URI, toolRoutingGuide, withToolRoutingGuide } from "./guide.ts";
 import { getQDashPrompt, QDASH_PROMPTS } from "./prompts.ts";
 import type { SkillResources } from "./resources.ts";
+import { SKILL_ENTRY_URI_PREFIX, SKILL_RESULT_FIELDS, SKILLS_EXTENSION } from "./skill-entries.ts";
 import { elicitationApprover } from "./elicitation.ts";
 import type { RemoteToolCatalog } from "./tools.ts";
 
 const SERVER_NAME = "qdash";
 const SERVER_VERSION = "0.1.0";
-// The MCP code for an unknown resource.
+// The MCP code for an unknown resource up to protocol version 2025-11-25, the latest the SDK
+// speaks. The skills extension uses invalid params instead, so `skill://` URIs get that.
 const RESOURCE_NOT_FOUND = -32002;
+
+// Params are checked by the handlers: the SDK would report a schema mismatch as an internal
+// error, not as invalid params.
+const ListSkillsRequestSchema = z.object({
+  method: z.literal("skills/list"),
+  params: z.looseObject({ cursor: z.unknown().optional() }).optional(),
+});
+const GetSkillRequestSchema = z.object({
+  method: z.literal("skills/get"),
+  params: z.looseObject({ uri: z.unknown().optional() }).optional(),
+});
 
 const DATA =
   "QDash calibration data, read as the QDash user whose credentials this server connects with: chips, qubits, couplings, executions, task results, metrics, time series, figures, flows, and forum posts.";
@@ -146,15 +162,37 @@ export function registerMcpTools(
   });
 }
 
-/** Offer the skill documents on `mcp` as `qdash://skills/...` resources. */
+/** Offer the skill documents on `mcp` as `qdash://skills/...` and `skill://...` resources. */
 export function registerSkillResources(mcp: McpServer, skills: SkillResources): void {
   mcp.server.setRequestHandler(ListResourcesRequestSchema, () => ({
     resources: [...skills.resources],
   }));
   mcp.server.setRequestHandler(ReadResourceRequestSchema, (request) => {
-    const result = skills.read(request.params.uri);
-    if (!result) throw new McpError(RESOURCE_NOT_FOUND, "Resource not found");
-    return result;
+    const { uri } = request.params;
+    const result = skills.read(uri);
+    if (result) return result;
+    const code = uri.startsWith(SKILL_ENTRY_URI_PREFIX)
+      ? ErrorCode.InvalidParams
+      : RESOURCE_NOT_FOUND;
+    throw new McpError(code, "Resource not found");
+  });
+}
+
+/**
+ * Offer the skills on `mcp` through the methods of the Skills over MCP extension (SEP-2640).
+ * The listing is one page, so every cursor is invalid. Errors never quote the request.
+ */
+export function registerSkillsExtension(mcp: McpServer, skills: SkillResources): void {
+  mcp.server.setRequestHandler(ListSkillsRequestSchema, (request) => {
+    if (request.params?.cursor !== undefined) {
+      throw new McpError(ErrorCode.InvalidParams, "Invalid cursor");
+    }
+    return { ...SKILL_RESULT_FIELDS, skills: [...skills.skills] };
+  });
+  mcp.server.setRequestHandler(GetSkillRequestSchema, (request) => {
+    const skill = skills.skills.find((entry) => entry.uri === request.params?.uri);
+    if (!skill) throw new McpError(ErrorCode.InvalidParams, "Skill not found");
+    return { ...SKILL_RESULT_FIELDS, skill };
   });
 }
 
@@ -170,8 +208,8 @@ export function registerPrompts(mcp: McpServer, scrub: (text: string) => string)
 }
 
 /**
- * A QDash MCP server instance with the tools, the skills and routing guide as resources, and
- * the prompts; connect it to any transport.
+ * A QDash MCP server instance with the tools, the skills and routing guide as resources, the
+ * skills extension, and the prompts; connect it to any transport.
  */
 export function createQDashMcpServer(
   catalog: RemoteToolCatalog,
@@ -182,7 +220,12 @@ export function createQDashMcpServer(
   const mcp = new McpServer(
     { name: SERVER_NAME, version: SERVER_VERSION },
     {
-      capabilities: { tools: {}, resources: {}, prompts: {} },
+      capabilities: {
+        tools: {},
+        resources: {},
+        prompts: {},
+        extensions: { [SKILLS_EXTENSION]: {} },
+      },
       instructions: serverInstructions(toolNames, {
         enableWrites: catalog.enableWrites,
         enableCodeMode: catalog.enableCodeMode,
@@ -192,6 +235,7 @@ export function createQDashMcpServer(
   );
   registerMcpTools(mcp, catalog, binding);
   registerSkillResources(mcp, withToolRoutingGuide(skills, toolNames));
+  registerSkillsExtension(mcp, skills);
   registerPrompts(mcp, binding.scrub);
   return mcp;
 }
