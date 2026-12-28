@@ -108,7 +108,8 @@ def test_figure_is_resized_to_the_variant(
 
     assert response.status_code == 200
     assert response.headers["content-type"] == "image/webp"
-    assert Image.open(io.BytesIO(response.content)).size == size
+    with Image.open(io.BytesIO(response.content)) as image:
+        assert image.size == size
     assert response.headers["cache-control"] == "private, no-cache"
     assert response.headers["x-content-type-options"] == "nosniff"
     vary = {name.strip() for name in response.headers["vary"].split(",")}

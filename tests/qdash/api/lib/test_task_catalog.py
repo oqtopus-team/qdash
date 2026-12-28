@@ -631,10 +631,14 @@ def test_a_failing_helper_capability_is_logged_and_the_next_one_asked(
         },
     }
     assert [record.getMessage() for record in caplog.records] == [
-        "Ignoring the task catalog parameter helper 'normalization_inputs' of "
-        "_BrokenParameterHelpers: it failed",
-        "Ignoring the task catalog parameter helper 'shared_duration' of "
-        "_BrokenParameterHelpers: it failed",
+        (
+            "Ignoring the task catalog parameter helper 'normalization_inputs' of "
+            "_BrokenParameterHelpers: it failed"
+        ),
+        (
+            "Ignoring the task catalog parameter helper 'shared_duration' of "
+            "_BrokenParameterHelpers: it failed"
+        ),
     ]
 
 

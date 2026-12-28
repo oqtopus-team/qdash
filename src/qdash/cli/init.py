@@ -458,7 +458,10 @@ def _write(path: Path, text: str, *, force: bool, result: InitResult, mode: int 
             result.skipped.append(path)
             return
         try:
-            _write_all(descriptor, data, mode)
+            try:
+                _write_all(descriptor, data, mode)
+            finally:
+                os.close(descriptor)
         except BaseException:
             path.unlink(missing_ok=True)
             raise
@@ -469,7 +472,10 @@ def _write(path: Path, text: str, *, force: bool, result: InitResult, mode: int 
         dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
     )
     try:
-        _write_all(descriptor, data, mode)
+        try:
+            _write_all(descriptor, data, mode)
+        finally:
+            os.close(descriptor)
         Path(temporary).replace(path)
     except BaseException:
         Path(temporary).unlink(missing_ok=True)
@@ -478,15 +484,12 @@ def _write(path: Path, text: str, *, force: bool, result: InitResult, mode: int 
 
 
 def _write_all(descriptor: int, data: bytes, mode: int) -> None:
-    """Write ``data`` to ``descriptor``, set ``mode`` despite the umask, and close it."""
-    try:
-        if os.name == "posix":
-            os.fchmod(descriptor, mode)
-        view = memoryview(data)
-        while view:
-            view = view[os.write(descriptor, view) :]
-    finally:
-        os.close(descriptor)
+    """Write ``data`` to ``descriptor`` and set ``mode`` despite the umask; the caller closes it."""
+    if os.name == "posix":
+        os.fchmod(descriptor, mode)
+    view = memoryview(data)
+    while view:
+        view = view[os.write(descriptor, view) :]
 
 
 def _effective_qubex_config(settings: InitSettings, environ: Mapping[str, str]) -> str | None:

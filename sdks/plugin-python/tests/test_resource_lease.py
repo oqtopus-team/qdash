@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from qdash.plugin_sdk import ResourceBusyError, ResourceLease
+from qdash.plugin_sdk import lease as lease_module
 from qdash.plugin_sdk.stability import get_api_stability
 
 if TYPE_CHECKING:
@@ -275,6 +276,58 @@ class TestLockFiles:
         assert f"pid {held_elsewhere.pid}" in excinfo.value.holder
         assert excinfo.value.waited_s == pytest.approx(1.0)
         assert not lease.held
+
+    def test_an_interrupt_while_the_lock_file_is_wrapped_leaks_nothing(
+        self, tmp_path: Path, key: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        descriptors: list[int] = []
+
+        def interrupted(fd: int) -> None:
+            descriptors.append(fd)
+            raise KeyboardInterrupt
+
+        lease = ResourceLease(key, timeout_s=0, lock_dir=tmp_path)
+        with monkeypatch.context() as patch:
+            patch.setattr(lease_module, "_LockFile", interrupted)
+            with pytest.raises(KeyboardInterrupt):
+                lease.acquire()
+
+        assert not lease.held
+        (descriptor,) = descriptors
+        with pytest.raises(OSError, match="Bad file descriptor"):
+            os.fstat(descriptor)
+        with ResourceLease(key, timeout_s=0, lock_dir=tmp_path) as other:
+            assert other.held
+
+    @pytest.mark.parametrize("interrupts", [1, 3])
+    def test_an_interrupted_release_still_releases_every_key(
+        self, tmp_path: Path, key: str, monkeypatch: pytest.MonkeyPatch, interrupts: int
+    ) -> None:
+        keys = [f"{key}-a", f"{key}-b", f"{key}-c"]
+        lease = ResourceLease(keys, timeout_s=0, lock_dir=tmp_path)
+        lease.acquire()
+        truncate = os.ftruncate
+        descriptors: list[int] = []
+
+        def interrupted(fd: int, length: int) -> None:
+            descriptors.append(fd)
+            if len(descriptors) <= interrupts:
+                raise KeyboardInterrupt(f"interrupt {len(descriptors)}")
+            truncate(fd, length)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "ftruncate", interrupted)
+            with pytest.raises(KeyboardInterrupt, match="interrupt 1"):
+                lease.release()
+
+        assert not lease.held
+        assert len(descriptors) == len(keys)
+        for descriptor in descriptors:
+            with pytest.raises(OSError, match="Bad file descriptor"):
+                os.fstat(descriptor)
+        for name in keys:
+            with ResourceLease(name, timeout_s=0, lock_dir=tmp_path) as other:
+                assert other.held
 
     def test_another_process_gets_the_lease_once_it_is_released(
         self, tmp_path: Path, key: str, held_elsewhere: HeldElsewhere

@@ -1442,4 +1442,4 @@ def _becomes_ready(spec: ServiceSpec, process: subprocess.Popen[bytes]) -> bool:
         except StartupError:
             return False
         time.sleep(0.1)
-    pytest.fail("neither ready nor refused")
+    raise AssertionError("neither ready nor refused")

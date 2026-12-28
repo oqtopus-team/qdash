@@ -16,8 +16,8 @@ def execute(task, backend, qid="0"):
 class StoredCalibration:
     """Stored calibration of each qid, shaped like QubitDocument.data."""
 
-    def __init__(self, data: dict[str, dict[str, dict[str, object]]]) -> None:
-        self.data = data
+    def __init__(self, data: dict[str, dict[str, dict[str, object]]] | None = None) -> None:
+        self.data = {} if data is None else data
 
     def get_qubit_calibration_data(self, qid: str) -> dict[str, dict[str, object]]:
         return self.data.get(qid, {})

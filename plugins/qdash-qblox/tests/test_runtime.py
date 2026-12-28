@@ -284,7 +284,8 @@ def test_call_with_timeout_runs_on_late_only_for_an_abandoned_call():
     gate.set()
     assert _wait_for(lambda: late == ["closed"])
 
-    assert call_with_timeout(lambda: 3, 1.0, "add", on_late=lambda: late.append("x")) == 3
+    result = call_with_timeout(lambda: 3, 1.0, "add", on_late=lambda: late.append("x"))
+    assert result == 3
     time.sleep(0.02)
     assert late == ["closed"]
 

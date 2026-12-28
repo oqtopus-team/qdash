@@ -36,10 +36,11 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Self
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from types import TracebackType
 
 MONGODB_VERSION = "9.0.8"
 """The MongoDB Community Server release the local runtime downloads; see ``.env.example``."""
@@ -337,6 +338,29 @@ def _abort_reply(replies: list[Any]) -> None:
             reply.close()
 
 
+class _CaptureError:
+    """Keep whatever the ``with`` body raises, ``BaseException`` included, in ``error``.
+
+    The download thread runs under it, so the waiting thread raises the error itself instead
+    of taking the finished transfer for a success.
+    """
+
+    def __init__(self) -> None:
+        self.error: BaseException | None = None
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> bool:
+        self.error = exc
+        return True
+
+
 def download(
     url: str,
     destination: Path,
@@ -357,14 +381,17 @@ def download(
     import httpx
 
     replies: list[Any] = []
-    errors: list[BaseException] = []
+    captured = _CaptureError()
     done = threading.Event()
 
     def transfer() -> None:
         try:
-            with httpx.stream(
-                "GET", url, follow_redirects=True, timeout=DOWNLOAD_TIMEOUT_SECONDS
-            ) as reply:
+            with (
+                captured,
+                httpx.stream(
+                    "GET", url, follow_redirects=True, timeout=DOWNLOAD_TIMEOUT_SECONDS
+                ) as reply,
+            ):
                 replies.append(reply)
                 reply.raise_for_status()
                 with destination.open("wb") as handle:
@@ -372,8 +399,6 @@ def download(
                         if cancelled():
                             return
                         handle.write(chunk)
-        except BaseException as exc:  # handed to the waiting thread
-            errors.append(exc)
         finally:
             done.set()
 
@@ -387,8 +412,8 @@ def download(
         worker.join(timeout=CANCEL_JOIN_SECONDS)
         msg = f"the download of {url} was cancelled"
         raise DownloadCancelledError(msg)
-    if errors:
-        error = errors[0]
+    error = captured.error
+    if error is not None:
         if isinstance(error, httpx.HTTPError):
             msg = (
                 f"could not download {url}: {type(error).__name__}: {error}. "

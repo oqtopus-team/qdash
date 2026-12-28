@@ -300,6 +300,29 @@ class SetupLease(ResourceLease):
             ) from e
 
 
+class _CaptureError:
+    """Keep whatever the ``with`` body raises, ``BaseException`` included, in ``error``.
+
+    A helper thread runs its work under it, so the thread that waits can raise the error
+    itself instead of ``threading.excepthook`` printing it.
+    """
+
+    def __init__(self) -> None:
+        self.error: BaseException | None = None
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> bool:
+        self.error = exc
+        return True
+
+
 def call_with_timeout(
     function: Callable[[], _T],
     timeout_s: float,
@@ -334,13 +357,12 @@ def call_with_timeout(
     handoff = threading.Lock()
     done = threading.Event()
     values: list[_T] = []
-    errors: list[BaseException] = []
+    captured = _CaptureError()
 
     def target() -> None:
         try:
-            values.append(function())
-        except BaseException as e:
-            errors.append(e)
+            with captured:
+                values.append(function())
         finally:
             with handoff:
                 late = gave_up.is_set()
@@ -351,39 +373,38 @@ def call_with_timeout(
             except Exception:
                 _LOGGER.exception("Cleanup after an abandoned LabOne Q %s failed", what)
 
+    def stop_waiting(*, interrupted: bool) -> bool:
+        """Return whether ``function`` finished; abandon the call if not, or if interrupted."""
+        with handoff:
+            finished = done.is_set()
+            if not finished or interrupted:
+                gave_up.set()
+            if not finished:
+                # Under the lock, so the helper thread sees what on_timeout started before it
+                # decides how to clean up.
+                try:
+                    on_timeout()
+                except Exception:
+                    _LOGGER.exception("Stopping the LabOne Q %s failed", what)
+        return finished
+
     worker = threading.Thread(target=target, name=f"laboneq-{what}", daemon=True)
     worker.start()
-    interrupted: BaseException | None = None
     try:
         done.wait(timeout_s)
-    except BaseException as e:
-        interrupted = e
-    with handoff:
-        finished = done.is_set()
-        if not finished or interrupted is not None:
-            gave_up.set()
-        if not finished:
-            # Under the lock, so the helper thread sees what on_timeout started before it
-            # decides how to clean up.
-            try:
-                on_timeout()
-            except Exception:
-                _LOGGER.exception("Stopping the LabOne Q %s failed", what)
-    if not finished:
-        if interrupted is not None:
-            raise interrupted
-        raise ExperimentTimeoutError(f"LabOne Q {what} did not finish within {timeout_s:g} s")
-    if interrupted is not None:
-        # The helper thread finished before the call was abandoned and will not clean up, and
-        # the value never reaches the caller. The cleanup may block on the instruments, so it
-        # runs on a thread of its own rather than holding up the interrupted caller.
-        if on_late is not None:
+    except BaseException:
+        if stop_waiting(interrupted=True) and on_late is not None:
+            # The helper thread finished before the call was abandoned and will not clean up,
+            # and the value never reaches the caller. The cleanup may block on the instruments,
+            # so it runs on a thread of its own rather than holding up the interrupted caller.
             cleanup = on_late
             value = values[0] if values else None
             _notify(lambda: cleanup(value), f"cleanup after an interrupted {what}")
-        raise interrupted
-    if errors:
-        raise errors[0]
+        raise
+    if not stop_waiting(interrupted=False):
+        raise ExperimentTimeoutError(f"LabOne Q {what} did not finish within {timeout_s:g} s")
+    if captured.error is not None:
+        raise captured.error
     return values[0]
 
 
