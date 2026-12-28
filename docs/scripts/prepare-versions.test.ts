@@ -1,9 +1,14 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   parseMaxVersions,
   parseVersionOverride,
   rewriteDocsLinks,
   selectVersions,
+  splitReleases,
   versionRoute,
   versionUrl,
 } from "./prepare-versions";
@@ -66,6 +71,18 @@ describe("selectVersions", () => {
   });
 });
 
+describe("splitReleases", () => {
+  test("serves the newest release at the root, whatever the order", () => {
+    const [v9, v10, v12] = ["v1.9", "v1.10", "v1.12"].map((version) => ({ version, ref: `${version}.0` }));
+    expect(splitReleases([v9, v12, v10])).toEqual({ current: v12, older: [v10, v9] });
+    expect(splitReleases([v12])).toEqual({ current: v12, older: [] });
+  });
+
+  test("has no root release without a selection", () => {
+    expect(splitReleases([])).toEqual({ current: null, older: [] });
+  });
+});
+
 describe("parseVersionOverride", () => {
   test("reads version=ref pairs and bare tags in order", () => {
     expect(parseVersionOverride(" v1.12=HEAD , v1.11.3 ")).toEqual([
@@ -117,6 +134,9 @@ describe("versionUrl", () => {
       "/api/operations/list-chips/",
       "/qdash/images/guides/login.gif",
       "/v1.11/user-guide/",
+      "/develop/user-guide/",
+      "/demo/",
+      "/demo/#/chip",
       "/llms.txt",
       "//example.com/x",
       "https://example.com/x",
@@ -124,7 +144,15 @@ describe("versionUrl", () => {
       "./relative/",
     ]) {
       expect(versionUrl(url, "v1.12")).toBe(url);
+      expect(versionUrl(url, "develop")).toBe(url);
     }
+  });
+
+  test("moves docs pages under develop", () => {
+    expect(versionUrl("/user-guide/setup/#ports", "develop")).toBe("/develop/user-guide/setup/#ports");
+    expect(versionUrl("/", "develop")).toBe("/develop/");
+    // Only the whole segment is a version.
+    expect(versionUrl("/developer-guide/", "develop")).toBe("/develop/developer-guide/");
   });
 });
 
@@ -196,8 +224,11 @@ describe("rewriteDocsLinks", () => {
   });
 
   test("is idempotent", () => {
-    const once = rewriteDocsLinks("[x](/user-guide/)", "v1.12");
-    expect(rewriteDocsLinks(once, "v1.12")).toBe(once);
+    for (const version of ["v1.12", "develop"]) {
+      const once = rewriteDocsLinks("[x](/user-guide/)", version);
+      expect(once).toBe(`[x](/${version}/user-guide/)`);
+      expect(rewriteDocsLinks(once, version)).toBe(once);
+    }
   });
 });
 
@@ -206,4 +237,118 @@ test("the generated route serves the version's collection", () => {
   expect(route).toContain('getCollectionStaticPaths("docs-v1.12")');
   expect(route).toContain('getCollectionPage(Astro, "docs-v1.12")');
   expect(route).toContain('versionSidebar("v1.12")');
+  expect(route).not.toContain("editUrl");
+  expect(route).not.toContain("getLastUpdated");
+});
+
+test("the develop route takes the edit link and date from the source page", () => {
+  const route = versionRoute("develop");
+  expect(route).toContain('getCollectionPage(Astro, "docs-develop")');
+  expect(route).toContain('versionSidebar("develop")');
+  expect(route).toContain('.replace("src/content/docs-develop/", "src/content/docs/")');
+  expect(route).toContain("editUrl={editUrl}");
+  expect(route).toContain("lastUpdated={lastUpdated}");
+});
+
+// The script end to end, on a repository with tagged docs.
+describe("docs:prepare-versions", () => {
+  let repo: string;
+  let docs: string;
+
+  const git = (...args: string[]) => {
+    const result = spawnSync(
+      "git",
+      ["-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", ...args],
+      { cwd: repo, encoding: "utf8", env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" } },
+    );
+    if (result.status !== 0) throw new Error(result.stderr);
+  };
+  const read = (path: string) => readFileSync(join(docs, path), "utf8");
+  const writePage = (text: string) => writeFileSync(join(docs, "src/content/docs/index.mdx"), text);
+  const release = (tag: string) => {
+    writePage(`${tag} [setup](/user-guide/setup/)\n`);
+    git("add", ".");
+    git("commit", "--quiet", "--no-verify", "-m", tag);
+    git("tag", "--no-sign", tag);
+  };
+  const prepare = (env: Record<string, string> = {}, ...args: string[]) => {
+    const { DOCS_MAX_VERSIONS: _max, DOCS_VERSION_TAGS: _tags, ...inherited } = process.env;
+    const result = spawnSync(process.execPath, [join(docs, "scripts/prepare-versions.ts"), ...args], {
+      cwd: docs,
+      encoding: "utf8",
+      env: { ...inherited, ...env },
+    });
+    expect(result.stderr).toBe("");
+    expect(result.status).toBe(0);
+  };
+  const generated = () =>
+    [
+      ...readdirSync(join(docs, "src/content")).filter((name) => name !== "docs"),
+      ...readdirSync(join(docs, "src/pages")).map((name) => `pages/${name}`),
+      ...(existsSync(join(docs, ".generated-versions.json")) ? ["manifest"] : []),
+    ].sort();
+
+  beforeAll(() => {
+    repo = mkdtempSync(join(tmpdir(), "qdash-prepare-versions-"));
+    docs = join(repo, "docs");
+    for (const folder of ["scripts", "src/content/docs", "src/pages"]) {
+      mkdirSync(join(docs, folder), { recursive: true });
+    }
+    cpSync(join(import.meta.dir, "prepare-versions.ts"), join(docs, "scripts/prepare-versions.ts"));
+    git("init", "--quiet");
+    for (const tag of ["v1.10.0", "v1.11.0", "v1.11.1", "v1.12.4"]) release(tag);
+    writePage("unreleased [setup](/user-guide/setup/) and [demo](/demo/)\n");
+  });
+
+  afterAll(() => rmSync(repo, { recursive: true, force: true }));
+
+  test("serves the newest release at the root and the working tree under develop", () => {
+    prepare();
+    expect(generated()).toEqual([
+      "docs-develop",
+      "docs-latest",
+      "docs-v1.10",
+      "docs-v1.11",
+      "manifest",
+      "pages/develop",
+      "pages/v1.10",
+      "pages/v1.11",
+    ]);
+    expect(read("src/content/docs-latest/index.mdx")).toBe("v1.12.4 [setup](/user-guide/setup/)\n");
+    expect(read("src/content/docs-develop/index.mdx")).toBe(
+      "unreleased [setup](/develop/user-guide/setup/) and [demo](/demo/)\n",
+    );
+    expect(read("src/content/docs-v1.11/index.mdx")).toBe("v1.11.1 [setup](/v1.11/user-guide/setup/)\n");
+    expect(read("src/content/docs/index.mdx")).toBe(
+      "unreleased [setup](/user-guide/setup/) and [demo](/demo/)\n",
+    );
+    const commit = expect.stringMatching(/^[0-9a-f]{40}$/);
+    expect(JSON.parse(read(".generated-versions.json"))).toEqual({
+      current: { version: "v1.12", ref: "v1.12.4", commit },
+      versions: [
+        { version: "develop", ref: "HEAD", commit },
+        { version: "v1.11", ref: "v1.11.1", commit },
+        { version: "v1.10", ref: "v1.10.0", commit },
+      ],
+    });
+  });
+
+  test("DOCS_MAX_VERSIONS counts the root release, and DOCS_VERSION_TAGS replaces the tags", () => {
+    prepare({ DOCS_MAX_VERSIONS: "1" });
+    expect(generated()).toEqual(["docs-develop", "docs-latest", "manifest", "pages/develop"]);
+    prepare({ DOCS_VERSION_TAGS: "v1.10=v1.10.0,v1.13=HEAD" });
+    expect(JSON.parse(read(".generated-versions.json")).current.version).toBe("v1.13");
+    expect(generated()).toContain("docs-v1.10");
+  });
+
+  test("generates nothing without a release, and --clean removes everything", () => {
+    for (const env of [{ DOCS_MAX_VERSIONS: "0" }, { DOCS_VERSION_TAGS: "" }]) {
+      prepare();
+      prepare(env);
+      expect(generated()).toEqual([]);
+    }
+    prepare();
+    prepare({}, "--clean");
+    expect(generated()).toEqual([]);
+  });
 });

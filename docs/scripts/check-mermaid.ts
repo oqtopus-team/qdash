@@ -4,8 +4,9 @@
 // in the browser, and a syntax error leaves a "Diagram failed to render." placeholder on the
 // published page. This check serves `dist` under the production base path, opens each page whose
 // source contains a Mermaid fence, and fails unless that page renders one SVG for every fence.
-// It covers `latest` (src/content/docs/) and every docs version (src/content/docs-<version>/,
-// served under /<version>/).
+// It covers the pages at the site root (src/content/docs-latest/ when docs:prepare-versions
+// generated it, else src/content/docs/) and every docs version (src/content/docs-<version>/, served
+// under /<version>/).
 //
 // Usage (from docs/, after `bun run docs:build`): bun run docs:check-mermaid
 
@@ -44,11 +45,16 @@ function countMermaidFences(markdown: string): number {
 
 /** Each docs collection's folder and the URL prefix its pages are served under. */
 function collections(): { dir: string; prefix: string }[] {
-  return readdirSync(CONTENT_DIR, { withFileTypes: true })
+  const folders = readdirSync(CONTENT_DIR, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && /^docs(-.+)?$/.test(entry.name))
-    .map((entry) => ({
-      dir: join(CONTENT_DIR, entry.name),
-      prefix: entry.name === "docs" ? "" : `${entry.name.slice("docs-".length)}/`,
+    .map((entry) => entry.name);
+  // With a prepared `docs-latest`, src/content/docs/ is served only through its docs-develop copy.
+  const root = folders.includes("docs-latest") ? "docs-latest" : "docs";
+  return folders
+    .filter((name) => name === root || name !== "docs")
+    .map((name) => ({
+      dir: join(CONTENT_DIR, name),
+      prefix: name === root ? "" : `${name.slice("docs-".length)}/`,
     }));
 }
 

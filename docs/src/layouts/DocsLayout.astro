@@ -57,6 +57,30 @@ const currentSiblingUrl = versionAlternates?.canonical?.url
   : null;
 const homeHref = withBase("/", import.meta.env.BASE_URL);
 
+// Every page outside the version at the root says so. `develop` is newer than that version, so it
+// gets a note of its own instead of the warning of an older release.
+const siblingLink = `<a href="${currentSiblingUrl}">${currentSiblingUrl}</a>`;
+const versionBanner: { variant: "note" | "caution"; content: string } | null =
+  !versionStatus?.isDeprecated
+    ? null
+    : versionStatus.version === "develop"
+      ? {
+          variant: "note",
+          content:
+            "This is the unreleased <strong>develop</strong> version of the docs. " +
+            (currentSiblingUrl
+              ? `The latest stable version of this page is at ${siblingLink}.`
+              : `The latest release does not have this page. See the <a href="${homeHref}">latest stable docs</a>.`),
+        }
+      : {
+          variant: "caution",
+          content:
+            `This is the <strong>${versionStatus.version}</strong> version of the docs and is no longer maintained. ` +
+            (currentSiblingUrl
+              ? `The latest version of this page is at ${siblingLink}.`
+              : `See the <a href="${homeHref}">current docs</a> for up-to-date content.`),
+        };
+
 // Page-body attribute resolution:
 //   - If the user opted out via `searchable: false` (or `noindex: true`
 //     with no explicit override) → ignore.
@@ -80,6 +104,12 @@ if (!effectiveSearchable || versionStatus?.isHidden) {
   }
 }
 
+// The version a search from this page covers. The Pagefind attributes above are only on pages in
+// the index, which leaves out custom pages such as a version's landing page, so the search reads
+// this one (src/components/ui/search/providers/pagefind.ts).
+const searchVersion =
+  versionStatus?.isDeprecated && !versionStatus.isHidden ? versionStatus.version : undefined;
+
 // The filter earns its place only once the sidebar is long enough to search.
 const countLinks = (items: typeof sidebar): number =>
   Array.isArray(items)
@@ -100,11 +130,16 @@ const showToc = headings !== false && (hasToc || headings.length > 0);
 ---
 
 <BaseLayout title={title} description={description} noindex={noindex || draft} markdownUrl={markdownUrl} socialImage={socialImage} socialImageAlt={socialImageAlt} locale={locale} lastUpdated={lastUpdated} head={head} collection={collection} entryId={entryId}>
-  <div class="flex flex-col min-h-screen">
+  <div class="flex flex-col min-h-screen" data-nb-search-version={searchVersion}>
     {hasHeader ? <slot name="header" /> : <Header collection={collection} entryId={entryId} showSidebar={showSidebar} />}
 
     {isCustom ? (
       <main id="main-content" tabindex="-1" transition:name="nb-content" class="flex-1">
+        {versionBanner && (
+          <div class="mx-auto max-w-(--nb-content-max) px-4 md:px-6">
+            <Banner {...versionBanner} />
+          </div>
+        )}
         <slot />
       </main>
     ) : (
@@ -115,16 +150,7 @@ const showToc = headings !== false && (hasToc || headings.length > 0);
               the sidebar on the left. */}
           <main id="main-content" tabindex="-1" transition:name="nb-content" class="flex-1 min-w-0">
             <div class="mx-auto max-w-(--nb-content-max) px-4 md:px-6 pt-6 pb-12">
-              {versionStatus?.isDeprecated && (
-                <Banner
-                  variant="caution"
-                  content={
-                    currentSiblingUrl
-                      ? `This is the <strong>${versionStatus.version}</strong> version of the docs and is no longer maintained. The latest version of this page is at <a href="${currentSiblingUrl}">${currentSiblingUrl}</a>.`
-                      : `This is the <strong>${versionStatus.version}</strong> version of the docs and is no longer maintained. See the <a href="${homeHref}">current docs</a> for up-to-date content.`
-                  }
-                />
-              )}
+              {versionBanner && <Banner {...versionBanner} />}
               {banner && <Banner content={banner.content} variant={banner.type} dismissible={banner.dismissible} />}
               <Breadcrumbs items={breadcrumbs} class="pb-2" />
               <div {...pagefindAttrs}>

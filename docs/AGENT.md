@@ -12,13 +12,15 @@ nimbus.json                  # records the last reviewed Nimbus package version
 oas/openapi.json             # the OpenAPI spec the API reference is generated from (`mise run generate` writes it)
 diagrams/*.svg               # QDash diagrams, inlined by src/components/Diagram.astro
 scripts/check-mermaid.ts     # renders every Mermaid diagram of the build in Chromium
-scripts/prepare-versions.ts  # generates the frozen docs versions from release tags (gitignored output)
+scripts/prepare-versions.ts  # generates the docs versions from release tags and the working tree (gitignored output)
 src/
 ├── components.ts            # MDX globals — components every .mdx can use without an import
 ├── components/              # AgentDirective, Header, Logo (drawn from logo.ts), Render + ui/<slug>/
 ├── content/
-│   ├── docs/*.mdx           # latest
-│   ├── docs-vX.Y/           # generated version snapshots, served under /vX.Y/
+│   ├── docs/*.mdx           # the pages you edit (develop)
+│   ├── docs-latest/         # generated: the newest release, served at /
+│   ├── docs-develop/        # generated: copy of docs/, served under /develop/
+│   ├── docs-vX.Y/           # generated: older releases, served under /vX.Y/
 │   └── partials/*.mdx       # referenced via <Render file="..." />
 ├── content.config.ts        # registers docsCollection() per version + partialsCollection() + apiCollection()
 ├── layouts/                 # BaseLayout (NimbusHead), DocsLayout (sidebar/TOC/breadcrumbs)
@@ -26,7 +28,7 @@ src/
 ├── pages/
 │   ├── [...slug].astro
 │   ├── api/[...slug].astro     # the API reference, at /api
-│   ├── vX.Y/[...slug].astro    # generated route of each docs version
+│   ├── develop/, vX.Y/         # generated route of each docs version
 │   ├── [...slug]/index.md.ts   # Markdown version of every page, all collections
 │   ├── [...slug]/index.mdx.ts  # authored source of every page, all collections
 │   ├── [...section]/llms.txt.ts  # per-section llms.txt, nested sections included
@@ -44,6 +46,13 @@ src/
 ```
 
 Cloudflare deploys also have `wrangler.jsonc` at the project root.
+
+## Versions
+
+`docs:prepare-versions` puts the newest stable release at `/`, `src/content/docs/` under `/develop/`, and older minor releases under `/vX.Y/`. Without it, as in local development, `/` serves `src/content/docs/`. Edit only `src/content/docs/`. After an edit, run the script again to update a prepared `/develop/`, or remove the versions with `-- --clean`.
+
+- The root can lack a page of develop. `src/lib/latest-snapshot.ts` corrects the `REDIRECTS` targets and the links between versions, which `src/integrations/latest-alternates.ts` puts in place of Nimbus's table. `src/lib/version-sidebar.ts` filters the sidebar.
+- `/demo/` is the static demo of the web UI, one build from develop that the Pages deployment adds. Every version links to it from the header, and the script never moves it under a version.
 
 ## Writing docs
 

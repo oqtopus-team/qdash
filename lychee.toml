@@ -26,4 +26,5 @@ exclude = [
   '^https://doi\.org/',
   # The Pages `demo` job publishes the live demo: it is absent before its first deploy and in docs-only builds.
   '^https://oqtopus-team\.github\.io/qdash/demo/',
+  '^file://.*/qdash/demo/?$',
 ]
