@@ -813,7 +813,7 @@ def test_a_store_being_torn_down_cannot_be_reused_by_a_new_chat(init_db) -> None
 
 def _expire_teardown(username: str, store_id: str) -> None:
     """End the store's teardown lease, as if the request holding it had crashed."""
-    teardowns = AgentChatSessionDocument.get_collection().database["copilot_store_teardown"]
+    teardowns = AgentChatSessionDocument.get_collection().database["agent_chat_store_teardown"]
     teardowns.update_one(
         {"_id": store_key(username, store_id)},
         {"$set": {"lease_expires_at": now() - timedelta(seconds=1)}},

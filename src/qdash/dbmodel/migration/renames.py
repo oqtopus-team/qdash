@@ -1,7 +1,7 @@
 """Versioned migrations that rename tasks and collections in stored history."""
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, TypeAlias
 
 from pymongo.collection import Collection
 from pymongo.database import Database
@@ -15,11 +15,13 @@ RENAME_AGENT_CANDIDATE_SET_COMMITS_MIGRATION_ID = (
     "rename-agent-campaign-commits-to-candidate-set-v1"
 )
 RENAME_CALIBRATION_RUN_COLLECTIONS_MIGRATION_ID = "rename-calibration-run-collections-v1"
+RENAME_AGENT_CHAT_COLLECTIONS_MIGRATION_ID = "rename-agent-chat-collections-v1"
 AGENT_CAMPAIGN_COMMITS_COLLECTION = "agent_campaign_commits"
 AGENT_CANDIDATE_SET_COMMITS_COLLECTION = "agent_candidate_set_commits"
 
 # Old name, new name, and the fields each unique index of the collection covers.
-_CALIBRATION_RUN_COLLECTIONS: tuple[tuple[str, str, tuple[tuple[str, ...], ...]], ...] = (
+_CollectionRename: TypeAlias = tuple[str, str, tuple[tuple[str, ...], ...]]
+_CALIBRATION_RUN_COLLECTIONS: tuple[_CollectionRename, ...] = (
     (
         "calibration_pipeline_runs",
         "calibration_runs",
@@ -32,6 +34,16 @@ _CALIBRATION_RUN_COLLECTIONS: tuple[tuple[str, str, tuple[tuple[str, ...], ...]]
     ),
     ("pipeline_launches", "run_launches", (("project_id", "flow_run_id"),)),
 )
+_AGENT_CHAT_COLLECTIONS: tuple[_CollectionRename, ...] = (
+    ("copilot_chat_session", "agent_chat_session", (("username", "session_id"),)),
+    ("copilot_chat_turn", "agent_chat_turn", (("username", "session_id", "request_id"),)),
+    # Both are keyed by the owner and store in ``_id``.
+    ("copilot_store_teardown", "agent_chat_store_teardown", ()),
+    ("copilot_store_generation", "agent_chat_store_generation", ()),
+)
+_AGENT_CHAT_TURN_COLLECTION = "agent_chat_turn"
+_OLD_AGENT_CHAT_TURN_INDEX = "copilot_chat_turn_unique_idx"
+_AGENT_CHAT_TURN_INDEX = "agent_chat_turn_unique_idx"
 # Conflicting records an error names; the count is always complete.
 _CONFLICT_SAMPLE_LIMIT = 5
 
@@ -116,10 +128,56 @@ def migrate_rename_calibration_run_collections(
             the migration ran. The old collection it concerns is kept. A conflict that exists
             from the start is found before anything changes.
     """
+    return _rename_collections(database, _CALIBRATION_RUN_COLLECTIONS, dry_run=dry_run)
+
+
+def migrate_rename_agent_chat_collections(
+    database: Database[Any], dry_run: bool = True
+) -> dict[str, Any]:
+    """Move agent chats, their turns, and their store records out of the Copilot-named collections.
+
+    Collections are renamed or merged as in ``migrate_rename_calibration_run_collections``. A
+    rename keeps index names, and MongoDB refuses to create an index whose fields are already
+    indexed under another name, so the unique index of the turns is replaced by one with the
+    name the document model declares.
+
+    Raises:
+        MigrationError: A conflict exists, or another process wrote to a new collection while
+            the migration ran. The old collection it concerns is kept. A conflict that exists
+            from the start is found before anything changes.
+    """
+    stats = _rename_collections(database, _AGENT_CHAT_COLLECTIONS, dry_run=dry_run)
+    # Checked on every run, so one that stopped after the rename is finished by the next.
+    stats["index_replaced"] = not dry_run and _replace_index_name(
+        database, _AGENT_CHAT_TURN_COLLECTION, _OLD_AGENT_CHAT_TURN_INDEX, _AGENT_CHAT_TURN_INDEX
+    )
+    return stats
+
+
+def _replace_index_name(
+    database: Database[Any], collection_name: str, old_name: str, new_name: str
+) -> bool:
+    """Recreate a unique index under another name; False when the old name is not in use."""
+    if collection_name not in database.list_collection_names():
+        return False
+    collection = database[collection_name]
+    index = collection.index_information().get(old_name)
+    if index is None:
+        return False
+    # MongoDB cannot hold both names at once, nor rename an index.
+    collection.drop_index(old_name)
+    collection.create_index(index["key"], unique=True, name=new_name)
+    return True
+
+
+def _rename_collections(
+    database: Database[Any], collections: tuple[_CollectionRename, ...], *, dry_run: bool
+) -> dict[str, Any]:
+    """Rename or merge each old collection, after checking all of them for conflicts."""
     stats: dict[str, Any] = {"collections": {}, "matched": 0, "moved": 0}
     renames: set[str] = set()
     conflicts: list[str] = []
-    for old_name, new_name, unique_keys in _CALIBRATION_RUN_COLLECTIONS:
+    for old_name, new_name, unique_keys in collections:
         old, new = database[old_name], database[new_name]
         conflicting: list[Any] = []
         if _is_empty(new):
@@ -144,7 +202,7 @@ def migrate_rename_calibration_run_collections(
             f"{len(conflicts)} record(s) differ between an old collection and its renamed one: "
             f"{sample}. Nothing was changed; keep one copy of each record and start QDash again."
         )
-    for old_name, new_name, unique_keys in _CALIBRATION_RUN_COLLECTIONS:
+    for old_name, new_name, unique_keys in collections:
         if old_name not in database.list_collection_names():
             continue
         entry = stats["collections"][old_name]

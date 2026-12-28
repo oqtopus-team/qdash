@@ -213,8 +213,7 @@ class AgentChatSessionDocument(Document):
     class Settings:
         """Mongo metadata."""
 
-        # Legacy physical name kept from the Copilot era so existing chats stay readable.
-        name = "copilot_chat_session"
+        name = "agent_chat_session"
         indexes: ClassVar = [
             IndexModel(
                 [("username", ASCENDING), ("session_id", ASCENDING)],

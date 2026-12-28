@@ -1,7 +1,7 @@
 """Repository for the teardown leases and generations of Agent chat runtime stores.
 
-Each owner and store has at most one teardown (``copilot_store_teardown``) and one current
-generation (``copilot_store_generation``), both keyed by the owner and store in ``_id``. The
+Each owner and store has at most one teardown (``agent_chat_store_teardown``) and one current
+generation (``agent_chat_store_generation``), both keyed by the owner and store in ``_id``. The
 API service decides what a teardown or a generation means (see
 ``qdash.api.services.agent.chat.store``); this module only reads and writes them atomically.
 """
@@ -29,13 +29,11 @@ def store_key(username: str, store: str) -> str:
 
 
 def _teardowns() -> Collection[dict[str, Any]]:
-    # Legacy physical name kept from the Copilot era; renaming would drop live leases.
-    return AgentChatSessionDocument.get_collection().database["copilot_store_teardown"]
+    return AgentChatSessionDocument.get_collection().database["agent_chat_store_teardown"]
 
 
 def _generations() -> Collection[dict[str, Any]]:
-    # Legacy physical name kept from the Copilot era; renaming would reset generations.
-    return AgentChatSessionDocument.get_collection().database["copilot_store_generation"]
+    return AgentChatSessionDocument.get_collection().database["agent_chat_store_generation"]
 
 
 class MongoAgentChatStoreRepository:

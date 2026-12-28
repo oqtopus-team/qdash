@@ -20,7 +20,6 @@ from qdash.dbmodel.execution.calibration_note import CalibrationNoteDocument
 from qdash.dbmodel.execution.evaluation import EvaluationDocument
 from qdash.dbmodel.execution.evaluation_asset import EvaluationAssetDocument
 from qdash.dbmodel.execution.evaluation_run import EvaluationRunDocument
-from qdash.dbmodel.execution.execution_counter import ExecutionCounterDocument
 from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
 from qdash.dbmodel.execution.execution_lock import ExecutionLockDocument
 from qdash.dbmodel.execution.execution_triage import ExecutionTriageDocument
@@ -99,7 +98,6 @@ def document_models() -> list[Any]:
         DeploymentDocument,
         UserDocument,
         UserAvatarDocument,
-        ExecutionCounterDocument,
         ProjectExecutionCounterDocument,
         ExecutionLockDocument,
         TagDocument,

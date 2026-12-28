@@ -78,7 +78,6 @@ whose lock was taken over can never replace the lineage of the import that took 
 | `execution_history` | `ExecutionHistoryDocument` | `execution/execution_history.py` |
 | `task_result_history` | `TaskResultHistoryDocument` | `execution/task_result_history.py` |
 | `project_execution_counter` | `ProjectExecutionCounterDocument` | `execution/project_execution_counter.py` |
-| `execution_counter` | `ExecutionCounterDocument` | `execution/execution_counter.py` |
 | `execution_lock` | `ExecutionLockDocument` | `execution/execution_lock.py` |
 | `calibration_note` | `CalibrationNoteDocument` | `execution/calibration_note.py` |
 | `flows` | `FlowDocument` | `execution/flow.py` |
@@ -155,13 +154,13 @@ identify occurrences within a sequence, not globally across the Run.
 | `agent_feedback_quota` | `AgentFeedbackQuotaDocument` (rate limit, one per project and user, deleted a day after the last report) | `workspace/agent_feedback_quota.py` |
 | `mcp_tool_usage_bucket` | `McpToolUsageBucketDocument` (counts of MCP tool calls, one per project, UTC hour, tool, source, server version, and client; deleted after 90 days) | `workspace/mcp_usage.py` |
 | `notification` | `NotificationDocument` | `workspace/notification.py` |
-| `copilot_chat_session` | `AgentChatSessionDocument` | `workspace/agent_chat_session.py` |
-| `copilot_chat_turn` | `AgentChatTurnDocument` (insert-once, one per user, session, and request ID) | `workspace/agent_chat_turn.py` |
+| `agent_chat_session` | `AgentChatSessionDocument` | `workspace/agent_chat_session.py` |
+| `agent_chat_turn` | `AgentChatTurnDocument` (insert-once, one per user, session, and request ID) | `workspace/agent_chat_turn.py` |
 | `agent_chat_share` | `AgentChatShareDocument` (read-only project snapshot) | `workspace/agent_chat_share.py` |
 | `dashboard` | `DashboardDocument` | `workspace/dashboard.py` |
 | `metric_script` | `MetricScriptDocument` | `workspace/metric_script.py` |
-| `copilot_store_teardown` | None (raw collection, one lease per owner and store) | `repository/agent_chat_store.py` |
-| `copilot_store_generation` | None (raw collection, the current generation per owner and store) | `repository/agent_chat_store.py` |
+| `agent_chat_store_teardown` | None (raw collection, one lease per owner and store) | `repository/agent_chat_store.py` |
+| `agent_chat_store_generation` | None (raw collection, the current generation per owner and store) | `repository/agent_chat_store.py` |
 
 ## Agent and Provenance
 
@@ -183,11 +182,23 @@ identify occurrences within a sequence, not globally across the Run.
 | `provenance_relations` | `ProvenanceRelationDocument` | `provenance/provenance.py` |
 | `provenance_activities` | `ActivityDocument` | `provenance/provenance.py` |
 
-The `copilot_*` names remain for compatibility after the Agent rename. The raw store collections
-are defined in `src/qdash/repository/agent_chat_store.py`. At startup, the
-`rename-calibration-run-collections-v1` migration (`src/qdash/dbmodel/migration/renames.py`)
-automatically renames legacy `calibration_pipeline_runs`, `calibration_pipeline_plans`, and
-`pipeline_launches` collections to `calibration_runs`, `calibration_plans`, and `run_launches`.
+The raw store collections are defined in `src/qdash/repository/agent_chat_store.py`. At startup,
+two migrations in `src/qdash/dbmodel/migration/renames.py` rename the collections of earlier
+releases:
+
+| Migration | Earlier name | Current name |
+| --- | --- | --- |
+| `rename-calibration-run-collections-v1` | `calibration_pipeline_runs` | `calibration_runs` |
+| `rename-calibration-run-collections-v1` | `calibration_pipeline_plans` | `calibration_plans` |
+| `rename-calibration-run-collections-v1` | `pipeline_launches` | `run_launches` |
+| `rename-agent-chat-collections-v1` | `copilot_chat_session` | `agent_chat_session` |
+| `rename-agent-chat-collections-v1` | `copilot_chat_turn` | `agent_chat_turn` |
+| `rename-agent-chat-collections-v1` | `copilot_store_teardown` | `agent_chat_store_teardown` |
+| `rename-agent-chat-collections-v1` | `copilot_store_generation` | `agent_chat_store_generation` |
+
+When both names hold records, the migration adds the missing ones to the current collection. If a
+record differs between the two, startup stops with an error that names it, and nothing is changed.
+
 See [calibration data](/developer-guide/workflow/calibration-data-lifecycle/),
 [session records](/developer-guide/agent/calibration-sessions/), and
 [provenance](/developer-guide/architecture/provenance/) for lifecycle rules.

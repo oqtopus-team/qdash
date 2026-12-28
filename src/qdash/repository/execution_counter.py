@@ -5,12 +5,22 @@ counter operations.
 """
 
 import logging
+from datetime import datetime
 
-from qdash.dbmodel.execution.execution_counter import ExecutionCounterDocument
+from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
 from qdash.dbmodel.execution.project_execution_counter import ProjectExecutionCounterDocument
 from qdash.dbmodel.lookups import user_id_for_username
 
 logger = logging.getLogger(__name__)
+
+
+def _is_calendar_date(value: str) -> bool:
+    """Whether eight digits name a real day; imported history may hold others."""
+    try:
+        datetime.strptime(value, "%Y%m%d")  # noqa: DTZ007 - only checks the date.
+    except ValueError:
+        return False
+    return True
 
 
 class MongoExecutionCounterRepository:
@@ -80,6 +90,9 @@ class MongoExecutionCounterRepository:
     ) -> list[str]:
         """Get all dates with execution records for a chip.
 
+        Executions recorded before the project-wide counter existed are found by the date
+        their ID starts with.
+
         Parameters
         ----------
         project_id : str | None
@@ -93,10 +106,22 @@ class MongoExecutionCounterRepository:
             List of date strings (e.g., ["20240115", "20240116"])
 
         """
-        counter_list = ExecutionCounterDocument.find(
-            {"project_id": project_id, "chip_id": chip_id}
+        history_dates = ExecutionHistoryDocument.aggregate(
+            [
+                {
+                    "$match": {
+                        "project_id": project_id,
+                        "chip_id": chip_id,
+                        "execution_id": {"$regex": "^[0-9]{8}-[0-9]+$"},
+                    }
+                },
+                {"$group": {"_id": {"$substr": ["$execution_id", 0, 8]}}},
+            ]
         ).run()
         shared_counters = ProjectExecutionCounterDocument.find(
             {"project_id": project_id, "chip_ids": chip_id}
         ).run()
-        return sorted({counter.date for counter in [*counter_list, *shared_counters]})
+        return sorted(
+            {row["_id"] for row in history_dates if _is_calendar_date(row["_id"])}
+            | {counter.date for counter in shared_counters}
+        )

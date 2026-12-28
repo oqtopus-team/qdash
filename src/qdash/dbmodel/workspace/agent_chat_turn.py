@@ -34,13 +34,11 @@ class AgentChatTurnDocument(Document):
     class Settings:
         """Mongo metadata."""
 
-        # Legacy physical collection and index names kept from the Copilot era so
-        # existing turn records and their unique index stay in place.
-        name = "copilot_chat_turn"
+        name = "agent_chat_turn"
         indexes: ClassVar = [
             IndexModel(
                 [("username", ASCENDING), ("session_id", ASCENDING), ("request_id", ASCENDING)],
                 unique=True,
-                name="copilot_chat_turn_unique_idx",
+                name="agent_chat_turn_unique_idx",
             ),
         ]

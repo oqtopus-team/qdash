@@ -609,3 +609,10 @@ def test_environment_migration_records_missing_artifacts_and_skips_rerun(
     repeated = run_from_environment(dry_run=False)
 
     assert repeated["files"] == {"already_completed": True}
+
+
+def test_migration_does_not_create_the_retired_execution_counter(init_db) -> None:
+    for _ in range(2):
+        migrate_project_scoped_calibration(init_db, dry_run=False)
+
+    assert "execution_counter" not in init_db.list_collection_names()
