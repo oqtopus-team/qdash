@@ -54,7 +54,7 @@ from qdash.runtime.processes import (
 
 if TYPE_CHECKING:
     import threading
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Collection, Mapping, Sequence
     from pathlib import Path
 
 POLL_SECONDS = 0.25
@@ -132,6 +132,19 @@ _SENSITIVE = re.compile(
 )
 
 
+def secret_values(env: Mapping[str, str]) -> list[str]:
+    """The values in ``env`` that no log output may show."""
+    return [value for key, value in env.items() if value and is_secret_env(key)]
+
+
+def clean_log_line(line: str, secrets: Collection[str]) -> str:
+    """``line`` without terminal control sequences, or a placeholder when it may hold a secret."""
+    clean = "".join(c for c in _ANSI_CSI.sub("", line) if c.isprintable())
+    if _SENSITIVE.search(clean) or any(value in clean for value in secrets):
+        return "<redacted>"
+    return clean
+
+
 def _startup_tail(path: Path, env: Mapping[str, str]) -> str:
     """Read only complete log lines from a bounded suffix before ephemeral cleanup."""
     try:
@@ -144,15 +157,9 @@ def _startup_tail(path: Path, env: Mapping[str, str]) -> str:
     if size > _TAIL_BYTES:
         # The missing prefix could contain a credential label.
         data = data.partition(b"\n")[2]
-    secrets = [value for key, value in env.items() if value and is_secret_env(key)]
-    lines = []
-    for line in data.decode(errors="replace").splitlines()[-_TAIL_LINES:]:
-        # Child output may include terminal control sequences or credentials.
-        clean = "".join(c for c in _ANSI_CSI.sub("", line) if c.isprintable())
-        if _SENSITIVE.search(clean) or any(value in clean for value in secrets):
-            clean = "<redacted>"
-        lines.append(clean)
-    return "\n".join(lines).strip()
+    secrets = secret_values(env)
+    lines = data.decode(errors="replace").splitlines()[-_TAIL_LINES:]
+    return "\n".join(clean_log_line(line, secrets) for line in lines).strip()
 
 
 def check_ports(ports: Mapping[str, int], host: str = "127.0.0.1") -> None:
@@ -193,7 +200,7 @@ class Supervisor:
         steps: Sequence[Step],
         reporter: Reporter,
         stop_event: threading.Event,
-        on_change: Callable[[list[ProcessRecord]], None] | None = None,
+        on_change: Callable[[list[ProcessRecord]], object] | None = None,
         *,
         ephemeral: bool = False,
     ) -> None:
@@ -516,6 +523,17 @@ def _read_state_or_explain(layout: InstanceLayout) -> InstanceState | None:
     return state
 
 
+@dataclass(frozen=True)
+class InstanceOwner:
+    """One run of an instance: its ID and the PID of its supervisor."""
+
+    instance_id: str
+    pid: int
+
+    def owns(self, state: InstanceState) -> bool:
+        return (state.instance_id, state.supervisor.pid) == (self.instance_id, self.pid)
+
+
 def stop_instance(
     layout: InstanceLayout,
     reporter: Reporter,
@@ -523,8 +541,11 @@ def stop_instance(
     timeout: float = 60.0,
     service_timeout: float = DEFAULT_STOP_TIMEOUT,
     on_supervisor_exit: Callable[[], None] | None = None,
+    owner: InstanceOwner | None = None,
 ) -> bool:
     """Stop the instance of ``layout``; False when none is recorded.
+
+    With ``owner``, an instance that is not the owner's counts as none and is left alone.
 
     ``timeout`` bounds the wait for the supervisor; ``service_timeout`` is the grace period
     of each recorded process stopped here before SIGKILL.
@@ -537,7 +558,7 @@ def stop_instance(
     the instance is still starting. ``server.json`` is then kept.
     """
     state = _read_state_or_explain(layout)
-    if state is None:
+    if state is None or (owner is not None and not owner.owns(state)):
         return False
     supervisor = state.supervisor
     if owns(supervisor):

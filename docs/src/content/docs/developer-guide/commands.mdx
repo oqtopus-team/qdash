@@ -33,6 +33,8 @@ Run `./scripts/bootstrap.sh` once after cloning or creating a worktree (before `
 | `mise run sync` | Sync pinned tools, workspace dependencies, and Git hooks after pulling (`-- --core` for Core only) |
 | `mise run dev` | Start QDash with the 16-qubit Qubex emulator, API reload, and Vite HMR |
 | `mise run dev-core` | Start QDash without the demo chip or emulator dependencies |
+| `mise run dev-agent` | Start the emulator with made-up demo data in the background and print its URLs and paths as JSON |
+| `mise run dev-api` | Start only the API with the demo chip but no results, without the UI, worker, MCP, or Agent Runtime |
 | `mise run dev-ui` | Start the standalone Vite dev server of the UI |
 | `mise run lab` | Set up and run a persistent plugin development environment |
 | `mise run pi-local` | Run the pi CLI with `pi-qdash` and the Agent chat models of `.env` |
