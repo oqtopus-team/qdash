@@ -11,3 +11,8 @@ OVERSIZED_RESPONSE_BYTES = 65_536
 McpUsageSort: TypeAlias = Literal[
     "errors", "truncation", "oversized", "calls", "max_response_bytes"
 ]
+
+# The width of a time series' buckets, in UTC.
+McpUsageGranularity: TypeAlias = Literal["hour", "day"]
+# The widest window with hourly buckets, which bounds a response to some 340 points.
+MAX_HOURLY_WINDOW_DAYS = 14

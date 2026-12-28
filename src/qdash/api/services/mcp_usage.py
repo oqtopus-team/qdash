@@ -11,14 +11,26 @@ outside. Each is stored only if it has the form of what it should be and holds n
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from qdash.api.lib.errors import ValidationError
-from qdash.api.schemas.mcp_usage import McpUsageItem, McpUsageSummaryResponse, McpUsageTotals
+from qdash.api.schemas.mcp_usage import (
+    McpUsageItem,
+    McpUsageSummaryResponse,
+    McpUsageTimeseriesPoint,
+    McpUsageTimeseriesResponse,
+    McpUsageTotals,
+    McpUsageWindow,
+)
 from qdash.api.services.forum.agent_feedback import REFUSED_TOOL, redact_feedback
 from qdash.common.utils.datetime import now
-from qdash.datamodel.mcp_usage import OVERSIZED_RESPONSE_BYTES
+from qdash.datamodel.mcp_usage import (
+    MAX_HOURLY_WINDOW_DAYS,
+    MCP_USAGE_RETENTION_DAYS,
+    OVERSIZED_RESPONSE_BYTES,
+)
 from qdash.repository.mcp_usage import (
     McpUsageCounts,
     McpUsageGroup,
@@ -30,16 +42,21 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from qdash.api.schemas.mcp_usage import (
+        AdminMcpUsageTimeseriesParams,
         McpUsageEvent,
         McpUsageEventsCreate,
         McpUsageSummaryParams,
     )
-    from qdash.datamodel.mcp_usage import McpUsageSort
+    from qdash.datamodel.mcp_usage import McpUsageGranularity, McpUsageSort
 
 MAX_CLIENT_NAMES = 20
 # How a version with a credential in it is stored.
 UNKNOWN_VERSION = "unknown"
 _HOUR = timedelta(hours=1)
+_DAY = timedelta(days=1)
+DEFAULT_TIMESERIES_DAYS = 7
+# The widest window that has hourly buckets unless the caller chooses.
+_DEFAULT_HOURLY_WINDOW = timedelta(hours=48)
 # The rules of packages/qdash-mcp/src/metadata.ts; the shared cases in
 # packages/qdash-mcp/test/fixtures/usage-metadata-cases.json keep the two in step.
 # One product token such as ``claude-code``, then perhaps a version. Words separated by spaces
@@ -152,22 +169,60 @@ def _utc(moment: datetime) -> datetime:
     return moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment.astimezone(UTC)
 
 
-def _window(params: McpUsageSummaryParams, current: datetime) -> tuple[datetime, datetime]:
-    """The full hours that cover the requested window, up to *current*.
+@dataclass(frozen=True, slots=True)
+class _Window:
+    """The full hours that a request covers, and how much of the requested time can have calls."""
 
-    A window that has not begun yet stays as it is: the hour it falls in has calls from before it.
+    start: datetime
+    end: datetime
+    width: timedelta
+    # False when no part of the window is both past and within retention.
+    has_calls: bool
+
+
+def _window(
+    since: datetime | None, until: datetime | None, *, days: int, current: datetime
+) -> _Window:
+    """The window, by default the *days* before *until*, which is by default *current*.
+
+    It is limited to the time from the start of retention up to *current*: buckets older than that
+    may still be stored, as MongoDB deletes them with a delay. A window without any such time stays
+    as it is.
     """
     try:
-        until = _utc(params.until) if params.until is not None else current
-        since = _utc(params.since) if params.since is not None else until - timedelta(params.days)
-        if since >= until:
-            raise ValidationError("since must be before until")
-        if since >= current:
-            return since, until
-        end = until if until == _hour(until) else _hour(until) + _HOUR
+        end = _utc(until) if until is not None else current
+        start = _utc(since) if since is not None else end - timedelta(days)
     except OverflowError as exc:
         raise ValidationError("since and until must be dates QDash can represent") from exc
-    return _hour(since), min(end, current)
+    if start >= end:
+        raise ValidationError("since must be before until")
+    retained_from = current - timedelta(MCP_USAGE_RETENTION_DAYS)
+    if start >= current or end <= retained_from:
+        return _Window(start, end, width=timedelta(0), has_calls=False)
+    start, end = max(start, retained_from), min(end, current)
+    full_end = end if end == _hour(end) else _hour(end) + _HOUR
+    return _Window(_hour(start), min(full_end, current), width=end - start, has_calls=True)
+
+
+def _bucket(moment: datetime, granularity: McpUsageGranularity) -> datetime:
+    """Start of the UTC hour or day that *moment* is in."""
+    hour = _hour(moment)
+    return hour if granularity == "hour" else hour.replace(hour=0)
+
+
+def _point(bucket_start: datetime, counts: McpUsageCounts) -> McpUsageTimeseriesPoint:
+    calls = counts.call_count
+    return McpUsageTimeseriesPoint(
+        bucket_start=bucket_start,
+        calls=calls,
+        errors=counts.error_count,
+        truncated=counts.truncated_count,
+        truncation_checked=counts.truncation_known_count,
+        oversized=counts.oversized_count,
+        retry_count=counts.retry_count,
+        mean_duration_ms=counts.total_duration_ms / calls if calls else None,
+        max_response_bytes=counts.max_response_bytes,
+    )
 
 
 def _totals(counts: McpUsageCounts) -> McpUsageTotals:
@@ -223,20 +278,24 @@ class McpUsageService:
             buckets.setdefault(key, McpUsageCounts()).add(_counts(event))
         self._repository.add(project_id, buckets.items())
 
-    def summary(self, project_id: str, params: McpUsageSummaryParams) -> McpUsageSummaryResponse:
-        """The project's calls in the window, in total and by tool, source, and server version."""
-        current = now()
-        since, until = _window(params, current)
+    def summary(
+        self, project_id: str | None, params: McpUsageSummaryParams
+    ) -> McpUsageSummaryResponse:
+        """The calls in the window, in total and by tool, source, and server version.
+
+        They are those of one project or, without a *project_id*, of every project.
+        """
+        window = _window(params.since, params.until, days=params.days, current=now())
         groups = (
             self._repository.summarize(
                 project_id,
-                since=since,
-                until=until,
+                since=window.start,
+                until=window.end,
                 source=None if params.source == "all" else params.source,
                 mcp_version=params.mcp_version,
                 tool=params.tool,
             )
-            if since < current
+            if window.has_calls
             else []
         )
         totals = McpUsageCounts()
@@ -253,11 +312,58 @@ class McpUsageService:
             )
         )
         return McpUsageSummaryResponse(
-            window_start=since,
-            window_end=until,
+            window_start=window.start,
+            window_end=window.end,
             oversized_threshold_bytes=OVERSIZED_RESPONSE_BYTES,
             totals=_totals(totals),
             items=[_item(group) for group in groups[: params.limit]],
             total_items=len(groups),
             has_more=len(groups) > params.limit,
         )
+
+    def timeseries(
+        self, project_id: str | None, params: AdminMcpUsageTimeseriesParams
+    ) -> McpUsageTimeseriesResponse:
+        """The calls in each UTC hour or day of the window, those without calls included.
+
+        They are those of one project or, without a *project_id*, of every project.
+        """
+        window = _window(params.since, params.until, days=DEFAULT_TIMESERIES_DAYS, current=now())
+        granularity = params.granularity or (
+            "hour" if window.width <= _DEFAULT_HOURLY_WINDOW else "day"
+        )
+        if granularity == "hour" and window.width > timedelta(MAX_HOURLY_WINDOW_DAYS):
+            raise ValidationError(
+                f"Hourly buckets need a window of at most {MAX_HOURLY_WINDOW_DAYS} days"
+            )
+        return McpUsageTimeseriesResponse(
+            window=McpUsageWindow(start=window.start, end=window.end),
+            granularity=granularity,
+            points=(
+                self._points(project_id, params, window, granularity) if window.has_calls else []
+            ),
+        )
+
+    def _points(
+        self,
+        project_id: str | None,
+        params: AdminMcpUsageTimeseriesParams,
+        window: _Window,
+        granularity: McpUsageGranularity,
+    ) -> list[McpUsageTimeseriesPoint]:
+        step = _HOUR if granularity == "hour" else _DAY
+        buckets: dict[datetime, McpUsageCounts] = {}
+        start = _bucket(window.start, granularity)
+        while start < window.end:
+            buckets[start] = McpUsageCounts()
+            start += step
+        hours = self._repository.hourly(
+            project_id,
+            since=window.start,
+            until=window.end,
+            source=params.source,
+            tool=params.tool,
+        )
+        for hour, counts in hours.items():
+            buckets[_bucket(hour, granularity)].add(counts)
+        return [_point(bucket_start, counts) for bucket_start, counts in buckets.items()]

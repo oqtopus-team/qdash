@@ -405,7 +405,11 @@ from .types import (
     McpUsageItem,
     McpUsageItemSource,
     McpUsageSummaryResponse,
+    McpUsageTimeseriesPoint,
+    McpUsageTimeseriesResponse,
+    McpUsageTimeseriesResponseGranularity,
     McpUsageTotals,
+    McpUsageWindow,
     MeasError,
     MemberInvite,
     MemberItem,
@@ -725,6 +729,12 @@ from . import (
     user_avatar,
 )
 from ._default_clients import DefaultAioHttpClient, DefaultAsyncHttpxClient
+from .admin import (
+    GetAdminMcpUsageSummaryRequestSortBy,
+    GetAdminMcpUsageSummaryRequestSource,
+    GetAdminMcpUsageTimeseriesRequestGranularity,
+    GetAdminMcpUsageTimeseriesRequestSource,
+)
 from .agent_session import RecordAgentResumeOutcomeRequestTransition
 from .chip import UpdateChipRequestActivityStatus
 from .client import AsyncQDashApi, QDashApi
@@ -1107,6 +1117,10 @@ __all__ = [
     "ForumPostUpdateStatus",
     "ForumTaskResultSummary",
     "GenerateCrScheduleStep",
+    "GetAdminMcpUsageSummaryRequestSortBy",
+    "GetAdminMcpUsageSummaryRequestSource",
+    "GetAdminMcpUsageTimeseriesRequestGranularity",
+    "GetAdminMcpUsageTimeseriesRequestSource",
     "GetChipMetricsRequestSelectionMode",
     "GetExecutionActivityRequestGranularity",
     "GetFlowResponse",
@@ -1191,7 +1205,11 @@ __all__ = [
     "McpUsageItem",
     "McpUsageItemSource",
     "McpUsageSummaryResponse",
+    "McpUsageTimeseriesPoint",
+    "McpUsageTimeseriesResponse",
+    "McpUsageTimeseriesResponseGranularity",
     "McpUsageTotals",
+    "McpUsageWindow",
     "MeasError",
     "MemberInvite",
     "MemberItem",

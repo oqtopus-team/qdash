@@ -4,6 +4,8 @@ export type { BodyBulkImportUsers } from "./BodyBulkImportUsers.js";
 export type { CreateProjectForUserRequest } from "./CreateProjectForUserRequest.js";
 export type { DeleteUserRequest } from "./DeleteUserRequest.js";
 export type { ForceReleaseExecutionLockRequest } from "./ForceReleaseExecutionLockRequest.js";
+export type { GetAdminMcpUsageSummaryRequest } from "./GetAdminMcpUsageSummaryRequest.js";
+export type { GetAdminMcpUsageTimeseriesRequest } from "./GetAdminMcpUsageTimeseriesRequest.js";
 export type { GetUserDetailsRequest } from "./GetUserDetailsRequest.js";
 export type { ListAllProjectsRequest } from "./ListAllProjectsRequest.js";
 export type { ListAllUsersRequest } from "./ListAllUsersRequest.js";

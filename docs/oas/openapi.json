@@ -1140,6 +1140,407 @@
         }
       }
     },
+    "/admin/mcp-usage/summary": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Summarize MCP tool usage across projects",
+        "description": "Rank the MCP tools of one project or of all by errors, truncation, size, or calls.\n\nAn admin need not be a member of the project. Calls are counted per hour and kept for 90 days.",
+        "operationId": "getAdminMcpUsageSummary",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 90,
+              "minimum": 1,
+              "description": "Days before until that the window covers, unless since is given",
+              "default": 7,
+              "title": "Days"
+            },
+            "description": "Days before until that the window covers, unless since is given"
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Start of the window; without an offset, in UTC. Moved up to 90 days ago, as older calls are not kept",
+              "title": "Since"
+            },
+            "description": "Start of the window; without an offset, in UTC. Moved up to 90 days ago, as older calls are not kept"
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "End of the window, exclusive; now when omitted",
+              "title": "Until"
+            },
+            "description": "End of the window, exclusive; now when omitted"
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "mcp",
+                "code_mode"
+              ],
+              "type": "string",
+              "description": "Only calls of the client (mcp), or only those of scripts (code_mode)",
+              "default": "all",
+              "title": "Source"
+            },
+            "description": "Only calls of the client (mcp), or only those of scripts (code_mode)"
+          },
+          {
+            "name": "mcp_version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only calls of this server version",
+              "title": "Mcp Version"
+            },
+            "description": "Only calls of this server version"
+          },
+          {
+            "name": "tool",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(?:qdash_[a-z][a-z0-9_]{0,57}|\\(refused\\))$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only calls of this tool",
+              "title": "Tool"
+            },
+            "description": "Only calls of this tool"
+          },
+          {
+            "name": "sort_by",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "errors",
+                "truncation",
+                "oversized",
+                "calls",
+                "max_response_bytes"
+              ],
+              "type": "string",
+              "description": "Count or size that ranks the items, largest first",
+              "default": "errors",
+              "title": "Sort By"
+            },
+            "description": "Count or size that ranks the items, largest first"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "Max items to return",
+              "default": 50,
+              "title": "Limit"
+            },
+            "description": "Max items to return"
+          },
+          {
+            "name": "project_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only calls in this project; every project when omitted",
+              "title": "Project Id"
+            },
+            "description": "Only calls in this project; every project when omitted"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpUsageSummaryResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "400": {
+            "description": "since is not before until",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The user is not an admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/mcp-usage/timeseries": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Get MCP tool usage over time",
+        "description": "Count the MCP tool calls of one project or of all in each UTC hour or day of a window.\n\nAn admin need not be a member of the project. Buckets without calls are included.",
+        "operationId": "getAdminMcpUsageTimeseries",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only calls in this project; every project when omitted",
+              "title": "Project Id"
+            },
+            "description": "Only calls in this project; every project when omitted"
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Start of the window; without an offset, in UTC. 7 days before until when omitted, and moved up to 90 days ago, as older calls are not kept",
+              "title": "Since"
+            },
+            "description": "Start of the window; without an offset, in UTC. 7 days before until when omitted, and moved up to 90 days ago, as older calls are not kept"
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "End of the window, exclusive; now when omitted",
+              "title": "Until"
+            },
+            "description": "End of the window, exclusive; now when omitted"
+          },
+          {
+            "name": "granularity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "hour",
+                    "day"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Width of a bucket; hour is for windows of up to 14 days. When omitted, hour for windows of up to 48 hours and day for longer ones. Only the time up to now counts",
+              "title": "Granularity"
+            },
+            "description": "Width of a bucket; hour is for windows of up to 14 days. When omitted, hour for windows of up to 48 hours and day for longer ones. Only the time up to now counts"
+          },
+          {
+            "name": "tool",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(?:qdash_[a-z][a-z0-9_]{0,57}|\\(refused\\))$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only calls of this tool",
+              "title": "Tool"
+            },
+            "description": "Only calls of this tool"
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "mcp",
+                    "code_mode"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only calls of the client (mcp), or only those of scripts (code_mode)",
+              "title": "Source"
+            },
+            "description": "Only calls of the client (mcp), or only those of scripts (code_mode)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpUsageTimeseriesResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "400": {
+            "description": "since is not before until, or the window is too long for hourly buckets",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The user is not an admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/projects": {
       "get": {
         "tags": [
@@ -14606,10 +15007,10 @@
                   "type": "null"
                 }
               ],
-              "description": "Start of the window; without an offset, in UTC",
+              "description": "Start of the window; without an offset, in UTC. Moved up to 90 days ago, as older calls are not kept",
               "title": "Since"
             },
-            "description": "Start of the window; without an offset, in UTC"
+            "description": "Start of the window; without an offset, in UTC. Moved up to 90 days ago, as older calls are not kept"
           },
           {
             "name": "until",
@@ -42656,6 +43057,110 @@
         "title": "McpUsageSummaryResponse",
         "description": "What the MCP tool calls of a project looked like in a window."
       },
+      "McpUsageTimeseriesPoint": {
+        "properties": {
+          "bucket_start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Bucket Start",
+            "description": "Start of the bucket: a full UTC hour or day"
+          },
+          "calls": {
+            "type": "integer",
+            "title": "Calls",
+            "description": "Calls"
+          },
+          "errors": {
+            "type": "integer",
+            "title": "Errors",
+            "description": "Failed calls, of calls"
+          },
+          "truncated": {
+            "type": "integer",
+            "title": "Truncated",
+            "description": "Calls whose result left data out, of truncation_checked"
+          },
+          "truncation_checked": {
+            "type": "integer",
+            "title": "Truncation Checked",
+            "description": "Calls known to have left data out or not; failed calls are not"
+          },
+          "oversized": {
+            "type": "integer",
+            "title": "Oversized",
+            "description": "Calls with a result of 64 KiB or more, of calls"
+          },
+          "retry_count": {
+            "type": "integer",
+            "title": "Retry Count",
+            "description": "Calls right after a failed call of the same tool in their session, of calls"
+          },
+          "mean_duration_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Duration Ms",
+            "description": "Mean duration; None without calls"
+          },
+          "max_response_bytes": {
+            "type": "integer",
+            "title": "Max Response Bytes",
+            "description": "Largest result; 0 without calls"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bucket_start",
+          "calls",
+          "errors",
+          "truncated",
+          "truncation_checked",
+          "oversized",
+          "retry_count",
+          "mean_duration_ms",
+          "max_response_bytes"
+        ],
+        "title": "McpUsageTimeseriesPoint",
+        "description": "Counts of the calls in one bucket. calls is the denominator of each count but truncated."
+      },
+      "McpUsageTimeseriesResponse": {
+        "properties": {
+          "window": {
+            "$ref": "#/components/schemas/McpUsageWindow",
+            "description": "The time the points cover"
+          },
+          "granularity": {
+            "type": "string",
+            "enum": [
+              "hour",
+              "day"
+            ],
+            "title": "Granularity",
+            "description": "Width of a bucket"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/McpUsageTimeseriesPoint"
+            },
+            "type": "array",
+            "title": "Points",
+            "description": "Every bucket of the window in order, those without calls included. The first and the last one count only calls within the window. Empty when no part of the window is both past and within retention."
+          }
+        },
+        "type": "object",
+        "required": [
+          "window",
+          "granularity",
+          "points"
+        ],
+        "title": "McpUsageTimeseriesResponse",
+        "description": "What the MCP tool calls in a window looked like over time."
+      },
       "McpUsageTotals": {
         "properties": {
           "call_count": {
@@ -42778,6 +43283,29 @@
         ],
         "title": "McpUsageTotals",
         "description": "Counts of tool calls. call_count is the denominator of each count but truncated_count."
+      },
+      "McpUsageWindow": {
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Start",
+            "description": "Start of the window, moved back to the full hour that calls count in"
+          },
+          "end": {
+            "type": "string",
+            "format": "date-time",
+            "title": "End",
+            "description": "End of the window, moved on to the full hour or, before that, now"
+          }
+        },
+        "type": "object",
+        "required": [
+          "start",
+          "end"
+        ],
+        "title": "McpUsageWindow",
+        "description": "The time a usage time series covers."
       },
       "MeasError": {
         "properties": {

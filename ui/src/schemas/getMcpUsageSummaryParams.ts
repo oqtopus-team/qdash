@@ -16,7 +16,7 @@ export type GetMcpUsageSummaryParams = {
  */
 days?: number;
 /**
- * Start of the window; without an offset, in UTC
+ * Start of the window; without an offset, in UTC. Moved up to 90 days ago, as older calls are not kept
  */
 since?: string | null;
 /**

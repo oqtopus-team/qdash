@@ -31,6 +31,7 @@ import {
   DeleteProjectDialog,
   DeleteUserDialog,
 } from "@/features/admin/AdminConfirmDialogs";
+import { AdminMcpUsagePanel } from "@/features/admin/AdminMcpUsagePanel";
 import { AdminProjectsPanel } from "@/features/admin/AdminProjectsPanel";
 import { AdminUsersPanel } from "@/features/admin/AdminUsersPanel";
 import { AssignUsersToProjectModal } from "@/features/admin/AssignUsersToProjectModal";
@@ -46,11 +47,15 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { AdminPageSkeleton } from "@/components/ui/Skeleton/PageSkeletons";
 import { useAuth } from "@/contexts/AuthContext";
 
+const NO_PROJECTS: ProjectListItem[] = [];
+
 /** Admin page with tabs for managing users, projects, and system settings. */
 export function AdminPageContent() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
-  const [activeTab, setActiveTab] = useState<"users" | "projects" | "system" | "plugins">("users");
+  const [activeTab, setActiveTab] = useState<
+    "users" | "projects" | "system" | "plugins" | "mcp-usage"
+  >("users");
   const [selectedUser, setSelectedUser] = useState<UserListItem | null>(null);
   const [selectedProject, setSelectedProject] = useState<ProjectListItem | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -387,7 +392,10 @@ export function AdminPageContent() {
 
   return (
     <PageContainer>
-      <PageHeader title="Admin" description="Users, projects, deployment settings and plugins" />
+      <PageHeader
+        title="Admin"
+        description="Users, projects, deployment settings, plugins and MCP usage"
+      />
 
       {bulkFeedback && (
         <div
@@ -456,6 +464,15 @@ export function AdminPageContent() {
             </>
           ) : null}
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "mcp-usage"}
+          className={`tab ${activeTab === "mcp-usage" ? "tab-active" : ""}`}
+          onClick={() => setActiveTab("mcp-usage")}
+        >
+          MCP Usage
+        </button>
       </div>
 
       {/* Users Tab */}
@@ -510,6 +527,13 @@ export function AdminPageContent() {
       )}
 
       {activeTab === "plugins" && <PluginsDiagnosticsCard />}
+
+      {activeTab === "mcp-usage" && (
+        <AdminMcpUsagePanel
+          projects={projectsData?.data?.projects ?? NO_PROJECTS}
+          totalProjects={projectsData?.data?.total ?? 0}
+        />
+      )}
 
       {/* Edit Modal */}
       {isEditModalOpen && selectedUser && (

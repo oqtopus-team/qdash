@@ -5222,6 +5222,58 @@ class McpUsageItem(BaseModel):
     """
 
 
+class McpUsageTimeseriesPoint(BaseModel):
+    """
+    Counts of the calls in one bucket. calls is the denominator of each count but truncated.
+    """
+
+    bucket_start: Annotated[AwareDatetime, Field(title="Bucket Start")]
+    """
+    Start of the bucket: a full UTC hour or day
+    """
+    calls: Annotated[int, Field(title="Calls")]
+    """
+    Calls
+    """
+    errors: Annotated[int, Field(title="Errors")]
+    """
+    Failed calls, of calls
+    """
+    truncated: Annotated[int, Field(title="Truncated")]
+    """
+    Calls whose result left data out, of truncation_checked
+    """
+    truncation_checked: Annotated[int, Field(title="Truncation Checked")]
+    """
+    Calls known to have left data out or not; failed calls are not
+    """
+    oversized: Annotated[int, Field(title="Oversized")]
+    """
+    Calls with a result of 64 KiB or more, of calls
+    """
+    retry_count: Annotated[int, Field(title="Retry Count")]
+    """
+    Calls right after a failed call of the same tool in their session, of calls
+    """
+    mean_duration_ms: Annotated[float | None, Field(title="Mean Duration Ms")]
+    """
+    Mean duration; None without calls
+    """
+    max_response_bytes: Annotated[int, Field(title="Max Response Bytes")]
+    """
+    Largest result; 0 without calls
+    """
+
+
+class Granularity1(StrEnum):
+    """
+    Width of a bucket
+    """
+
+    hour = "hour"
+    day = "day"
+
+
 class McpUsageTotals(BaseModel):
     """
     Counts of tool calls. call_count is the denominator of each count but truncated_count.
@@ -5290,6 +5342,21 @@ class McpUsageTotals(BaseModel):
     max_response_bytes: Annotated[int | None, Field(title="Max Response Bytes")]
     """
     Largest result; None without calls
+    """
+
+
+class McpUsageWindow(BaseModel):
+    """
+    The time a usage time series covers.
+    """
+
+    start: Annotated[AwareDatetime, Field(title="Start")]
+    """
+    Start of the window, moved back to the full hour that calls count in
+    """
+    end: Annotated[AwareDatetime, Field(title="End")]
+    """
+    End of the window, moved on to the full hour or, before that, now
     """
 
 
@@ -12200,6 +12267,25 @@ class McpUsageSummaryResponse(BaseModel):
     has_more: Annotated[bool, Field(title="Has More")]
     """
     Whether limit left items out
+    """
+
+
+class McpUsageTimeseriesResponse(BaseModel):
+    """
+    What the MCP tool calls in a window looked like over time.
+    """
+
+    window: McpUsageWindow
+    """
+    The time the points cover
+    """
+    granularity: Annotated[Granularity1, Field(title="Granularity")]
+    """
+    Width of a bucket
+    """
+    points: Annotated[list[McpUsageTimeseriesPoint], Field(title="Points")]
+    """
+    Every bucket of the window in order, those without calls included. The first and the last one count only calls within the window. Empty when no part of the window is both past and within retention.
     """
 
 

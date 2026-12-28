@@ -1,5 +1,6 @@
 export * from "./admin/client/requests/index.js";
 export * as admin from "./admin/index.js";
+export * from "./admin/types/index.js";
 export * from "./agent/client/requests/index.js";
 export * as agent from "./agent/index.js";
 export * from "./agentSession/client/requests/index.js";
