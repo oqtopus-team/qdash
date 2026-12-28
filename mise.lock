@@ -139,6 +139,35 @@ url = "https://github.com/evilmartians/lefthook/releases/download/v2.1.6/lefthoo
 url_api = "https://api.github.com/repos/evilmartians/lefthook/releases/assets/397603466"
 provenance = "github-attestations"
 
+[[tools."github:github/gh-actions-lock"]]
+version = "0.5.1"
+backend = "github:github/gh-actions-lock"
+specifiers = ["0.5.1"]
+
+[tools."github:github/gh-actions-lock"."platforms.linux-arm64"]
+checksum = "sha256:b51f0ba96784950bf945272c7e0d3f9fb4c53d378b37070f8eb6cdbe71b190a8"
+url = "https://github.com/github/gh-actions-lock/releases/download/v0.5.1/linux-arm64"
+url_api = "https://api.github.com/repos/github/gh-actions-lock/releases/assets/769472040"
+provenance = "github-attestations"
+
+[tools."github:github/gh-actions-lock"."platforms.linux-x64"]
+checksum = "sha256:94009f287cfcc046ff371824824c203a8a44c981ca2dac344052744897c29c3a"
+url = "https://github.com/github/gh-actions-lock/releases/download/v0.5.1/linux-amd64"
+url_api = "https://api.github.com/repos/github/gh-actions-lock/releases/assets/769472046"
+provenance = "github-attestations"
+
+[tools."github:github/gh-actions-lock"."platforms.macos-arm64"]
+checksum = "sha256:223fa3e843a560a23964a5d0e037f500ad42b4e0c57b995f1ec99766355ae11e"
+url = "https://github.com/github/gh-actions-lock/releases/download/v0.5.1/darwin-arm64"
+url_api = "https://api.github.com/repos/github/gh-actions-lock/releases/assets/769471972"
+provenance = "github-attestations"
+
+[tools."github:github/gh-actions-lock"."platforms.macos-x64"]
+checksum = "sha256:daed4b624525ca04e088e1310dd80e06a410116ece41554b9f1d582b93a2c909"
+url = "https://github.com/github/gh-actions-lock/releases/download/v0.5.1/darwin-amd64"
+url_api = "https://api.github.com/repos/github/gh-actions-lock/releases/assets/769471970"
+provenance = "github-attestations"
+
 [[tools."github:hadolint/hadolint"]]
 version = "2.17.0"
 backend = "github:hadolint/hadolint"
@@ -167,6 +196,35 @@ checksum = "sha256:e72f0589bdc81a19cc83e4f5ca2f8c74be812fc6c158aacc04a3b56cfe944
 checksum_source = "mise-versions"
 url = "https://github.com/hadolint/hadolint/releases/download/v2.17.0/hadolint-macos-x86_64"
 url_api = "https://api.github.com/repos/hadolint/hadolint/releases/assets/901831757"
+
+[[tools."github:jdx/arbitre"]]
+version = "3.1.0"
+backend = "github:jdx/arbitre"
+specifiers = ["3.1.0"]
+
+[tools."github:jdx/arbitre"."platforms.linux-arm64"]
+checksum = "sha256:e0adaa491c40591e6220c27c305124bcf9dde8d0c8dfd9264965a92e7b893156"
+url = "https://github.com/jdx/arbitre/releases/download/v3.1.0/arbitre_3.1.0_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/jdx/arbitre/releases/assets/903431484"
+provenance = "github-attestations"
+
+[tools."github:jdx/arbitre"."platforms.linux-x64"]
+checksum = "sha256:158fc62366da34cf3461e2b606ca64026c62bbc1c85b2e4b97d31a64ed9a13e9"
+url = "https://github.com/jdx/arbitre/releases/download/v3.1.0/arbitre_3.1.0_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/jdx/arbitre/releases/assets/903431481"
+provenance = "github-attestations"
+
+[tools."github:jdx/arbitre"."platforms.macos-arm64"]
+checksum = "sha256:930459d98e3006c5d1db3758971975f080d2e49600415a48c856d95f023f52e4"
+url = "https://github.com/jdx/arbitre/releases/download/v3.1.0/arbitre_3.1.0_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/jdx/arbitre/releases/assets/903431399"
+provenance = "github-attestations"
+
+[tools."github:jdx/arbitre"."platforms.macos-x64"]
+checksum = "sha256:577a2c74be1db0b5051e024729a4c13ed2502eeb9cd6c3e703c5f6d57ba8cfcc"
+url = "https://github.com/jdx/arbitre/releases/download/v3.1.0/arbitre_3.1.0_darwin_amd64.tar.gz"
+url_api = "https://api.github.com/repos/jdx/arbitre/releases/assets/903431400"
+provenance = "github-attestations"
 
 [[tools."github:lycheeverse/lychee"]]
 version = "0.24.2"

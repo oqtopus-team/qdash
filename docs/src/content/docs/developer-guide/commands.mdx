@@ -71,6 +71,8 @@ mise run lint                # auto-fix Python, UI, and TypeScript package lint/
 mise run ci-lint             # check Python lint/format and generated files
 mise run ci-typecheck        # ty type check
 mise run lint-dockerfiles    # hadolint on every tracked Dockerfile (policy in .hadolint.yaml)
+mise run check-actions       # lint GitHub Actions workflows and verify actions.lock (mise only, GitHub API)
+mise run update-actions-lock # update .github/workflows/actions.lock after changing a uses: line (mise only, GitHub API)
 mise run test                # all Python tests
 mise run test-fast           # Python tests, stopping at the first failure
 mise run test-api            # API tests

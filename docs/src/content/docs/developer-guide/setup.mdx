@@ -148,7 +148,8 @@ its backups until you have verified the data you need in the new instance.
 
 ## Prerequisites
 
-Install Git and mise, then clone the repository:
+Install Git and [mise](https://mise.jdx.dev/) 2026.11.15 or later (`min_version` in `mise.toml`),
+then clone the repository:
 
 ```bash
 git clone --branch develop https://github.com/oqtopus-team/qdash.git
@@ -189,10 +190,11 @@ mise run setup
 ```
 
 `mise.toml` pins Python, uv, Node.js, Bun, Betterleaks, Trufflehog, Lefthook, Hadolint,
-and Lychee, and `mise.lock` records their download URLs and checksums for Linux and macOS on x64 and arm64.
-Inside the checkout, mise puts these tools on `PATH` when its shell activation is set up; otherwise
-prefix commands with `mise exec --`. The DevContainer pins the same releases, except that it
-follows Node.js by major version.
+Lychee, `arbitre`, and `gh-actions-lock`, and `mise.lock` records their download URLs and checksums
+for Linux and macOS on x64 and arm64. Inside the checkout, mise puts these tools on `PATH` when its
+shell activation is set up; otherwise prefix commands with `mise exec --`. The DevContainer pins
+the same releases, except that it follows Node.js by major version and omits `arbitre` and
+`gh-actions-lock`.
 
 </TabItem>
 <TabItem label="DevContainer">

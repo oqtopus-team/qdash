@@ -48,7 +48,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # The mise release these jobs were tested with; mise.lock is read with this version.
+  # The mise release these jobs were tested with; mise.lock is read with this version. Keep it equal
+  # to min_version in mise.toml and to MISE_VERSION in the other workflows.
   MISE_VERSION: "2026.11.15"
 
 jobs:
@@ -132,6 +133,9 @@ jobs:
           mise exec -- lefthook version
           mise exec -- lychee --version
           mise exec -- trufflehog --version
+          mise exec -- hadolint --version
+          mise exec -- arbitre --version
+          mise exec -- gh-actions-lock --version
           mise exec -- bash scripts/check_betterleaks_version.sh
 
       - name: Verify the working tree is unchanged

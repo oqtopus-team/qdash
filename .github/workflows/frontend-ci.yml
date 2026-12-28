@@ -15,6 +15,8 @@ on:
       - "package.json"
       - "vite.config.ts"
       - "bun.lock"
+      - "mise.toml"
+      - "mise.lock"
       - "scripts/ci.sh"
       - "scripts/check_resources.py"
       - "scripts/check_fast.py"
@@ -36,6 +38,8 @@ on:
       - "package.json"
       - "vite.config.ts"
       - "bun.lock"
+      - "mise.toml"
+      - "mise.lock"
       - "scripts/ci.sh"
       - "scripts/check_resources.py"
       - "scripts/check_fast.py"
@@ -53,6 +57,11 @@ concurrency:
 
 env:
   NODE_OPTIONS: --use-system-ca
+  # The same release as min_version in mise.toml. Each job installs only the tools it names, at the
+  # versions in mise.lock, and adds their directories to PATH. env and add_shims_to_path stay off:
+  # both apply the [env] of mise.toml, which fails without the Python of mise.toml and would
+  # replace the UV_PYTHON of a job.
+  MISE_VERSION: "2026.11.15"
 
 jobs:
   # The static checks of scripts/ci.sh ci-ui, beside the sharded Vitest run in ui-test.
@@ -66,16 +75,17 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: "1.4.0"
-
       # vitest-pool-fastforks needs Node.js 26.11 or later.
-      - name: Setup Node.js
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - name: Install Bun and Node.js
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          node-version: 26
+          version: ${{ env.MISE_VERSION }}
+          install_args: --locked bun node
+          env: false
+          add_shims_to_path: false
+
+      - name: Add the tools to PATH
+        run: mise bin-paths >> "$GITHUB_PATH"
 
       - name: Cache Bun packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -135,18 +145,19 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 scripts/ci_test_plan.py
 
-      - name: Setup Bun
-        if: steps.scope.outputs.ui == 'all' || (steps.scope.outputs.ui == 'related' && matrix.shard == 1)
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: "1.4.0"
-
       # vitest-pool-fastforks needs Node.js 26.11 or later.
-      - name: Setup Node.js
+      - name: Install Bun and Node.js
         if: steps.scope.outputs.ui == 'all' || (steps.scope.outputs.ui == 'related' && matrix.shard == 1)
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          node-version: 26
+          version: ${{ env.MISE_VERSION }}
+          install_args: --locked bun node
+          env: false
+          add_shims_to_path: false
+
+      - name: Add the tools to PATH
+        if: steps.scope.outputs.ui == 'all' || (steps.scope.outputs.ui == 'related' && matrix.shard == 1)
+        run: mise bin-paths >> "$GITHUB_PATH"
 
       - name: Cache Bun packages
         if: steps.scope.outputs.ui == 'all' || (steps.scope.outputs.ui == 'related' && matrix.shard == 1)
@@ -193,11 +204,18 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 scripts/ci_test_plan.py
 
-      - name: Setup Bun
+      - name: Install Bun
         if: steps.scope.outputs.ui != 'skip'
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          bun-version: "1.4.0"
+          version: ${{ env.MISE_VERSION }}
+          install_args: --locked bun
+          env: false
+          add_shims_to_path: false
+
+      - name: Add the tools to PATH
+        if: steps.scope.outputs.ui != 'skip'
+        run: mise bin-paths >> "$GITHUB_PATH"
 
       - name: Cache Bun packages
         if: steps.scope.outputs.ui != 'skip'
@@ -234,18 +252,19 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 scripts/ci_test_plan.py
 
-      - name: Setup Bun
-        if: steps.scope.outputs.agent == 'true'
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: "1.4.0"
-
       # vp, which builds the client and SDK, needs Node.js 22.18 or later.
-      - name: Setup Node.js
+      - name: Install Bun and Node.js
         if: steps.scope.outputs.agent == 'true'
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          node-version: 26
+          version: ${{ env.MISE_VERSION }}
+          install_args: --locked bun node
+          env: false
+          add_shims_to_path: false
+
+      - name: Add the tools to PATH
+        if: steps.scope.outputs.agent == 'true'
+        run: mise bin-paths >> "$GITHUB_PATH"
 
       - name: Cache Bun packages
         if: steps.scope.outputs.agent == 'true'
@@ -279,16 +298,17 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: "1.4.0"
-
       # vitest-pool-fastforks needs Node.js 26.11 or later.
-      - name: Setup Node.js
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - name: Install Bun and Node.js
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
-          node-version: 26
+          version: ${{ env.MISE_VERSION }}
+          install_args: --locked bun node
+          env: false
+          add_shims_to_path: false
+
+      - name: Add the tools to PATH
+        run: mise bin-paths >> "$GITHUB_PATH"
 
       - name: Cache Bun packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

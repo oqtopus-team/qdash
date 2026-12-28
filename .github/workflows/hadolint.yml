@@ -11,6 +11,8 @@ on:
       - "**/Dockerfile"
       - "**/Dockerfile.*"
       - ".hadolint.yaml"
+      - "mise.toml"
+      - "mise.lock"
       - ".github/workflows/hadolint.yml"
   pull_request:
     branches:
@@ -22,6 +24,8 @@ on:
       - "**/Dockerfile"
       - "**/Dockerfile.*"
       - ".hadolint.yaml"
+      - "mise.toml"
+      - "mise.lock"
       - ".github/workflows/hadolint.yml"
   workflow_dispatch:
 
@@ -30,6 +34,13 @@ permissions: {}
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
+
+env:
+  # The same release as min_version in mise.toml. Each job installs only the tools it names, at the
+  # versions in mise.lock, and adds their directories to PATH. env and add_shims_to_path stay off:
+  # both apply the [env] of mise.toml, which fails without the Python of mise.toml and would
+  # replace the UV_PYTHON of a job.
+  MISE_VERSION: "2026.11.15"
 
 jobs:
   hadolint:
@@ -43,22 +54,16 @@ jobs:
         with:
           persist-credentials: false
 
-      # Keep the version in step with HADOLINT_VERSION in .devcontainer/Dockerfile.
-      - name: Install verified hadolint
-        shell: bash
-        env:
-          HADOLINT_SHA256: f6b18723466c74b16396a3d9a7018a7822592978a7246ddb6f4e2de1357706b3
-          HADOLINT_VERSION: 2.17.0
-        run: |
-          install_dir="${RUNNER_TEMP}/hadolint"
-          binary="${install_dir}/hadolint"
-          mkdir -p "${install_dir}"
-          curl --fail --location --silent --show-error \
-            --output "${binary}" \
-            "https://github.com/hadolint/hadolint/releases/download/v${HADOLINT_VERSION}/hadolint-linux-x86_64"
-          echo "${HADOLINT_SHA256}  ${binary}" | sha256sum --check -
-          chmod +x "${binary}"
-          echo "${install_dir}" >> "${GITHUB_PATH}"
+      - name: Install hadolint
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: ${{ env.MISE_VERSION }}
+          install_args: --locked github:hadolint/hadolint
+          env: false
+          add_shims_to_path: false
+
+      - name: Add the tools to PATH
+        run: mise bin-paths >> "$GITHUB_PATH"
 
       # Same file set and policy (.hadolint.yaml) as `mise run lint-dockerfiles`.
       - name: Lint Dockerfiles
