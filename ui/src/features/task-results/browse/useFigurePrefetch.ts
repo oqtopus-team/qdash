@@ -29,7 +29,7 @@ function prefetch(
 export function usePreviewPrefetch(
   scopeKey: string,
   items: readonly TaskResultListItem[],
-  target: FigurePreviewTarget | null,
+  target: Omit<FigurePreviewTarget, "anchor"> | null,
 ): void {
   useEffect(() => {
     if (!target) return;

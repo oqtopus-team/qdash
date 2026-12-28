@@ -51,6 +51,9 @@ interface BrowseStatusBarProps {
   criteria: TaskResultsCriteria;
   onChange: (patch: Partial<TaskResultsCriteria>) => void;
   onRefresh: () => void;
+  /** Whether updates join the rows by themselves instead of being offered here. */
+  autoUpdate: boolean;
+  onAutoUpdateChange: (autoUpdate: boolean) => void;
 }
 
 /**
@@ -58,9 +61,16 @@ interface BrowseStatusBarProps {
  * where it is wide enough. The status line has a fixed height and wraps at a fixed width, whatever
  * it says, so the table stays in place when updates are offered there.
  */
-export function BrowseStatusBar({ index, criteria, onChange, onRefresh }: BrowseStatusBarProps) {
+export function BrowseStatusBar({
+  index,
+  criteria,
+  onChange,
+  onRefresh,
+  autoUpdate,
+  onAutoUpdateChange,
+}: BrowseStatusBarProps) {
   const matches = matchLabel(index);
-  const updates = updatesLabel(index.updates);
+  const updates = autoUpdate ? null : updatesLabel(index.updates);
   return (
     <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
@@ -133,7 +143,7 @@ export function BrowseStatusBar({ index, criteria, onChange, onRefresh }: Browse
         )}
         {!updates && (
           <span className="hidden min-[90rem]:inline" title="Press ? for every keyboard shortcut">
-            j/k · Enter · gg/G
+            j/k · Space · Enter · gg/G
           </span>
         )}
         {index.updatedAt > 0 && (
@@ -141,6 +151,15 @@ export function BrowseStatusBar({ index, criteria, onChange, onRefresh }: Browse
             Updated {formatTime(new Date(index.updatedAt).toISOString())}
           </span>
         )}
+        <button
+          type="button"
+          aria-pressed={autoUpdate}
+          className={`btn btn-sm shrink-0 ${autoUpdate ? "btn-primary btn-soft" : "btn-ghost"}`}
+          title="Add new and updated results to the list automatically"
+          onClick={() => onAutoUpdateChange(!autoUpdate)}
+        >
+          Auto
+        </button>
         <button
           type="button"
           className="btn btn-ghost btn-sm shrink-0"

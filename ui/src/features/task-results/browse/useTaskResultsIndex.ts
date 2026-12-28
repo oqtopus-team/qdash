@@ -4,12 +4,20 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { getListTaskResultsQueryKey } from "@/client/task-result/task-result";
 import {
+  addCounts,
+  countedCriteria,
+  liveCountChange,
+  projectAdditions,
+} from "@/features/task-results/browse/liveCounts";
+import {
   changedRunningResults,
   countPendingUpdates,
   type LoadedPage,
   type LoadedResults,
   mergeFreshest,
+  pendingResults,
   type PendingUpdates,
+  type ResultSnapshot,
   runningResults,
 } from "@/features/task-results/browse/loadedResults";
 import {
@@ -24,6 +32,7 @@ import {
   headOf,
   headQuery,
   indexQuery,
+  type LiveList,
   runningQuery,
   scopeRoot,
   type ServerFilters,
@@ -31,6 +40,11 @@ import {
   type ServerListParams,
   serverResultsQuery,
 } from "@/features/task-results/browse/taskResultsQueries";
+import {
+  useLiveMerge,
+  useLiveResults,
+  useRecordAdditions,
+} from "@/features/task-results/browse/useLiveResults";
 import type { ResultScope } from "@/lib/browse/figureRenditionCache";
 import { invalidateBrowseResource } from "@/lib/browse/invalidation";
 import type { TaskResultListItem } from "@/schemas";
@@ -62,7 +76,7 @@ export interface TaskResultsIndex {
   indexedCount: number;
   /** What a refresh would add among the newest `HEAD_SIZE` results, or change. */
   updates: PendingUpdates;
-  /** When the rows were loaded, in epoch milliseconds; 0 before. */
+  /** When the rows were loaded or last brought up to date, in epoch milliseconds; 0 before. */
   updatedAt: number;
   isLoading: boolean;
   /** Loading failed and there is nothing to show. */
@@ -90,11 +104,13 @@ export interface TaskResultsIndex {
  * `INDEX_MAX_ROWS` results is then loaded in the background and filtered in the browser without
  * further requests; until then, and for a larger project, the server filters and sorts, and the
  * browser narrows its rows by the text the API does not know. An index that a refresh finds
- * grown by a chunk keeps its rows on screen while the rest loads.
+ * grown by a chunk keeps its rows on screen while the rest loads. With `mergesUpdates`, what the
+ * polls find joins the rows by itself; without it, `updates` tells what a refresh would bring.
  */
 export function useTaskResultsIndex(
   criteria: TaskResultsCriteria,
   resultScope: ResultScope,
+  mergesUpdates: boolean,
 ): TaskResultsIndex {
   const { key: scopeKey, projectId } = resultScope;
   const queryClient = useQueryClient();
@@ -150,7 +166,7 @@ export function useTaskResultsIndex(
 
   // The complete list as it was before the last refresh. When the project has grown by a chunk
   // since, these rows stay until the added chunk has loaded, or the list would shrink meanwhile.
-  const [kept, setKept] = useState<{ scopeKey: string; pages: LoadedPage[] } | null>(null);
+  const [kept, setKept] = useState<{ scopeKey: string; pages: ResultSnapshot[] } | null>(null);
   const keptPages = kept?.scopeKey === scopeKey ? kept.pages : null;
   const isRegrowing = wantsIndex && !indexComplete && !indexCut && keptPages !== null;
 
@@ -187,19 +203,78 @@ export function useTaskResultsIndex(
 
   const serverAnswered = !!serverPages && !server.isPlaceholderData;
 
-  const localResults = useMemo(() => {
+  const localPages = useMemo(() => {
+    if (firstPageIsAll) return scopePages ?? NO_PAGES;
+    if (!isRegrowing) return indexPages ?? NO_PAGES;
+    return [...(keptPages ?? []), ...(scopePages ?? []), ...(indexPages ?? [])];
+  }, [firstPageIsAll, isRegrowing, keptPages, scopePages, indexPages]);
+  /** The list as it was loaded, before the polls add to it. */
+  const loadedPages = filtersLocally ? localPages : (serverPages ?? NO_PAGES);
+  const loadedResults = useMemo(() => {
+    if (!filtersLocally) return serverResults;
     if (firstPageIsAll) return scopeResults;
-    if (!isRegrowing) return indexResults;
-    return mergeFreshest([...(keptPages ?? []), ...(scopePages ?? []), ...(indexPages ?? [])]);
-  }, [firstPageIsAll, isRegrowing, scopeResults, indexResults, keptPages, scopePages, indexPages]);
-  const shownResults = filtersLocally ? localResults : serverResults;
+    return isRegrowing ? mergeFreshest(localPages) : indexResults;
+  }, [
+    filtersLocally,
+    firstPageIsAll,
+    isRegrowing,
+    serverResults,
+    scopeResults,
+    indexResults,
+    localPages,
+  ]);
+  let listStart: LoadedPage | undefined;
+  if (!filtersLocally) listStart = serverAnswered ? serverPages[0] : undefined;
+  else listStart = (firstPageIsAll ? undefined : indexPages?.[0]) ?? scopePages?.[0];
+  const loadedAt = listStart?.requestedAt;
+  const liveList: LiveList = filtersLocally ? "local" : listParams;
+  const live = useLiveResults(resultScope, liveList, loadedAt);
+
+  // Results recorded since the project was counted, seen in this or another list.
+  const scopeLoadedAt = scopePages?.[0].requestedAt;
+  const { snapshots: recordedSnapshots } = useLiveResults(resultScope, "project", scopeLoadedAt);
+  const recorded = useMemo(() => mergeFreshest(recordedSnapshots), [recordedSnapshots]);
+  /** What was known of the project's newest results when the list was counted. */
+  const knownAtLoad = useMemo(() => {
+    const seenBefore = recordedSnapshots.filter(
+      ({ requestedAt }) => loadedAt !== undefined && requestedAt <= loadedAt,
+    );
+    return seenBefore.length > 0
+      ? mergeFreshest([...(scopePages ?? NO_PAGES), ...seenBefore])
+      : scopeResults;
+  }, [recordedSnapshots, loadedAt, scopePages, scopeResults]);
+
+  const isOldestFirst = !filtersLocally && sortOrder === "asc";
+  // The newest results do not follow on the rows of an oldest-first list before its end is loaded.
+  const endsBeforeNewest = isOldestFirst && server.hasNextPage;
+  const shownResults = useMemo(() => {
+    if (live.snapshots.length === 0) return loadedResults;
+    const snapshots = endsBeforeNewest
+      ? live.snapshots.map(({ items: liveItems, requestedAt }) => ({
+          items: liveItems.filter((item) => loadedResults.has(item.task_id)),
+          requestedAt,
+        }))
+      : live.snapshots;
+    return mergeFreshest([...loadedPages, ...snapshots]);
+  }, [live.snapshots, loadedResults, loadedPages, endsBeforeNewest]);
   const shownRows = useMemo(() => itemsOf(shownResults), [shownResults]);
   const { items, statusCounts } = useMemo(
     () => filterTaskResultsWithCounts(shownRows, criteria),
     [shownRows, criteria],
   );
   // A filtered server list lacks most of the project, so its first page tells what is new.
-  const knownResults = filtersLocally ? localResults : scopeResults;
+  const knownResults = useMemo(() => {
+    if (filtersLocally) return shownResults;
+    // An oldest-first list has counted what was seen before it, though it has not loaded it yet.
+    const known = isOldestFirst ? knownAtLoad : scopeResults;
+    if (live.snapshots.length === 0) return known;
+    const merged = new Map(known);
+    for (const [taskId, result] of mergeFreshest(live.snapshots)) {
+      const current = merged.get(taskId);
+      if (!current || result.requestedAt >= current.requestedAt) merged.set(taskId, result);
+    }
+    return merged;
+  }, [filtersLocally, shownResults, isOldestFirst, knownAtLoad, scopeResults, live.snapshots]);
 
   // A refresh reloads the index whatever the filters, so there the newest results of the whole
   // project count. A list from the server is refreshed as it is filtered, and polled likewise.
@@ -209,7 +284,6 @@ export function useTaskResultsIndex(
     return filters;
   }, [source, listParams]);
   const pollsProject = Object.keys(polledFilters).length === 0;
-  const isOldestFirst = !filtersLocally && sortOrder === "asc";
   // The first page of a list, newest first, has just answered what its newest results are.
   let newestPage: LoadedPage | undefined;
   if (pollsProject) newestPage = scopePages?.[0];
@@ -247,10 +321,11 @@ export function useTaskResultsIndex(
   }, [head, running]);
   const { data: stillRunning } = useQuery({ ...runningQuery(resultScope), enabled: pollsRunning });
 
-  const newestKnownMs = isOldestFirst ? parseTime(scopePages?.[0].items[0]?.start_at) : undefined;
-  const updates = useMemo(
+  const newestInScopeMs = parseTime(scopePages?.[0].items[0]?.start_at);
+  const newestKnownMs = isOldestFirst ? newestInScopeMs : undefined;
+  const pending = useMemo(
     () =>
-      countPendingUpdates({
+      pendingResults({
         head,
         shown: shownResults,
         known: knownResults,
@@ -259,6 +334,7 @@ export function useTaskResultsIndex(
       }),
     [head, shownResults, knownResults, stillRunning, running, newestKnownMs],
   );
+  const updates = useMemo(() => countPendingUpdates(pending), [pending]);
 
   const answered = serverAnswered && !settling;
   // While the browser filters, only the unfiltered list, which every refresh reloads, is current.
@@ -273,7 +349,8 @@ export function useTaskResultsIndex(
   const refresh = useCallback(() => {
     // `refetch` ignores `enabled`, so it would ask for the results of no known project.
     if (!projectId) return;
-    if (isLocal && completePages) setKept({ scopeKey, pages: completePages });
+    if (isLocal && completePages)
+      setKept({ scopeKey, pages: [...completePages, ...live.snapshots] });
     // Lists of other filters are out of date as well. Those nobody shows are dropped, so that one
     // opened next starts from the refreshed rows instead of its old ones; the rest, such as the
     // Classic view's, reload when they are next used. The lists shown here are asked for below.
@@ -304,6 +381,7 @@ export function useTaskResultsIndex(
     resultScope,
     scopeKey,
     projectId,
+    live.snapshots,
     showsScope,
     wantsIndex,
     isLocal,
@@ -313,6 +391,21 @@ export function useTaskResultsIndex(
     refetchIndex,
     refetchServer,
   ]);
+
+  useLiveMerge({
+    enabled: mergesUpdates,
+    scope: resultScope,
+    list: liveList,
+    loadedAt,
+    head,
+    polledAt: Math.max(headData?.requestedAt ?? 0, stillRunning?.requestedAt ?? 0),
+    stillRunning,
+    pending,
+    shown: shownResults,
+    known: knownResults,
+    isFetching: scope.isFetching || indexFetching || server.isFetching,
+    refresh,
+  });
 
   const {
     hasNextPage,
@@ -328,22 +421,104 @@ export function useTaskResultsIndex(
     if (hasMore && !serverFetching) void fetchNextPage({ cancelRefetch: false });
   }, [hasMore, serverFetching, fetchNextPage]);
 
+  const oldestPage = scopePages?.[scopePages.length - 1].items;
+  const oldestInScope = oldestPage?.[oldestPage.length - 1];
+  // Whatever a complete first page lacks is an addition. A result without a start comes last.
+  const oldestInScopeMs =
+    scopeTotal !== null && scopeResults.size >= scopeTotal
+      ? Number.NEGATIVE_INFINITY
+      : parseTime(oldestInScope?.start_at);
+  const additions = useMemo(
+    () =>
+      scopeLoadedAt === undefined
+        ? recorded
+        : projectAdditions({
+            inScope: scopeResults,
+            scopeLoadedAt,
+            oldestInScopeMs,
+            recorded,
+            lists: [shownResults, knownResults],
+          }),
+    [scopeResults, scopeLoadedAt, oldestInScopeMs, recorded, shownResults, knownResults],
+  );
+  useRecordAdditions(resultScope, scopeLoadedAt ?? 0, recorded, additions);
+
+  // The oldest-first list of the whole project counts the same results as `scope`, only later.
+  const isOldestOfScope = isOldestFirst && Object.keys(listParams).length === 1;
+  const seenBeforeList = recordedSnapshots.reduce(
+    (seen, { items: added, requestedAt }) =>
+      loadedAt !== undefined && requestedAt <= loadedAt ? seen + added.length : seen,
+    0,
+  );
+  const countedUnseen =
+    isOldestOfScope && serverAnswered && scopeTotal !== null
+      ? Math.max(0, serverPages[0].total - scopeTotal - seenBeforeList)
+      : null;
+  const liveChange = useMemo(
+    () =>
+      liveCountChange({
+        live: mergeFreshest(live.snapshots),
+        loaded: loadedResults,
+        knownAtLoad,
+        newestInScopeMs,
+        isOldestFirst,
+        loadedAt: loadedAt ?? 0,
+        countedUnseen,
+        recorded,
+        criteria,
+      }),
+    [
+      live.snapshots,
+      loadedResults,
+      knownAtLoad,
+      newestInScopeMs,
+      isOldestFirst,
+      loadedAt,
+      countedUnseen,
+      recorded,
+      criteria,
+    ],
+  );
+  // A list loaded to its end is counted by its rows, as its last pages may hold results recorded
+  // after the server counted it.
+  const serverComplete =
+    answered && !filtersLocally && !hasNextPage && serverResults.size >= serverPages[0].total;
+  const counted = useMemo(
+    () =>
+      serverComplete ? filterTaskResultsWithCounts(shownRows, countedCriteria(criteria)) : null,
+    [serverComplete, shownRows, criteria],
+  );
+  const liveServerTotal =
+    counted?.items.length ?? (serverTotal === null ? null : serverTotal + liveChange.matches);
+  // No filter matches more results than the project has.
+  const liveScopeTotal =
+    scopeTotal === null
+      ? null
+      : Math.max(
+          scopeTotal + additions.size,
+          isLocal ? shownResults.size : 0,
+          filtersLocally ? 0 : (liveServerTotal ?? 0),
+        );
+  const serverStatusCounts = () => {
+    if (!answered || refinesText) return null;
+    if (counted && criteria.status === "all") return counted.statusCounts;
+    const counts = addCounts(serverPages[0].status_counts, liveChange.byStatus);
+    return counted ? { ...counts, [criteria.status]: counted.items.length } : counts;
+  };
+
   const local = firstPageIsAll || !indexData ? scope : index;
   const current = filtersLocally ? local : server;
   return {
     source,
     items,
-    statusCounts: filtersLocally
-      ? statusCounts
-      : answered && !refinesText
-        ? serverPages[0].status_counts
-        : null,
-    exhaustive: isLocal || (answered && !hasNextPage && serverResults.size >= (serverTotal ?? 0)),
-    serverTotal,
-    scopeTotal,
+    statusCounts: filtersLocally ? statusCounts : serverStatusCounts(),
+    exhaustive: isLocal || serverComplete,
+    // The browser's list is the whole project's.
+    serverTotal: filtersLocally && serverTotal !== null ? liveScopeTotal : liveServerTotal,
+    scopeTotal: liveScopeTotal,
     indexedCount: indexResults.size,
     updates,
-    updatedAt: current.dataUpdatedAt,
+    updatedAt: Math.max(current.dataUpdatedAt, live.mergedAt),
     isLoading: !filtersLocally && !server.data && !server.isError,
     isError: !filtersLocally && !server.data && server.isError,
     isRefreshError: (isRegrowing && indexFailed) || (!!current.data && current.isError),

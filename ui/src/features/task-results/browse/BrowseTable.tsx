@@ -1,5 +1,5 @@
 import { observeElementRect, useVirtualizer } from "@tanstack/react-virtual";
-import { type RefObject, useCallback, useEffect, useMemo, useState } from "react";
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 
 import { BrowseTableRow } from "@/features/task-results/browse/BrowseTableRow";
 import { FigureHoverPreview } from "@/features/task-results/browse/FigureHoverPreview";
@@ -28,6 +28,20 @@ const COLUMNS = [
   { label: "Message", width: "" },
 ] as const;
 
+interface OpenPreview extends Omit<FigurePreviewTarget, "anchor"> {
+  /**
+   * The thumbnail under the pointer or the focus. Null when opened from the keyboard: that
+   * preview stands beside its row, which may only be rendered once the table has scrolled to it.
+   */
+  anchor: HTMLElement | null;
+}
+
+/** Where the preview of a row opened from the keyboard stands; null while it is not rendered. */
+function rowAnchor(scroller: HTMLElement | null, taskId: string): HTMLElement | null {
+  const row = scroller?.querySelector<HTMLElement>(`tr[data-task-id="${CSS.escape(taskId)}"]`);
+  return row?.querySelector<HTMLElement>('[data-testid="figure-strip"] button') ?? row ?? null;
+}
+
 interface BrowseTableProps {
   items: TaskResultListItem[];
   scopeKey: string;
@@ -37,6 +51,8 @@ interface BrowseTableProps {
   onScroll: () => void;
   /** Called when the last rows come into view; absent when there is nothing more to load. */
   onEndInView?: () => void;
+  /** Reports whether a figure is enlarged. */
+  onPreviewOpenChange: (isOpen: boolean) => void;
 }
 
 /** The compact table: only the rows near the viewport are rendered, between two spacer rows. */
@@ -48,8 +64,9 @@ export function BrowseTable({
   onSelect,
   onScroll,
   onEndInView,
+  onPreviewOpenChange,
 }: BrowseTableProps) {
-  const [preview, setPreview] = useState<FigurePreviewTarget | null>(null);
+  const [preview, setPreview] = useState<OpenPreview | null>(null);
   const previewTaskId = preview?.taskId;
   const previewedItem = useMemo(
     () => (previewTaskId ? items.find((item) => item.task_id === previewTaskId) : undefined),
@@ -57,10 +74,48 @@ export function BrowseTable({
   );
   // An update removed the result or this figure of it, which reports no leave or blur.
   if (preview && preview.figureIndex >= (previewedItem?.figure_count ?? 0)) setPreview(null);
+  const isPreviewOpen = preview !== null;
+  useEffect(() => {
+    if (!isPreviewOpen) return;
+    onPreviewOpenChange(true);
+    return () => onPreviewOpenChange(false);
+  }, [isPreviewOpen, onPreviewOpenChange]);
   const closePreview = useCallback(() => setPreview(null), []);
-  const endPreview = useCallback(
-    (taskId: string) => setPreview((current) => (current?.taskId === taskId ? null : current)),
+  // Rows that scroll under a resting pointer must not take over a preview the keyboard moves.
+  const isKeyboardPreview = preview?.anchor === null;
+  const pointAt = useCallback(
+    (target: FigurePreviewTarget) =>
+      setPreview((current) => (current?.anchor === null ? current : target)),
     [],
+  );
+  const endPreview = useCallback(
+    (taskId: string) =>
+      setPreview((current) =>
+        current?.taskId === taskId && current.anchor !== null ? null : current,
+      ),
+    [],
+  );
+  const enlarge = useCallback(
+    (taskId: string | null) => setPreview(taskId ? { taskId, figureIndex: 0, anchor: null } : null),
+    [],
+  );
+  const followCursor = useCallback((item: TaskResultListItem) => {
+    setPreview((current) => {
+      if (current?.anchor !== null || !item.figure_count) return null;
+      return current.taskId === item.task_id
+        ? current
+        : { taskId: item.task_id, figureIndex: 0, anchor: null };
+    });
+  }, []);
+  const figureCount = previewedItem?.figure_count ?? 0;
+  const stepFigure = useCallback(
+    (step: 1 | -1) =>
+      setPreview((current) => {
+        if (!current) return null;
+        const figureIndex = Math.max(0, Math.min(current.figureIndex + step, figureCount - 1));
+        return { ...current, figureIndex };
+      }),
+    [figureCount],
   );
   const { activeTaskId, setActiveTaskId } = useBrowseKeyboardNavigation({
     items,
@@ -69,8 +124,11 @@ export function BrowseTable({
     fallbackViewportHeight: FALLBACK_VIEWPORT_HEIGHT,
     selectedTaskId,
     onSelect,
-    onNavigate: closePreview,
-    escapeTaken: preview !== null,
+    onMove: followCursor,
+    onOpen: closePreview,
+    enlargedTaskId: previewTaskId ?? null,
+    onEnlarge: enlarge,
+    onStepFigure: figureCount > 1 ? stepFigure : undefined,
   });
   const open = useCallback(
     (taskId: string) => {
@@ -106,6 +164,36 @@ export function BrowseTable({
     if (endInView) onEndInView?.();
   }, [endInView, onEndInView]);
 
+  const keyboardTaskId = isKeyboardPreview ? previewTaskId : undefined;
+  const [rowPlace, setRowPlace] = useState<{ taskId: string; anchor: HTMLElement } | null>(null);
+  const firstRow = rows[0]?.index;
+  const lastRow = rows[rows.length - 1]?.index;
+  // Scrolling to the row renders it later, and an update may replace its thumbnails.
+  useLayoutEffect(() => {
+    const anchor = keyboardTaskId ? rowAnchor(scrollRef.current, keyboardTaskId) : null;
+    setRowPlace((current) => {
+      if (!keyboardTaskId || !anchor) return null;
+      const isSame = current?.taskId === keyboardTaskId && current.anchor === anchor;
+      return isSame ? current : { taskId: keyboardTaskId, anchor };
+    });
+  }, [keyboardTaskId, items, firstRow, lastRow, scrollRef]);
+  const previewAnchor =
+    preview?.anchor ?? (rowPlace && rowPlace.taskId === keyboardTaskId ? rowPlace.anchor : null);
+
+  const handleScroll = () => {
+    onScroll();
+    const scroller = scrollRef.current;
+    if (!keyboardTaskId || !scroller) return;
+    // The cursor scrolls its row into view first, so here the user has scrolled away from it.
+    const top = items.findIndex((item) => item.task_id === keyboardTaskId) * BROWSE_ROW_HEIGHT;
+    const viewport =
+      (scroller.clientHeight || FALLBACK_VIEWPORT_HEIGHT) -
+      (scroller.querySelector("thead")?.offsetHeight ?? 0);
+    const isInView =
+      top + BROWSE_ROW_HEIGHT > scroller.scrollTop && top < scroller.scrollTop + viewport;
+    if (!isInView) closePreview();
+  };
+
   return (
     <>
       <div
@@ -113,7 +201,7 @@ export function BrowseTable({
         // `useBrowsePosition` keeps the row in view when rows are added above it; the browser's
         // own scroll anchoring would move the list a second time.
         className="min-h-80 flex-1 overflow-auto rounded-lg border border-base-300 bg-base-100 [overflow-anchor:none]"
-        onScroll={onScroll}
+        onScroll={handleScroll}
       >
         <table
           // The app clips tables to their rounded corners, which would pin the header to the
@@ -143,7 +231,7 @@ export function BrowseTable({
                 isSelected={selectedTaskId === items[index].task_id}
                 isActive={activeTaskId === items[index].task_id}
                 onOpen={open}
-                onPreview={setPreview}
+                onPreview={pointAt}
                 onPreviewEnd={endPreview}
               />
             ))}
@@ -151,11 +239,11 @@ export function BrowseTable({
           </tbody>
         </table>
       </div>
-      {preview && previewedItem && (
+      {preview && previewedItem && previewAnchor && (
         <FigureHoverPreview
           item={previewedItem}
           figureIndex={preview.figureIndex}
-          anchor={preview.anchor}
+          anchor={previewAnchor}
           scopeKey={scopeKey}
           onDismiss={closePreview}
         />

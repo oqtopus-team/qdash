@@ -1,11 +1,15 @@
 import { parseTime } from "@/features/task-results/browse/taskResultsFilter";
 import type { TaskResultListItem, TaskResultListResponse } from "@/schemas";
 
-/** A page of results with the time it was asked for, which tells the fresher of two copies. */
-export interface LoadedPage extends TaskResultListResponse {
+/** Results with the time they were asked for, which tells the fresher of two copies. */
+export interface ResultSnapshot {
+  items: TaskResultListItem[];
   /** Epoch milliseconds. */
   requestedAt: number;
 }
+
+/** A page of results as the API answered it. */
+export type LoadedPage = TaskResultListResponse & ResultSnapshot;
 
 interface LoadedResult {
   item: TaskResultListItem;
@@ -18,7 +22,7 @@ export type LoadedResults = ReadonlyMap<string, LoadedResult>;
  * The results of the pages by task ID. A result two pages returned, because rows shifted between
  * their requests, counts once, as the page asked for last has it.
  */
-export function mergeFreshest(pages: readonly LoadedPage[]): LoadedResults {
+export function mergeFreshest(pages: readonly ResultSnapshot[]): LoadedResults {
   const results = new Map<string, LoadedResult>();
   for (const { items, requestedAt } of pages) {
     for (const item of items) {
@@ -29,6 +33,21 @@ export function mergeFreshest(pages: readonly LoadedPage[]): LoadedResults {
     }
   }
   return results;
+}
+
+/** The snapshots with a later one added; what it has of a result replaces their copies. */
+export function addLiveSnapshot(
+  snapshots: readonly ResultSnapshot[],
+  added: ResultSnapshot,
+): ResultSnapshot[] {
+  const replaced = new Set(added.items.map((item) => item.task_id));
+  const kept = snapshots
+    .map(({ items, requestedAt }) => ({
+      items: items.filter((item) => !replaced.has(item.task_id)),
+      requestedAt,
+    }))
+    .filter(({ items }) => items.length > 0);
+  return [...kept, added];
 }
 
 /** Whether a result changed in anything its row shows. */
@@ -87,7 +106,16 @@ export function changedRunningResults(
   return changed;
 }
 
-export interface PendingUpdatesInput {
+export interface PendingResults {
+  /** Results of `head` that no list on hand has. */
+  added: TaskResultListItem[];
+  /** Results of `head` whose row is out of date. */
+  updated: TaskResultListItem[];
+  /** Results known to be out of date by other means than `head`. */
+  changedRunning: ReadonlySet<string>;
+}
+
+export interface PendingResultsInput {
   /** The newest results, as last asked for. */
   head: LoadedPage | undefined;
   /** The rows on screen, looked in first, as they are the ones to update. */
@@ -103,24 +131,36 @@ export interface PendingUpdatesInput {
   newestKnownMs?: number;
 }
 
-/** What a refresh would change. A copy asked for after `head` is not out of date. */
-export function countPendingUpdates({
+const NONE_CHANGED: ReadonlySet<string> = new Set();
+
+/** What the polls found that the lists lack. A copy asked for after `head` is not out of date. */
+export function pendingResults({
   head,
   shown,
   known,
-  changed,
+  changed = NONE_CHANGED,
   newestKnownMs = Number.NaN,
-}: PendingUpdatesInput): PendingUpdates {
-  const updated = new Set(changed);
-  let newCount = 0;
+}: PendingResultsInput): PendingResults {
+  const added: TaskResultListItem[] = [];
+  const updated: TaskResultListItem[] = [];
   for (const item of head?.items ?? []) {
     const current = shown.get(item.task_id) ?? known.get(item.task_id);
     if (!current) {
       // Negated, so that without a newest result every missing one is new.
-      if (!(parseTime(item.start_at) <= newestKnownMs)) newCount += 1;
+      if (!(parseTime(item.start_at) <= newestKnownMs)) added.push(item);
     } else if (head && head.requestedAt > current.requestedAt && hasChanged(current.item, item)) {
-      updated.add(item.task_id);
+      updated.push(item);
     }
   }
-  return { newCount, updatedCount: updated.size };
+  return { added, updated, changedRunning: changed };
+}
+
+/** What a refresh would change, each result counted once. */
+export function countPendingUpdates({
+  added,
+  updated,
+  changedRunning,
+}: PendingResults): PendingUpdates {
+  const outOfDate = new Set([...changedRunning, ...updated.map((item) => item.task_id)]);
+  return { newCount: added.length, updatedCount: outOfDate.size };
 }

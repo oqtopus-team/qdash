@@ -209,6 +209,8 @@ const thumbnails = (taskId: string) =>
   within(rowOf(taskId)).getAllByRole("button", { name: /^Figure / });
 const type = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
+/** Offer updates instead of merging them, as this browser chose earlier. */
+const turnAutoUpdateOff = () => localStorage.setItem("qdash_task_results_auto_update", "false");
 const lastSearch = (urlUpdates: { searchStr: string }[]) =>
   new URLSearchParams(urlUpdates[urlUpdates.length - 1].searchStr);
 
@@ -594,6 +596,7 @@ describe("updates beyond the newest results", () => {
   ])(
     "offers an older running result that has ended under %s",
     async (_label, search, total, status) => {
+      turnAutoUpdateOff();
       results = Array.from({ length: 60 }, (_, index) => result(index));
       results[40] = olderRunning();
       reportedTotal = total;
@@ -623,6 +626,7 @@ describe("updates beyond the newest results", () => {
   });
 
   it("polls a server list with its filters", async () => {
+    turnAutoUpdateOff();
     results = Array.from({ length: 80 }, (_, index) => result(index));
     reportedTotal = 100_000;
     await renderPage("view=compact&task_name=CheckRabi&status=failed");
@@ -648,6 +652,7 @@ describe("updates beyond the newest results", () => {
   });
 
   it("does not take results that an oldest-first list has not loaded for new ones", async () => {
+    turnAutoUpdateOff();
     results = Array.from({ length: 600 }, (_, index) => result(index));
     reportedTotal = 100_000;
     await renderPage("view=compact&execution_id=20261031-000&sort=oldest");
@@ -1032,7 +1037,8 @@ describe("figure previews", () => {
     mocks.projectId = null;
     const client = new QueryClient();
     const { result } = renderHook(
-      () => useTaskResultsIndex(DEFAULT_CRITERIA, { key: "no-project:session", projectId: null }),
+      () =>
+        useTaskResultsIndex(DEFAULT_CRITERIA, { key: "no-project:session", projectId: null }, true),
       {
         wrapper: ({ children }) => (
           <QueryClientProvider client={client}>{children}</QueryClientProvider>
@@ -1119,6 +1125,7 @@ describe("browsing position", () => {
   });
 
   it("offers updates in place and keeps the row in view when they are applied", async () => {
+    turnAutoUpdateOff();
     results[1] = result(1, { figure_count: 1, status: "running" });
     await renderPage("view=compact&task_name=CheckRabi");
     await scrollTo(20 * 56 + 8);
@@ -1157,6 +1164,7 @@ describe("browsing position", () => {
   });
 
   it("offers a running result that has ended and shows its status once applied", async () => {
+    turnAutoUpdateOff();
     results[0] = result(0, { status: "running" });
     await renderPage();
     results = [result(0, { status: "failed", message: "Timed out" }), ...results.slice(1)];

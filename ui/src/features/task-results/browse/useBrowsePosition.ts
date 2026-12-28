@@ -41,10 +41,14 @@ function readPosition(key: string): StoredPosition {
 }
 
 function writePosition(key: string, position: StoredPosition): void {
-  if (position.scrollTop > 0 || position.taskId) {
-    window.sessionStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(position));
-  } else {
-    window.sessionStorage.removeItem(STORAGE_PREFIX + key);
+  try {
+    if (position.scrollTop > 0 || position.taskId) {
+      window.sessionStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(position));
+    } else {
+      window.sessionStorage.removeItem(STORAGE_PREFIX + key);
+    }
+  } catch {
+    // Denied or full: the position is not remembered.
   }
 }
 
