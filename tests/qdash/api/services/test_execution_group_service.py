@@ -37,11 +37,11 @@ from qdash.datamodel.agent_session import (
     AgentSessionStatus,
 )
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.agent_session import AgentActionDocument, AgentSessionDocument
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-from qdash.dbmodel.qubit import QubitDocument
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.calibration.agent_session import AgentActionDocument, AgentSessionDocument
+from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.hardware.chip import ChipDocument
+from qdash.dbmodel.hardware.qubit import QubitDocument
 from qdash.repository.execution_history import MongoExecutionHistoryRepository
 from qdash.repository.execution_lock import MongoExecutionLockRepository
 from tests.qdash.api._legacy_records import make_standalone_agent_session
@@ -955,7 +955,7 @@ def test_execution_in_another_project_is_missing_not_linked(
 
 
 def _snapshot() -> dict[str, list[dict[str, Any]]]:
-    from qdash.dbmodel.agent_session import AgentInterventionDocument
+    from qdash.dbmodel.calibration.agent_session import AgentInterventionDocument
 
     return {
         model.__name__: list(model.get_collection().find({}).sort("_id", 1))
@@ -972,7 +972,7 @@ def _snapshot() -> dict[str, list[dict[str, Any]]]:
 def test_graph_of_overdue_session_with_pending_records_writes_nothing(
     sessions: AgentSessionService, groups: ExecutionGroupService, stored: str
 ) -> None:
-    from qdash.dbmodel.agent_session import AgentInterventionDocument
+    from qdash.dbmodel.calibration.agent_session import AgentInterventionDocument
 
     session = _session(sessions)
     first = _submit(sessions, session.session_id, key="a-1")

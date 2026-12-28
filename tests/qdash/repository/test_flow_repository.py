@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from qdash.dbmodel.flow import FlowDocument
+from qdash.dbmodel.execution.flow import FlowDocument
 from qdash.repository.flow import DuplicateFlowError, MongoFlowRepository
 
 

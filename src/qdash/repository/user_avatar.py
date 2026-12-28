@@ -6,8 +6,8 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
 from qdash.datamodel.user_avatar import UserAvatarModel
-from qdash.dbmodel.user import UserDocument
-from qdash.dbmodel.user_avatar import UserAvatarDocument
+from qdash.dbmodel.identity.user import UserDocument
+from qdash.dbmodel.identity.user_avatar import UserAvatarDocument
 
 # Records saved as "automatic" by an earlier version hold no choice; the username decides.
 _CUSTOM: dict[str, Any] = {"source": {"$ne": "automatic"}}

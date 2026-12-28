@@ -19,9 +19,9 @@ from qdash.datamodel.calibration_spec import CalibrationSpec as ServerSpec
 from qdash.datamodel.calibration_spec import TwoQubitStep as ServerTwoQubitStep
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.project_membership import ProjectMembershipDocument
-from qdash.dbmodel.qubit import QubitDocument
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.hardware.qubit import QubitDocument
+from qdash.dbmodel.identity.project_membership import ProjectMembershipDocument
 from qdash.sdk import QDash, QDashApiError, QDashConfig, QDashValidationError
 from qdash.sdk._generated._authoring import TaskCall as WireTaskCall
 from qdash.sdk.calibration import MuxTargets, QubitTargets
@@ -416,8 +416,8 @@ def test_calibrate_without_editor_role_is_refused(qdash: QDash) -> None:
 @pytest.mark.usefixtures("calibrated_chip")
 def test_a_calibration_session_groups_repeated_submissions_on_the_real_api(qdash: QDash) -> None:
     from qdash.calibration import QubitTargets as SharedQubitTargets
-    from qdash.dbmodel.calibration_session import CalibrationSessionDocument
-    from qdash.dbmodel.run import RunDocument
+    from qdash.dbmodel.calibration.calibration_session import CalibrationSessionDocument
+    from qdash.dbmodel.calibration.run import RunDocument
     from qdash.sdk import CalibrationSession, CalibrationSessionClosedError, QDashConflictError
 
     session = CalibrationSession.create(qdash, chip_id=CHIP, name="Coherence check")

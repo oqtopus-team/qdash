@@ -1,7 +1,7 @@
 """Tests for settings API."""
 
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.user import UserDocument
+from qdash.dbmodel.identity.user import UserDocument
 
 
 def test_get_settings_has_no_slack_settings(test_client, init_db) -> None:

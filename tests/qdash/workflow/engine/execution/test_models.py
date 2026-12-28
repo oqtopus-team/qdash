@@ -7,8 +7,8 @@ import bson
 import pytest
 from pymongo.common import MAX_BSON_SIZE
 
-from qdash.dbmodel import execution_history
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.execution import execution_history
+from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
 from qdash.plugin_sdk import OutputParameterModel
 from qdash.workflow.engine.execution.models import ExecutionNote, StageResult
 from qdash.workflow.engine.execution.state import ExecutionState

@@ -7,7 +7,7 @@ from typing import TypeAlias
 from bson import ObjectId
 from pymongo.errors import DuplicateKeyError
 
-from qdash.dbmodel.notification import NotificationDocument
+from qdash.dbmodel.workspace.notification import NotificationDocument
 
 # The stored notification this repository returns and accepts. Services name it through this
 # alias so they depend on the repository's contract, not on the persistence model.

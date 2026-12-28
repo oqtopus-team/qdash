@@ -16,7 +16,7 @@ def migrate_backfill_forum_thread_numbers(dry_run: bool = True) -> dict[str, Any
     Existing numbers are preserved and deleted root threads are included to avoid
     future number reuse.
     """
-    from qdash.dbmodel.forum import ForumCounterDocument, ForumPostDocument
+    from qdash.dbmodel.workspace.forum import ForumCounterDocument, ForumPostDocument
 
     collection = ForumPostDocument.get_collection()
     counter_collection = ForumCounterDocument.get_collection()
@@ -150,7 +150,7 @@ def migrate_forum_status(dry_run: bool = True) -> dict[str, Any]:
     ``discussion``/``info``/``mtg`` become ``review`` and ``resolved`` is removed.
     The deprecated ``is_closed`` field is unset when executing the migration.
     """
-    from qdash.dbmodel.forum import FORUM_THREAD_STATUSES, ForumPostDocument
+    from qdash.dbmodel.workspace.forum import FORUM_THREAD_STATUSES, ForumPostDocument
 
     allowed_labels = {"review", "anomaly"}
     label_aliases = {"discussion": "review", "info": "review", "mtg": "review"}

@@ -7,7 +7,7 @@ data access operations (not to be confused with task results).
 import logging
 from typing import Any
 
-from qdash.dbmodel.task import TaskDocument
+from qdash.dbmodel.hardware.task import TaskDocument
 
 logger = logging.getLogger(__name__)
 

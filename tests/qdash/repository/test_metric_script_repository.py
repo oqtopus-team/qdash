@@ -9,7 +9,7 @@ import pytest
 
 from qdash.datamodel.metric_script import MetricScriptRevision
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.metric_script import MetricScriptDocument
+from qdash.dbmodel.workspace.metric_script import MetricScriptDocument
 from qdash.repository.metric_script import MongoMetricScriptRepository
 
 

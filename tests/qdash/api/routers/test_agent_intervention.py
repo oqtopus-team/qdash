@@ -12,10 +12,10 @@ from qdash.api.services.agent.session.service import AgentSessionService
 from qdash.common.plugins import clear_event_bus, get_event_bus
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.project import ProjectDocument
-from qdash.dbmodel.project_membership import ProjectMembershipDocument
-from qdash.dbmodel.user import UserDocument
+from qdash.dbmodel.hardware.chip import ChipDocument
+from qdash.dbmodel.identity.project import ProjectDocument
+from qdash.dbmodel.identity.project_membership import ProjectMembershipDocument
+from qdash.dbmodel.identity.user import UserDocument
 from qdash.plugin_sdk import AgentInterventionEvent, AgentSessionEvent, PluginEvent
 
 if TYPE_CHECKING:
@@ -253,8 +253,8 @@ def _create_session(test_client, token: str, project_id: str = "lab-a", qid: str
 def test_list_sessions_filters_settles_and_keeps_projects_apart(
     test_client, lab: list[PluginEvent]
 ) -> None:
-    from qdash.dbmodel.agent_session import AgentSessionDocument
-    from qdash.dbmodel.project_membership import ProjectMembershipDocument
+    from qdash.dbmodel.calibration.agent_session import AgentSessionDocument
+    from qdash.dbmodel.identity.project_membership import ProjectMembershipDocument
 
     paused, _ = _open_intervention(test_client)
     # The owner's paused session covers Q00, and an auto session must not bypass that pause.

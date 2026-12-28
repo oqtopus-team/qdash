@@ -19,7 +19,7 @@ from qdash.api.services.run_triage_prompt import (
 from qdash.datamodel.run import RunAdmission, RunDispatchStatus, RunKind
 from qdash.datamodel.run_triage import RunTriageConfig, RunTriageMode, RunTriageState
 from qdash.datamodel.triage_report import TriageActionKind, TriageCause, TriageFindingStatus
-from qdash.dbmodel.run import RunDocument
+from qdash.dbmodel.calibration.run import RunDocument
 from tests.qdash.api.services.test_run_triage_gate import KEY_ERROR_TRACE, MUX_VALIDATION_TRACE
 
 if TYPE_CHECKING:

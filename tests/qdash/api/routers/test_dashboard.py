@@ -8,10 +8,10 @@ import pytest
 
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.metric_script import MetricScriptDocument
-from qdash.dbmodel.project import ProjectDocument
-from qdash.dbmodel.project_membership import ProjectMembershipDocument
-from qdash.dbmodel.user import UserDocument
+from qdash.dbmodel.identity.project import ProjectDocument
+from qdash.dbmodel.identity.project_membership import ProjectMembershipDocument
+from qdash.dbmodel.identity.user import UserDocument
+from qdash.dbmodel.workspace.metric_script import MetricScriptDocument
 from qdash.repository.dashboard import MongoDashboardRepository
 
 PROJECT = "dash_project"

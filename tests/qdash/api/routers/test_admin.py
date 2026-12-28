@@ -8,9 +8,9 @@ from qdash.common.config.topology import clear_topology_cache, list_topologies
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.user import SystemRole
-from qdash.dbmodel.project import ProjectDocument
-from qdash.dbmodel.project_membership import ProjectMembershipDocument
-from qdash.dbmodel.user import UserDocument
+from qdash.dbmodel.identity.project import ProjectDocument
+from qdash.dbmodel.identity.project_membership import ProjectMembershipDocument
+from qdash.dbmodel.identity.user import UserDocument
 from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, BackendManifest, BackendSpec, PluginSpec
 
 pytestmark = pytest.mark.usefixtures("reset_topology_config_caches")
@@ -639,7 +639,7 @@ class TestAdminProjectsEndpoints:
         self, test_client, admin_user, project_owner, test_project, admin_headers, busy
     ):
         """Admin deletion is refused while the project's execution lock or a run is active."""
-        from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+        from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
         from qdash.repository import MongoExecutionLockRepository
 
         project_id = test_project.project_id

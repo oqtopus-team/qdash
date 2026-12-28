@@ -8,7 +8,7 @@ import logging
 from typing import Any
 
 from qdash.datamodel.qubit import QubitModel
-from qdash.dbmodel.qubit import QubitDocument
+from qdash.dbmodel.hardware.qubit import QubitDocument
 
 logger = logging.getLogger(__name__)
 

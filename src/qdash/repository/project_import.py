@@ -25,17 +25,17 @@ from qdash.datamodel.project_import import (
 )
 from qdash.datamodel.qubit import QubitModel
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.coupling import CouplingDocument
-from qdash.dbmodel.coupling_history import CouplingHistoryDocument
 from qdash.dbmodel.daily_history import SnapshotSource
-from qdash.dbmodel.odm import encode_bson
-from qdash.dbmodel.project_import import (
+from qdash.dbmodel.hardware.coupling import CouplingDocument
+from qdash.dbmodel.hardware.coupling_history import CouplingHistoryDocument
+from qdash.dbmodel.hardware.qubit import QubitDocument
+from qdash.dbmodel.hardware.qubit_history import QubitHistoryDocument
+from qdash.dbmodel.identity.project_import import (
     ProjectImportDocument,
     ProjectImportLineageDocument,
     ProjectImportLockDocument,
 )
-from qdash.dbmodel.qubit import QubitDocument
-from qdash.dbmodel.qubit_history import QubitHistoryDocument
+from qdash.dbmodel.odm import encode_bson
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping

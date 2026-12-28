@@ -801,7 +801,11 @@ def test_ui_primitives_and_charts_do_not_grow_feature_imports() -> None:
         ("from .. import workflow", "qdash.api", "qdash.workflow"),
         ("from ... import workflow", "qdash.api.routers", "qdash.workflow"),
         ("from qdash import dbmodel", "qdash.api.services", "qdash.dbmodel"),
-        ("from qdash.dbmodel.chip import ChipDocument", "qdash.api.services", "qdash.dbmodel"),
+        (
+            "from qdash.dbmodel.hardware.chip import ChipDocument",
+            "qdash.api.services",
+            "qdash.dbmodel",
+        ),
         ("import pymongo.errors", "qdash.agent", "pymongo"),
         ("def f() -> None:\n    from qdash import api\n", "qdash.workflow", "qdash.api"),
     ],

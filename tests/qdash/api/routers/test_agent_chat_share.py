@@ -14,16 +14,16 @@ from qdash.api.services.agent.chat.share_service import AgentChatShareService
 from qdash.common.utils.datetime import now
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.agent_chat_session import (
+from qdash.dbmodel.identity.project import ProjectDocument
+from qdash.dbmodel.identity.project_membership import ProjectMembershipDocument
+from qdash.dbmodel.identity.user import UserDocument
+from qdash.dbmodel.workspace.agent_chat_session import (
     AgentChatMessage,
     AgentChatServerTurn,
     AgentChatSessionDocument,
 )
-from qdash.dbmodel.agent_chat_share import AgentChatShareDocument
-from qdash.dbmodel.agent_chat_turn import AgentChatTurnDocument
-from qdash.dbmodel.project import ProjectDocument
-from qdash.dbmodel.project_membership import ProjectMembershipDocument
-from qdash.dbmodel.user import UserDocument
+from qdash.dbmodel.workspace.agent_chat_share import AgentChatShareDocument
+from qdash.dbmodel.workspace.agent_chat_turn import AgentChatTurnDocument
 
 PROJECT = "share_project"
 OTHER_PROJECT = "other_project"
@@ -449,7 +449,7 @@ def _turn(session_id: str, request_id: str, project_id: str, username: str = "al
 
 def _branch(source: AgentChatSessionDocument, session_id: str) -> AgentChatSessionDocument:
     """A ready branch of ``source`` holding a copy of all its messages, as branching makes."""
-    from qdash.dbmodel.agent_chat_session import AgentChatBranchOrigin
+    from qdash.dbmodel.workspace.agent_chat_session import AgentChatBranchOrigin
 
     # Branched later than the source was created; stored times keep milliseconds only.
     branched_at = source.created_at + timedelta(seconds=1)

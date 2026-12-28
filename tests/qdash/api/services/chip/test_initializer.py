@@ -6,9 +6,9 @@ import pytest
 
 from qdash.api.services.chip.initializer import ChipInitializer
 from qdash.common.config.topology import load_topology
-from qdash.dbmodel.coupling import CouplingDocument
+from qdash.dbmodel.hardware.coupling import CouplingDocument
+from qdash.dbmodel.hardware.qubit import QubitDocument
 from qdash.dbmodel.odm import Document
-from qdash.dbmodel.qubit import QubitDocument
 
 TOPOLOGY_ID = "linear-16"
 PROJECT_ID = "chip-project"

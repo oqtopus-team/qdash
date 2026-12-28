@@ -3,9 +3,9 @@
 from qdash.api.services.notification_service import NotificationService
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.notification import NotificationDocument
-from qdash.dbmodel.project_membership import ProjectMembershipDocument
-from qdash.dbmodel.user import UserDocument
+from qdash.dbmodel.identity.project_membership import ProjectMembershipDocument
+from qdash.dbmodel.identity.user import UserDocument
+from qdash.dbmodel.workspace.notification import NotificationDocument
 
 
 def _create_user(

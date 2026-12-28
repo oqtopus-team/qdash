@@ -7,13 +7,13 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from pymongo import IndexModel
 
-from qdash.dbmodel.agent_session import AgentActionDocument
-from qdash.dbmodel.coupling import CouplingDocument
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-from qdash.dbmodel.forum import ForumPostDocument
-from qdash.dbmodel.provenance import ParameterVersionDocument
-from qdash.dbmodel.qubit import QubitDocument
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.calibration.agent_session import AgentActionDocument
+from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.hardware.coupling import CouplingDocument
+from qdash.dbmodel.hardware.qubit import QubitDocument
+from qdash.dbmodel.provenance.provenance import ParameterVersionDocument
+from qdash.dbmodel.workspace.forum import ForumPostDocument
 
 if TYPE_CHECKING:
     from qdash.dbmodel.odm import Document

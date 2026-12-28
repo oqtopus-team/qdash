@@ -15,14 +15,14 @@ from qdash.api.services.project_import.service import ProjectImportService
 from qdash.common.utils.datetime import now
 from qdash.datamodel.project_import import ProjectImportLineageModel
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.project_import import (
+from qdash.dbmodel.hardware.chip import ChipDocument
+from qdash.dbmodel.hardware.qubit import QubitDocument
+from qdash.dbmodel.identity.project_import import (
     ProjectImportDocument,
     ProjectImportLineageDocument,
     ProjectImportLockDocument,
 )
-from qdash.dbmodel.provenance import ParameterVersionDocument, ProvenanceRelationDocument
-from qdash.dbmodel.qubit import QubitDocument
+from qdash.dbmodel.provenance.provenance import ParameterVersionDocument, ProvenanceRelationDocument
 from qdash.repository import project_import as repository_module
 from qdash.repository.project_import import MongoProjectImportRepository
 from qdash.repository.provenance import MongoParameterVersionRepository

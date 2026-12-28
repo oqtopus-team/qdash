@@ -19,7 +19,7 @@ def migrate_fix_invalid_fidelity(dry_run: bool = True) -> dict[str, Any]:
     Returns:
         Migration statistics with counts of affected documents.
     """
-    from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+    from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
 
     stats: dict[str, Any] = {
         "total_checked": 0,
@@ -129,10 +129,10 @@ def migrate_remove_best_data(dry_run: bool = True) -> dict[str, int]:
     Returns:
         Migration statistics with counts of affected documents.
     """
-    from qdash.dbmodel.coupling import CouplingDocument
-    from qdash.dbmodel.coupling_history import CouplingHistoryDocument
-    from qdash.dbmodel.qubit import QubitDocument
-    from qdash.dbmodel.qubit_history import QubitHistoryDocument
+    from qdash.dbmodel.hardware.coupling import CouplingDocument
+    from qdash.dbmodel.hardware.coupling_history import CouplingHistoryDocument
+    from qdash.dbmodel.hardware.qubit import QubitDocument
+    from qdash.dbmodel.hardware.qubit_history import QubitHistoryDocument
 
     stats: dict[str, int] = {
         "qubit": 0,
@@ -213,7 +213,7 @@ def migrate_slim_execution_history(dry_run: bool = True) -> dict[str, Any]:
     """
     from pymongo.errors import ConnectionFailure, ServerSelectionTimeoutError
 
-    from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+    from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
 
     stats: dict[str, Any] = {
         "total_documents": 0,
@@ -310,10 +310,10 @@ def migrate_remove_node_edge_info(dry_run: bool = True) -> dict[str, int]:
     Returns:
         Migration statistics with counts of affected documents.
     """
-    from qdash.dbmodel.coupling import CouplingDocument
-    from qdash.dbmodel.coupling_history import CouplingHistoryDocument
-    from qdash.dbmodel.qubit import QubitDocument
-    from qdash.dbmodel.qubit_history import QubitHistoryDocument
+    from qdash.dbmodel.hardware.coupling import CouplingDocument
+    from qdash.dbmodel.hardware.coupling_history import CouplingHistoryDocument
+    from qdash.dbmodel.hardware.qubit import QubitDocument
+    from qdash.dbmodel.hardware.qubit_history import QubitHistoryDocument
 
     stats: dict[str, int] = {
         "qubit": 0,
@@ -391,7 +391,7 @@ def migrate_remove_coupling_from_qubit(dry_run: bool = True) -> dict[str, Any]:
     Returns:
         Migration statistics with counts of affected documents.
     """
-    from qdash.dbmodel.qubit import QubitDocument
+    from qdash.dbmodel.hardware.qubit import QubitDocument
 
     stats: dict[str, Any] = {
         "total_qubit_documents": 0,

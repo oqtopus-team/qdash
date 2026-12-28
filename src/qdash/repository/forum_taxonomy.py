@@ -7,8 +7,8 @@ from pymongo.errors import DuplicateKeyError
 
 from qdash.common.utils.datetime import now
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.forum import ForumCategoryDocument, ForumLabelDocument
 from qdash.dbmodel.odm import SortDirection
+from qdash.dbmodel.workspace.forum import ForumCategoryDocument, ForumLabelDocument
 
 __all__ = [
     "LIVE_LABEL_FILTER",

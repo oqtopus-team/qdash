@@ -7,8 +7,8 @@ history snapshot operations.
 import logging
 from typing import Any
 
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.chip_history import ChipHistoryDocument
+from qdash.dbmodel.hardware.chip import ChipDocument
+from qdash.dbmodel.hardware.chip_history import ChipHistoryDocument
 
 logger = logging.getLogger(__name__)
 

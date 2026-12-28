@@ -31,15 +31,15 @@ from qdash.datamodel.agent_session import (
     NumericBounds,
 )
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.agent_session import (
+from qdash.dbmodel.calibration.agent_session import (
     AgentActionDocument,
     AgentInterventionDocument,
     AgentSessionDocument,
 )
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-from qdash.dbmodel.project import ProjectDocument
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.hardware.chip import ChipDocument
+from qdash.dbmodel.identity.project import ProjectDocument
 from qdash.plugin_sdk import AgentInterventionEvent, AgentSessionEvent, PluginEvent
 from qdash.repository.agent_intervention import MongoAgentInterventionRepository
 
@@ -1007,8 +1007,8 @@ def test_checkpoint_candidates_must_match_their_plan_run(
 
 
 def _evaluation(task_id: str, *, evaluation_id: str, run_id: str, **overrides: Any) -> None:
-    from qdash.dbmodel.evaluation import EvaluationDocument
-    from qdash.dbmodel.evaluation_run import EvaluationRunDocument
+    from qdash.dbmodel.execution.evaluation import EvaluationDocument
+    from qdash.dbmodel.execution.evaluation_run import EvaluationRunDocument
 
     run = {
         "run_id": run_id,

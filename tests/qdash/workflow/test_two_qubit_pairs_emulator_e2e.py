@@ -167,7 +167,7 @@ def _execute(
     monkeypatch: pytest.MonkeyPatch,
     body: dict[str, Any],
 ) -> tuple[dict[str, Any], Any]:
-    from qdash.dbmodel.flow import FlowDocument
+    from qdash.dbmodel.execution.flow import FlowDocument
 
     response = client.post(f"/flows/{FLOW_NAME}/execute", headers=HEADERS, json=body)
     assert response.status_code == 200, response.text

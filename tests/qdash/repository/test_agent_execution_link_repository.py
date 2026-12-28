@@ -5,8 +5,8 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
-from qdash.dbmodel.agent_session import AgentActionDocument, AgentSessionDocument
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.calibration.agent_session import AgentActionDocument, AgentSessionDocument
+from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
 from qdash.repository.agent_execution_link import MongoAgentExecutionLinkRepository
 
 PROJECT = "proj-1"

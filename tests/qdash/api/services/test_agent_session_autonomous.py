@@ -35,8 +35,8 @@ from qdash.datamodel.agent_session import (
     AgentSessionPolicy,
 )
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.agent_session import AgentActionDocument, AgentSessionDocument
-from qdash.dbmodel.chip import ChipDocument
+from qdash.dbmodel.calibration.agent_session import AgentActionDocument, AgentSessionDocument
+from qdash.dbmodel.hardware.chip import ChipDocument
 
 if TYPE_CHECKING:
     from qdash.api.schemas.agent_session import AgentSessionResponse

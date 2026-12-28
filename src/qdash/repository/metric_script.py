@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any, TypeAlias
 
-from qdash.dbmodel.metric_script import MetricScriptDocument
 from qdash.dbmodel.odm import DocumentNotFound
+from qdash.dbmodel.workspace.metric_script import MetricScriptDocument
 
 # The stored metric script this repository returns and accepts. Services name it through this alias
 # so they depend on the repository's contract, not on the persistence model.

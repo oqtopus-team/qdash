@@ -8,7 +8,7 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
 from qdash.common.utils.datetime import now
-from qdash.dbmodel.forum import (
+from qdash.dbmodel.workspace.forum import (
     FORUM_THREAD_STATUSES,
     AgentFeedbackMetadata,
     ForumCounterDocument,

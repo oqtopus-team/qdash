@@ -26,7 +26,7 @@ from qdash.api.services.agent.runtime_presentation import (
     presentation_version,
     relay,
 )
-from qdash.dbmodel.agent_chat_session import AgentChatMessage
+from qdash.dbmodel.workspace.agent_chat_session import AgentChatMessage
 
 if TYPE_CHECKING:
     from qdash.api.services.agent.chat.types import RuntimeChatPayload

@@ -28,8 +28,8 @@ from qdash.datamodel.task import (
     TaskResultOutputParameter,
 )
 from qdash.datamodel.task_invocation import TaskInvocation
+from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
 from qdash.dbmodel.odm import SortDirection
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 from qdash.plugin_sdk import TaskWarning
 from qdash.repository.metric_pipeline import FINITE_METRIC_VALUE_STAGE
 from qdash.repository.types import MetricAggregateResult, MetricAggregates

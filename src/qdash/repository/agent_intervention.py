@@ -15,7 +15,7 @@ from pymongo.errors import DuplicateKeyError
 
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import AgentForumThreadStatus, AgentInterventionStatus
-from qdash.dbmodel.agent_session import AgentInterventionDocument
+from qdash.dbmodel.calibration.agent_session import AgentInterventionDocument
 from qdash.dbmodel.odm import SortDirection
 from qdash.repository.agent_session import DuplicateRecordError
 

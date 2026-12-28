@@ -16,8 +16,8 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 from qdash.calibration import CalibrationResult
-from qdash.dbmodel.calibration_session import CalibrationSessionDocument
-from qdash.dbmodel.run import RunDocument
+from qdash.dbmodel.calibration.calibration_session import CalibrationSessionDocument
+from qdash.dbmodel.calibration.run import RunDocument
 from qdash.repository import MongoExecutionRepository
 from tests.qdash.workflow.saved_flows import load_saved_flow_module
 from tests.qdash.workflow.test_calibration_run_grouping_emulator_e2e import (
@@ -116,7 +116,7 @@ def _run_as_worker(
     context: dict[str, Any] | None = None,
 ) -> tuple[CalibrationResult, CalibrationResult]:
     """Run the saved entrypoint as the worker does, with the loaded flow in the context."""
-    from qdash.dbmodel.flow import FlowDocument
+    from qdash.dbmodel.execution.flow import FlowDocument
     from qdash.workflow.service._internal import run_identity
 
     flow = FlowDocument.find_one({"project_id": PROJECT_ID, "name": FLOW_NAME}).run()

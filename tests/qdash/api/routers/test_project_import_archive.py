@@ -16,19 +16,19 @@ from qdash.api.services.project_import import service as service_module
 from qdash.api.services.project_import import staging as staging_module
 from qdash.api.services.project_import.provenance import ImportProvenance
 from qdash.common.utils.datetime import now
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.coupling import CouplingDocument
-from qdash.dbmodel.project_import import (
+from qdash.dbmodel.hardware.chip import ChipDocument
+from qdash.dbmodel.hardware.coupling import CouplingDocument
+from qdash.dbmodel.hardware.qubit import QubitDocument
+from qdash.dbmodel.identity.project_import import (
     ProjectImportDocument,
     ProjectImportLineageDocument,
     ProjectImportLockDocument,
 )
-from qdash.dbmodel.provenance import (
+from qdash.dbmodel.provenance.provenance import (
     ActivityDocument,
     ParameterVersionDocument,
     ProvenanceRelationDocument,
 )
-from qdash.dbmodel.qubit import QubitDocument
 from qdash.repository.deployment import MongoDeploymentRepository
 from qdash.repository.project_import import MongoProjectImportRepository
 from qdash.repository.provenance import MongoParameterVersionRepository

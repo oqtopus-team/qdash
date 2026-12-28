@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.user import UserDocument
-from qdash.dbmodel.user_avatar import UserAvatarDocument
+from qdash.dbmodel.identity.user import UserDocument
+from qdash.dbmodel.identity.user_avatar import UserAvatarDocument
 from tests.qdash.api.services.test_user_avatar_service import CUSTOM_SPEC
 
 if TYPE_CHECKING:

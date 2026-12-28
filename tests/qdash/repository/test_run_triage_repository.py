@@ -12,7 +12,7 @@ from qdash.datamodel.run_triage import (
     RunTriageState,
     RunTriageStatus,
 )
-from qdash.dbmodel.run import RunDocument
+from qdash.dbmodel.calibration.run import RunDocument
 from qdash.repository import run_triage
 
 BASE = datetime(2026, 12, 1, tzinfo=UTC)

@@ -6,7 +6,7 @@ data access operations.
 
 import logging
 
-from qdash.dbmodel.tag import TagDocument
+from qdash.dbmodel.workspace.tag import TagDocument
 
 logger = logging.getLogger(__name__)
 

@@ -12,11 +12,11 @@ import pytest
 
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.user import SystemRole
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-from qdash.dbmodel.execution_lock import ExecutionLockDocument
-from qdash.dbmodel.project import ProjectDocument
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
-from qdash.dbmodel.user import UserDocument
+from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.execution.execution_lock import ExecutionLockDocument
+from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.identity.project import ProjectDocument
+from qdash.dbmodel.identity.user import UserDocument
 
 if TYPE_CHECKING:
     from collections.abc import Generator

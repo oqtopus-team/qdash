@@ -18,7 +18,7 @@ from qdash.api.schemas.task_result import LatestTaskResultSummaryResponse, TaskR
 from qdash.api.services.metrics_service import MetricsService
 from qdash.api.services.task_result_service import TaskResultService
 from qdash.common.utils.datetime import now
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
 from qdash.repository.task_result_history import (
     MetricSeriesRow,
     MongoTaskResultHistoryRepository,

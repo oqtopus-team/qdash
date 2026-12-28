@@ -23,9 +23,9 @@ from qdash.common.config.metrics import load_metrics_config, metric_expected_uni
 from qdash.common.units.metrics import is_compatible_metric_unit, metric_value_in_unit
 from qdash.datamodel.qubit import QubitModel
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.qubit import QubitDocument
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.hardware.chip import ChipDocument
+from qdash.dbmodel.hardware.qubit import QubitDocument
 from qdash.plugin_sdk import (
     BaseTask,
     OutputParameterModel,

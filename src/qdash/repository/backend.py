@@ -7,7 +7,7 @@ data access operations.
 import logging
 from typing import Any
 
-from qdash.dbmodel.backend import BackendDocument
+from qdash.dbmodel.hardware.backend import BackendDocument
 
 logger = logging.getLogger(__name__)
 

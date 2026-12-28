@@ -7,7 +7,7 @@ import pytest
 from bson.errors import InvalidId
 
 from qdash.common.utils.datetime import now
-from qdash.dbmodel.notification import NotificationDocument
+from qdash.dbmodel.workspace.notification import NotificationDocument
 from qdash.repository.notification import (
     MongoNotificationRepository,
     NotificationFilter,

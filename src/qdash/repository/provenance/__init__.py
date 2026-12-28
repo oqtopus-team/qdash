@@ -10,7 +10,7 @@ Key features:
 - Activity records (:mod:`.activity`)
 """
 
-from qdash.dbmodel.provenance import ProvenanceRelationType
+from qdash.dbmodel.provenance.provenance import ProvenanceRelationType
 from qdash.repository.provenance.activity import MongoActivityRepository
 from qdash.repository.provenance.parameter_version import (
     MongoParameterVersionRepository,

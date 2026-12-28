@@ -9,7 +9,7 @@ import pytest
 
 from qdash.datamodel.execution import ExecutionModel
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
 from qdash.repository.execution import MongoExecutionRepository
 from qdash.repository.inmemory import InMemoryExecutionRepository
 

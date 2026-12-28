@@ -15,11 +15,11 @@ import pytest
 
 from qdash.common.utils.datetime import now
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.agent_session import AgentSessionDocument
-from qdash.dbmodel.calibration_session import CalibrationDecisionDocument
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-from qdash.dbmodel.run import RunDocument
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.calibration.agent_session import AgentSessionDocument
+from qdash.dbmodel.calibration.calibration_session import CalibrationDecisionDocument
+from qdash.dbmodel.calibration.run import RunDocument
+from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
 from tests.qdash.api._legacy_records import make_standalone_agent_session
 from tests.qdash.api.routers.test_calibration_run import good_spec
 from tests.qdash.api.routers.test_calibration_sessions import (
@@ -214,7 +214,7 @@ class TestGroupedList:
         AgentSessionDocument.get_collection().update_one(
             {"session_id": alone}, {"$set": {"created_at": now() - timedelta(minutes=3)}}
         )
-        from qdash.dbmodel.agent_session import AgentActionDocument
+        from qdash.dbmodel.calibration.agent_session import AgentActionDocument
 
         template = AgentActionDocument.find_one({"session_id": nested}).run()
         assert template is not None
@@ -334,7 +334,7 @@ class TestGroupedList:
                 {"execution_id": execution_id},
                 {"$set": {"start_at": moment - timedelta(minutes=minutes)}},
             )
-        from qdash.dbmodel.calibration_session import CalibrationSessionDocument
+        from qdash.dbmodel.calibration.calibration_session import CalibrationSessionDocument
 
         # Creation counts as activity, so both sessions were opened before any execution.
         for session_id, minutes in ((older, 60), (newer, 50)):
@@ -378,7 +378,7 @@ class TestGroupedList:
         _step_execution(run["execution_id"], "flow-a", 1, "completed")
         _step_execution("step3", "flow-a", 3, "completed")
         three_days_ago = now() - timedelta(days=3)
-        from qdash.dbmodel.calibration_session import CalibrationSessionDocument
+        from qdash.dbmodel.calibration.calibration_session import CalibrationSessionDocument
 
         CalibrationSessionDocument.get_collection().update_one(
             {"calibration_session_id": session_id}, {"$set": {"created_at": three_days_ago}}

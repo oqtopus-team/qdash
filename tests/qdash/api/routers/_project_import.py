@@ -6,14 +6,14 @@ from fastapi.testclient import TestClient
 
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.coupling import CouplingDocument
-from qdash.dbmodel.project import ProjectDocument
-from qdash.dbmodel.project_import import ProjectImportDocument
-from qdash.dbmodel.project_membership import ProjectMembershipDocument
-from qdash.dbmodel.provenance import ActivityDocument
-from qdash.dbmodel.qubit import QubitDocument
-from qdash.dbmodel.user import UserDocument
+from qdash.dbmodel.hardware.chip import ChipDocument
+from qdash.dbmodel.hardware.coupling import CouplingDocument
+from qdash.dbmodel.hardware.qubit import QubitDocument
+from qdash.dbmodel.identity.project import ProjectDocument
+from qdash.dbmodel.identity.project_import import ProjectImportDocument
+from qdash.dbmodel.identity.project_membership import ProjectMembershipDocument
+from qdash.dbmodel.identity.user import UserDocument
+from qdash.dbmodel.provenance.provenance import ActivityDocument
 
 MEMBERSHIPS = {
     "src": {"alice": ProjectRole.OWNER, "viewer": ProjectRole.VIEWER},

@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from qdash.dbmodel.forum import ForumCounterDocument, ForumPostDocument
+from qdash.dbmodel.workspace.forum import ForumCounterDocument, ForumPostDocument
 from qdash.repository.forum import MongoForumPostRepository
 
 PROJECT_ID = "proj-1"

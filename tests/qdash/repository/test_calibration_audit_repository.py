@@ -10,9 +10,9 @@ from pymongo.errors import DuplicateKeyError
 
 from qdash.datamodel.agent_session import AgentDecisionNextAction
 from qdash.datamodel.run import RunDispatchStatus, RunKind
-from qdash.dbmodel.agent_session import AgentSessionDocument
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.calibration.agent_session import AgentSessionDocument
+from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
 from qdash.repository import calibration_audit, decision_ledger
 from qdash.repository.calibration_plan import (
     CalibrationPlanRecord,

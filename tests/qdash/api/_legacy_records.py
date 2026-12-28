@@ -7,8 +7,8 @@ relates no calibration session) turn a freshly created session back into such a 
 
 from __future__ import annotations
 
-from qdash.dbmodel.agent_session import AgentSessionDocument
-from qdash.dbmodel.calibration_session import CalibrationSessionDocument
+from qdash.dbmodel.calibration.agent_session import AgentSessionDocument
+from qdash.dbmodel.calibration.calibration_session import CalibrationSessionDocument
 
 
 def make_standalone_agent_session(project_id: str, session_id: str) -> None:

@@ -12,9 +12,9 @@ logger = logging.getLogger(__name__)
 
 def check_documents() -> None:
     """Check QubitDocument and CouplingDocument collections."""
-    from qdash.dbmodel.chip import ChipDocument
-    from qdash.dbmodel.coupling import CouplingDocument
-    from qdash.dbmodel.qubit import QubitDocument
+    from qdash.dbmodel.hardware.chip import ChipDocument
+    from qdash.dbmodel.hardware.coupling import CouplingDocument
+    from qdash.dbmodel.hardware.qubit import QubitDocument
 
     # Check ChipDocument
     logger.info("=" * 60)

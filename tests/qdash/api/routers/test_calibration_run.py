@@ -11,13 +11,13 @@ from qdash.api.services.orchestration import SystemDeploymentUnavailable
 from qdash.datamodel.calibration_spec import REMOVED_STEP_TYPES, SPEC_V3_CHANGES
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-from qdash.dbmodel.project import ProjectDocument
-from qdash.dbmodel.project_membership import ProjectMembershipDocument
-from qdash.dbmodel.qubit import QubitDocument
-from qdash.dbmodel.task import TaskDocument
-from qdash.dbmodel.user import UserDocument
+from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.hardware.chip import ChipDocument
+from qdash.dbmodel.hardware.qubit import QubitDocument
+from qdash.dbmodel.hardware.task import TaskDocument
+from qdash.dbmodel.identity.project import ProjectDocument
+from qdash.dbmodel.identity.project_membership import ProjectMembershipDocument
+from qdash.dbmodel.identity.user import UserDocument
 
 CHIP = "64Qv3"
 
@@ -245,7 +245,7 @@ class TestValidate:
     def test_pair_targets_resolve_to_their_qubits_and_check_couplings(
         self, test_client, chip, auth_headers
     ):
-        from qdash.dbmodel.coupling import CouplingDocument
+        from qdash.dbmodel.hardware.coupling import CouplingDocument
 
         for coupling in ("0-1", "4-5"):
             CouplingDocument(

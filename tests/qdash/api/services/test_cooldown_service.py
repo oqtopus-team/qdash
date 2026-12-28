@@ -8,9 +8,9 @@ from typing import Any
 from qdash.api.schemas.cooldown import CooldownCreateRequest, CooldownUpdateRequest
 from qdash.api.services.cooldown_service import CooldownService
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.cooldown import CooldownDocument
-from qdash.dbmodel.cryostat import CryostatDocument
+from qdash.dbmodel.hardware.chip import ChipDocument
+from qdash.dbmodel.hardware.cooldown import CooldownDocument
+from qdash.dbmodel.hardware.cryostat import CryostatDocument
 from qdash.repository.cooldown import CooldownListRow, MongoCooldownRepository
 from qdash.repository.cryostat import MongoCryostatRepository
 

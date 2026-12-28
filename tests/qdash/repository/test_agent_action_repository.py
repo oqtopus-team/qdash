@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from qdash.datamodel.agent_session import AgentActionDecision, AgentActionType
-from qdash.dbmodel.agent_session import AgentActionDocument
+from qdash.dbmodel.calibration.agent_session import AgentActionDocument
 from qdash.repository.agent_action import MongoAgentActionRepository
 from qdash.repository.agent_session import DuplicateRecordError
 

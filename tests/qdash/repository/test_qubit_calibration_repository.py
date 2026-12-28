@@ -3,7 +3,7 @@
 from typing import Any
 
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.qubit import QubitDocument
+from qdash.dbmodel.hardware.qubit import QubitDocument
 from qdash.repository.qubit import MongoQubitCalibrationRepository
 
 PROJECT_ID = "proj-1"

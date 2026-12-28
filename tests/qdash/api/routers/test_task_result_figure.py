@@ -13,10 +13,10 @@ from PIL import Image
 from qdash.api.services.task_result_figure_preview import preview_cache
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.project import ProjectDocument
-from qdash.dbmodel.project_membership import ProjectMembershipDocument
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
-from qdash.dbmodel.user import UserDocument
+from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.identity.project import ProjectDocument
+from qdash.dbmodel.identity.project_membership import ProjectMembershipDocument
+from qdash.dbmodel.identity.user import UserDocument
 
 HEADERS = {"Authorization": "Bearer test_token", "X-Project-Id": "proj-1"}
 SVG = b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'

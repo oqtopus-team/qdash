@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from qdash.datamodel.calibration_note import CalibrationNoteModel
-from qdash.dbmodel.calibration_note import CalibrationNoteDocument
+from qdash.dbmodel.execution.calibration_note import CalibrationNoteDocument
 from qdash.repository.calibration_note import MongoCalibrationNoteRepository
 from qdash.repository.inmemory import InMemoryCalibrationNoteRepository
 

@@ -12,8 +12,8 @@ import threading
 import time
 from typing import Generic, TypeVar
 
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.user import UserDocument
+from qdash.dbmodel.hardware.chip import ChipDocument
+from qdash.dbmodel.identity.user import UserDocument
 
 K = TypeVar("K")
 V = TypeVar("V")

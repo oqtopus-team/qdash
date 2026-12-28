@@ -14,11 +14,11 @@ from typing import TYPE_CHECKING, Any, TypeAlias
 
 from pymongo.errors import DuplicateKeyError
 
-from qdash.dbmodel.agent_chat_turn import AgentChatTurnDocument
-from qdash.dbmodel.evaluation import EvaluationDocument
-from qdash.dbmodel.evaluation_asset import EvaluationAssetDocument
-from qdash.dbmodel.evaluation_run import EvaluationRunDocument
+from qdash.dbmodel.execution.evaluation import EvaluationDocument
+from qdash.dbmodel.execution.evaluation_asset import EvaluationAssetDocument
+from qdash.dbmodel.execution.evaluation_run import EvaluationRunDocument
 from qdash.dbmodel.odm import SortDirection
+from qdash.dbmodel.workspace.agent_chat_turn import AgentChatTurnDocument
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

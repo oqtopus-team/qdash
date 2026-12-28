@@ -66,7 +66,7 @@ def _demo_tasks() -> list[str]:
 
 
 def _users() -> list[Any]:
-    from qdash.dbmodel.user import UserDocument
+    from qdash.dbmodel.identity.user import UserDocument
 
     return UserDocument.find({}).run()
 
@@ -74,7 +74,7 @@ def _users() -> list[Any]:
 def _insert_user(username: str) -> Any:
     from qdash.datamodel.system_info import SystemInfoModel
     from qdash.datamodel.user import generate_user_id
-    from qdash.dbmodel.user import UserDocument
+    from qdash.dbmodel.identity.user import UserDocument
 
     return UserDocument(
         user_id=generate_user_id(),
@@ -89,7 +89,7 @@ def test_an_empty_database_gets_an_admin_a_project_and_a_private_login(
     credentials_file: Path,
 ) -> None:
     from qdash.api.lib.auth import verify_password
-    from qdash.dbmodel.project import ProjectDocument
+    from qdash.dbmodel.identity.project import ProjectDocument
 
     report = run_bootstrap(credentials_file, environ={})
 
@@ -111,7 +111,7 @@ def test_an_empty_database_gets_an_admin_a_project_and_a_private_login(
 
 
 def test_the_setup_is_idempotent(credentials_file: Path) -> None:
-    from qdash.dbmodel.project import ProjectDocument
+    from qdash.dbmodel.identity.project import ProjectDocument
 
     run_bootstrap(credentials_file, environ={})
     login = credentials_file.read_text(encoding="utf-8")
@@ -137,7 +137,7 @@ def test_an_existing_user_turns_the_admin_setup_off(credentials_file: Path) -> N
 def test_an_admin_another_process_creates_meanwhile_is_kept(
     credentials_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from qdash.dbmodel.project import ProjectDocument
+    from qdash.dbmodel.identity.project import ProjectDocument
     from qdash.repository.user import MongoUserRepository
 
     _insert_user("admin")
@@ -188,8 +188,8 @@ def _fail_once(monkeypatch: pytest.MonkeyPatch, owner: Any, name: str) -> None:
 
 
 def _assert_linked_local_project(report: Any) -> Any:
-    from qdash.dbmodel.project import ProjectDocument
-    from qdash.dbmodel.project_membership import ProjectMembershipDocument
+    from qdash.dbmodel.identity.project import ProjectDocument
+    from qdash.dbmodel.identity.project_membership import ProjectMembershipDocument
 
     [user] = _users()
     [project] = ProjectDocument.find({}).run()
@@ -231,7 +231,7 @@ def test_a_project_left_without_its_owner_membership_is_reused(
 ) -> None:
     """A run killed between the project insert and the membership write leaves both gaps."""
     from qdash.api.services.project_service import ProjectService
-    from qdash.dbmodel.project_membership import ProjectMembershipDocument
+    from qdash.dbmodel.identity.project_membership import ProjectMembershipDocument
 
     _fail_once(monkeypatch, ProjectService, "set_user_default_project")
     with pytest.raises(RuntimeError, match="interrupted"):
@@ -245,7 +245,7 @@ def test_an_admin_the_login_file_does_not_match_is_never_touched(
     credentials_file: Path,
 ) -> None:
     from qdash.api.lib.auth import get_password_hash
-    from qdash.dbmodel.project import ProjectDocument
+    from qdash.dbmodel.identity.project import ProjectDocument
 
     write_admin_credentials(credentials_file, AdminCredentials("admin", "stale-password"))
     user = _insert_user("admin")
@@ -320,7 +320,7 @@ def test_the_password_never_reaches_the_output_or_the_logs(
 
 
 def _chips() -> list[Any]:
-    from qdash.dbmodel.chip import ChipDocument
+    from qdash.dbmodel.hardware.chip import ChipDocument
 
     return ChipDocument.find({}).run()
 
@@ -329,9 +329,9 @@ def _chips() -> list[Any]:
 def test_demo_adds_the_chip_backend_and_tasks_to_the_local_project(
     credentials_file: Path, config_tree: Path
 ) -> None:
-    from qdash.dbmodel.backend import BackendDocument
-    from qdash.dbmodel.qubit import QubitDocument
-    from qdash.dbmodel.task import TaskDocument
+    from qdash.dbmodel.hardware.backend import BackendDocument
+    from qdash.dbmodel.hardware.qubit import QubitDocument
+    from qdash.dbmodel.hardware.task import TaskDocument
 
     report = run_bootstrap(credentials_file, demo=True, environ={})
 
@@ -368,7 +368,7 @@ async def test_dev_workflow_is_saved_once_for_all_four_muxes(
     credentials_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from qdash.api.adapters.prefect.deployment import PrefectDeploymentClient
-    from qdash.dbmodel.flow import FlowDocument
+    from qdash.dbmodel.execution.flow import FlowDocument
 
     register = AsyncMock(return_value="test-deployment")
     monkeypatch.setattr(PrefectDeploymentClient, "register", register)
@@ -396,8 +396,8 @@ async def test_dev_workflow_is_saved_once_for_all_four_muxes(
 def test_demo_twice_keeps_the_chip_and_its_calibration_data(
     credentials_file: Path, config_tree: Path
 ) -> None:
-    from qdash.dbmodel.qubit import QubitDocument
-    from qdash.dbmodel.task import TaskDocument
+    from qdash.dbmodel.hardware.qubit import QubitDocument
+    from qdash.dbmodel.hardware.task import TaskDocument
 
     first = run_bootstrap(credentials_file, demo=True, environ={})
     qubit = QubitDocument.find_one({"chip_id": DEMO_CHIP_ID, "qid": "0"}).run()
@@ -426,7 +426,7 @@ def test_demo_twice_keeps_the_chip_and_its_calibration_data(
 def test_demo_never_touches_other_chips_or_task_definitions(credentials_file: Path) -> None:
     from qdash.api.services.chip.initializer import ChipInitializer
     from qdash.datamodel.task import TaskModel
-    from qdash.dbmodel.task import TaskDocument
+    from qdash.dbmodel.hardware.task import TaskDocument
 
     project_id = run_bootstrap(credentials_file, environ={}).project_id
     assert project_id is not None

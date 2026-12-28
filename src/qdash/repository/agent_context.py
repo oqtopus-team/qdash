@@ -8,14 +8,14 @@ project ID, so a chip or qubit ID shared by two projects never mixes their recor
 
 from typing import Any, cast
 
-from qdash.dbmodel.calibration_note import CalibrationNoteDocument
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.coupling import CouplingDocument
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.execution.calibration_note import CalibrationNoteDocument
+from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.hardware.chip import ChipDocument
+from qdash.dbmodel.hardware.coupling import CouplingDocument
+from qdash.dbmodel.hardware.qubit import QubitDocument
 from qdash.dbmodel.odm import SortDirection
-from qdash.dbmodel.provenance import ParameterVersionDocument
-from qdash.dbmodel.qubit import QubitDocument
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.provenance.provenance import ParameterVersionDocument
 
 
 class MongoAgentContextRepository:

@@ -48,7 +48,7 @@ def init_database() -> None:
 
 def get_chip_ids(project_id: str | None = None) -> list[dict[str, Any]]:
     """Get available chip IDs."""
-    from qdash.dbmodel.chip import ChipDocument
+    from qdash.dbmodel.hardware.chip import ChipDocument
 
     query: dict[str, Any] = {}
     if project_id:
@@ -90,7 +90,7 @@ def get_data_size(obj: Any) -> float:
 
 def benchmark_full_chip_document(project_id: str, chip_id: str) -> BenchmarkResult:
     """Benchmark: Retrieve full ChipDocument (current approach)."""
-    from qdash.dbmodel.chip import ChipDocument
+    from qdash.dbmodel.hardware.chip import ChipDocument
 
     def query() -> ChipDocument | None:
         return ChipDocument.find_one({"project_id": project_id, "chip_id": chip_id}).run()
@@ -108,7 +108,7 @@ def benchmark_full_chip_document(project_id: str, chip_id: str) -> BenchmarkResu
 
 def benchmark_chip_projection(project_id: str, chip_id: str) -> BenchmarkResult:
     """Benchmark: Retrieve ChipDocument with projection (summary only)."""
-    from qdash.dbmodel.chip import ChipDocument
+    from qdash.dbmodel.hardware.chip import ChipDocument
 
     def query() -> dict[str, Any] | None:
         # Use raw MongoDB query with projection
@@ -143,7 +143,7 @@ def benchmark_chip_projection(project_id: str, chip_id: str) -> BenchmarkResult:
 
 def benchmark_qubit_documents(project_id: str, chip_id: str) -> BenchmarkResult:
     """Benchmark: Retrieve all QubitDocuments separately."""
-    from qdash.dbmodel.qubit import QubitDocument
+    from qdash.dbmodel.hardware.qubit import QubitDocument
 
     def query() -> list[Any]:
         return list(QubitDocument.find({"project_id": project_id, "chip_id": chip_id}).run())
@@ -161,7 +161,7 @@ def benchmark_qubit_documents(project_id: str, chip_id: str) -> BenchmarkResult:
 
 def benchmark_qubit_projection(project_id: str, chip_id: str) -> BenchmarkResult:
     """Benchmark: Retrieve QubitDocuments with projection (metrics only)."""
-    from qdash.dbmodel.qubit import QubitDocument
+    from qdash.dbmodel.hardware.qubit import QubitDocument
 
     def query() -> list[Any]:
         return list(
@@ -191,7 +191,7 @@ def benchmark_qubit_projection(project_id: str, chip_id: str) -> BenchmarkResult
 
 def benchmark_aggregation_metrics(project_id: str, chip_id: str) -> BenchmarkResult:
     """Benchmark: Use aggregation pipeline for metrics."""
-    from qdash.dbmodel.qubit import QubitDocument
+    from qdash.dbmodel.hardware.qubit import QubitDocument
 
     def query() -> list[dict[str, Any]]:
         pipeline = [
@@ -221,7 +221,7 @@ def benchmark_aggregation_metrics(project_id: str, chip_id: str) -> BenchmarkRes
 
 def benchmark_aggregation_summary(project_id: str, chip_id: str) -> BenchmarkResult:
     """Benchmark: Use aggregation pipeline for summary statistics."""
-    from qdash.dbmodel.qubit import QubitDocument
+    from qdash.dbmodel.hardware.qubit import QubitDocument
 
     def query() -> list[dict[str, Any]]:
         pipeline = [
@@ -255,7 +255,7 @@ def benchmark_aggregation_summary(project_id: str, chip_id: str) -> BenchmarkRes
 
 def benchmark_single_qubit(project_id: str, chip_id: str, qid: str = "0") -> BenchmarkResult:
     """Benchmark: Retrieve single qubit from ChipDocument vs QubitDocument."""
-    from qdash.dbmodel.qubit import QubitDocument
+    from qdash.dbmodel.hardware.qubit import QubitDocument
 
     def query() -> Any:
         return QubitDocument.find_one(

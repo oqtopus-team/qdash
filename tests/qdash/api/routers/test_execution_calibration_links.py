@@ -15,10 +15,10 @@ import pytest
 from qdash.common.utils.datetime import now
 from qdash.datamodel.calibration_session import CalibrationAdmission
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.agent_session import AgentSessionDocument
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-from qdash.dbmodel.run import RunDocument
-from qdash.dbmodel.run_launch import RunLaunchDocument
+from qdash.dbmodel.calibration.agent_session import AgentSessionDocument
+from qdash.dbmodel.calibration.run import RunDocument
+from qdash.dbmodel.calibration.run_launch import RunLaunchDocument
+from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
 from tests.qdash.api._legacy_records import make_standalone_agent_session
 from tests.qdash.api.routers.test_calibration_run import good_spec
 from tests.qdash.api.routers.test_calibration_sessions import (

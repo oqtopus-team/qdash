@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from typing import TypeAlias
 
 from qdash.common.execution_resources import ExecutionResourceScope, scopes_conflict
-from qdash.dbmodel.execution_lock import ExecutionLockDocument
+from qdash.dbmodel.execution.execution_lock import ExecutionLockDocument
 
 logger = logging.getLogger(__name__)
 

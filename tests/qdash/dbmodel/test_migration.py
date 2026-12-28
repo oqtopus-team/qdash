@@ -1,7 +1,6 @@
 import pytest
 from pymongo.errors import DuplicateKeyError
 
-from qdash.dbmodel.forum import ForumCounterDocument, ForumPostDocument
 from qdash.dbmodel.migration import (
     RENAME_AGENT_CANDIDATE_SET_COMMITS_MIGRATION_ID,
     RENAME_CHECK_CHEVRON_MIGRATION_ID,
@@ -14,6 +13,7 @@ from qdash.dbmodel.migration import (
     migrate_rename_check_ef_chevron,
     run_pending_database_migrations,
 )
+from qdash.dbmodel.workspace.forum import ForumCounterDocument, ForumPostDocument
 
 
 def test_rename_check_chevron_migration_uses_ledger_and_preserves_task_catalog(init_db):

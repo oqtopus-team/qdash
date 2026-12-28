@@ -4,9 +4,9 @@ from typing import Any
 
 import pytest
 
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.coupling import CouplingDocument
-from qdash.dbmodel.qubit import QubitDocument
+from qdash.dbmodel.hardware.chip import ChipDocument
+from qdash.dbmodel.hardware.coupling import CouplingDocument
+from qdash.dbmodel.hardware.qubit import QubitDocument
 from qdash.repository.chip_topology import DuplicateChipError, MongoChipTopologyRepository
 
 PROJECT_ID = "project-1"

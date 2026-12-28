@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError, resolve_topology_mux_mapping
-from qdash.dbmodel.chip import ChipDocument
+from qdash.dbmodel.hardware.chip import ChipDocument
 
 logger = logging.getLogger(__name__)
 

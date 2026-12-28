@@ -22,9 +22,9 @@ from qdash.datamodel.calibration_session import (
     CalibrationSessionStatus,
 )
 from qdash.datamodel.run import RunDispatchStatus, RunFlowEndState, RunKind
-from qdash.dbmodel.agent_session import AgentSessionDocument
-from qdash.dbmodel.calibration_session import CalibrationSessionDocument
-from qdash.dbmodel.run import RunDocument
+from qdash.dbmodel.calibration.agent_session import AgentSessionDocument
+from qdash.dbmodel.calibration.calibration_session import CalibrationSessionDocument
+from qdash.dbmodel.calibration.run import RunDocument
 from qdash.repository.run_ledger import record_worker_run
 from tests.qdash.api.routers.test_calibration_sessions import (
     CHIP,
@@ -260,7 +260,7 @@ def _set_agent(agent_id: str, **fields: Any) -> None:
 
 
 def _settle_action(agent_id: str) -> None:
-    from qdash.dbmodel.agent_session import AgentActionDocument
+    from qdash.dbmodel.calibration.agent_session import AgentActionDocument
 
     AgentActionDocument.get_collection().update_one(
         {"action_id": f"action-{agent_id}"}, {"$set": {"execution_status": "completed"}}

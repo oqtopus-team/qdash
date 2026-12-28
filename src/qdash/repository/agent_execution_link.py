@@ -11,8 +11,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, NotRequired, TypedDict, cast
 
 from qdash.datamodel.agent_session import AgentActionDecision, AgentActionType
-from qdash.dbmodel.agent_session import AgentActionDocument, AgentSessionDocument
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.calibration.agent_session import AgentActionDocument, AgentSessionDocument
+from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence

@@ -6,7 +6,7 @@ from typing import Any, Final, Literal, TypeAlias
 from pymongo.errors import DuplicateKeyError
 
 from qdash.common.utils.datetime import now
-from qdash.dbmodel.flow import FlowDocument
+from qdash.dbmodel.execution.flow import FlowDocument
 from qdash.dbmodel.lookups import user_id_for_username
 
 # The stored flow this repository returns and accepts. Services name it through this alias so

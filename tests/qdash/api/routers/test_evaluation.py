@@ -21,15 +21,15 @@ from qdash.api.services.agent.pi_evaluation_service import EvaluationRuntimeErro
 from qdash.api.services.knowledge_draft_service import KnowledgeDraftStore
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.agent_chat_turn import AgentChatTurnDocument
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.evaluation import EvaluationDocument
-from qdash.dbmodel.evaluation_run import EvaluationRunDocument
-from qdash.dbmodel.project import ProjectDocument
-from qdash.dbmodel.project_membership import ProjectMembershipDocument
-from qdash.dbmodel.qubit import QubitDocument
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
-from qdash.dbmodel.user import UserDocument
+from qdash.dbmodel.execution.evaluation import EvaluationDocument
+from qdash.dbmodel.execution.evaluation_run import EvaluationRunDocument
+from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.hardware.chip import ChipDocument
+from qdash.dbmodel.hardware.qubit import QubitDocument
+from qdash.dbmodel.identity.project import ProjectDocument
+from qdash.dbmodel.identity.project_membership import ProjectMembershipDocument
+from qdash.dbmodel.identity.user import UserDocument
+from qdash.dbmodel.workspace.agent_chat_turn import AgentChatTurnDocument
 from qdash.repository.chip import MongoChipRepository
 from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
 from tests.qdash.api._knowledge_drafts import GENERATOR, RABI, make_zip

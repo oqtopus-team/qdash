@@ -37,9 +37,9 @@ from qdash.datamodel.run import (
     RunIdentity,
     RunKind,
 )
-from qdash.dbmodel.calibration_session import CalibrationSessionDocument
+from qdash.dbmodel.calibration.calibration_session import CalibrationSessionDocument
+from qdash.dbmodel.calibration.run import LEGACY_SESSION_KEY_INDEX, RUN_COLLECTION, RunDocument
 from qdash.dbmodel.migration import migrate_prepare_run_scope
-from qdash.dbmodel.run import LEGACY_SESSION_KEY_INDEX, RUN_COLLECTION, RunDocument
 from qdash.repository.calibration_run import (
     automatic_session_id_for_flow_run,
     automatic_session_id_for_key,

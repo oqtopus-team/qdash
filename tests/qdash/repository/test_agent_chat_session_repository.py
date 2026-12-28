@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from qdash.datamodel.launch_origin import LaunchSource, ReportedLaunchOrigin
-from qdash.dbmodel.run_launch import RunLaunchDocument
+from qdash.dbmodel.calibration.run_launch import RunLaunchDocument
 from qdash.repository.agent_chat_session import MongoAgentChatSessionRepository
 from qdash.repository.run_launch import MongoRunLaunchRepository, RunLaunchRecord
 

@@ -5,8 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.agent_session import AgentBackendApplyLockDocument
-from qdash.dbmodel.qubit import QubitDocument
+from qdash.dbmodel.calibration.agent_session import AgentBackendApplyLockDocument
+from qdash.dbmodel.hardware.qubit import QubitDocument
 from qdash.repository.agent_parameter_state import (
     acquire_backend_apply_lock,
     list_apply_leases,

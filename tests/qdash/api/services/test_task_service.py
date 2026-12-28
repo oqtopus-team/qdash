@@ -15,7 +15,7 @@ from qdash.datamodel.task_knowledge import (
     KnowledgeFigure,
     TaskKnowledge,
 )
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
 
 
 def _service() -> TaskService:
@@ -150,7 +150,7 @@ def test_figure_paths_cannot_escape_the_task_directory(tmp_path: Path) -> None:
 def _save_task_result(task_id: str, warnings: list[dict[str, str]] | None) -> None:
     """Store a task result row; ``None`` writes it without the warnings field, as before."""
     from qdash.datamodel.system_info import SystemInfoModel
-    from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+    from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
 
     doc = TaskResultHistoryDocument(
         project_id="proj-1",

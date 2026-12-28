@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.chip import ChipDocument
+from qdash.dbmodel.hardware.chip import ChipDocument
 from qdash.repository.cooldown import CooldownRecord, MongoCooldownRepository
 
 PROJECT_ID = "proj-1"

@@ -7,9 +7,9 @@ import pytest
 
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel import lookups
-from qdash.dbmodel.chip import ChipDocument
+from qdash.dbmodel.hardware.chip import ChipDocument
+from qdash.dbmodel.identity.user import UserDocument
 from qdash.dbmodel.lookups import clear_lookup_caches, current_cooldown_id, user_id_for_username
-from qdash.dbmodel.user import UserDocument
 from qdash.repository.cooldown import MongoCooldownRepository
 from qdash.repository.user import MongoUserRepository
 

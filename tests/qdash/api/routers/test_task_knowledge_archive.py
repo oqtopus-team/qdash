@@ -11,7 +11,7 @@ import pytest
 
 from qdash.datamodel import task_knowledge as tk
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.user import UserDocument
+from qdash.dbmodel.identity.user import UserDocument
 
 if TYPE_CHECKING:
     from pathlib import Path

@@ -10,8 +10,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Protocol
 
-from qdash.dbmodel import agent_parameter_state
-from qdash.dbmodel.agent_session import AgentCandidateCommitDocument, AgentSessionDocument
+from qdash.dbmodel.calibration import agent_parameter_state
+from qdash.dbmodel.calibration.agent_session import (
+    AgentCandidateCommitDocument,
+    AgentSessionDocument,
+)
 from qdash.repository import agent_parameter_state as agent_parameters
 from qdash.repository.calibration_state import StoredParameter, parameter_matches
 

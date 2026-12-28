@@ -8,7 +8,7 @@ from typing import Any
 import mongomock
 import pytest
 
-from qdash.dbmodel.execution_lock import ExecutionLockDocument
+from qdash.dbmodel.execution.execution_lock import ExecutionLockDocument
 from qdash.dbmodel.migration import (
     RENAME_QUEL3_CAPTURE_DELAY_MIGRATION_ID,
     MigrationError,

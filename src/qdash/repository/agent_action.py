@@ -15,7 +15,7 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
 from qdash.datamodel.agent_session import AgentActionDecision, AgentActionType
-from qdash.dbmodel.agent_session import AgentActionDocument
+from qdash.dbmodel.calibration.agent_session import AgentActionDocument
 from qdash.dbmodel.odm import SortDirection
 from qdash.repository.agent_session import DuplicateRecordError
 

@@ -6,7 +6,7 @@ from unittest.mock import ANY, MagicMock, patch
 
 import pytest
 
-from qdash.dbmodel.provenance import (
+from qdash.dbmodel.provenance.provenance import (
     ActivityDocument,
     ParameterVersionDocument,
     ProvenanceRelationDocument,

@@ -5,7 +5,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from qdash.dbmodel.agent_session import AgentCandidateCommitDocument
+from qdash.dbmodel.calibration.agent_session import AgentCandidateCommitDocument
 from qdash.workflow.backends.adapters import backend_params_updater
 from qdash.workflow.service._internal.flows import agent_candidate_apply_flow
 from qdash_qubex.backend.params_updater import QubexParamsUpdater
@@ -255,7 +255,7 @@ SNAPSHOT = {"value": 0.12, "task_id": "task-1"}
 def _granted_apply_setup(monkeypatch, tmp_path, *, stored: dict[str, object] | None = None):
     """A queued session-granted apply whose value the qubit stores, and its params file."""
     from qdash.datamodel.system_info import SystemInfoModel
-    from qdash.dbmodel.qubit import QubitDocument
+    from qdash.dbmodel.hardware.qubit import QubitDocument
 
     QubitDocument(
         project_id="project-1",
@@ -323,7 +323,7 @@ def _run_granted() -> agent_candidate_apply_flow.AgentCandidateApplyResult:
 
 
 def _lock_count() -> int:
-    from qdash.dbmodel.agent_session import AgentBackendApplyLockDocument
+    from qdash.dbmodel.calibration.agent_session import AgentBackendApplyLockDocument
 
     return AgentBackendApplyLockDocument.find({}).count()
 
@@ -494,7 +494,7 @@ def test_rollback_of_a_created_file_with_no_other_writer_removes_it(
 def test_a_granted_apply_waits_for_another_apply_holding_the_chip(
     init_db, monkeypatch, tmp_path
 ) -> None:
-    from qdash.dbmodel.agent_parameter_state import acquire_backend_apply_lock
+    from qdash.dbmodel.calibration.agent_parameter_state import acquire_backend_apply_lock
 
     _, params_file = _granted_apply_setup(monkeypatch, tmp_path)
     _insert_commit("commit-other", "applying")
@@ -519,7 +519,7 @@ def test_a_granted_apply_waits_for_another_apply_holding_the_chip(
 
 
 def _hold_lease(commit_id: str, token: str) -> None:
-    from qdash.dbmodel.agent_parameter_state import acquire_backend_apply_lock
+    from qdash.dbmodel.calibration.agent_parameter_state import acquire_backend_apply_lock
 
     assert (
         acquire_backend_apply_lock(

@@ -398,7 +398,7 @@ def chips_without_topology(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, .
         lookups.append(args)
         return SimpleNamespace(run=lambda: SimpleNamespace(topology_id=None))
 
-    monkeypatch.setattr("qdash.dbmodel.chip.ChipDocument.find_one", find_one)
+    monkeypatch.setattr("qdash.dbmodel.hardware.chip.ChipDocument.find_one", find_one)
     return lookups
 
 

@@ -31,13 +31,13 @@ from qdash.datamodel.run_triage import (
     RunTriageStatus,
 )
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.agent_chat_session import AgentChatSessionDocument
-from qdash.dbmodel.agent_session import AgentSessionDocument
-from qdash.dbmodel.calibration_session import CalibrationSessionDocument
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-from qdash.dbmodel.run import RunDocument
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
-from qdash.dbmodel.user import UserDocument
+from qdash.dbmodel.calibration.agent_session import AgentSessionDocument
+from qdash.dbmodel.calibration.calibration_session import CalibrationSessionDocument
+from qdash.dbmodel.calibration.run import RunDocument
+from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.identity.user import UserDocument
+from qdash.dbmodel.workspace.agent_chat_session import AgentChatSessionDocument
 from qdash.plugin_sdk import TaskWarning
 from tests.qdash.api.routers.test_calibration_sessions import CHIP, lab  # noqa: F401 - fixture
 from tests.qdash.api.services.test_run_triage_gate import KEY_ERROR_TRACE, VALIDATION_TRACE

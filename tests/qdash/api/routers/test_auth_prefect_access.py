@@ -4,7 +4,7 @@ import pytest
 
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.user import SystemRole
-from qdash.dbmodel.user import UserDocument
+from qdash.dbmodel.identity.user import UserDocument
 
 DEPLOYMENT_ID = "123e4567-e89b-12d3-a456-426614174000"
 CREATE_RUN = f"/prefect/api/deployments/{DEPLOYMENT_ID}/create_flow_run"

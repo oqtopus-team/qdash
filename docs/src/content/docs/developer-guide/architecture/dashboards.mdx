@@ -52,7 +52,7 @@ validation of its instantiated panels. Do not add a second path around revision 
 | `src/qdash/api/services/dashboard_service.py` | Permissions, saves, and pins |
 | `src/qdash/api/services/dashboard_templates.py` | Template catalog |
 | `src/qdash/api/services/metric_script_service.py` | Script lifecycle |
-| `src/qdash/dbmodel/dashboard.py` | Stored dashboards |
+| `src/qdash/dbmodel/workspace/dashboard.py` | Stored dashboards |
 
 Run `uv run pytest tests/qdash/api/routers/test_dashboard.py tests/qdash/api/routers/test_metric_script.py`
 and affected dashboard UI tests. Cover stale saves, sharing, revision eviction, and pin races.

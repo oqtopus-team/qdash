@@ -6,9 +6,9 @@ counter operations.
 
 import logging
 
-from qdash.dbmodel.execution_counter import ExecutionCounterDocument
+from qdash.dbmodel.execution.execution_counter import ExecutionCounterDocument
+from qdash.dbmodel.execution.project_execution_counter import ProjectExecutionCounterDocument
 from qdash.dbmodel.lookups import user_id_for_username
-from qdash.dbmodel.project_execution_counter import ProjectExecutionCounterDocument
 
 logger = logging.getLogger(__name__)
 
