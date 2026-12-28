@@ -32,13 +32,16 @@ import type {
   GetCouplingTaskHistoryParams,
   GetHistoricalCouplingTaskResultsParams,
   GetHistoricalQubitTaskResultsParams,
+  GetLatestCouplingTaskResultSummariesParams,
   GetLatestCouplingTaskResultsParams,
+  GetLatestQubitTaskResultSummariesParams,
   GetLatestQubitTaskResultsParams,
   GetQubitTaskHistoryParams,
   GetTaskResultFigureParams,
   GetTimeseriesTaskResultsParams,
   HTTPValidationError,
   LatestTaskResultResponse,
+  LatestTaskResultSummaryResponse,
   ListTaskResultsParams,
   TaskHistoryResponse,
   TaskResultExcludeRequest,
@@ -273,6 +276,104 @@ export function useGetLatestQubitTaskResults<TData = Awaited<ReturnType<typeof g
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetLatestQubitTaskResultsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+/**
+ * Get the latest task result of every qubit on a chip, as summaries.
+ *
+ * Selects the same results as `/task-results/qubits/latest` but leaves out parameters,
+ * notes, and artifact paths. Results are keyed by qubit ID; a qubit without a
+ * result has a placeholder with status `pending`.
+ * @summary Get latest qubit task result summaries
+ */
+export const getLatestQubitTaskResultSummaries = (
+    params: GetLatestQubitTaskResultSummariesParams,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<LatestTaskResultSummaryResponse>(
+      {url: `/task-results/qubits/latest/summary`, method: 'GET',
+        params, signal
+    },
+      options);
+    }
+
+
+
+
+export const getGetLatestQubitTaskResultSummariesQueryKey = (params?: GetLatestQubitTaskResultSummariesParams,) => {
+    return [
+    `/task-results/qubits/latest/summary`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetLatestQubitTaskResultSummariesQueryOptions = <TData = Awaited<ReturnType<typeof getLatestQubitTaskResultSummaries>>, TError = HTTPValidationError>(params: GetLatestQubitTaskResultSummariesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLatestQubitTaskResultSummaries>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetLatestQubitTaskResultSummariesQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getLatestQubitTaskResultSummaries>>> = ({ signal }) => getLatestQubitTaskResultSummaries(params, requestOptions, signal);
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLatestQubitTaskResultSummaries>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetLatestQubitTaskResultSummariesQueryResult = NonNullable<Awaited<ReturnType<typeof getLatestQubitTaskResultSummaries>>>
+export type GetLatestQubitTaskResultSummariesQueryError = HTTPValidationError
+
+
+export function useGetLatestQubitTaskResultSummaries<TData = Awaited<ReturnType<typeof getLatestQubitTaskResultSummaries>>, TError = HTTPValidationError>(
+ params: GetLatestQubitTaskResultSummariesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLatestQubitTaskResultSummaries>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getLatestQubitTaskResultSummaries>>,
+          TError,
+          Awaited<ReturnType<typeof getLatestQubitTaskResultSummaries>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetLatestQubitTaskResultSummaries<TData = Awaited<ReturnType<typeof getLatestQubitTaskResultSummaries>>, TError = HTTPValidationError>(
+ params: GetLatestQubitTaskResultSummariesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLatestQubitTaskResultSummaries>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getLatestQubitTaskResultSummaries>>,
+          TError,
+          Awaited<ReturnType<typeof getLatestQubitTaskResultSummaries>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetLatestQubitTaskResultSummaries<TData = Awaited<ReturnType<typeof getLatestQubitTaskResultSummaries>>, TError = HTTPValidationError>(
+ params: GetLatestQubitTaskResultSummariesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLatestQubitTaskResultSummaries>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get latest qubit task result summaries
+ */
+
+export function useGetLatestQubitTaskResultSummaries<TData = Awaited<ReturnType<typeof getLatestQubitTaskResultSummaries>>, TError = HTTPValidationError>(
+ params: GetLatestQubitTaskResultSummariesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLatestQubitTaskResultSummaries>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetLatestQubitTaskResultSummariesQueryOptions(params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
@@ -641,6 +742,104 @@ export function useGetLatestCouplingTaskResults<TData = Awaited<ReturnType<typeo
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetLatestCouplingTaskResultsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+/**
+ * Get the latest task result of every coupling on a chip, as summaries.
+ *
+ * Selects the same results as `/task-results/couplings/latest` but leaves out parameters,
+ * notes, and artifact paths. Results are keyed by coupling ID (such as "0-1"); a coupling without a
+ * result has a placeholder with status `pending`.
+ * @summary Get latest coupling task result summaries
+ */
+export const getLatestCouplingTaskResultSummaries = (
+    params: GetLatestCouplingTaskResultSummariesParams,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<LatestTaskResultSummaryResponse>(
+      {url: `/task-results/couplings/latest/summary`, method: 'GET',
+        params, signal
+    },
+      options);
+    }
+
+
+
+
+export const getGetLatestCouplingTaskResultSummariesQueryKey = (params?: GetLatestCouplingTaskResultSummariesParams,) => {
+    return [
+    `/task-results/couplings/latest/summary`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetLatestCouplingTaskResultSummariesQueryOptions = <TData = Awaited<ReturnType<typeof getLatestCouplingTaskResultSummaries>>, TError = HTTPValidationError>(params: GetLatestCouplingTaskResultSummariesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLatestCouplingTaskResultSummaries>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetLatestCouplingTaskResultSummariesQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getLatestCouplingTaskResultSummaries>>> = ({ signal }) => getLatestCouplingTaskResultSummaries(params, requestOptions, signal);
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getLatestCouplingTaskResultSummaries>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetLatestCouplingTaskResultSummariesQueryResult = NonNullable<Awaited<ReturnType<typeof getLatestCouplingTaskResultSummaries>>>
+export type GetLatestCouplingTaskResultSummariesQueryError = HTTPValidationError
+
+
+export function useGetLatestCouplingTaskResultSummaries<TData = Awaited<ReturnType<typeof getLatestCouplingTaskResultSummaries>>, TError = HTTPValidationError>(
+ params: GetLatestCouplingTaskResultSummariesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLatestCouplingTaskResultSummaries>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getLatestCouplingTaskResultSummaries>>,
+          TError,
+          Awaited<ReturnType<typeof getLatestCouplingTaskResultSummaries>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetLatestCouplingTaskResultSummaries<TData = Awaited<ReturnType<typeof getLatestCouplingTaskResultSummaries>>, TError = HTTPValidationError>(
+ params: GetLatestCouplingTaskResultSummariesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLatestCouplingTaskResultSummaries>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getLatestCouplingTaskResultSummaries>>,
+          TError,
+          Awaited<ReturnType<typeof getLatestCouplingTaskResultSummaries>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetLatestCouplingTaskResultSummaries<TData = Awaited<ReturnType<typeof getLatestCouplingTaskResultSummaries>>, TError = HTTPValidationError>(
+ params: GetLatestCouplingTaskResultSummariesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLatestCouplingTaskResultSummaries>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get latest coupling task result summaries
+ */
+
+export function useGetLatestCouplingTaskResultSummaries<TData = Awaited<ReturnType<typeof getLatestCouplingTaskResultSummaries>>, TError = HTTPValidationError>(
+ params: GetLatestCouplingTaskResultSummariesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getLatestCouplingTaskResultSummaries>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetLatestCouplingTaskResultSummariesQueryOptions(params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

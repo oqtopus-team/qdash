@@ -72,6 +72,13 @@ MAX_EXECUTIONS = 20
 MAX_PAGES = 20
 REDACTED = "[redacted]"
 TEXT_ARTIFACTS = {".csv", ".json", ".svg", ".txt", ".yaml", ".yml"}
+IMAGE_SUFFIXES = {
+    "image/jpeg": ".jpg",
+    "image/png": ".png",
+    "image/svg+xml": ".svg",
+    "image/webp": ".webp",
+}
+"""Suffixes of recorded images, by which a static host tells their media type."""
 EXTERNAL_WARNING = (
     "WARNING: %s holds the data of an external server, not of the simulator. Do not publish it "
     "directly: names, notes, code, and measurements are recorded as they are. Review it first."
@@ -267,19 +274,38 @@ class SnapshotWriter:
             text = json.dumps(self.sanitizer.json(body), ensure_ascii=False, separators=(",", ":"))
         else:
             text = self.sanitizer.text(str(body))
-        content = text.encode()
-        digest = hashlib.sha256(content).hexdigest()[:20]
-        name = f"data/{digest}.{'json' if is_json else 'txt'}"
-        target = self.root / name
-        if not target.exists():
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(content)
+        name = self._write_body(text.encode(), ".json" if is_json else ".txt")
         entry: dict[str, Json] = {"file": name}
         if not is_json:
             entry["contentType"] = content_type
         if any_query:
             entry["anyQuery"] = True
         self.entries[self.sanitizer.text(request_key(path, params))] = entry
+
+    def add_image(
+        self,
+        path: str,
+        params: Mapping[str, QueryValue | None] | None,
+        content: bytes,
+        content_type: str,
+    ) -> None:
+        """Record an image as the answer to a request; the text of an SVG is cleaned too."""
+        suffix = IMAGE_SUFFIXES[content_type]
+        if suffix in TEXT_ARTIFACTS:
+            content = self.sanitizer.text(content.decode()).encode()
+        self.entries[self.sanitizer.text(request_key(path, params))] = {
+            "file": self._write_body(content, suffix),
+            "contentType": content_type,
+        }
+
+    def _write_body(self, content: bytes, suffix: str) -> str:
+        """Store a response body named by its hash; return its path below ``root``."""
+        name = f"data/{hashlib.sha256(content).hexdigest()[:20]}{suffix}"
+        target = self.root / name
+        if not target.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content)
+        return name
 
     def add_artifact(self, path: str, content: bytes) -> None:
         """Store a calibration file under its own path; the text of a figure is cleaned too."""
@@ -441,6 +467,16 @@ class Recorder:
             self.writer.add(path, None, body, any_query=True)
         return body
 
+    def try_image(self, path: str, params: Mapping[str, QueryValue | None]) -> None:
+        """Record an optional image, such as the thumbnail of a figure."""
+        response = self._request(path, params)
+        media_type = response.headers.get("content-type", "").split(";")[0]
+        if response.status_code != httpx.codes.OK or media_type not in IMAGE_SUFFIXES:
+            self.missing += 1
+            logger.debug("skipped %s: HTTP %s", request_key(path, params), response.status_code)
+            return
+        self.writer.add_image(path, params, response.content, media_type)
+
     def pages(self, path: str, params: Mapping[str, QueryValue | None], page_size: int) -> Json:
         """Record the pages of a list that reports its ``total``; return the first page."""
         first = self.get(path, {**params, "skip": 0, "limit": page_size})
@@ -594,9 +630,16 @@ def record_task_results(
     rec.all_items("/task-results", {"chip_id": chip_id}, 100)
 
     # The chip page keeps the selected task between its views, so both kinds ask for every task.
+    latest: list[Json] = []
     for task, kind in product(task_names, ("qubits", "couplings")):
         scope = {"chip_id": chip_id, "task": task}
-        rec.try_get(f"/task-results/{kind}/latest", scope, record_as_any=True)
+        path = f"/task-results/{kind}/latest/summary"
+        body = rec.try_get(path, scope)
+        found = [item for item in body.get("result", {}).values() if item.get("task_id")]
+        latest.extend(found)
+        # A summary may hold only plain values, so `record_as_any` would take it for no record.
+        if body and not found:
+            rec.writer.add(path, None, body, any_query=True)
         for date in dates:
             rec.try_get(
                 f"/task-results/{kind}/history", {**scope, "date": date}, record_as_any=True
@@ -604,8 +647,13 @@ def record_task_results(
     for task, qid in product(task_names, qids):
         rec.try_get(f"/task-results/qubits/{qid}/history", {"chip_id": chip_id, "task": task})
 
+    # Its cells show the thumbnail of the first figure.
+    for task_id in names((item for item in latest if item.get("figure_count")), "task_id"):
+        rec.try_image(f"/task-results/{task_id}/figures/0", {"variant": "thumbnail"})
+
     details = []
-    for task_id in names(results, "task_id"):
+    # The inspector opens the latest results, which may belong to executions not recorded above.
+    for task_id in names([*results, *latest], "task_id"):
         detail = rec.try_get(f"/tasks/{task_id}/result")
         if not detail:
             continue

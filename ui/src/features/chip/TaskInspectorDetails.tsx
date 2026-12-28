@@ -39,14 +39,27 @@ interface TaskInspectorDetailsProps {
   task: TaskInspectorResult | null;
   /** ID the figures belong to, passed to `TaskFigure`, such as "12" or "0-1". */
   figureId: string;
+  /** Shown in the figure box while `task` has a figure whose path is not known yet. */
+  figurePlaceholder?: ReactNode;
+  /** Shown where the parameters and artifacts go while `task` does not carry them yet. */
+  detailsNotice?: ReactNode;
 }
+
+const FIGURE_BOX_CLASS =
+  "h-56 shrink-0 overflow-hidden rounded-field border border-base-300 bg-base-100";
 
 /**
  * Details of one task result for a narrow side panel: timing, message, the result figures,
  * quality warnings, output parameters, and collapsed input and run parameters and artifacts.
- * It renders only data already on `task`, so it makes no requests of its own.
+ * It renders only data already on `task`; a host that is still loading some fills in the rest.
  */
-export function TaskInspectorDetails({ taskName, task, figureId }: TaskInspectorDetailsProps) {
+export function TaskInspectorDetails({
+  taskName,
+  task,
+  figureId,
+  figurePlaceholder,
+  detailsNotice,
+}: TaskInspectorDetailsProps) {
   const outputsHeadingId = useId();
   const figurePaths = toPathList(task?.figure_path);
   const jsonFigurePaths = toPathList(task?.json_figure_path);
@@ -91,6 +104,8 @@ export function TaskInspectorDetails({ taskName, task, figureId }: TaskInspector
           jsonFigurePaths={jsonFigurePaths}
           figureId={figureId}
         />
+      ) : figurePlaceholder ? (
+        <div className={FIGURE_BOX_CLASS}>{figurePlaceholder}</div>
       ) : (
         <p className="rounded-field border border-dashed border-base-300 px-3 py-6 text-center text-xs text-base-content/60">
           {task ? "No figure for this result" : "No result for this task"}
@@ -100,6 +115,8 @@ export function TaskInspectorDetails({ taskName, task, figureId }: TaskInspector
       {/* shrink-0 keeps overflow-hidden sections whole when a host lays these out as a
           height-capped flex column. */}
       <TaskWarningsPanel warnings={task?.warnings} className="shrink-0" />
+
+      {detailsNotice}
 
       {outputParameters && (
         <section aria-labelledby={outputsHeadingId} className="min-w-0">
@@ -175,7 +192,7 @@ function InspectorFigures({ figurePaths, jsonFigurePaths, figureId }: InspectorF
 
   return (
     <div className="flex shrink-0 flex-col gap-2">
-      <div className="h-56 shrink-0 overflow-hidden rounded-field border border-base-300 bg-base-100">
+      <div className={FIGURE_BOX_CLASS}>
         <TaskFigure
           path={figurePaths[index]}
           // The interactive figure at the same index as the image shown.

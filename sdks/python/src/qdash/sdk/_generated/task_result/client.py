@@ -7,6 +7,7 @@ from ..core.client_wrapper import AsyncClientWrapper, SyncClientWrapper
 from ..core.request_options import RequestOptions
 from ..types.execute_flow_response import ExecuteFlowResponse
 from ..types.latest_task_result_response import LatestTaskResultResponse
+from ..types.latest_task_result_summary_response import LatestTaskResultSummaryResponse
 from ..types.task_history_response import TaskHistoryResponse
 from ..types.task_result_exclude_response import TaskResultExcludeResponse
 from ..types.task_result_list_response import TaskResultListResponse
@@ -212,6 +213,51 @@ class TaskResultClient:
         )
         """
         _response = self._raw_client.get_latest_qubit_task_results(
+            chip_id=chip_id, task=task, request_options=request_options
+        )
+        return _response.data
+
+    def get_latest_qubit_task_result_summaries(
+        self, *, chip_id: str, task: str, request_options: typing.Optional[RequestOptions] = None
+    ) -> LatestTaskResultSummaryResponse:
+        """
+        Get the latest task result of every qubit on a chip, as summaries.
+
+        Selects the same results as `/task-results/qubits/latest` but leaves out parameters,
+        notes, and artifact paths. Results are keyed by qubit ID; a qubit without a
+        result has a placeholder with status `pending`.
+
+        Parameters
+        ----------
+        chip_id : str
+            Chip ID
+
+        task : str
+            Task name
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        LatestTaskResultSummaryResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.task_result.get_latest_qubit_task_result_summaries(
+            chip_id="chip_id",
+            task="task",
+        )
+        """
+        _response = self._raw_client.get_latest_qubit_task_result_summaries(
             chip_id=chip_id, task=task, request_options=request_options
         )
         return _response.data
@@ -434,6 +480,51 @@ class TaskResultClient:
         )
         """
         _response = self._raw_client.get_latest_coupling_task_results(
+            chip_id=chip_id, task=task, request_options=request_options
+        )
+        return _response.data
+
+    def get_latest_coupling_task_result_summaries(
+        self, *, chip_id: str, task: str, request_options: typing.Optional[RequestOptions] = None
+    ) -> LatestTaskResultSummaryResponse:
+        """
+        Get the latest task result of every coupling on a chip, as summaries.
+
+        Selects the same results as `/task-results/couplings/latest` but leaves out parameters,
+        notes, and artifact paths. Results are keyed by coupling ID (such as "0-1"); a coupling without a
+        result has a placeholder with status `pending`.
+
+        Parameters
+        ----------
+        chip_id : str
+            Chip ID
+
+        task : str
+            Task name
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        LatestTaskResultSummaryResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.task_result.get_latest_coupling_task_result_summaries(
+            chip_id="chip_id",
+            task="task",
+        )
+        """
+        _response = self._raw_client.get_latest_coupling_task_result_summaries(
             chip_id=chip_id, task=task, request_options=request_options
         )
         return _response.data
@@ -1151,6 +1242,59 @@ class AsyncTaskResultClient:
         )
         return _response.data
 
+    async def get_latest_qubit_task_result_summaries(
+        self, *, chip_id: str, task: str, request_options: typing.Optional[RequestOptions] = None
+    ) -> LatestTaskResultSummaryResponse:
+        """
+        Get the latest task result of every qubit on a chip, as summaries.
+
+        Selects the same results as `/task-results/qubits/latest` but leaves out parameters,
+        notes, and artifact paths. Results are keyed by qubit ID; a qubit without a
+        result has a placeholder with status `pending`.
+
+        Parameters
+        ----------
+        chip_id : str
+            Chip ID
+
+        task : str
+            Task name
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        LatestTaskResultSummaryResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.task_result.get_latest_qubit_task_result_summaries(
+                chip_id="chip_id",
+                task="task",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.get_latest_qubit_task_result_summaries(
+            chip_id=chip_id, task=task, request_options=request_options
+        )
+        return _response.data
+
     async def get_historical_qubit_task_results(
         self,
         *,
@@ -1393,6 +1537,59 @@ class AsyncTaskResultClient:
         asyncio.run(main())
         """
         _response = await self._raw_client.get_latest_coupling_task_results(
+            chip_id=chip_id, task=task, request_options=request_options
+        )
+        return _response.data
+
+    async def get_latest_coupling_task_result_summaries(
+        self, *, chip_id: str, task: str, request_options: typing.Optional[RequestOptions] = None
+    ) -> LatestTaskResultSummaryResponse:
+        """
+        Get the latest task result of every coupling on a chip, as summaries.
+
+        Selects the same results as `/task-results/couplings/latest` but leaves out parameters,
+        notes, and artifact paths. Results are keyed by coupling ID (such as "0-1"); a coupling without a
+        result has a placeholder with status `pending`.
+
+        Parameters
+        ----------
+        chip_id : str
+            Chip ID
+
+        task : str
+            Task name
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        LatestTaskResultSummaryResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.task_result.get_latest_coupling_task_result_summaries(
+                chip_id="chip_id",
+                task="task",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.get_latest_coupling_task_result_summaries(
             chip_id=chip_id, task=task, request_options=request_options
         )
         return _response.data

@@ -15,6 +15,10 @@ _WARNINGS = "Borderline quality warnings the task reported; empty for clean or o
 _REANALYZABLE = (
     "Whether the backend this result was measured on can re-analyze it (previews under /reanalysis)"
 )
+_FIGURE_COUNT = (
+    "Number of figures; each index below it names one under "
+    "/task-results/{task_id}/figures/{figure_index}"
+)
 
 
 class TaskResult(BaseModel):
@@ -52,6 +56,38 @@ class LatestTaskResultResponse(BaseModel):
     result: dict[str, TaskResult]
 
 
+class TaskResultSummary(BaseModel):
+    """Latest state of one qubit or coupling, without parameters, notes, or artifact paths.
+
+    Read the full result by ``task_id`` when it is opened.
+    """
+
+    task_id: str | None = None
+    execution_id: str | None = None
+    qid: str | None = None
+    name: str = ""
+    status: str = "pending"
+    message: str | None = None
+    output_parameter_names: list[str] | None = None
+    figure_count: int = Field(default=0, description=_FIGURE_COUNT)
+    start_at: datetime | None = None
+    end_at: datetime | None = None
+    elapsed_time: ElapsedTime = None
+    task_type: str | None = None
+    invocation: TaskInvocation | None = Field(
+        default=None, description=f"{_INVOCATION} Its settings are always left out."
+    )
+    warnings: list[TaskWarning] = Field(default_factory=list, description=_WARNINGS)
+    default_view: bool = True
+
+
+class LatestTaskResultSummaryResponse(BaseModel):
+    """Latest task result summaries keyed by qubit or coupling ID."""
+
+    task_name: str
+    result: dict[str, TaskResultSummary]
+
+
 class TaskHistoryResponse(BaseModel):
     """Response model for fetching task history."""
 
@@ -72,13 +108,7 @@ class TaskResultListItem(BaseModel):
     username: str = ""
     message: str = ""
     has_stack_trace: bool = False
-    figure_count: int = Field(
-        default=0,
-        description=(
-            "Number of figures; each index below it names one under "
-            "/task-results/{task_id}/figures/{figure_index}"
-        ),
-    )
+    figure_count: int = Field(default=0, description=_FIGURE_COUNT)
     source_task_id: str | None = None
     invocation: TaskInvocation | None = Field(default=None, description=_INVOCATION)
     warnings: list[TaskWarning] = Field(default_factory=list, description=_WARNINGS)

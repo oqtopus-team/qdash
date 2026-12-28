@@ -13,7 +13,7 @@ import type { CanvasThemeColors } from "@/components/canvas/useCanvasThemeColors
 import { taskTileLabel } from "@/components/ui/TaskTileStatus";
 import { useChipCanvasLayout } from "@/hooks/useChipCanvasLayout";
 import { useCouplingTaskResults } from "@/hooks/useCouplingTaskResults";
-import type { Task } from "@/schemas";
+import type { ChipTaskRow, ChipTaskRows } from "@/lib/utils/chipTaskRow";
 
 import type { CouplingGridProps } from "./CouplingGrid";
 import {
@@ -55,7 +55,7 @@ export function CouplingTaskCanvas({
     startAt,
     endAt,
   });
-  const taskResultMap = useMemo(() => data?.data?.result ?? {}, [data?.data?.result]);
+  const taskResultMap = useMemo<ChipTaskRows>(() => data?.data?.result ?? {}, [data?.data?.result]);
   const layout = useChipCanvasLayout(topologyId, gridSize, NO_QIDS);
 
   const couplings = useMemo(
@@ -93,7 +93,7 @@ export function CouplingTaskCanvas({
   const selectedId = selectedPair !== null ? (idByPair.get(selectedPair) ?? null) : null;
 
   const taskOf = useCallback(
-    (id: string): Task | null => taskResultMap[id] ?? null,
+    (id: string): ChipTaskRow | null => taskResultMap[id] ?? null,
     [taskResultMap],
   );
   const { isSelecting, selectedIds } = download;

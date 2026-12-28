@@ -15,6 +15,7 @@ from qdash.api.lib.project import ProjectContextDep
 from qdash.api.schemas.error import Detail, OperationErrorDetail
 from qdash.api.schemas.metrics import (
     ChipMetricsResponse,
+    MetricSeriesResponse,
     QubitMetricHistoryResponse,
 )
 from qdash.api.services.metrics_service import MetricsService
@@ -207,6 +208,78 @@ def get_coupling_metric_history(
 
     """
     return metrics_service.get_metric_history(
+        chip_id=chip_id,
+        qid=coupling_id,
+        project_id=ctx.project_id,
+        username=ctx.user.username,
+        metric=metric,
+        entity_type="coupling",
+        limit=limit,
+        within_days=within_days,
+    )
+
+
+@router.get(
+    "/chips/{chip_id}/qubits/{qid}/series",
+    summary="Get a compact qubit metric series",
+    response_model=MetricSeriesResponse,
+    response_model_exclude_none=True,
+    operation_id="getQubitMetricSeries",
+)
+def get_qubit_metric_series(
+    chip_id: str,
+    qid: str,
+    ctx: ProjectContextDep,
+    metrics_service: Annotated[MetricsService, Depends(get_metrics_service)],
+    metric: Annotated[str, Query(description="Metric name (e.g., t1, qubit_frequency)")],
+    limit: Annotated[
+        int | None, Query(description="Max number of task results read (None for unlimited)", ge=1)
+    ] = None,
+    within_days: Annotated[int | None, Query(description="Filter to last N days", ge=1)] = 30,
+) -> MetricSeriesResponse:
+    """Get the chart points of one metric for a qubit, newest first.
+
+    Returns the same points as `/chips/{chip_id}/qubits/{qid}/history` with the value,
+    its unit and uncertainty, the source task and execution, and the exclusion state, but
+    without task parameters.
+    """
+    return metrics_service.get_metric_series(
+        chip_id=chip_id,
+        qid=qid,
+        project_id=ctx.project_id,
+        username=ctx.user.username,
+        metric=metric,
+        entity_type="qubit",
+        limit=limit,
+        within_days=within_days,
+    )
+
+
+@router.get(
+    "/chips/{chip_id}/couplings/{coupling_id}/series",
+    summary="Get a compact coupling metric series",
+    response_model=MetricSeriesResponse,
+    response_model_exclude_none=True,
+    operation_id="getCouplingMetricSeries",
+)
+def get_coupling_metric_series(
+    chip_id: str,
+    coupling_id: str,
+    ctx: ProjectContextDep,
+    metrics_service: Annotated[MetricsService, Depends(get_metrics_service)],
+    metric: Annotated[str, Query(description="Metric name (e.g., zx90_gate_fidelity)")],
+    limit: Annotated[
+        int | None, Query(description="Max number of task results read (None for unlimited)", ge=1)
+    ] = None,
+    within_days: Annotated[int | None, Query(description="Filter to last N days", ge=1)] = 30,
+) -> MetricSeriesResponse:
+    """Get the chart points of one metric for a coupling, newest first.
+
+    Returns the same points as `/chips/{chip_id}/couplings/{coupling_id}/history` with the value,
+    its unit and uncertainty, the source task and execution, and the exclusion state, but
+    without task parameters. The `qid` field holds the coupling ID.
+    """
+    return metrics_service.get_metric_series(
         chip_id=chip_id,
         qid=coupling_id,
         project_id=ctx.project_id,

@@ -24,6 +24,7 @@ from qdash.api.schemas.flow import ExecuteFlowResponse
 from qdash.api.schemas.task_result import (
     DownloadFiguresAsZipRequest,
     LatestTaskResultResponse,
+    LatestTaskResultSummaryResponse,
     TaskHistoryResponse,
     TaskResultExcludeRequest,
     TaskResultExcludeResponse,
@@ -199,6 +200,28 @@ def get_latest_qubit_task_results(
 
 
 @router.get(
+    "/task-results/qubits/latest/summary",
+    summary="Get latest qubit task result summaries",
+    operation_id="getLatestQubitTaskResultSummaries",
+    response_model=LatestTaskResultSummaryResponse,
+    response_model_exclude_none=True,
+)
+def get_latest_qubit_task_result_summaries(
+    chip_id: Annotated[str, Query(description="Chip ID")],
+    task: Annotated[str, Query(description="Task name")],
+    ctx: ProjectContextDep,
+    service: TaskResultServiceDep,
+) -> LatestTaskResultSummaryResponse:
+    """Get the latest task result of every qubit on a chip, as summaries.
+
+    Selects the same results as `/task-results/qubits/latest` but leaves out parameters,
+    notes, and artifact paths. Results are keyed by qubit ID; a qubit without a
+    result has a placeholder with status `pending`.
+    """
+    return service.get_latest_result_summaries(ctx.project_id, chip_id, task, "qubit")
+
+
+@router.get(
     "/task-results/qubits/history",
     summary="Get historical qubit task results",
     operation_id="getHistoricalQubitTaskResults",
@@ -359,6 +382,28 @@ def get_latest_coupling_task_results(
         ctx.project_id,
     )
     return service.get_latest_results(ctx.project_id, chip_id, task, "coupling")
+
+
+@router.get(
+    "/task-results/couplings/latest/summary",
+    summary="Get latest coupling task result summaries",
+    operation_id="getLatestCouplingTaskResultSummaries",
+    response_model=LatestTaskResultSummaryResponse,
+    response_model_exclude_none=True,
+)
+def get_latest_coupling_task_result_summaries(
+    chip_id: Annotated[str, Query(description="Chip ID")],
+    task: Annotated[str, Query(description="Task name")],
+    ctx: ProjectContextDep,
+    service: TaskResultServiceDep,
+) -> LatestTaskResultSummaryResponse:
+    """Get the latest task result of every coupling on a chip, as summaries.
+
+    Selects the same results as `/task-results/couplings/latest` but leaves out parameters,
+    notes, and artifact paths. Results are keyed by coupling ID (such as "0-1"); a coupling without a
+    result has a placeholder with status `pending`.
+    """
+    return service.get_latest_result_summaries(ctx.project_id, chip_id, task, "coupling")
 
 
 @router.get(

@@ -418,6 +418,184 @@ export class MetricsClient {
     }
 
     /**
+     * Get the chart points of one metric for a qubit, newest first.
+     *
+     * Returns the same points as `/chips/{chip_id}/qubits/{qid}/history` with the value,
+     * its unit and uncertainty, the source task and execution, and the exclusion state, but
+     * without task parameters.
+     *
+     * @param {QDashApi.GetQubitMetricSeriesRequest} request
+     * @param {MetricsClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.metrics.getQubitMetricSeries({
+     *         chip_id: "chip_id",
+     *         qid: "qid",
+     *         metric: "metric"
+     *     })
+     */
+    public getQubitMetricSeries(
+        request: QDashApi.GetQubitMetricSeriesRequest,
+        requestOptions?: MetricsClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.MetricSeriesResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__getQubitMetricSeries(request, requestOptions));
+    }
+
+    private async __getQubitMetricSeries(
+        request: QDashApi.GetQubitMetricSeriesRequest,
+        requestOptions?: MetricsClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.MetricSeriesResponse>> {
+        const { chip_id: chipId, qid, metric, limit, within_days: withinDays } = request;
+        const _queryParams: Record<string, unknown> = {
+            metric,
+            limit,
+            within_days: withinDays,
+        };
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                `metrics/chips/${core.url.encodePathParam(chipId, errors.ApiError)}/qubits/${core.url.encodePathParam(qid, errors.ApiError)}/series`,
+            ),
+            method: "GET",
+            headers: _headers,
+            queryString: core.url
+                .queryBuilder()
+                .addMany(_queryParams)
+                .mergeAdditional(requestOptions?.queryParams)
+                .build(),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return { data: _response.body as QDashApi.MetricSeriesResponse, rawResponse: _response.rawResponse };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(
+            _response.error,
+            _response.rawResponse,
+            "GET",
+            "/metrics/chips/{chip_id}/qubits/{qid}/series",
+        );
+    }
+
+    /**
+     * Get the chart points of one metric for a coupling, newest first.
+     *
+     * Returns the same points as `/chips/{chip_id}/couplings/{coupling_id}/history` with the value,
+     * its unit and uncertainty, the source task and execution, and the exclusion state, but
+     * without task parameters. The `qid` field holds the coupling ID.
+     *
+     * @param {QDashApi.GetCouplingMetricSeriesRequest} request
+     * @param {MetricsClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.metrics.getCouplingMetricSeries({
+     *         chip_id: "chip_id",
+     *         coupling_id: "coupling_id",
+     *         metric: "metric"
+     *     })
+     */
+    public getCouplingMetricSeries(
+        request: QDashApi.GetCouplingMetricSeriesRequest,
+        requestOptions?: MetricsClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.MetricSeriesResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__getCouplingMetricSeries(request, requestOptions));
+    }
+
+    private async __getCouplingMetricSeries(
+        request: QDashApi.GetCouplingMetricSeriesRequest,
+        requestOptions?: MetricsClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.MetricSeriesResponse>> {
+        const { chip_id: chipId, coupling_id: couplingId, metric, limit, within_days: withinDays } = request;
+        const _queryParams: Record<string, unknown> = {
+            metric,
+            limit,
+            within_days: withinDays,
+        };
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                `metrics/chips/${core.url.encodePathParam(chipId, errors.ApiError)}/couplings/${core.url.encodePathParam(couplingId, errors.ApiError)}/series`,
+            ),
+            method: "GET",
+            headers: _headers,
+            queryString: core.url
+                .queryBuilder()
+                .addMany(_queryParams)
+                .mergeAdditional(requestOptions?.queryParams)
+                .build(),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return { data: _response.body as QDashApi.MetricSeriesResponse, rawResponse: _response.rawResponse };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(
+            _response.error,
+            _response.rawResponse,
+            "GET",
+            "/metrics/chips/{chip_id}/couplings/{coupling_id}/series",
+        );
+    }
+
+    /**
      * Download chip metrics as a PDF report.
      *
      * Generates a comprehensive PDF report containing:

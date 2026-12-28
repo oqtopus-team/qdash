@@ -1,11 +1,11 @@
 import { useMemo, useState } from "react";
 
-import type { Task } from "@/schemas";
-
 import { downloadFiguresAsZip } from "@/client/task-result/task-result";
 import type { DownloadItemCounts, DownloadOptions } from "@/features/chip/DownloadConfirmModal";
+import { carriedFiles, useTaskFiles } from "@/features/chip/useTaskFiles";
 import { useToast } from "@/components/ui/Toast";
 import { getApiErrorMessage, parseBlobErrorBody } from "@/lib/utils/apiError";
+import { type ChipTaskRow, type ChipTaskRows, detailTaskId } from "@/lib/utils/chipTaskRow";
 import { saveBlob } from "@/lib/utils/download";
 
 const DEFAULT_DOWNLOAD_OPTIONS: DownloadOptions = {
@@ -14,23 +14,19 @@ const DEFAULT_DOWNLOAD_OPTIONS: DownloadOptions = {
   rawData: true,
 };
 
-function toPathList(paths: string[] | string | null | undefined): string[] {
-  if (!paths) return [];
-  return Array.isArray(paths) ? paths : [paths];
-}
-
-/** Whether a task result has any figure, JSON figure, or raw data file to download. */
-export function hasDownloadableArtifacts(task: Task | null | undefined): boolean {
-  return Boolean(
-    toPathList(task?.figure_path).length ||
-    toPathList(task?.json_figure_path).length ||
-    toPathList(task?.raw_data_path).length,
-  );
+/**
+ * Whether a task result has any figure, JSON figure, or raw data file to download. A summary does
+ * not tell whether its result has raw data, so every summary of a real result counts.
+ */
+export function hasDownloadableArtifacts(task: ChipTaskRow | null | undefined): boolean {
+  if (!task) return false;
+  if (detailTaskId(task) !== null) return true;
+  return Object.values(carriedFiles(task)).some((paths) => paths.length > 0);
 }
 
 interface UseGridArtifactDownloadOptions {
   /** Task results of the grid, keyed by the IDs used for selection. */
-  tasksById: Readonly<Record<string, Task | undefined>>;
+  tasksById: ChipTaskRows;
   /** IDs that "Select all" selects: the displayed targets with downloadable artifacts. */
   downloadableIds: readonly string[];
   /** Name of the ZIP archive. */
@@ -40,7 +36,8 @@ interface UseGridArtifactDownloadOptions {
 /**
  * Selection and ZIP download of task artifacts from a chip grid.
  *
- * A failed download keeps the dialog, options, and selection so it can be retried.
+ * The paths of results read as summaries are loaded once the confirmation dialog opens. A failed
+ * download keeps the dialog, options, and selection so it can be retried.
  */
 export function useGridArtifactDownload({
   tasksById,
@@ -54,16 +51,33 @@ export function useGridArtifactDownload({
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const [options, setOptions] = useState<DownloadOptions>(DEFAULT_DOWNLOAD_OPTIONS);
 
+  const selectedRows = useMemo(
+    () => [...selectedIds].flatMap((id) => tasksById[id] ?? []),
+    [selectedIds, tasksById],
+  );
+  const {
+    files,
+    pendingCount,
+    failedCount,
+    refresh: refreshFiles,
+  } = useTaskFiles(selectedRows, isConfirmOpen);
+
   const counts = useMemo(() => {
     const result: DownloadItemCounts = { figureImages: 0, jsonFigures: 0, rawData: 0 };
-    selectedIds.forEach((id) => {
-      const task = tasksById[id];
-      result.figureImages += toPathList(task?.figure_path).length;
-      result.jsonFigures += toPathList(task?.json_figure_path).length;
-      result.rawData += toPathList(task?.raw_data_path).length;
-    });
+    for (const { figureImages, jsonFigures, rawData } of files) {
+      result.figureImages += figureImages.length;
+      result.jsonFigures += jsonFigures.length;
+      result.rawData += rawData.length;
+    }
     return result;
-  }, [selectedIds, tasksById]);
+  }, [files]);
+
+  const openConfirm = () => {
+    // A task still running the last time may have written files since, without its row changing.
+    refreshFiles();
+    setIsConfirmOpen(true);
+  };
+  const closeConfirm = () => setIsConfirmOpen(false);
 
   const toggle = (id: string) => {
     setSelectedIds((prev) => {
@@ -91,17 +105,14 @@ export function useGridArtifactDownload({
   };
 
   const download = async () => {
-    if (selectedIds.size === 0) return;
+    // An archive of the paths known so far would silently miss files.
+    if (pendingCount > 0) return;
 
-    const paths: string[] = [];
-    selectedIds.forEach((id) => {
-      const task = tasksById[id];
-      if (!task) return;
-      if (options.figureImages) paths.push(...toPathList(task.figure_path));
-      if (options.jsonFigures) paths.push(...toPathList(task.json_figure_path));
-      if (options.rawData) paths.push(...toPathList(task.raw_data_path));
-    });
-
+    const paths = files.flatMap(({ figureImages, jsonFigures, rawData }) => [
+      ...(options.figureImages ? figureImages : []),
+      ...(options.jsonFigures ? jsonFigures : []),
+      ...(options.rawData ? rawData : []),
+    ]);
     if (paths.length === 0) return;
 
     setIsDownloading(true);
@@ -112,7 +123,7 @@ export function useGridArtifactDownload({
       );
       saveBlob(response.data as Blob, zipFilename);
 
-      setIsConfirmOpen(false);
+      closeConfirm();
       cancel();
     } catch (error) {
       // Keep the dialog, options and selection so the download can be retried.
@@ -130,7 +141,13 @@ export function useGridArtifactDownload({
     availableCount: downloadableIds.length,
     isDownloading,
     isConfirmOpen,
-    setIsConfirmOpen,
+    openConfirm,
+    closeConfirm,
+    /** Selected results whose files are still being looked up, while the dialog is open. */
+    pendingCount,
+    /** Selected results whose files could not be looked up; a download leaves them out. */
+    failedCount,
+    refreshFiles,
     options,
     setOptions,
     counts,
