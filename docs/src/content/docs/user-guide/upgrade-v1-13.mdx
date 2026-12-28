@@ -36,15 +36,17 @@ builds into `deploy/compose.build.yaml`, and runs automatic MongoDB startup migr
 
    Startup migrations in v1.13.0 are irreversible. Copy the active MongoDB data directory before
    pulling the release (`./mongo_data/data/db` by default in v1.12.x when `MONGO_DATA_PATH` is
-   unset):
+   unset). Linux Docker hosts write MongoDB files under container UID `999`, so run the copy with
+   `sudo`:
 
    ```bash
    mkdir -p backups
-   cp -a ./mongo_data/data/db "backups/mongo_$(date +%Y%m%d_%H%M%S)"
+   sudo cp -a ./mongo_data/data/db "backups/mongo_$(date +%Y%m%d_%H%M%S)"
    ```
 
-   If `MONGO_DATA_PATH` is set in `.env`, copy that directory instead. Use `sudo cp -a` if
-   container file ownership blocks the copy.
+   If `MONGO_DATA_PATH` is set in `.env`, copy that directory instead. Plain `cp -a` without `sudo`
+   works on macOS and rootless Docker; on hosts without `sudo`, copy the directory using a
+   `docker run --rm` container that mounts the MongoDB directory and `./backups`.
 
 3. **Pull v1.13.0**
 
@@ -53,10 +55,10 @@ builds into `deploy/compose.build.yaml`, and runs automatic MongoDB startup migr
    git pull --ff-only
    ```
 
-4. **Run the read-only upgrade check**
+4. **Check and auto-fix `.env`**
 
-   Inspect `.env`, host data directories, `config/`, and `compose.override.yaml` without modifying
-   any files (variable values are never printed):
+   Inspect `.env`, host data directories, `config/`, and `compose.override.yaml` in read-only mode
+   first (variable values are never printed):
 
    ```bash
    bash scripts/check-upgrade.sh
@@ -64,9 +66,30 @@ builds into `deploy/compose.build.yaml`, and runs automatic MongoDB startup migr
    mise run check-upgrade
    ```
 
-   Fix every `[ERROR]` item reported. Common items for v1.12.x Qubex deployments:
-   - Unmigrated legacy directories (`./mongo_data`, `./postgres_data`, `./calib_data`,
-     `./config.local`, `./config/qubex-config`) — handled in Step 5.
+   To apply safe, mechanical `.env` updates automatically—renaming deprecated variables such as
+   `UI_PORT` to `QDASH_PORT` and `CONFIG_PATH` to `QUBEX_CONFIG_PATH`, and removing unused or
+   retired variables—preview the changes with `--fix --dry-run`, then run `--fix`. Before rewriting
+   `.env`, `--fix` saves a backup (`.env.bak` or a timestamped copy) and reruns the full check
+   afterward:
+
+   ```bash
+   bash scripts/check-upgrade.sh --fix --dry-run
+   bash scripts/check-upgrade.sh --fix
+   # or with mise:
+   mise run check-upgrade -- --fix --dry-run
+   mise run check-upgrade -- --fix
+   ```
+
+   Items requiring operator judgment remain manual: Slack credentials and targets
+   (`SLACK_BOT_TOKEN`, `SLACK_CHANNEL_ID`, `SLACK_AGENT_CHANNEL_ID`, `SLACK_WEBHOOK_URL`),
+   `compose.override.yaml`, `COMPOSE_FILE`, `workflow.yaml` settings, and host directory moves.
+   Retired Slack variables that carry no active credentials (`SLACK_FORUM_CHANNEL_ID`,
+   `SLACK_FORUM_NOTIFICATION`, `SLACK_AGENT_NOTIFICATION`, `SLACK_APP_TOKEN`) are removed
+   automatically by `--fix`.
+
+   Fix every remaining `[ERROR]` item reported. Common items for v1.12.x Qubex deployments:
+   - Unmigrated legacy directories (`./mongo_data/data/db`, `./postgres_data`, `./calib_data`,
+     `./config/qubex-config`, `./config.local`) — handled in Step 5.
    - `COMPOSE_FILE` set without `deploy/compose.build.yaml` — add `deploy/compose.build.yaml` right
      after `compose.yaml`.
    - `compose.override.yaml` referencing removed `src/qdash/api/Dockerfile`,
@@ -77,8 +100,21 @@ builds into `deploy/compose.build.yaml`, and runs automatic MongoDB startup migr
 
 5. **Migrate legacy host directories to `./data/` and `./config.d/`**
 
-   Preview the moves first, then execute them (for example, `./mongo_data/data/db` moves to
-   `./data/mongo/db`):
+   v1.13.0 changes five default host directory paths:
+
+   | Previous default | v1.13.0 default | Env variable |
+   | --- | --- | --- |
+   | `./mongo_data/data/db` | `./data/mongo/db` | `MONGO_DATA_PATH` |
+   | `./postgres_data` | `./data/postgres` | `POSTGRES_DATA_PATH` |
+   | `./calib_data` | `./data/calib` | `CALIB_DATA_PATH` |
+   | `./config/qubex-config` | `./data/plugins/qubex` | `QUBEX_CONFIG_PATH` |
+   | `./config.local` | `./config.d` | `QDASH_CONFIG_OVERRIDE_DIR` |
+
+   `check-upgrade.sh --fix` only updates `.env` (renaming deprecated variables and removing
+   retired ones) and does **not** move directories.
+   Move legacy default paths (such as `./config/qubex-config`) to the recommended directories with
+   `scripts/migrate-layout.sh`—preview first, then execute. Custom paths outside the legacy
+   defaults stay unchanged unless you relocate them manually:
 
    ```bash
    bash scripts/migrate-layout.sh --dry-run
@@ -159,9 +195,12 @@ its own `mongod` (`data/mongo/qdash-mongod.json`), generated credentials
 1. Stop the stack with `./scripts/compose.sh --profile tunnel down` (or
    `mise run compose -- --profile tunnel down`).
 2. Check out the previous tag (for example `git checkout v1.12.3`).
-3. Restore the MongoDB directory you backed up in Step 2 (if you ran `migrate-layout.sh`, move
-   migrated directories back to their previous paths first, and if the script rewrote `.env`,
-   restore the backup file it printed—`.env.bak` or a timestamped copy—to `.env`).
+3. Restore the MongoDB directory you backed up in Step 2, using `sudo cp -a` or `sudo mv` if
+   container UID ownership requires it. If you ran `migrate-layout.sh`, move migrated directories
+   back to their previous paths first. If `check-upgrade.sh --fix` or `migrate-layout.sh` rewrote
+   `.env`, restore the backup created **before the first upgrade edit** to `.env`—typically
+   `.env.bak`, or the first backup path printed if `.env.bak` already existed beforehand (when
+   both scripts rewrite `.env`, the second writes a timestamped backup of the intermediate file).
 4. Start the previous release with `task deploy`.
 
 </Collapsible>

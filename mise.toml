@@ -111,7 +111,7 @@ description = "Rebuild and restart the workflow worker, with the services it dep
 run = "./scripts/compose.sh up -d --build --force-recreate user-flow-worker"
 
 [tasks.check-upgrade]
-description = "Check .env, data directories, and configuration for changes an upgrade needs (read-only)"
+description = "Check .env, data directories, and configuration for changes an upgrade needs; read-only unless -- --fix"
 run = "bash scripts/check-upgrade.sh"
 
 [tasks.migrate-layout]
