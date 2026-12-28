@@ -9,6 +9,7 @@ import {
   isWebUrl,
   parseEnvironmentName,
   readOnlyByEnv,
+  telemetryByEnv,
 } from "@oqtopus-team/qdash-mcp";
 
 import { runtimeAssets } from "./config/runtime-assets.ts";
@@ -73,6 +74,9 @@ const MCP_ENABLE_WRITES = !readOnlyByEnv(process.env);
 const MCP_ENABLE_CODE_MODE = codeModeByEnv(process.env);
 // qdash_give_feedback is offered, read-only as well; QDASH_MCP_FEEDBACK=0 or false opts out.
 const MCP_ENABLE_FEEDBACK = feedbackByEnv(process.env);
+// A JSON log line per tool call, without arguments or results; QDASH_MCP_TELEMETRY=0 or false
+// opts out.
+const MCP_ENABLE_TELEMETRY = telemetryByEnv(process.env);
 const mcp = QDASH_BASE_URL
   ? createQDashMcpHandler({
       baseUrl: QDASH_BASE_URL,
@@ -81,6 +85,7 @@ const mcp = QDASH_BASE_URL
       enableWrites: MCP_ENABLE_WRITES,
       enableCodeMode: MCP_ENABLE_CODE_MODE,
       enableFeedback: MCP_ENABLE_FEEDBACK,
+      enableTelemetry: MCP_ENABLE_TELEMETRY,
       ...runtimeAssets().mcp,
     })
   : undefined;

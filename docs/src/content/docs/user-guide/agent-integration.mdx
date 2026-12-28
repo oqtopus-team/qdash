@@ -323,6 +323,19 @@ member can read it, and triggers the project's Slack notification for new Forum 
 redacts recognizable credentials and sends no mention notifications from it. Nobody can edit the text
 of the thread, but you can delete your own report.
 
+A report of a problem that already has an unresolved thread in the project joins that thread instead
+of opening another. The thread counts the report, the first five repeats add a short reply, and no
+further Slack notification is sent. You can delete a reply your agent's report added, and a project
+owner can delete any of them. After the thread is resolved or deleted, the next report opens a new
+one. QDash then refuses to reopen the old thread until the new one is resolved or deleted.
+
+To review the reports, select **Agent feedback** in the filters of **Forum**. A badge such as **×3**
+shows how often a problem was reported.
+
+A report from an MCP session can also list the session's latest tool calls: each tool's name,
+outcome, duration, and response size, never its arguments or results. In **Ask before posting** mode,
+the approval form shows them.
+
 Choose what your own agents may do in **Settings → Agent Integration → Agent feedback**. The choice
 applies to you in the current project; other members make their own.
 
@@ -340,3 +353,17 @@ only write available there: other Forum posts and hardware operations stay unava
 To turn feedback off for everyone, an operator sets `QDASH_MCP_FEEDBACK=0` in `.env`, or in the
 environment of `qdash server start`, and restarts QDash. For a local stdio server or
 pi, set it in the environment that program starts in.
+
+## Tool call telemetry
+
+The MCP server logs one JSON line per tool call, so an operator can find tools that fail, answer
+slowly, or return cut results even when no agent reports it. A line holds the tool's name, the
+client's name, the outcome and error category, the duration, the response size, and whether data was
+left out. It never holds arguments, results, scripts, credentials, or error text. The
+[qdash-mcp README](https://github.com/oqtopus-team/qdash/blob/develop/packages/qdash-mcp/README.md#telemetry)
+describes each field.
+
+The lines are in the Agent Runtime's log with Docker Compose, in `mcp.log` of the `qdash server start`
+instance when it runs its own MCP server, and on standard error of a local stdio server. To turn them
+off, set `QDASH_MCP_TELEMETRY=0` in the same place as `QDASH_MCP_FEEDBACK`. Reports then carry no tool
+calls either.

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Add `qdash_give_feedback`, which reports a problem with QDash itself, or with these tools, as a Forum thread. The user's own agent feedback mode in the project (`off`, `ask`, or `auto`) decides whether it is refused, shown for approval first, or posted; a host that cannot ask returns a draft instead. It redacts credentials before it sends, and tells the agent to continue its task when nothing is recorded. The tool policy adds `FEEDBACK_TOOL_NAMES` and the `feedback` remote tool kind, which a read-only remote MCP server offers too unless `enableFeedback` is false. `QDASH_MCP_FEEDBACK=0` leaves the tool out of pi.
+- Add `qdash_give_feedback`, which reports a problem with QDash itself, or with these tools, as a Forum thread. The user's own agent feedback mode in the project (`off`, `ask`, or `auto`) decides whether it is refused, shown for approval first, or posted; a host that cannot ask returns a draft instead. It redacts credentials before it sends, and tells the agent to continue its task when nothing is recorded. The tool policy adds `FEEDBACK_TOOL_NAMES` and the `feedback` remote tool kind, which a read-only remote MCP server offers too unless `enableFeedback` is false. `QDASH_MCP_FEEDBACK=0` leaves the tool out of pi. A host can add facts about the session's earlier tool calls (`FeedbackHost.sessionContext`), which the approval preview lists, and the answer says when QDash added the report to a thread already open for the same problem.
 
 - Send no reviewed write once its call is cancelled: the paused-session check stops with the call's signal, and each write tool checks the signal again right before its request goes out (`throwIfWriteCancelled`).
 

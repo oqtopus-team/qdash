@@ -4394,7 +4394,10 @@ const updateAgentFeedbackPolicy = (
     }
 
 /**
- * Open a forum thread, authored by QDash, for product feedback an agent reports.
+ * Record product feedback an agent reports as a forum thread authored by QDash.
+ *
+ * A report of a problem that already has an unresolved thread is added to that thread instead
+ * (`deduplicated`), without another notification.
  * @summary Record agent feedback as a forum thread
  */
 const createAgentFeedback = (

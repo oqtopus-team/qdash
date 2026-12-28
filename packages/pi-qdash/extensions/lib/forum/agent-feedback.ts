@@ -2,7 +2,7 @@
  * How `qdash_give_feedback` works, whatever host runs it. The user's own mode in the project,
  * read from QDash for every call, decides:
  *
- * - `off`: the call is refused;
+ * - `off`: nothing is sent, and the agent is told so;
  * - `ask`: the user approves the redacted report first. A host that cannot ask gets the report
  *   back as a draft to post by hand, and nothing is sent;
  * - `auto`: the report is sent.
@@ -66,6 +66,8 @@ export interface FeedbackHost {
   readonly clientName?: string;
   /** The version of the QDash MCP server that ran the tool. */
   readonly mcpVersion?: string;
+  /** The session's tool calls before the report: facts about them, no arguments or results. */
+  readonly sessionContext?: QDashApi.AgentFeedbackSessionContext;
   /** Show `preview` to the user and resolve with whether they approved it; absent when the host cannot ask. */
   approve?(preview: string, signal?: AbortSignal): Promise<boolean>;
   /** Why the host sends no more reports, or undefined while it does. */
@@ -74,6 +76,8 @@ export interface FeedbackHost {
   onSend?(): void;
   /** Called when QDash refused the report `onSend` announced, so nothing was recorded. */
   onRefused?(): void;
+  /** Called when the call ends without an error and without a recorded report, with the reason. */
+  onNotRecorded?(reason: "not_approved" | "rate_limited" | "forbidden" | { readonly error: unknown }): void;
 }
 
 export interface FeedbackParams {
@@ -121,6 +125,7 @@ export function feedbackRequest(
     ...(clientName ? { client_name: clientName } : {}),
     ...(mcpVersion ? { mcp_version: mcpVersion } : {}),
     environment: clean(typeof host === "string" ? host : DEFAULT_HOST_NAME, FEEDBACK_LIMITS.environment.max),
+    ...(source?.sessionContext ? { session_context: source.sessionContext } : {}),
   };
 }
 
@@ -142,11 +147,12 @@ export function feedbackSkippedMessage(reason: string): string {
 }
 
 /**
- * Why QDash could not take the feedback now (a rate limit, a server error, a timeout, or no
- * connection), or undefined for an error the caller should see, such as invalid arguments.
+ * Why QDash did not take the feedback (not allowed, a rate limit, a server error, a timeout, or
+ * no connection), or undefined for an error the caller should see, such as invalid arguments.
  */
 export function feedbackUnavailableReason(error: unknown): string | undefined {
   const status = statusCodeOrStatus(error);
+  if (status === 403) return "QDash does not allow it for this user in this project";
   if (status === 429) return "QDash's feedback limit is reached";
   if (error instanceof QDashTransportError || (status !== undefined && (status >= 500 || status === 408))) {
     return "QDash did not confirm it";
@@ -167,6 +173,22 @@ function reportText(request: QDashApi.AgentFeedbackCreate): string {
   ].join("\n");
 }
 
+/** The session's calls as the user reviews them, one per line. */
+function sessionText({ recent_calls: calls }: QDashApi.AgentFeedbackSessionContext): string {
+  const lines = calls.map((call) => {
+    const script = call.source === "code_mode" ? " (from a Code Mode script)" : "";
+    const retries = call.retry_count ?? 0;
+    return `- ${call.tool}${script}: ${[
+      call.error_code ? `${call.outcome} (${call.error_code})` : call.outcome,
+      `${call.duration_ms} ms`,
+      `${call.response_bytes} bytes`,
+      ...(typeof call.truncated === "boolean" ? [call.truncated ? "truncated" : "not truncated"] : []),
+      ...(retries > 0 ? [`after ${retries} failed`] : []),
+    ].join(", ")}`;
+  });
+  return ["Your agent's latest QDash tool calls, sent without arguments or results:", ...lines].join("\n");
+}
+
 /** What the user approves: the report, what is sent with it, and what posting it does. */
 export function feedbackPreview(request: QDashApi.AgentFeedbackCreate): string {
   const client = [request.client_name, request.environment, request.mcp_version].filter(Boolean).join(", ");
@@ -175,8 +197,9 @@ export function feedbackPreview(request: QDashApi.AgentFeedbackCreate): string {
     "",
     reportText(request),
     "",
+    ...(request.session_context ? [sessionText(request.session_context), ""] : []),
     `The thread also shows your username and the client (${client}).`,
-    "Posting opens a thread in this project's Forum, which every project member can read, and triggers the project's Slack notification for new Forum threads.",
+    "Posting opens a thread in this project's Forum, which every project member can read, and triggers the project's Slack notification for new Forum threads. If the same problem already has an open thread, the report is added there instead.",
   ].join("\n");
 }
 
@@ -244,7 +267,13 @@ export async function giveFeedback(
 ): Promise<FeedbackOutcome> {
   const ctx = hostContext as FeedbackContext | undefined;
   const host = ctx?.[HOST_FEEDBACK_KEY];
-  const skipped = (reason: string): FeedbackOutcome => ({ kind: "skipped", text: feedbackSkippedMessage(reason) });
+  const skipped = (
+    text: string,
+    reason: Parameters<NonNullable<FeedbackHost["onNotRecorded"]>>[0],
+  ): FeedbackOutcome => {
+    host?.onNotRecorded?.(reason);
+    return { kind: "skipped", text: feedbackSkippedMessage(text) };
+  };
   if (!feedbackByEnv(process.env)) {
     throw new Error(`${FEEDBACK_TOOL_NAME} is turned off (${FEEDBACK_ENV}). Continue your task without it.`);
   }
@@ -252,25 +281,24 @@ export async function giveFeedback(
   let sent = false;
   try {
     const { mode } = await client.getAgentFeedbackPolicy(FEEDBACK_TIMEOUT_SECONDS);
-    if (mode === "off") {
-      throw new Error(
-        `${FEEDBACK_TOOL_NAME} is turned off for this user in this project. Continue your task without it.`,
-      );
-    }
+    if (mode === "off") return skipped("feedback is turned off for this user in this project", "forbidden");
     // Again: the first request may have signed in, and its token is a secret now.
     const request = feedbackRequest(params, client.secrets, ctx);
     requireCompleteReport(request);
     if (mode === "ask") {
       const approve = approver(toolCallId, ctx, signal);
-      if (!approve) return { kind: "draft", text: feedbackDraft(request) };
+      if (!approve) {
+        host?.onNotRecorded?.("not_approved");
+        return { kind: "draft", text: feedbackDraft(request) };
+      }
       // Asked only about a report that can still be sent.
       const limit = host?.limitReached?.();
-      if (limit) return skipped(limit);
-      if (!(await approve(feedbackPreview(request)))) return skipped("the user did not approve it");
+      if (limit) return skipped(limit, "rate_limited");
+      if (!(await approve(feedbackPreview(request)))) return skipped("the user did not approve it", "not_approved");
     }
     throwIfWriteCancelled(signal, FEEDBACK_TOOL_NAME);
     const limit = host?.limitReached?.();
-    if (limit) return skipped(limit);
+    if (limit) return skipped(limit, "rate_limited");
     sent = true;
     host?.onSend?.();
     const response = await client.createAgentFeedback(
@@ -284,6 +312,6 @@ export async function giveFeedback(
     if (sent && status !== undefined && status >= 400 && status < 500) host?.onRefused?.();
     const reason = signal?.aborted ? undefined : feedbackUnavailableReason(error);
     if (reason === undefined) throw error;
-    return skipped(reason);
+    return skipped(reason, { error });
   }
 }

@@ -7,16 +7,21 @@
  * Either way the instance works with any MCP transport, so tests can connect it in memory.
  */
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { Protocol, type RequestHandlerExtra } from "@modelcontextprotocol/sdk/shared/protocol.js";
 import {
   CallToolRequestSchema,
   ErrorCode,
   GetPromptRequestSchema,
+  isTaskAugmentedRequestParams,
   ListPromptsRequestSchema,
   ListResourcesRequestSchema,
   ListToolsRequestSchema,
   McpError,
   ReadResourceRequestSchema,
+  type CallToolResult,
   type Resource,
+  type ServerNotification,
+  type ServerRequest,
 } from "@modelcontextprotocol/sdk/types.js";
 import type { QDashConnection } from "@oqtopus-team/pi-qdash/extensions/lib/connection/qdash-connection.ts";
 import { isFeedbackTool } from "@oqtopus-team/pi-qdash/extensions/lib/policy/tool-policy.ts";
@@ -34,6 +39,13 @@ import type { SkillResources } from "./resources.ts";
 import { SKILL_ENTRY_URI_PREFIX, SKILL_RESULT_FIELDS, SKILLS_EXTENSION } from "./skill-entries.ts";
 import { elicitationApprover } from "./elicitation.ts";
 import { createFeedbackSession, feedbackTurnedOff } from "./feedback.ts";
+import {
+  contentBytes,
+  createToolCallTelemetry,
+  REFUSED_TOOL,
+  type ToolCallErrorCode,
+  type ToolCallObserver,
+} from "./telemetry.ts";
 import type { RemoteToolCatalog } from "./tools.ts";
 
 const SERVER_NAME = "qdash";
@@ -44,6 +56,10 @@ const RESOURCE_NOT_FOUND = -32002;
 
 // Params are checked by the handlers: the SDK would report a schema mismatch as an internal
 // error, not as invalid params.
+const AnyToolCallSchema = z.object({
+  method: z.literal("tools/call"),
+  params: z.unknown().optional(),
+});
 const ListSkillsRequestSchema = z.object({
   method: z.literal("skills/list"),
   params: z.looseObject({ cursor: z.unknown().optional() }).optional(),
@@ -127,13 +143,27 @@ export interface McpToolBinding {
   readonly environment?: string;
   /** The project the caller selected, shown to the client. */
   readonly projectId?: string;
-  /** Where call outcomes are logged: the tool name and outcome only. */
+  /** Where call outcomes are logged: facts about a call, never its arguments or result. */
   log(message: string): void;
+  /**
+   * Where the JSON line of a call goes (default `log`). It holds no secret but what the client's
+   * name may, which `scrub` already removed: replacing text in the line would break its numbers.
+   */
+  logEvent?(line: string): void;
+  /** Log a JSON line per tool call and remember the session's latest calls (default true). */
+  readonly enableTelemetry?: boolean;
+  /** Whether this instance serves a whole client session, not a single request (default true). */
+  readonly session?: boolean;
   /** How often a wait reports that it still waits (default 15 s). */
   readonly waitProgressMs?: number;
   /** How long the user has to answer an approval (default 10 minutes). */
   readonly approvalTimeoutMs?: number;
 }
+
+/** The SDK server's method, protected there, that refuses a task the server does not support. */
+const TASK_SUPPORT_CHECK = "assertTaskHandlerCapability";
+
+type ToolCallExtra = RequestHandlerExtra<ServerRequest, ServerNotification>;
 
 /** Offer `catalog`'s tools on `mcp`, run as `binding`; every other name is refused. */
 export function registerMcpTools(
@@ -141,13 +171,103 @@ export function registerMcpTools(
   catalog: RemoteToolCatalog,
   binding: McpToolBinding,
 ): void {
-  const feedback = createFeedbackSession(() => mcp.server.getClientVersion());
+  const telemetry =
+    binding.enableTelemetry !== false
+      ? createToolCallTelemetry({
+          log: (line) => (binding.logEvent ?? binding.log)(line),
+          scrub: binding.scrub,
+          clientName: () => mcp.server.getClientVersion()?.name,
+          session: binding.session !== false,
+        })
+      : undefined;
+  const feedback = createFeedbackSession(
+    () => mcp.server.getClientVersion(),
+    () => telemetry?.sessionContext(),
+  );
   mcp.server.setRequestHandler(ListToolsRequestSchema, async () => {
     const hidden = catalog.enableFeedback && (await feedbackTurnedOff(binding.connect));
     return { tools: catalog.tools.filter(({ name }) => !(hidden && isFeedbackTool(name))) };
   });
-  mcp.server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
+  /** Start recording a call of the tool the client named, if it is one of the server's. */
+  const recordCall = (requested: unknown) => {
     const started = Date.now();
+    // Tool names are the server's own or refused; arguments and results are never logged.
+    const known = typeof requested === "string" && catalog.has(requested);
+    const name = known ? requested : REFUSED_TOOL;
+    let failure: ToolCallErrorCode | undefined;
+    let truncated: boolean | null = null;
+    const observer: ToolCallObserver = {
+      failed: (code) => {
+        failure = code;
+      },
+      truncated: (value) => {
+        truncated = value;
+      },
+      nested: (facts) => telemetry?.nestedCall(facts),
+    };
+    const ended = (result?: CallToolResult) => {
+      const durationMs = Date.now() - started;
+      if (!result || result.isError) failure ??= "internal_error";
+      binding.log(`[qdash-mcp] tools/call ${name} ${failure ? "error" : "ok"} ${durationMs}ms`);
+      if (!telemetry) return;
+      telemetry.call(
+        {
+          tool: name,
+          ...(failure ? { errorCode: failure } : {}),
+          durationMs,
+          responseBytes: result ? contentBytes(result) : 0,
+          truncated: failure ? null : truncated,
+        },
+        // A report describes the calls that led to it, not itself.
+        { remember: !(typeof requested === "string" && isFeedbackTool(requested)) },
+      );
+    };
+    return { observer, ended };
+  };
+  // The SDK refuses a call that asks for a task before any handler sees it. That check is made in
+  // the handler instead, so the call is recorded and gets the same answer.
+  const sdkCheck: unknown = Reflect.get(mcp.server, TASK_SUPPORT_CHECK);
+  if (typeof sdkCheck !== "function") {
+    throw new Error(`The MCP SDK's server has no ${TASK_SUPPORT_CHECK}`);
+  }
+  const assertTaskSupport = (method: string): void => {
+    sdkCheck.call(mcp.server, method);
+  };
+  Object.defineProperty(mcp.server, TASK_SUPPORT_CHECK, {
+    configurable: true,
+    value: (method: string) => {
+      if (method !== "tools/call") assertTaskSupport(method);
+    },
+  });
+  // Registered below the SDK's `Server`, which answers a malformed call before any handler sees it.
+  // The result needs none of that class's checks: the catalog builds it.
+  const register = Protocol.prototype.setRequestHandler.bind(mcp.server) as (
+    schema: typeof AnyToolCallSchema,
+    handler: (request: unknown, extra: ToolCallExtra) => Promise<CallToolResult>,
+  ) => void;
+  register(AnyToolCallSchema, async (received, extra) => {
+    const { params } = received as { params?: { name?: unknown } };
+    const refuse = () => {
+      const { observer, ended } = recordCall(params?.name);
+      observer.failed("validation_error");
+      ended();
+    };
+    if (isTaskAugmentedRequestParams(params) && params.task) {
+      try {
+        assertTaskSupport("tools/call");
+      } catch (error) {
+        refuse();
+        throw error;
+      }
+    }
+    const parsed = CallToolRequestSchema.safeParse(received);
+    if (!parsed.success) {
+      refuse();
+      const problems = binding.scrub(parsed.error.message);
+      throw new McpError(ErrorCode.InvalidParams, `Invalid tools/call request: ${problems}`);
+    }
+    const request = parsed.data;
+    const { observer, ended } = recordCall(request.params.name);
     const progressToken = request.params._meta?.progressToken;
     let progress = 0;
     const onProgress =
@@ -170,22 +290,24 @@ export function registerMcpTools(
       binding.scrub,
       binding.approvalTimeoutMs,
     );
-    const result = await catalog.call(request.params.name, request.params.arguments, {
-      connect: binding.connect,
-      signal: extra.signal,
-      ...(binding.webUrl ? { webUrl: binding.webUrl } : {}),
-      scrub: binding.scrub,
-      ...(approve ? { approve } : {}),
-      feedback,
-      ...(onProgress ? { onProgress } : {}),
-      ...(binding.waitProgressMs ? { waitProgressMs: binding.waitProgressMs } : {}),
-    });
-    // Tool names are the server's own or refused; arguments and results are never logged.
-    const name = catalog.has(request.params.name) ? request.params.name : "(refused)";
-    binding.log(
-      `[qdash-mcp] tools/call ${name} ${result.isError ? "error" : "ok"} ${Date.now() - started}ms`,
-    );
-    return result;
+    try {
+      const result = await catalog.call(request.params.name, request.params.arguments, {
+        connect: binding.connect,
+        signal: extra.signal,
+        ...(binding.webUrl ? { webUrl: binding.webUrl } : {}),
+        scrub: binding.scrub,
+        ...(approve ? { approve } : {}),
+        feedback,
+        observer,
+        ...(onProgress ? { onProgress } : {}),
+        ...(binding.waitProgressMs ? { waitProgressMs: binding.waitProgressMs } : {}),
+      });
+      ended(result);
+      return result;
+    } catch (error) {
+      ended();
+      throw error;
+    }
   });
 }
 

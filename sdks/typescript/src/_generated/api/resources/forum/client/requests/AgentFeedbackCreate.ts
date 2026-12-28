@@ -27,6 +27,8 @@ export interface AgentFeedbackCreate {
     mcp_version?: string | null;
     /** Host that ran the tool, such as qdash-mcp or pi */
     environment?: string | null;
+    /** Recent tool calls of the reporting session; None when there is no session */
+    session_context?: QDashApi.AgentFeedbackSessionContext | null;
     /** Whether the user explicitly approved this specific report (required when their mode is 'ask') */
     approved_by_user?: boolean;
 }

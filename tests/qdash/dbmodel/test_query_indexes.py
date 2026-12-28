@@ -68,6 +68,13 @@ def test_agent_feedback_index_holds_feedback_threads_only() -> None:
     assert spec["partialFilterExpression"] == {"agent_feedback.fingerprint": {"$type": "string"}}
 
 
+def test_one_unresolved_thread_per_agent_feedback_problem() -> None:
+    key = (("project_id", 1), ("agent_feedback_key", 1))
+    spec = _specs(ForumPostDocument)[key]
+    assert spec["unique"] is True
+    assert spec["partialFilterExpression"] == {"agent_feedback_key": {"$type": "string"}}
+
+
 def test_stale_metric_index_without_project_is_gone() -> None:
     keys = _specs(TaskResultHistoryDocument)
     assert all(key[0][0] == "project_id" or key == (("entity_id", 1),) for key in keys)

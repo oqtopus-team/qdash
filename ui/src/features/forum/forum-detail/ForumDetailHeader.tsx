@@ -6,6 +6,7 @@ import { formatRelativeTime } from "@/lib/utils/datetime";
 import type { ForumPostResponse } from "@/schemas";
 
 import { formatForumPostNumber, getForumStatus } from "../categories";
+import { ForumOccurrenceBadge } from "../ForumOccurrenceBadge";
 import { ForumThreadDownloadButton } from "../ForumThreadDownloadButton";
 
 /** Thread title row with back navigation, inline title editing, and export. */
@@ -115,6 +116,7 @@ export function ForumDetailHeader({
             <StatusIcon className="h-3 w-3" />
             {statusDef.label}
           </span>
+          <ForumOccurrenceBadge post={post} />
         </div>
       </div>
     </div>

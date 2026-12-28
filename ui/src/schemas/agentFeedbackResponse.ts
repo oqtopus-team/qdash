@@ -9,7 +9,7 @@ import type { AgentFeedbackResponseCategory } from './agentFeedbackResponseCateg
 import type { AgentFeedbackResponseStatus } from './agentFeedbackResponseStatus';
 
 /**
- * The forum thread that records an agent's feedback.
+ * The forum thread that records an agent's feedback, new or already open.
  */
 export interface AgentFeedbackResponse {
   /** Forum post document ID of the thread */
@@ -24,4 +24,6 @@ export interface AgentFeedbackResponse {
   status: AgentFeedbackResponseStatus;
   /** When the thread was created */
   created_at: string;
+  /** Whether the report was added to a thread already open for the same problem */
+  deduplicated?: boolean;
 }

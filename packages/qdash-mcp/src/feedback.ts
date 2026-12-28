@@ -12,6 +12,7 @@ export {
   feedbackByEnv,
 } from "@oqtopus-team/pi-qdash/extensions/lib/forum/agent-feedback.ts";
 
+import type { SessionContext } from "./telemetry.ts";
 import { QDASH_MCP_VERSION } from "./version.ts";
 
 /** Most feedback calls one MCP server instance sends to QDash. */
@@ -24,11 +25,17 @@ export type FeedbackSession = Pick<
 > & {
   /** The client and server versions; the client is known once it initialized. */
   source(): Pick<FeedbackHost, "clientName" | "mcpVersion">;
+  /** The session's calls before the report; undefined when none is known. */
+  sessionContext(): SessionContext | undefined;
 };
 
-/** The feedback session of a server whose client `clientVersion` names. */
+/**
+ * The feedback session of a server whose client `clientVersion` names; `sessionContext` tells
+ * what it called before.
+ */
 export function createFeedbackSession(
   clientVersion: () => Implementation | undefined,
+  sessionContext: () => SessionContext | undefined = () => undefined,
 ): FeedbackSession {
   let sent = 0;
   return {
@@ -42,6 +49,7 @@ export function createFeedbackSession(
     onRefused() {
       sent -= 1;
     },
+    sessionContext,
     source() {
       const client = clientVersion();
       const clientName = client?.version ? `${client.name}/${client.version}` : client?.name;

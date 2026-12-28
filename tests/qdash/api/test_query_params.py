@@ -142,6 +142,7 @@ def test_task_result_list_answers_400_to_an_invalid_cursor(
         ("/task-results", {"skip": -1}, "skip"),
         ("/forum/posts", {"limit": 201}, "limit"),
         ("/forum/posts", {"status": "closed"}, "status"),
+        ("/forum/posts", {"source": "human"}, "source"),
         ("/calibration-sessions", {"skip": 10_001}, "skip"),
         ("/executions", {"chip_id": "c", "date": "2026-01-01"}, "date"),
         ("/executions", {}, "chip_id"),

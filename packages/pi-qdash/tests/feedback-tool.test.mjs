@@ -71,9 +71,14 @@ test("auto sends without approval, with the host's source and no invented fields
   });
 });
 
-test("off refuses the call", async () => {
-  const { sent, run } = await give(REPORT, { mode: "off" });
-  await assert.rejects(run(), /turned off for this user in this project/);
+test("off sends nothing, and the agent goes on without an error", async () => {
+  const reasons = [];
+  const feedbackHost = { onNotRecorded: (reason) => reasons.push(reason) };
+  const { sent, run } = await give(REPORT, { mode: "off", options: { feedbackHost } });
+  const result = await run();
+  assert.match(result.content[0].text, /not recorded: feedback is turned off for this user in this project/);
+  assert.match(result.content[0].text, /continue it, and do not call/);
+  assert.deepEqual(reasons, ["forbidden"]);
   assert.equal(sent.length, 0);
 });
 
@@ -306,9 +311,19 @@ test("QDASH_MCP_FEEDBACK=0 or false leaves the tool out of pi and refuses a dire
   }
 });
 
-test("a refused report and a cancelled call stay errors", async () => {
-  const refused = await give(REPORT, { respond: () => Response.json({ detail: "forbidden" }, { status: 403 }) });
-  await assert.rejects(refused.run(), /403/);
+test("a report QDash does not allow is no error to the agent", async () => {
+  const reasons = [];
+  const { run } = await give(REPORT, {
+    respond: () => Response.json({ detail: "forbidden" }, { status: 403 }),
+    options: { feedbackHost: { onNotRecorded: ({ error }) => reasons.push(error.statusCode) } },
+  });
+  assert.match((await run()).content[0].text, /not recorded: QDash does not allow it/);
+  assert.deepEqual(reasons, [403]);
+});
+
+test("an invalid report and a cancelled call stay errors", async () => {
+  const refused = await give(REPORT, { respond: () => Response.json({ detail: "invalid" }, { status: 422 }) });
+  await assert.rejects(refused.run(), /422/);
 
   const controller = new AbortController();
   controller.abort();

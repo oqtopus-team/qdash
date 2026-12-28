@@ -21,6 +21,7 @@ import {
 } from "./instance-identity.ts";
 import { parseListenArgs, type Environment } from "./listen-args.ts";
 import { createQDashMcpHandler, isMcpRequestTarget } from "./server.ts";
+import { telemetryByEnv } from "./telemetry.ts";
 import { readOnlyByEnv } from "./write-mode.ts";
 
 export const DEFAULT_SERVE_HOST = "127.0.0.1";
@@ -49,6 +50,7 @@ Environment:
                        QDASH_MCP_FEEDBACK=0
   QDASH_MCP_CODE_MODE  0 or false leaves out qdash_search and qdash_execute
   QDASH_MCP_FEEDBACK   0 or false leaves out qdash_give_feedback, the only write kept read-only
+  QDASH_MCP_TELEMETRY  0 or false logs no JSON line per tool call
 `;
 
 export interface ServeConfig {
@@ -60,6 +62,7 @@ export interface ServeConfig {
   readonly enableWrites: boolean;
   readonly enableCodeMode: boolean;
   readonly enableFeedback: boolean;
+  readonly enableTelemetry: boolean;
 }
 
 export type ServeArgs =
@@ -104,6 +107,7 @@ export function parseServeArgs(argv: readonly string[], env: Environment): Serve
       enableWrites: !readOnlyByEnv(env),
       enableCodeMode: codeModeByEnv(env),
       enableFeedback: feedbackByEnv(env),
+      enableTelemetry: telemetryByEnv(env),
     },
   };
 }
@@ -112,6 +116,8 @@ export interface ServeOptions {
   readonly assets?: ServerAssets;
   readonly graceMs?: number;
   readonly log?: (message: string) => void;
+  /** Where the JSON line of each tool call goes (default `log`). */
+  readonly logEvent?: (line: string) => void;
 }
 
 export interface RunningServer {
@@ -148,8 +154,10 @@ export async function startServer(
     enableWrites: config.enableWrites,
     enableCodeMode: config.enableCodeMode,
     enableFeedback: config.enableFeedback,
+    enableTelemetry: config.enableTelemetry,
     ...options.assets,
     log,
+    ...(options.logEvent ? { logEvent: options.logEvent } : {}),
   });
   let stopping: Promise<void> | undefined;
   const server = createServer((req, res) => {
@@ -256,7 +264,11 @@ export async function runServe(argv: readonly string[], io: ServeIo): Promise<nu
   });
   let server: RunningServer;
   try {
-    server = await startServer(config, { ...(io.assets ? { assets: io.assets } : {}), log });
+    server = await startServer(config, {
+      ...(io.assets ? { assets: io.assets } : {}),
+      log,
+      logEvent: (line) => io.diagnostics.writeEvent(line),
+    });
   } catch (cause) {
     const reason = (cause as NodeJS.ErrnoException).code ?? (cause as Error).name;
     // A host name may still be a secret pasted into the wrong variable; an address is not.
