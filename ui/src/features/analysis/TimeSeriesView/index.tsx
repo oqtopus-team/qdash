@@ -7,7 +7,8 @@ import type { ParameterKey, TagKey } from "@/types/analysis";
 import { useListChips } from "@/client/chip/chip";
 import { useListTags } from "@/client/tag/tag";
 import { useGetTimeseriesTaskResults } from "@/client/task-result/task-result";
-import { PlotCard } from "@/components/charts/PlotCard";
+import { ChartCard } from "@/components/charts/ChartCard";
+import { TimeSeriesChart } from "@/components/charts/TimeSeriesChart";
 import { DataTable } from "@/components/ui/DataTable";
 import { ErrorCard } from "@/components/ui/ErrorCard";
 import { QuantumLoader } from "@/components/ui/QuantumLoader";
@@ -19,12 +20,7 @@ import { useIsDarkTheme } from "@/contexts/ThemeContext";
 import { chartTheme, seriesColor } from "@/lib/chartTheme";
 
 import { summarizeUnitMismatch } from "./displayPoint";
-import {
-  buildAxisSeries,
-  buildTableColumns,
-  buildTimeSeriesLayout,
-  compareTableRows,
-} from "./timeSeriesData";
+import { axisLabel, buildAxisSeries, buildTableColumns, compareTableRows } from "./timeSeriesData";
 import { TimeSeriesParameterPanel } from "./TimeSeriesParameterPanel";
 import { TimeSeriesTimeRangeControls } from "./TimeSeriesTimeRangeControls";
 import { UnitMismatchNotice } from "./UnitMismatchNotice";
@@ -231,7 +227,7 @@ export function TimeSeriesView() {
 
   const {
     tableData,
-    traces: primaryTraces,
+    series: primarySeries,
     metadata,
   } = useMemo(
     () =>
@@ -247,7 +243,7 @@ export function TimeSeriesView() {
 
   const {
     tableData: secondaryTableData,
-    traces: secondaryTraces,
+    series: secondarySeries,
     metadata: secondaryMetadata,
   } = useMemo(
     () =>
@@ -261,10 +257,10 @@ export function TimeSeriesView() {
     [qidColors, secondaryTimeseriesResponse, secondaryParameter, secondaryMetricConfig],
   );
 
-  // Combined plot data
-  const plotData = useMemo(() => {
-    return [...primaryTraces, ...secondaryTraces];
-  }, [primaryTraces, secondaryTraces]);
+  const chartSeries = useMemo(
+    () => [...primarySeries, ...secondarySeries],
+    [primarySeries, secondarySeries],
+  );
 
   const unitMismatch = summarizeUnitMismatch([
     [timeseriesResponse?.data?.data, currentMetricConfig],
@@ -279,30 +275,10 @@ export function TimeSeriesView() {
   // CSV export functionality
   const { exportTimeSeriesCSV } = useCSVExport();
 
-  // Plot layout configuration with dual-axis support
-  const layout = useMemo(
-    () =>
-      buildTimeSeriesLayout({
-        palette,
-        selectedParameter,
-        secondaryParameter,
-        metadata,
-        secondaryMetadata,
-        currentMetricConfig,
-        secondaryMetricConfig,
-        showSecondaryAxis,
-      }),
-    [
-      palette,
-      selectedParameter,
-      secondaryParameter,
-      metadata,
-      secondaryMetadata,
-      currentMetricConfig,
-      secondaryMetricConfig,
-      showSecondaryAxis,
-    ],
-  );
+  const primaryTitle = currentMetricConfig?.title || selectedParameter;
+  const chartTitle = showSecondaryAxis
+    ? `${primaryTitle} & ${secondaryMetricConfig?.title || secondaryParameter}`
+    : `${primaryTitle} Time Series by QID`;
 
   const tags = tagsResponse?.data?.tags || [];
 
@@ -419,31 +395,31 @@ export function TimeSeriesView() {
       </TimeSeriesParameterPanel>
 
       {/* Plot Area */}
-      <PlotCard
+      <ChartCard
         title="Time Series Plot"
         icon={<ChartLine className="w-4 h-4 text-base-content/60" aria-hidden="true" />}
         isLoading={isLoadingTimeseries || isLoadingSecondary}
-        hasData={Boolean(selectedChip && selectedParameter && plotData.length > 0)}
+        hasData={Boolean(selectedChip && selectedParameter && chartSeries.length > 0)}
         emptyStateMessage={
           !selectedChip || !selectedParameter
             ? "Select chip and parameters to visualize data"
             : (unitMismatch.emptyMessage ?? "No data available for the selected parameters")
         }
-        plotData={plotData}
-        layout={layout}
-        config={{
-          toImageButtonOptions: {
-            format: "svg",
-            filename: "time_series",
-            height: 600,
-            width: 800,
-            scale: 2,
-          },
-        }}
         className="col-span-1 lg:col-span-3"
+        controls={<UnitMismatchNotice message={unitMismatch.notice} />}
       >
-        <UnitMismatchNotice message={unitMismatch.notice} />
-      </PlotCard>
+        <TimeSeriesChart
+          series={chartSeries}
+          title={chartTitle}
+          primaryLabel={axisLabel(selectedParameter, metadata, currentMetricConfig)}
+          secondaryLabel={axisLabel(
+            secondaryParameter ?? "",
+            secondaryMetadata,
+            secondaryMetricConfig,
+          )}
+          showLegend
+        />
+      </ChartCard>
 
       {/* Data Table */}
       <DataTable

@@ -1,18 +1,22 @@
 import { useMemo } from "react";
 
 import type { ParameterKey, TagKey } from "@/types/analysis";
-import type { Layout } from "plotly.js";
 
-import { PlotCard } from "@/components/charts/PlotCard";
+import { ChartCard } from "@/components/charts/ChartCard";
+import type { TimeSeries } from "@/components/charts/timeSeries";
+import { TimeSeriesChart } from "@/components/charts/TimeSeriesChart";
+import { UnitMismatchNotice } from "@/features/analysis/TimeSeriesView/UnitMismatchNotice";
 import { TimeRangeControls } from "@/features/qubit/TimeRangeControls";
 import { ParameterSelector } from "@/components/selectors/ParameterSelector";
 import { TagSelector } from "@/components/selectors/TagSelector";
 import { DataTable } from "@/components/ui/DataTable";
 import { ErrorCard } from "@/components/ui/ErrorCard";
+import { useIsDarkTheme } from "@/contexts/ThemeContext";
 import { useCSVExport } from "@/hooks/useCSVExport";
 import { useQubitTimeseries, useQubitParameters } from "@/hooks/useQubitTimeseries";
 import { useTimeRange } from "@/hooks/useTimeRange";
 import { useQubitTimeSeriesUrlState } from "@/hooks/url-state";
+import { chartTheme } from "@/lib/chartTheme";
 
 interface QubitTimeSeriesViewProps {
   chipId: string;
@@ -38,13 +42,14 @@ export function QubitTimeSeriesView({ chipId, qubitId }: QubitTimeSeriesViewProp
   const { parameters, tags, isLoading: isLoadingMeta, error: metaError } = useQubitParameters();
 
   // Fetch time series data
-  const { tableData, plotData, metadata, isLoading, error, refetch } = useQubitTimeseries({
-    chipId,
-    qubitId,
-    parameter: selectedParameter as ParameterKey,
-    tag: selectedTag as TagKey,
-    timeRange,
-  });
+  const { tableData, points, metadata, unitMismatch, isLoading, error, refetch } =
+    useQubitTimeseries({
+      chipId,
+      qubitId,
+      parameter: selectedParameter as ParameterKey,
+      tag: selectedTag as TagKey,
+      timeRange,
+    });
 
   // CSV export functionality
   const { exportTimeSeriesCSV } = useCSVExport();
@@ -64,31 +69,19 @@ export function QubitTimeSeriesView({ chipId, qubitId }: QubitTimeSeriesViewProp
     refetch();
   };
 
-  // Plot layout configuration
-  const layout = useMemo<Partial<Layout>>(
-    () => ({
-      title: {
-        text: `${selectedParameter} Time Series - Qubit ${qubitId}`,
-        font: { size: 20 },
+  const { accent } = chartTheme(useIsDarkTheme());
+  const series = useMemo<TimeSeries[]>(
+    () => [
+      {
+        id: qubitId,
+        label: `Qubit ${qubitId}`,
+        color: accent,
+        axis: "primary",
+        unit: metadata.unit,
+        points,
       },
-      xaxis: {
-        title: { text: "Time (JST)" },
-        type: "date",
-        tickformat: "%Y-%m-%d %H:%M",
-        zeroline: false,
-      },
-      yaxis: {
-        title: { text: `${metadata.description} [${metadata.unit}]` },
-        type: "linear",
-        zeroline: false,
-        exponentformat: "e" as const,
-      },
-      showlegend: false,
-      autosize: true,
-      margin: { l: 80, r: 50, t: 60, b: 80 },
-      hovermode: "closest",
-    }),
-    [selectedParameter, qubitId, metadata],
+    ],
+    [qubitId, accent, metadata.unit, points],
   );
 
   // Error handling
@@ -182,7 +175,7 @@ export function QubitTimeSeriesView({ chipId, qubitId }: QubitTimeSeriesViewProp
       </div>
 
       {/* Plot Area */}
-      <PlotCard
+      <ChartCard
         title="Time Series Plot"
         icon={
           <svg
@@ -202,20 +195,18 @@ export function QubitTimeSeriesView({ chipId, qubitId }: QubitTimeSeriesViewProp
           </svg>
         }
         isLoading={isLoading}
-        hasData={plotData.length > 0}
-        emptyStateMessage={`Select parameters to visualize data for Qubit ${qubitId}`}
-        plotData={plotData}
-        layout={layout}
-        config={{
-          toImageButtonOptions: {
-            format: "svg",
-            filename: `qubit_${qubitId}_time_series`,
-            height: 600,
-            width: 800,
-            scale: 2,
-          },
-        }}
-      />
+        hasData={points.length > 0}
+        emptyStateMessage={
+          unitMismatch.emptyMessage ?? `Select parameters to visualize data for Qubit ${qubitId}`
+        }
+        controls={<UnitMismatchNotice message={unitMismatch.notice} />}
+      >
+        <TimeSeriesChart
+          series={series}
+          title={`${selectedParameter} Time Series - Qubit ${qubitId}`}
+          primaryLabel={`${metadata.description || selectedParameter} [${metadata.unit}]`}
+        />
+      </ChartCard>
 
       {/* Data Table */}
       <DataTable

@@ -78,6 +78,7 @@
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.6.0",
     "theme-change": "^3.0.4",
+    "uplot": "^1.6.32",
     "use-stick-to-bottom": "^1.1.6",
     "vaul": "^1.1.2",
     "yaml": "^2.9.0",
