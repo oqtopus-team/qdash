@@ -174,7 +174,8 @@ class AgentCandidateCommitService:
     ) -> None:
         """Read sessions, actions, candidates, and evaluations through ``sessions``.
 
-        Committed values are written to ``calibration_state``; None writes to MongoDB.
+        Stored values are read from, and committed values written to, ``calibration_state``;
+        None uses MongoDB.
         """
         self._sessions = sessions
         self._calibration_state = calibration_state or MongoCalibrationStateStore()
@@ -307,6 +308,7 @@ class AgentCandidateCommitService:
                 session_run_tasks=records.session_run_tasks(project_id, session_id),
                 candidates_of=sessions.candidates_reader(project_id, session_id),
                 evaluations_of=records.evaluations_of,
+                calibration_state=self._calibration_state,
             )
             evidence, baseline = grounds.evidence, grounds.baseline
         else:
@@ -352,7 +354,11 @@ class AgentCandidateCommitService:
         try:
             stored = _require_qubit(
                 read_parameter(
-                    project_id, session.chip_id, candidate.qid, candidate.parameter_name
+                    project_id,
+                    session.chip_id,
+                    candidate.qid,
+                    candidate.parameter_name,
+                    store=self._calibration_state,
                 ),
                 candidate.qid,
                 session.chip_id,

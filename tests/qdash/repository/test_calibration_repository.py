@@ -1,6 +1,7 @@
 """Tests for the field-level non-data writes of qubit and coupling documents."""
 
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pytest
 
@@ -40,7 +41,10 @@ def test_document_update_status_stamps_update_time(
     [(QubitDocument, "1"), (CouplingDocument, "0-1")],
 )
 def test_a_status_update_from_a_stale_document_keeps_newer_data(
-    init_db: object, document: type[QubitDocument] | type[CouplingDocument], qid: str
+    init_db: object,
+    monkeypatch: pytest.MonkeyPatch,
+    document: type[QubitDocument] | type[CouplingDocument],
+    qid: str,
 ) -> None:
     document(
         project_id="project-1",
@@ -50,11 +54,15 @@ def test_a_status_update_from_a_stale_document_keeps_newer_data(
         data={"frequency": {"value": 5.0}},
         system_info=SystemInfoModel(),
     ).insert()
+    stale = document.find_one({"qid": qid, "chip_id": "chip-1"}).run()
+    assert stale is not None
     document.get_collection().update_one(
         {"qid": qid}, {"$set": {"data.frequency": {"value": 5.1}, "data.t1": {"value": 30.0}}}
     )
 
-    document.update_status(qid=qid, chip_id="chip-1", status="calibrated")
+    with monkeypatch.context() as patched:
+        patched.setattr(document, "find_one", lambda *_args: SimpleNamespace(run=lambda: stale))
+        document.update_status(qid=qid, chip_id="chip-1", status="calibrated")
 
     stored = document.find_one({"qid": qid, "chip_id": "chip-1"}).run()
     assert stored is not None

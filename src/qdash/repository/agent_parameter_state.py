@@ -8,7 +8,7 @@ touch the persistence models.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from qdash.dbmodel.agent_parameter_state import (
     LEASE_HOLDING_BACKEND_STATUSES,
@@ -23,15 +23,28 @@ from qdash.repository.calibration_state import (
     parameter_matches,
 )
 
+if TYPE_CHECKING:
+    from qdash.repository.calibration_state import CalibrationStateStore
+
 
 def qubit_target(project_id: str, chip_id: str, qid: str) -> CalibrationTarget:
     """The qubit an agent session commits parameters to."""
     return CalibrationTarget(project_id=project_id, chip_id=chip_id, qid=qid, target_type="qubit")
 
 
-def read_parameter(project_id: str, chip_id: str, qid: str, name: str) -> StoredParameter | None:
-    """The stored ``data.<name>`` of a qubit, raw; None when the qubit does not exist."""
-    data = MongoCalibrationStateStore().read_parameters(
+def read_parameter(
+    project_id: str,
+    chip_id: str,
+    qid: str,
+    name: str,
+    *,
+    store: CalibrationStateStore | None = None,
+) -> StoredParameter | None:
+    """The stored ``data.<name>`` of a qubit, raw; None when the qubit does not exist.
+
+    Reads ``store``; None reads MongoDB.
+    """
+    data = (store or MongoCalibrationStateStore()).read_parameters(
         qubit_target(project_id, chip_id, qid), (name,)
     )
     return StoredParameter.of(data, name) if data is not None else None

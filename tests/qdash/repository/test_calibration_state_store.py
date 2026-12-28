@@ -23,6 +23,7 @@ from qdash.repository.calibration_state import (
     MongoCalibrationStateStore,
     StoredParameter,
 )
+from qdash.repository.calibration_state._atomic import _MAX_ATTEMPTS
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -1209,6 +1210,75 @@ def _fail_next_history(monkeypatch: pytest.MonkeyPatch, store: AtomicCalibration
         current(*args)
 
     monkeypatch.setattr(store, "_record_history", record_history)
+
+
+def _lose_every_resolution_race(
+    monkeypatch: pytest.MonkeyPatch, store: AtomicCalibrationStateStore, name: str
+) -> list[str]:
+    """Miss each compare-and-set that settles or rolls back ``name``; returns the misses."""
+    update = store._update
+    misses: list[str] = []
+
+    def update_or_miss(key: Any, **kwargs: Any) -> Any:
+        if name in (kwargs.get("restored_revisions") or {}):
+            misses.append(name)
+            return None
+        return update(key, **kwargs)
+
+    monkeypatch.setattr(store, "_update", update_or_miss)
+    return misses
+
+
+def test_an_exhausted_rollback_is_reported_as_unfinished(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    harness.seed(QUBIT, {"x": {"value": 0}, "y": {"value": 0}})
+    misses = _lose_every_resolution_race(monkeypatch, harness.store, "x")
+    _fail_next_history(monkeypatch, harness.store)
+
+    with pytest.raises(RuntimeError, match="history failed"):
+        harness.store.apply_parameters(QUBIT, {"x": {"value": 1}, "y": {"value": 1}}, WORKFLOW)
+
+    assert len(misses) == _MAX_ATTEMPTS
+    assert harness.data(QUBIT) == {"x": {"value": 1}, "y": {"value": 0}}
+    assert set(harness.unsettled(QUBIT)) == {"x"}
+    assert harness.history(QUBIT) == [harness.data(QUBIT)]
+    assert "rollback of ['x'] after a failed history snapshot is unfinished" in caplog.text
+    assert "another writer changed them since" not in caplog.text
+
+
+def test_a_superseded_rollback_is_not_reported_as_unfinished(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    harness.seed(QUBIT, {"x": {"value": 0}})
+    store = harness.store
+
+    def later_write_then_fail(_record: Callable[[], None]) -> None:
+        store.apply_parameters(QUBIT, {"x": {"value": 2}}, WORKFLOW)
+        raise RuntimeError("history failed")
+
+    _intercept_first_history(monkeypatch, store, later_write_then_fail)
+    with pytest.raises(RuntimeError, match="history failed"):
+        store.apply_parameters(QUBIT, {"x": {"value": 1}}, WORKFLOW)
+
+    assert harness.data(QUBIT) == {"x": {"value": 2}}
+    assert "kept ['x'] after a failed history snapshot" in caplog.text
+    assert "unfinished" not in caplog.text
+
+
+def test_an_exhausted_settle_is_reported_and_keeps_the_write(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    harness.seed(QUBIT, {"x": {"value": 0}})
+    misses = _lose_every_resolution_race(monkeypatch, harness.store, "x")
+
+    result = harness.store.apply_parameters(QUBIT, {"x": {"value": 1}}, WORKFLOW)
+
+    assert result.applied is True
+    assert len(misses) == _MAX_ATTEMPTS
+    assert harness.data(QUBIT) == {"x": {"value": 1}}
+    assert set(harness.unsettled(QUBIT)) == {"x"}
+    assert "could not settle x after its history snapshot" in caplog.text
 
 
 def test_a_project_import_is_never_reverted_by_pending_writes(

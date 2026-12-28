@@ -43,6 +43,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
+from enum import Enum, auto
 from typing import TYPE_CHECKING, Any
 
 from qdash.dbmodel.daily_history import SnapshotSource
@@ -198,6 +199,13 @@ class _Resolution:
     restore_revision: int
     unsettled: dict[str, Any] | None
     keep_unsettled: bool = False
+
+
+class _Unresolved(Enum):
+    """Why ``_resolve`` applied nothing although the write may still need it."""
+
+    EXHAUSTED = auto()
+    """Every attempt lost a race, so the write's value and bookkeeping were left as they were."""
 
 
 _Decision = Callable[["Unsettled | None", int, _Written], "_Resolution | None"]
@@ -530,7 +538,7 @@ class AtomicCalibrationStateStore(ABC):
         """
         for name, change in changes.items():
             try:
-                self._resolve(stored.key, name, change, _settled)
+                resolution = self._resolve(stored.key, name, change, _settled)
             except Exception:
                 logger.warning(
                     "Calibration %s %s/%s: could not settle %s after its history snapshot",
@@ -540,16 +548,30 @@ class AtomicCalibrationStateStore(ABC):
                     name,
                     exc_info=True,
                 )
+            else:
+                if resolution is _Unresolved.EXHAUSTED:
+                    logger.warning(
+                        "Calibration %s %s/%s: could not settle %s after its history snapshot: "
+                        "all %d attempts lost a race; its unsettled entry was left in place",
+                        target.target_type,
+                        target.chip_id,
+                        target.qid,
+                        name,
+                        _MAX_ATTEMPTS,
+                    )
 
     def _roll_back(
         self, target: CalibrationTarget, stored: StoredTarget, changes: Mapping[str, _Written]
     ) -> None:
         """Revert this write's parameters, then snapshot the reverted state (best effort)."""
         kept: list[str] = []
+        unfinished: list[str] = []
         restored = False
         for name, change in changes.items():
             resolution = self._resolve(stored.key, name, change, _rolled_back)
-            if resolution is None or resolution.restore is None:
+            if resolution is _Unresolved.EXHAUSTED:
+                unfinished.append(name)
+            elif resolution is None or resolution.restore is None:
                 kept.append(name)
             else:
                 restored = True
@@ -562,6 +584,17 @@ class AtomicCalibrationStateStore(ABC):
                 target.qid,
                 sorted(kept),
             )
+        if unfinished:
+            logger.warning(
+                "Calibration %s %s/%s: rollback of %s after a failed history snapshot is "
+                "unfinished: all %d attempts lost a race; the written values may still be "
+                "stored and their unsettled entries were left in place",
+                target.target_type,
+                target.chip_id,
+                target.qid,
+                sorted(unfinished),
+                _MAX_ATTEMPTS,
+            )
         if restored:
             self._reconcile_history(target, stored)
 
@@ -571,11 +604,11 @@ class AtomicCalibrationStateStore(ABC):
         name: str,
         change: _Written,
         decide: _Decision,
-    ) -> _Resolution | None:
+    ) -> _Resolution | _Unresolved | None:
         """Apply ``decide`` to one parameter with a compare-and-set, retried on a miss.
 
-        Returns the resolution applied, or None when the target is gone, the write is
-        not pending and needs nothing, or every attempt lost a race.
+        Returns the resolution applied, None when the target is gone or the write is not
+        pending and needs nothing, or ``_Unresolved.EXHAUSTED`` when every attempt lost a race.
         """
         for _ in range(_MAX_ATTEMPTS):
             state = self._load(key)
@@ -603,7 +636,7 @@ class AtomicCalibrationStateStore(ABC):
             )
             if applied is not None:
                 return resolution
-        return None
+        return _Unresolved.EXHAUSTED
 
     def _reconcile_history(self, target: CalibrationTarget, stored: StoredTarget) -> None:
         """Snapshot the rolled-back state, keeping the target's recorded editor."""

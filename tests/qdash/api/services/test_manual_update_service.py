@@ -9,14 +9,20 @@ from unittest.mock import Mock, patch
 import plotly.graph_objects as go
 import plotly.io as pio
 import pytest
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
+from qdash.api.app.error_handlers import register_error_handlers
+from qdash.api.dependencies import get_manual_update_service
 from qdash.api.lib.backend_manifest import (
     BackendManifest,
     clear_backend_manifest_cache,
     register_backend_manifest,
 )
+from qdash.api.lib.errors import ValidationError as InvalidRequestError
+from qdash.api.lib.project import get_project_context_editor
+from qdash.api.routers.calibration import router as calibration_router
 from qdash.api.schemas.calibration import ManualParameterUpdateRequest
 from qdash.api.services.manual_update_service import ManualUpdateService
 from qdash.common.config.path_resolver import to_portable_calib_data_paths
@@ -811,7 +817,7 @@ def test_an_invalid_or_empty_edit_is_refused_before_any_write(
     events: list[Any] = []
     monkeypatch.setattr("qdash.api.services.manual_update_service.emit_event", events.append)
 
-    with pytest.raises(HTTPException) as refused:
+    with pytest.raises(InvalidRequestError) as refused:
         service.update_parameters(_request(parameters=parameters), "project", "tester")
 
     assert refused.value.status_code == 400
@@ -820,6 +826,23 @@ def test_an_invalid_or_empty_edit_is_refused_before_any_write(
     assert TaskResultHistoryDocument.find_one({"name": "ManualParameterEdit"}).run() is None
     assert ActivityDocument.find_one({"task_name": "ManualParameterEdit"}).run() is None
     assert events == []
+
+
+def test_an_invalid_edit_is_an_http_400(manual_backend):
+    service, _ = manual_backend
+    app = FastAPI()
+    register_error_handlers(app)
+    app.include_router(calibration_router)
+    app.dependency_overrides[get_manual_update_service] = lambda: service
+    app.dependency_overrides[get_project_context_editor] = lambda: SimpleNamespace(
+        project_id="project", user=SimpleNamespace(username="tester")
+    )
+    request = _request(parameters={"readout_frequency": {"value": True}})
+
+    response = TestClient(app).patch("/calibrations/parameters", json=request.model_dump())
+
+    assert response.status_code == 400
+    assert "readout_frequency" in response.json()["detail"]
 
 
 @pytest.mark.parametrize("missing", [False, True])

@@ -18,6 +18,7 @@ import plotly.io as pio
 from fastapi import HTTPException
 
 from qdash.api.lib.backend_manifest import chip_params_directory, get_backend_manifest
+from qdash.api.lib.errors import ValidationError
 from qdash.api.schemas.calibration import (
     CalibrationGitHubSync,
     CalibrationParameterDeleteResponse,
@@ -122,7 +123,7 @@ class ManualUpdateService:
         try:
             check_parameters(request.parameters)
         except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
+            raise ValidationError(str(exc)) from exc
         execution_id = f"manual-edit-{uuid.uuid4().hex[:8]}"
         task_id = f"manual-edit-{uuid.uuid4().hex[:8]}"
         start_time = now()
