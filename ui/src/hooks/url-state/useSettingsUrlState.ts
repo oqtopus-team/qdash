@@ -3,7 +3,7 @@ import { useCallback } from "react";
 import { getRouteApi } from "@tanstack/react-router";
 import { z } from "zod";
 
-const SETTINGS_TABS = ["appearance", "project", "agent", "account", "api"] as const;
+const SETTINGS_TABS = ["appearance", "project", "agent", "integrations", "account", "api"] as const;
 type SettingsTab = (typeof SETTINGS_TABS)[number];
 
 /** The values the Settings URL leaves out: the route strips them from every navigation. */

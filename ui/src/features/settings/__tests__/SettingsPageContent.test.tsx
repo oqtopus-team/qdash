@@ -38,6 +38,16 @@ vi.mock("@/features/settings/AppearanceSettingsPanel", () => ({
 vi.mock("@/features/settings/ApiAccessTokenPanel", () => ({
   ApiAccessTokenPanel: () => <h2>API token panel</h2>,
 }));
+vi.mock("@/features/settings/AgentIntegrationPanel", () => ({
+  AgentIntegrationPanel: ({ onOpenApiTokenTab }: { onOpenApiTokenTab: () => void }) => (
+    <section>
+      <h2>Agent integration panel</h2>
+      <button type="button" onClick={onOpenApiTokenTab}>
+        Get token
+      </button>
+    </section>
+  ),
+}));
 vi.mock("@/features/settings/ProjectSettingsPanel", () => ({
   ProjectSettingsPanel: () => <h2>Project panel</h2>,
 }));
@@ -96,6 +106,49 @@ describe("SettingsPageContent API token tab", () => {
 
     expect(screen.queryByText("API token panel")).toBeNull();
     expect(screen.queryByText("API Token", { selector: ".tab" })).toBeNull();
+    expect(headings()).toEqual(["Appearance panel"]);
+  });
+});
+
+describe("SettingsPageContent Agent Integration tab", () => {
+  afterEach(() => {
+    demo.on = false;
+  });
+
+  it("opens from the URL and leads to the API token", async () => {
+    await renderSettings("/settings?tab=integrations");
+
+    expect(headings()).toEqual(["Agent integration panel"]);
+    expect(screen.getByText("Agent Integration", { selector: ".tab" })).toHaveClass("tab-active");
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Get token" }));
+    });
+    expect(headings()).toEqual(["API token panel"]);
+  });
+
+  it("is a native button that the keyboard can focus and activate", async () => {
+    await renderSettings("/settings");
+    const tab = screen.getByRole("button", { name: "Agent Integration" });
+
+    // A native button without a negative tabindex is in the tab order and handles Enter and Space.
+    expect(tab.tagName).toBe("BUTTON");
+    expect(tab.tabIndex).toBe(0);
+    tab.focus();
+    expect(tab).toHaveFocus();
+
+    await act(async () => {
+      tab.click();
+    });
+    expect(headings()).toEqual(["Agent integration panel"]);
+    await expectNoA11yViolations();
+  });
+
+  it("is missing in the static demo, also when the URL names it", async () => {
+    demo.on = true;
+    await renderSettings("/settings?tab=integrations");
+
+    expect(screen.queryByText("Agent Integration", { selector: ".tab" })).toBeNull();
     expect(headings()).toEqual(["Appearance panel"]);
   });
 });

@@ -14,6 +14,7 @@ import {
   ListToolsRequestSchema,
   McpError,
   ReadResourceRequestSchema,
+  type Resource,
 } from "@modelcontextprotocol/sdk/types.js";
 import type { QDashConnection } from "@oqtopus-team/pi-qdash/extensions/lib/connection/qdash-connection.ts";
 
@@ -45,10 +46,28 @@ const CODE_MODE = [
 const RESOURCES =
   "Workflow guidance for QDash calibration is offered as resources under qdash://skills/; read qdash://skills/qdash first. Prompts (prompts/list) start common read-only diagnoses.";
 
-/** The `initialize` instructions: what the server is, then which tools to start with. */
+// A skill's SKILL.md, not its reference documents (`qdash://skills/<skill>/<path>`).
+const SKILL_URI = /^qdash:\/\/skills\/[^/]+$/;
+
+/** One line per skill among `resources`, or null when there is none. */
+function skillIndex(resources: readonly Resource[]): string | null {
+  const lines = resources
+    .filter((resource) => SKILL_URI.test(resource.uri))
+    .map(({ uri, description }) => (description ? `- ${uri}: ${description}` : `- ${uri}`));
+  return lines.length > 0 ? `Skills (read via resources/read):\n${lines.join("\n")}` : null;
+}
+
+/**
+ * The `initialize` instructions: what the server is, which skills it serves, then which tools
+ * to start with.
+ */
 export function serverInstructions(
   toolNames: Iterable<string>,
-  options: { enableWrites?: boolean; enableCodeMode?: boolean } = {},
+  options: {
+    enableWrites?: boolean;
+    enableCodeMode?: boolean;
+    skills?: readonly Resource[];
+  } = {},
 ): string {
   const overview = [
     DATA,
@@ -57,8 +76,13 @@ export function serverInstructions(
     RESOURCES,
   ].join(" ");
   const guide = toolRoutingGuide(toolNames);
-  if (!guide) return overview;
-  return `${overview}\n\nTool routing (also at ${TOOL_ROUTING_GUIDE_URI}):\n${guide}`;
+  return [
+    overview,
+    skillIndex(options.skills ?? []),
+    guide ? `Tool routing (also at ${TOOL_ROUTING_GUIDE_URI}):\n${guide}` : null,
+  ]
+    .filter((section) => section !== null)
+    .join("\n\n");
 }
 
 /** How the tools of one server instance reach QDash. */
@@ -162,6 +186,7 @@ export function createQDashMcpServer(
       instructions: serverInstructions(toolNames, {
         enableWrites: catalog.enableWrites,
         enableCodeMode: catalog.enableCodeMode,
+        skills: skills.resources,
       }),
     },
   );

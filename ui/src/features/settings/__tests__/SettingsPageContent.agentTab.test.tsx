@@ -30,6 +30,9 @@ vi.mock("@/features/project-import/ProjectExportPanel", () => ({
 vi.mock("@/features/project-import/ProjectImportPanel", () => ({
   ProjectImportPanel: () => null,
 }));
+vi.mock("@/features/settings/AgentIntegrationPanel", () => ({
+  AgentIntegrationPanel: () => null,
+}));
 vi.mock("@/features/settings/ApiAccessTokenPanel", () => ({ ApiAccessTokenPanel: () => null }));
 vi.mock("@/features/settings/AppearanceSettingsPanel", () => ({
   AppearanceSettingsPanel: () => null,
