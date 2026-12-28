@@ -8,8 +8,9 @@ import type {
   MouseEvent,
   PointerEvent,
   ReactNode,
+  Ref,
 } from "react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { Minus, Plus } from "lucide-react";
 import { twMerge } from "tailwind-merge";
@@ -39,6 +40,10 @@ export interface NumberFieldProps {
   steppers?: boolean;
   /** Visible label that also scrubs the value when dragged horizontally. */
   scrubLabel?: ReactNode;
+  /** Hint shown while the field is empty, e.g. the value an empty field falls back to. */
+  placeholder?: string;
+  /** Receives the input element, e.g. a form library's ref so it can focus the field. */
+  inputRef?: Ref<HTMLInputElement>;
   "aria-label"?: string;
   "aria-labelledby"?: string;
   "aria-invalid"?: boolean;
@@ -115,6 +120,8 @@ export function NumberField({
   size = "md",
   steppers = true,
   scrubLabel,
+  placeholder,
+  inputRef: externalInputRef,
   "aria-label": ariaLabel,
   "aria-labelledby": ariaLabelledBy,
   "aria-invalid": ariaInvalid,
@@ -126,6 +133,15 @@ export function NumberField({
   const inputId = id ?? generatedId;
   const iconSize = ICON_SIZE[size];
   const inputRef = useRef<HTMLInputElement>(null);
+  /** Points the internal ref and the caller's `inputRef` at the current input element. */
+  const setInputRef = useCallback(
+    (node: HTMLInputElement | null) => {
+      inputRef.current = node;
+      if (typeof externalInputRef === "function") externalInputRef(node);
+      else if (externalInputRef) externalInputRef.current = node;
+    },
+    [externalInputRef],
+  );
   // Text that holds an exponent, which this wrapper owns while it is set.
   const [draft, setDraft] = useState<string | null>(null);
   // Bumped to remount Base UI on the committed value after a draft.
@@ -295,7 +311,8 @@ export function NumberField({
         )}
       >
         <NumberFieldPrimitive.Input
-          ref={inputRef}
+          ref={setInputRef}
+          placeholder={placeholder}
           {...(draft !== null ? { value: draft } : {})}
           aria-label={ariaLabel}
           aria-labelledby={ariaLabelledBy}

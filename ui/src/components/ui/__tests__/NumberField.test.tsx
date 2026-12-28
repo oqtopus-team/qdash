@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { createRef, useState } from "react";
 
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -271,6 +271,34 @@ describe("NumberField", () => {
     expect(field()).toBeDisabled();
     expect(screen.getByRole("button", { name: "Increase" })).toBeDisabled();
     expect(field().closest(".input")).toHaveClass("input-error");
+  });
+
+  it("shows a placeholder while the field is empty", () => {
+    render(<ControlledField initial={null} placeholder="full sweep" />);
+
+    expect(field()).toHaveAttribute("placeholder", "full sweep");
+    expect(field().value).toBe("");
+  });
+
+  it("hands the input to an object ref and a callback ref, also after a remount", () => {
+    const objectRef = createRef<HTMLInputElement>();
+    const callbackRef = vi.fn();
+    render(
+      <>
+        <ControlledField inputRef={objectRef} />
+        <NumberField aria-label="Other" value={1} onValueChange={() => {}} inputRef={callbackRef} />
+      </>,
+    );
+
+    expect(objectRef.current).toBe(field());
+    expect(callbackRef).toHaveBeenLastCalledWith(screen.getByRole("textbox", { name: "Other" }));
+
+    // Leaving an exponent draft remounts the Base UI field, so the ref must follow the new input.
+    act(() => field().focus());
+    fireEvent.change(field(), { target: { value: "1e2" } });
+    act(() => field().blur());
+    expect(objectRef.current).toBe(field());
+    expect(objectRef.current?.isConnected).toBe(true);
   });
 
   it("renders a scrub label for the field", () => {

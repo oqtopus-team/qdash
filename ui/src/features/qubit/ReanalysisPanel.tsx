@@ -1,9 +1,9 @@
-import React, { useId, useMemo } from "react";
+import React, { useId, useMemo, type Ref } from "react";
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { RotateCcw, Sparkles } from "lucide-react";
 import { lazyComponent } from "@/lib/lazyComponent";
-import { useForm, type UseFormRegisterReturn } from "react-hook-form";
+import { useController, useForm, type UseFormRegisterReturn } from "react-hook-form";
 import { z } from "zod";
 
 import type {
@@ -15,7 +15,9 @@ import {
   useReanalyzeQubitSpectroscopy,
   useReanalyzeResonatorSpectroscopy,
 } from "@/client/chip/chip";
-import { SelectedLabel } from "@/components/ui/SelectedLabel";
+import { NumberField } from "@/components/ui/NumberField";
+import { Select } from "@/components/ui/Select";
+import type { SelectOption } from "@/components/ui/selectOptions";
 
 // Plotly references `window` at import time, so we can't SSR it. Load lazily on the client.
 const Plot = lazyComponent(() => import("@/components/charts/Plot"));
@@ -54,65 +56,43 @@ const NUMBER_ERROR = "Must be a number";
 const POSITIVE_INTEGER_ERROR = "Must be a positive integer";
 const FREQUENCY_WINDOW_ERROR = "Must be greater than frequency_min";
 
-/** Converts a numeric text field to a number, or null when empty. */
-function toNumberOrNull(value: string): number | null {
-  const trimmed = value.trim();
-  return trimmed === "" ? null : Number(trimmed);
-}
-
-/** Adds a field issue when a non-empty numeric text field is not a finite number. */
-function checkNumber(ctx: z.RefinementCtx, field: string, value: string) {
-  const parsed = toNumberOrNull(value);
-  if (parsed !== null && !Number.isFinite(parsed)) {
-    ctx.addIssue({ code: "custom", path: [field], message: NUMBER_ERROR });
-  }
-}
+/** An optional finite override; null keeps the original task's value. */
+const optionalNumber = z.number({ error: NUMBER_ERROR }).nullable();
 
 /** Form fields of the optional frequency window (GHz) shared by both reanalyses. */
 const frequencyWindowShape = {
-  frequency_min: z.string(),
-  frequency_max: z.string(),
+  frequency_min: optionalNumber,
+  frequency_max: optionalNumber,
 };
 
-/** Adds field issues for non-finite window edges and for an empty or inverted window. */
+/** Adds a field issue on frequency_max when both window edges are set and the window is empty. */
 function checkFrequencyWindow(
   ctx: z.RefinementCtx,
-  values: { frequency_min: string; frequency_max: string },
+  values: { frequency_min: number | null; frequency_max: number | null },
 ) {
-  checkNumber(ctx, "frequency_min", values.frequency_min);
-  checkNumber(ctx, "frequency_max", values.frequency_max);
-  const min = toNumberOrNull(values.frequency_min);
-  const max = toNumberOrNull(values.frequency_max);
-  if (min !== null && max !== null && Number.isFinite(min) && Number.isFinite(max) && min >= max) {
+  const { frequency_min: min, frequency_max: max } = values;
+  if (min !== null && max !== null && min >= max) {
     ctx.addIssue({ code: "custom", path: ["frequency_max"], message: FREQUENCY_WINDOW_ERROR });
   }
 }
 
-/** The frequency window as request parameters; empty edges are null. */
-function frequencyWindowParams(values: { frequency_min: string; frequency_max: string }) {
-  return {
-    frequency_min: toNumberOrNull(values.frequency_min),
-    frequency_max: toNumberOrNull(values.frequency_max),
-  };
-}
-
-const DEFAULT_FREQUENCY_WINDOW = { frequency_min: "", frequency_max: "" };
+const DEFAULT_FREQUENCY_WINDOW = { frequency_min: null, frequency_max: null };
 
 // ── Resonator-spectroscopy panel ──────────────────────────────────────────
 
 const resonatorFormSchema = z
   .object({
     ...frequencyWindowShape,
-    num_resonators: z.string(),
-    high_power_min: z.string(),
-    high_power_max: z.string(),
-    low_power: z.string(),
+    num_resonators: optionalNumber,
+    high_power_min: optionalNumber,
+    high_power_max: optionalNumber,
+    low_power: optionalNumber,
     bare_shift_estimator_type: z.enum(["", "config", "high_frequency_strength"]),
-    bare_shift_strength_limit: z.string(),
+    bare_shift_strength_limit: optionalNumber,
   })
   .superRefine((values, ctx) => {
     checkFrequencyWindow(ctx, values);
-    const numResonators = toNumberOrNull(values.num_resonators);
+    const numResonators = values.num_resonators;
     if (numResonators !== null && !(Number.isInteger(numResonators) && numResonators >= 1)) {
       ctx.addIssue({
         code: "custom",
@@ -120,26 +100,18 @@ const resonatorFormSchema = z
         message: POSITIVE_INTEGER_ERROR,
       });
     }
-    if (values.bare_shift_estimator_type === "high_frequency_strength") {
-      checkNumber(ctx, "bare_shift_strength_limit", values.bare_shift_strength_limit);
-    } else {
-      checkNumber(ctx, "high_power_min", values.high_power_min);
-      checkNumber(ctx, "high_power_max", values.high_power_max);
-      checkNumber(ctx, "low_power", values.low_power);
-    }
   })
   .transform((values): ReanalyzeResonatorSpectroscopyParams => {
     const usingAutoBoundary = values.bare_shift_estimator_type === "high_frequency_strength";
     return {
-      ...frequencyWindowParams(values),
-      num_resonators: toNumberOrNull(values.num_resonators),
-      high_power_min: usingAutoBoundary ? null : toNumberOrNull(values.high_power_min),
-      high_power_max: usingAutoBoundary ? null : toNumberOrNull(values.high_power_max),
-      low_power: usingAutoBoundary ? null : toNumberOrNull(values.low_power),
+      frequency_min: values.frequency_min,
+      frequency_max: values.frequency_max,
+      num_resonators: values.num_resonators,
+      high_power_min: usingAutoBoundary ? null : values.high_power_min,
+      high_power_max: usingAutoBoundary ? null : values.high_power_max,
+      low_power: usingAutoBoundary ? null : values.low_power,
       bare_shift_estimator_type: values.bare_shift_estimator_type || null,
-      bare_shift_strength_limit: usingAutoBoundary
-        ? toNumberOrNull(values.bare_shift_strength_limit)
-        : null,
+      bare_shift_strength_limit: usingAutoBoundary ? values.bare_shift_strength_limit : null,
     };
   });
 
@@ -148,13 +120,19 @@ type ResonatorFormOutput = z.output<typeof resonatorFormSchema>;
 
 const DEFAULT_RESONATOR_FORM: ResonatorFormInput = {
   ...DEFAULT_FREQUENCY_WINDOW,
-  num_resonators: "",
-  high_power_min: "",
-  high_power_max: "",
-  low_power: "",
+  num_resonators: null,
+  high_power_min: null,
+  high_power_max: null,
+  low_power: null,
   bare_shift_estimator_type: "",
-  bare_shift_strength_limit: "",
+  bare_shift_strength_limit: null,
 };
+
+const BARE_SHIFT_ESTIMATOR_OPTIONS: SelectOption[] = [
+  { value: "", label: "(use original task setting)" },
+  { value: "config", label: "manual — specify high/low power explicitly" },
+  { value: "high_frequency_strength", label: "auto — detect from FFT energy" },
+];
 
 /** Form that previews a resonator-spectroscopy reanalysis with parameter overrides. */
 function ResonatorReanalysis({
@@ -164,19 +142,25 @@ function ResonatorReanalysis({
 }: Omit<ReanalysisPanelProps, "taskName">) {
   const id = useId();
   const {
-    register,
+    control,
     handleSubmit,
     reset,
-    watch,
-    clearErrors,
     formState: { errors },
   } = useForm<ResonatorFormInput, unknown, ResonatorFormOutput>({
     resolver: zodResolver(resonatorFormSchema),
     defaultValues: DEFAULT_RESONATOR_FORM,
   });
+  const { field: frequencyMin } = useController({ control, name: "frequency_min" });
+  const { field: frequencyMax } = useController({ control, name: "frequency_max" });
+  const { field: numResonators } = useController({ control, name: "num_resonators" });
+  const { field: estimatorType } = useController({ control, name: "bare_shift_estimator_type" });
+  const { field: highPowerMin } = useController({ control, name: "high_power_min" });
+  const { field: highPowerMax } = useController({ control, name: "high_power_max" });
+  const { field: lowPower } = useController({ control, name: "low_power" });
+  const { field: strengthLimit } = useController({ control, name: "bare_shift_strength_limit" });
   const mutation = useReanalyzeResonatorSpectroscopy();
 
-  const usingAutoBoundary = watch("bare_shift_estimator_type") === "high_frequency_strength";
+  const usingAutoBoundary = estimatorType.value === "high_frequency_strength";
 
   /** Sends the validated parameters to the reanalysis mutation. */
   const onValid = (parameters: ResonatorFormOutput) => {
@@ -207,71 +191,55 @@ function ResonatorReanalysis({
         id={id}
         minError={errors.frequency_min?.message}
         maxError={errors.frequency_max?.message}
-        minRegistration={register("frequency_min")}
-        maxRegistration={register("frequency_max")}
+        minField={frequencyMin}
+        maxField={frequencyMax}
       />
-      <NumberField
+      <NumberInputField
         id={`${id}-num_resonators`}
         label="num_resonators"
         placeholder="4"
+        positiveInteger
         error={errors.num_resonators?.message}
-        registration={register("num_resonators")}
+        field={numResonators}
       />
       <SelectField
         id={`${id}-bare_shift_estimator_type`}
         label="bare_shift_estimator_type"
-        error={errors.bare_shift_estimator_type?.message}
-        registration={register("bare_shift_estimator_type", {
-          onChange: (e: React.ChangeEvent<HTMLSelectElement>) =>
-            clearErrors(
-              e.target.value === "high_frequency_strength"
-                ? ["high_power_min", "high_power_max", "low_power"]
-                : "bare_shift_strength_limit",
-            ),
-        })}
-        options={[
-          { value: "", label: "(use original task setting)" },
-          {
-            value: "config",
-            label: "manual — specify high/low power explicitly",
-          },
-          {
-            value: "high_frequency_strength",
-            label: "auto — detect from FFT energy",
-          },
-        ]}
+        options={BARE_SHIFT_ESTIMATOR_OPTIONS}
+        value={estimatorType.value}
+        onValueChange={estimatorType.onChange}
       />
-      <NumberField
+      <NumberInputField
         id={`${id}-high_power_min`}
         label="high_power_min (dB)"
         placeholder="-20"
         disabled={usingAutoBoundary}
         error={errors.high_power_min?.message}
-        registration={register("high_power_min")}
+        field={highPowerMin}
       />
-      <NumberField
+      <NumberInputField
         id={`${id}-high_power_max`}
         label="high_power_max (dB)"
         placeholder="0"
         disabled={usingAutoBoundary}
         error={errors.high_power_max?.message}
-        registration={register("high_power_max")}
+        field={highPowerMax}
       />
-      <NumberField
+      <NumberInputField
         id={`${id}-low_power`}
         label="low_power (dB)"
         placeholder="-30"
         disabled={usingAutoBoundary}
         error={errors.low_power?.message}
-        registration={register("low_power")}
+        field={lowPower}
       />
-      <NumberField
+      <NumberInputField
         id={`${id}-bare_shift_strength_limit`}
         label="bare_shift_strength_limit"
         placeholder="4.0"
         disabled={!usingAutoBoundary}
         error={errors.bare_shift_strength_limit?.message}
-        registration={register("bare_shift_strength_limit")}
+        field={strengthLimit}
       />
     </PanelShell>
   );
@@ -282,34 +250,18 @@ function ResonatorReanalysis({
 const qubitFormSchema = z
   .object({
     ...frequencyWindowShape,
-    binarize_threshold_sigma_plus: z.string(),
-    binarize_threshold_sigma_minus: z.string(),
-    top_power: z.string(),
-    f01_height_min: z.string(),
-    f12_distance_min: z.string(),
-    f12_distance_max: z.string(),
-    f12_height_min: z.string(),
+    binarize_threshold_sigma_plus: optionalNumber,
+    binarize_threshold_sigma_minus: optionalNumber,
+    top_power: optionalNumber,
+    f01_height_min: optionalNumber,
+    f12_distance_min: optionalNumber,
+    f12_distance_max: optionalNumber,
+    f12_height_min: optionalNumber,
     retry_with_trim: z.boolean(),
   })
-  .superRefine((values, ctx) => {
-    checkFrequencyWindow(ctx, values);
-    checkNumber(ctx, "binarize_threshold_sigma_plus", values.binarize_threshold_sigma_plus);
-    checkNumber(ctx, "binarize_threshold_sigma_minus", values.binarize_threshold_sigma_minus);
-    checkNumber(ctx, "top_power", values.top_power);
-    checkNumber(ctx, "f01_height_min", values.f01_height_min);
-    checkNumber(ctx, "f12_distance_min", values.f12_distance_min);
-    checkNumber(ctx, "f12_distance_max", values.f12_distance_max);
-    checkNumber(ctx, "f12_height_min", values.f12_height_min);
-  })
+  .superRefine((values, ctx) => checkFrequencyWindow(ctx, values))
   .transform((values): ReanalyzeQubitSpectroscopyParams => ({
-    ...frequencyWindowParams(values),
-    binarize_threshold_sigma_plus: toNumberOrNull(values.binarize_threshold_sigma_plus),
-    binarize_threshold_sigma_minus: toNumberOrNull(values.binarize_threshold_sigma_minus),
-    top_power: toNumberOrNull(values.top_power),
-    f01_height_min: toNumberOrNull(values.f01_height_min),
-    f12_distance_min: toNumberOrNull(values.f12_distance_min),
-    f12_distance_max: toNumberOrNull(values.f12_distance_max),
-    f12_height_min: toNumberOrNull(values.f12_height_min),
+    ...values,
     retry_with_trim: values.retry_with_trim || null,
   }));
 
@@ -318,13 +270,13 @@ type QubitFormOutput = z.output<typeof qubitFormSchema>;
 
 const DEFAULT_QUBIT_FORM: QubitFormInput = {
   ...DEFAULT_FREQUENCY_WINDOW,
-  binarize_threshold_sigma_plus: "",
-  binarize_threshold_sigma_minus: "",
-  top_power: "",
-  f01_height_min: "",
-  f12_distance_min: "",
-  f12_distance_max: "",
-  f12_height_min: "",
+  binarize_threshold_sigma_plus: null,
+  binarize_threshold_sigma_minus: null,
+  top_power: null,
+  f01_height_min: null,
+  f12_distance_min: null,
+  f12_distance_max: null,
+  f12_height_min: null,
   retry_with_trim: false,
 };
 
@@ -336,6 +288,7 @@ function QubitReanalysis({
 }: Omit<ReanalysisPanelProps, "taskName">) {
   const id = useId();
   const {
+    control,
     register,
     handleSubmit,
     reset,
@@ -344,6 +297,15 @@ function QubitReanalysis({
     resolver: zodResolver(qubitFormSchema),
     defaultValues: DEFAULT_QUBIT_FORM,
   });
+  const { field: frequencyMin } = useController({ control, name: "frequency_min" });
+  const { field: frequencyMax } = useController({ control, name: "frequency_max" });
+  const { field: sigmaPlus } = useController({ control, name: "binarize_threshold_sigma_plus" });
+  const { field: sigmaMinus } = useController({ control, name: "binarize_threshold_sigma_minus" });
+  const { field: topPower } = useController({ control, name: "top_power" });
+  const { field: f01HeightMin } = useController({ control, name: "f01_height_min" });
+  const { field: f12DistanceMin } = useController({ control, name: "f12_distance_min" });
+  const { field: f12DistanceMax } = useController({ control, name: "f12_distance_max" });
+  const { field: f12HeightMin } = useController({ control, name: "f12_height_min" });
   const mutation = useReanalyzeQubitSpectroscopy();
 
   /** Sends the validated parameters to the reanalysis mutation. */
@@ -375,57 +337,57 @@ function QubitReanalysis({
         id={id}
         minError={errors.frequency_min?.message}
         maxError={errors.frequency_max?.message}
-        minRegistration={register("frequency_min")}
-        maxRegistration={register("frequency_max")}
+        minField={frequencyMin}
+        maxField={frequencyMax}
       />
-      <NumberField
+      <NumberInputField
         id={`${id}-binarize_threshold_sigma_plus`}
         label="binarize_threshold_sigma_plus"
         placeholder="3.0"
         error={errors.binarize_threshold_sigma_plus?.message}
-        registration={register("binarize_threshold_sigma_plus")}
+        field={sigmaPlus}
       />
-      <NumberField
+      <NumberInputField
         id={`${id}-binarize_threshold_sigma_minus`}
         label="binarize_threshold_sigma_minus"
         placeholder="-2.0"
         error={errors.binarize_threshold_sigma_minus?.message}
-        registration={register("binarize_threshold_sigma_minus")}
+        field={sigmaMinus}
       />
-      <NumberField
+      <NumberInputField
         id={`${id}-top_power`}
         label="top_power (dB)"
         placeholder="0"
         error={errors.top_power?.message}
-        registration={register("top_power")}
+        field={topPower}
       />
-      <NumberField
+      <NumberInputField
         id={`${id}-f01_height_min`}
         label="f01_height_min (dB)"
         placeholder="14.9"
         error={errors.f01_height_min?.message}
-        registration={register("f01_height_min")}
+        field={f01HeightMin}
       />
-      <NumberField
+      <NumberInputField
         id={`${id}-f12_distance_min`}
         label="f12_distance_min (GHz)"
         placeholder="0.125"
         error={errors.f12_distance_min?.message}
-        registration={register("f12_distance_min")}
+        field={f12DistanceMin}
       />
-      <NumberField
+      <NumberInputField
         id={`${id}-f12_distance_max`}
         label="f12_distance_max (GHz)"
         placeholder="0.5"
         error={errors.f12_distance_max?.message}
-        registration={register("f12_distance_max")}
+        field={f12DistanceMax}
       />
-      <NumberField
+      <NumberInputField
         id={`${id}-f12_height_min`}
         label="f12_height_min (dB)"
         placeholder="14.9"
         error={errors.f12_height_min?.message}
-        registration={register("f12_height_min")}
+        field={f12HeightMin}
       />
       <CheckboxField
         id={`${id}-retry_with_trim`}
@@ -479,7 +441,13 @@ function PanelShell({ title, children, mutation, onSubmit, onReset }: PanelShell
           shows only that part of the sweep, for example to exclude a spur. The DB is not modified.
         </p>
 
-        <form onSubmit={onSubmit} className="space-y-3">
+        <form
+          onSubmit={onSubmit}
+          // Base UI mirrors each number into a hidden native input with `min` and `step`, whose
+          // native validation would block the submit silently before the schema shows its message.
+          noValidate
+          className="space-y-3"
+        >
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">{children}</div>
           <div className="flex justify-end gap-2 pt-2">
             <button
@@ -595,6 +563,16 @@ function ReanalysisResult({ result }: ReanalysisResultProps) {
 
 // ── Form primitives ───────────────────────────────────────────────────────
 
+// Significant rather than fraction digits, so a typed frequency such as 7.123456 GHz keeps its
+// precision, and no grouping, so large values stay copyable.
+const NUMBER_FORMAT: Intl.NumberFormatOptions = {
+  maximumSignificantDigits: 15,
+  useGrouping: false,
+};
+
+const FIELD_CLASS = "flex min-w-0 flex-col gap-1";
+const LABEL_CLASS = "text-xs font-mono";
+
 interface FieldErrorProps {
   id: string;
   error?: string;
@@ -604,38 +582,58 @@ interface FieldErrorProps {
 function FieldError({ id, error }: FieldErrorProps) {
   if (!error) return null;
   return (
-    <p id={`${id}-error`} className="mt-1 text-sm text-error">
+    <p id={`${id}-error`} className="text-sm text-error">
       {error}
     </p>
   );
 }
 
-interface NumberFieldProps {
+/** The parts of a React Hook Form controller that a numeric field reads and writes. */
+interface NumberFieldBinding {
+  value: number | null;
+  onChange: (value: number | null) => void;
+  ref: Ref<HTMLInputElement>;
+}
+
+interface NumberInputFieldProps {
   id: string;
   label: string;
   placeholder?: string;
   disabled?: boolean;
   error?: string;
-  registration: UseFormRegisterReturn;
+  field: NumberFieldBinding;
+  /** Step by whole numbers from 1, while typed out-of-range text still reaches validation. */
+  positiveInteger?: boolean;
 }
 
-/** Labelled numeric input wired to React Hook Form with an inline error. */
-function NumberField({ id, label, placeholder, disabled, error, registration }: NumberFieldProps) {
+/** Labelled numeric input bound to a React Hook Form controller with an inline error. */
+function NumberInputField({
+  id,
+  label,
+  placeholder,
+  disabled,
+  error,
+  field,
+  positiveInteger = false,
+}: NumberInputFieldProps) {
   return (
-    <div className="form-control">
-      <label htmlFor={id} className="label-text text-xs font-mono">
+    <div className={FIELD_CLASS}>
+      <label htmlFor={id} className={LABEL_CLASS}>
         {label}
       </label>
-      <input
+      <NumberField
         id={id}
-        type="number"
-        step="any"
-        className={`input input-sm input-bordered w-full ${error ? "input-error" : ""}`}
+        size="sm"
+        steppers={false}
+        format={NUMBER_FORMAT}
+        {...(positiveInteger ? { min: 1, step: 1, allowOutOfRange: true } : { step: "any" })}
         placeholder={placeholder}
         disabled={disabled}
+        value={field.value}
+        onValueChange={field.onChange}
+        inputRef={field.ref}
         aria-invalid={Boolean(error)}
         aria-describedby={error ? `${id}-error` : undefined}
-        {...registration}
       />
       <FieldError id={id} error={error} />
     </div>
@@ -646,8 +644,8 @@ interface FrequencyWindowFieldsProps {
   id: string;
   minError?: string;
   maxError?: string;
-  minRegistration: UseFormRegisterReturn;
-  maxRegistration: UseFormRegisterReturn;
+  minField: NumberFieldBinding;
+  maxField: NumberFieldBinding;
 }
 
 /** The frequency_min and frequency_max inputs (GHz); empty edges keep the full sweep. */
@@ -655,24 +653,24 @@ function FrequencyWindowFields({
   id,
   minError,
   maxError,
-  minRegistration,
-  maxRegistration,
+  minField,
+  maxField,
 }: FrequencyWindowFieldsProps) {
   return (
     <>
-      <NumberField
+      <NumberInputField
         id={`${id}-frequency_min`}
         label="frequency_min (GHz)"
         placeholder="full sweep"
         error={minError}
-        registration={minRegistration}
+        field={minField}
       />
-      <NumberField
+      <NumberInputField
         id={`${id}-frequency_max`}
         label="frequency_max (GHz)"
         placeholder="full sweep"
         error={maxError}
-        registration={maxRegistration}
+        field={maxField}
       />
     </>
   );
@@ -681,33 +679,25 @@ function FrequencyWindowFields({
 interface SelectFieldProps {
   id: string;
   label: string;
-  options: { value: string; label: string }[];
-  error?: string;
-  registration: UseFormRegisterReturn;
+  options: SelectOption[];
+  value: string;
+  onValueChange: (value: string) => void;
 }
 
-/** Labelled select wired to React Hook Form with an inline error. */
-function SelectField({ id, label, options, error, registration }: SelectFieldProps) {
+/** Labelled single-choice dropdown; an empty-string option is a regular choice. */
+function SelectField({ id, label, options, value, onValueChange }: SelectFieldProps) {
   return (
-    <div className="form-control">
-      <label htmlFor={id} className="label-text text-xs font-mono">
+    <div className={FIELD_CLASS}>
+      <label htmlFor={id} className={LABEL_CLASS}>
         {label}
       </label>
-      <select
+      <Select
         id={id}
-        className={`select select-sm select-bordered w-full ${error ? "select-error" : ""}`}
-        aria-invalid={Boolean(error)}
-        aria-describedby={error ? `${id}-error` : undefined}
-        {...registration}
-      >
-        <SelectedLabel />
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-      <FieldError id={id} error={error} />
+        className="input-sm text-xs"
+        options={options}
+        value={value}
+        onValueChange={(next) => onValueChange(next ?? "")}
+      />
     </div>
   );
 }

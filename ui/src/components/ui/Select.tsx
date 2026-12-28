@@ -3,6 +3,7 @@ import { Check, ChevronDown } from "lucide-react";
 import { useMemo } from "react";
 import { twMerge } from "tailwind-merge";
 
+import { usePortalContainer } from "@/components/ui/portalContainer";
 import {
   CHEVRON_CLASS,
   CONTROL_CLASS,
@@ -69,6 +70,8 @@ export function Select({
   );
   // An unknown value renders the placeholder rather than a raw id.
   const selected = value !== null && labels.has(value) ? value : null;
+  // Inside a modal dialog the body is inert, so the list must render within the dialog.
+  const portalContainer = usePortalContainer();
 
   return (
     <SelectPrimitive.Root<string>
@@ -99,7 +102,7 @@ export function Select({
           <ChevronDown className={CHEVRON_CLASS} aria-hidden="true" />
         </SelectPrimitive.Icon>
       </SelectPrimitive.Trigger>
-      <SelectPrimitive.Portal>
+      <SelectPrimitive.Portal container={portalContainer ?? undefined}>
         <SelectPrimitive.Positioner
           className="z-[1300] outline-none"
           sideOffset={4}
