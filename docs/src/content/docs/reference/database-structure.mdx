@@ -216,3 +216,50 @@ Automatic session lifecycle fields:
 | `calibration_sessions` | `close_origin`, `closed_by`, `closing_note` | Manual or system closure and its recorded reason |
 | `calibration_sessions` | `lifecycle_checked_at` | Sweep ordering; indexed with status and origin |
 | `calibration_runs` | `flow_end_state`, `flow_end_observed_at` | Last terminal-state evidence from lifecycle checks; not live execution status |
+
+## Schema Conventions and Model Boundaries
+
+### User Identifiers
+
+Collections store user references in three patterns based on query and access-control needs:
+
+| Pattern | Fields | Collections |
+| --- | --- | --- |
+| Ownership and access control | `user_id` + `username` (or `owner_user_id` + `owner_username`) | `project`, `project_membership`, `chip`, `qubit`, `coupling`, `flows`, `dashboard`, `metric_script`, `execution_history`, `task_result_history`, `forum_post`, `tag`, `backend`, `task`, `calibration_note` |
+| Event and notification actors | `*_user_id` + `actor` / `*_username` | `notification`, `cooldown_wiring_event`, `project_import` |
+| Workflow audit attribution | Single actor string (`created_by`, `recorded_by`, `requested_by`, `committed_by`, `closed_by`; username or system actor such as `system:auto-close`) | `calibration_sessions`, `calibration_plans`, `calibration_runs`, `calibration_decisions`, `run_launches`, `agent_sessions`, `agent_decisions`, `agent_interventions`, `agent_candidate_commits`, `evaluation_run` |
+
+New collections that enforce per-user ownership or access control must store `user_id` alongside
+any display `username` and key authorization queries on `user_id`. Use a single actor string only
+for immutable audit attribution that does not gate ownership. Existing reservation checks
+(`calibration_sessions.created_by`) and legacy run recovery (`calibration_runs.requested_by`)
+still compare username strings and remain legacy exceptions rather than a pattern for new
+collections.
+
+### Intentional Model Boundaries
+
+Several collections share similar names or fields because they represent distinct layers. Keep
+them separate rather than merging them:
+
+| Pair | Boundary |
+| --- | --- |
+| `calibration_sessions` vs `agent_sessions` and `calibration_runs` | `CalibrationSessionDocument` tracks one calibration objective on one chip. `AgentSessionDocument` and `RunDocument` link to it through `calibration_session_id` when associated with a calibration session, and can also exist independently. |
+| `calibration_decisions` vs `agent_decisions` | `CalibrationDecisionDocument` records session-level experiment decisions backed by `evidence_run_ids` and `evidence_task_ids`. `AgentDecisionDocument` records autonomous agent-loop steps backed by `evidence_action_ids`, `evaluation_ids`, and `intervention_id`. |
+| `evaluation_run` / `evaluation` vs `execution_triage` | `EvaluationRunDocument` and `EvaluationDocument` store bulk or chat-triggered `qcal_evaluate` snapshots and human verdicts per task result. `ExecutionTriageDocument` stores read-only AI diagnoses; `active_key` permits one active diagnosis per project and execution, qubit, and task scope. |
+
+### `calibration_runs` Reference Hub
+
+`RunDocument` (`calibration_runs`) coordinates launch identity, retry idempotency
+(`idempotency_scope`), and admission across the session, agent, workflow, and execution layers:
+
+| Reference field | Target | Purpose |
+| --- | --- | --- |
+| `calibration_session_id` | `calibration_sessions` | Optional parent calibration objective |
+| `plan_id` | `calibration_plans` | Immutable approved plan retained before TTL cleanup |
+| `decision_id` | `calibration_decisions` | Optional session decision that the run carries out |
+| `agent_session_id`, `action_id` | `agent_sessions`, `agent_actions` | Autonomous agent session and action that dispatched the run |
+| `flow_run_id` | `run_launches` / Prefect | Bound flow run for one launch attempt |
+| `execution_id` | `execution_history` | Pre-created first step execution, when available |
+
+Keep new domain state in its own collection referencing `run_id` instead of adding unrelated
+foreign keys or payload blobs to `calibration_runs`.
