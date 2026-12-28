@@ -92,6 +92,15 @@ same checkout still reload each other's source edits.
 5. Stop your own instance with Ctrl-C in its terminal or `uv run qdash server stop --home <Home>`
    using its printed path. Stopping deletes its temporary data.
 
+To verify a change without a terminal of its own, run `mise run dev-agent`: it starts the emulator
+with made-up demo data in the background and prints its URLs and paths as JSON once it is ready.
+`mise run dev-api` runs only the API in the foreground, with the demo chip but no results. Inspect an instance with
+`uv run qdash server status --home <Home> --json` and `uv run qdash server logs --home <Home>`, get an
+API token with `uv run qdash server dev-token --home <Home>`, and always stop it with
+`qdash server stop`. `uv run qdash server exec --dev --demo-seeded -- <command>` runs one command
+against an instance that it starts and stops. See the `dev-verify` skill
+(`.agents/skills/dev-verify/SKILL.md`).
+
 For a developer's persistent hardware lab, see [Lab setup](docs/src/content/docs/developer-guide/setup.mdx#persistent-lab).
 `mise run lab` defaults to Qubex on first setup and installs the selected plugin into `<home>/venv/`.
 Use `--init-only` to install without starting services. Use `qdash server list --all` to inspect

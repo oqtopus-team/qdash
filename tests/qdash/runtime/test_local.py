@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import signal
 import socket
@@ -468,6 +469,37 @@ def test_the_generated_login_stays_hidden(
     assert (home / "config/admin-credentials.json").exists()
     assert ADMIN_PASSWORD not in out
     assert "not shown" in out
+
+
+@pytest.mark.usefixtures("bootstrap_login")
+@pytest.mark.parametrize("show_login", [None, True])
+def test_a_json_start_never_shows_the_login_on_a_terminal(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    show_login: bool | None,
+) -> None:
+    home = tmp_path / "ephemeral-home"
+    home.mkdir()
+    monkeypatch.setattr(local.tempfile, "mkdtemp", lambda prefix: str(home))
+    monkeypatch.setattr(local, "validate_vite_options", lambda *_args, **_kwargs: False)
+
+    def run(*, ready_json: bool) -> tuple[int, str, list[Any]]:
+        home.mkdir(exist_ok=True)
+        options = LocalOptions(ephemeral=True, show_login=show_login, ready_json=ready_json)
+        return _run_until_ready(
+            monkeypatch, home, ServerOptions(dev=True), options, _set, terminal=True
+        )
+
+    status, out, _seen = run(ready_json=False)
+    assert (status, out.count(ADMIN_PASSWORD)) == (0, 1), "the same start shows it without --json"
+    capsys.readouterr()
+
+    status, out, _seen = run(ready_json=True)
+    assert status == 0
+    assert json.loads(capsys.readouterr().out)["home"] == str(home)
+    assert ADMIN_PASSWORD not in out
+    assert "User ID" not in out
 
 
 def test_no_login_is_shown_when_none_was_generated(
@@ -1072,7 +1104,8 @@ def test_the_services_table_lists_what_the_instance_does_not_serve(
     proxied = replace(direct, proxy=ProxyPlan(Path("/c/caddy"), "2", Path("/c/Caddyfile")))
 
     def not_available(plan: Plan, options: LocalOptions) -> str | None:
-        return local._state(plan, "persistent", options, [], "id").paths.get("Not available")
+        state = local._state(plan, ServerOptions(), options, [], instance_id="id", ready=True)
+        return state.paths.get("Not available")
 
     monkeypatch.delenv("QDASH_MCP_URL", raising=False)
     missing = (

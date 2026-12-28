@@ -50,6 +50,8 @@ if TYPE_CHECKING:
 STATE_VERSION = 1
 QUBEX_PLUGIN_ID = "qubex"
 """The plugin whose data directory holds the default configuration tree."""
+HANDOFF_ENV = "_QDASH_START_HANDOFF"
+"""Names the directory a background start reports to (:mod:`qdash.runtime.local.background`)."""
 
 
 class SupervisorError(RuntimeError):
@@ -243,6 +245,23 @@ def read_venv_metadata(layout: InstanceLayout) -> dict[str, str]:
     return {str(k): str(v) for k, v in data.items()} if isinstance(data, dict) else {}
 
 
+def _flag(raw: dict[str, Any], name: str, *, default: bool) -> bool:
+    """A JSON boolean; ``bool()`` would read the string ``"false"`` as true."""
+    value = raw.get(name, default)
+    if not isinstance(value, bool):
+        msg = f"{name} is not a boolean"
+        raise TypeError(msg)
+    return value
+
+
+def _host(raw: dict[str, Any]) -> str | None:
+    value = raw.get("host")
+    if value is not None and not isinstance(value, str):
+        msg = "host is not a string"
+        raise TypeError(msg)
+    return value
+
+
 @dataclass
 class InstanceState:
     """The contents of ``run/server.json``. It never holds a credential."""
@@ -260,6 +279,13 @@ class InstanceState:
     """Whether the managed Agent Runtime serves ``/mcp``."""
     instance_id: str = ""
     """Unique per run, so ``stop`` never deletes the state of a replacement instance."""
+    dev: bool = False
+    """Whether the instance runs with ``--dev``."""
+    host: str | None = None
+    """The interface the public port is bound to (``--host``); None when an older QDash did not
+    record it."""
+    ready: bool = True
+    """False while the services start. A file an older QDash wrote has no such marker."""
     version: int = STATE_VERSION
 
     def to_json(self) -> str:
@@ -271,7 +297,7 @@ class InstanceState:
         return cls(
             mode=str(raw["mode"]),
             home=str(raw["home"]),
-            ephemeral=bool(raw.get("ephemeral", False)),
+            ephemeral=_flag(raw, "ephemeral", default=False),
             started_at=float(raw.get("started_at", 0.0)),
             supervisor=ProcessRecord(**raw["supervisor"]),
             services=[ProcessRecord(**record) for record in raw.get("services", [])],
@@ -280,6 +306,9 @@ class InstanceState:
             ui=bool(raw.get("ui", False)),
             agent_mcp=bool(raw.get("agent_mcp", False)),
             instance_id=str(raw.get("instance_id", "")),
+            dev=_flag(raw, "dev", default=False),
+            host=_host(raw),
+            ready=_flag(raw, "ready", default=True),
             version=int(raw.get("version", STATE_VERSION)),
         )
 

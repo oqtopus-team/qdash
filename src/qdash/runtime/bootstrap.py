@@ -5,6 +5,7 @@ the API starts, only in managed local mode (never with ``--external`` or in Dock
 
     python -m qdash.runtime.bootstrap --credentials-file <home>/config/admin-credentials.json
     python -m qdash.runtime.bootstrap --credentials-file ... --demo
+    python -m qdash.runtime.bootstrap --credentials-file ... --demo --demo-seeded
 
 Every step is idempotent and never overwrites what exists:
 
@@ -21,6 +22,8 @@ Every step is idempotent and never overwrites what exists:
   A chip, directory, backend record, or task definition that already exists is left as it
   is, so calibration results recorded on an earlier run are kept. The backend runs the Qubex
   calibration tasks on a simulator and never contacts hardware.
+- ``--demo-seeded`` then fills that chip with made-up metrics, executions, and task results
+  (:mod:`qdash.runtime.demo_seed`), unless it has executions already.
 """
 
 from __future__ import annotations
@@ -383,6 +386,33 @@ def ensure_demo(credentials_file: Path, report: BootstrapReport) -> None:
     report.demo.append(f"project {project_id}: {DEMO_BACKEND} simulator, no hardware")
 
 
+def ensure_demo_seed(credentials_file: Path, report: BootstrapReport) -> None:
+    """Fill the demo chip with made-up results, so the pages that show them are not empty."""
+    from qdash.api.services.chip.config_setup import ChipConfigSetup
+    from qdash.api.services.chip.initializer import ChipInitializer
+    from qdash.runtime.demo_seed import DemoChip, seed_demo_chip
+
+    owner = _demo_owner(credentials_file, report)
+    if owner is None:
+        return
+    username, project_id = owner
+    preset = ChipConfigSetup().for_backend(DEMO_BACKEND).resolve_preset(DEMO_PRESET)
+    frequency = dict(preset.param_value_generators).get("control_frequency.yaml")
+    chips = ChipInitializer.repository
+    qids = sorted(chips.qubit_ids(project_id, DEMO_CHIP_ID), key=int)
+    couplings = chips.coupling_ids(project_id, DEMO_CHIP_ID)
+    chip = DemoChip(
+        project_id=project_id,
+        username=username,
+        chip_id=DEMO_CHIP_ID,
+        backend=DEMO_BACKEND,
+        qids=tuple(qids),
+        coupling_ids=tuple(sorted(couplings, key=lambda qid: [int(q) for q in qid.split("-")])),
+        qubit_frequencies={} if frequency is None else {qid: frequency(int(qid)) for qid in qids},
+    )
+    report.demo.append(seed_demo_chip(chip))
+
+
 async def _save_demo_workflow(report: BootstrapReport) -> None:
     """Deploy the emulator template only for a newly created dev project."""
     from qdash.api.dependencies import get_flow_service
@@ -421,7 +451,11 @@ async def _save_demo_workflow(report: BootstrapReport) -> None:
 
 
 def run_bootstrap(
-    credentials_file: Path, *, demo: bool = False, environ: Mapping[str, str] | None = None
+    credentials_file: Path,
+    *,
+    demo: bool = False,
+    demo_seeded: bool = False,
+    environ: Mapping[str, str] | None = None,
 ) -> BootstrapReport:
     """Run the first-run setup against the database the ODM is initialized on."""
     env = os.environ if environ is None else environ
@@ -429,6 +463,8 @@ def run_bootstrap(
     ensure_local_admin(credentials_file, report, env)
     if demo:
         ensure_demo(credentials_file, report)
+        if demo_seeded:
+            ensure_demo_seed(credentials_file, report)
     return report
 
 
@@ -451,6 +487,11 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--demo-workflow", action="store_true", help="deploy a starter workflow for the dev demo"
     )
+    parser.add_argument(
+        "--demo-seeded",
+        action="store_true",
+        help="with --demo, add made-up metrics, executions, and task results to the demo chip",
+    )
     return parser
 
 
@@ -462,7 +503,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     init_db()
     try:
-        report = run_bootstrap(args.credentials_file.expanduser().resolve(), demo=args.demo)
+        report = run_bootstrap(
+            args.credentials_file.expanduser().resolve(),
+            demo=args.demo,
+            demo_seeded=args.demo_seeded,
+        )
         if args.demo and args.demo_workflow:
             import asyncio
 

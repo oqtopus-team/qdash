@@ -232,8 +232,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         return plugin_main(arguments[1:])
     if arguments[:1] == ["config"]:
         return _sdk_main(arguments)
+    exec_command: list[str] = []
+    if arguments[:2] == ["server", "exec"] and "--" in arguments:
+        # Split here: argparse would take the command's own options, or drop a later "--".
+        split = arguments.index("--")
+        arguments, exec_command = arguments[:split], arguments[split + 1 :]
     args = _parser().parse_args(arguments)
     args.argv = arguments
+    args.exec_command = exec_command
     if "name" in args and args.name is not None:
         from qdash.runtime.named_instances import named_home, suggest_port
 

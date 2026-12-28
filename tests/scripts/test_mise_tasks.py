@@ -26,6 +26,8 @@ def test_mise_toml_defines_the_main_entrypoints() -> None:
         "sync",
         "dev",
         "dev-core",
+        "dev-agent",
+        "dev-api",
         "lab",
         "check",
         "check-core",

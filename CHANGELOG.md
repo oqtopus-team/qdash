@@ -344,6 +344,14 @@ script rewrote `.env`, restore the backup file it printed (`.env.bak` or a times
   server is published on PyPI as `qdash-app` until the `qdash` name is available; it installs the
   `qdash` Python package and the `qdash` command, plus a `qdash-app` alias. Docker Compose remains
   the production path.
+- Scripts and agents can run a local instance: `qdash server start --detach` returns once every
+  service is ready, `--json` and `--ready-file` report its URLs, ports, and paths without
+  credentials, and `qdash server exec -- <command>` runs one command against an instance that it
+  stops afterwards. `qdash server status --json` and `qdash server logs` inspect an instance, and
+  `qdash server dev-token` prints an API token of a loopback `--dev --ephemeral` one.
+  `--demo-seeded` adds made-up metrics, executions, and task results to the demo chip. In a
+  checkout, `mise run dev-agent` starts such an instance in the background, and `mise run dev-api`
+  starts only the API with the demo chip and without results (`--demo`).
 - `qdash server init` creates the home of a local instance without starting it:
   `config.d/{plugins,app,domain/topologies,agent}` (preserving an existing legacy
   `config.d/copilot/` directory when present), and a `.env` (mode `0600`) with `ENV`,

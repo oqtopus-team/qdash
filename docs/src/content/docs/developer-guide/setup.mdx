@@ -319,6 +319,42 @@ than `127.0.0.1`, `::1`, or `localhost`. It never prints credentials from your e
 
 To keep data between starts, run `uv run qdash server start --dev --demo` instead.
 
+### Run an Instance from a Script or an Agent
+
+`mise run dev-agent` starts the same instance in the background, with `--detach --json`, and
+returns once every service is ready. `--demo-seeded` fills the demo chip with made-up metrics,
+executions, and task results, tagged `demo-seed`, so the pages that show them are not empty.
+
+```bash
+mise run dev-agent                      # home, URLs, ports, and paths as JSON; no credential
+uv run qdash server status --home <home> --json
+uv run qdash server logs --home <home> --service server --tail 50
+uv run qdash server dev-token --home <home>
+uv run qdash server stop --home <home>
+```
+
+`dev-token` prints the API token of the generated admin. It accepts only a running
+`--dev --ephemeral` instance bound to loopback. `logs` replaces lines that may hold a credential
+with `<redacted>`. `--ready-file PATH` writes the JSON object to a file, also for a server in the
+foreground. It replaces an earlier report or an empty file, and refuses anything else.
+
+`qdash server exec` runs one command against an instance and stops the instance afterwards. It
+exits with the status of the command:
+
+```bash
+uv run qdash server exec --dev --demo-seeded --no-ui -- pytest path/to/test.py
+```
+
+The instance is ephemeral unless you pass `--home` or `--name`. The command gets `QDASH_URL`,
+`QDASH_API_URL`, `QDASH_HOME`, and `QDASH_LOGS_DIR`. It gets `QDASH_CREDENTIALS_FILE` only when the
+instance has a generated local admin login, which one with `QDASH_ADMIN_USERNAME` does not. The
+command runs without the terminal, in a process group that is stopped with it.
+
+`mise run dev-api` runs only the API, in the foreground. It uses `--demo`, not `--demo-seeded`, so
+the demo chip has no metrics or executions.
+
+### Run Several Instances
+
 You can run `mise run dev` more than once in the same checkout. Each instance has its own
 ports, database, and Vite cache. Both servers reload edits to the same source files.
 Use separate Git worktrees when agents need to edit code independently.
