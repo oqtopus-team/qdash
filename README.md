@@ -60,7 +60,7 @@ This includes the emulator plugin in both the API and worker images.
 Then build and start the stack:
 
 ```sh
-mkdir -p data/mongo data/postgres data/calib data/plugins/qubex config.d
+mkdir -p data/mongo/db data/postgres data/calib data/plugins/qubex config.d
 docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build
 ```
 
@@ -69,9 +69,10 @@ docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build
 [Operations](https://oqtopus-team.github.io/qdash/user-guide/operations/) covers updates, logs, and
 stopping the stack.
 
-With Python 3 and [Task](https://taskfile.dev/), `task deploy-local` (or `mise run deploy`) runs the
-same stack after checking the configuration and pulling the configured knowledge repository, and
-adds `compose.override.yaml` when that file exists. `task deploy` also starts the `tunnel` profile for
+With Python 3.10+, `./scripts/deploy.sh` (or `mise run deploy-local` / `task deploy-local`) runs
+the same stack after checking the configuration and pulling the configured knowledge repository, and
+adds `compose.override.yaml` when that file exists. `./scripts/deploy.sh --tunnel` (or
+`mise run deploy` / `task deploy`) also starts the `tunnel` profile for
 [remote access](https://oqtopus-team.github.io/qdash/user-guide/setup/#enable-remote-access).
 
 Open http://localhost:5714 and sign in with `QDASH_ADMIN_USERNAME` and `QDASH_ADMIN_PASSWORD`

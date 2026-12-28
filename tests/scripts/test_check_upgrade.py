@@ -255,8 +255,8 @@ def test_backend_yaml_needs_its_new_name(
 
 
 LEGACY = [
-    ("mongo_data/data/db", "data/mongo", "MONGO_DATA_PATH"),
-    ("mongo_data", "data/mongo", "MONGO_DATA_PATH"),
+    ("mongo_data/data/db", "data/mongo/db", "MONGO_DATA_PATH"),
+    ("mongo_data", "data/mongo/db", "MONGO_DATA_PATH"),
     ("postgres_data", "data/postgres", "POSTGRES_DATA_PATH"),
     ("calib_data", "data/calib", "CALIB_DATA_PATH"),
     ("config.local", "config.d", "QDASH_CONFIG_OVERRIDE_DIR"),
@@ -320,20 +320,96 @@ def test_an_unreadable_database_directory_counts_as_data(tmp_path: Path) -> None
         database.chmod(0o700)
 
 
-@pytest.mark.parametrize("source", ["env", "shell"])
-def test_a_native_home_is_not_shared_with_compose(tmp_path: Path, source: str) -> None:
-    project, home = tmp_path / "project", tmp_path / "native"
+def compose_home(tmp_path: Path, home: str) -> tuple[Path, Path, str, dict[str, str]]:
+    """The project, the directory Compose roots its defaults at, and the settings selecting it."""
+    project, site = tmp_path / "project", tmp_path / "site"
     project.mkdir()
-    (home / "data/mongo/db").mkdir(parents=True)
+    if home == "project":
+        return project, project, "", {}
+    if home == "env":
+        return project, site, f"QDASH_HOME={site}\n", {}
+    return project, site, "", {"QDASH_HOME": str(site)}
 
-    message = (
-        one(project, f"QDASH_HOME={home}\n")
-        if source == "env"
-        else one(project, shell_env={"QDASH_HOME": str(home)})
-    )
 
-    assert message.startswith("ERROR v1.13 QDASH_HOME")
+homes = pytest.mark.parametrize("home", ["project", "env", "shell"])
+
+
+@homes
+@pytest.mark.parametrize(
+    "markers",
+    [
+        ["data/mongo/qdash-mongod.json"],
+        ["config/mongo-credentials.json"],
+        ["data/mongo/qdash-mongod.json", "config/mongo-credentials.json"],
+    ],
+    ids=["data-marker", "credentials", "both"],
+)
+@pytest.mark.parametrize("database", ["data/mongo/db", "data/mongo"])
+def test_a_native_home_is_not_shared_with_compose(
+    tmp_path: Path, home: str, markers: list[str], database: str
+) -> None:
+    project, root, env, shell_env = compose_home(tmp_path, home)
+    # Files directly in data/mongo add no second finding.
+    fill(root / database, "WiredTiger")
+    for marker in markers:
+        fill((root / marker).parent, Path(marker).name)
+
+    message = one(project, env, shell_env=shell_env)
+
+    subject = "The project directory is" if home == "project" else "QDASH_HOME"
+    assert message.startswith(f"ERROR v1.13 {subject}")
     assert "qdash server start" in message
+    assert markers[0] in message
+
+
+@homes
+@pytest.mark.parametrize("link", [False, True])
+def test_a_compose_home_without_other_mongo_files_passes(
+    tmp_path: Path, home: str, *, link: bool
+) -> None:
+    """Compose keeps MongoDB in data/mongo/db too, so that directory alone is no native home."""
+    project, root, env, shell_env = compose_home(tmp_path, home)
+    fill(root / "data/mongo", ".gitkeep")
+    if link:
+        (tmp_path / "disk").mkdir()
+        (root / "data/mongo/db").symlink_to(tmp_path / "disk")
+    assert findings(project, env, shell_env=shell_env) == []
+
+    fill(root / "data/mongo/db", "WiredTiger")
+    assert findings(project, env, shell_env=shell_env) == []
+
+
+@homes
+@pytest.mark.parametrize("empty_database", [False, True])
+def test_mongo_files_beside_an_empty_database_are_an_error(
+    tmp_path: Path, home: str, *, empty_database: bool
+) -> None:
+    project, root, env, shell_env = compose_home(tmp_path, home)
+    fill(root / "data/mongo", "WiredTiger")
+    if empty_database:
+        (root / "data/mongo/db").mkdir()
+
+    message = one(project, env, shell_env=shell_env)
+
+    label = "./data/mongo" if home == "project" else "$QDASH_HOME/data/mongo"
+    assert message.startswith(f"ERROR v1.13 {label} holds files directly")
+    output = run(project, shell_env=shell_env).stdout
+    assert f"move those files into {label}/db" in output
+    assert "set MONGO_DATA_PATH" in output
+    setting = f"MONGO_DATA_PATH={root}/data/mongo\n"
+    assert findings(project, env + setting, shell_env=shell_env) == []
+    fill(root / "data/mongo/db", "WiredTiger")
+    assert findings(project, env, shell_env=shell_env) == []
+
+
+@non_root
+def test_an_unreadable_mongo_directory_may_be_the_database(tmp_path: Path) -> None:
+    fill(tmp_path / "data/mongo", "WiredTiger")
+    (tmp_path / "data/mongo").chmod(0)
+    try:
+        assert one(tmp_path).startswith("ERROR v1.13 ./data/mongo holds files directly")
+    finally:
+        (tmp_path / "data/mongo").chmod(0o700)
 
 
 OUTDATED = {

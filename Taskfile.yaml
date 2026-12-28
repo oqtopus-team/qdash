@@ -27,6 +27,13 @@ tasks:
       - python3 "{{.ROOT_DIR}}/scripts/source_compose.py" up -d --build --force-recreate api
     desc: Rebuild and restart the API service, with the services it depends on
 
+  restart-worker:
+    cmds:
+      - echo "Rebuilding and restarting workflow worker..."
+      # As for restart-api: the worker runs the installed qdash wheel too.
+      - python3 "{{.ROOT_DIR}}/scripts/source_compose.py" up -d --build --force-recreate user-flow-worker
+    desc: Rebuild and restart the workflow worker, with the services it depends on
+
   generate:
     dotenv: [.env]
     cmds:
@@ -873,14 +880,8 @@ tasks:
     cmds:
       - bash "{{.ROOT_DIR}}/scripts/check-upgrade.sh" {{.CLI_ARGS}}
 
-  check-deploy-config:
-    internal: true
-    cmds:
-      - task: check-plugins-config
-      - task: check-env-config
-
   # Releases stopped reading these settings; starting with them would fail later inside the
-  # containers, so the deploy tasks refuse them first.
+  # containers, so the deploy tasks refuse them first, as scripts/deploy.sh does.
   check-plugins-config:
     internal: true
     silent: true
@@ -891,17 +892,7 @@ tasks:
           exit 1
         fi
 
-  # Refuses DEFAULT_BACKEND=fake, a CALIB_TASKS_PATH that names the old built-in task
-  # directory, a COMPOSE_FILE with misused backend overlays, and a legacy data directory (./calib_data and so on) that the new ./data
-  # defaults would hide, resolving each setting as Compose does: the shell first, then .env
-  # with its quoting and ${VAR} interpolation.
-  check-env-config:
-    internal: true
-    silent: true
-    cmds:
-      - python3 "{{.ROOT_DIR}}/scripts/check_deploy_config.py"
-
-  # check-env-config for a task that sets DEFAULT_BACKEND itself.
+  # check_deploy_config.py for a task that sets DEFAULT_BACKEND itself.
   check-calib-tasks-path:
     internal: true
     silent: true
@@ -910,10 +901,7 @@ tasks:
 
   deploy-local:
     cmds:
-      - task: check-deploy-config
-      - task: knowledge-pull
-      # --remove-orphans stops the containers of services a release renamed or removed.
-      - python3 "{{.ROOT_DIR}}/scripts/source_compose.py" up -d --build --remove-orphans
+      - '"{{.ROOT_DIR}}/scripts/deploy.sh"'
     desc: Deploy the full Docker Compose stack from source
 
   # A compatibility entry point: it checks the configuration, then runs the same command an
@@ -959,10 +947,5 @@ tasks:
   # COMPOSE_ENV_FILES or COMPOSE_DISABLE_ENV_FILE select.
   deploy:
     cmds:
-      - task: check-deploy-config
-      - task: knowledge-pull
-      # The API applies migrations before it reports healthy and the worker waits for it,
-      # so no restart follows; one would run the migrations again.
-      # --add-profile keeps the operator's COMPOSE_PROFILES, which Compose's --profile replaces.
-      - python3 "{{.ROOT_DIR}}/scripts/source_compose.py" --add-profile tunnel up -d --build --remove-orphans
+      - '"{{.ROOT_DIR}}/scripts/deploy.sh" --tunnel'
     desc: Deploy the application with Docker Compose

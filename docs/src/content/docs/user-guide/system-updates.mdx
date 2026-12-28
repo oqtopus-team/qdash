@@ -56,7 +56,7 @@ stack() { docker compose -f compose.yaml -f compose.<backend>.yaml -f compose.ov
 Add the `--profile` options you use, unless `COMPOSE_PROFILES` in `.env` sets them.
 
 1. Check that `stack config --services` lists every service you run, the backend's worker included.
-   Print the database directory, which is `data/mongo/` by default, under `QDASH_HOME` when that is
+   Print the database directory, which is `data/mongo/db/` by default, under `QDASH_HOME` when that is
    set, or `mongo_data/data/db/` before the `data/` layout. The last `sed` expression decodes the
    `$$` that Compose prints for a literal `$`:
 
@@ -151,7 +151,7 @@ Docker Compose keeps host data under `./data` and site overrides in `./config.d`
 | --- | --- | --- |
 | `./config.local` | `./config.d` | `QDASH_CONFIG_OVERRIDE_DIR` (legacy `QDASH_CONFIG_OVERRIDE_PATH`) |
 | `./calib_data` | `./data/calib` | `CALIB_DATA_PATH` |
-| `./mongo_data/data/db` | `./data/mongo` | `MONGO_DATA_PATH` |
+| `./mongo_data/data/db` | `./data/mongo/db` | `MONGO_DATA_PATH` |
 | `./postgres_data` | `./data/postgres` | `POSTGRES_DATA_PATH` |
 | `./config/qubex-config` (checkout), `./qubex-config` (prebuilt) | `./data/plugins/qubex` | `QUBEX_CONFIG_PATH` (legacy `CONFIG_PATH`) |
 
@@ -162,8 +162,9 @@ while an earlier directory holds files, its variable is unset, and the new direc
 or empty. When `QDASH_HOME` names another directory, the defaults are under it: the deploy tasks
 skip this check, and the script below refuses to move a directory whose variable is unset.
 
-`scripts/migrate-layout.sh` moves the directories and rewrites earlier default paths in `.env`,
-after saving it as `.env.bak`. It needs only bash, so a prebuilt installation downloads it next to
+`scripts/migrate-layout.sh` moves the directories and, when `.env` needs updates, rewrites earlier
+default paths after backing it up (to `.env.bak` or a timestamped copy, printing the backup path;
+no backup is created when `.env` is unchanged). It needs only bash, so a prebuilt installation downloads it next to
 `compose.yaml`. It never overwrites or deletes a destination that holds files. Before it changes
 anything, it refuses when the stack's containers are running or Docker cannot tell, when a legacy
 path is a symlink or a file, when the shell exports a legacy path, when `COMPOSE_ENV_FILES` or

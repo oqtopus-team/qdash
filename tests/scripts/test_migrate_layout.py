@@ -102,7 +102,7 @@ ENV="dev"
 # Keep these paths
 export QDASH_CONFIG_OVERRIDE_DIR=./config.d
 CALIB_DATA_PATH=./data/calib  # calibration data
-MONGO_DATA_PATH=./data/mongo
+MONGO_DATA_PATH=./data/mongo/db
 POSTGRES_DATA_PATH=./data/postgres
 QUBEX_CONFIG_PATH=./data/plugins/qubex
 # CALIB_DATA_PATH=./calib_data
@@ -143,7 +143,7 @@ def test_the_default_is_a_dry_run_that_changes_nothing(tmp_path: Path) -> None:
     for line in (
         "./config.local -> ./config.d",
         "./calib_data -> ./data/calib",
-        "./mongo_data/data/db -> ./data/mongo",
+        "./mongo_data/data/db -> ./data/mongo/db",
         "./postgres_data -> ./data/postgres",
         "./config/qubex-config -> ./data/plugins/qubex",
         "CALIB_DATA_PATH=./data/calib",
@@ -180,7 +180,7 @@ def test_execute_moves_every_directory_and_rewrites_env(tmp_path: Path) -> None:
         "config.d/app.yaml",
         "data/calib/calib.json",
         "data/calib/.gitkeep",
-        "data/mongo/collection.wt",
+        "data/mongo/db/collection.wt",
         "data/postgres/PG_VERSION",
         "data/plugins/qubex/chip.yaml",
         "config/app/settings.yaml",
@@ -257,6 +257,103 @@ def test_a_non_empty_destination_is_never_overwritten(tmp_path: Path) -> None:
     assert (tmp_path / ".env").read_text() == "CALIB_DATA_PATH=./calib_data\n"
 
 
+@pytest.mark.parametrize(
+    ("name", "message"),
+    [
+        ("WiredTiger", "but so does ./data/mongo, outside ./data/mongo/db"),
+        ("qdash-mongod.json", "./data/mongo belongs to a native qdash server start instance"),
+    ],
+)
+@pytest.mark.parametrize("env", ["", "MONGO_DATA_PATH=./mongo_data/data/db\n"])
+def test_files_beside_the_new_database_directory_are_refused(
+    tmp_path: Path, name: str, message: str, env: str
+) -> None:
+    """A database or a native instance's marker in ./data/mongo must not end up around another."""
+    fill(tmp_path / "mongo_data/data/db", "collection.wt")
+    fill(tmp_path / "data/mongo", name)
+    (tmp_path / "data/mongo/db").mkdir()
+    (tmp_path / ".env").write_text(env)
+
+    result = run(tmp_path, "--execute", "--skip-running-check")
+
+    assert_refused(result, message)
+    assert tree(tmp_path) == {"mongo_data/data/db/collection.wt", f"data/mongo/{name}", ".env"}
+
+
+@pytest.mark.parametrize("home", ["project", "env", "shell"])
+@pytest.mark.parametrize("mode", ["--dry-run", "--execute"])
+@pytest.mark.parametrize("linked", [False, True])
+def test_mongo_files_beside_an_empty_database_are_refused_without_a_legacy_directory(
+    tmp_path: Path, home: str, mode: str, *, linked: bool
+) -> None:
+    project, site = tmp_path / "project", tmp_path / "site"
+    project.mkdir()
+    root = project if home == "project" else site
+    if linked:
+        fill(tmp_path / "disk", "WiredTiger")
+        (root / "data").mkdir(parents=True)
+        (root / "data/mongo").symlink_to(tmp_path / "disk")
+    else:
+        fill(root / "data/mongo", "WiredTiger")
+    env = f"QDASH_HOME={site}\n" if home == "env" else ""
+    shell = {"QDASH_HOME": str(site)} if home == "shell" else {}
+    (project / ".env").write_text(env)
+
+    result = run(project, mode, "--skip-running-check", shell=shell)
+
+    label = "./data/mongo" if home == "project" else f"{site.resolve()}/data/mongo"
+    assert_refused(result, "holds files directly")
+    assert "Nothing to migrate" not in result.stdout
+    assert "Migration complete" not in result.stdout
+    assert f"move those files into {label}/db" in result.stderr
+    assert f"MONGO_DATA_PATH={label}" in result.stderr
+
+    (project / ".env").write_text(f"{env}MONGO_DATA_PATH={root}/data/mongo\n")
+    assert run(project, mode, "--skip-running-check", shell=shell).returncode == 0
+    (project / ".env").write_text(env)
+    fill(root / "data/mongo/db", "WiredTiger")
+    result = run(project, mode, "--skip-running-check", shell=shell)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("home", ["project", "elsewhere"])
+def test_an_empty_linked_database_is_not_a_misplaced_file(tmp_path: Path, home: str) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    root = project if home == "project" else tmp_path / "site"
+    (tmp_path / "disk").mkdir()
+    (root / "data/mongo").mkdir(parents=True)
+    (root / "data/mongo/db").symlink_to(tmp_path / "disk")
+    (project / ".env").write_text("" if home == "project" else f"QDASH_HOME={root}\n")
+
+    result = run(project, "--execute", "--skip-running-check")
+
+    assert result.returncode == 0, result.stderr
+
+
+@non_root
+def test_an_unreadable_mongo_directory_may_be_the_database(tmp_path: Path) -> None:
+    fill(tmp_path / "data/mongo", "WiredTiger")
+    (tmp_path / "data/mongo").chmod(0)
+    try:
+        assert_refused(run(tmp_path), "./data/mongo holds files directly")
+    finally:
+        (tmp_path / "data/mongo").chmod(0o700)
+
+
+@pytest.mark.parametrize("existing", ["data/mongo", "data/mongo/db"])
+def test_an_empty_database_destination_is_reused(tmp_path: Path, existing: str) -> None:
+    fill(tmp_path / "mongo_data/data/db", "collection.wt")
+    (tmp_path / existing).mkdir(parents=True)
+    (tmp_path / existing / ".gitkeep").touch()
+
+    result = run(tmp_path, "--execute", "--skip-running-check")
+
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "data/mongo/db/collection.wt").is_file()
+    assert not (tmp_path / "mongo_data").exists()
+
+
 def test_two_qubex_trees_are_a_conflict(tmp_path: Path) -> None:
     fill(tmp_path / "qubex-config", "a.yaml")
     fill(tmp_path / "config/qubex-config", "b.yaml")
@@ -300,7 +397,7 @@ def test_a_home_elsewhere_is_refused(
 
     assert_refused(result, message)
     if "names" in message:
-        target = {"calib_data": "calib", "mongo_data": "mongo"}[legacy]
+        target = {"calib_data": "calib", "mongo_data": "mongo/db"}[legacy]
         assert f"Compose mounts /srv/qdash/data/{target}, not ./data/{target}" in result.stderr
     assert tree(tmp_path) == {f"{legacy}/file", ".env"}
 
@@ -373,7 +470,7 @@ def test_a_home_elsewhere_keeps_a_path_set_in_env_movable(tmp_path: Path) -> Non
 LEGACY_SOURCES = [
     ("QDASH_CONFIG_OVERRIDE_DIR", "config.local", "config.d"),
     ("CALIB_DATA_PATH", "calib_data", "data/calib"),
-    ("MONGO_DATA_PATH", "mongo_data/data/db", "data/mongo"),
+    ("MONGO_DATA_PATH", "mongo_data/data/db", "data/mongo/db"),
     ("POSTGRES_DATA_PATH", "postgres_data", "data/postgres"),
     ("QUBEX_CONFIG_PATH", "config/qubex-config", "data/plugins/qubex"),
     ("QUBEX_CONFIG_PATH", "qubex-config", "data/plugins/qubex"),

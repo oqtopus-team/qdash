@@ -17,6 +17,10 @@
   setting the variable in ``.env``, even to the legacy path, keeps them where they are. A
   ``QDASH_HOME`` outside the project directory places the defaults there on purpose, so the
   project's legacy directories are not checked.
+- MongoDB files directly in ``data/mongo``, where development builds before 1.13.0 kept them, while
+  ``MONGO_DATA_PATH`` is unset and ``data/mongo/db``, which Compose mounts, is absent or empty.
+- A Compose home, ``QDASH_HOME`` or else the project directory, that is the home of a native
+  ``qdash server start`` instance, whose database and credentials Compose must not share.
 - Compose files (``COMPOSE_FILE``, or the ``--file`` options given here) that combine the overlays
   of two backends. Each replaces the ``api`` image and ``DEFAULT_BACKEND``, so Compose would
   silently run the API of the last one only.
@@ -450,7 +454,7 @@ LEGACY_DIRECTORIES = (
     ),
     LegacyDirectory(("CALIB_DATA_PATH",), ("calib_data",), "data/calib"),
     # A ./mongo_data without data/db still holds MongoDB files of some other layout.
-    LegacyDirectory(("MONGO_DATA_PATH",), ("mongo_data/data/db", "mongo_data"), "data/mongo"),
+    LegacyDirectory(("MONGO_DATA_PATH",), ("mongo_data/data/db", "mongo_data"), "data/mongo/db"),
     LegacyDirectory(("POSTGRES_DATA_PATH",), ("postgres_data",), "data/postgres"),
     LegacyDirectory(
         ("QUBEX_CONFIG_PATH", "CONFIG_PATH"),
@@ -470,8 +474,27 @@ LEGACY_LAYOUT_MESSAGE = (
 )
 
 
-def has_content(path: Path) -> bool:
+MONGO_ROOT = "data/mongo"
+MONGO_DATABASE = "db"
+MISPLACED_MONGO_MESSAGE = (
+    "{root} holds files directly{state}, but Compose now mounts {root}/db, which is absent or "
+    "empty, so QDash would start with an empty database (MONGO_DATA_PATH is not set). Stop the "
+    "stack (docker compose down) and move those files into {root}/db, or keep them in place with "
+    "MONGO_DATA_PATH={root} in .env."
+)
+# Only `qdash server start` writes these. Its database is in data/mongo/db, as that of Compose is.
+NATIVE_MARKERS = ("data/mongo/qdash-mongod.json", "config/mongo-credentials.json")
+NATIVE_HOME_MESSAGE = (
+    "{home} is the home of a native qdash server start instance: it holds {marker}. Docker "
+    "Compose cannot share it, because the native instance runs its own mongod on data/mongo/db "
+    "with credentials it generated. Set QDASH_HOME to another directory."
+)
+
+
+def has_content(path: Path, ignored: frozenset[str] = frozenset()) -> bool:
     """Return whether ``path`` holds anything but placeholders and empty directories.
+
+    Entries directly in ``path`` whose name is in ``ignored`` do not count.
 
     A ``.gitkeep`` that earlier checkouts tracked does not count, and neither does a directory
     tree that holds nothing else. A symlink counts as content and is not followed.
@@ -484,6 +507,8 @@ def has_content(path: Path) -> bool:
 
     """
     for child in path.iterdir():
+        if child.name in ignored:
+            continue
         if child.is_symlink():
             return True
         if child.is_dir():
@@ -514,6 +539,37 @@ def _occupied(path: Path) -> tuple[bool, str | None]:
         return has_content(path), None
     except OSError as err:
         return True, str(err.strerror or err)
+
+
+def _misplaced_mongo_files(root: Path) -> tuple[bool, str | None]:
+    """Return whether ``root`` holds files beside an absent or empty ``db``, and any read error.
+
+    A ``root`` that cannot be searched or listed counts: it may be the database itself.
+    """
+    if not os.path.isdir(root):  # noqa: PTH112 - Path.is_dir raises on some Python releases
+        return False, None
+    if not os.access(root, os.X_OK):
+        return True, os.strerror(errno.EACCES)
+    if _occupied(root / MONGO_DATABASE)[0]:
+        return False, None
+    try:
+        return has_content(root, frozenset({MONGO_DATABASE})), None
+    except OSError as err:
+        return True, str(err.strerror or err)
+
+
+def home_errors(home: Path, label: str, settings: Mapping[str, str]) -> list[str]:
+    """Return why Compose cannot keep its data in ``home``, which messages call ``label``."""
+    for marker in NATIVE_MARKERS:
+        if os.path.lexists(home / marker):
+            return [NATIVE_HOME_MESSAGE.format(home=label, marker=marker)]
+    if settings.get("MONGO_DATA_PATH"):
+        return []
+    misplaced, unreadable = _misplaced_mongo_files(home / MONGO_ROOT)
+    if not misplaced:
+        return []
+    state = f" (cannot be read: {unreadable})" if unreadable is not None else ""
+    return [MISPLACED_MONGO_MESSAGE.format(root=f"{label}/{MONGO_ROOT}", state=state)]
 
 
 HOME_VARIABLE = "QDASH_HOME"
@@ -583,7 +639,11 @@ def home_is_elsewhere(project_dir: Path, settings: Mapping[str, str]) -> bool:
 def legacy_layout_errors(
     project_dir: Path, env_files: Sequence[Path], settings: Mapping[str, str]
 ) -> list[str]:
-    """Return a message when a legacy data directory would be shadowed by its new default."""
+    """Return a message for each way Compose's default data directories would miss or share data.
+
+    That is a legacy directory its new default would shadow, or a problem :func:`home_errors`
+    finds in the directory that holds the defaults.
+    """
     syntax_errors = [
         error for path in env_files for error in unsupported_layout_syntax_errors(path)
     ]
@@ -591,9 +651,11 @@ def legacy_layout_errors(
         return syntax_errors
     try:
         if home_is_elsewhere(project_dir, settings):
-            return []
+            home = resolve_host_path(settings[HOME_VARIABLE], project_dir)
+            return home_errors(home, str(home), settings)
     except UnusableHomeError as err:
         return [str(err)]
+    errors = home_errors(project_dir, ".", settings)
     findings: list[str] = []
     example: str | None = None
     for entry in LEGACY_DIRECTORIES:
@@ -612,9 +674,11 @@ def legacy_layout_errors(
             if example is None:
                 example = f"{entry.variables[0]}=./{legacy}"
             break
-    if not findings:
-        return []
-    return [LEGACY_LAYOUT_MESSAGE.format(findings="\n".join(findings), example=example)]
+    if findings:
+        errors.append(
+            LEGACY_LAYOUT_MESSAGE.format(findings="\n".join(findings), example=example)
+        )
+    return errors
 
 
 # The published overlays, which deploy/ also holds under these names for a standalone directory.

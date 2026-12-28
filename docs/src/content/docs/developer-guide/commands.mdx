@@ -10,34 +10,52 @@ toolchain (`mise run check`, `mise exec -- git commit`); in the DevContainer, ru
 Run `mise run check` or `task check-affected` in the DevContainer and require exit status 0.
 </Aside>
 
+## Mise Tasks
+
+Every task in `mise.toml` runs with the pinned toolchain. Pass extra arguments after `--` (for
+example `mise run build -- api` or `mise run compose -- logs -f api`).
+
+| Command | Purpose |
+| --- | --- |
+| `mise run setup` | Install the Core development environment (no plugins, no Docker) |
+| `mise run setup-plugins` | Install every workspace package and extra, including Qubex and Slack |
+| `mise run sync` | Sync pinned tools, workspace dependencies, and Git hooks after pulling |
+| `mise run dev` | Start QDash with the 16-qubit Qubex emulator, API reload, and Vite HMR |
+| `mise run dev-core` | Start QDash without the demo chip or emulator dependencies |
+| `mise run lab` | Set up and run a persistent plugin development environment |
+| `mise run compose` | Run `docker compose` on the source-build stack (wraps `./scripts/compose.sh`) |
+| `mise run build` | Build the Docker Compose images of this checkout |
+| `mise run deploy` | Check settings, pull knowledge, build, and start with the `tunnel` profile (`./scripts/deploy.sh --tunnel`) |
+| `mise run deploy-local` | Check settings, pull knowledge, build, and start without `tunnel` (`./scripts/deploy.sh`) |
+| `mise run restart-api` | Rebuild and restart the API service and its dependencies |
+| `mise run restart-worker` | Rebuild and restart the workflow worker and its dependencies |
+| `mise run check-upgrade` | Check `.env`, data directories, and config before an upgrade (read-only) |
+| `mise run migrate-layout` | Preview legacy directory moves; pass `-- --execute` to apply |
+| `mise run check-core` | Run Docker-free Core checks (unlocked across worktrees) |
+| `mise run check` | Check affected areas before push, falling back to `check-full` |
+| `mise run check-full` | Run the full pre-push suite (`task check`), serialized across worktrees |
+
+`mise run build` builds container images; `task build` builds only the UI. The Docker Compose
+shortcuts run the same files as the [documented `docker compose` commands](/user-guide/operations/#start-qdash)
+and record the checked-out commit in image labels.
+
 ## Setup and Services
+
+Run `./scripts/bootstrap.sh` once after cloning or creating a worktree (before `mise` trusts
+`mise.toml`). To test the full Docker Compose deployment, follow [Setup](/user-guide/setup/).
 
 ```bash
 ./scripts/bootstrap.sh   # first-time setup after cloning or creating a worktree
-mise run sync            # sync pinned tools, workspace plugins/extras, and Git hooks after pulling
-mise run dev             # hot reload and the Qubex emulator, no Docker or .env
-mise run dev-core        # start without the demo chip or emulator dependencies
-task -l                  # list tasks
-```
-
-To test the full Docker Compose deployment, follow [Setup](/user-guide/setup/). These optional
-shortcuts run the same Compose files as the [documented `docker compose` commands](/user-guide/operations/#start-qdash)
-and record the checked-out commit in the images:
-
-```bash
-mise run build           # build every image of the stack
-mise run build -- api    # arguments go to docker compose build, such as --no-cache
-mise run deploy          # task deploy-local: check settings, pull knowledge, build, and start
+task -l                  # list Taskfile tasks
+task deploy              # check settings, pull knowledge, build, and start with the tunnel profile
+task deploy-local        # same without the tunnel profile
 task restart-api         # rebuild and restart the API, with the services it depends on
+task restart-worker      # rebuild and restart the workflow worker, with the services it depends on
 ```
-
-`mise run build` builds container images; `task build` builds only the UI.
 
 ## Checks
 
 ```bash
-mise run check           # affected suites or full check, including secret scanning
-mise run check-full      # force all checks with the worktree lock
 task check-fast          # changed files during development
 task lint                # auto-fix Python, UI, and TypeScript package lint/format
 task ci-lint             # check Python lint/format

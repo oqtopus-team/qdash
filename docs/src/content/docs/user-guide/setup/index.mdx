@@ -79,7 +79,7 @@ curl -fsSL -o .env "https://raw.githubusercontent.com/oqtopus-team/qdash/develop
 Create the data directories, so Docker does not create them owned by root:
 
 ```bash
-mkdir -p data/mongo data/postgres data/calib data/plugins/qubex config.d
+mkdir -p data/mongo/db data/postgres data/calib data/plugins/qubex config.d
 ```
 
 Edit `.env`:
@@ -107,7 +107,7 @@ Change these settings in `.env` when needed:
 | `DEFAULT_BACKEND` | Defaults to `qubex` for hardware. Select `qubex_emulator` for a source build with simulation. |
 | `MONGO_VERSION` | MongoDB image release; example `9.0.8` is for empty data only |
 | `QDASH_HOME` | Optional: absolute path of the host directory that holds `data/` and `config.d/`; default is the directory of `compose.yaml`. The path variables below win over it |
-| `MONGO_DATA_PATH`, `POSTGRES_DATA_PATH` | Optional: database directories; default `./data/mongo` and `./data/postgres` |
+| `MONGO_DATA_PATH`, `POSTGRES_DATA_PATH` | Optional: database directories; default `./data/mongo/db` and `./data/postgres` |
 | `CALIB_DATA_PATH` | Optional: figures, raw data, and artifacts; default `./data/calib` |
 | `QUBEX_CONFIG_PATH` | Optional: Qubex configuration tree; default `./data/plugins/qubex`. The legacy `CONFIG_PATH` still works |
 | `QDASH_CONFIG_OVERRIDE_DIR` | Optional: directory of files merged over QDash's `config/` at the same paths, such as `app/settings.yaml`, and of `plugins/<plugin id>.yaml` files; default `./config.d` (the legacy `QDASH_CONFIG_OVERRIDE_PATH` still works) |
@@ -117,7 +117,9 @@ To relocate `data/` and `config.d/` together, set `QDASH_HOME=/srv/qdash` in `.e
 directories there. The `./data` and `./config.d` defaults in this guide are then under
 `/srv/qdash`. Setting it moves no data, so stop the stack and move existing directories first. A
 `QDASH_HOME` exported in the shell wins over `.env`. Do not point it at the home of a
-`qdash server start` instance: the two keep their MongoDB files in different layouts.
+`qdash server start` instance: even though both store MongoDB files under `data/mongo/db/`, a
+native instance manages its own `mongod` (`data/mongo/qdash-mongod.json`), generated credentials
+(`config/mongo-credentials.json`), and SQLite Prefect database there.
 
 Keep site settings in the override directory and leave the bundled `config/` as shipped: its
 `domain/` catalogs and logging files change with each release, and the UI image copies the
@@ -239,14 +241,15 @@ Create the data directories, so Docker does not create them owned by root, then 
 configuration and start the stack:
 
 ```bash
-mkdir -p data/mongo data/postgres data/calib data/plugins/qubex config.d
+mkdir -p data/mongo/db data/postgres data/calib data/plugins/qubex config.d
 docker compose -f compose.yaml -f deploy/compose.build.yaml config --quiet
 docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build
 ```
 
-The same commands serve real hardware and the emulator. With [Task](https://taskfile.dev/)
-installed, `task deploy-local` also refuses outdated settings and pulls the configured knowledge
-repository; with mise, `mise run deploy` runs it.
+The same commands serve real hardware and the emulator. `./scripts/deploy.sh` (requires Python
+3.10+), `mise run deploy-local`, and `task deploy-local` also refuse outdated settings and pull the
+configured knowledge repository; use `./scripts/deploy.sh --tunnel`, `mise run deploy`, or
+`task deploy` to include the `tunnel` profile.
 
 Add `-f compose.override.yaml` last when you have that file; Compose does not load it by itself
 once you pass `-f`.

@@ -105,7 +105,7 @@ def _specs() -> tuple[EnvVarSpec, ...]:
           description="Mounted custom task source; set only by Compose"),
         s("CALIBTASKS_PATH", "paths", ("compose",), kind="path",
           description="Legacy name of CALIB_TASKS_PATH"),
-        s("MONGO_DATA_PATH", "compose", ("compose",), default="./data/mongo",
+        s("MONGO_DATA_PATH", "compose", ("compose",), default="./data/mongo/db",
           kind="path", host_only=True),
         s("POSTGRES_DATA_PATH", "compose", ("compose",), default="./data/postgres",
           kind="path", host_only=True),

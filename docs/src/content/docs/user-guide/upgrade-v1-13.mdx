@@ -60,6 +60,8 @@ builds into `deploy/compose.build.yaml`, and runs automatic MongoDB startup migr
 
    ```bash
    bash scripts/check-upgrade.sh
+   # or with mise:
+   mise run check-upgrade
    ```
 
    Fix every `[ERROR]` item reported. Common items for v1.12.x Qubex deployments:
@@ -75,11 +77,15 @@ builds into `deploy/compose.build.yaml`, and runs automatic MongoDB startup migr
 
 5. **Migrate legacy host directories to `./data/` and `./config.d/`**
 
-   Preview the moves first, then execute them:
+   Preview the moves first, then execute them (for example, `./mongo_data/data/db` moves to
+   `./data/mongo/db`):
 
    ```bash
    bash scripts/migrate-layout.sh --dry-run
    bash scripts/migrate-layout.sh --execute
+   # or with mise:
+   mise run migrate-layout
+   mise run migrate-layout -- --execute
    ```
 
    If file ownership blocks a move, run the printed `sudo mv` commands and rerun
@@ -93,24 +99,44 @@ builds into `deploy/compose.build.yaml`, and runs automatic MongoDB startup migr
 
 6. **Deploy and verify**
 
-   Start the stack. `task deploy` validates the configuration, builds from source, starts the
-   containers, and runs pending MongoDB migrations automatically:
+   Start the stack. `task deploy` (or `mise run deploy` / `./scripts/deploy.sh --tunnel`) validates
+   the configuration, pulls knowledge, builds from source, starts the containers with the `tunnel`
+   profile, and runs pending MongoDB migrations automatically:
 
    ```bash
    task deploy
+   # or without go-task:
+   mise run deploy
+   # or directly with Python 3.10+:
+   ./scripts/deploy.sh --tunnel
    ```
+
+   If your deployment does not use the `tunnel` profile, run `task deploy-local`,
+   `mise run deploy-local`, or `./scripts/deploy.sh` instead.
+
+   Running `docker compose` directly in a checkout now uses published images rather than building
+   from source (unless `COMPOSE_FILE` includes `deploy/compose.build.yaml`). Use
+   `./scripts/compose.sh` (or `mise run compose -- ...`) to run Compose commands on the
+   source-build stack.
 
    Verify that all services are healthy and every startup migration completed:
 
    ```bash
-   python3 scripts/source_compose.py ps
-   python3 scripts/source_compose.py exec -T mongo sh -c \
+   ./scripts/compose.sh ps
+   ./scripts/compose.sh exec -T mongo sh -c \
      'mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "db.getSiblingDB(\"${MONGO_DB_NAME:-qdash}\").migration_ledger.find({}, {_id: 0, migration_id: 1, status: 1, stats: 1}).forEach(printjson)"'
    ```
 
    Confirm every entry shows `status: "completed"`.
 
 </Steps>
+
+## Update Legacy Saved Flows
+
+v1.13.0 removes `qdash.workflow.service.CalibService` and the built-in task list constants
+`CHECK_1Q_TASKS`, `FULL_1Q_TASKS`, `FULL_1Q_TASKS_AFTER_CHECK`, and `FULL_2Q_TASKS`. Older saved
+flows that still import them fail to load; migrate those flows to `CalibrationSession` and
+explicit `TaskCall` lists before or after upgrading.
 
 ## Optional: Store Data Outside the Repository
 
@@ -123,14 +149,19 @@ QDASH_HOME=/srv/qdash
 
 Move `data/` and `config.d/` into `/srv/qdash/`, leave individual path variables commented out so
 they inherit `QDASH_HOME`, and ensure `QDASH_HOME` is not exported to a different directory in your
-shell (shell variables override `.env`).
+shell (shell variables override `.env`). Do not share the home of a native `qdash server start`
+instance: even though both store MongoDB files under `data/mongo/db/`, a native instance manages
+its own `mongod` (`data/mongo/qdash-mongod.json`), generated credentials
+(`config/mongo-credentials.json`), and SQLite Prefect database there.
 
 <Collapsible title="Rollback if the upgrade fails">
 
-1. Stop the stack with `python3 scripts/source_compose.py --profile tunnel down`.
+1. Stop the stack with `./scripts/compose.sh --profile tunnel down` (or
+   `mise run compose -- --profile tunnel down`).
 2. Check out the previous tag (for example `git checkout v1.12.3`).
-3. Restore the MongoDB directory you backed up in Step 2 (if you ran `migrate-layout.sh`, restore
-   `.env.bak` to `.env` and move migrated directories back to their previous paths first).
+3. Restore the MongoDB directory you backed up in Step 2 (if you ran `migrate-layout.sh`, move
+   migrated directories back to their previous paths first, and if the script rewrote `.env`,
+   restore the backup file it printed—`.env.bak` or a timestamped copy—to `.env`).
 4. Start the previous release with `task deploy`.
 
 </Collapsible>

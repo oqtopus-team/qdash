@@ -11,11 +11,13 @@ utilities that talk to a deployment or a chip belong in [`src/tools/`](../src/to
 | `check_betterleaks_version.sh`, `scan_local_leaks.sh`, `scan_staged_leaks.sh` | `task check`, pre-commit |
 | `code_quality_local.py` | `task code-quality-local`, weekly Code Quality workflow |
 | `generate_deploy_bundle.py` | `task generate-deploy-bundle` (`--sync-deploy` writes the standalone Compose files in `deploy/`), `task check-deploy-bundle` (`--check`) in `task check`, `task check-core`, and CI, and the release workflow (`--archive` packs `qdash-deploy_X.Y.Z.tar.gz`; stdlib only) |
-| `check_deploy_config.py` | `task deploy`, `task deploy-local`, `task deploy-image` (stdlib only, before anything starts) |
-| `source_compose.py` | `task deploy`, `task deploy-local`, `task deploy-local-emulator`, `task restart-api`, `task build-api`, `task build-workflow`, `mise run build` (stdlib only; `docker compose` on the source-build stack, with the checked-out commit as `QDASH_BUILD_REVISION`) |
-| `knowledge-pull.sh`, `run_with_compose_env.py` | `task knowledge-pull`; the second runs the first with the settings it needs from the env files Compose reads |
-| `check-upgrade.sh` | `task check-upgrade`, or by hand before an upgrade (bash only, read-only) |
-| `migrate-layout.sh` | `task migrate-layout`, or by hand in a checkout or a prebuilt `deploy/` directory (bash only) |
+| `check_deploy_config.py` | `deploy.sh`, `task deploy-image`, `task deploy-local-emulator` (stdlib only, before anything starts) |
+| `deploy.sh` | `mise run deploy` and `task deploy` (`--tunnel`), `mise run deploy-local` and `task deploy-local`, or by hand (checks the configuration, pulls the task knowledge, then runs `compose.sh`) |
+| `source_compose.py` | `task deploy-local-emulator`, `task restart-api`, `task restart-worker`, `task build-api`, `task build-workflow`, `compose.sh` (stdlib only; `docker compose` on the source-build stack, with the checked-out commit as `QDASH_BUILD_REVISION`) |
+| `compose.sh` | `deploy.sh`, `mise run compose`, `mise run build`, `mise run restart-api`, `mise run restart-worker`, or by hand (wrapper around `source_compose.py`) |
+| `knowledge-pull.sh`, `run_with_compose_env.py` | `task knowledge-pull`, `deploy.sh`; the second runs the first with the settings it needs from the env files Compose reads |
+| `check-upgrade.sh` | `task check-upgrade`, `mise run check-upgrade`, or by hand before an upgrade (bash only, read-only) |
+| `migrate-layout.sh` | `task migrate-layout`, `mise run migrate-layout`, or by hand in a checkout or a prebuilt `deploy/` directory (bash only) |
 | `dist_manifest.py` | Taskfile build `status:` checks, CI |
 | `pytest_shard.py` | Backend CI test shards |
 | `generate_task_catalog.py`, `generate_triage_report_contract.py`, `generate_python_client_models.py`, `generate_python_sdk.py` | `task generate` |
