@@ -1,6 +1,6 @@
 import { Cpu } from "lucide-react";
 
-import { SelectedLabel } from "@/components/ui/SelectedLabel";
+import { Select } from "@/components/ui/Select";
 import { useEvaluationModelSelection } from "@/hooks/useEvaluationModelSelection";
 
 /** The default evaluation model, which every evaluation request starts from. */
@@ -16,23 +16,23 @@ export function EvaluationModelSettings() {
           Default evaluation model
         </label>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <select
+          <Select
             id="agent-evaluation-model"
-            className="select select-bordered w-full sm:max-w-md"
+            className="sm:max-w-md"
+            options={options.map((option) => ({
+              value: option.key,
+              label:
+                option.isConfiguredDefault && status === "ready"
+                  ? `${option.label} (default)`
+                  : option.label,
+            }))}
             value={selected.key}
-            onChange={(event) => select(event.target.value)}
+            onValueChange={(key) => {
+              if (key !== null) select(key);
+            }}
             disabled={!canSwitch}
             aria-describedby="agent-evaluation-model-help"
-          >
-            <SelectedLabel />
-            {options.map((option) => (
-              <option key={option.key} value={option.key}>
-                {option.isConfiguredDefault && status === "ready"
-                  ? `${option.label} (default)`
-                  : option.label}
-              </option>
-            ))}
-          </select>
+          />
           {effective && (
             <div className="badge badge-neutral gap-1 w-fit">
               <Cpu className="h-3 w-3" />

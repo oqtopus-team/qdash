@@ -1,6 +1,8 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useForm } from "react-hook-form";
+import { Controller, useForm } from "react-hook-form";
 import { z } from "zod";
+
+import { Select } from "@/components/ui/Select";
 
 const projectInviteSchema = z.object({
   username: z.string().trim().min(1, "Enter a username."),
@@ -18,9 +20,15 @@ interface ProjectInviteFormProps {
 
 const usernameErrorId = "project-invite-username-error";
 
+const roleOptions = [
+  { value: "viewer", label: "Viewer" },
+  { value: "editor", label: "Editor" },
+];
+
 /** Owner form that adds a member to the current project as a Viewer or Editor. */
 export function ProjectInviteForm({ onInvite, disabled = false }: ProjectInviteFormProps) {
   const {
+    control,
     register,
     handleSubmit,
     reset,
@@ -47,7 +55,7 @@ export function ProjectInviteForm({ onInvite, disabled = false }: ProjectInviteF
     >
       <div>
         <input
-          className={`input input-bordered w-full ${errors.username ? "input-error" : ""}`}
+          className={`input w-full ${errors.username ? "input-error" : ""}`}
           placeholder="Username"
           aria-label="Username"
           autoComplete="off"
@@ -61,10 +69,20 @@ export function ProjectInviteForm({ onInvite, disabled = false }: ProjectInviteF
           </p>
         )}
       </div>
-      <select className="select select-bordered w-full" aria-label="Role" {...register("role")}>
-        <option value="viewer">Viewer</option>
-        <option value="editor">Editor</option>
-      </select>
+      <Controller
+        name="role"
+        control={control}
+        render={({ field }) => (
+          <Select
+            aria-label="Role"
+            options={roleOptions}
+            value={field.value}
+            onValueChange={(role) => {
+              if (role !== null) field.onChange(role);
+            }}
+          />
+        )}
+      />
       <button type="submit" className="btn btn-primary" disabled={disabled || isSubmitting}>
         Add Member
       </button>

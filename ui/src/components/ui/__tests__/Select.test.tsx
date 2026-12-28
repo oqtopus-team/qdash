@@ -95,6 +95,25 @@ describe("Select", () => {
     expect(screen.queryByRole("listbox")).toBeNull();
   });
 
+  it("describes the trigger with the element its aria-describedby names", () => {
+    render(
+      <>
+        <Select
+          aria-label="Metric"
+          aria-describedby="metric-help"
+          options={METRICS}
+          value={null}
+          onValueChange={vi.fn()}
+        />
+        <p id="metric-help">The metric the chart plots.</p>
+      </>,
+    );
+
+    expect(screen.getByRole("combobox", { name: "Metric" })).toHaveAccessibleDescription(
+      "The metric the chart plots.",
+    );
+  });
+
   it("marks the trigger while open so the chevron turns with it", () => {
     render(<ControlledSelect />);
     const trigger = screen.getByRole("combobox", { name: "Metric" });

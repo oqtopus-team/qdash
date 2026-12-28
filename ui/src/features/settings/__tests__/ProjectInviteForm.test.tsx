@@ -1,14 +1,24 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ProjectInviteForm } from "@/features/settings/ProjectInviteForm";
+import { expectNoA11yViolations } from "@/test/a11y";
 
 function usernameInput() {
   return screen.getByRole("textbox", { name: "Username" }) as HTMLInputElement;
 }
 
+/** The trigger of the role select. */
 function roleSelect() {
-  return screen.getByRole("combobox", { name: "Role" }) as HTMLSelectElement;
+  return screen.getByRole("combobox", { name: "Role" });
+}
+
+/** Opens the role list and picks a role; Base UI commits a mouse click only after a pointerdown. */
+function pickRole(name: string) {
+  fireEvent.click(roleSelect());
+  const option = screen.getByRole("option", { name });
+  fireEvent.pointerDown(option, { pointerType: "mouse" });
+  fireEvent.click(option);
 }
 
 describe("ProjectInviteForm", () => {
@@ -33,7 +43,8 @@ describe("ProjectInviteForm", () => {
     render(<ProjectInviteForm onInvite={onInvite} />);
 
     fireEvent.change(usernameInput(), { target: { value: "  alice  " } });
-    fireEvent.change(roleSelect(), { target: { value: "editor" } });
+    pickRole("Editor");
+    expect(roleSelect().textContent).toContain("Editor");
     fireEvent.click(screen.getByRole("button", { name: "Add Member" }));
 
     await waitFor(() =>
@@ -43,7 +54,8 @@ describe("ProjectInviteForm", () => {
       }),
     );
     await waitFor(() => expect(usernameInput().value).toBe(""));
-    expect(roleSelect().value).toBe("viewer");
+    expect(roleSelect().textContent).toContain("Viewer");
+    expect(onInvite).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the entered values when the invite fails", async () => {
@@ -56,6 +68,28 @@ describe("ProjectInviteForm", () => {
     await waitFor(() => expect(onInvite).toHaveBeenCalledTimes(1));
     expect(usernameInput().value).toBe("ghost");
     expect(screen.queryByText("Enter a username.")).toBeNull();
+  });
+
+  it("invites as a Viewer unless another role is picked", async () => {
+    const onInvite = vi.fn().mockResolvedValue(undefined);
+    render(<ProjectInviteForm onInvite={onInvite} />);
+
+    expect(roleSelect().textContent).toContain("Viewer");
+    fireEvent.change(usernameInput(), { target: { value: "bob" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add Member" }));
+
+    await waitFor(() => expect(onInvite).toHaveBeenCalledWith({ username: "bob", role: "viewer" }));
+  });
+
+  it("has no blocking accessibility violations, with the role list closed and open", async () => {
+    render(<ProjectInviteForm onInvite={vi.fn()} />);
+    await expectNoA11yViolations();
+
+    fireEvent.click(roleSelect());
+    expect(screen.getByRole("option", { name: "Editor" })).toBeTruthy();
+    await act(async () => {
+      await expectNoA11yViolations();
+    });
   });
 
   it("disables submission while another member change is pending", () => {

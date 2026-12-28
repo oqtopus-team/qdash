@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 
+import { Select } from "@/components/ui/Select";
 import { UserAvatar } from "@/components/ui/UserAvatar";
 import { useAuth } from "@/contexts/AuthContext";
 import { useProject } from "@/contexts/ProjectContext";
@@ -17,6 +18,11 @@ import { ProjectInviteForm, type ProjectInviteFormData } from "./ProjectInviteFo
 import { roleBadgeClass } from "./projectRoles";
 
 const editableProjectRoles: ProjectRole[] = ["viewer", "editor"];
+
+const editableRoleOptions = editableProjectRoles.map((role) => ({
+  value: role,
+  label: role.charAt(0).toUpperCase() + role.slice(1),
+}));
 
 /** Project member list with owner controls to invite, change roles and remove members. */
 export function ProjectMembersCard() {
@@ -151,21 +157,17 @@ export function ProjectMembersCard() {
                       </td>
                       <td>
                         {isOwner && !isProjectOwner ? (
-                          <select
-                            className="select select-bordered select-sm w-32"
+                          <Select
+                            className="input-sm w-32 text-xs"
                             aria-label={`Role of ${member.username}`}
+                            options={editableRoleOptions}
                             value={member.role}
                             disabled={isMutating}
-                            onChange={(event) =>
-                              handleRoleChange(member, event.target.value as ProjectRole)
-                            }
-                          >
-                            {editableProjectRoles.map((role) => (
-                              <option key={role} value={role}>
-                                {role.charAt(0).toUpperCase() + role.slice(1)}
-                              </option>
-                            ))}
-                          </select>
+                            onValueChange={(value) => {
+                              const role = editableProjectRoles.find((entry) => entry === value);
+                              if (role) handleRoleChange(member, role);
+                            }}
+                          />
                         ) : (
                           <span className={`badge ${roleBadgeClass(member.role)}`}>
                             {member.role}

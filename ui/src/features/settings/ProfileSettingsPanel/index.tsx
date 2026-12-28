@@ -189,24 +189,24 @@ export function ProfileSettingsPanel() {
               </div>
             </div>
             <div className="space-y-5">
-              <div className="form-control w-full">
-                <label className="label" htmlFor="profile-display-name">
-                  <span className="label-text">Display name</span>
-                </label>
+              <fieldset className="fieldset w-full">
+                <legend className="fieldset-legend">
+                  <label htmlFor="profile-display-name">Display name</label>
+                </legend>
                 <input
                   id="profile-display-name"
-                  className={`input input-bordered w-full ${displayNameError ? "input-error" : ""}`}
+                  className={`input w-full ${displayNameError ? "input-error" : ""}`}
                   placeholder={username || "Display name"}
                   aria-invalid={Boolean(displayNameError)}
                   aria-describedby={displayNameError ? DISPLAY_NAME_ERROR_ID : undefined}
                   {...register("displayName")}
                 />
                 {displayNameError && (
-                  <p id={DISPLAY_NAME_ERROR_ID} className="mt-1 text-sm text-error">
+                  <p id={DISPLAY_NAME_ERROR_ID} className="text-sm text-error">
                     {displayNameError}
                   </p>
                 )}
-              </div>
+              </fieldset>
 
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
