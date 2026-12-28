@@ -1,6 +1,8 @@
-import { useId, useState } from "react";
-import { Bug, Copy, ExternalLink } from "lucide-react";
+import { useId, useMemo, useState } from "react";
+import { Bug, ExternalLink } from "lucide-react";
+import { CopyFeedbackIcon } from "@/components/ui/CopyFeedbackIcon";
 import { useToast } from "@/components/ui/Toast";
+import { useCopiedFeedback } from "@/hooks/useCopiedFeedback";
 import { copyText } from "@/lib/utils/clipboard";
 import { BUG_REPORT_URL, buildChatErrorReport } from "@/lib/chatErrorReport";
 
@@ -10,15 +12,24 @@ import { BUG_REPORT_URL, buildChatErrorReport } from "@/lib/chatErrorReport";
  */
 export function ChatErrorReport({ error }: { error: string }) {
   const toast = useToast();
+  const { copied, markCopied, resetCopied } = useCopiedFeedback();
   const [open, setOpen] = useState(false);
   const draftId = useId();
-  const draft = open
-    ? buildChatErrorReport({ message: error, path: window.location.pathname })
-    : "";
+  // The draft carries its creation time; keep it stable so the text shown is the text copied.
+  const draft = useMemo(
+    () => (open ? buildChatErrorReport({ message: error, path: window.location.pathname }) : ""),
+    [open, error],
+  );
   const copy = () =>
     copyText(draft).then(
-      () => toast.success("Report draft copied"),
-      () => toast.error("Failed to copy to clipboard"),
+      () => {
+        markCopied();
+        toast.success("Report draft copied");
+      },
+      () => {
+        resetCopied();
+        toast.error("Failed to copy to clipboard");
+      },
     );
   return (
     <div className="flex w-full flex-col gap-2">
@@ -46,7 +57,7 @@ export function ChatErrorReport({ error }: { error: string }) {
           />
           <div className="flex flex-wrap gap-1">
             <button type="button" onClick={copy} className="btn btn-ghost btn-sm">
-              <Copy data-icon="inline-start" />
+              <CopyFeedbackIcon copied={copied} data-icon="inline-start" />
               Copy draft
             </button>
             <a

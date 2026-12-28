@@ -11,12 +11,22 @@ import { renderAtRoute } from "@/test/router";
 
 import { TasksPageContent } from "../TasksPageContent";
 
-const mocks = vi.hoisted(() => ({ source: vi.fn(), workbench: vi.fn(), tasks: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  source: vi.fn(),
+  workbench: vi.fn(),
+  tasks: vi.fn(),
+  copyText: vi.fn(),
+  success: vi.fn(),
+  error: vi.fn(),
+}));
+vi.mock("@/lib/utils/clipboard", () => ({ copyText: mocks.copyText }));
 vi.mock("@/client/task/task", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/client/task/task")>()),
   useGetTaskResult: mocks.source,
 }));
-vi.mock("@/components/ui/Toast", () => ({ useToast: () => ({}) }));
+vi.mock("@/components/ui/Toast", () => ({
+  useToast: () => ({ success: mocks.success, error: mocks.error }),
+}));
 vi.mock("@/client/task-file/task-file", () => ({
   getTaskFileSettings: async () => ({ data: { default_backend: "qubex" } }),
   listTaskFileBackends: async () => ({ data: { backends: [{ name: "qubex" }] } }),
@@ -75,6 +85,25 @@ describe("tasks catalog", () => {
       { searchStr: "?project=lab-a&backend=qubex", history: "replace" },
       { searchStr: "?project=lab-a&backend=qubex&task=CheckRabi", history: "replace" },
     ]);
+  });
+
+  it("confirms a copied task name only on its own row", async () => {
+    mocks.copyText.mockResolvedValue(undefined);
+    mocks.tasks.mockResolvedValue({
+      data: { tasks: [currentTask, { ...currentTask, name: "CheckT1" }] },
+    });
+    await renderPage("?backend=qubex&task=CheckRabi");
+    const copyRabi = await screen.findByRole("button", { name: "Copy CheckRabi task name" });
+    const copyT1 = screen.getByRole("button", { name: "Copy CheckT1 task name" });
+
+    fireEvent.click(copyT1);
+    await waitFor(() => expect(mocks.success).toHaveBeenCalledWith("Copied: CheckT1"));
+    expect(mocks.copyText).toHaveBeenCalledWith("CheckT1");
+    expect(copyT1.querySelector('[data-state="copied"]')).not.toBeNull();
+    expect(copyT1).toHaveClass("opacity-100");
+    expect(copyRabi.querySelector('[data-state="copied"]')).toBeNull();
+    expect(copyRabi).toHaveClass("opacity-0");
+    await expectNoA11yViolations();
   });
 
   it("forgets the started execution when another task is picked", async () => {

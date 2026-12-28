@@ -1,12 +1,14 @@
 import { useState } from "react";
-import { Check, Copy, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 
+import { CopyFeedbackIcon } from "@/components/ui/CopyFeedbackIcon";
 import { useToast } from "@/components/ui/Toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { getGetCurrentUserQueryKey, useSetCurrentUserDefaultProject } from "@/client/auth/auth";
 import { useCreateProject } from "@/client/projects/projects";
+import { useCopiedFeedback } from "@/hooks/useCopiedFeedback";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
 import { copyText } from "@/lib/utils/clipboard";
 import { canCreateProjects } from "@/lib/utils/projectAccess";
@@ -15,6 +17,34 @@ import { CreateProjectDialog } from "./CreateProjectDialog";
 import type { ProjectFormData } from "./projectForm";
 import { roleBadgeClass } from "./projectRoles";
 
+function CopyProjectIdButton({ projectId, name }: { projectId: string; name: string }) {
+  const toast = useToast();
+  const { copied, markCopied, resetCopied } = useCopiedFeedback();
+
+  const handleCopy = async () => {
+    try {
+      await copyText(projectId);
+    } catch {
+      resetCopied();
+      toast.error("Failed to copy project ID");
+      return;
+    }
+    markCopied();
+  };
+
+  return (
+    <button
+      type="button"
+      className="btn btn-square btn-ghost btn-xs"
+      onClick={handleCopy}
+      aria-label={`Copy the ID of ${name}`}
+      title="Copy project ID"
+    >
+      <CopyFeedbackIcon copied={copied} className="size-3" />
+    </button>
+  );
+}
+
 /** The user's projects, with switching, the default project, and self-service creation. */
 export function ProjectListCard() {
   const queryClient = useQueryClient();
@@ -22,23 +52,11 @@ export function ProjectListCard() {
   const { projects, projectId, switchProject } = useProject();
   const toast = useToast();
   const [createOpen, setCreateOpen] = useState(false);
-  const [copiedProjectId, setCopiedProjectId] = useState<string | null>(null);
 
   const createMutation = useCreateProject();
   const defaultMutation = useSetCurrentUserDefaultProject();
   const allowCreate = canCreateProjects(user);
   const defaultProjectId = user?.default_project_id ?? null;
-
-  const handleCopy = async (id: string) => {
-    try {
-      await copyText(id);
-    } catch {
-      toast.error("Failed to copy project ID");
-      return;
-    }
-    setCopiedProjectId(id);
-    setTimeout(() => setCopiedProjectId(null), 2000);
-  };
 
   const handleCreate = async (data: ProjectFormData) => {
     const response = await createMutation.mutateAsync({
@@ -100,7 +118,6 @@ export function ProjectListCard() {
             {projects.map((project) => {
               const isCurrent = project.project_id === projectId;
               const isDefault = project.project_id === defaultProjectId;
-              const copied = copiedProjectId === project.project_id;
               return (
                 <li
                   key={project.project_id}
@@ -145,19 +162,7 @@ export function ProjectListCard() {
                         Set as default
                       </button>
                     )}
-                    <button
-                      type="button"
-                      className={`btn btn-square btn-ghost btn-xs ${copied ? "btn-success" : ""}`}
-                      onClick={() => handleCopy(project.project_id)}
-                      aria-label={`Copy the ID of ${project.name}`}
-                      title="Copy project ID"
-                    >
-                      {copied ? (
-                        <Check className="h-3 w-3" aria-hidden="true" />
-                      ) : (
-                        <Copy className="h-3 w-3" aria-hidden="true" />
-                      )}
-                    </button>
+                    <CopyProjectIdButton projectId={project.project_id} name={project.name} />
                   </div>
                 </li>
               );

@@ -1,3 +1,4 @@
+import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -92,6 +93,22 @@ describe("Select", () => {
     openSelect();
 
     expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("marks the trigger while open so the chevron turns with it", () => {
+    render(<ControlledSelect />);
+    const trigger = screen.getByRole("combobox", { name: "Metric" });
+    expect(trigger).toHaveClass("group/select-trigger");
+    expect(trigger.querySelector("svg")).toHaveClass(
+      "group-data-[popup-open]/select-trigger:rotate-180",
+      "motion-reduce:transition-none",
+    );
+    expect(trigger).not.toHaveAttribute("data-popup-open");
+
+    openSelect();
+    expect(trigger).toHaveAttribute("data-popup-open");
+    pickOption("T1");
+    expect(trigger).not.toHaveAttribute("data-popup-open");
   });
 
   it("has no blocking accessibility violations while open", async () => {
