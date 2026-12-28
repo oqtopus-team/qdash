@@ -5,9 +5,10 @@ import "uplot/dist/uPlot.min.css";
 import { alignCdfs, formatTicks, heldIndex, type Cdf } from "@/components/charts/cdf";
 import { CdfLegend } from "@/components/charts/CdfLegend";
 import { CdfTooltip } from "@/components/charts/CdfTooltip";
+import { themedAxis, trackDragEnd } from "@/components/charts/uplotSupport";
+import { useSeriesVisibility } from "@/components/charts/useSeriesVisibility";
 import { useIsDarkTheme } from "@/contexts/ThemeContext";
-import { chartTheme, seriesColor, type ChartTheme } from "@/lib/chartTheme";
-import { sansFontFamily } from "@/lib/fonts";
+import { chartTheme, seriesColor } from "@/lib/chartTheme";
 
 export interface CdfSeries {
   /** Identifies the series in this chart; its shown or hidden state follows the ID. */
@@ -76,39 +77,6 @@ function readHover(u: uPlot, x: readonly number[], ys: readonly number[][]): Hov
 }
 
 /**
- * Binds uPlot's drag-end listener so it can be removed. uPlot adds it to `document` when a drag
- * starts and drops it only on mouseup, so destroying the chart in mid-drag would leave it there.
- */
-function trackDragEnd() {
-  let listener: uPlot.Cursor.MouseListener | null = null;
-  const release = () => {
-    if (listener) document.removeEventListener("mouseup", listener);
-    listener = null;
-  };
-  const bind: uPlot.Cursor.MouseListenerFactory = (_u, _target, handler) => {
-    release();
-    listener = (event) => (event.button === 0 ? handler(event) : null);
-    return listener;
-  };
-  return { bind, release };
-}
-
-function themedAxis(theme: ChartTheme): uPlot.Axis {
-  const line = { stroke: theme.grid, width: 1 };
-  return {
-    stroke: theme.muted,
-    font: `11px ${sansFontFamily}`,
-    labelFont: `11px ${sansFontFamily}`,
-    labelSize: 18,
-    labelGap: 2,
-    gap: 4,
-    grid: line,
-    ticks: { ...line, size: 4 },
-    values: (_u, splits, _axisIdx, _space, increment) => formatTicks(splits, increment),
-  };
-}
-
-/**
  * Empirical CDFs drawn on a 2D canvas, each with a dotted line at its median. uPlot keeps this
  * chart, which the Overview and Metrics pages show on load, independent of the Plotly bundle.
  */
@@ -124,7 +92,7 @@ export const CdfChart = memo(function CdfChart({
   const hostRef = useRef<HTMLDivElement>(null);
   const plotRef = useRef<uPlot | null>(null);
   const [hover, setHover] = useState<HoverState | null>(null);
-  const [hiddenIds, setHiddenIds] = useState<ReadonlySet<string>>(new Set());
+  const { hiddenIds, toggle, isolate } = useSeriesVisibility(series);
   const colors = useMemo(
     () =>
       series.map(({ colorIndex }) =>
@@ -139,7 +107,10 @@ export const CdfChart = memo(function CdfChart({
     if (!host || !document.createElement("canvas").getContext("2d")) return;
 
     const { x, ys } = alignCdfs(series.map(({ cdf }) => cdf));
-    const axis = themedAxis(theme);
+    const axis: uPlot.Axis = {
+      ...themedAxis(theme),
+      values: (_u, splits, _axisIdx, _space, increment) => formatTicks(splits, increment),
+    };
     const dragEnd = trackDragEnd();
 
     const plot = new uPlot(
@@ -209,20 +180,6 @@ export const CdfChart = memo(function CdfChart({
       if (plot.series[index + 1].show !== show) plot.setSeries(index + 1, { show });
     });
   }, [hiddenIds, series, colors, theme, title, unit, height]);
-
-  const toggle = (id: string) =>
-    setHiddenIds((current) => {
-      const next = new Set(current);
-      if (!next.delete(id)) next.add(id);
-      return next;
-    });
-
-  const isolate = (id: string) =>
-    setHiddenIds((current) => {
-      const others = series.filter((item) => item.id !== id).map((item) => item.id);
-      const isIsolated = !current.has(id) && others.every((other) => current.has(other));
-      return new Set(isIsolated ? [] : others);
-    });
 
   const items = series.map(({ id, label, cdf }, index) => ({
     id,

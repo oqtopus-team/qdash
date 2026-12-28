@@ -155,7 +155,7 @@ export default defineConfig({
               name: "vendor-tanstack",
               test: /[\\/]node_modules[\\/]@tanstack[\\/](history|query-core|react-query|react-router|router-core|store|react-store)[\\/]/,
             },
-            // Only the Overview and Metrics pages load uPlot. Its own chunk stays cached when the
+            // Only the pages with CDF or time-series charts load uPlot. Its own chunk stays cached when the
             // shared components it would otherwise be merged with change.
             {
               name: "vendor-uplot",
