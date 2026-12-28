@@ -7,8 +7,9 @@ utilities that talk to a deployment or a chip belong in [`src/tools/`](../src/to
 
 | Script | Run by |
 | --- | --- |
-| `check_fast.py`, `check_resources.py`, `check_bun_deps.py` | `task check-fast`, `task check`, CI |
-| `check_betterleaks_version.sh`, `scan_local_leaks.sh`, `scan_staged_leaks.sh` | `task check`, pre-commit |
+| `ci.sh` | Backend and Frontend CI, mise setup and checks, `check_fast.py`, and Taskfile wrappers (`--list` prints its tasks; Bash 3.2) |
+| `check_fast.py`, `check_resources.py`, `check_bun_deps.py` | `mise run check`, `task check-fast`, `ci.sh`, CI |
+| `check_betterleaks_version.sh`, `scan_local_leaks.sh`, `scan_staged_leaks.sh` | `ci.sh check`, pre-commit |
 | `code_quality_local.py` | `task code-quality-local`, weekly Code Quality workflow |
 | `generate_deploy_bundle.py` | `task generate-deploy-bundle` (`--sync-deploy` writes the standalone Compose files in `deploy/`), `task check-deploy-bundle` (`--check`) in `task check`, `task check-core`, and CI, and the release workflow (`--archive` packs `qdash-deploy_X.Y.Z.tar.gz`; stdlib only) |
 | `check_deploy_config.py` | `deploy.sh`, `task deploy-image`, `task deploy-local-emulator` (stdlib only, before anything starts) |
@@ -18,7 +19,7 @@ utilities that talk to a deployment or a chip belong in [`src/tools/`](../src/to
 | `knowledge-pull.sh`, `run_with_compose_env.py` | `task knowledge-pull`, `deploy.sh`; the second runs the first with the settings it needs from the env files Compose reads |
 | `check-upgrade.sh` | `task check-upgrade`, `mise run check-upgrade`, or by hand before an upgrade (bash only; read-only unless `--fix` is passed to rewrite safe `.env` changes) |
 | `migrate-layout.sh` | `task migrate-layout`, `mise run migrate-layout`, or by hand in a checkout or a prebuilt `deploy/` directory (bash only) |
-| `dist_manifest.py` | Taskfile build `status:` checks, CI |
+| `dist_manifest.py` | `ci.sh` build tasks |
 | `pytest_shard.py` | Backend CI test shards |
 | `generate_task_catalog.py`, `generate_triage_report_contract.py`, `generate_python_client_models.py`, `generate_python_sdk.py` | `task generate` |
 | `codegen/` | Shared code generation options (`python_options.py`) and the SDK codegen check (`validate_sdk.py`, `task check-sdk-codegen-quality`) |

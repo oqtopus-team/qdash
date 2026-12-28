@@ -342,6 +342,7 @@ def checkout(tmp_path: Path) -> Path:
     shutil.copy(ROOT / "Taskfile.yaml", project)
     for name in (
         "check_deploy_config.py",
+        "ci.sh",
         "compose.sh",
         "deploy.sh",
         "knowledge-pull.sh",

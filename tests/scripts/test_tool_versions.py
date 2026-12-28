@@ -81,7 +81,7 @@ def test_ci_bun_versions_match_mise() -> None:
 
 def test_bunx_bun_pins_match_mise() -> None:
     bun = mise_version("bun")
-    sources = [ROOT / "Taskfile.yaml", *sorted((ROOT / ".github/workflows").glob("*.yml"))]
+    sources = [ROOT / "scripts/ci.sh", *sorted((ROOT / ".github/workflows").glob("*.yml"))]
     pins = [
         (path.name, version)
         for path in sources
