@@ -1,12 +1,24 @@
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import type { Task } from "@/schemas";
+import { fakeTaskResultQuery, taskResultFor } from "@/features/metrics/__tests__/taskResultQuery";
+import type { ChipTaskRow } from "@/lib/utils/chipTaskRow";
+import type { Task, TaskResultSummary } from "@/schemas";
 import { expectNoA11yViolations } from "@/test/a11y";
 import { renderWithRouter } from "@/test/router";
 
 import { TaskInspectorPanel } from "../TaskInspectorPanel";
 
+const { loadCellThumbnail, useGetTaskResult } = vi.hoisted(() => ({
+  loadCellThumbnail: vi.fn(),
+  useGetTaskResult: vi.fn(),
+}));
+
+vi.mock("@/client/task/task", () => ({
+  getGetTaskResultQueryKey: (taskId: string) => [taskId],
+  useGetTaskResult,
+}));
+vi.mock("../cellThumbnail", () => ({ loadCellThumbnail }));
 vi.mock("@/components/charts/TaskFigure", () => ({
   TaskFigure: ({ path, jsonFigurePath }: { path: string; jsonFigurePath?: string | null }) => (
     <p data-testid="task-figure" data-json-figure={jsonFigurePath ?? ""}>
@@ -39,7 +51,7 @@ const completedTask: Task = {
   },
 };
 
-function renderPanel(task: Task | null, figureId = "12") {
+function renderPanel(task: ChipTaskRow | null, figureId = "12") {
   const props = {
     label: `Qubit ${figureId} inspector`,
     badge: `Q${figureId}`,
@@ -52,7 +64,7 @@ function renderPanel(task: Task | null, figureId = "12") {
   const view = renderWithRouter(<TaskInspectorPanel {...props} task={task} />);
   return {
     ...view,
-    rerenderWith: (nextTask: Task | null, nextFigureId = figureId) =>
+    rerenderWith: (nextTask: ChipTaskRow | null, nextFigureId = figureId) =>
       view.rerender(
         <TaskInspectorPanel
           {...props}
@@ -189,5 +201,78 @@ describe("TaskInspectorPanel", () => {
       });
 
     await expectNoA11yViolations();
+  });
+});
+
+describe("TaskInspectorPanel of a summary", () => {
+  const summary: TaskResultSummary = {
+    task_id: "task-12",
+    name: "CheckT1",
+    status: "failed",
+    message: "Fit did not converge",
+    elapsed_time: "0:01:05",
+    end_at: "2026-12-01T00:00:00+00:00",
+    figure_count: 1,
+    warnings: [],
+  };
+
+  beforeEach(() => {
+    loadCellThumbnail.mockReset().mockResolvedValue(new Blob(["webp"]));
+    useGetTaskResult.mockReset();
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:thumbnail");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+  });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it("shows the summary and its thumbnail while the full result loads", async () => {
+    useGetTaskResult.mockReturnValue({ data: undefined, isFetching: true, refetch: vi.fn() });
+    renderPanel(summary);
+
+    expect(within(panel()).getByText("failed")).toBeInTheDocument();
+    expect(screen.getByTestId("inspector-duration")).toHaveTextContent("1m 05s");
+    expect(screen.getByTestId("inspector-message")).toHaveTextContent("Fit did not converge");
+    expect(await screen.findByRole("img", { name: "Result for QID 12" })).toHaveAttribute(
+      "src",
+      "blob:thumbnail",
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("Loading parameters and artifacts");
+    expect(screen.queryByRole("region", { name: "Output parameters" })).toBeNull();
+    expect(useGetTaskResult).toHaveBeenCalledWith("task-12", expect.anything());
+    await expectNoA11yViolations();
+  });
+
+  it("replaces them with the full result", () => {
+    useGetTaskResult.mockImplementation(
+      fakeTaskResultQuery({ "task-12": taskResultFor("task-12", "12") }),
+    );
+    renderPanel(summary);
+
+    expect(figure()).toHaveTextContent("/figures/12.png");
+    expect(screen.getByRole("region", { name: "Output parameters" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Download 12.nc" })).toBeInTheDocument();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(loadCellThumbnail).not.toHaveBeenCalled();
+  });
+
+  it("keeps the summary when the full result fails and offers a retry", async () => {
+    const refetch = vi.fn();
+    useGetTaskResult.mockReturnValue({ data: undefined, isFetching: false, refetch });
+    renderPanel({ ...summary, figure_count: 0 });
+
+    expect(screen.getByRole("alert")).toHaveTextContent("could not be loaded");
+    expect(screen.getByTestId("inspector-message")).toBeInTheDocument();
+    expect(screen.getByText("No figure for this result")).toBeInTheDocument();
+    await expectNoA11yViolations();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(refetch).toHaveBeenCalledOnce();
+  });
+
+  it("asks for nothing when the result is complete or there is none", () => {
+    const { rerenderWith } = renderPanel(completedTask);
+    rerenderWith({ name: "CheckT1", status: "pending", task_id: null, figure_count: 0 });
+
+    expect(screen.getByText("No figure for this result")).toBeInTheDocument();
+    expect(useGetTaskResult).not.toHaveBeenCalled();
   });
 });

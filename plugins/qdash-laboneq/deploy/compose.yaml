@@ -42,7 +42,7 @@ services:
       - /app/laboneq-config
     command: []
     volumes:
-      - ${QDASH_CONFIG_OVERRIDE_DIR:-${QDASH_CONFIG_OVERRIDE_PATH:-./config.d}}:/app/config.d:ro
+      - ${QDASH_CONFIG_OVERRIDE_DIR:-${QDASH_CONFIG_OVERRIDE_PATH:-${QDASH_HOME:-.}/config.d}}:/app/config.d:ro
       - laboneq-config:/app/laboneq-config
     configs:
       - source: laboneq-plugins

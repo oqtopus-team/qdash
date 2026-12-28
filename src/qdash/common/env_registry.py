@@ -77,8 +77,9 @@ def _specs() -> tuple[EnvVarSpec, ...]:
     s = EnvVarSpec
     return (
         # Directories
-        s("QDASH_HOME", "paths", ("runtime",), kind="path", host_only=True,
-          description="Home of a managed local instance; default $XDG_DATA_HOME/qdash"),
+        s("QDASH_HOME", "paths", ("runtime", "compose"), kind="path", host_only=True,
+          description="Home of a managed local instance; default $XDG_DATA_HOME/qdash. For "
+          "Compose, the host root of data/ and config.d/; default the project directory"),
         s("QDASH_CONFIG_DIR", "paths", (*_SERVER, "agent-runtime"), kind="path",
           description="QDash configuration tree; Compose sets /app/config"),
         s("QDASH_CONFIG_OVERRIDE_DIR", "paths", (*_SERVER, "agent-runtime", "compose"),
@@ -195,6 +196,12 @@ def _specs() -> tuple[EnvVarSpec, ...]:
         s("LOG_LEVEL", "api", _SERVER, default="INFO"),
         s("TIMEZONE", "api", ("api", "caddy", "runtime"), default="Asia/Tokyo"),
         s("QDASH_SLOW_REQUEST_MS", "api", ("api",), default="500", kind="int"),
+        s("QDASH_FIGURE_PREVIEW_CACHE_DIR", "api", ("api",), kind="path",
+          description="Disk cache of resized figures; default .figure-preview-cache in "
+          "CALIB_DATA_PATH, which a relative path is read against too; off, none, or 0 turns "
+          "it off"),
+        s("QDASH_FIGURE_PREVIEW_CACHE_MAX_BYTES", "api", ("api",), default="536870912",
+          kind="int", description="Size limit of that disk cache; 0 turns it off"),
         s("PI_AGENT_RUNTIME_URL", "agent", ("api", "compose"), kind="url",
           description="Agent Runtime the API calls; without it, qdash server start runs its "
           "own once a model credential is set, and the AI features are off otherwise"),

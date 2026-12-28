@@ -46,7 +46,7 @@ ls -A config.d data/mongo data/postgres data/calib data/plugins/qubex
 ```
 
 For an existing installation, `MONGO_VERSION` must be the [release that wrote the data](/user-guide/mongodb-upgrade/#check-and-pin-the-running-release),
-and the listed directories must hold your data; Docker creates a missing one empty. Without the
+and the listed directories must hold your data (with `QDASH_HOME` set, run the `ls` there); Docker creates a missing one empty. Without the
 `grep`, `docker compose config` prints passwords and API keys. The `task` deploy commands also refuse
 [outdated settings](/user-guide/system-updates/#check-a-source-checkout), which Compose alone does not.
 
@@ -246,7 +246,7 @@ The worker creates the missing work pool at startup, and the API creates it on t
 
 #### Task Figures Do Not Render
 
-Check `CALIB_DATA_PATH` in `.env`, then recreate with `docker compose up -d`. Existing figures
+Check `CALIB_DATA_PATH` and `QDASH_HOME` in `.env`, then recreate with `docker compose up -d`. Existing figures
 remain in the old directory when the path changes.
 
 #### Configuration Pages Report a Missing Path

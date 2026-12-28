@@ -16,7 +16,13 @@ const MANIFEST = {
   entries: {
     "/chips": { file: "data/chips.json" },
     "/provenance/lineage/t1:0:e1?max_depth=1": { file: "data/lineage.json" },
-    "/task-results/qubits/latest?chip_id=demo-16q&task=CheckRabi": { file: "data/rabi.json" },
+    "/task-results/qubits/latest/summary?chip_id=demo-16q&task=CheckRabi": {
+      file: "data/rabi.json",
+    },
+    "/task-results/t1/figures/0?variant=thumbnail": {
+      file: "data/thumbnail.webp",
+      contentType: "image/webp",
+    },
     "/task-results": { file: "data/results.json" },
     "/executions?chip_id=c&limit=20": { file: "data/executions.json" },
     "/executions?chip_id=c&limit=20&skip=20": { file: "data/executions-2.json" },
@@ -32,6 +38,7 @@ const FILES: Record<string, string> = {
   "manifest.json": JSON.stringify(MANIFEST),
   "data/chips.json": '{"chips":["demo-16q"]}',
   "data/lineage.json": '{"name":"lineage"}',
+  "data/thumbnail.webp": "webp",
   "data/rabi.json": '{"name":"rabi"}',
   "data/results.json": JSON.stringify({
     items: [
@@ -124,7 +131,11 @@ describe("demo adapter reads", () => {
   });
 
   it.each([
-    ["parameter order", "/task-results/qubits/latest?task=CheckRabi&chip_id=demo-16q", "rabi"],
+    [
+      "parameter order",
+      "/task-results/qubits/latest/summary?task=CheckRabi&chip_id=demo-16q",
+      "rabi",
+    ],
     [
       "an encoded path",
       `/provenance/lineage/${encodeURIComponent("t1:0:e1")}?max_depth=1`,
@@ -151,7 +162,7 @@ describe("demo adapter reads", () => {
   });
 
   it.each([
-    "/task-results/qubits/latest?chip_id=demo-16q&task=CheckT1",
+    "/task-results/qubits/latest/summary?chip_id=demo-16q&task=CheckT1",
     "/executions?chip_id=c&limit=20&skip=40",
     "/unknown",
     "/gone",
@@ -225,6 +236,16 @@ describe("demo adapter reads", () => {
     });
     expect(blob.data).toBeInstanceOf(Blob);
     expect(await (blob.data as Blob).text()).toBe("png");
+  });
+
+  it("answers a recorded thumbnail as a blob and reports others as missing", async () => {
+    const options = { params: { variant: "thumbnail" }, responseType: "blob" } as const;
+
+    const { data } = await client().get("/task-results/t1/figures/0", options);
+    expect(await (data as Blob).text()).toBe("webp");
+
+    const error = await failure(client().get("/task-results/t2/figures/0", options));
+    expect(error.response?.status).toBe(404);
   });
 
   it("reports an aborted request as cancelled", async () => {

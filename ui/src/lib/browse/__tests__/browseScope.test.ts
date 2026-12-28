@@ -202,6 +202,27 @@ describe("browse freshness", () => {
       vi.useRealTimers();
     }
   });
+
+  it.each([
+    ["skipped", BROWSE_FRESHNESS.historical],
+    ["completed", BROWSE_FRESHNESS.historical],
+    ["running", BROWSE_FRESHNESS.active],
+  ])("keeps a %s task result fresh for %i ms", (status, freshFor) => {
+    vi.useFakeTimers();
+    try {
+      const options = scopedTaskResultDetailQueryOptions("proj-a", "task-1");
+      const key: QueryKey = options.queryKey;
+      const isStale = () => new QueryObserver(client, options).getCurrentResult().isStale;
+
+      client.setQueryData(key, { data: { status } });
+      vi.advanceTimersByTime(freshFor - 1);
+      expect(isStale()).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(isStale()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("browse invalidation", () => {

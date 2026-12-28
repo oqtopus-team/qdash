@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { expectNoA11yViolations } from "@/test/a11y";
+
 import { DownloadConfirmModal } from "../DownloadConfirmModal";
 
 afterEach(cleanup);
@@ -46,5 +48,51 @@ describe("DownloadConfirmModal options", () => {
     expect(json).toBeDisabled();
     fireEvent.click(screen.getByText("JSON figures"));
     expect(onOptionsChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("DownloadConfirmModal file lookup", () => {
+  const props = {
+    isOpen: true,
+    selectedCount: 3,
+    options: { figureImages: false, jsonFigures: false, rawData: true },
+    isSubmitting: false,
+    onOptionsChange: vi.fn(),
+    onConfirm: vi.fn(),
+    onClose: vi.fn(),
+  };
+
+  it("waits for the files, keeping every type selectable without a count", async () => {
+    render(
+      <DownloadConfirmModal
+        {...props}
+        counts={{ figureImages: 0, jsonFigures: 0, rawData: 1 }}
+        pendingCount={2}
+      />,
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent("Looking up files");
+    expect(screen.getByRole("button", { name: "Download" })).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: /JSON figures/ })).toBeEnabled();
+    expect(screen.getByRole("checkbox", { name: /Raw data/ })).toHaveAccessibleName("Raw data …");
+    await expectNoA11yViolations();
+  });
+
+  it("names results left out, offers a retry, and still downloads the others", async () => {
+    const onRetryFailed = vi.fn();
+    render(
+      <DownloadConfirmModal
+        {...props}
+        counts={{ figureImages: 0, jsonFigures: 0, rawData: 2 }}
+        failedCount={1}
+        onRetryFailed={onRetryFailed}
+      />,
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Files of 1 result could not be looked up");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetryFailed).toHaveBeenCalledOnce();
+    expect(screen.getByRole("button", { name: "Download" })).toBeEnabled();
+    await expectNoA11yViolations();
   });
 });

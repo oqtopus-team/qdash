@@ -115,6 +115,83 @@ def test_figure_is_resized_to_the_variant(
     assert {"Authorization", "X-Project-Id"} <= vary
 
 
+def test_the_disk_cache_changes_neither_the_response_nor_what_is_served(
+    test_client: TestClient, calib_data: Path
+) -> None:
+    Image.new("RGB", (1600, 1200), "red").save(calib_data / "f.png")
+    _insert(["f.png"])
+    resized = _get(test_client)
+    preview_cache.clear()
+
+    from_disk = _get(test_client)
+
+    [stored] = (calib_data / ".figure-preview-cache").rglob("*.webp")
+    assert from_disk.status_code == 200
+    assert from_disk.content == resized.content
+    assert stored.read_bytes().endswith(resized.content)
+    for header in ("content-type", "content-length", "etag", "cache-control", "vary"):
+        assert from_disk.headers[header] == resized.headers[header]
+    by_path = {"path": str(stored.relative_to(calib_data))}
+    assert test_client.get("/executions/figure", params=by_path).status_code == 404
+
+
+def test_a_configured_cache_is_not_served_under_another_spelling(
+    test_client: TestClient, calib_data: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("QDASH_FIGURE_PREVIEW_CACHE_DIR", str(calib_data / "previews"))
+    Image.new("RGB", (400, 300), "red").save(calib_data / "f.png")
+    _insert(["f.png"])
+    assert _get(test_client).status_code == 200
+    [stored] = (calib_data / "previews").rglob("*.webp")
+    shard, name = stored.parent.name, stored.name
+    (calib_data / "alias").symlink_to(calib_data / "previews", target_is_directory=True)
+    linked = next(item for item in ("0a", "0b") if item != shard)
+    (calib_data / "linked").mkdir()
+    (calib_data / "linked" / name).write_bytes(stored.read_bytes())
+    (calib_data / "previews" / linked).symlink_to(calib_data / "linked", target_is_directory=True)
+
+    for path in (
+        f"previews/{shard}/{name}",
+        f"PREVIEWS/{shard}/{name}",
+        f"Previews/{shard.upper()}/{name.upper()}",
+        f"alias/{shard}/{name}",
+        f"previews/{linked}/{name}",
+    ):
+        for form in (path, str(calib_data / path)):
+            response = test_client.get("/executions/figure", params={"path": form})
+            assert response.status_code == 404, form
+    by_path = {"path": "f.png"}
+    assert test_client.get("/executions/figure", params=by_path).status_code == 200
+
+
+@pytest.mark.parametrize("configured", ["off", "new-cache"])
+def test_a_cache_configured_earlier_is_not_served(
+    test_client: TestClient, calib_data: Path, monkeypatch: pytest.MonkeyPatch, configured: str
+) -> None:
+    monkeypatch.setenv("QDASH_FIGURE_PREVIEW_CACHE_DIR", "previews")
+    Image.new("RGB", (400, 300), "red").save(calib_data / "f.png")
+    _insert(["f.png"])
+    assert _get(test_client).status_code == 200
+    [stored] = (calib_data / "previews").rglob("*.webp")
+    shard, name = stored.parent.name, stored.name
+    (calib_data / "alias").symlink_to(calib_data / "previews", target_is_directory=True)
+    (calib_data / "alias.webp").symlink_to(stored)
+
+    monkeypatch.setenv("QDASH_FIGURE_PREVIEW_CACHE_DIR", configured)
+
+    for path in (
+        f"previews/{shard}/{name}",
+        f"PREVIEWS/{shard.upper()}/{name.upper()}",
+        f"alias/{shard}/{name}",
+        "alias.webp",
+    ):
+        for form in (path, str(calib_data / path)):
+            response = test_client.get("/executions/figure", params={"path": form})
+            assert response.status_code == 404, form
+    by_path = {"path": "f.png"}
+    assert test_client.get("/executions/figure", params=by_path).status_code == 200
+
+
 def test_full_variant_returns_the_stored_file(test_client: TestClient, calib_data: Path) -> None:
     Image.new("RGB", (1600, 1200), "red").save(calib_data / "f.jpg")
     _insert(["f.jpg"])

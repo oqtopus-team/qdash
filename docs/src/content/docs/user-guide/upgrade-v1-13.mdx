@@ -1,0 +1,136 @@
+---
+title: "Upgrade to v1.13"
+description: "Step-by-step upgrade procedure from QDash v1.12.x to v1.13.0 for Docker Compose deployments."
+---
+
+Upgrade an existing v1.12.x Docker Compose checkout (`task deploy`) to v1.13.0 in six steps. For a
+prebuilt release bundle installation, follow
+[Update a Prebuilt Installation](/user-guide/system-updates/#update-a-prebuilt-installation)
+instead.
+
+v1.13.0 unifies host data under `./data/` and site overrides under `./config.d/`, splits source
+builds into `deploy/compose.build.yaml`, and runs automatic MongoDB startup migrations.
+
+<Aside type="caution" title="Keep ENV and MONGO_VERSION unchanged">
+- Keep `ENV` unchanged in `.env` so Docker Compose keeps using existing named volumes.
+- Keep `MONGO_VERSION` pinned to the MongoDB release that wrote your database. Never bump
+  `MONGO_VERSION` during a QDash upgrade; upgrade MongoDB separately with
+  [Upgrade MongoDB](/user-guide/mongodb-upgrade/).
+</Aside>
+
+## Upgrade Steps
+
+<Steps>
+
+1. **Stop running calibrations and shut down the stack**
+
+   Wait for active calibrations to finish, then stop every running container from the repository
+   root:
+
+   ```bash
+   docker compose ps
+   docker compose --profile tunnel down
+   ```
+
+2. **Back up the MongoDB database**
+
+   Startup migrations in v1.13.0 are irreversible. Copy the active MongoDB data directory before
+   pulling the release (`./mongo_data/data/db` by default in v1.12.x when `MONGO_DATA_PATH` is
+   unset):
+
+   ```bash
+   mkdir -p backups
+   cp -a ./mongo_data/data/db "backups/mongo_$(date +%Y%m%d_%H%M%S)"
+   ```
+
+   If `MONGO_DATA_PATH` is set in `.env`, copy that directory instead. Use `sudo cp -a` if
+   container file ownership blocks the copy.
+
+3. **Pull v1.13.0**
+
+   ```bash
+   git fetch origin
+   git pull --ff-only
+   ```
+
+4. **Run the read-only upgrade check**
+
+   Inspect `.env`, host data directories, `config/`, and `compose.override.yaml` without modifying
+   any files (variable values are never printed):
+
+   ```bash
+   bash scripts/check-upgrade.sh
+   ```
+
+   Fix every `[ERROR]` item reported. Common items for v1.12.x Qubex deployments:
+   - Unmigrated legacy directories (`./mongo_data`, `./postgres_data`, `./calib_data`,
+     `./config.local`, `./config/qubex-config`) — handled in Step 5.
+   - `COMPOSE_FILE` set without `deploy/compose.build.yaml` — add `deploy/compose.build.yaml` right
+     after `compose.yaml`.
+   - `compose.override.yaml` referencing removed `src/qdash/api/Dockerfile`,
+     `src/qdash/workflow/Dockerfile`, `start_worker.py`, or `main:app` — switch to `./Dockerfile`
+     with `target: api` or `target: worker` and remove obsolete `command:` overrides.
+   - Site-specific Qubex settings in `config/app/workflow.yaml` or `config.d/app/workflow.yaml` —
+     move them under `config:` in `config.d/plugins/qubex.yaml`.
+
+5. **Migrate legacy host directories to `./data/` and `./config.d/`**
+
+   Preview the moves first, then execute them:
+
+   ```bash
+   bash scripts/migrate-layout.sh --dry-run
+   bash scripts/migrate-layout.sh --execute
+   ```
+
+   If file ownership blocks a move, run the printed `sudo mv` commands and rerun
+   `bash scripts/migrate-layout.sh --execute`.
+
+   To keep your v1.12.x directory paths without moving files, skip `migrate-layout.sh` and set
+   `MONGO_DATA_PATH`, `POSTGRES_DATA_PATH`, `CALIB_DATA_PATH`, `QDASH_CONFIG_OVERRIDE_DIR`, and
+   `QUBEX_CONFIG_PATH` explicitly in `.env`.
+
+   Rerun `bash scripts/check-upgrade.sh` and confirm it reports `0 error(s)`.
+
+6. **Deploy and verify**
+
+   Start the stack. `task deploy` validates the configuration, builds from source, starts the
+   containers, and runs pending MongoDB migrations automatically:
+
+   ```bash
+   task deploy
+   ```
+
+   Verify that all services are healthy and every startup migration completed:
+
+   ```bash
+   python3 scripts/source_compose.py ps
+   python3 scripts/source_compose.py exec -T mongo sh -c \
+     'mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "db.getSiblingDB(\"${MONGO_DB_NAME:-qdash}\").migration_ledger.find({}, {_id: 0, migration_id: 1, status: 1, stats: 1}).forEach(printjson)"'
+   ```
+
+   Confirm every entry shows `status: "completed"`.
+
+</Steps>
+
+## Optional: Store Data Outside the Repository
+
+To place `data/` and `config.d/` under a single directory outside the Git checkout (for example
+`/srv/qdash`), set `QDASH_HOME` in `.env` after stopping the stack:
+
+```dotenv title=".env"
+QDASH_HOME=/srv/qdash
+```
+
+Move `data/` and `config.d/` into `/srv/qdash/`, leave individual path variables commented out so
+they inherit `QDASH_HOME`, and ensure `QDASH_HOME` is not exported to a different directory in your
+shell (shell variables override `.env`).
+
+<Collapsible title="Rollback if the upgrade fails">
+
+1. Stop the stack with `python3 scripts/source_compose.py --profile tunnel down`.
+2. Check out the previous tag (for example `git checkout v1.12.3`).
+3. Restore the MongoDB directory you backed up in Step 2 (if you ran `migrate-layout.sh`, restore
+   `.env.bak` to `.env` and move migrated directories back to their previous paths first).
+4. Start the previous release with `task deploy`.
+
+</Collapsible>

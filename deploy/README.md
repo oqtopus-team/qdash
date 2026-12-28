@@ -75,8 +75,14 @@ Open `CLIENT_URL`, or `http://localhost:<QDASH_PORT>` (by default <http://localh
 `QDASH_ADMIN_USERNAME` and `QDASH_ADMIN_PASSWORD`.
 
 Data lives under `data/` in this directory by default: `data/mongo/`, `data/postgres/`, and
-`data/calib/`. Set `MONGO_DATA_PATH`, `POSTGRES_DATA_PATH`, and `CALIB_DATA_PATH` in `.env`
-to keep it elsewhere.
+`data/calib/`. To keep `data/` and `config.d/` together under another directory, set
+`QDASH_HOME` in `.env` to its absolute path, such as `QDASH_HOME=/srv/qdash`, and create the
+directories above there instead. `MONGO_DATA_PATH`, `POSTGRES_DATA_PATH`, `CALIB_DATA_PATH`,
+`QUBEX_CONFIG_PATH`, and `QDASH_CONFIG_OVERRIDE_DIR` each win over it for one directory. A
+`QDASH_HOME` exported in the shell counts too and wins over `.env`. Setting it moves no data: stop the
+stack and move the existing directories first. Do not share the home of a `qdash server start`
+instance, which keeps its MongoDB files in another layout. Paths such as `./config.d` and
+`data/mongo` in this guide are under `QDASH_HOME` when it is set.
 
 An installation created before the `data/` layout keeps its data in `mongo_data/data/db/`,
 `postgres_data/`, `calib_data/`, and `qubex-config/`. Unless `.env` sets the variables to those
@@ -367,18 +373,23 @@ Add the `--profile` options you use, unless `COMPOSE_PROFILES` in `.env` sets th
 `stack config --services` must list every service you run, the backend's worker included. To need no `-f` at all,
 set `COMPOSE_FILE=compose.yaml:compose.qm.yaml:compose.override.yaml` in `.env` instead.
 
-Stop the stack, back up the database directory, and keep copies of `.env` and the Compose files:
+Stop the stack, back up the database directory, and keep copies of `.env` and the Compose files.
+`mongo_data` is the host directory the stack mounts, wherever `MONGO_DATA_PATH` or `QDASH_HOME`
+places it (`sed` also turns the `$$` that Compose prints for a literal `$` back into `$`). Continue only when `ls` lists its `WiredTiger` file:
 
 ```bash
 stack config --services
+mongo_data="$(stack config | grep -B1 'target: /data/db$' | sed -n 's/^ *source: //p' | sed 's:/*$::; s:\$\$:$:g')"
+: "${mongo_data:?Cannot determine MongoDB data directory}"
+echo "$mongo_data"
+ls "$mongo_data/WiredTiger"
 stack down
-cp -a data/mongo "data/mongo.backup-$(date +%Y%m%d)"
+cp -a "$mongo_data" "$mongo_data.backup-$(date +%Y%m%d)"
 mkdir -p previous && cp -p .env compose*.yaml previous/
 ```
 
-When `MONGO_DATA_PATH` names another directory, or the installation still has
-`mongo_data/data/db/`, back up that one instead. The database files
-belong to the container's user, so the copy may need `sudo`.
+The database files belong to the container's user, so `ls` and the copy may need `sudo`. When
+`QDASH_HOME` is set, `config.d/` and the other data directories are there too, not in this directory.
 
 Then download and verify the new release's bundle and extract it over the installation. The bundle
 replaces `compose.yaml` and every backend overlay, so repeat an edit you made in one, such as
@@ -418,13 +429,17 @@ requests, and `user-flow-worker` waits until `api` is healthy. A failed migratio
 `stack logs api` shows the cause.
 
 To go back, restore the previous settings, Compose files, and database backup, and start the same
-files again with `stack`, defined as above:
+files again with `stack`, defined as above. Read `mongo_data` again after restoring the settings, and
+check that its backup is next to it:
 
 ```bash
 stack down
 cp -p previous/.env previous/compose*.yaml .
-mv data/mongo data/mongo.failed
-cp -a data/mongo.backup-YYYYMMDD data/mongo
+mongo_data="$(stack config | grep -B1 'target: /data/db$' | sed -n 's/^ *source: //p' | sed 's:/*$::; s:\$\$:$:g')"
+: "${mongo_data:?Cannot determine MongoDB data directory}"
+ls -d "$mongo_data.backup-YYYYMMDD"
+mv "$mongo_data" "$mongo_data.failed"
+cp -a "$mongo_data.backup-YYYYMMDD" "$mongo_data"
 stack pull
 stack up -d --remove-orphans
 ```

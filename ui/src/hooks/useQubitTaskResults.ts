@@ -1,12 +1,13 @@
 /**
- * Custom hook to get qubit task results based on date selection.
+ * Custom hook to get qubit task results based on date selection. The latest results are read as
+ * summaries, without parameters or artifact paths; those of a date as full task results.
  * This hook properly handles the "latest" vs historical date selection
  * without violating React's rules of hooks.
  */
 import { keepPreviousData } from "@tanstack/react-query";
 
 import {
-  useGetLatestQubitTaskResults,
+  useGetLatestQubitTaskResultSummaries,
   useGetHistoricalQubitTaskResults,
 } from "@/client/task-result/task-result";
 
@@ -32,7 +33,7 @@ export function useQubitTaskResults({
   const isLatest = selectedDate === "latest";
   const canFetch = Boolean(chipId && task);
   // Always call both hooks, but only enable one based on condition
-  const latestResult = useGetLatestQubitTaskResults(
+  const latestResult = useGetLatestQubitTaskResultSummaries(
     { chip_id: chipId, task },
     {
       query: {

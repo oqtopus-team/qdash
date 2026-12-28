@@ -5,6 +5,7 @@ from __future__ import annotations
 import keyword
 import logging
 import os
+import re
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -12,10 +13,13 @@ from typing import TYPE_CHECKING
 from qdash.common.config.paths import (
     CALIB_DATA_BASE,
     CALIB_DATA_PATH_ENV,
+    FIGURE_PREVIEW_CACHE_DIR_NAME,
+    FIGURE_PREVIEW_CACHE_MARK,
     SERVICE_DIR,
     TEMPLATES_DIR,
     env_dir,
     resolve_calib_data_base,
+    resolve_figure_preview_cache_dir,
 )
 from qdash.plugin_sdk.runtime import resolve_runtime_base_path
 
@@ -269,10 +273,73 @@ def resolve_calib_data_path(path: str | Path) -> Path:
         return mapped if mapped.exists() else candidate
 
 
+# macOS finds a file under any letter case.
+_FIGURE_PREVIEW_SHARD = re.compile(r"[0-9a-f]{2}", re.IGNORECASE)
+_FIGURE_PREVIEW_FILE = re.compile(
+    rf"[0-9a-f]{{64}}{re.escape(FIGURE_PREVIEW_CACHE_MARK)}\.(?:webp|png)"
+    rf"|{re.escape(FIGURE_PREVIEW_CACHE_MARK)}-tmp\..*",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _parts_below(path: Path, directory: Path) -> tuple[str, ...] | None:
+    """The components of ``path`` below ``directory``, or None when it is not inside.
+
+    Directories are compared by identity, because macOS finds one under any letter case and a
+    link gives it another name. One that does not exist yet can only be compared by name.
+    """
+    try:
+        identity = directory.stat()
+    except OSError:
+        identity = None
+    name = os.path.normcase(directory)
+    for ancestor in path.parents:
+        same = os.path.normcase(ancestor) == name
+        if not same and identity is not None:
+            try:
+                same = os.path.samestat(ancestor.stat(), identity)
+            except OSError:
+                continue
+        if same:
+            return path.parts[len(ancestor.parts) :]
+    return None
+
+
+def _is_figure_preview_cache_path(path: Path, roots: tuple[Path, ...]) -> bool:
+    """Whether ``path`` belongs to the disk cache of resized figures, not to a task.
+
+    The names the cache gives its files are refused everywhere, because a directory configured
+    earlier keeps its entries. The default cache directory is refused under every root, even
+    while another one is used. In a configured directory only the ``<shard>/<file>`` layout of
+    the cache is refused, so naming a directory that also holds calibration data does not hide
+    that data.
+    """
+    if _FIGURE_PREVIEW_FILE.fullmatch(path.name) is not None:
+        return True
+    for root in roots:
+        parts = _parts_below(path, root)
+        if parts is not None and parts[0].casefold() == FIGURE_PREVIEW_CACHE_DIR_NAME:
+            return True
+    try:
+        cache_dir = resolve_figure_preview_cache_dir()
+    except (OSError, RuntimeError):  # an unusable directory holds no cache
+        return False
+    parts = None if cache_dir is None else _parts_below(path, cache_dir)
+    return (
+        parts is not None
+        and len(parts) == 2
+        and _FIGURE_PREVIEW_SHARD.fullmatch(parts[0]) is not None
+    )
+
+
 def _resolve_within(path: str | Path, roots: tuple[Path, ...]) -> Path:
     with _refusing_unusable(path):
-        resolved = resolve_calib_data_path(path).resolve()
+        located = resolve_calib_data_path(path)
+        resolved = located.resolve()
         if not any(resolved.is_relative_to(root) for root in roots):
+            raise PathOutsideCalibData(str(path))
+        # A link may lead into the cache, or out of it when a shard is one.
+        if any(_is_figure_preview_cache_path(form, roots) for form in {located, resolved}):
             raise PathOutsideCalibData(str(path))
         # Fail here, not in the caller's own check, when the file cannot be looked up.
         resolved.exists()
@@ -299,10 +366,12 @@ def resolve_served_calib_data_path(path: str | Path) -> Path:
     absolute in older records. The resolved file (``..`` and symlinks followed) must stay inside
     the calibration data tree; anything else is refused, so neither a request nor a stored record
     can reach arbitrary server files. An absolute path may name a file under any calibration data
-    root, a relative one only under the root this process writes to.
+    root, a relative one only under the root this process writes to. The API's cache of resized
+    figures lies in the tree too, but it holds no calibration data and is refused.
 
     Raises:
-        PathOutsideCalibData: If the path leaves the calibration data tree or cannot name a file.
+        PathOutsideCalibData: If the path leaves the calibration data tree, names a file of the
+            preview cache, or cannot name a file.
 
     """
     if not Path(path).is_absolute():

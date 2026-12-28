@@ -4,6 +4,7 @@ import {
   isExecutionCancellable,
   isExecutionInProgress,
   isExecutionTerminal,
+  isTaskResultTerminal,
 } from "../executionStatus";
 
 describe("isExecutionInProgress", () => {
@@ -47,4 +48,17 @@ describe("isExecutionTerminal", () => {
   it("is false for an unknown status", () => {
     expect(isExecutionTerminal("something-else")).toBe(false);
   });
+});
+
+describe("isTaskResultTerminal", () => {
+  it.each(["completed", "failed", "cancelled", "skipped"])("is true for %s", (status) => {
+    expect(isTaskResultTerminal(status)).toBe(true);
+  });
+
+  it.each(["scheduled", "pending", "running", "something-else", null, undefined])(
+    "is false for %s",
+    (status) => {
+      expect(isTaskResultTerminal(status)).toBe(false);
+    },
+  );
 });

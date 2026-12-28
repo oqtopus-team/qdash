@@ -165,7 +165,14 @@ tasks:
     desc: Install every workspace package, dependency group, and extra (Qubex and Slack plugins)
     cmds:
       - uv sync --locked --all-groups --all-packages --all-extras
-      - mkdir -p "${QUBEX_CONFIG_PATH:-${CONFIG_PATH:-./data/plugins/qubex}}"
+      # Create the host directory Compose mounts, so Docker does not create it owned by root.
+      # The rest of the setup does not need it, so a path this user cannot create only warns.
+      - |
+        python3 "{{.ROOT_DIR}}/scripts/run_with_compose_env.py" \
+          QUBEX_CONFIG_PATH CONFIG_PATH QDASH_HOME -- sh -c '
+          dir="${QUBEX_CONFIG_PATH:-${CONFIG_PATH:-${QDASH_HOME:-.}/data/plugins/qubex}}"
+          case "$dir" in "~/"*) dir="$HOME/${dir#"~/"}" ;; esac
+          mkdir -p "$dir" || echo "warning: create $dir by hand before you start Compose" >&2'
       - bun install --frozen-lockfile
       - task: install-git-hooks
 
@@ -858,6 +865,13 @@ tasks:
       ./config.local, ./config/qubex-config) to the ./data layout; dry run unless -- --execute
     cmds:
       - bash "{{.ROOT_DIR}}/scripts/migrate-layout.sh" {{.CLI_ARGS}}
+
+  check-upgrade:
+    desc: >-
+      Check .env, data directories, config/, and compose.override.yaml for changes an upgrade
+      needs; read-only
+    cmds:
+      - bash "{{.ROOT_DIR}}/scripts/check-upgrade.sh" {{.CLI_ARGS}}
 
   check-deploy-config:
     internal: true

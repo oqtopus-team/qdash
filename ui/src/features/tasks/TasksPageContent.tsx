@@ -29,7 +29,7 @@ import { useGetTaskResult } from "@/client/task/task";
 
 export function TasksPageContent() {
   const sourceTaskId = useTasksUrlState().search.sourceTaskId ?? null;
-  const { data, isLoading, error } = useGetTaskResult(sourceTaskId ?? "", {
+  const { data, isLoading } = useGetTaskResult(sourceTaskId ?? "", {
     query: { enabled: Boolean(sourceTaskId), staleTime: Infinity },
   });
   if (sourceTaskId && isLoading)
@@ -38,7 +38,8 @@ export function TasksPageContent() {
         Loading source task…
       </div>
     );
-  if (sourceTaskId && (error || !data?.data))
+  // A failed background refresh keeps the loaded source, so a run in progress stays on screen.
+  if (sourceTaskId && !data?.data)
     return <div className="alert alert-error m-4">Unable to load the source task result.</div>;
   return (
     <TasksCatalog
