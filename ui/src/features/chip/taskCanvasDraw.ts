@@ -96,22 +96,39 @@ export interface TaskFigureSource {
   beginFrame: () => void;
   /** Called once at the end of every drawn frame, even one that drew no cell. */
   endFrame: () => void;
-  /** Loaded image of a cell's figure, or null while it loads or after it failed. */
-  getImage: (figure: CellFigure) => HTMLImageElement | null;
+  /**
+   * Loaded image of a cell's figure for a card of `width` x `height` device pixels, or null
+   * while it loads or after it failed.
+   */
+  getImage: (figure: CellFigure, width: number, height: number) => HTMLImageElement | null;
+  /**
+   * What to draw for a loaded image shown at `width` x `height` device pixels: a downscaled
+   * copy close to that size, or the image itself when it needs none.
+   */
+  getScaledSource: (image: HTMLImageElement, width: number, height: number) => CanvasImageSource;
+}
+
+/** Device pixels per unit of the context's coordinates; 1 when the context cannot tell. */
+function deviceScale(ctx: CanvasRenderingContext2D): number {
+  return ctx.getTransform?.()?.a || 1;
 }
 
 /**
- * Loaded figure to draw for a task on a card whose shorter side is `sidePx`, or null to draw
- * the status tile. Smaller cards neither fetch nor draw figures.
+ * Loaded figure to draw for a task on a card of `width` x `height` CSS pixels, or null to draw
+ * the status tile. Cards too small to read neither fetch nor draw figures.
  */
 export function loadedTaskFigure(
+  ctx: CanvasRenderingContext2D,
   task: ChipTaskRow | null,
-  sidePx: number,
+  width: number,
+  height: number,
   figures: TaskFigureSource | undefined,
 ): HTMLImageElement | null {
-  if (!task || !figures || sidePx < FIGURE_MIN_PX) return null;
+  if (!task || !figures || Math.min(width, height) < FIGURE_MIN_PX) return null;
   const figure = cellFigure(task);
-  return figure !== null ? figures.getImage(figure) : null;
+  if (figure === null) return null;
+  const dpr = deviceScale(ctx);
+  return figures.getImage(figure, width * dpr, height * dpr);
 }
 
 // Figures are plots on white, so the card stays white in every theme, like the DOM grid.
@@ -127,13 +144,15 @@ interface FigureCardRect {
 
 /**
  * Draw a loaded figure fitted inside a white rounded card (`object-contain`), with a thin
- * inset so the figure fills nearly the whole card. The caller's `globalAlpha` applies.
+ * inset so the figure fills nearly the whole card. The figure sits on whole device pixels, so
+ * it is not blurred across pixel boundaries. The caller's `globalAlpha` applies.
  */
 export function drawFigureCard(
   ctx: CanvasRenderingContext2D,
   image: HTMLImageElement,
   rect: FigureCardRect,
   colors: CanvasThemeColors,
+  figures?: Pick<TaskFigureSource, "getScaledSource">,
 ): void {
   const { x, y, width, height, radius } = rect;
   traceRoundedRect(ctx, x, y, width, height, radius);
@@ -144,17 +163,20 @@ export function drawFigureCard(
   const boxWidth = width - inset * 2;
   const boxHeight = height - inset * 2;
   const scale = Math.min(boxWidth / image.naturalWidth, boxHeight / image.naturalHeight);
-  const drawWidth = image.naturalWidth * scale;
-  const drawHeight = image.naturalHeight * scale;
+  const dpr = deviceScale(ctx);
+  // Size and position snap separately, so a figure keeps its size while the view pans.
+  const pixelWidth = Math.max(1, Math.round(image.naturalWidth * scale * dpr));
+  const pixelHeight = Math.max(1, Math.round(image.naturalHeight * scale * dpr));
+  const drawWidth = pixelWidth / dpr;
+  const drawHeight = pixelHeight / dpr;
+  const drawX = Math.round((x + (width - drawWidth) / 2) * dpr) / dpr;
+  const drawY = Math.round((y + (height - drawHeight) / 2) * dpr) / dpr;
+  const source = figures?.getScaledSource(image, pixelWidth, pixelHeight) ?? image;
   ctx.save();
   ctx.clip();
-  ctx.drawImage(
-    image,
-    x + (width - drawWidth) / 2,
-    y + (height - drawHeight) / 2,
-    drawWidth,
-    drawHeight,
-  );
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(source, drawX, drawY, drawWidth, drawHeight);
   ctx.restore();
 
   traceRoundedRect(ctx, x, y, width, height, radius);

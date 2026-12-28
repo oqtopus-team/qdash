@@ -11,8 +11,8 @@ interface ChipGridRendererSwitchProps extends QubitGridProps {
 }
 
 /**
- * The Chip page's qubit or coupling grid with the `Grid` / `Canvas (Beta)` switch. The DOM
- * grids stay the default; the choice is shared with the Metrics page.
+ * The Chip page's qubit or coupling view with the `Canvas` / `Grid` switch. Canvas is the
+ * default; the choice is shared with the Metrics page.
  */
 export function ChipGridRendererSwitch({ target, ...props }: ChipGridRendererSwitchProps) {
   const [renderer, setRenderer] = useChipGridRenderer();

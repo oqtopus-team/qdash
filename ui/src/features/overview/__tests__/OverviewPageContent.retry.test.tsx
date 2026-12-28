@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import type { AxiosAdapter, InternalAxiosRequestConfig } from "axios";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { CHIP_GRID_RENDERER_STORAGE_KEY } from "@/hooks/useChipGridRenderer";
 import { AXIOS_INSTANCE } from "@/lib/api/custom-instance";
 import { createApiError } from "@/test/apiError";
 
@@ -144,6 +145,8 @@ const refetchMetrics = (client: QueryClient) =>
   });
 
 beforeEach(() => {
+  // The assertions read values from the grid stand-in.
+  localStorage.setItem(CHIP_GRID_RENDERER_STORAGE_KEY, "grid");
   AXIOS_INSTANCE.defaults.adapter = fakeAdapter;
   urlState.chip = "chip-1";
   configReply = () => CONFIG;

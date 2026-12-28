@@ -3,7 +3,7 @@ import { useCallback, useSyncExternalStore } from "react";
 export type ChipGridRenderer = "grid" | "canvas";
 
 export const CHIP_GRID_RENDERER_STORAGE_KEY = "qdash:chip-grid:renderer";
-/** The Metrics page's qubit-only key from the first Canvas (Beta) release; read as a fallback. */
+/** The Metrics page's qubit-only key from the first Canvas release; read as a fallback. */
 export const LEGACY_QUBIT_RENDERER_STORAGE_KEY = "qdash:metrics:qubit:renderer";
 
 const listeners = new Set<() => void>();
@@ -27,7 +27,7 @@ function readRenderer(): ChipGridRenderer {
   if (inMemoryRenderer !== null) return inMemoryRenderer;
   const stored =
     readStorage(CHIP_GRID_RENDERER_STORAGE_KEY) ?? readStorage(LEGACY_QUBIT_RENDERER_STORAGE_KEY);
-  return stored === "canvas" ? "canvas" : "grid";
+  return stored === "grid" ? "grid" : "canvas";
 }
 
 function subscribe(listener: () => void): () => void {
@@ -69,11 +69,11 @@ function writeRenderer(renderer: ChipGridRenderer): void {
 
 /**
  * The chip grid renderer this browser uses on the Metrics and Chip pages, for qubits and
- * couplings alike: the DOM grid by default, or the Canvas (Beta) viewer. Every mounted switch
- * follows a change at once, so switching back to Grid reverts everywhere.
+ * couplings alike: the Canvas viewer by default, or the DOM grid once chosen. Every mounted
+ * switch follows a change at once, so switching to Grid applies everywhere.
  */
 export function useChipGridRenderer(): [ChipGridRenderer, (renderer: ChipGridRenderer) => void] {
-  const renderer = useSyncExternalStore(subscribe, readRenderer, (): ChipGridRenderer => "grid");
+  const renderer = useSyncExternalStore(subscribe, readRenderer, (): ChipGridRenderer => "canvas");
   const setRenderer = useCallback((next: ChipGridRenderer) => writeRenderer(next), []);
   return [renderer, setRenderer];
 }

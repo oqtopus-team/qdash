@@ -10,8 +10,8 @@ import {
 export const CELL_WORLD_SIZE = 60;
 export const GAP_WORLD_SIZE = 6;
 export const FIT_PADDING_PX = 24;
-/** The largest a cell may get on screen. */
-const MAX_CELL_PX = 220;
+/** The largest a cell may get on screen: enough to read a figure's axis labels and fit. */
+const MAX_CELL_PX = 400;
 // happy-dom and a not-yet-laid-out container report no size; draw at a sensible default.
 const FALLBACK_VIEWPORT: ViewportSize = { width: 800, height: 560 };
 

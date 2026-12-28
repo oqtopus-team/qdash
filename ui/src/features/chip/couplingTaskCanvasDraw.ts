@@ -79,11 +79,11 @@ function drawCouplings(frame: ChipCanvasFrame, state: CouplingTaskDrawState): vo
     const label = `${coupling.source}→${coupling.target}`;
     ctx.globalAlpha = unavailable ? 0.35 : 1;
 
-    const figure = loadedTaskFigure(task, height, state.figures);
+    const figure = loadedTaskFigure(ctx, task, width, height, state.figures);
     if (figure) {
       // Overlays stop growing past readable sizes so a zoomed-in figure stays unobstructed.
       const inset = Math.min(height * 0.05, 4);
-      drawFigureCard(ctx, figure, { x, y, width, height, radius }, colors);
+      drawFigureCard(ctx, figure, { x, y, width, height, radius }, colors, state.figures);
       if (height >= FIGURE_LABEL_MIN_PX) {
         drawFigureLabel(ctx, label, x + inset, y + inset, Math.min(height * 0.16, 12), colors);
       }

@@ -94,11 +94,11 @@ vi.mock("@/components/ui/TimeRangeSelector", () => ({ TimeRangeSelector: () => n
 vi.mock("@/components/ui/Skeleton/PageSkeletons", () => ({
   ChipPageSkeleton: () => <p data-testid="page-chip">loading</p>,
 }));
-vi.mock("@/features/chip/QubitGrid", () => ({
-  QubitGrid: () => <p data-testid="qubit-grid" />,
+vi.mock("@/features/chip/QubitTaskCanvas", () => ({
+  QubitTaskCanvas: () => <p data-testid="qubit-canvas" />,
 }));
-vi.mock("@/features/chip/CouplingGrid", () => ({
-  CouplingGrid: () => null,
+vi.mock("@/features/chip/CouplingTaskCanvas", () => ({
+  CouplingTaskCanvas: () => null,
 }));
 vi.mock("@/features/chip/ChipManageModal", () => ({
   ChipManageModal: () => null,
@@ -315,17 +315,17 @@ describe("ChipPageContent MUX summary", () => {
     cleanup();
   });
 
-  it("does not fetch MUXes for the qubit view and shows the grid without them", async () => {
+  it("does not fetch MUXes for the qubit view and shows the chip without them", async () => {
     await renderPage("project=project-2&chip=newest&view=1q");
     await flush();
     expect(requestedChips(mocks.muxRequests)).toEqual([]);
-    expect(screen.getByTestId("qubit-grid")).toBeTruthy();
+    expect(screen.getByTestId("qubit-canvas")).toBeTruthy();
   });
 
   it("fetches MUXes only for the MUX view", async () => {
     await renderPage("project=project-2&chip=newest&view=mux");
     await flush();
     expect(requestedChips(mocks.muxRequests)).toEqual(expect.arrayContaining(["newest"]));
-    expect(screen.queryByTestId("qubit-grid")).toBeNull();
+    expect(screen.queryByTestId("qubit-canvas")).toBeNull();
   });
 });

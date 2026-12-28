@@ -2,8 +2,8 @@ import { ViewSwitch } from "@/components/ui/ViewSwitch";
 import type { ChipGridRenderer } from "@/hooks/useChipGridRenderer";
 
 const RENDERER_ITEMS = [
+  { value: "canvas", label: "Canvas" },
   { value: "grid", label: "Grid" },
-  { value: "canvas", label: "Canvas (Beta)" },
 ] as const;
 
 interface ChipRendererSwitchProps {
@@ -14,7 +14,7 @@ interface ChipRendererSwitchProps {
   className?: string;
 }
 
-/** `Grid` / `Canvas (Beta)` switch above a chip grid. */
+/** `Canvas` / `Grid` switch above a chip grid. */
 export function ChipRendererSwitch({
   value,
   onValueChange,
