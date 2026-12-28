@@ -11,8 +11,9 @@ import {
 import { PANE_LABEL, type Pane } from "@/features/workflow/useWorkflowEditorPanes";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
 
-// Monaco Editor is only available on client side
-const Editor = lazyComponent(() => import("@monaco-editor/react"));
+const Editor = lazyComponent(async () => ({
+  default: (await import("@/components/ui/MonacoEditor")).MonacoEditor,
+}));
 
 export type WorkflowEditorMonaco = ReturnType<typeof useWorkflowEditorMonaco>;
 

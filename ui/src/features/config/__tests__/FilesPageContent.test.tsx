@@ -9,8 +9,8 @@ import { renderWithRouter } from "@/test/router";
 import { FilesPageContent } from "../FilesPageContent";
 
 // The Monaco editor, as a textarea showing the loaded source.
-vi.mock("@monaco-editor/react", () => ({
-  default: (props: { value?: string }) => (
+vi.mock("@/components/ui/MonacoEditor", () => ({
+  MonacoEditor: (props: { value?: string }) => (
     <textarea aria-label="Editor" readOnly value={props.value ?? ""} />
   ),
 }));

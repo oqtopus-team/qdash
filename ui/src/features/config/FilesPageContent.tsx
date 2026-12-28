@@ -48,7 +48,9 @@ import { parseParamsFilePath } from "./paramsFilePath";
 import { useGitWorkspace } from "./useGitWorkspace";
 import { monoFontFamily, remeasureMonacoFontsWhenLoaded } from "@/lib/fonts";
 
-const Editor = lazyComponent(() => import("@monaco-editor/react"));
+const Editor = lazyComponent(async () => ({
+  default: (await import("@/components/ui/MonacoEditor")).MonacoEditor,
+}));
 
 type MarkdownView = "code" | "split" | "preview";
 
