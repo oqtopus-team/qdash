@@ -4,11 +4,11 @@ import asyncio
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, UploadFile, status
+from fastapi import APIRouter, Depends, File, Query, UploadFile, status
 
 from qdash.agent.config import clear_agent_config_cache
 from qdash.api.dependencies import get_admin_execution_lock_service
-from qdash.api.dependencies.aliases import AdminServiceDep
+from qdash.api.dependencies.aliases import AdminServiceDep, McpUsageServiceDep
 from qdash.api.lib.auth import AdminUserDep
 from qdash.api.lib.request_limits import BULK_USER_IMPORT_MAX_BODY_BYTES
 from qdash.api.schemas.admin import (
@@ -25,6 +25,13 @@ from qdash.api.schemas.admin import (
     UpdateUserRequest,
     UserDetailResponse,
     UserListResponse,
+)
+from qdash.api.schemas.error import Detail
+from qdash.api.schemas.mcp_usage import (
+    AdminMcpUsageSummaryParams,
+    AdminMcpUsageTimeseriesParams,
+    McpUsageSummaryResponse,
+    McpUsageTimeseriesResponse,
 )
 from qdash.api.schemas.success import SuccessResponse
 from qdash.api.services.admin_execution_lock_service import AdminExecutionLockService
@@ -327,3 +334,50 @@ def force_release_admin_execution_lock(
         execution_id=request.execution_id,
         admin_username=admin.username,
     )
+
+
+@router.get(
+    "/mcp-usage/summary",
+    summary="Summarize MCP tool usage across projects",
+    operation_id="getAdminMcpUsageSummary",
+    responses={
+        400: {"model": Detail, "description": "since is not before until"},
+        403: {"model": Detail, "description": "The user is not an admin"},
+    },
+)
+def get_admin_mcp_usage_summary(
+    admin: AdminUserDep,
+    service: McpUsageServiceDep,
+    params: Annotated[AdminMcpUsageSummaryParams, Query()],
+) -> McpUsageSummaryResponse:
+    """Rank the MCP tools of one project or of all by errors, truncation, size, or calls.
+
+    An admin need not be a member of the project. Calls are counted per hour and kept for 90 days.
+    """
+    logger.debug("Admin %s reading the MCP usage summary", admin.username)
+    return service.summary(params.project_id, params)
+
+
+@router.get(
+    "/mcp-usage/timeseries",
+    summary="Get MCP tool usage over time",
+    operation_id="getAdminMcpUsageTimeseries",
+    responses={
+        400: {
+            "model": Detail,
+            "description": "since is not before until, or the window is too long for hourly buckets",
+        },
+        403: {"model": Detail, "description": "The user is not an admin"},
+    },
+)
+def get_admin_mcp_usage_timeseries(
+    admin: AdminUserDep,
+    service: McpUsageServiceDep,
+    params: Annotated[AdminMcpUsageTimeseriesParams, Query()],
+) -> McpUsageTimeseriesResponse:
+    """Count the MCP tool calls of one project or of all in each UTC hour or day of a window.
+
+    An admin need not be a member of the project. Buckets without calls are included.
+    """
+    logger.debug("Admin %s reading the MCP usage time series", admin.username)
+    return service.timeseries(params.project_id, params)

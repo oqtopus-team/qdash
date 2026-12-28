@@ -1172,4 +1172,197 @@ export class AdminClient {
             "/admin/execution-locks/{project_id}/release",
         );
     }
+
+    /**
+     * Rank the MCP tools of one project or of all by errors, truncation, size, or calls.
+     *
+     * An admin need not be a member of the project. Calls are counted per hour and kept for 90 days.
+     *
+     * @param {QDashApi.GetAdminMcpUsageSummaryRequest} request
+     * @param {AdminClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.BadRequestError}
+     * @throws {@link QDashApi.ForbiddenError}
+     * @throws {@link QDashApi.NotFoundError}
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.admin.getAdminMcpUsageSummary()
+     */
+    public getAdminMcpUsageSummary(
+        request: QDashApi.GetAdminMcpUsageSummaryRequest = {},
+        requestOptions?: AdminClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.McpUsageSummaryResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__getAdminMcpUsageSummary(request, requestOptions));
+    }
+
+    private async __getAdminMcpUsageSummary(
+        request: QDashApi.GetAdminMcpUsageSummaryRequest = {},
+        requestOptions?: AdminClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.McpUsageSummaryResponse>> {
+        const {
+            days,
+            since,
+            until,
+            source,
+            mcp_version: mcpVersion,
+            tool,
+            sort_by: sortBy,
+            limit,
+            project_id: projectId,
+        } = request;
+        const _queryParams: Record<string, unknown> = {
+            days,
+            since: since !== undefined ? since : undefined,
+            until: until !== undefined ? until : undefined,
+            source: source != null ? source : undefined,
+            mcp_version: mcpVersion,
+            tool,
+            sort_by: sortBy != null ? sortBy : undefined,
+            limit,
+            project_id: projectId,
+        };
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                "admin/mcp-usage/summary",
+            ),
+            method: "GET",
+            headers: _headers,
+            queryString: core.url
+                .queryBuilder()
+                .addMany(_queryParams)
+                .mergeAdditional(requestOptions?.queryParams)
+                .build(),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return { data: _response.body as QDashApi.McpUsageSummaryResponse, rawResponse: _response.rawResponse };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 400:
+                    throw new QDashApi.BadRequestError(_response.error.body as unknown, _response.rawResponse);
+                case 403:
+                    throw new QDashApi.ForbiddenError(_response.error.body as QDashApi.Detail, _response.rawResponse);
+                case 404:
+                    throw new QDashApi.NotFoundError(_response.error.body as unknown, _response.rawResponse);
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(_response.error, _response.rawResponse, "GET", "/admin/mcp-usage/summary");
+    }
+
+    /**
+     * Count the MCP tool calls of one project or of all in each UTC hour or day of a window.
+     *
+     * An admin need not be a member of the project. Buckets without calls are included.
+     *
+     * @param {QDashApi.GetAdminMcpUsageTimeseriesRequest} request
+     * @param {AdminClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.BadRequestError}
+     * @throws {@link QDashApi.ForbiddenError}
+     * @throws {@link QDashApi.NotFoundError}
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.admin.getAdminMcpUsageTimeseries()
+     */
+    public getAdminMcpUsageTimeseries(
+        request: QDashApi.GetAdminMcpUsageTimeseriesRequest = {},
+        requestOptions?: AdminClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.McpUsageTimeseriesResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__getAdminMcpUsageTimeseries(request, requestOptions));
+    }
+
+    private async __getAdminMcpUsageTimeseries(
+        request: QDashApi.GetAdminMcpUsageTimeseriesRequest = {},
+        requestOptions?: AdminClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.McpUsageTimeseriesResponse>> {
+        const { project_id: projectId, since, until, granularity, tool, source } = request;
+        const _queryParams: Record<string, unknown> = {
+            project_id: projectId,
+            since: since !== undefined ? since : undefined,
+            until: until !== undefined ? until : undefined,
+            granularity: granularity !== undefined ? granularity : undefined,
+            tool,
+            source: source !== undefined ? source : undefined,
+        };
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                "admin/mcp-usage/timeseries",
+            ),
+            method: "GET",
+            headers: _headers,
+            queryString: core.url
+                .queryBuilder()
+                .addMany(_queryParams)
+                .mergeAdditional(requestOptions?.queryParams)
+                .build(),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return { data: _response.body as QDashApi.McpUsageTimeseriesResponse, rawResponse: _response.rawResponse };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 400:
+                    throw new QDashApi.BadRequestError(_response.error.body as unknown, _response.rawResponse);
+                case 403:
+                    throw new QDashApi.ForbiddenError(_response.error.body as QDashApi.Detail, _response.rawResponse);
+                case 404:
+                    throw new QDashApi.NotFoundError(_response.error.body as unknown, _response.rawResponse);
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(_response.error, _response.rawResponse, "GET", "/admin/mcp-usage/timeseries");
+    }
 }

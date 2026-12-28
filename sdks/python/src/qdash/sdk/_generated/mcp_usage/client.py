@@ -112,7 +112,7 @@ class McpUsageClient:
             Days before until that the window covers, unless since is given
 
         since : typing.Optional[dt.datetime]
-            Start of the window; without an offset, in UTC
+            Start of the window; without an offset, in UTC. Moved up to 90 days ago, as older calls are not kept
 
         until : typing.Optional[dt.datetime]
             End of the window, exclusive; now when omitted
@@ -270,7 +270,7 @@ class AsyncMcpUsageClient:
             Days before until that the window covers, unless since is given
 
         since : typing.Optional[dt.datetime]
-            Start of the window; without an offset, in UTC
+            Start of the window; without an offset, in UTC. Moved up to 90 days ago, as older calls are not kept
 
         until : typing.Optional[dt.datetime]
             End of the window, exclusive; now when omitted

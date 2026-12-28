@@ -2,7 +2,7 @@
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, cast, get_args
 
 from pymongo.errors import DuplicateKeyError
@@ -72,8 +72,35 @@ class McpUsageGroup:
     client_names: list[str]
 
 
+def _match(
+    project_id: str | None, since: datetime, until: datetime, **filters: str | None
+) -> dict[str, Any]:
+    """Select the buckets that start in ``[since, until)`` and pass the filters that are not None."""
+    optional = {"project_id": project_id, **filters}
+    return {
+        "bucket_start": {"$gte": since, "$lt": until},
+        **{name: value for name, value in optional.items() if value is not None},
+    }
+
+
+def _count_fields() -> dict[str, Any]:
+    """The ``$group`` fields that ``_counts`` reads."""
+    return {
+        **{name: {"$sum": f"${name}"} for name in _SUMMED},
+        **{name: {"$max": f"${name}"} for name in _LARGEST},
+        **{f"error_{code}": {"$sum": f"$error_counts.{code}"} for code in _ERROR_CODES},
+    }
+
+
+def _counts(row: dict[str, Any]) -> McpUsageCounts:
+    return McpUsageCounts(
+        **{name: row[name] for name in (*_SUMMED, *_LARGEST)},
+        error_counts={code: row[f"error_{code}"] for code in _ERROR_CODES if row[f"error_{code}"]},
+    )
+
+
 class MongoMcpUsageRepository:
-    """The buckets of every project; each read and write names one."""
+    """The buckets of every project; a write names one, and a read names one or covers all."""
 
     def add(self, project_id: str, buckets: Iterable[tuple[McpUsageKey, McpUsageCounts]]) -> None:
         """Add counts to their buckets, each in one atomic update."""
@@ -101,7 +128,7 @@ class MongoMcpUsageRepository:
 
     def summarize(
         self,
-        project_id: str,
+        project_id: str | None,
         *,
         since: datetime,
         until: datetime,
@@ -109,33 +136,43 @@ class MongoMcpUsageRepository:
         mcp_version: str | None = None,
         tool: str | None = None,
     ) -> list[McpUsageGroup]:
-        """The project's calls in the buckets that start in ``[since, until)``, in no set order."""
-        match: dict[str, Any] = {
-            "project_id": project_id,
-            "bucket_start": {"$gte": since, "$lt": until},
-        }
-        optional = {"source": source, "mcp_version": mcp_version, "tool": tool}
-        match |= {name: value for name, value in optional.items() if value is not None}
+        """The calls in the buckets that start in ``[since, until)``, in no set order.
+
+        Without a *project_id* the calls of every project count.
+        """
+        match = _match(project_id, since, until, source=source, mcp_version=mcp_version, tool=tool)
         group: dict[str, Any] = {
             "_id": {"tool": "$tool", "source": "$source", "mcp_version": "$mcp_version"},
             "client_names": {"$addToSet": "$client_name"},
+            **_count_fields(),
         }
-        group |= {name: {"$sum": f"${name}"} for name in _SUMMED}
-        group |= {name: {"$max": f"${name}"} for name in _LARGEST}
-        group |= {f"error_{code}": {"$sum": f"$error_counts.{code}"} for code in _ERROR_CODES}
         rows = McpToolUsageBucketDocument.aggregate([{"$match": match}, {"$group": group}]).run()
         return [
             McpUsageGroup(
                 tool=row["_id"]["tool"],
                 source=row["_id"]["source"],
                 mcp_version=row["_id"]["mcp_version"],
-                counts=McpUsageCounts(
-                    **{name: row[name] for name in (*_SUMMED, *_LARGEST)},
-                    error_counts={
-                        code: row[f"error_{code}"] for code in _ERROR_CODES if row[f"error_{code}"]
-                    },
-                ),
+                counts=_counts(row),
                 client_names=sorted(name for name in row["client_names"] if name is not None),
             )
             for row in rows
         ]
+
+    def hourly(
+        self,
+        project_id: str | None,
+        *,
+        since: datetime,
+        until: datetime,
+        source: AgentToolCallSource | None = None,
+        tool: str | None = None,
+    ) -> dict[datetime, McpUsageCounts]:
+        """The calls by the UTC hour in ``[since, until)`` they count in; idle hours are left out.
+
+        Without a *project_id* the calls of every project count.
+        """
+        match = _match(project_id, since, until, source=source, tool=tool)
+        group = {"_id": "$bucket_start", **_count_fields()}
+        rows = McpToolUsageBucketDocument.aggregate([{"$match": match}, {"$group": group}]).run()
+        # The driver returns UTC times without an offset.
+        return {row["_id"].replace(tzinfo=UTC): _counts(row) for row in rows}

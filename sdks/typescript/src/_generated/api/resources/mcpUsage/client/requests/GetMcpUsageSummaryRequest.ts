@@ -9,7 +9,7 @@ import type * as QDashApi from "../../../../index.js";
 export interface GetMcpUsageSummaryRequest {
     /** Days before until that the window covers, unless since is given */
     days?: number;
-    /** Start of the window; without an offset, in UTC */
+    /** Start of the window; without an offset, in UTC. Moved up to 90 days ago, as older calls are not kept */
     since?: string | null;
     /** End of the window, exclusive; now when omitted */
     until?: string | null;

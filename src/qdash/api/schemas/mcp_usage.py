@@ -7,7 +7,12 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from qdash.api.schemas.forum import AGENT_TOOL_NAME_PATTERN, AgentFeedbackToolCall
 from qdash.datamodel.agent_feedback import AgentToolCallErrorCode, AgentToolCallSource
-from qdash.datamodel.mcp_usage import MCP_USAGE_RETENTION_DAYS, McpUsageSort
+from qdash.datamodel.mcp_usage import (
+    MAX_HOURLY_WINDOW_DAYS,
+    MCP_USAGE_RETENTION_DAYS,
+    McpUsageGranularity,
+    McpUsageSort,
+)
 
 MAX_USAGE_EVENTS = 100
 # A semantic version such as 1.13.0 or 1.13.0-rc.1+build.1, perhaps after a v; dev for a checkout, or
@@ -70,7 +75,11 @@ class McpUsageSummaryParams(BaseModel):
         description="Days before until that the window covers, unless since is given",
     )
     since: datetime | None = Field(
-        default=None, description="Start of the window; without an offset, in UTC"
+        default=None,
+        description=(
+            "Start of the window; without an offset, in UTC. Moved up to "
+            f"{MCP_USAGE_RETENTION_DAYS} days ago, as older calls are not kept"
+        ),
     )
     until: datetime | None = Field(
         default=None, description="End of the window, exclusive; now when omitted"
@@ -89,6 +98,47 @@ class McpUsageSummaryParams(BaseModel):
         default="errors", description="Count or size that ranks the items, largest first"
     )
     limit: int = Field(default=50, ge=1, le=100, description="Max items to return")
+
+
+class AdminMcpUsageSummaryParams(McpUsageSummaryParams):
+    """Project, window, filters, and ranking of the admin usage summary."""
+
+    project_id: str | None = Field(
+        default=None, description="Only calls in this project; every project when omitted"
+    )
+
+
+class AdminMcpUsageTimeseriesParams(BaseModel):
+    """Project, window, bucket width, and filters of the admin usage time series."""
+
+    project_id: str | None = Field(
+        default=None, description="Only calls in this project; every project when omitted"
+    )
+    since: datetime | None = Field(
+        default=None,
+        description=(
+            "Start of the window; without an offset, in UTC. 7 days before until when omitted, and "
+            f"moved up to {MCP_USAGE_RETENTION_DAYS} days ago, as older calls are not kept"
+        ),
+    )
+    until: datetime | None = Field(
+        default=None, description="End of the window, exclusive; now when omitted"
+    )
+    granularity: McpUsageGranularity | None = Field(
+        default=None,
+        description=(
+            f"Width of a bucket; hour is for windows of up to {MAX_HOURLY_WINDOW_DAYS} days. "
+            "When omitted, hour for windows of up to 48 hours and day for longer ones. Only the "
+            "time up to now counts"
+        ),
+    )
+    tool: str | None = Field(
+        default=None, pattern=AGENT_TOOL_NAME_PATTERN, description="Only calls of this tool"
+    )
+    source: AgentToolCallSource | None = Field(
+        default=None,
+        description="Only calls of the client (mcp), or only those of scripts (code_mode)",
+    )
 
 
 class McpUsageTotals(BaseModel):
@@ -161,3 +211,50 @@ class McpUsageSummaryResponse(BaseModel):
     items: list[McpUsageItem] = Field(..., description="Calls by tool, source, and version, ranked")
     total_items: int = Field(..., description="Items before limit was applied")
     has_more: bool = Field(..., description="Whether limit left items out")
+
+
+class McpUsageWindow(BaseModel):
+    """The time a usage time series covers."""
+
+    start: datetime = Field(
+        ..., description="Start of the window, moved back to the full hour that calls count in"
+    )
+    end: datetime = Field(
+        ..., description="End of the window, moved on to the full hour or, before that, now"
+    )
+
+
+class McpUsageTimeseriesPoint(BaseModel):
+    """Counts of the calls in one bucket. calls is the denominator of each count but truncated."""
+
+    bucket_start: datetime = Field(..., description="Start of the bucket: a full UTC hour or day")
+    calls: int = Field(..., description="Calls")
+    errors: int = Field(..., description="Failed calls, of calls")
+    truncated: int = Field(
+        ..., description="Calls whose result left data out, of truncation_checked"
+    )
+    truncation_checked: int = Field(
+        ..., description="Calls known to have left data out or not; failed calls are not"
+    )
+    oversized: int = Field(..., description="Calls with a result of 64 KiB or more, of calls")
+    retry_count: int = Field(
+        ...,
+        description="Calls right after a failed call of the same tool in their session, of calls",
+    )
+    mean_duration_ms: float | None = Field(..., description="Mean duration; None without calls")
+    max_response_bytes: int = Field(..., description="Largest result; 0 without calls")
+
+
+class McpUsageTimeseriesResponse(BaseModel):
+    """What the MCP tool calls in a window looked like over time."""
+
+    window: McpUsageWindow = Field(..., description="The time the points cover")
+    granularity: McpUsageGranularity = Field(..., description="Width of a bucket")
+    points: list[McpUsageTimeseriesPoint] = Field(
+        ...,
+        description=(
+            "Every bucket of the window in order, those without calls included. The first and the "
+            "last one count only calls within the window. Empty when no part of the window is both "
+            "past and within retention."
+        ),
+    )

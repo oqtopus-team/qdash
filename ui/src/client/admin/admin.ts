@@ -30,11 +30,16 @@ import type {
   BodyBulkImportUsers,
   BulkUserImportResponse,
   ConfigReloadResponse,
+  Detail,
   ForceReleaseExecutionLockRequest,
   ForceReleaseExecutionLockResponse,
+  GetAdminMcpUsageSummaryParams,
+  GetAdminMcpUsageTimeseriesParams,
   HTTPValidationError,
   ListAllProjectsParams,
   ListAllUsersParams,
+  McpUsageSummaryResponse,
+  McpUsageTimeseriesResponse,
   MemberItem,
   QdashApiSchemasAdminMemberListResponse,
   QdashApiSchemasAdminProjectListResponse,
@@ -1185,3 +1190,189 @@ export const useForceReleaseAdminExecutionLock = <TError = void | HTTPValidation
       > => {
       return useMutation(getForceReleaseAdminExecutionLockMutationOptions(options), queryClient);
     }
+    /**
+ * Rank the MCP tools of one project or of all by errors, truncation, size, or calls.
+ *
+ * An admin need not be a member of the project. Calls are counted per hour and kept for 90 days.
+ * @summary Summarize MCP tool usage across projects
+ */
+export const getAdminMcpUsageSummary = (
+    params?: GetAdminMcpUsageSummaryParams,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<McpUsageSummaryResponse>(
+      {url: `/admin/mcp-usage/summary`, method: 'GET',
+        params, signal
+    },
+      options);
+    }
+
+
+
+
+export const getGetAdminMcpUsageSummaryQueryKey = (params?: GetAdminMcpUsageSummaryParams,) => {
+    return [
+    `/admin/mcp-usage/summary`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetAdminMcpUsageSummaryQueryOptions = <TData = Awaited<ReturnType<typeof getAdminMcpUsageSummary>>, TError = Detail | void | HTTPValidationError>(params?: GetAdminMcpUsageSummaryParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminMcpUsageSummary>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAdminMcpUsageSummaryQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAdminMcpUsageSummary>>> = ({ signal }) => getAdminMcpUsageSummary(params, requestOptions, signal);
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminMcpUsageSummary>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetAdminMcpUsageSummaryQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminMcpUsageSummary>>>
+export type GetAdminMcpUsageSummaryQueryError = Detail | void | HTTPValidationError
+
+
+export function useGetAdminMcpUsageSummary<TData = Awaited<ReturnType<typeof getAdminMcpUsageSummary>>, TError = Detail | void | HTTPValidationError>(
+ params: undefined |  GetAdminMcpUsageSummaryParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminMcpUsageSummary>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAdminMcpUsageSummary>>,
+          TError,
+          Awaited<ReturnType<typeof getAdminMcpUsageSummary>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetAdminMcpUsageSummary<TData = Awaited<ReturnType<typeof getAdminMcpUsageSummary>>, TError = Detail | void | HTTPValidationError>(
+ params?: GetAdminMcpUsageSummaryParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminMcpUsageSummary>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAdminMcpUsageSummary>>,
+          TError,
+          Awaited<ReturnType<typeof getAdminMcpUsageSummary>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetAdminMcpUsageSummary<TData = Awaited<ReturnType<typeof getAdminMcpUsageSummary>>, TError = Detail | void | HTTPValidationError>(
+ params?: GetAdminMcpUsageSummaryParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminMcpUsageSummary>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Summarize MCP tool usage across projects
+ */
+
+export function useGetAdminMcpUsageSummary<TData = Awaited<ReturnType<typeof getAdminMcpUsageSummary>>, TError = Detail | void | HTTPValidationError>(
+ params?: GetAdminMcpUsageSummaryParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminMcpUsageSummary>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetAdminMcpUsageSummaryQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+/**
+ * Count the MCP tool calls of one project or of all in each UTC hour or day of a window.
+ *
+ * An admin need not be a member of the project. Buckets without calls are included.
+ * @summary Get MCP tool usage over time
+ */
+export const getAdminMcpUsageTimeseries = (
+    params?: GetAdminMcpUsageTimeseriesParams,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<McpUsageTimeseriesResponse>(
+      {url: `/admin/mcp-usage/timeseries`, method: 'GET',
+        params, signal
+    },
+      options);
+    }
+
+
+
+
+export const getGetAdminMcpUsageTimeseriesQueryKey = (params?: GetAdminMcpUsageTimeseriesParams,) => {
+    return [
+    `/admin/mcp-usage/timeseries`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetAdminMcpUsageTimeseriesQueryOptions = <TData = Awaited<ReturnType<typeof getAdminMcpUsageTimeseries>>, TError = Detail | void | HTTPValidationError>(params?: GetAdminMcpUsageTimeseriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminMcpUsageTimeseries>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAdminMcpUsageTimeseriesQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAdminMcpUsageTimeseries>>> = ({ signal }) => getAdminMcpUsageTimeseries(params, requestOptions, signal);
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminMcpUsageTimeseries>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetAdminMcpUsageTimeseriesQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminMcpUsageTimeseries>>>
+export type GetAdminMcpUsageTimeseriesQueryError = Detail | void | HTTPValidationError
+
+
+export function useGetAdminMcpUsageTimeseries<TData = Awaited<ReturnType<typeof getAdminMcpUsageTimeseries>>, TError = Detail | void | HTTPValidationError>(
+ params: undefined |  GetAdminMcpUsageTimeseriesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminMcpUsageTimeseries>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAdminMcpUsageTimeseries>>,
+          TError,
+          Awaited<ReturnType<typeof getAdminMcpUsageTimeseries>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetAdminMcpUsageTimeseries<TData = Awaited<ReturnType<typeof getAdminMcpUsageTimeseries>>, TError = Detail | void | HTTPValidationError>(
+ params?: GetAdminMcpUsageTimeseriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminMcpUsageTimeseries>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAdminMcpUsageTimeseries>>,
+          TError,
+          Awaited<ReturnType<typeof getAdminMcpUsageTimeseries>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetAdminMcpUsageTimeseries<TData = Awaited<ReturnType<typeof getAdminMcpUsageTimeseries>>, TError = Detail | void | HTTPValidationError>(
+ params?: GetAdminMcpUsageTimeseriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminMcpUsageTimeseries>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get MCP tool usage over time
+ */
+
+export function useGetAdminMcpUsageTimeseries<TData = Awaited<ReturnType<typeof getAdminMcpUsageTimeseries>>, TError = Detail | void | HTTPValidationError>(
+ params?: GetAdminMcpUsageTimeseriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAdminMcpUsageTimeseries>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetAdminMcpUsageTimeseriesQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
