@@ -100,6 +100,13 @@ def test_caddy_serves_the_ui_from_the_ui_image(deploy_compose: dict[str, Any]) -
     assert set(caddy["depends_on"]) == {"api", "prefect-server"}
 
 
+def test_remote_mcp_and_the_ui_name_the_same_environment() -> None:
+    for shell, name in (({}, "qdash"), ({"ENV": "lab-01"}, "lab-01")):
+        services = render("agent", shell=shell)["services"]
+        assert services["agent-runtime"]["environment"]["ENV"] == name
+        assert services["caddy"]["environment"]["ENV"] == name
+
+
 def test_no_service_mounts_saved_flow_files(deploy_compose: dict[str, Any]) -> None:
     """Flow sources live in MongoDB, so no volume holds them."""
     mounted = {

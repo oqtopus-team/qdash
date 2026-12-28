@@ -5,6 +5,8 @@ import {
   codeModeByEnv,
   createQDashMcpHandler,
   isMcpRequestTarget,
+  isWebUrl,
+  parseEnvironmentName,
   readOnlyByEnv,
 } from "@oqtopus-team/qdash-mcp";
 
@@ -58,6 +60,10 @@ const QDASH_BASE_URL = process.env.QDASH_BASE_URL?.trim();
 // QDASH_WEB_URL, the browser-facing address, is read once here for links in tool results;
 // tools inside a remote call never read the environment themselves.
 const QDASH_WEB_URL = process.env.QDASH_WEB_URL?.trim();
+const MCP_WEB_URL_VALID = QDASH_WEB_URL !== undefined && isWebUrl(QDASH_WEB_URL);
+// ENV names this deployment to MCP clients connected to several of them. It is only a label, so
+// an unusable value is left out rather than stopping the Agent.
+const MCP_ENVIRONMENT = parseEnvironmentName(process.env.ENV);
 // Writes are offered over sessions, each reviewed write approved by its user through MCP
 // elicitation (a client without it cannot run one); QDASH_MCP_READ_ONLY=1 or true opts out.
 const MCP_ENABLE_WRITES = !readOnlyByEnv(process.env);
@@ -67,13 +73,22 @@ const MCP_ENABLE_CODE_MODE = codeModeByEnv(process.env);
 const mcp = QDASH_BASE_URL
   ? createQDashMcpHandler({
       baseUrl: QDASH_BASE_URL,
-      ...(QDASH_WEB_URL ? { webUrl: QDASH_WEB_URL } : {}),
+      ...(MCP_WEB_URL_VALID ? { webUrl: QDASH_WEB_URL } : {}),
+      ...(MCP_ENVIRONMENT.environment ? { environment: MCP_ENVIRONMENT.environment } : {}),
       enableWrites: MCP_ENABLE_WRITES,
       enableCodeMode: MCP_ENABLE_CODE_MODE,
       ...runtimeAssets().mcp,
     })
   : undefined;
 if (mcp) {
+  if (QDASH_WEB_URL && !MCP_WEB_URL_VALID) {
+    console.warn(
+      "[agent-runtime] remote MCP: QDASH_WEB_URL is ignored: it must be an http:// or https:// URL without credentials, a query, or a fragment",
+    );
+  }
+  if (MCP_ENVIRONMENT.invalid) {
+    console.warn("[agent-runtime] remote MCP: ENV is ignored: it must be one short line of text");
+  }
   console.log(
     `[agent-runtime] remote MCP at /mcp: ${MCP_ENABLE_WRITES ? "writes enabled (elicitation approval)" : "read-only"}`,
   );

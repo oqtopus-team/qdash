@@ -285,7 +285,9 @@ bearer_token_env_var = "QDASH_STAGING_TOKEN"
 ```
 
 The same pattern applies to Claude Code (`.mcp.json`) and OpenCode (`opencode.json`). Your MCP
-client namespaces tools by server name, so the agent can query each environment separately. If you
+client namespaces tools by server name, and each Remote MCP server reports its deployment `ENV`,
+web address, and selected `X-Project-Id` (when configured or supplied) during initialization and
+through `qdash://environment`, so the agent can tell environments apart automatically. If you
 switch between many environments frequently, Pi (`~/.config/qdash/config.toml` profiles) avoids
 registering duplicate MCP servers.
 

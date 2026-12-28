@@ -20,6 +20,7 @@ QDASH_BASE_URL is set, QDash's MCP tools at /mcp.
 Environment:
   QDASH_BASE_URL            The QDash API the Agent's tools call
   QDASH_WEB_URL             The QDash web UI, for links in answers
+  ENV                       The name of this QDash environment, shown to MCP clients
   QDASH_CONFIG_DIR          Configuration tree with agent/ (default: /app/config)
   QDASH_CONFIG_OVERRIDE_DIR Site overrides merged over it
   AGENT_RUNTIME_TOKEN_FILE  Secret shared with the API; created when missing

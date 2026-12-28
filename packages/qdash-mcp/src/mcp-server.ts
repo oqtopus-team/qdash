@@ -22,6 +22,12 @@ import type { QDashConnection } from "@oqtopus-team/pi-qdash/extensions/lib/conn
 import * as z from "zod";
 
 import { TOOL_ROUTING_GUIDE_URI, toolRoutingGuide, withToolRoutingGuide } from "./guide.ts";
+import {
+  identityLine,
+  instanceIdentity,
+  withEnvironmentResource,
+  type InstanceIdentity,
+} from "./instance-identity.ts";
 import { getQDashPrompt, QDASH_PROMPTS } from "./prompts.ts";
 import type { SkillResources } from "./resources.ts";
 import { SKILL_ENTRY_URI_PREFIX, SKILL_RESULT_FIELDS, SKILLS_EXTENSION } from "./skill-entries.ts";
@@ -74,8 +80,8 @@ function skillIndex(resources: readonly Resource[]): string | null {
 }
 
 /**
- * The `initialize` instructions: what the server is, which skills it serves, then which tools
- * to start with.
+ * The `initialize` instructions: which QDash the server serves, when known, what the server is,
+ * which skills it serves, then which tools to start with.
  */
 export function serverInstructions(
   toolNames: Iterable<string>,
@@ -83,7 +89,7 @@ export function serverInstructions(
     enableWrites?: boolean;
     enableCodeMode?: boolean;
     skills?: readonly Resource[];
-  } = {},
+  } & InstanceIdentity = {},
 ): string {
   const overview = [
     DATA,
@@ -93,6 +99,7 @@ export function serverInstructions(
   ].join(" ");
   const guide = toolRoutingGuide(toolNames);
   return [
+    identityLine(instanceIdentity(options)),
     overview,
     skillIndex(options.skills ?? []),
     guide ? `Tool routing (also at ${TOOL_ROUTING_GUIDE_URI}):\n${guide}` : null,
@@ -109,6 +116,10 @@ export interface McpToolBinding {
   scrub(text: string): string;
   /** The QDash web UI address for links in results. */
   readonly webUrl?: string;
+  /** The name of the QDash environment served, such as `staging`, shown to the client. */
+  readonly environment?: string;
+  /** The project the caller selected, shown to the client. */
+  readonly projectId?: string;
   /** Where call outcomes are logged: the tool name and outcome only. */
   log(message: string): void;
   /** How often a wait reports that it still waits (default 15 s). */
@@ -208,8 +219,8 @@ export function registerPrompts(mcp: McpServer, scrub: (text: string) => string)
 }
 
 /**
- * A QDash MCP server instance with the tools, the skills and routing guide as resources, the
- * skills extension, and the prompts; connect it to any transport.
+ * A QDash MCP server with tools, prompts, the skills extension, and resources for skills,
+ * tool routing, and the connected environment. Connect it to any transport.
  */
 export function createQDashMcpServer(
   catalog: RemoteToolCatalog,
@@ -217,8 +228,13 @@ export function createQDashMcpServer(
   binding: McpToolBinding,
 ): McpServer {
   const toolNames = catalog.tools.map((tool) => tool.name);
+  const identity = instanceIdentity(binding, binding.scrub);
   const mcp = new McpServer(
-    { name: SERVER_NAME, version: SERVER_VERSION },
+    {
+      name: SERVER_NAME,
+      version: SERVER_VERSION,
+      ...(identity.environment ? { title: `QDash (${identity.environment})` } : {}),
+    },
     {
       capabilities: {
         tools: {},
@@ -230,12 +246,23 @@ export function createQDashMcpServer(
         enableWrites: catalog.enableWrites,
         enableCodeMode: catalog.enableCodeMode,
         skills: skills.resources,
+        ...identity,
       }),
     },
   );
-  registerMcpTools(mcp, catalog, binding);
-  registerSkillResources(mcp, withToolRoutingGuide(skills, toolNames));
-  registerSkillsExtension(mcp, skills);
+  // Links in results use the checked address too; without one they derive from the API's.
+  const { webUrl: _unchecked, ...unlinked } = binding;
+  registerMcpTools(mcp, catalog, {
+    ...unlinked,
+    ...(identity.webUrl ? { webUrl: identity.webUrl } : {}),
+  });
+  const resources = withEnvironmentResource(skills, {
+    ...identity,
+    writesEnabled: catalog.enableWrites,
+    codeMode: catalog.enableCodeMode,
+  });
+  registerSkillResources(mcp, withToolRoutingGuide(resources, toolNames));
+  registerSkillsExtension(mcp, resources);
   registerPrompts(mcp, binding.scrub);
   return mcp;
 }

@@ -182,8 +182,9 @@ def _specs() -> tuple[EnvVarSpec, ...]:
         s("QDASH_AGENT_RUNTIME_UPSTREAM", "public", ("caddy", "runtime", "compose"),
           default="agent-runtime:8002", description="host:port that serves /mcp"),
         # API
-        s("ENV", "api", ("api", "caddy", "compose", "runtime"), default="dev",
-          description="Environment badge and Compose project name"),
+        s("ENV", "api", ("api", "caddy", "compose", "runtime", "mcp", "agent-runtime"),
+          default="dev",
+          description="Environment badge, Compose project name, and remote MCP server title"),
         s("API_PORT", "api", ("api", "runtime", "compose"), default="5715", kind="port",
           description="Port the API binds in a container or with --external; legacy alias of "
           "QDASH_PORT for qdash server start"),
