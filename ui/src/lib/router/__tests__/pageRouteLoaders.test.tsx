@@ -345,7 +345,7 @@ describe("page route loaders", () => {
   it("fills the Task results list the URL's filters and page select", async () => {
     const { queryClient, router } = setup();
 
-    await router.navigate({ href: "/task-results?status=failed&chip_id=64Q&skip=50" });
+    await router.navigate({ href: "/task-results?view=classic&status=failed&chip_id=64Q&skip=50" });
     await settled(queryClient);
 
     expectCached(queryClient, [
@@ -361,6 +361,7 @@ describe("page route loaders", () => {
   it("leaves the Classic list out when the Task results URL opens the compact view", async () => {
     const { queryClient, router } = setup();
 
+    await router.navigate({ href: "/task-results?qid=2" });
     await router.navigate({ href: "/task-results?view=compact&qid=1" });
     await router.navigate({ href: "/task-results?view=compact&qid=12" });
     await settled(queryClient);
@@ -374,7 +375,7 @@ describe("page route loaders", () => {
 
   it("serves the pages' own queries from the prefetched cache without a second request", async () => {
     const { queryClient, router } = setup();
-    const search = new URLSearchParams("status=failed&skip=50");
+    const search = new URLSearchParams("view=classic&status=failed&skip=50");
 
     await router.navigate({ href: `/task-results?${search.toString()}` });
     await router.navigate({ href: "/home" });

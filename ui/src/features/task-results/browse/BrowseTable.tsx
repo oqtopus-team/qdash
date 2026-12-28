@@ -8,6 +8,7 @@ import {
   usePreviewPrefetch,
   useScrollPrefetch,
 } from "@/features/task-results/browse/useFigurePrefetch";
+import { useBrowseKeyboardNavigation } from "@/features/task-results/browse/useBrowseKeyboardNavigation";
 import type { TaskResultListItem } from "@/schemas";
 
 /** Every row has this height, whatever its content, so positions never need measuring. */
@@ -61,12 +62,23 @@ export function BrowseTable({
     (taskId: string) => setPreview((current) => (current?.taskId === taskId ? null : current)),
     [],
   );
+  const { activeTaskId, setActiveTaskId } = useBrowseKeyboardNavigation({
+    items,
+    scrollRef,
+    rowHeight: BROWSE_ROW_HEIGHT,
+    fallbackViewportHeight: FALLBACK_VIEWPORT_HEIGHT,
+    selectedTaskId,
+    onSelect,
+    onNavigate: closePreview,
+    escapeTaken: preview !== null,
+  });
   const open = useCallback(
     (taskId: string) => {
       setPreview(null);
+      setActiveTaskId(taskId);
       onSelect(taskId);
     },
-    [onSelect],
+    [onSelect, setActiveTaskId],
   );
 
   const virtualizer = useVirtualizer({
@@ -100,7 +112,7 @@ export function BrowseTable({
         ref={scrollRef}
         // `useBrowsePosition` keeps the row in view when rows are added above it; the browser's
         // own scroll anchoring would move the list a second time.
-        className="h-[calc(100dvh-25.5rem)] min-h-96 overflow-auto rounded-lg border border-base-300 bg-base-100 [overflow-anchor:none]"
+        className="min-h-80 flex-1 overflow-auto rounded-lg border border-base-300 bg-base-100 [overflow-anchor:none]"
         onScroll={onScroll}
       >
         <table
@@ -129,6 +141,7 @@ export function BrowseTable({
                 // The header row is aria-rowindex 1, so body rows start at 2.
                 ariaRowIndex={index + 2}
                 isSelected={selectedTaskId === items[index].task_id}
+                isActive={activeTaskId === items[index].task_id}
                 onOpen={open}
                 onPreview={setPreview}
                 onPreviewEnd={endPreview}

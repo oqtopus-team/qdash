@@ -17,6 +17,8 @@ interface BrowseTableRowProps extends FigureStripHandlers {
   scopeKey: string;
   ariaRowIndex: number;
   isSelected: boolean;
+  /** The keyboard cursor is on this row. */
+  isActive: boolean;
 }
 
 /**
@@ -28,6 +30,7 @@ export const BrowseTableRow = memo(function BrowseTableRow({
   scopeKey,
   ariaRowIndex,
   isSelected,
+  isActive,
   ...figureHandlers
 }: BrowseTableRowProps) {
   const taskName = item.task_name || "Unnamed";
@@ -39,7 +42,8 @@ export const BrowseTableRow = memo(function BrowseTableRow({
       aria-rowindex={ariaRowIndex}
       aria-current={isSelected ? "true" : undefined}
       data-task-id={item.task_id}
-      className={`h-14 cursor-pointer hover:bg-base-200/80 [&>td]:h-14 [&>td]:overflow-hidden [&>td]:py-0 ${isSelected ? "bg-primary/10" : ""}`}
+      data-active={isActive ? "true" : undefined}
+      className={`h-14 cursor-pointer hover:bg-base-200/80 [&>td]:h-14 [&>td]:overflow-hidden [&>td]:py-0 ${isSelected ? "bg-primary/10" : isActive ? "bg-base-200/60" : ""} ${isActive ? "ring-1 ring-inset ring-primary/50" : ""}`}
       onClick={() => figureHandlers.onOpen(item.task_id)}
     >
       <td>

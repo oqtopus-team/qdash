@@ -54,17 +54,18 @@ interface BrowseStatusBarProps {
 }
 
 /**
- * Status tabs, sort order, and how complete and recent the rows are. The second line has a fixed
- * height, so the table stays in place when updates are offered there.
+ * Status tabs, sort order, and how complete and recent the rows are. They share one row
+ * where it is wide enough. The status line has a fixed height and wraps at a fixed width, whatever
+ * it says, so the table stays in place when updates are offered there.
  */
 export function BrowseStatusBar({ index, criteria, onChange, onRefresh }: BrowseStatusBarProps) {
   const matches = matchLabel(index);
   const updates = updatesLabel(index.updates);
   return (
-    <div className="mb-3 flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-3">
+    <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
         <div
-          className="tabs tabs-boxed w-fit max-w-full overflow-x-auto"
+          className="tabs tabs-boxed tabs-sm w-fit max-w-full overflow-x-auto"
           role="group"
           aria-label="Status"
         >
@@ -101,14 +102,16 @@ export function BrowseStatusBar({ index, criteria, onChange, onRefresh }: Browse
         </div>
       </div>
       <div
-        className="flex h-8 items-center gap-3 overflow-hidden text-xs whitespace-nowrap text-base-content/70"
+        className="flex h-8 min-w-0 grow basis-[30rem] items-center gap-3 overflow-hidden text-xs whitespace-nowrap text-base-content/70"
         data-testid="browse-status-line"
       >
         <div className="flex min-w-0 items-center gap-3" role="status">
           <span className="badge badge-sm badge-soft min-w-0 shrink">
-            <span className="truncate">{sourceLabel(index)}</span>
+            <span className="truncate" title={sourceLabel(index)}>
+              {sourceLabel(index)}
+            </span>
           </span>
-          {matches && <span className="hidden font-mono md:inline">{matches}</span>}
+          {matches && <span className="hidden font-mono 2xl:inline">{matches}</span>}
         </div>
         <div className="flex flex-1 shrink-0 items-center gap-2" role="status">
           {updates && (
@@ -128,8 +131,13 @@ export function BrowseStatusBar({ index, criteria, onChange, onRefresh }: Browse
             Apply updates
           </button>
         )}
+        {!updates && (
+          <span className="hidden min-[90rem]:inline" title="Press ? for every keyboard shortcut">
+            j/k · Enter · gg/G
+          </span>
+        )}
         {index.updatedAt > 0 && (
-          <span className="hidden sm:inline">
+          <span className={updates ? "hidden 2xl:inline" : "hidden sm:inline"}>
             Updated {formatTime(new Date(index.updatedAt).toISOString())}
           </span>
         )}

@@ -55,10 +55,10 @@ vi.mock("@/features/task-results/TaskResultPreviewSidebar", async (importOrigina
   };
 });
 
-/** Render the page at `/task-results` with the given query string. */
+/** Render the Classic view at `/task-results` with the given filters. */
 function renderPage(search = "") {
   return renderWithRouter(<TaskResultsPageContent />, {
-    url: search ? `/task-results?${search}` : "/task-results",
+    url: `/task-results?${new URLSearchParams(`view=classic&${search}`).toString()}`,
   });
 }
 
@@ -128,7 +128,7 @@ describe("TaskResultsPageContent", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     expect(navigate).toHaveBeenCalledWith(
-      expect.objectContaining({ href: "/task-results?task_name=CheckT1" }),
+      expect.objectContaining({ href: "/task-results?view=classic&task_name=CheckT1" }),
     );
   });
 
@@ -137,7 +137,9 @@ describe("TaskResultsPageContent", () => {
 
     expect(screen.getByText("No task results match these filters")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
-    expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ href: "/task-results" }));
+    expect(navigate).toHaveBeenCalledWith(
+      expect.objectContaining({ href: "/task-results?view=classic" }),
+    );
   });
 
   it("does not offer a reset action when no filter is applied", () => {
@@ -167,7 +169,7 @@ describe("TaskResultsPageContent", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /^Failed/ }));
     expect(navigate).toHaveBeenCalledWith(
-      expect.objectContaining({ href: "/task-results?status=failed" }),
+      expect.objectContaining({ href: "/task-results?view=classic&status=failed" }),
     );
   });
 

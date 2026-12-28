@@ -7,6 +7,7 @@ import { defineAppHotkeys } from "@tanstack/react-hotkeys";
 export const HOTKEY_GROUPS = [
   "General",
   "Navigation",
+  "Task Results",
   "Workflow editor",
   "Metric script editor",
   "Chat",
@@ -65,6 +66,37 @@ export const appHotkeys = defineAppHotkeys({
   "nav.workflow": { hotkey: ["G", "W"], meta: { name: "Go to Workflow", group: "Navigation" } },
   "nav.forum": { hotkey: ["G", "F"], meta: { name: "Go to Forum", group: "Navigation" } },
   "nav.settings": { hotkey: ["G", "S"], meta: { name: "Go to Settings", group: "Navigation" } },
+  // The Compact preview table. Keys that move the cursor repeat while held.
+  "taskResults.nextRow": {
+    hotkey: { default: "J", alternates: ["ArrowDown"] },
+    meta: { name: "Next result", group: "Task Results" },
+  },
+  "taskResults.previousRow": {
+    hotkey: { default: "K", alternates: ["ArrowUp"] },
+    meta: { name: "Previous result", group: "Task Results" },
+  },
+  "taskResults.halfPageDown": {
+    hotkey: { default: "Control+D", alternates: ["PageDown"] },
+    meta: { name: "Half a page down", group: "Task Results" },
+  },
+  "taskResults.halfPageUp": {
+    hotkey: { default: "Control+U", alternates: ["PageUp"] },
+    meta: { name: "Half a page up", group: "Task Results" },
+  },
+  "taskResults.firstRow": {
+    hotkey: { default: ["G", "G"], alternates: ["Home"] },
+    meta: { name: "First result", group: "Task Results" },
+    options: { timeout: 500 },
+  },
+  "taskResults.lastRow": {
+    hotkey: { default: "Shift+G", alternates: ["End"] },
+    meta: { name: "Last loaded result", group: "Task Results" },
+  },
+  "taskResults.openRow": {
+    hotkey: { default: "Enter", alternates: ["O"] },
+    meta: { name: "Preview result", group: "Task Results" },
+    options: { requireReset: true },
+  },
   "workflow.commandPalette": {
     hotkey: "Mod+Shift+P",
     meta: { name: "Open editor command palette", group: "Workflow editor" },

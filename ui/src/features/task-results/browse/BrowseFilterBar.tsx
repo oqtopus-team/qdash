@@ -1,5 +1,5 @@
 import { ChevronDown, Search, SlidersHorizontal, XCircle } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 
 import { ChipSelector } from "@/components/selectors/ChipSelector";
 import { TaskSelector } from "@/components/selectors/TaskSelector";
@@ -7,6 +7,7 @@ import type { TaskResultsCriteria } from "@/features/task-results/browse/taskRes
 import type { LiveCriteria } from "@/features/task-results/browse/useLiveCriteria";
 import { FilterField } from "@/features/task-results/TaskResultFilterFields";
 import { useDefaultBackendTaskInfo } from "@/hooks/useDefaultBackendTaskInfo";
+import { usePageSearchHotkey } from "@/hooks/usePageSearchHotkey";
 import { dateTimeLocalToDate, toDateTimeLocal } from "@/lib/utils/datetime";
 import type { TaskInfo } from "@/schemas";
 
@@ -36,6 +37,9 @@ export function BrowseFilterBar({ live, hasFilters }: BrowseFilterBarProps) {
   const moreCount = MORE_FILTERS.filter((name) => criteria[name]).length;
   const [showMore, setShowMore] = useState(moreCount > 0);
 
+  const includeRef = useRef<HTMLInputElement>(null);
+  const pageSearchProps = usePageSearchHotkey(includeRef);
+
   const clear = (name: keyof TaskResultsCriteria) =>
     criteria[name] ? () => update({ [name]: "" }) : undefined;
   const textField = (
@@ -47,14 +51,16 @@ export function BrowseFilterBar({ live, hasFilters }: BrowseFilterBarProps) {
     const id = `task-results-browse-${name}`;
     return (
       <FilterField
+        compact
         id={id}
         label={label}
         clearLabel={`Clear ${label.toLowerCase()} filter`}
         onClear={clear(name)}
       >
-        <span className="input w-full">
+        <span className="input input-sm w-full">
           {icon}
           <input
+            {...(name === "includeText" ? { ref: includeRef, ...pageSearchProps } : {})}
             id={id}
             className="grow"
             autoComplete="off"
@@ -72,6 +78,7 @@ export function BrowseFilterBar({ live, hasFilters }: BrowseFilterBarProps) {
     const id = `task-results-browse-${name}`;
     return (
       <FilterField
+        compact
         id={id}
         label={label}
         clearLabel={`Clear ${label.toLowerCase()} filter`}
@@ -80,7 +87,7 @@ export function BrowseFilterBar({ live, hasFilters }: BrowseFilterBarProps) {
         <input
           id={id}
           type="datetime-local"
-          className="input w-full"
+          className="input input-sm w-full"
           value={toDateTimeLocal(criteria[name])}
           onChange={(event) =>
             type({ [name]: dateTimeLocalToDate(event.target.value)?.toISOString() ?? "" })
@@ -93,9 +100,10 @@ export function BrowseFilterBar({ live, hasFilters }: BrowseFilterBarProps) {
   const searchIcon = <Search className="h-3.5 w-3.5 text-base-content/60" aria-hidden="true" />;
 
   return (
-    <div role="search" aria-label="Task result filters" className="mb-3">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+    <div role="search" aria-label="Task result filters" className="mb-2">
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         <FilterField
+          compact
           id="task-results-browse-chip"
           label="Chip"
           clearLabel="Clear chip filter"
@@ -103,12 +111,14 @@ export function BrowseFilterBar({ live, hasFilters }: BrowseFilterBarProps) {
         >
           <ChipSelector
             inputId="task-results-browse-chip"
+            size="sm"
             selectedChip={criteria.chipId}
             onChipSelect={(chipId) => update({ chipId })}
           />
         </FilterField>
         {textField("executionId", "Execution", "Exact execution ID")}
         <FilterField
+          compact
           id="task-results-browse-task"
           label="Task"
           clearLabel="Clear task filter"
@@ -116,6 +126,7 @@ export function BrowseFilterBar({ live, hasFilters }: BrowseFilterBarProps) {
         >
           <TaskSelector
             inputId="task-results-browse-task"
+            size="sm"
             tasks={tasks}
             selectedTask={criteria.taskName}
             onTaskSelect={(taskName) => update({ taskName })}
@@ -126,10 +137,10 @@ export function BrowseFilterBar({ live, hasFilters }: BrowseFilterBarProps) {
         {textField("includeText", "Include", "Words or ID parts", searchIcon)}
         {textField("excludeText", "Exclude", "Words or ID parts", searchIcon)}
       </div>
-      <div className="mt-2 flex flex-wrap items-center gap-2">
+      <div className="mt-1.5 flex flex-wrap items-center gap-2">
         <button
           type="button"
-          className={`btn btn-sm ${showMore ? "btn-neutral" : "btn-ghost"}`}
+          className={`btn btn-xs ${showMore ? "btn-neutral" : "btn-ghost"}`}
           aria-expanded={showMore}
           aria-controls="task-results-browse-more"
           onClick={() => setShowMore((value) => !value)}
@@ -144,14 +155,14 @@ export function BrowseFilterBar({ live, hasFilters }: BrowseFilterBarProps) {
           />
         </button>
         {criteria.username && (
-          <button type="button" className="btn btn-sm" onClick={() => update({ username: "" })}>
+          <button type="button" className="btn btn-xs" onClick={() => update({ username: "" })}>
             <span className="sr-only">Clear user filter</span>
             User: {criteria.username}
             <XCircle data-icon="inline-end" aria-hidden="true" />
           </button>
         )}
         {hasFilters && (
-          <button type="button" className="btn btn-ghost btn-sm" onClick={clearAll}>
+          <button type="button" className="btn btn-ghost btn-xs" onClick={clearAll}>
             <XCircle data-icon="inline-start" aria-hidden="true" />
             Clear all
           </button>
@@ -160,7 +171,7 @@ export function BrowseFilterBar({ live, hasFilters }: BrowseFilterBarProps) {
       <div
         id="task-results-browse-more"
         hidden={!showMore}
-        className="mt-3 grid gap-3 rounded-box border border-base-300 bg-base-200/40 p-4 sm:grid-cols-2 lg:grid-cols-[14rem_14rem_minmax(16rem,1fr)]"
+        className="mt-1.5 grid gap-2 rounded-box border border-base-300 bg-base-200/40 p-2 sm:grid-cols-2 lg:grid-cols-[14rem_14rem_minmax(16rem,1fr)]"
       >
         {timeField("startFrom", "Started from")}
         {timeField("startTo", "Started until")}

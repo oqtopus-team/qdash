@@ -15,13 +15,13 @@ import {
 import { usePageSearchParams } from "@/features/task-results/usePageSearchParams";
 
 const VIEW_MODES: Array<{ mode: TaskResultsViewMode; label: string }> = [
-  { mode: "classic", label: "Classic" },
   { mode: "compact", label: "Compact preview" },
+  { mode: "classic", label: "Classic" },
 ];
 
 /**
- * Task results page listing outcomes across executions, as the Classic paged table or as a
- * compact list with live filters and figure previews. Both share the URL's filters and the
+ * Task results page listing outcomes across executions, as a compact list with live filters
+ * and figure previews or as the Classic paged table. Both share the URL's filters and the
  * preview sidebar.
  */
 export function TaskResultsPageContent() {
@@ -30,6 +30,7 @@ export function TaskResultsPageContent() {
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const closePreview = useCallback(() => setSelectedTaskId(null), []);
   const viewMode = readTaskResultsViewMode(searchParams);
+  const isCompact = viewMode === "compact";
 
   const selectView = (mode: TaskResultsViewMode) => {
     void navigate({
@@ -40,10 +41,11 @@ export function TaskResultsPageContent() {
   };
 
   return (
-    <PageContainer maxWidth>
+    <PageContainer maxWidth={!isCompact} fill={isCompact}>
       <PageHeader
         title="Task Results"
-        description="Outcomes of every task across executions"
+        description={isCompact ? undefined : "Outcomes of every task across executions"}
+        className={isCompact ? "mb-2! flex-row! flex-wrap items-center! gap-2!" : undefined}
         actions={
           <div className="join" role="group" aria-label="View">
             {VIEW_MODES.map(({ mode, label }) => (
@@ -51,7 +53,7 @@ export function TaskResultsPageContent() {
                 key={mode}
                 type="button"
                 aria-pressed={viewMode === mode}
-                className={`btn btn-sm join-item ${viewMode === mode ? "btn-primary" : ""}`}
+                className={`btn join-item ${isCompact ? "btn-xs" : "btn-sm"} ${viewMode === mode ? "btn-primary" : ""}`}
                 onClick={() => selectView(mode)}
               >
                 {label}
@@ -60,7 +62,7 @@ export function TaskResultsPageContent() {
           </div>
         }
       />
-      {viewMode === "compact" ? (
+      {isCompact ? (
         <TaskResultsBrowseView selectedTaskId={selectedTaskId} onSelect={setSelectedTaskId} />
       ) : (
         <>

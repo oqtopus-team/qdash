@@ -245,17 +245,33 @@ afterEach(() => {
 });
 
 describe("view toggle", () => {
-  it("opens Classic by default and keeps every filter when the view changes", async () => {
+  it("opens the compact view by default, listed first", async () => {
+    await renderPage("");
+    const views = within(screen.getByRole("group", { name: "View" })).getAllByRole("button");
+    expect(
+      views.map((button) => [button.textContent, button.getAttribute("aria-pressed")]),
+    ).toEqual([
+      ["Compact preview", "true"],
+      ["Classic", "false"],
+    ]);
+    expect(shownTasks()).toHaveLength(6);
+    expect(screen.queryByRole("button", { name: "Apply" })).not.toBeInTheDocument();
+  });
+
+  it("keeps every filter, and the focus, when the view changes", async () => {
     const filters =
       "status=failed&chip_id=64Q&task_name=CheckRabi&qid=0&execution_id=20261031-000&username=admin" +
       "&message_contains=fit&start_from=2026-10-01T00%3A00%3A00.000Z&include=rabi&exclude=t1&sort=oldest";
-    const { urlUpdates } = await renderPage(filters);
+    const { urlUpdates } = await renderPage(`${filters}&view=classic`);
     expect(screen.getByRole("button", { name: "Classic" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "Apply" })).toBeInTheDocument();
     expect(screen.getByRole("note")).toHaveTextContent(/apply only in Compact preview/);
 
-    fireEvent.click(screen.getByRole("button", { name: "Compact preview" }));
+    const compact = screen.getByRole("button", { name: "Compact preview" });
+    compact.focus();
+    fireEvent.click(compact);
     await advance(50);
+    expect(compact).toHaveFocus();
     expect(screen.queryByRole("button", { name: "Apply" })).not.toBeInTheDocument();
     expect(shownTasks()).toEqual(["task-0000"]);
     const search = lastSearch(urlUpdates);
@@ -266,13 +282,60 @@ describe("view toggle", () => {
   });
 
   it("remembers the chosen view for links that name none, and lets the URL override it", async () => {
-    localStorage.setItem("qdash_task_results_view_mode", "compact");
+    localStorage.setItem("qdash_task_results_view_mode", "classic");
     await renderPage("");
-    expect(screen.getByLabelText("Include")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Apply" })).toBeInTheDocument();
     cleanup();
 
+    await renderPage("view=compact");
+    expect(screen.getByLabelText("Include")).toBeInTheDocument();
+  });
+});
+
+describe("compact layout", () => {
+  it("gives the table all the height the controls leave", async () => {
+    await renderPage();
+    const view = screen.getByRole("region", { name: "Compact preview" });
+    expect(scroller().parentElement).toBe(view);
+    expect(scroller()).toHaveClass("flex-1", "min-h-80", "overflow-auto");
+    expect(view).toHaveClass("flex", "min-h-0", "flex-1", "flex-col");
+    expect(view.parentElement).toHaveClass("flex", "min-h-0", "flex-1", "flex-col");
+    expect(view.parentElement).not.toHaveClass("max-w-[1600px]");
+    const page = view.parentElement?.parentElement;
+    expect(page).toHaveClass("flex", "h-full", "flex-col");
+    expect(page?.className).toContain("--agent-tab-inset");
+    expect(page).not.toHaveClass("min-h-screen");
+  });
+
+  it("leaves the Classic page as tall as its content", async () => {
     await renderPage("view=classic");
-    expect(screen.getByRole("button", { name: "Apply" })).toBeInTheDocument();
+    const content = screen.getByRole("heading", { name: "Task Results" }).closest(".mx-auto");
+    expect(content).toHaveClass("max-w-[1600px]");
+    expect(content?.parentElement).toHaveClass("min-h-screen");
+  });
+});
+
+describe("keyboard", () => {
+  it("focuses Include with /, where letters no longer move the cursor", async () => {
+    await renderPage();
+    const include = screen.getByLabelText("Include");
+    expect(include).toHaveAttribute("aria-keyshortcuts", "/");
+    vi.spyOn(include, "getClientRects").mockReturnValue(
+      Object.assign([new DOMRect(0, 0, 10, 10)], { item: () => null }),
+    );
+    fireEvent.keyDown(document.body, { key: "/" });
+    expect(include).toHaveFocus();
+    fireEvent.keyDown(include, { key: "j" });
+    expect(document.querySelector("[data-active]")).toBeNull();
+  });
+
+  it("moves through the results and opens one", async () => {
+    await renderPage();
+    fireEvent.keyDown(document.body, { key: "j" });
+    fireEvent.keyDown(document.body, { key: "j" });
+    expect(rowOf("task-0001")).toHaveAttribute("data-active", "true");
+    fireEvent.keyDown(document.body, { key: "Enter" });
+    expect(screen.getByTestId("sidebar")).toHaveTextContent("task-0001");
   });
 });
 
