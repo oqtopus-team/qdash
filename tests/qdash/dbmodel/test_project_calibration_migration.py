@@ -4,8 +4,8 @@ from datetime import UTC, datetime
 
 import pytest
 
-import qdash.dbmodel.project_calibration_migration as migration_module
-from qdash.dbmodel.project_calibration_migration import (
+import qdash.dbmodel.migration.project_calibration as migration_module
+from qdash.dbmodel.migration.project_calibration import (
     ARTIFACT_MIGRATION_ID,
     MIGRATION_ID,
     SCOPE_BACKFILL_MIGRATION_ID,

@@ -197,7 +197,7 @@ class AgentBackendApplyLockDocument(Document):
     One record per chip exists while an apply holds it. Acquiring is an insert against the
     unique ``lock_key``, so two applies on a chip never write its parameter files at the same
     time. The holder releases it when its apply settles; a record whose holder already settled
-    (its release crashed) is stale and is replaced. See ``qdash.dbmodel.calibration.agent_parameter_state``.
+    (its release crashed) is stale and is replaced. See ``qdash.repository.agent_parameter_state``.
     """
 
     lock_key: str

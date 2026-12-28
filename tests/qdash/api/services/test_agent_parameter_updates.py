@@ -51,7 +51,6 @@ from qdash.datamodel.agent_session import (
 )
 from qdash.datamodel.evaluation import EvaluationOutputModel, EvaluationVerdictModel
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.calibration.agent_parameter_state import apply_lock_key
 from qdash.dbmodel.calibration.agent_session import (
     AgentActionDocument,
     AgentBackendApplyLockDocument,
@@ -63,6 +62,7 @@ from qdash.dbmodel.execution.evaluation import EvaluationDocument
 from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
 from qdash.dbmodel.hardware.chip import ChipDocument
 from qdash.dbmodel.hardware.qubit import QubitDocument
+from qdash.repository.agent_parameter_state import apply_lock_key
 from qdash.repository.calibration_state import (
     CalibrationTarget,
     CalibrationWriteOptions,

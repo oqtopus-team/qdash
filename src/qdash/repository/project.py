@@ -48,7 +48,7 @@ class MongoProjectRepository:
         Returns:
             ProjectDocument if found, None otherwise
         """
-        return ProjectDocument.find_by_id(project_id)
+        return ProjectDocument.find_one({"project_id": project_id}).run()
 
     def find_one(self, query: dict[str, Any]) -> ProjectDocument | None:
         """Find a single project document by query.
@@ -240,7 +240,7 @@ class MongoProjectRepository:
             raise DuplicateProjectNameError(str(fields.get("name", project_id))) from exc
         if result.matched_count == 0:
             return None
-        return ProjectDocument.find_by_id(project_id)
+        return ProjectDocument.find_one({"project_id": project_id}).run()
 
     def delete_project_atomically(
         self, project_id: str, *, expected_owner_user_id: str | None = None

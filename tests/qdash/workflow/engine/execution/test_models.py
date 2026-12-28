@@ -4,10 +4,8 @@ from typing import Any
 from uuid import uuid4
 
 import bson
-import pytest
 from pymongo.common import MAX_BSON_SIZE
 
-from qdash.dbmodel.execution import execution_history
 from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
 from qdash.plugin_sdk import OutputParameterModel
 from qdash.workflow.engine.execution.models import ExecutionNote, StageResult
@@ -106,10 +104,7 @@ def test_a_recorded_stage_persists_only_each_call_outputs_values() -> None:
     assert persisted["metrics"] == original["metrics"]
 
 
-def test_a_1024_qubit_fine_tune_stage_fits_one_execution_document(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(execution_history, "user_id_for_username", lambda _username: "user")
+def test_a_1024_qubit_fine_tune_stage_fits_one_execution_document() -> None:
     # The fine-tune step: 37 calls and 74 output parameters per qubit.
     summary = {
         "status": "success",
@@ -124,7 +119,7 @@ def test_a_1024_qubit_fine_tune_stage_fits_one_execution_document(
     stage = state.note.get_stage("1q_parallel_batch")
     assert stage is not None
     assert stage.result == result
-    document = ExecutionHistoryDocument.from_execution_model(state.to_datamodel())
+    document = ExecutionHistoryDocument.from_execution_model(state.to_datamodel(), user_id="user")
     size = len(bson.encode(document.to_bson(include_id=False)))
     unreduced = len(bson.encode({"result": result}))
     assert unreduced > MAX_BSON_SIZE

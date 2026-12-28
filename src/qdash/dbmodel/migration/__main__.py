@@ -281,7 +281,7 @@ def main() -> None:
             client.close()
         logger.info("Migration complete: %s", stats)
     elif args.command == "project-scoped-calibration":
-        from qdash.dbmodel.project_calibration_migration import run_from_environment
+        from qdash.dbmodel.migration.project_calibration import run_from_environment
 
         stats = run_from_environment(
             dry_run=not args.execute,

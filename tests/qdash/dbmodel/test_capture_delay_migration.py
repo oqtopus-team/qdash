@@ -8,7 +8,6 @@ from typing import Any
 import mongomock
 import pytest
 
-from qdash.dbmodel.execution.execution_lock import ExecutionLockDocument
 from qdash.dbmodel.migration import (
     RENAME_QUEL3_CAPTURE_DELAY_MIGRATION_ID,
     MigrationError,
@@ -16,6 +15,7 @@ from qdash.dbmodel.migration import (
     run_pending_database_migrations,
 )
 from qdash.dbmodel.migration import capture_delay as capture_delay_migration
+from qdash.repository.execution_lock import MongoExecutionLockRepository
 
 
 def _param(value: float, unit: str, name: str = "capture_delay") -> dict[str, Any]:
@@ -570,10 +570,10 @@ def test_migration_holds_an_exclusive_execution_lock_while_it_runs(init_db, monk
 
     def probe() -> None:
         seen["lock"] = _lock_state(init_db, "p")
-        seen["exclusive"] = ExecutionLockDocument.try_lock(
+        seen["exclusive"] = MongoExecutionLockRepository().try_lock(
             project_id="p", execution_id="exec-new", chip_id="c", exclusive=True
         )
-        seen["shared"] = ExecutionLockDocument.try_lock(
+        seen["shared"] = MongoExecutionLockRepository().try_lock(
             project_id="p",
             execution_id="exec-shared",
             chip_id="c",
@@ -594,7 +594,7 @@ def test_migration_holds_an_exclusive_execution_lock_while_it_runs(init_db, monk
     )
     assert seen == {"exclusive": False, "shared": False}
     assert _lock_state(init_db, "p") == (False, [])
-    assert ExecutionLockDocument.try_lock(project_id="p", execution_id="exec-after")
+    assert MongoExecutionLockRepository().try_lock(project_id="p", execution_id="exec-after")
 
 
 def test_execution_lock_is_released_when_the_migration_fails(init_db, monkeypatch):
@@ -616,7 +616,9 @@ def test_busy_second_project_releases_the_first_and_writes_nothing(init_db):
         init_db["qubit"].insert_one(
             {**_qubit("0", {"capture_delay": _param(10.0, "ns")}), "project_id": project_id}
         )
-    assert ExecutionLockDocument.try_lock(project_id="b", execution_id="exec-b", chip_id="c")
+    assert MongoExecutionLockRepository().try_lock(
+        project_id="b", execution_id="exec-b", chip_id="c"
+    )
     before = _snapshot(init_db)
 
     with pytest.raises(MigrationError, match="execution_lock"):

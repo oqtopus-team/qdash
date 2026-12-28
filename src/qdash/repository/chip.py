@@ -19,8 +19,8 @@ from qdash.dbmodel.hardware.coupling import CouplingDocument
 from qdash.dbmodel.hardware.coupling_history import CouplingHistoryDocument
 from qdash.dbmodel.hardware.qubit import QubitDocument
 from qdash.dbmodel.hardware.qubit_history import QubitHistoryDocument
-from qdash.dbmodel.lookups import user_id_for_username
 from qdash.plugin_sdk import Unit
+from qdash.repository.lookups import user_id_for_username
 from qdash.repository.metric_pipeline import FINITE_METRIC_VALUE_STAGE
 from qdash.repository.types import (
     ChipMetricsSummaryDict,

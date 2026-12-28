@@ -324,7 +324,7 @@ def ensure_demo(credentials_file: Path, report: BootstrapReport) -> None:
     from qdash.datamodel.task import TaskModel
     from qdash.dbmodel.hardware.backend import BackendDocument
     from qdash.dbmodel.hardware.task import TaskDocument
-    from qdash.dbmodel.lookups import user_id_for_username
+    from qdash.repository.lookups import user_id_for_username
 
     owner = _demo_owner(credentials_file, report)
     if owner is None:
@@ -379,7 +379,7 @@ def ensure_demo(credentials_file: Path, report: BootstrapReport) -> None:
                 for key, spec in task.output_spec.items()
             },
         )
-        TaskDocument.from_task_model(model).insert()
+        TaskDocument.from_task_model(model, user_id=user_id_for_username(username)).insert()
         added.append(task.name)
     if added:
         report.demo.append(f"registered tasks {', '.join(added)}")

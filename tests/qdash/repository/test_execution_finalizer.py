@@ -17,6 +17,7 @@ from qdash.repository.execution_finalizer import (
     finalize_executions_by_flow_run_id,
     mark_executions_cancelling_by_flow_run_id,
 )
+from qdash.repository.execution_lock import MongoExecutionLockRepository
 
 PROJECT_ID = "proj-1"
 FLOW_RUN_ID = "flow-run-1"
@@ -414,14 +415,13 @@ def test_terminal_flow_releases_lock_owned_by_completed_first_step(
     assert lock.locked is not release_lock
 
 
-def test_release_lock_swallows_lookup_failure(init_db) -> None:
-    """A lock lookup failure is logged and swallowed, not raised."""
+def test_release_lock_swallows_a_release_failure(init_db) -> None:
+    """A lock release failure is logged and swallowed, not raised."""
     _make_execution(status="running")
 
-    with patch(
-        "qdash.repository.execution_finalizer.ExecutionLockDocument.find",
-        side_effect=RuntimeError("boom"),
-    ):
+    with patch.object(
+        MongoExecutionLockRepository, "release_claims", side_effect=RuntimeError("boom")
+    ) as release:
         closed = finalize_executions_by_flow_run_id(
             project_id=PROJECT_ID,
             flow_run_id=FLOW_RUN_ID,
@@ -430,6 +430,7 @@ def test_release_lock_swallows_lookup_failure(init_db) -> None:
             release_lock=True,
         )
 
+    release.assert_called_once()
     assert closed == ["exec-1"]
     execution = _reload_execution()
     assert execution is not None
@@ -438,8 +439,8 @@ def test_release_lock_swallows_lookup_failure(init_db) -> None:
 
 def test_finalizer_releases_cron_pipeline_before_first_step_history(init_db) -> None:
     owner = f"flow:{FLOW_RUN_ID}"
-    assert ExecutionLockDocument.try_lock(PROJECT_ID, owner, "chip-1", ("mux:0",), False)
-    assert ExecutionLockDocument.try_lock(PROJECT_ID, "other", "chip-2", (), True)
+    assert MongoExecutionLockRepository().try_lock(PROJECT_ID, owner, "chip-1", ("mux:0",), False)
+    assert MongoExecutionLockRepository().try_lock(PROJECT_ID, "other", "chip-2", (), True)
     assert (
         finalize_executions_by_flow_run_id(
             project_id=PROJECT_ID, flow_run_id=FLOW_RUN_ID, status="failed", message="crashed"
@@ -454,8 +455,8 @@ def test_finalizer_releases_cron_pipeline_before_first_step_history(init_db) -> 
 def test_finalizer_releases_original_owner_after_step_ids_change(init_db) -> None:
     _make_execution(status="completed", execution_id="first-step")
     _make_execution(status="running", execution_id="second-step")
-    assert ExecutionLockDocument.try_lock(PROJECT_ID, "first-step", "chip-1", (), True)
-    assert ExecutionLockDocument.try_lock(PROJECT_ID, "other", "chip-2", (), True)
+    assert MongoExecutionLockRepository().try_lock(PROJECT_ID, "first-step", "chip-1", (), True)
+    assert MongoExecutionLockRepository().try_lock(PROJECT_ID, "other", "chip-2", (), True)
     finalize_executions_by_flow_run_id(
         project_id=PROJECT_ID, flow_run_id=FLOW_RUN_ID, status="cancelled", message="cancelled"
     )

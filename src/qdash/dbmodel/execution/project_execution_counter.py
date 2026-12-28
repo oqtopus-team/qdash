@@ -1,12 +1,9 @@
 """Project-wide daily execution counters, independent of chip identity."""
 
-import re
-from contextlib import suppress
 from typing import ClassVar
 
 from pydantic import Field
-from pymongo import ASCENDING, IndexModel, ReturnDocument
-from pymongo.errors import DuplicateKeyError
+from pymongo import ASCENDING, IndexModel
 
 from qdash.dbmodel.odm import Document
 
@@ -26,51 +23,3 @@ class ProjectExecutionCounterDocument(Document):
         indexes: ClassVar = [
             IndexModel([("project_id", ASCENDING), ("date", ASCENDING)], unique=True)
         ]
-
-    @classmethod
-    def get_next_index(
-        cls,
-        date: str,
-        username: str,
-        chip_id: str,
-        project_id: str,
-        user_id: str | None = None,
-    ) -> int:
-        """Atomically increment a shared counter, starting above the IDs in stored history.
-
-        Upgrade all ID producers together: old workers still allocate chip-local IDs.
-        Existing history is left untouched, including previously colliding IDs.
-        """
-        collection = cls.get_collection()
-        key = {"project_id": project_id, "date": date}
-        if collection.find_one(key, {"_id": 1}) is None:
-            initial_index = -1
-            pattern = rf"^{re.escape(date)}-([0-9]+)$"
-            for name in ("execution_history", "task_result_history"):
-                for record in collection.database[name].find(
-                    {"project_id": project_id, "execution_id": {"$regex": pattern}},
-                    {"execution_id": 1},
-                ):
-                    initial_index = max(
-                        initial_index, int(record["execution_id"].rsplit("-", 1)[1])
-                    )
-            # Another producer may initialize the same project/date counter.
-            with suppress(DuplicateKeyError):
-                collection.update_one(
-                    key,
-                    {"$setOnInsert": {**key, "index": initial_index, "chip_ids": []}},
-                    upsert=True,
-                )
-
-        result = collection.find_one_and_update(
-            key,
-            {
-                "$inc": {"index": 1},
-                "$set": {"username": username, "user_id": user_id},
-                "$addToSet": {"chip_ids": chip_id},
-            },
-            return_document=ReturnDocument.AFTER,
-        )
-        if result is None:
-            raise RuntimeError("Project execution counter disappeared during allocation")
-        return int(result["index"])

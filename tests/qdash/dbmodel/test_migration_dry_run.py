@@ -15,7 +15,7 @@ import pytest
 from pymongo import ASCENDING, MongoClient
 
 from qdash.dbmodel.migration import run_pending_database_migrations
-from qdash.dbmodel.project_calibration_migration import (
+from qdash.dbmodel.migration.project_calibration import (
     migrate_calibration_files,
     migrate_project_scoped_calibration,
 )

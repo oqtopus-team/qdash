@@ -13,8 +13,8 @@ from pymongo.errors import DuplicateKeyError
 from qdash.common.utils.datetime import now
 from qdash.datamodel.calibration_note import CalibrationNoteModel
 from qdash.dbmodel.execution.calibration_note import CalibrationNoteDocument
-from qdash.dbmodel.lookups import user_id_for_username
 from qdash.dbmodel.odm import SortDirection
+from qdash.repository.lookups import user_id_for_username
 
 logger = logging.getLogger(__name__)
 

@@ -7,10 +7,43 @@ history snapshot operations.
 import logging
 from typing import Any
 
+from pymongo import DESCENDING
+
+from qdash.common.utils.datetime import local_now
 from qdash.dbmodel.hardware.chip import ChipDocument
 from qdash.dbmodel.hardware.chip_history import ChipHistoryDocument
 
 logger = logging.getLogger(__name__)
+
+
+def create_chip_history(chip_doc: ChipDocument) -> ChipHistoryDocument:
+    """Record today's history for ``chip_doc`` with one atomic upsert.
+
+    The first call of the day creates the record; later calls refresh its chip
+    metadata and keep the creator ``username`` instead of adding another record.
+    The declared unique ``(project_id, chip_id, recorded_date)`` index is shadowed by
+    ``init_odm`` (see ``_created_indexes``), so two first-of-day calls that run at the
+    same instant can still each insert; executions call this once, when they finish.
+
+    Args:
+        chip_doc: The ChipDocument to create history from
+
+    Returns:
+        ChipHistoryDocument: The created or updated history record
+    """
+    today = local_now().strftime("%Y%m%d")
+    history = ChipHistoryDocument(
+        project_id=chip_doc.project_id,
+        chip_id=chip_doc.chip_id,
+        user_id=chip_doc.user_id,
+        username=chip_doc.username,
+        size=chip_doc.size,
+        topology_id=chip_doc.topology_id,
+        installed_at=chip_doc.installed_at,
+        system_info=chip_doc.system_info,
+        recorded_date=today,
+    )
+    return history.upsert_by(("project_id", "chip_id", "recorded_date"), insert_only=("username",))
 
 
 class MongoChipHistoryRepository:
@@ -49,15 +82,14 @@ class MongoChipHistoryRepository:
         if project_id is not None and chip_id is not None:
             chip_doc = ChipDocument.find_one({"project_id": project_id, "chip_id": chip_id}).run()
         elif chip_id is not None:
-            chip_doc = ChipDocument.get_chip_by_id(username=username, chip_id=chip_id)
+            chip_doc = ChipDocument.find_one({"username": username, "chip_id": chip_id}).run()
         else:
-            try:
-                chip_doc = ChipDocument.get_current_chip(username=username)
-            except ValueError:
-                chip_doc = None
+            chip_doc = ChipDocument.find_one(
+                {"username": username}, sort=[("installed_at", DESCENDING)]
+            ).run()
 
         if chip_doc is not None:
-            ChipHistoryDocument.create_history(chip_doc)
+            create_chip_history(chip_doc)
 
     def find_one(self, query: dict[str, Any]) -> ChipHistoryDocument | None:
         """Find a single chip history document by query.

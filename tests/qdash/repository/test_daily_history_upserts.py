@@ -24,6 +24,8 @@ from qdash.dbmodel.hardware.chip import ChipDocument
 from qdash.dbmodel.hardware.chip_history import ChipHistoryDocument
 from qdash.dbmodel.hardware.coupling_history import CouplingHistoryDocument
 from qdash.dbmodel.hardware.qubit_history import QubitHistoryDocument
+from qdash.repository.chip_history import create_chip_history
+from qdash.repository.daily_history import create_coupling_history, create_qubit_history
 
 _COMMANDS = ("insert_one", "find_one", "find", "update_one", "find_one_and_update", "replace_one")
 
@@ -100,7 +102,7 @@ def _coupling(fidelity: float, username: str = "alice") -> CouplingModel:
 
 class TestChipHistory:
     def test_first_write_of_the_day_creates_the_record(self, commands: list[str]) -> None:
-        stored = ChipHistoryDocument.create_history(_chip())
+        stored = create_chip_history(_chip())
 
         assert stored.id is not None
         assert stored.username == "alice"
@@ -108,10 +110,10 @@ class TestChipHistory:
         assert commands == ["find_one_and_update"]
 
     def test_later_writes_update_in_place_and_keep_the_creator(self, commands: list[str]) -> None:
-        first = ChipHistoryDocument.create_history(_chip())
+        first = create_chip_history(_chip())
         commands.clear()
 
-        second = ChipHistoryDocument.create_history(_chip(size=144, username="bob"))
+        second = create_chip_history(_chip(size=144, username="bob"))
 
         assert commands == ["find_one_and_update"]
         assert second.id == first.id
@@ -122,10 +124,10 @@ class TestChipHistory:
 
 class TestQubitHistory:
     def test_later_writes_refresh_data_and_keep_system_info(self, commands: list[str]) -> None:
-        first = QubitHistoryDocument.create_history(_qubit(10.0))
+        first = create_qubit_history(_qubit(10.0))
         commands.clear()
 
-        second = QubitHistoryDocument.create_history(_qubit(12.0, username="bob"))
+        second = create_qubit_history(_qubit(12.0, username="bob"))
 
         assert commands == ["find_one_and_update"]
         assert second.id == first.id
@@ -136,11 +138,7 @@ class TestQubitHistory:
 
     def test_concurrent_first_writers_share_one_record(self, commands: list[str]) -> None:
         with ThreadPoolExecutor(max_workers=8) as pool:
-            ids = set(
-                pool.map(
-                    lambda i: QubitHistoryDocument.create_history(_qubit(float(i))).id, range(32)
-                )
-            )
+            ids = set(pool.map(lambda i: create_qubit_history(_qubit(float(i))).id, range(32)))
 
         assert len(ids) == 1
         assert QubitHistoryDocument.find_all().count() == 1
@@ -150,17 +148,17 @@ class TestQubitHistory:
         qubit = _qubit(10.0).model_copy(update={"username": None})
 
         with pytest.raises(ValueError, match="username is required"):
-            QubitHistoryDocument.create_history(qubit)
+            create_qubit_history(qubit)
 
         assert commands == []
 
 
 class TestCouplingHistory:
     def test_later_writes_refresh_data_and_keep_system_info(self, commands: list[str]) -> None:
-        first = CouplingHistoryDocument.create_history(_coupling(0.99))
+        first = create_coupling_history(_coupling(0.99))
         commands.clear()
 
-        second = CouplingHistoryDocument.create_history(_coupling(0.995))
+        second = create_coupling_history(_coupling(0.995))
 
         assert commands == ["find_one_and_update"]
         assert second.id == first.id
@@ -172,7 +170,7 @@ class TestCouplingHistory:
         with ThreadPoolExecutor(max_workers=8) as pool:
             ids = set(
                 pool.map(
-                    lambda i: CouplingHistoryDocument.create_history(_coupling(i / 100)).id,
+                    lambda i: create_coupling_history(_coupling(i / 100)).id,
                     range(32),
                 )
             )
@@ -186,8 +184,8 @@ class TestCouplingHistory:
 @pytest.mark.parametrize(
     ("write", "model"),
     [
-        (QubitHistoryDocument.create_history, _qubit(10.0)),
-        (CouplingHistoryDocument.create_history, _coupling(0.99)),
+        (create_qubit_history, _qubit(10.0)),
+        (create_coupling_history, _coupling(0.99)),
     ],
     ids=["qubit", "coupling"],
 )
@@ -215,7 +213,7 @@ def test_invalid_chip_is_rejected_before_writing(
     chip = _chip().model_copy(update={field: None})
 
     with pytest.raises(ValidationError):
-        ChipHistoryDocument.create_history(chip)
+        create_chip_history(chip)
 
     assert commands == []
     assert init_db[ChipHistoryDocument.Settings.name].count_documents({}) == 0

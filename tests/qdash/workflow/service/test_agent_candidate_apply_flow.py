@@ -494,7 +494,7 @@ def test_rollback_of_a_created_file_with_no_other_writer_removes_it(
 def test_a_granted_apply_waits_for_another_apply_holding_the_chip(
     init_db, monkeypatch, tmp_path
 ) -> None:
-    from qdash.dbmodel.calibration.agent_parameter_state import acquire_backend_apply_lock
+    from qdash.repository.agent_parameter_state import acquire_backend_apply_lock
 
     _, params_file = _granted_apply_setup(monkeypatch, tmp_path)
     _insert_commit("commit-other", "applying")
@@ -519,7 +519,7 @@ def test_a_granted_apply_waits_for_another_apply_holding_the_chip(
 
 
 def _hold_lease(commit_id: str, token: str) -> None:
-    from qdash.dbmodel.calibration.agent_parameter_state import acquire_backend_apply_lock
+    from qdash.repository.agent_parameter_state import acquire_backend_apply_lock
 
     assert (
         acquire_backend_apply_lock(

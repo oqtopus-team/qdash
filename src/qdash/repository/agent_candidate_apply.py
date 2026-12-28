@@ -10,12 +10,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Protocol
 
-from qdash.dbmodel.calibration import agent_parameter_state
 from qdash.dbmodel.calibration.agent_session import (
     AgentCandidateCommitDocument,
     AgentSessionDocument,
 )
-from qdash.repository import agent_parameter_state as agent_parameters
+from qdash.repository import agent_parameter_state
 from qdash.repository.calibration_state import StoredParameter, parameter_matches
 
 if TYPE_CHECKING:
@@ -97,7 +96,7 @@ class MongoAgentCandidateApplyRepository:
         self, project_id: str, chip_id: str, qid: str, name: str
     ) -> StoredParameter | None:
         """The parameter of a qubit as stored, or None when the qubit does not exist."""
-        return agent_parameters.read_parameter(project_id, chip_id, qid, name)
+        return agent_parameter_state.read_parameter(project_id, chip_id, qid, name)
 
     def acquire_apply_lock(
         self, *, project_id: str, chip_id: str, session_id: str, commit_id: str, token: str

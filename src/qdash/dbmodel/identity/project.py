@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Annotated, ClassVar, cast
+from typing import Annotated, ClassVar
 
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, IndexModel
@@ -46,9 +46,3 @@ class ProjectDocument(Document):
             IndexModel([("owner_user_id", ASCENDING), ("name", ASCENDING)]),
             IndexModel([("owner_username", ASCENDING), ("name", ASCENDING)], unique=True),
         ]
-
-    @classmethod
-    def find_by_id(cls, project_id: str) -> ProjectDocument | None:
-        """Helper to lookup project by id."""
-        result = cls.find_one({"project_id": project_id}).run()
-        return cast("ProjectDocument | None", result)

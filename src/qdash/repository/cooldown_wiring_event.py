@@ -5,8 +5,8 @@ from __future__ import annotations
 from typing import TypeAlias
 
 from qdash.dbmodel.hardware.cooldown_wiring_event import CooldownWiringEventDocument
-from qdash.dbmodel.lookups import user_id_for_username
 from qdash.dbmodel.odm import SortDirection
+from qdash.repository.lookups import user_id_for_username
 
 # The stored wiring checkpoint this repository returns. Services name it through this alias
 # so they depend on the repository's contract, not on the persistence model.

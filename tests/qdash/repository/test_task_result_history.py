@@ -17,6 +17,7 @@ from qdash.repository.task_result_history import (
     MetricAggregateResult,
     MongoTaskResultHistoryRepository,
     MuxTaskRow,
+    upsert_task_result,
 )
 
 
@@ -61,7 +62,9 @@ def test_task_result_document_preserves_quality_metrics(init_db) -> None:
     task = _sample_task()
     task.quality_metrics = {"r2": 0.95}
 
-    document = TaskResultHistoryDocument.from_datamodel(task, _sample_execution_model())
+    document = TaskResultHistoryDocument.from_datamodel(
+        task, _sample_execution_model(), user_id=None, cooldown_id=""
+    )
 
     assert document.quality_metrics == {"r2": 0.95}
 
@@ -71,10 +74,10 @@ def test_task_result_document_records_the_execution_backend(init_db) -> None:
     task = _sample_task()
     execution = _sample_execution_model().model_copy(update={"backend": "qubex_emulator"})
 
-    inserted = TaskResultHistoryDocument.upsert_document(task, execution)
+    inserted = upsert_task_result(task, execution)
     assert inserted.backend == "qubex_emulator"
 
-    TaskResultHistoryDocument.upsert_document(task, _sample_execution_model())
+    upsert_task_result(task, _sample_execution_model())
     stored = TaskResultHistoryDocument.find_one({"task_id": task.task_id}).run()
     assert stored is not None
     assert stored.backend == "qubex_emulator"
@@ -82,7 +85,9 @@ def test_task_result_document_records_the_execution_backend(init_db) -> None:
 
 def test_task_result_document_without_a_backend_reads_as_none(init_db) -> None:
     """A result recorded before backends were stored names none."""
-    document = TaskResultHistoryDocument.from_datamodel(_sample_task(), _sample_execution_model())
+    document = TaskResultHistoryDocument.from_datamodel(
+        _sample_task(), _sample_execution_model(), user_id=None, cooldown_id=""
+    )
 
     assert document.backend is None
 
@@ -93,14 +98,14 @@ def test_task_result_document_keeps_quality_warnings_on_insert_and_update(init_d
     first = TaskWarning(code="low_quality_level", message="f01_quality_level=1 (<= 2)")
     task.warnings = [first]
 
-    inserted = TaskResultHistoryDocument.upsert_document(task, _sample_execution_model())
+    inserted = upsert_task_result(task, _sample_execution_model())
     assert inserted.warnings == [first]
     stored = TaskResultHistoryDocument.find_one({"task_id": task.task_id}).run()
     assert stored is not None
     assert stored.warnings == [first]
 
     task.warnings = []
-    TaskResultHistoryDocument.upsert_document(task, _sample_execution_model())
+    upsert_task_result(task, _sample_execution_model())
     updated = TaskResultHistoryDocument.find_one({"task_id": task.task_id}).run()
     assert updated is not None
     assert updated.warnings == []
@@ -111,18 +116,16 @@ def test_task_result_document_warnings_default_to_an_empty_list() -> None:
     assert TaskResultHistoryDocument.model_fields["warnings"].default_factory is list
 
 
-@patch("qdash.repository.task_result_history.TaskResultHistoryDocument")
-def test_save_upserts_document(mock_document: MagicMock) -> None:
-    """Repository save persists the task result through the document upsert."""
+def test_save_inserts_a_task_result_then_updates_the_same_record(init_db: Any) -> None:
     task = _sample_task()
-    execution_model = _sample_execution_model()
+    repo = MongoTaskResultHistoryRepository()
 
-    MongoTaskResultHistoryRepository().save(task, execution_model)
+    repo.save(task, _sample_execution_model())
+    task.message = "updated"
+    repo.save(task, _sample_execution_model())
 
-    mock_document.upsert_document.assert_called_once_with(
-        task=task,
-        execution_model=execution_model,
-    )
+    rows = TaskResultHistoryDocument.find({"task_id": task.task_id}).to_list()
+    assert [row.message for row in rows] == ["updated"]
 
 
 def _insert_task_result_row(**overrides: Any) -> None:

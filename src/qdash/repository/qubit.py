@@ -9,6 +9,7 @@ from typing import Any
 
 from qdash.datamodel.qubit import QubitModel
 from qdash.dbmodel.hardware.qubit import QubitDocument
+from qdash.repository._calib_target import save_status
 
 logger = logging.getLogger(__name__)
 
@@ -126,3 +127,11 @@ class MongoQubitCalibrationRepository:
             chip_id=doc.chip_id,
             data=doc.data,
         )
+
+    def update_status(self, qid: str, chip_id: str, status: str) -> QubitDocument:
+        """Update the qubit's status and update time, leaving its data alone."""
+        qubit_doc = QubitDocument.find_one({"qid": qid, "chip_id": chip_id}).run()
+        if qubit_doc is None:
+            raise ValueError(f"Qubit {qid} not found in chip {chip_id}")
+        save_status(qubit_doc, status)
+        return qubit_doc

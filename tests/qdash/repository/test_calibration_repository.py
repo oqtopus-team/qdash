@@ -8,6 +8,16 @@ import pytest
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.hardware.coupling import CouplingDocument
 from qdash.dbmodel.hardware.qubit import QubitDocument
+from qdash.repository.coupling import MongoCouplingCalibrationRepository
+from qdash.repository.qubit import MongoQubitCalibrationRepository
+
+
+def _repository(
+    document: type[QubitDocument] | type[CouplingDocument],
+) -> MongoQubitCalibrationRepository | MongoCouplingCalibrationRepository:
+    if document is QubitDocument:
+        return MongoQubitCalibrationRepository()
+    return MongoCouplingCalibrationRepository()
 
 
 @pytest.mark.parametrize(
@@ -27,7 +37,7 @@ def test_document_update_status_stamps_update_time(
         system_info=SystemInfoModel(created_at=stale, updated_at=stale),
     ).save()
 
-    updated = document.update_status(qid=qid, chip_id="chip-1", status="calibrated")
+    updated = _repository(document).update_status(qid=qid, chip_id="chip-1", status="calibrated")
 
     stored = document.find_one({"qid": qid, "chip_id": "chip-1"}).run()
     assert stored is not None
@@ -62,7 +72,7 @@ def test_a_status_update_from_a_stale_document_keeps_newer_data(
 
     with monkeypatch.context() as patched:
         patched.setattr(document, "find_one", lambda *_args: SimpleNamespace(run=lambda: stale))
-        document.update_status(qid=qid, chip_id="chip-1", status="calibrated")
+        _repository(document).update_status(qid=qid, chip_id="chip-1", status="calibrated")
 
     stored = document.find_one({"qid": qid, "chip_id": "chip-1"}).run()
     assert stored is not None

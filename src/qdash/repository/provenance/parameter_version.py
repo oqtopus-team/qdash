@@ -7,7 +7,7 @@ from typing import Any, TypeAlias
 from pymongo import DESCENDING
 from pymongo.errors import DuplicateKeyError
 
-from qdash.common.utils.datetime import now
+from qdash.common.utils.datetime import ensure_timezone, now
 from qdash.dbmodel.odm import SortDirection
 from qdash.dbmodel.provenance.provenance import ParameterVersionDocument
 
@@ -34,6 +34,155 @@ def parameter_version_entity_id(
     )
 
 
+def _parameter_filter(
+    project_id: str,
+    parameter_name: str,
+    qid: str,
+    chip_id: str | None,
+) -> dict[str, Any]:
+    """The query for one parameter of one qid, scoped to ``chip_id`` unless it is None."""
+    query: dict[str, Any] = {
+        "project_id": project_id,
+        "parameter_name": parameter_name,
+        "qid": qid,
+    }
+    if chip_id is not None:
+        query["chip_id"] = chip_id
+    return query
+
+
+def _next_version(
+    project_id: str,
+    parameter_name: str,
+    qid: str,
+    chip_id: str | None = None,
+) -> int:
+    """Get the next version number for a parameter.
+
+    Note: Uses optimistic concurrency - the caller should handle
+    DuplicateKeyError by retrying with _next_version() again.
+    The unique index on (project_id, chip_id, parameter_name, qid, version)
+    ensures no duplicate versions are created.
+
+    Parameters
+    ----------
+    project_id : str
+        Project identifier
+    parameter_name : str
+        Name of the parameter
+    qid : str
+        Qubit or coupling identifier
+    chip_id : str | None
+        Chip identifier; None numbers across every chip
+
+    Returns
+    -------
+    int
+        Next version number (1 if no previous versions exist)
+
+    """
+    latest = ParameterVersionDocument.find_one(
+        _parameter_filter(project_id, parameter_name, qid, chip_id),
+        sort=[("version", DESCENDING)],
+    ).run()
+    return (latest.version + 1) if latest is not None else 1
+
+
+def _current_version(
+    project_id: str,
+    parameter_name: str,
+    qid: str,
+    chip_id: str | None = None,
+) -> ParameterVersionDocument | None:
+    """Get the current (latest valid) version of a parameter.
+
+    Parameters
+    ----------
+    project_id : str
+        Project identifier
+    parameter_name : str
+        Name of the parameter
+    qid : str
+        Qubit or coupling identifier
+    chip_id : str | None
+        Chip identifier; None looks across every chip
+
+    Returns
+    -------
+    ParameterVersionDocument | None
+        Current version or None if not found
+
+    """
+    query = _parameter_filter(project_id, parameter_name, qid, chip_id)
+    query["valid_until"] = None
+    result: ParameterVersionDocument | None = ParameterVersionDocument.find_one(
+        query, sort=[("version", DESCENDING)]
+    ).run()
+    return result
+
+
+def _latest_current_valid_from(
+    project_id: str,
+    parameter_name: str,
+    qid: str,
+    chip_id: str | None,
+    below_version: int,
+) -> datetime | None:
+    """The latest ``valid_from`` among current versions numbered below ``below_version``.
+
+    These are the versions a new version numbered ``below_version`` supersedes; its
+    ``valid_from`` must not precede theirs, or their validity interval would invert.
+    """
+    query = _parameter_filter(project_id, parameter_name, qid, chip_id)
+    query["valid_until"] = None
+    query["version"] = {"$lt": below_version}
+    latest: ParameterVersionDocument | None = ParameterVersionDocument.find_one(
+        query, sort=[("valid_from", DESCENDING)]
+    ).run()
+    return ensure_timezone(latest.valid_from) if latest is not None else None
+
+
+def _invalidate_current(
+    project_id: str,
+    parameter_name: str,
+    qid: str,
+    invalidated_at: datetime | None = None,
+    chip_id: str | None = None,
+    exclude_entity_id: str | None = None,
+    below_version: int | None = None,
+) -> None:
+    """Invalidate every current version of a parameter in one update.
+
+    Parameters
+    ----------
+    project_id : str
+        Project identifier
+    parameter_name : str
+        Name of the parameter
+    qid : str
+        Qubit or coupling identifier
+    invalidated_at : datetime | None
+        Timestamp of invalidation (default: now)
+    chip_id : str | None
+        Chip identifier; None invalidates on every chip
+    exclude_entity_id : str | None
+        Entity that stays current, such as the version that supersedes the others
+    below_version : int | None
+        Only versions numbered lower than this one; a concurrent writer's newer
+        version then stays current
+
+    """
+    query = _parameter_filter(project_id, parameter_name, qid, chip_id)
+    query["valid_until"] = None
+    if exclude_entity_id is not None:
+        query["entity_id"] = {"$ne": exclude_entity_id}
+    if below_version is not None:
+        query["version"] = {"$lt": below_version}
+    ParameterVersionDocument.find(query).update_many(
+        {"$set": {"valid_until": invalidated_at or now()}}
+    ).run()
+
+
 def _supersede_older_versions(
     superseding: ParameterVersionDocument,
     *,
@@ -47,7 +196,7 @@ def _supersede_older_versions(
     They end when ``superseding`` starts. Only lower-numbered versions are superseded, so a
     concurrent writer's newer version is never invalidated by this older one.
     """
-    ParameterVersionDocument.invalidate_current(
+    _invalidate_current(
         project_id=project_id,
         parameter_name=parameter_name,
         qid=qid,
@@ -146,7 +295,7 @@ class MongoParameterVersionRepository:
         )
         attempt = 1
         while True:
-            version = ParameterVersionDocument.get_next_version(
+            version = _next_version(
                 project_id=project_id,
                 parameter_name=parameter_name,
                 qid=qid,
@@ -155,7 +304,7 @@ class MongoParameterVersionRepository:
             # Sampled per attempt and never earlier than a superseded version's start, so a
             # delayed writer or a skewed clock cannot leave valid_until before valid_from.
             current_time = now()
-            superseded_from = ParameterVersionDocument.latest_current_valid_from(
+            superseded_from = _latest_current_valid_from(
                 project_id=project_id,
                 parameter_name=parameter_name,
                 qid=qid,
@@ -230,7 +379,7 @@ class MongoParameterVersionRepository:
 
         ``chip_id`` limits this to one chip; ``None`` ends it on every chip.
         """
-        ParameterVersionDocument.invalidate_current(
+        _invalidate_current(
             project_id=project_id,
             parameter_name=parameter_name,
             qid=qid,
@@ -333,13 +482,12 @@ class MongoParameterVersionRepository:
             Current version or None
 
         """
-        result: ParameterVersionDocument | None = ParameterVersionDocument.get_current_version(
+        return _current_version(
             project_id=project_id,
             parameter_name=parameter_name,
             qid=qid,
             chip_id=chip_id,
         )
-        return result
 
     def get_by_entity_id(self, entity_id: str) -> ParameterVersionDocument | None:
         """Get a parameter version by entity ID.

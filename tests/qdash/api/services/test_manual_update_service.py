@@ -30,11 +30,12 @@ from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
 from qdash.dbmodel.hardware.chip import ChipDocument
 from qdash.dbmodel.hardware.coupling import CouplingDocument
-from qdash.dbmodel.hardware.coupling_history import CouplingHistoryDocument
 from qdash.dbmodel.hardware.qubit import QubitDocument
 from qdash.dbmodel.hardware.qubit_history import QubitHistoryDocument
 from qdash.dbmodel.provenance.provenance import ActivityDocument, ParameterVersionDocument
 from qdash.plugin_sdk import ConfigTreeSpec, ParameterYamlSyncSpec, SeedImportSpec
+from qdash.repository.calibration_state import mongo as calibration_state_mongo
+from qdash.repository.provenance import MongoParameterVersionRepository
 
 
 @pytest.fixture(autouse=True)
@@ -683,7 +684,7 @@ def test_manual_update_persists_yaml_and_database(manual_backend):
 def test_delete_parameter_removes_only_current_value_and_records_history(manual_backend):
     service, _ = manual_backend
 
-    with patch.object(ParameterVersionDocument, "invalidate_current") as invalidate_current:
+    with patch.object(MongoParameterVersionRepository, "invalidate_current") as invalidate_current:
         result = service.delete_parameter(
             chip_id="16Q",
             qid="4",
@@ -698,7 +699,6 @@ def test_delete_parameter_removes_only_current_value_and_records_history(manual_
         project_id="project",
         parameter_name="readout_frequency",
         qid="4",
-        invalidated_at=None,
         chip_id="16Q",
     )
     assert _qubit_data() == {"untouched": {"value": 7}}
@@ -889,8 +889,8 @@ def test_failure_after_database_write_restores_database_and_yaml(manual_backend)
     before = path.read_bytes()
     with (
         patch.object(
-            QubitHistoryDocument,
-            "create_history_at_revision",
+            calibration_state_mongo,
+            "create_qubit_history_at_revision",
             side_effect=RuntimeError("history failed"),
         ),
         pytest.raises(RuntimeError, match="history failed"),
@@ -961,8 +961,8 @@ def test_coupling_update_and_rollback_use_coupling_label(manual_backend, history
     if history_failure:
         with (
             patch.object(
-                CouplingHistoryDocument,
-                "create_history_at_revision",
+                calibration_state_mongo,
+                "create_coupling_history_at_revision",
                 side_effect=RuntimeError("history failed"),
             ),
             pytest.raises(RuntimeError, match="history failed"),

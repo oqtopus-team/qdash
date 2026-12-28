@@ -22,12 +22,9 @@ from qdash.common.utils.datetime import now
 from qdash.datamodel.coupling import CouplingModel
 from qdash.datamodel.qubit import QubitModel
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel._calib_target import calib_target_query
 from qdash.dbmodel.hardware.coupling import CouplingDocument
-from qdash.dbmodel.hardware.coupling_history import CouplingHistoryDocument
 from qdash.dbmodel.hardware.qubit import QubitDocument
-from qdash.dbmodel.hardware.qubit_history import QubitHistoryDocument
-from qdash.dbmodel.lookups import user_id_for_username
+from qdash.repository._calib_target import calib_target_query
 from qdash.repository.calibration_state._atomic import (
     AtomicCalibrationStateStore,
     Attribution,
@@ -35,12 +32,17 @@ from qdash.repository.calibration_state._atomic import (
     TargetState,
 )
 from qdash.repository.calibration_state.validation import check_parameter_name, check_target
+from qdash.repository.daily_history import (
+    create_coupling_history_at_revision,
+    create_qubit_history_at_revision,
+)
+from qdash.repository.lookups import user_id_for_username
 
 if TYPE_CHECKING:
     from collections.abc import Hashable, Mapping, Sequence
 
-    from qdash.dbmodel.daily_history import SnapshotSource
     from qdash.repository.calibration_state.types import CalibrationTarget, StoredParameter
+    from qdash.repository.daily_history import SnapshotSource
 
 
 def _document(target_type: str) -> type[QubitDocument] | type[CouplingDocument]:
@@ -291,7 +293,7 @@ class MongoCalibrationStateStore(AtomicCalibrationStateStore):
         source: SnapshotSource,
     ) -> None:
         if target.target_type == "qubit":
-            QubitHistoryDocument.create_history_at_revision(
+            create_qubit_history_at_revision(
                 QubitModel(
                     project_id=project_id,
                     user_id=attribution.user_id,
@@ -303,7 +305,7 @@ class MongoCalibrationStateStore(AtomicCalibrationStateStore):
                 source=source,
             )
         else:
-            CouplingHistoryDocument.create_history_at_revision(
+            create_coupling_history_at_revision(
                 CouplingModel(
                     project_id=project_id,
                     user_id=attribution.user_id,

@@ -40,3 +40,66 @@ def test_package_does_not_import_dbmodel(package: str) -> None:
     }
 
     assert violations == {}, "Route these through qdash.repository instead"
+
+
+_DBMODEL = REPO_ROOT / "src/qdash/dbmodel"
+_DOCUMENT_PACKAGES = (
+    "calibration",
+    "execution",
+    "hardware",
+    "identity",
+    "provenance",
+    "workspace",
+)
+# What the ODM and PyMongo collections offer to read or write MongoDB.
+_DATABASE_CALLS = frozenset(
+    {
+        "aggregate",
+        "delete",
+        "delete_many",
+        "delete_one",
+        "find",
+        "find_all",
+        "find_one",
+        "find_one_and_update",
+        "get_collection",
+        "insert",
+        "insert_many",
+        "insert_one",
+        "replace",
+        "replace_one",
+        "save",
+        "update_many",
+        "update_one",
+        "upsert_by",
+    }
+)
+
+
+def _database_calls(source: str) -> list[str]:
+    return [
+        f"{node.lineno}: {node.func.attr}()"
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr in _DATABASE_CALLS
+    ]
+
+
+def test_document_modules_only_declare_schemas() -> None:
+    """Documents hold fields, indexes, and in-memory helpers; repositories query them."""
+    paths = [path for name in _DOCUMENT_PACKAGES for path in (_DBMODEL / name).rglob("*.py")]
+    violations = {
+        str(path.relative_to(REPO_ROOT)): calls
+        for path in sorted(paths)
+        if (calls := _database_calls(path.read_text(encoding="utf-8")))
+    }
+
+    assert len(paths) > len(_DOCUMENT_PACKAGES)
+    assert violations == {}, "Move these queries to qdash.repository"
+
+
+def test_database_calls_of_a_document_method_are_found() -> None:
+    source = "class D(Document):\n    def f(cls):\n        return cls.find_one({}).run()\n"
+
+    assert _database_calls(source) == ["3: find_one()"]

@@ -13,9 +13,9 @@ from qdash.dbmodel.initialize import (
     _prepare_flow_indexes,
     _prepare_parameter_version_indexes,
 )
-from qdash.dbmodel.lookups import clear_lookup_caches
 from qdash.dbmodel.mongo_connection import resolve_mongo_connection, resolve_mongo_db_name
 from qdash.dbmodel.odm import init_odm
+from qdash.repository.lookups import clear_lookup_caches
 
 # Global client and database references
 _client: MongoClient[Any] | None = None

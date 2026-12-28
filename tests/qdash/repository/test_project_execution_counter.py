@@ -6,7 +6,6 @@ from threading import RLock
 
 import pytest
 
-from qdash.dbmodel.execution.project_execution_counter import ProjectExecutionCounterDocument
 from qdash.repository.execution_counter import MongoExecutionCounterRepository
 
 
@@ -30,7 +29,7 @@ def atomic_mock_writes(init_db, monkeypatch):
 
 
 def allocate(chip="chip-a", project="project", date="20261027"):
-    return ProjectExecutionCounterDocument.get_next_index(date, "alice", chip, project, "user")
+    return MongoExecutionCounterRepository().get_next_index(date, "alice", chip, project)
 
 
 def test_chips_share_counter_but_projects_and_dates_do_not(init_db):

@@ -400,7 +400,7 @@ ROUTER_MODULE = "qdash.api.routers.example"
         "import qdash.dbmodel as models",
         "from qdash.dbmodel.identity.user import UserDocument",
         "from qdash import dbmodel as models",
-        "from ...dbmodel import lookups",
+        "from ...dbmodel import odm",
         "from ...dbmodel.identity.user import UserDocument",
         "from ... import dbmodel",
         """
@@ -441,12 +441,12 @@ def test_relative_imports_resolve_from_a_package_init() -> None:
     def violations(source: str) -> list[tuple[int, str]]:
         return _source_violations(source, "qdash.api.routers", "qdash.dbmodel", is_package=True)
 
-    assert violations("from ...dbmodel import lookups") == [
+    assert violations("from ...dbmodel import odm") == [
         (1, "qdash.dbmodel"),
-        (1, "qdash.dbmodel.lookups"),
+        (1, "qdash.dbmodel.odm"),
     ]
     assert violations("from ... import dbmodel") == [(1, "qdash.dbmodel")]
-    assert violations("from ..dbmodel import lookups") == []
+    assert violations("from ..dbmodel import odm") == []
 
 
 def test_scanner_catches_relative_and_aliased_prefect_imports() -> None:

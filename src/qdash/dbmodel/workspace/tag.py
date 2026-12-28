@@ -3,7 +3,6 @@ from typing import Annotated, ClassVar
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, IndexModel
 
-from qdash.dbmodel.lookups import user_id_for_username
 from qdash.dbmodel.odm import Document
 
 
@@ -39,19 +38,3 @@ class TagDocument(Document):
             IndexModel([("project_id", ASCENDING), ("user_id", ASCENDING)]),
             IndexModel([("project_id", ASCENDING), ("username", ASCENDING)]),
         ]
-
-    @classmethod
-    def insert_tags(cls, tags: list[str], username: str, project_id: str) -> list["TagDocument"]:
-        inserted_documents = []
-        for tag in tags:
-            doc = cls.find_one({"project_id": project_id, "name": tag, "username": username}).run()
-            if doc is None:
-                doc = cls(
-                    project_id=project_id,
-                    user_id=user_id_for_username(username),
-                    username=username,
-                    name=tag,
-                )
-                doc.save()
-                inserted_documents.append(doc)
-        return inserted_documents

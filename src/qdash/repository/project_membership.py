@@ -33,7 +33,14 @@ class MongoProjectMembershipRepository:
         Returns:
             ProjectMembershipDocument if found, None otherwise
         """
-        return ProjectMembershipDocument.get_active_membership(project_id, username, user_id)
+        if user_id is None or user_id == "":
+            return None
+        query: dict[str, object] = {
+            "project_id": project_id,
+            "user_id": user_id,
+            "status": "active",
+        }
+        return ProjectMembershipDocument.find_one(query).run()
 
     def agent_feedback_mode(self, project_id: str, user_id: str) -> AgentFeedbackMode | None:
         """The user's own agent feedback mode in the project; None without active membership."""

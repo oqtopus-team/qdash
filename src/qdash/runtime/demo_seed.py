@@ -359,6 +359,7 @@ def seed_demo_chip(chip: DemoChip, *, at: datetime | None = None) -> str:
         CalibrationWriteOptions,
         MongoCalibrationStateStore,
     )
+    from qdash.repository.lookups import current_cooldown_id, user_id_for_username
 
     scope = {"project_id": chip.project_id, "chip_id": chip.chip_id}
     seeded = {**scope, "tags": SEED_TAG, f"note.{SEED_KEY}": {"$exists": True}}
@@ -373,8 +374,15 @@ def seed_demo_chip(chip: DemoChip, *, at: datetime | None = None) -> str:
     # What an interrupted seed left goes only after its replacement is stored, so a second
     # interruption still leaves a trace of it.
     stale = {**seeded, "execution_id": {"$nin": [model.execution_id for model in seed.executions]}}
+    user_id = user_id_for_username(chip.username)
+    cooldown_id = current_cooldown_id(project_id=chip.project_id, chip_id=chip.chip_id)
     TaskResultHistoryDocument.insert_many(
-        [TaskResultHistoryDocument.from_datamodel(task, model) for task, model in seed.tasks]
+        [
+            TaskResultHistoryDocument.from_datamodel(
+                task, model, user_id=user_id, cooldown_id=cooldown_id
+            )
+            for task, model in seed.tasks
+        ]
     )
     TaskResultHistoryDocument.find(stale).delete().run()
     store = MongoCalibrationStateStore()
@@ -387,6 +395,9 @@ def seed_demo_chip(chip: DemoChip, *, at: datetime | None = None) -> str:
             store.apply_parameters(target, writable, options)
     ExecutionHistoryDocument.find(stale).delete().run()
     ExecutionHistoryDocument.insert_many(
-        [ExecutionHistoryDocument.from_execution_model(model) for model in seed.executions]
+        [
+            ExecutionHistoryDocument.from_execution_model(model, user_id=user_id)
+            for model in seed.executions
+        ]
     )
     return f"added made-up data: {len(seed.executions)} executions, {len(seed.tasks)} task results"

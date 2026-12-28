@@ -9,6 +9,7 @@ from typing import Any
 
 from qdash.datamodel.coupling import CouplingModel
 from qdash.dbmodel.hardware.coupling import CouplingDocument
+from qdash.repository._calib_target import save_status
 
 logger = logging.getLogger(__name__)
 
@@ -121,3 +122,11 @@ class MongoCouplingCalibrationRepository:
             chip_id=doc.chip_id,
             data=doc.data,
         )
+
+    def update_status(self, qid: str, chip_id: str, status: str) -> CouplingDocument:
+        """Update the coupling's status and update time, leaving its data alone."""
+        coupling_doc = CouplingDocument.find_one({"qid": qid, "chip_id": chip_id}).run()
+        if coupling_doc is None:
+            raise ValueError(f"Coupling {qid} not found in chip {chip_id}")
+        save_status(coupling_doc, status)
+        return coupling_doc

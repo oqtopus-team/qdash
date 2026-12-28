@@ -15,12 +15,12 @@ Related modules:
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated, Any, ClassVar, Literal
+from typing import Annotated, ClassVar, Literal
 
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
 
-from qdash.common.utils.datetime import ensure_timezone, now
+from qdash.common.utils.datetime import now
 from qdash.dbmodel.odm import Document
 
 
@@ -216,158 +216,6 @@ class ParameterVersionDocument(Document):
         """
         return f"{parameter_name}:{qid}:{execution_id}:{task_id}"
 
-    @classmethod
-    def _parameter_filter(
-        cls,
-        project_id: str,
-        parameter_name: str,
-        qid: str,
-        chip_id: str | None,
-    ) -> dict[str, Any]:
-        """The query for one parameter of one qid, scoped to ``chip_id`` unless it is None."""
-        query: dict[str, Any] = {
-            "project_id": project_id,
-            "parameter_name": parameter_name,
-            "qid": qid,
-        }
-        if chip_id is not None:
-            query["chip_id"] = chip_id
-        return query
-
-    @classmethod
-    def get_next_version(
-        cls,
-        project_id: str,
-        parameter_name: str,
-        qid: str,
-        chip_id: str | None = None,
-    ) -> int:
-        """Get the next version number for a parameter.
-
-        Note: Uses optimistic concurrency - the caller should handle
-        DuplicateKeyError by retrying with get_next_version() again.
-        The unique index on (project_id, chip_id, parameter_name, qid, version)
-        ensures no duplicate versions are created.
-
-        Parameters
-        ----------
-        project_id : str
-            Project identifier
-        parameter_name : str
-            Name of the parameter
-        qid : str
-            Qubit or coupling identifier
-        chip_id : str | None
-            Chip identifier; None numbers across every chip
-
-        Returns
-        -------
-        int
-            Next version number (1 if no previous versions exist)
-
-        """
-        latest = cls.find_one(
-            cls._parameter_filter(project_id, parameter_name, qid, chip_id),
-            sort=[("version", DESCENDING)],
-        ).run()
-        return (latest.version + 1) if latest is not None else 1
-
-    @classmethod
-    def get_current_version(
-        cls,
-        project_id: str,
-        parameter_name: str,
-        qid: str,
-        chip_id: str | None = None,
-    ) -> "ParameterVersionDocument | None":
-        """Get the current (latest valid) version of a parameter.
-
-        Parameters
-        ----------
-        project_id : str
-            Project identifier
-        parameter_name : str
-            Name of the parameter
-        qid : str
-            Qubit or coupling identifier
-        chip_id : str | None
-            Chip identifier; None looks across every chip
-
-        Returns
-        -------
-        ParameterVersionDocument | None
-            Current version or None if not found
-
-        """
-        query = cls._parameter_filter(project_id, parameter_name, qid, chip_id)
-        query["valid_until"] = None
-        result: ParameterVersionDocument | None = cls.find_one(
-            query, sort=[("version", DESCENDING)]
-        ).run()
-        return result
-
-    @classmethod
-    def latest_current_valid_from(
-        cls,
-        project_id: str,
-        parameter_name: str,
-        qid: str,
-        chip_id: str | None,
-        below_version: int,
-    ) -> datetime | None:
-        """The latest ``valid_from`` among current versions numbered below ``below_version``.
-
-        These are the versions a new version numbered ``below_version`` supersedes; its
-        ``valid_from`` must not precede theirs, or their validity interval would invert.
-        """
-        query = cls._parameter_filter(project_id, parameter_name, qid, chip_id)
-        query["valid_until"] = None
-        query["version"] = {"$lt": below_version}
-        latest: ParameterVersionDocument | None = cls.find_one(
-            query, sort=[("valid_from", DESCENDING)]
-        ).run()
-        return ensure_timezone(latest.valid_from) if latest is not None else None
-
-    @classmethod
-    def invalidate_current(
-        cls,
-        project_id: str,
-        parameter_name: str,
-        qid: str,
-        invalidated_at: datetime | None = None,
-        chip_id: str | None = None,
-        exclude_entity_id: str | None = None,
-        below_version: int | None = None,
-    ) -> None:
-        """Invalidate every current version of a parameter in one update.
-
-        Parameters
-        ----------
-        project_id : str
-            Project identifier
-        parameter_name : str
-            Name of the parameter
-        qid : str
-            Qubit or coupling identifier
-        invalidated_at : datetime | None
-            Timestamp of invalidation (default: now)
-        chip_id : str | None
-            Chip identifier; None invalidates on every chip
-        exclude_entity_id : str | None
-            Entity that stays current, such as the version that supersedes the others
-        below_version : int | None
-            Only versions numbered lower than this one; a concurrent writer's newer
-            version then stays current
-
-        """
-        query = cls._parameter_filter(project_id, parameter_name, qid, chip_id)
-        query["valid_until"] = None
-        if exclude_entity_id is not None:
-            query["entity_id"] = {"$ne": exclude_entity_id}
-        if below_version is not None:
-            query["version"] = {"$lt": below_version}
-        cls.find(query).update_many({"$set": {"valid_until": invalidated_at or now()}}).run()
-
 
 class ProvenanceRelationDocument(Document):
     """Provenance relations between entities and activities.
@@ -490,65 +338,6 @@ class ProvenanceRelationDocument(Document):
 
         """
         return f"{relation_type.value}:{source_id}:{target_id}"
-
-    @classmethod
-    def create_relation(
-        cls,
-        relation_type: ProvenanceRelationType,
-        source_type: Literal["entity", "activity"],
-        source_id: str,
-        target_type: Literal["entity", "activity"],
-        target_id: str,
-        project_id: str,
-        execution_id: str = "",
-    ) -> "ProvenanceRelationDocument":
-        """Create or update a provenance relation.
-
-        Parameters
-        ----------
-        relation_type : ProvenanceRelationType
-            Type of relation
-        source_type : Literal["entity", "activity"]
-            Type of source node
-        source_id : str
-            Source identifier
-        target_type : Literal["entity", "activity"]
-            Type of target node
-        target_id : str
-            Target identifier
-        project_id : str
-            Project identifier
-        execution_id : str
-            Related execution ID
-
-        Returns
-        -------
-        ProvenanceRelationDocument
-            Created or existing relation
-
-        """
-        relation_id = cls.generate_relation_id(relation_type, source_id, target_id)
-
-        # Check for existing relation
-        existing: ProvenanceRelationDocument | None = cls.find_one(
-            {"relation_id": relation_id}
-        ).run()
-        if existing is not None:
-            return existing
-
-        # Create new relation
-        relation = cls(
-            relation_id=relation_id,
-            relation_type=relation_type,
-            source_type=source_type,
-            source_id=source_id,
-            target_type=target_type,
-            target_id=target_id,
-            project_id=project_id,
-            execution_id=execution_id,
-        )
-        relation.insert()
-        return relation
 
 
 class ActivityDocument(Document):

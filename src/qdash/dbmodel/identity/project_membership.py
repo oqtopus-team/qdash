@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime  # noqa: TC003
-from typing import Annotated, ClassVar, cast
+from typing import Annotated, ClassVar
 
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, IndexModel
@@ -61,18 +61,3 @@ class ProjectMembershipDocument(Document):
             IndexModel([("user_id", ASCENDING), ("status", ASCENDING)]),
             IndexModel([("username", ASCENDING), ("status", ASCENDING)]),
         ]
-
-    @classmethod
-    def get_active_membership(
-        cls, project_id: str, username: str, user_id: str | None = None
-    ) -> ProjectMembershipDocument | None:
-        """Fetch active membership for the user/project pair."""
-        if user_id is None or user_id == "":
-            return None
-        query: dict[str, object] = {
-            "project_id": project_id,
-            "user_id": user_id,
-            "status": "active",
-        }
-        result = cls.find_one(query).run()
-        return cast("ProjectMembershipDocument | None", result)

@@ -50,7 +50,7 @@ class MongoProvenanceRelationRepository:
         project_id: str,
         execution_id: str = "",
     ) -> ProvenanceRelationDocument:
-        """Create a provenance relation.
+        """Create a provenance relation, or return the stored one with the same ID.
 
         Parameters
         ----------
@@ -72,10 +72,24 @@ class MongoProvenanceRelationRepository:
         Returns
         -------
         ProvenanceRelationDocument
-            Created relation
+            Created or existing relation
 
         """
-        result: ProvenanceRelationDocument = ProvenanceRelationDocument.create_relation(
+
+        relation_id = ProvenanceRelationDocument.generate_relation_id(
+            relation_type, source_id, target_id
+        )
+
+        # Check for existing relation
+        existing: ProvenanceRelationDocument | None = ProvenanceRelationDocument.find_one(
+            {"relation_id": relation_id}
+        ).run()
+        if existing is not None:
+            return existing
+
+        # Create new relation
+        relation = ProvenanceRelationDocument(
+            relation_id=relation_id,
             relation_type=relation_type,
             source_type=source_type,
             source_id=source_id,
@@ -84,7 +98,8 @@ class MongoProvenanceRelationRepository:
             project_id=project_id,
             execution_id=execution_id,
         )
-        return result
+        relation.insert()
+        return relation
 
     def get_relations_from(
         self,

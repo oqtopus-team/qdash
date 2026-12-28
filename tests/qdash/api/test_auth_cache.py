@@ -18,6 +18,8 @@ from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.identity.project import ProjectDocument
 from qdash.dbmodel.identity.project_membership import ProjectMembershipDocument
 from qdash.dbmodel.identity.user import UserDocument
+from qdash.repository.project import MongoProjectRepository
+from qdash.repository.project_membership import MongoProjectMembershipRepository
 
 PROJECT_ID = "cache-project"
 EDITOR_BEARER = "token-editor"
@@ -117,8 +119,10 @@ class TestCacheHits:
     def test_repeated_permission_checks_read_project_and_membership_once(
         self, seeded: None, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        projects = _count_calls(monkeypatch, ProjectDocument, "find_by_id")
-        memberships = _count_calls(monkeypatch, ProjectMembershipDocument, "get_active_membership")
+        projects = _count_calls(monkeypatch, MongoProjectRepository, "find_by_id")
+        memberships = _count_calls(
+            monkeypatch, MongoProjectMembershipRepository, "get_active_membership"
+        )
 
         assert _role() == ProjectRole.EDITOR
         assert _role() == ProjectRole.EDITOR
@@ -153,7 +157,7 @@ class TestExpiry:
         self, seeded: None, clock: Clock, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         users = _count_calls(monkeypatch, auth, "get_user_by_token")
-        projects = _count_calls(monkeypatch, ProjectDocument, "find_by_id")
+        projects = _count_calls(monkeypatch, MongoProjectRepository, "find_by_id")
         _authenticate()
         _role()
 
@@ -240,8 +244,10 @@ class TestInvalidation:
         self, seeded: None, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         users = _count_calls(monkeypatch, auth, "get_user_by_token")
-        projects = _count_calls(monkeypatch, ProjectDocument, "find_by_id")
-        memberships = _count_calls(monkeypatch, ProjectMembershipDocument, "get_active_membership")
+        projects = _count_calls(monkeypatch, MongoProjectRepository, "find_by_id")
+        memberships = _count_calls(
+            monkeypatch, MongoProjectMembershipRepository, "get_active_membership"
+        )
         _authenticate()
         _role()
 

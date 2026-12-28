@@ -30,8 +30,8 @@ if TYPE_CHECKING:
     from collections.abc import Hashable, Mapping, Sequence
     from datetime import datetime
 
-    from qdash.dbmodel.daily_history import SnapshotSource
     from qdash.repository.calibration_state.types import CalibrationTarget
+    from qdash.repository.daily_history import SnapshotSource
 
 
 @dataclass
