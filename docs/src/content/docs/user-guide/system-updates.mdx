@@ -56,8 +56,16 @@ stack() { docker compose -f compose.yaml -f compose.<backend>.yaml -f compose.ov
 Add the `--profile` options you use, unless `COMPOSE_PROFILES` in `.env` sets them.
 
 1. Check that `stack config --services` lists every service you run, the backend's worker included.
-   Stop the stack with `stack down`, and copy the database directory (`data/mongo/` by
-   default, `mongo_data/data/db/` before the `data/` layout) to a backup location.
+   Print the database directory, which is `data/mongo/` by default, under `QDASH_HOME` when that is
+   set, or `mongo_data/data/db/` before the `data/` layout. The last `sed` expression decodes the
+   `$$` that Compose prints for a literal `$`:
+
+   ```bash
+   mongo_data="$(stack config | grep -B1 'target: /data/db$' | sed -n 's/^ *source: //p' | sed 's:/*$::; s:\$\$:$:g')"
+   echo "${mongo_data:?Cannot determine MongoDB data directory}"
+   ```
+
+   Stop the stack with `stack down`, and copy that directory to a backup location.
 2. Keep copies of `.env` and the Compose files, then extract the target release's bundle over the
    installation. The bundle replaces `compose.yaml` and every backend overlay, so repeat an edit you
    made in an overlay from its copy. Keep other local Compose changes in `compose.override.yaml`.
@@ -151,13 +159,15 @@ A variable set in `.env` or the shell keeps its directory, even when it names th
 default. Without it, Compose mounts the new, empty directory, and QDash starts without the
 data. `task deploy`, `task deploy-local`, and `task deploy-image` stop before starting anything
 while an earlier directory holds files, its variable is unset, and the new directory is absent
-or empty.
+or empty. When `QDASH_HOME` names another directory, the defaults are under it: the deploy tasks
+skip this check, and the script below refuses to move a directory whose variable is unset.
 
 `scripts/migrate-layout.sh` moves the directories and rewrites earlier default paths in `.env`,
 after saving it as `.env.bak`. It needs only bash, so a prebuilt installation downloads it next to
 `compose.yaml`. It never overwrites or deletes a destination that holds files. Before it changes
 anything, it refuses when the stack's containers are running or Docker cannot tell, when a legacy
-path is a symlink or a file, when the shell exports a legacy path, or when `.env` uses syntax it
+path is a symlink or a file, when the shell exports a legacy path, when `COMPOSE_ENV_FILES` or
+`COMPOSE_DISABLE_ENV_FILE` makes Compose read other settings than `.env`, or when `.env` uses syntax it
 cannot rewrite safely, such as a variable reference in a path:
 
 <Steps>
@@ -336,20 +346,27 @@ migration_ledger() {
    docker ps --filter "label=com.docker.compose.project=$project"
    ```
 
-4. Back up the data directories, the overrides, and `.env`. The files belong to the containers'
-   users, so the copy may need `sudo`:
+4. List the host directories the stack mounts, which are the ones to back up:
 
    ```bash
-   sudo cp -a data config.d .env "$backup/"
    current_stack config | grep 'source: /' | sort -u
    ```
 
-   The second command lists the host directories in use. When `MONGO_DATA_PATH`,
-   `POSTGRES_DATA_PATH`, `CALIB_DATA_PATH`, `QUBEX_CONFIG_PATH`, or `QDASH_CONFIG_OVERRIDE_DIR` names
-   a directory outside `data` and `config.d`, copy it too, under the name of its variable:
+   Set `host_home` to the directory that holds `data` and `config.d` in that list: the checkout, or
+   the `QDASH_HOME` of `.env` or the shell, such as `/srv/qdash`. Then back up both and `.env`. The
+   files belong to the containers' users, so the copy may need `sudo`:
 
    ```bash
-   sudo cp -a /srv/qdash/mongo "$backup/MONGO_DATA_PATH"
+   host_home="$PWD"
+   sudo cp -a "${host_home:?}/data" "${host_home:?}/config.d" .env "$backup/"
+   ```
+
+   When `MONGO_DATA_PATH`, `POSTGRES_DATA_PATH`, `CALIB_DATA_PATH`, `QUBEX_CONFIG_PATH`, or
+   `QDASH_CONFIG_OVERRIDE_DIR` names a directory outside these two, copy it too, under the name of
+   its variable:
+
+   ```bash
+   sudo cp -a /srv/lab/mongo "$backup/MONGO_DATA_PATH"
    ```
 
 5. With the Agent, back up its conversations, which are in a named volume and not in MongoDB. Find
@@ -469,18 +486,19 @@ that they stay consistent:
 <Steps>
 
 1. Wait for active runs to finish, then stop the stack with `target_stack down`.
-2. Move the migrated `data` directory aside instead of deleting it, and restore the backup:
+2. Move the migrated `data` directory aside instead of deleting it, and restore the backup to the
+   same `host_home` you backed up from, which `QDASH_HOME` may place outside the checkout:
 
    ```bash
-   sudo mv data data.migrated
-   sudo cp -a "$backup/data" data
+   sudo mv "${host_home:?}/data" "${host_home:?}/data.migrated"
+   sudo cp -a "$backup/data" "${host_home:?}/data"
    ```
 
-   Restore a directory outside `data` to the path its variable names, once for each copy you made:
+   Restore a directory outside `$host_home/data` to the path its variable names, once for each copy you made:
 
    ```bash
-   sudo mv /srv/qdash/mongo /srv/qdash/mongo.migrated
-   sudo cp -a "$backup/MONGO_DATA_PATH" /srv/qdash/mongo
+   sudo mv /srv/lab/mongo /srv/lab/mongo.migrated
+   sudo cp -a "$backup/MONGO_DATA_PATH" /srv/lab/mongo
    ```
 
 3. To restore the Agent conversations, replace the contents of the volume. This deletes the current
@@ -492,7 +510,7 @@ that they stay consistent:
        sh -c 'find /state -mindepth 1 -delete && tar -C /state -xf /backup/agent-runtime-state.tar'
    ```
 
-4. Restore `.env` and `config.d` when you changed them, and select the recorded commit or
+4. Restore `.env`, and `config.d` in `host_home`, when you changed them, and select the recorded commit or
    `QDASH_VERSION`. Start the previous stack with `current_stack up -d`, then
    [verify it](#verify-the-switch) with `current_stack` in place of `target_stack`. A source commit
    without `deploy/compose.build.yaml`, such as v1.12, builds from its `compose.yaml` alone; there,

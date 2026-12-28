@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.0.1
  */
 import type { TaskResultListItem } from './taskResultListItem';
+import type { TaskResultListResponseNextCursor } from './taskResultListResponseNextCursor';
 import type { TaskResultListResponseStatusCounts } from './taskResultListResponseStatusCounts';
 
 /**
@@ -13,8 +14,12 @@ import type { TaskResultListResponseStatusCounts } from './taskResultListRespons
  */
 export interface TaskResultListResponse {
   items: TaskResultListItem[];
+  /** Number of matching results; the number of returned items when include_counts is false */
   total: number;
   skip: number;
   limit: number;
+  /** Matching results by status; empty when include_counts is false */
   status_counts: TaskResultListResponseStatusCounts;
+  /** Cursor of the page that follows this one; absent when the page is not full or ends with a result that has no start time */
+  next_cursor?: TaskResultListResponseNextCursor;
 }

@@ -9,7 +9,8 @@ name: ${ENV:-default}
 x-qdash-service: &qdash-service
   restart: always
   # Optional so Compose can render the stack before .env exists; the stack itself needs .env
-  # for MONGO_VERSION, the administrator account, and integrations.
+  # for MONGO_VERSION, the administrator account, and integrations. Each service that reads it
+  # blanks QDASH_HOME, a host path.
   env_file:
     - path: .env
       required: false
@@ -30,15 +31,16 @@ x-workflow-environment: &workflow-environment
   # at /app/calib_data, and a host worker reads both variables instead of /app.
   CALIB_DATA_PATH: /app/calib_data
   QDASH_CONFIG_DIR: /app/config
-  # Files under the host QDASH_CONFIG_OVERRIDE_DIR (default ./config.d; the legacy
-  # QDASH_CONFIG_OVERRIDE_PATH still works) are merged over the image's /app/config.
+  # Files under the host QDASH_CONFIG_OVERRIDE_DIR (default $QDASH_HOME/config.d; the
+  # legacy QDASH_CONFIG_OVERRIDE_PATH still works) are merged over the image's /app/config.
   QDASH_CONFIG_OVERRIDE_DIR: /app/config.d
   # .env names the host Qubex tree in QUBEX_CONFIG_PATH (or the legacy CONFIG_PATH), mounted
   # here; the legacy name is blanked so neither host path reaches the containers.
   QUBEX_CONFIG_PATH: /app/config/qubex-config
   CONFIG_PATH: ""
-  # QDASH_HOME is the home of `qdash server start` on a host. Kept out of the containers,
-  # where it would place the Qubex tree under it instead of the /app/config/qubex-config mount.
+  # On the host, QDASH_HOME (default .) is the root of the data/ and config.d/ bind mounts below.
+  # Blank in the containers, where a host path would move the Qubex tree under it instead of the
+  # /app/config/qubex-config mount.
   QDASH_HOME: ""
   # The published port, so a shell QDASH_PORT wins over .env as it does for Caddy.
   QDASH_PORT: ${QDASH_PORT:-${UI_PORT:-5714}}
@@ -87,8 +89,9 @@ services:
     image: mongo:${MONGO_VERSION:?Set MONGO_VERSION in .env to the running MongoDB release; see docs/src/content/docs/user-guide/mongodb-upgrade.mdx}
     environment:
       <<: *mongo-credentials
+      QDASH_HOME: ""
     volumes:
-      - ${MONGO_DATA_PATH:-./data/mongo}:/data/db
+      - ${MONGO_DATA_PATH:-${QDASH_HOME:-.}/data/mongo}:/data/db
     healthcheck:
       test:
         [
@@ -106,8 +109,9 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-prefect}
       POSTGRES_DB: ${POSTGRES_DB:-prefect}
+      QDASH_HOME: ""
     volumes:
-      - ${POSTGRES_DATA_PATH:-./data/postgres}:/var/lib/postgresql/data
+      - ${POSTGRES_DATA_PATH:-${QDASH_HOME:-.}/data/postgres}:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
       interval: 5s
@@ -126,6 +130,7 @@ services:
       PREFECT_SERVER_UI_API_URL: /prefect/api
       # The browser session reaches Prefect with a cookie; require CSRF tokens.
       PREFECT_SERVER_API_CSRF_PROTECTION_ENABLED: "true"
+      QDASH_HOME: ""
     depends_on:
       postgres:
         condition: service_healthy
@@ -143,9 +148,9 @@ services:
       # The built-in calibration tasks are installed with qdash. Custom calibration tasks are
       # added to them (also in api); set CALIB_TASKS_EXTRA_PATHS=/app/plugins/calibtasks in .env:
       # - ./plugins/calibtasks:/app/plugins/calibtasks:ro
-      - ${CALIB_DATA_PATH:-./data/calib}:/app/calib_data
-      - ${QUBEX_CONFIG_PATH:-${CONFIG_PATH:-./data/plugins/qubex}}:/app/config/qubex-config # Qubex backend configuration repository/data
-      - ${QDASH_CONFIG_OVERRIDE_DIR:-${QDASH_CONFIG_OVERRIDE_PATH:-./config.d}}:/app/config.d:ro # Site config overrides
+      - ${CALIB_DATA_PATH:-${QDASH_HOME:-.}/data/calib}:/app/calib_data
+      - ${QUBEX_CONFIG_PATH:-${CONFIG_PATH:-${QDASH_HOME:-.}/data/plugins/qubex}}:/app/config/qubex-config # Qubex backend configuration repository/data
+      - ${QDASH_CONFIG_OVERRIDE_DIR:-${QDASH_CONFIG_OVERRIDE_PATH:-${QDASH_HOME:-.}/config.d}}:/app/config.d:ro # Site config overrides
       - worker-logs:/app/logs
     # Cap the container's memory so a runaway parallel step is OOM-killed inside the
     # container instead of exhausting the host. Compose rejects an empty value, so set a
@@ -172,9 +177,9 @@ services:
     # migrations, then runs gunicorn; API_PORT, API_WORKERS, and API_LOG_LEVEL below configure it.
     image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-api:${QDASH_VERSION:-latest}
     volumes:
-      - ${QDASH_CONFIG_OVERRIDE_DIR:-${QDASH_CONFIG_OVERRIDE_PATH:-./config.d}}:/app/config.d:ro # Site config overrides
-      - ${CALIB_DATA_PATH:-./data/calib}:/app/calib_data
-      - ${QUBEX_CONFIG_PATH:-${CONFIG_PATH:-./data/plugins/qubex}}:/app/config/qubex-config # Qubex backend configuration repository/data
+      - ${QDASH_CONFIG_OVERRIDE_DIR:-${QDASH_CONFIG_OVERRIDE_PATH:-${QDASH_HOME:-.}/config.d}}:/app/config.d:ro # Site config overrides
+      - ${CALIB_DATA_PATH:-${QDASH_HOME:-.}/data/calib}:/app/calib_data
+      - ${QUBEX_CONFIG_PATH:-${CONFIG_PATH:-${QDASH_HOME:-.}/data/plugins/qubex}}:/app/config/qubex-config # Qubex backend configuration repository/data
       - api-logs:/app/logs
       - agent-runtime-auth:/run/agent-runtime-auth:ro # Written by agent-runtime
       - metric-runner-socket:/run/metric-runner:ro
@@ -220,7 +225,7 @@ services:
     image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-agent-runtime:${QDASH_VERSION:-latest}
     profiles: [agent]
     volumes:
-      - ${QDASH_CONFIG_OVERRIDE_DIR:-${QDASH_CONFIG_OVERRIDE_PATH:-./config.d}}:/app/config.d:ro # Site config overrides
+      - ${QDASH_CONFIG_OVERRIDE_DIR:-${QDASH_CONFIG_OVERRIDE_PATH:-${QDASH_HOME:-.}/config.d}}:/app/config.d:ro # Site config overrides
       - agent-runtime-state:/app/state
       - agent-runtime-auth:/run/agent-runtime-auth # Writable: the runtime creates the credential
       - agent-sandbox-socket:/run/agent-sandbox:ro
@@ -231,6 +236,7 @@ services:
     # or Compose kills the runtime before running turns and stores finish draining.
     stop_grace_period: ${AGENT_RUNTIME_STOP_GRACE_PERIOD:-15s}
     environment:
+      - QDASH_HOME=
       - PORT=${AGENT_RUNTIME_PORT:-8002}
       - AGENT_RUNTIME_TOKEN=${AGENT_RUNTIME_TOKEN:-}
       # Optional turn budgets in ms (0 disables): steer to answer, or abort outright.
@@ -307,6 +313,7 @@ services:
       - path: .env
         required: false
     environment:
+      QDASH_HOME: ""
       QDASH_PORT: ${QDASH_PORT:-${UI_PORT:-5714}}
     command:
       - tunnel

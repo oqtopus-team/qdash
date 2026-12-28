@@ -101,7 +101,7 @@ TOPOLOGY_KEYS = frozenset(
         "paths.qubex_config_path",
         "paths.config_path",
         "paths.calib_tasks_extra_paths",
-        # $QDASH_HOME/data/plugins; Compose sets no QDASH_HOME, so each plugin uses its mount.
+        # $QDASH_HOME/data/plugins; Compose blanks QDASH_HOME, so each plugin uses its mount.
         "paths.plugins_data_dir",
         # Read from config_dir: the container's /app/config does not exist on the test host.
         "plugins.default_backend",

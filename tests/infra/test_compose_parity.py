@@ -41,6 +41,16 @@ SHARED_MOUNTS = {
     "/app/config/qubex-config": {"api", "user-flow-worker"},
     "/app/config.d": {"api", "user-flow-worker", "agent-runtime"},
 }
+# The services that read .env, which may hold the host's QDASH_HOME.
+ENV_FILE_SERVICES = (
+    "mongo",
+    "postgres",
+    "prefect-server",
+    "api",
+    "user-flow-worker",
+    "agent-runtime",
+    "tunnel",
+)
 OVERRIDE_SERVICES = ("api", "user-flow-worker", "agent-runtime")
 ISOLATED_RUNNERS = ("agent-sandbox", "metric-runner")
 AGENT_SERVICES = {"agent-runtime", "agent-sandbox"}
@@ -305,6 +315,45 @@ def test_switching_modes_with_one_env_file_keeps_the_project_and_data(
         } == set(expected), stack
 
 
+@pytest.mark.parametrize("stack", STACKS)
+@pytest.mark.parametrize("source", ["env-file", "shell"])
+def test_qdash_home_roots_every_host_mount(tmp_path: Path, stack: str, source: str) -> None:
+    home = {"QDASH_HOME": "/srv/qdash"}
+    settings = {"MONGO_VERSION": "9.0.8"} | (home if source == "env-file" else {})
+    (tmp_path / ".env").write_text("".join(f"{k}={v}\n" for k, v in settings.items()))
+    shell = home if source == "shell" else None
+    services = render(
+        STACKS[stack], *ALL_PROFILES, shell=shell, project=tmp_path, resolve_env_files=True
+    )["services"]
+    for target, users in SHARED_MOUNTS.items():
+        sources = {name: mounts(services[name])[target]["source"] for name in users}
+        assert sources == dict.fromkeys(users, f"/srv/qdash/{DEFAULT_DATA[target]}"), target
+    for name in ENV_FILE_SERVICES:
+        assert services[name]["environment"]["QDASH_HOME"] == "", name
+
+
+@pytest.mark.parametrize("stack", STACKS)
+@pytest.mark.parametrize(
+    ("variable", "target"),
+    [
+        *((variable, target) for variable, (_, target) in SITE_DATA.items()),
+        ("CONFIG_PATH", "/app/config/qubex-config"),
+        ("QDASH_CONFIG_OVERRIDE_PATH", "/app/config.d"),
+    ],
+)
+def test_a_path_variable_wins_over_qdash_home(
+    tmp_path: Path, stack: str, variable: str, target: str
+) -> None:
+    (tmp_path / ".env").write_text(
+        f"MONGO_VERSION=9.0.8\nQDASH_HOME=/srv/qdash\n{variable}=/nas/site\n"
+    )
+    services = render(STACKS[stack], *ALL_PROFILES, project=tmp_path)["services"]
+    for mounted, users in SHARED_MOUNTS.items():
+        expected = "/nas/site" if mounted == target else f"/srv/qdash/{DEFAULT_DATA[mounted]}"
+        for name in users:
+            assert mounts(services[name])[mounted]["source"] == expected, (name, mounted)
+
+
 def test_the_emulator_mode_needs_only_docker_compose() -> None:
     """The settings of `task deploy-local-emulator`, given to the source files directly."""
     shell = {"DEFAULT_BACKEND": "qubex_emulator", "ENV": "dev-fake"}
@@ -327,16 +376,14 @@ def test_config_overrides_are_read_only_and_announced(
         assert mounts(service)["/app/config.d"]["source"] == str(REPO_ROOT / "config.d"), stack
 
 
-@pytest.mark.parametrize("name", ["api", "user-flow-worker"])
-def test_a_host_qdash_home_never_reaches_the_plugin_services(
-    stacks: dict[str, dict[str, Any]], name: str
-) -> None:
-    # .env may hold the QDASH_HOME of `qdash server start`; in a container it would move the
-    # Qubex tree to $QDASH_HOME/data/plugins/qubex instead of the /app/config/qubex-config mount.
+def test_a_host_qdash_home_never_reaches_a_container(stacks: dict[str, dict[str, Any]]) -> None:
+    # QDASH_HOME is a host path; in a container it would move the Qubex tree to
+    # $QDASH_HOME/data/plugins/qubex instead of the /app/config/qubex-config mount.
     for stack, compose in stacks.items():
-        service = compose["services"][name]
-        assert service["environment"]["QDASH_HOME"] == "", stack
-        assert "/app/config/qubex-config" in mounts(service), stack
+        readers = {name for name, service in compose["services"].items() if "env_file" in service}
+        assert readers == set(ENV_FILE_SERVICES), stack
+        for name in readers:
+            assert compose["services"][name]["environment"]["QDASH_HOME"] == "", (stack, name)
 
 
 def test_health_checks_match(stacks: dict[str, dict[str, Any]]) -> None:

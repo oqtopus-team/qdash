@@ -27,6 +27,8 @@ export interface TaskResultListItem {
   username?: string;
   message?: string;
   has_stack_trace?: boolean;
+  /** Number of figures; each index below it names one under /task-results/{task_id}/figures/{figure_index} */
+  figure_count?: number;
   source_task_id?: TaskResultListItemSourceTaskId;
   /** Planned step and call this result executed; null for older results. */
   invocation?: TaskResultListItemInvocation;

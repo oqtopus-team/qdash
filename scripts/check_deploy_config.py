@@ -14,7 +14,9 @@
   still holds files while its variable is unset and its new default (``./config.d`` or a
   directory under ``./data``) is absent or empty. Compose would mount the empty new default and
   the stack would start without that data. ``scripts/migrate-layout.sh`` moves the directories;
-  setting the variable in ``.env``, even to the legacy path, keeps them where they are.
+  setting the variable in ``.env``, even to the legacy path, keeps them where they are. A
+  ``QDASH_HOME`` outside the project directory places the defaults there on purpose, so the
+  project's legacy directories are not checked.
 - Compose files (``COMPOSE_FILE``, or the ``--file`` options given here) that combine the overlays
   of two backends. Each replaces the ``api`` image and ``DEFAULT_BACKEND``, so Compose would
   silently run the API of the last one only.
@@ -32,6 +34,7 @@ or that of the file ``--env-file`` names. Stdlib only, so the Taskfile can call 
 from __future__ import annotations
 
 import argparse
+import errno
 import keyword
 import os
 import re
@@ -325,8 +328,8 @@ def compose_environment(env_files: Sequence[Path], environ: Mapping[str, str]) -
     return {**values, **environ}
 
 
-def resolve_tasks_path(value: str, project_dir: Path) -> Path:
-    """Return the host directory Compose bind-mounts for a task path ``value``.
+def resolve_host_path(value: str, project_dir: Path) -> Path:
+    """Return the host directory Compose bind-mounts for a path ``value``.
 
     Compose resolves a relative bind-mount source against the project directory.
     """
@@ -344,7 +347,7 @@ def is_legacy_tasks_path(value: str, project_dir: Path) -> bool:
     """
     if value == "":
         return False
-    return resolve_tasks_path(value, project_dir) == (project_dir / LEGACY_TASKS_DIR).resolve()
+    return resolve_host_path(value, project_dir) == (project_dir / LEGACY_TASKS_DIR).resolve()
 
 
 def is_backend_directory_name(name: str) -> bool:
@@ -390,7 +393,7 @@ def holds_tasks(root: Path) -> bool:
 
 def unusable_tasks_path_error(name: str, value: str, project_dir: Path) -> str | None:
     """Return why the directory ``value`` names cannot serve as a task directory, or None."""
-    path = resolve_tasks_path(value, project_dir)
+    path = resolve_host_path(value, project_dir)
     if not path.exists():
         return MISSING_TASKS_PATH_MESSAGE.format(name=name, value=value, path=path)
     if not path.is_dir():
@@ -513,10 +516,13 @@ def _occupied(path: Path) -> tuple[bool, str | None]:
         return True, str(err.strerror or err)
 
 
-LAYOUT_VARIABLES = frozenset(name for entry in LEGACY_DIRECTORIES for name in entry.variables)
+HOME_VARIABLE = "QDASH_HOME"
+LAYOUT_VARIABLES = frozenset(
+    {HOME_VARIABLE, *(name for entry in LEGACY_DIRECTORIES for name in entry.variables)}
+)
 UNSUPPORTED_SYNTAX_MESSAGE = (
     "{env_file} line {number}: {problem}, which this check cannot read the way Docker Compose "
-    "does, so it cannot tell whether {name} keeps a directory of the layout before data/. "
+    "does, so it cannot tell whether a directory of the layout before data/ is still in use. "
     "Write it as {name}=VALUE on one line."
 )
 
@@ -542,6 +548,38 @@ def unsupported_layout_syntax_errors(env_file: Path) -> list[str]:
     ]
 
 
+class UnusableHomeError(ValueError):
+    """``QDASH_HOME`` names a path that cannot be resolved."""
+
+
+UNUSABLE_HOME_MESSAGE = (
+    "QDASH_HOME={value} cannot be resolved ({error}). Fix the symlink, or set QDASH_HOME in .env "
+    "or the shell to the absolute path of a directory."
+)
+
+
+def home_is_elsewhere(project_dir: Path, settings: Mapping[str, str]) -> bool:
+    """Return whether ``QDASH_HOME`` roots Compose's default directories outside the project.
+
+    Compose reads ``${QDASH_HOME:-.}``, so an empty value is the project directory too.
+
+    Raises:
+        UnusableHomeError: The path cannot be resolved, such as a symlink loop.
+    """
+    value = settings.get(HOME_VARIABLE)
+    if not value:
+        return False
+    try:
+        home = resolve_host_path(value, project_dir)
+        home.stat()
+    except (OSError, RuntimeError) as err:
+        # pathlib reports a symlink loop as RuntimeError before Python 3.13, and so does an
+        # unknown ~user. Any other OSError, such as a home not created yet, leaves it usable.
+        if isinstance(err, RuntimeError) or err.errno == errno.ELOOP:
+            raise UnusableHomeError(UNUSABLE_HOME_MESSAGE.format(value=value, error=err)) from err
+    return not same_file(home, project_dir)
+
+
 def legacy_layout_errors(
     project_dir: Path, env_files: Sequence[Path], settings: Mapping[str, str]
 ) -> list[str]:
@@ -551,6 +589,11 @@ def legacy_layout_errors(
     ]
     if syntax_errors:
         return syntax_errors
+    try:
+        if home_is_elsewhere(project_dir, settings):
+            return []
+    except UnusableHomeError as err:
+        return [str(err)]
     findings: list[str] = []
     example: str | None = None
     for entry in LEGACY_DIRECTORIES:

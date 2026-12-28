@@ -106,11 +106,18 @@ Change these settings in `.env` when needed:
 | `QDASH_VERSION` | Image tag of the `qdash-*` images; pin a release such as `1.12.0` |
 | `DEFAULT_BACKEND` | Defaults to `qubex` for hardware. Select `qubex_emulator` for a source build with simulation. |
 | `MONGO_VERSION` | MongoDB image release; example `9.0.8` is for empty data only |
+| `QDASH_HOME` | Optional: absolute path of the host directory that holds `data/` and `config.d/`; default is the directory of `compose.yaml`. The path variables below win over it |
 | `MONGO_DATA_PATH`, `POSTGRES_DATA_PATH` | Optional: database directories; default `./data/mongo` and `./data/postgres` |
 | `CALIB_DATA_PATH` | Optional: figures, raw data, and artifacts; default `./data/calib` |
 | `QUBEX_CONFIG_PATH` | Optional: Qubex configuration tree; default `./data/plugins/qubex`. The legacy `CONFIG_PATH` still works |
 | `QDASH_CONFIG_OVERRIDE_DIR` | Optional: directory of files merged over QDash's `config/` at the same paths, such as `app/settings.yaml`, and of `plugins/<plugin id>.yaml` files; default `./config.d` (the legacy `QDASH_CONFIG_OVERRIDE_PATH` still works) |
 | `CLIENT_URL` | Optional: public UI URL for links and redirects; default `http://localhost:<QDASH_PORT>` |
+
+To relocate `data/` and `config.d/` together, set `QDASH_HOME=/srv/qdash` in `.env` and create the
+directories there. The `./data` and `./config.d` defaults in this guide are then under
+`/srv/qdash`. Setting it moves no data, so stop the stack and move existing directories first. A
+`QDASH_HOME` exported in the shell wins over `.env`. Do not point it at the home of a
+`qdash server start` instance: the two keep their MongoDB files in different layouts.
 
 Keep site settings in the override directory and leave the bundled `config/` as shipped: its
 `domain/` catalogs and logging files change with each release, and the UI image copies the
@@ -129,6 +136,7 @@ override files; only their locations and the services differ:
 | --- | --- | --- |
 | Settings file | `.env` next to `compose.yaml`, read by Compose | `.env` in the home, read when it exists unless `--env-file` names another; `qdash server init` writes it |
 | Port browsers open | `QDASH_PORT`, default `5714` | `QDASH_PORT`, default `5714` |
+| Home | `QDASH_HOME`, default the directory of `compose.yaml` | `--home` or `QDASH_HOME`, default `~/.local/share/qdash` |
 | Override directory | `./config.d`, mounted at `/app/config.d` | `config.d/` in the home |
 | Plugin settings | `config.d/plugins/<plugin id>.yaml` | `config.d/plugins/<plugin id>.yaml` |
 | Qubex configuration tree | `QUBEX_CONFIG_PATH`, default `./data/plugins/qubex` | `QUBEX_CONFIG_PATH`, default `data/plugins/qubex/` in the home |

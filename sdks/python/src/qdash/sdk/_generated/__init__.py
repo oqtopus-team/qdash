@@ -727,6 +727,7 @@ from .metric_script import (
 )
 from .metrics import DownloadMetricsPdfRequestSelectionMode, GetChipMetricsRequestSelectionMode
 from .projects import ProjectImportApplyRequestConflictPolicy, ProjectImportRequestConflictPolicy
+from .task_result import GetTaskResultFigureRequestVariant, ListTaskResultsRequestSortOrder
 
 __all__ = [
     "AbsolutePeriod",
@@ -1060,6 +1061,7 @@ __all__ = [
     "GetExecutionActivityRequestGranularity",
     "GetFlowResponse",
     "GetFlowResponseTargetModesItem",
+    "GetTaskResultFigureRequestVariant",
     "GitPullResponse",
     "GitPushResponse",
     "GitStatusResponse",
@@ -1122,6 +1124,7 @@ __all__ = [
     "ListTaskInfoResponse",
     "ListTaskKnowledgeResponse",
     "ListTaskResponse",
+    "ListTaskResultsRequestSortOrder",
     "ManualCorrectionPoint",
     "ManualEditItem",
     "ManualEditItemValue",

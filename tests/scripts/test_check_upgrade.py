@@ -1,0 +1,830 @@
+"""scripts/check-upgrade.sh, run with bash end to end in a scratch project directory."""
+
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / "scripts/check-upgrade.sh"
+CANARY = "SUPER_SECRET_TOKEN_12345"
+# The simulator needs no chip configuration; the tests of the Qubex tree select qubex.
+CLEAN = 'ENV="dev"\nDEFAULT_BACKEND="qubex_emulator"\nMONGO_VERSION=8.0.4\n'
+READY = "Summary: 0 error(s), 0 warning(s) — ready to deploy."
+non_root = pytest.mark.skipif(
+    os.name != "posix" or os.geteuid() == 0, reason="root ignores permissions"
+)
+
+
+def run(
+    project: Path, *args: str, shell_env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run the script in ``project`` with only ``shell_env`` and the basic environment set."""
+    # macOS ships bash 3.2 here, the oldest release the script supports.
+    bash = "/bin/bash" if Path("/bin/bash").exists() else shutil.which("bash")
+    if bash is None:
+        pytest.skip("bash is not installed")
+    environ = {"PATH": os.environ["PATH"], "HOME": str(project / "home")}
+    return subprocess.run(  # noqa: S603 - bash and the repository script
+        [bash, str(SCRIPT), *args],
+        capture_output=True,
+        check=False,
+        cwd=project,
+        env=environ | (shell_env or {}),
+        encoding="utf-8",
+    )
+
+
+def fill(path: Path, name: str = "file", text: str = "data") -> None:
+    path.mkdir(parents=True, exist_ok=True)
+    (path / name).write_text(text)
+
+
+def findings(
+    project: Path, env: str = "", *, shell_env: dict[str, str] | None = None
+) -> list[tuple[str, str, str]]:
+    """The (level, release, problem) of each finding, with the exit status and summary checked."""
+    (project / ".env").write_text(CLEAN + env)
+    result = run(project, shell_env=shell_env)
+    assert result.stderr == ""
+    pattern = re.compile(r"^\[(ERROR|WARN)\] \[([^]]+)\] (.*)$", re.MULTILINE)
+    found = [(str(m[1]), str(m[2]), str(m[3])) for m in pattern.finditer(result.stdout)]
+    errors = sum(level == "ERROR" for level, _, _ in found)
+    warnings = len(found) - errors
+    assert result.returncode == (1 if errors else 0)
+    summary = f"Summary: {errors} error(s), {warnings} warning(s)"
+    assert result.stdout.splitlines()[-1].startswith(summary)
+    assert ("ready to deploy" in result.stdout) == (errors == 0)
+    return found
+
+
+def one(project: Path, env: str = "", *, shell_env: dict[str, str] | None = None) -> str:
+    """The only finding, as ``LEVEL RELEASE problem``."""
+    [found] = findings(project, env, shell_env=shell_env)
+    return " ".join(found)
+
+
+def test_a_clean_deployment_is_ready(tmp_path: Path) -> None:
+    (tmp_path / ".env").write_text(CLEAN + "DEFAULT_BACKEND=qubex\n")
+    fill(tmp_path / "data/plugins/qubex")
+
+    result = run(tmp_path)
+
+    assert (result.returncode, result.stdout, result.stderr) == (0, READY + "\n", "")
+
+
+@pytest.mark.parametrize("example", [".env.example", "deploy/.env.example"])
+def test_the_current_example_has_no_outdated_setting(tmp_path: Path, example: str) -> None:
+    fill(tmp_path / "data/plugins/qubex")
+    shutil.copy(ROOT / example, tmp_path / ".env")
+
+    result = run(tmp_path)
+
+    assert result.stdout == READY + "\n"
+
+
+@pytest.mark.parametrize("kind", ["missing", "directory"])
+def test_a_missing_env_file_is_the_only_finding(tmp_path: Path, kind: str) -> None:
+    if kind == "directory":
+        (tmp_path / ".env").mkdir()
+
+    result = run(tmp_path)
+
+    assert result.returncode == 1
+    assert result.stdout.startswith("[ERROR] [general] .env is not a file")
+    assert result.stdout.endswith("Summary: 1 error(s), 0 warning(s).\n")
+
+
+@non_root
+def test_an_unreadable_env_file_is_an_error(tmp_path: Path) -> None:
+    (tmp_path / ".env").write_text(CLEAN)
+    (tmp_path / ".env").chmod(0)
+
+    result = run(tmp_path)
+
+    assert result.returncode == 1
+    assert "[ERROR] [general] .env cannot be read" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "line", ["", "MONGO_VERSION=", 'MONGO_VERSION=""', "# MONGO_VERSION=8.0", "MONGO_VERSION= # x"]
+)
+def test_mongo_version_is_required(tmp_path: Path, line: str) -> None:
+    (tmp_path / ".env").write_text(f"ENV=dev\n{line}\n")
+
+    result = run(tmp_path)
+
+    assert result.returncode == 1
+    assert "[ERROR] [general] MONGO_VERSION is not set" in result.stdout
+    assert "9.0.8 is only for a new installation" in result.stdout
+
+
+def test_the_shell_wins_over_the_env_file(tmp_path: Path) -> None:
+    assert (
+        findings(
+            tmp_path, "DEFAULT_BACKEND=fake\n", shell_env={"DEFAULT_BACKEND": "qubex_emulator"}
+        )
+        == []
+    )
+    # An empty value in the shell hides the env file too, as in Compose.
+    assert one(tmp_path, shell_env={"MONGO_VERSION": ""}).startswith("ERROR general MONGO_VERSION")
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "DEFAULT_BACKEND=fake",
+        'DEFAULT_BACKEND="fake"  # simulator',
+        "DEFAULT_BACKEND='fake'",
+        "export DEFAULT_BACKEND = fake # simulator",
+        "DEFAULT_BACKEND: fake",
+        "DEFAULT_BACKEND=fake\r",
+    ],
+)
+def test_the_fake_backend_is_refused(tmp_path: Path, line: str) -> None:
+    (tmp_path / ".env").write_bytes(f"\ufeff{CLEAN}{line}\n".encode())
+
+    result = run(tmp_path)
+
+    assert result.returncode == 1
+    assert "[ERROR] [v1.12] DEFAULT_BACKEND=fake (.env line 4)" in result.stdout
+    assert "DEFAULT_BACKEND=qubex_emulator" in result.stdout
+    assert "Keep ENV unchanged" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        'NOTE="first\nDEFAULT_BACKEND=fake\nlast"\n',
+        'NOTE="first\nsecond \\"inner\\"\nDEFAULT_BACKEND=fake\nlast"\n',
+        'NOTE="first \\"\nDEFAULT_BACKEND=fake\nlast"\n',
+        "NOTE='first\nsecond \"inner\"\nDEFAULT_BACKEND=fake\nlast'\n",
+        "NOTE='it\\'s\nDEFAULT_BACKEND=fake\nlast'\n",
+        "NOTE='first\nit\\'s\nDEFAULT_BACKEND=fake\nlast'\n",
+    ],
+)
+def test_a_line_inside_a_quoted_value_is_not_an_assignment(tmp_path: Path, note: str) -> None:
+    assert findings(tmp_path, note) == []
+    # Parsing resumes after the closing quote.
+    assert one(tmp_path, note + "UI_PORT=80\n").startswith("WARN v1.13 UI_PORT")
+
+
+@pytest.mark.parametrize(
+    "note", ['NOTE="first\nends in a backslash \\\\"\n', "NOTE='first\nends in a backslash \\\\'\n"]
+)
+def test_a_backslash_does_not_always_keep_a_value_open(tmp_path: Path, note: str) -> None:
+    assert one(tmp_path, note + "DEFAULT_BACKEND=fake\n").startswith("ERROR v1.12 DEFAULT_BACKEND")
+
+
+@pytest.mark.parametrize("quote", ['"', "'"])
+def test_a_quote_that_never_closes_is_an_error(tmp_path: Path, quote: str) -> None:
+    message = one(tmp_path, f"NOTE={quote}first\nDEFAULT_BACKEND=fake\n")
+
+    assert message.startswith("ERROR general .env line 4: the quoted value of NOTE never closes")
+
+
+@pytest.mark.parametrize("value", ["${MISSING}", '"$MISSING"', "${MISSING:-}", "8.0.${PATCH}"])
+def test_mongo_version_may_not_refer_to_another_variable(tmp_path: Path, value: str) -> None:
+    message = one(tmp_path, f"MONGO_VERSION={value}\n")
+
+    assert message.startswith("ERROR general MONGO_VERSION (.env line 4) refers to another")
+
+
+@pytest.mark.parametrize("name", ["CALIB_TASKS_PATH", "CALIBTASKS_PATH"])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "./src/qdash/workflow/calibtasks",
+        '"src/qdash/workflow/calibtasks/"',
+        "{project}/src/qdash/workflow/caltasks",
+        "./missing",
+        "./empty",
+        "./file",
+    ],
+)
+def test_an_unusable_task_directory_is_an_error(tmp_path: Path, name: str, value: str) -> None:
+    fill(tmp_path / "src/qdash/workflow/calibtasks/qubex")
+    fill(tmp_path / "src/qdash/workflow/caltasks/qubex")
+    (tmp_path / "empty").mkdir()
+    (tmp_path / "file").touch()
+
+    message = one(tmp_path, f"{name}={value.format(project=tmp_path)}\n")
+
+    assert message.startswith(f"ERROR v1.12 {name} (.env line 4)")
+
+
+def test_a_custom_task_directory_is_accepted(tmp_path: Path) -> None:
+    fill(tmp_path / "my tasks/qubex")
+    fill(tmp_path / "home/tasks", "task_catalog.json")
+
+    assert findings(tmp_path, 'CALIB_TASKS_PATH="./my tasks"\n') == []
+    assert findings(tmp_path, "CALIB_TASKS_PATH=~/tasks\n") == []
+    assert findings(tmp_path, "CALIB_TASKS_PATH=${HOME}/tasks\n") == []
+    assert one(tmp_path, "CALIBTASKS_PATH=~/tasks\n").startswith("WARN v1.12 CALIBTASKS_PATH")
+
+
+def test_a_value_with_another_variable_is_left_to_the_operator(tmp_path: Path) -> None:
+    message = one(tmp_path, "CALIB_TASKS_PATH=${TASKS}/custom\n")
+
+    assert message.startswith("WARN general CALIB_TASKS_PATH (.env line 4) refers to another")
+
+
+@pytest.mark.parametrize(
+    ("directory", "env", "label"),
+    [
+        ("config", "", "./config"),
+        ("config.d", "", "./config.d"),
+        ("site", "QDASH_CONFIG_OVERRIDE_DIR=./site\n", "$QDASH_CONFIG_OVERRIDE_DIR"),
+        ("other/config.d", "QDASH_HOME=./other\n", "$QDASH_HOME/config.d"),
+    ],
+)
+def test_backend_yaml_needs_its_new_name(
+    tmp_path: Path, directory: str, env: str, label: str
+) -> None:
+    fill(tmp_path / directory / "app", "backend.yaml")
+
+    message = one(tmp_path, env)
+    assert message.startswith(f"ERROR v1.12 {label}/app/backend.yaml is no longer loaded")
+
+    fill(tmp_path / directory / "app", "plugins.yaml")
+    message = one(tmp_path, env)
+    assert message.startswith(f"WARN v1.12 {label}/app/backend.yaml is ignored")
+
+
+LEGACY = [
+    ("mongo_data/data/db", "data/mongo", "MONGO_DATA_PATH"),
+    ("mongo_data", "data/mongo", "MONGO_DATA_PATH"),
+    ("postgres_data", "data/postgres", "POSTGRES_DATA_PATH"),
+    ("calib_data", "data/calib", "CALIB_DATA_PATH"),
+    ("config.local", "config.d", "QDASH_CONFIG_OVERRIDE_DIR"),
+    ("config/qubex-config", "data/plugins/qubex", "QUBEX_CONFIG_PATH"),
+    ("qubex-config", "data/plugins/qubex", "QUBEX_CONFIG_PATH"),
+]
+
+
+@pytest.mark.parametrize(("legacy", "target", "variable"), LEGACY)
+@pytest.mark.parametrize("home", ["", "QDASH_HOME=\n", "QDASH_HOME=.\n", "QDASH_HOME={project}/\n"])
+def test_an_unmigrated_directory_is_an_error(
+    tmp_path: Path, legacy: str, target: str, variable: str, home: str
+) -> None:
+    fill(tmp_path / legacy)
+    (tmp_path / target).mkdir(parents=True)
+    (tmp_path / target / ".gitkeep").touch()
+    env = home.format(project=tmp_path)
+
+    message = one(tmp_path, env)
+
+    assert message.startswith(f"ERROR v1.13 ./{legacy} still holds")
+    assert f"./{target}" in message
+    assert "migrate-layout.sh --dry-run" in run(tmp_path).stdout
+    # The variable, even naming the earlier path, or a filled new default resolves it.
+    assert findings(tmp_path, f"{env}{variable}=./{legacy}\n") == []
+    fill(tmp_path / target)
+    assert findings(tmp_path, env) == []
+
+
+@pytest.mark.parametrize(("legacy", "target", "variable"), LEGACY)
+def test_a_home_elsewhere_only_warns_about_an_earlier_directory(
+    tmp_path: Path, legacy: str, target: str, variable: str
+) -> None:
+    project, home = tmp_path / "project", tmp_path / "home"
+    fill(project / legacy)
+    home.mkdir()
+
+    message = one(project, f"QDASH_HOME={home}\n")
+
+    assert message.startswith(f"WARN v1.13 ./{legacy} holds the earlier")
+    assert variable in run(project).stdout
+    fill(home / target)
+    assert findings(project, f"QDASH_HOME={home}\n") == []
+
+
+def test_placeholders_do_not_count_as_data(tmp_path: Path) -> None:
+    fill(tmp_path / "calib_data", ".gitkeep")
+    fill(tmp_path / "mongo_data/data/db", ".gitkeep")
+
+    assert findings(tmp_path) == []
+
+
+@non_root
+def test_an_unreadable_database_directory_counts_as_data(tmp_path: Path) -> None:
+    database = tmp_path / "postgres_data"
+    database.mkdir()
+    database.chmod(0)
+    try:
+        assert one(tmp_path).startswith("ERROR v1.13 ./postgres_data")
+    finally:
+        database.chmod(0o700)
+
+
+@pytest.mark.parametrize("source", ["env", "shell"])
+def test_a_native_home_is_not_shared_with_compose(tmp_path: Path, source: str) -> None:
+    project, home = tmp_path / "project", tmp_path / "native"
+    project.mkdir()
+    (home / "data/mongo/db").mkdir(parents=True)
+
+    message = (
+        one(project, f"QDASH_HOME={home}\n")
+        if source == "env"
+        else one(project, shell_env={"QDASH_HOME": str(home)})
+    )
+
+    assert message.startswith("ERROR v1.13 QDASH_HOME")
+    assert "qdash server start" in message
+
+
+OUTDATED = {
+    "CALTASKS_PATH": "v1.5",
+    "OLLAMA_BASE_URL": "v1.10",
+    "OLLAMA_API_KEY": "v1.10",
+    "VLLM_BASE_URL": "v1.10",
+    "VLLM_API_KEY": "v1.10",
+    "MONGO_PORT": "v1.10",
+    "MONGO_EXPRESS_PORT": "v1.10",
+    "POSTGRES_PORT": "v1.10",
+    "PREFECT_PORT": "v1.10",
+    "DEPLOYMENT_SERVICE_PORT": "v1.10",
+    "QDASH_COPILOT_PROFILE": "v1.11",
+    "COPILOT_CONFIG_PATH": "v1.11",
+    "SLACK_BOT_TOKEN": "v1.12",
+    "SLACK_CHANNEL_ID": "v1.12",
+    "SLACK_AGENT_CHANNEL_ID": "v1.12",
+    "SLACK_WEBHOOK_URL": "v1.12",
+    "SLACK_FORUM_CHANNEL_ID": "v1.12",
+    "SLACK_FORUM_NOTIFICATION": "v1.12",
+    "SLACK_AGENT_NOTIFICATION": "v1.12",
+    "SLACK_APP_TOKEN": "v1.12",
+    "NEXT_PUBLIC_DEFAULT_THEME": "v1.12",
+    "NEXT_PUBLIC_API_URL": "v1.10",
+    "NEXT_PUBLIC_PREFECT_URL": "v1.10",
+    "NEXT_PUBLIC_COPILOT_ENABLED": "v1.10",
+    "NEXT_ALLOWED_DEV_ORIGINS": "v1.12",
+    "INTERNAL_API_URL": "v1.10",
+    "AGENT_EXEC_SOCKET": "v1.12",
+    "AGENT_EXEC_MEMORY_LIMIT": "v1.12",
+    "AGENT_EXEC_CPU_LIMIT": "v1.12",
+    "UI_PORT": "v1.13",
+    "QDASH_CONFIG_OVERRIDE_PATH": "v1.13",
+}
+
+
+@pytest.mark.parametrize(("name", "release"), OUTDATED.items())
+def test_an_outdated_variable_is_a_warning(tmp_path: Path, name: str, release: str) -> None:
+    for message in (one(tmp_path, f"{name}=x\n"), one(tmp_path, shell_env={name: "x"})):
+        assert message.startswith(f"WARN {release} ")
+        assert name in message
+    assert findings(tmp_path, f"{name}=\n") == []
+
+
+def test_unused_variables_share_one_warning(tmp_path: Path) -> None:
+    message = one(tmp_path, "MONGO_PORT=27017\nPOSTGRES_PORT=5432\nPREFECT_PORT=4200\n")
+
+    assert "MONGO_PORT, POSTGRES_PORT, PREFECT_PORT" in message
+
+
+def test_an_earlier_name_beside_its_replacement_is_to_be_removed(tmp_path: Path) -> None:
+    assert "set too" in one(tmp_path, "UI_PORT=80\nQDASH_PORT=80\n")
+    assert "Keep QDASH_PORT and remove UI_PORT" in run(tmp_path).stdout
+
+
+def test_config_path_points_to_the_qubex_variable(tmp_path: Path) -> None:
+    fill(tmp_path / "config/qubex-config")
+
+    message = one(tmp_path, "CONFIG_PATH=./config/qubex-config\n")
+    assert message.startswith("WARN v1.13 CONFIG_PATH (.env line 4) is the earlier name of QUBEX")
+    assert "./data/plugins/qubex" in run(tmp_path).stdout
+
+    message = one(tmp_path, "CONFIG_PATH=./x\nQUBEX_CONFIG_PATH=./config/qubex-config\n")
+    assert "is set too and wins" in message
+
+
+def test_a_qubex_path_without_the_chip_configuration_is_a_warning(tmp_path: Path) -> None:
+    env = "DEFAULT_BACKEND=qubex\nQUBEX_CONFIG_PATH=./data/plugins/qubex\n"
+
+    assert one(tmp_path, env).startswith("WARN v1.13 QUBEX_CONFIG_PATH (.env line 5) names")
+    fill(tmp_path / "config/qubex-config")
+    findings(tmp_path, env)
+    assert "The tree is still in ./config/qubex-config" in run(tmp_path).stdout
+    # Only the hardware backend needs it.
+    assert findings(tmp_path, env + "DEFAULT_BACKEND=qubex_emulator\n") == []
+
+
+@pytest.mark.parametrize("backend", ["DEFAULT_BACKEND=qubex\n", "DEFAULT_BACKEND=\n"])
+def test_the_default_qubex_path_needs_the_chip_configuration(tmp_path: Path, backend: str) -> None:
+    home = tmp_path / "elsewhere"
+
+    assert one(tmp_path, backend).startswith("WARN v1.13 ./data/plugins/qubex, the default of")
+    message = one(tmp_path, f"{backend}QDASH_HOME={home}\n")
+    assert message.startswith("WARN v1.13 $QDASH_HOME/data/plugins/qubex, the default of")
+
+    fill(home / "data/plugins/qubex")
+    assert findings(tmp_path, f"{backend}QDASH_HOME={home}\n") == []
+    fill(tmp_path / "data/plugins/qubex")
+    assert findings(tmp_path, backend) == []
+
+
+@pytest.mark.parametrize("legacy", ["config/qubex-config", "qubex-config"])
+def test_an_unmigrated_qubex_tree_is_reported_once(tmp_path: Path, legacy: str) -> None:
+    fill(tmp_path / legacy)
+
+    assert one(tmp_path, "DEFAULT_BACKEND=qubex\n").startswith(f"ERROR v1.13 ./{legacy}")
+
+
+def test_an_unset_backend_is_the_default_of_plugins_yaml(tmp_path: Path) -> None:
+    env = "DEFAULT_BACKEND=\n"
+    fill(tmp_path / "config/app", "plugins.yaml", "default_backend: qubex\n")
+    assert one(tmp_path, env).startswith("WARN v1.13 ./data/plugins/qubex")
+
+    fill(tmp_path / "config.d/app", "plugins.yaml", "plugins: {}\n")
+    assert one(tmp_path, env).startswith("WARN v1.13 ./data/plugins/qubex")
+
+    fill(tmp_path / "config.d/app", "plugins.yaml", 'default_backend: "qm" # site\n')
+    assert findings(tmp_path, env) == []
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        "",
+        "CONFIG_PATH=./config/qubex-config\n",
+        "QUBEX_CONFIG_PATH=./data/plugins/qubex\n",
+    ],
+)
+def test_migration_advice_separates_the_preview_and_names_its_env_file(
+    tmp_path: Path, env: str
+) -> None:
+    fill(tmp_path / "config/qubex-config")
+    text = f"{CLEAN}DEFAULT_BACKEND=qubex\n{env}"
+    for name in (".env", "site.env"):
+        (tmp_path / name).write_text(text)
+    only = "migrate-layout.sh reads and updates only .env"
+
+    default = run(tmp_path).stdout
+    [advice] = [line for line in default.splitlines() if "--dry-run" in line]
+    assert re.search(r"--dry-run (to preview|previews) .*--execute (to make|makes) it", advice)
+    assert only not in default
+    assert only not in run(tmp_path, "--env-file", "./.env").stdout
+    assert only in run(tmp_path, "--env-file", "site.env").stdout
+    assert only in run(tmp_path, shell_env={"COMPOSE_ENV_FILES": ".env,site.env"}).stdout
+    assert "update site.env" not in run(tmp_path, "--env-file", "site.env").stdout
+
+
+@pytest.mark.parametrize("value", ["http://localhost:${UI_PORT}", '"http://localhost:$UI_PORT"'])
+def test_client_url_may_not_refer_to_the_earlier_port(tmp_path: Path, value: str) -> None:
+    assert one(tmp_path, f"CLIENT_URL={value}\n").startswith("WARN v1.13 CLIENT_URL")
+    assert findings(tmp_path, "CLIENT_URL=http://localhost:${UI_PORTAL}\n") == []
+
+
+@pytest.mark.parametrize(
+    ("env", "warns"),
+    [
+        ("COMPOSE_FILE=compose.yaml\n", True),
+        ("COMPOSE_FILE=./compose.yaml:compose.override.yaml\n", True),
+        ("COMPOSE_PATH_SEPARATOR=;\nCOMPOSE_FILE=compose.yaml;x.yaml\n", True),
+        ("COMPOSE_FILE=compose.yaml:deploy/compose.build.yaml\n", False),
+        ("COMPOSE_FILE=./compose.yaml:./deploy/compose.build.yaml:x.yaml\n", False),
+        ("COMPOSE_FILE=deploy/compose.yaml\n", False),
+    ],
+)
+def test_compose_file_needs_the_source_build(tmp_path: Path, env: str, warns: bool) -> None:
+    assert findings(tmp_path, env) == []
+
+    fill(tmp_path / "deploy", "compose.build.yaml")
+    if warns:
+        assert one(tmp_path, env).startswith("WARN v1.13 COMPOSE_FILE")
+    else:
+        assert findings(tmp_path, env) == []
+
+
+OVERRIDE = """\
+# ui: a comment, python start_worker.py
+services:
+  "ui":
+    ports: ["80:80"]
+  deployment-service:
+  calibration-migration:
+  mongo-express: # admin
+  agent-runtime-auth:
+  agent-exec:
+  api:
+    build:
+      dockerfile: ./src/qdash/api/Dockerfile
+    command: ["gunicorn", "main:app", "--workers", "8"]
+  user-flow-worker:
+    build:
+      dockerfile: "src/qdash/workflow/Dockerfile"
+    command:
+      - python
+      - start_worker.py
+"""
+
+
+@pytest.mark.parametrize("name", ["compose.override.yaml", "compose.override.yml"])
+def test_an_outdated_compose_override_is_a_warning(tmp_path: Path, name: str) -> None:
+    (tmp_path / name).write_text(OVERRIDE)
+
+    found = findings(tmp_path)
+
+    assert {level for level, _, _ in found} == {"WARN"}
+    assert [(release, message.split(" ")[2]) for _, release, message in found] == [
+        *[("v1.12", str(line)) for line in (3, 5, 6, 7, 8, 9)],
+        *[("v1.13", str(line)) for line in (12, 13, 16, 19)],
+    ]
+    assert all(message.startswith(f"{name} line ") for _, _, message in found)
+
+
+def test_a_current_compose_override_is_accepted(tmp_path: Path) -> None:
+    (tmp_path / "compose.override.yaml").write_text(
+        """\
+services:
+  api:
+    build: {dockerfile: ./Dockerfile, target: api}
+    depends_on:
+      ui:
+        condition: service_started
+    command: uvicorn src.qdash.api.main:app
+volumes:
+  agent-runtime-auth:
+    external: true
+"""
+    )
+
+    assert findings(tmp_path) == []
+
+
+def test_a_workflow_override_names_the_qubex_plugin_file(tmp_path: Path) -> None:
+    fill(tmp_path / "config.d/app", "workflow.yaml")
+
+    assert one(tmp_path).startswith("WARN v1.13 ./config.d/app/workflow.yaml")
+    assert "config.d/plugins/qubex.yaml" in run(tmp_path).stdout
+
+
+def test_an_override_waiting_for_the_migration_is_checked_too(tmp_path: Path) -> None:
+    fill(tmp_path / "config.local/app", "workflow.yaml")
+
+    messages = [message for _, _, message in findings(tmp_path)]
+
+    assert any("./config.local/app/workflow.yaml" in message for message in messages)
+
+
+def test_local_edits_of_tracked_configuration_are_a_warning(tmp_path: Path) -> None:
+    git = shutil.which("git")
+    if git is None:
+        pytest.skip("git is not installed")
+    fill(tmp_path / "config/app", "workflow.yaml")
+    fill(tmp_path / "config/app", "settings.yaml")
+    environ = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    identity = ["-c", "user.name=test", "-c", "user.email=test@example.com"]
+    for command in (
+        ["init", "-q"],
+        ["add", "config"],
+        [*identity, "-c", "commit.gpgsign=false", "commit", "-q", "--no-verify", "-m", "x"],
+    ):
+        subprocess.run([git, *command], cwd=tmp_path, env=environ, check=True)  # noqa: S603
+
+    assert findings(tmp_path) == []
+    fill(tmp_path / "config/app", "workflow.yaml", CANARY)
+    index = (tmp_path / ".git/index").read_bytes()
+
+    message = one(tmp_path)
+    assert message.startswith("WARN v1.13 Tracked configuration files have local edits")
+    assert "config/app/workflow.yaml" in message
+    assert "settings.yaml" not in message
+    assert (tmp_path / ".git/index").read_bytes() == index
+
+
+@pytest.mark.parametrize("source", ["env", "shell"])
+def test_values_are_never_printed(tmp_path: Path, source: str) -> None:
+    names = [
+        *OUTDATED,
+        "CONFIG_PATH",
+        "OPENAI_API_KEY",
+        "QDASH_ADMIN_PASSWORD",
+        "MONGO_INITDB_ROOT_PASSWORD",
+        "QDASH_SLACK_BOT_TOKEN",
+        "GITHUB_TOKEN",
+        # Credentials pasted into the wrong variable.
+        "CALIB_TASKS_PATH",
+        "QUBEX_CONFIG_PATH",
+        "QDASH_CONFIG_OVERRIDE_DIR",
+        "QDASH_HOME",
+        "COMPOSE_FILE",
+        "CLIENT_URL",
+    ]
+    fill(tmp_path / "calib_data")
+    fill(tmp_path / "deploy", "compose.build.yaml")
+    fill(tmp_path / CANARY / "app", "backend.yaml")
+    fill(tmp_path / CANARY / "app", "workflow.yaml")
+    (tmp_path / "compose.override.yaml").write_text(
+        f"services:\n  api:\n    command: gunicorn main:app --key {CANARY}\n"
+    )
+    values = dict.fromkeys(names, CANARY)
+    lines = "".join(f"{name}={value}\n" for name, value in values.items())
+    unclosed = f"BROKEN {CANARY}\nPRIVATE_KEY='{CANARY}\n{CANARY}\n"
+    (tmp_path / ".env").write_text(CLEAN + (lines if source == "env" else "") + unclosed)
+
+    result = run(tmp_path, shell_env=values if source == "shell" else None)
+
+    assert result.returncode == 1
+    assert "SLACK_BOT_TOKEN" in result.stdout
+    assert CANARY not in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("options", ["xtrace", "verbose:xtrace"])
+def test_inherited_tracing_prints_no_value(tmp_path: Path, options: str) -> None:
+    (tmp_path / ".env").write_text(f"{CLEAN}OPENAI_API_KEY={CANARY}\nSLACK_BOT_TOKEN={CANARY}\n")
+
+    result = run(tmp_path, shell_env={"SHELLOPTS": options, "GITHUB_TOKEN": CANARY})
+
+    assert result.returncode == 0
+    assert "SLACK_BOT_TOKEN" in result.stdout
+    assert CANARY not in result.stdout + result.stderr
+    assert "env_values" not in result.stderr
+
+
+def test_an_escaped_single_quote_does_not_expose_the_value(tmp_path: Path) -> None:
+    (tmp_path / ".env").write_text(
+        f"MONGO_VERSION=8\nDEFAULT_BACKEND=qubex_emulator\nNOTE='it\\'s\n{CANARY}=\"\nend'\n"
+    )
+
+    result = run(tmp_path)
+
+    assert (result.returncode, result.stdout, result.stderr) == (0, READY + "\n", "")
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param(None, id="missing"),
+        pytest.param(f"{CLEAN}DEFAULT_BACKEND=fake\nUI_PORT=80\n", id="outdated"),
+        pytest.param(f'{CLEAN}NOTE="open\n', id="unclosed"),
+        pytest.param("ENV=dev\n", id="no-version"),
+    ],
+)
+def test_compose_env_files_is_never_printed(tmp_path: Path, content: str | None) -> None:
+    # The legacy directories make the advice name the file to edit.
+    fill(tmp_path / "calib_data")
+    fill(tmp_path / "config/qubex-config")
+    if content is not None:
+        (tmp_path / CANARY).write_text(content)
+
+    result = run(tmp_path, shell_env={"COMPOSE_ENV_FILES": CANARY})
+
+    assert result.returncode == 1
+    assert "COMPOSE_ENV_FILES" in result.stdout
+    assert CANARY not in result.stdout + result.stderr
+
+
+@non_root
+def test_an_unreadable_compose_env_file_is_not_named(tmp_path: Path) -> None:
+    (tmp_path / CANARY).write_text(CLEAN)
+    (tmp_path / CANARY).chmod(0)
+
+    result = run(tmp_path, shell_env={"COMPOSE_ENV_FILES": CANARY})
+
+    assert result.returncode == 1
+    assert "COMPOSE_ENV_FILES entry 1 cannot be read" in result.stdout
+    assert CANARY not in result.stdout + result.stderr
+
+
+def test_compose_env_files_replaces_the_env_file(tmp_path: Path) -> None:
+    (tmp_path / ".env").write_text(CLEAN)
+    (tmp_path / "site.env").write_text(f"{CLEAN}DEFAULT_BACKEND=fake\n")
+
+    result = run(tmp_path, shell_env={"COMPOSE_ENV_FILES": "site.env"})
+    assert result.returncode == 1
+    assert "DEFAULT_BACKEND=fake (COMPOSE_ENV_FILES entry 1 line 4)" in result.stdout
+
+    # .env may be broken or absent when Compose does not read it, and an explicit option wins.
+    (tmp_path / ".env").unlink()
+    (tmp_path / "clean.env").write_text(CLEAN)
+    assert run(tmp_path, shell_env={"COMPOSE_ENV_FILES": "clean.env"}).stdout == READY + "\n"
+    result = run(tmp_path, "--env-file", "clean.env", shell_env={"COMPOSE_ENV_FILES": "site.env"})
+    assert result.stdout == READY + "\n"
+
+
+def test_a_later_compose_env_file_wins(tmp_path: Path) -> None:
+    (tmp_path / "a.env").write_text("DEFAULT_BACKEND=fake\nUI_PORT=80\n")
+    (tmp_path / "b.env").write_text(CLEAN)
+
+    result = run(tmp_path, shell_env={"COMPOSE_ENV_FILES": "a.env,,b.env"})
+    assert result.returncode == 0
+    assert "UI_PORT (COMPOSE_ENV_FILES entry 1 line 2)" in result.stdout
+
+    result = run(tmp_path, shell_env={"COMPOSE_ENV_FILES": "b.env,a.env"})
+    assert result.returncode == 1
+    assert "DEFAULT_BACKEND=fake (COMPOSE_ENV_FILES entry 2 line 1)" in result.stdout
+
+    shell_env = {"COMPOSE_ENV_FILES": "b.env,a.env", "DEFAULT_BACKEND": "qubex_emulator"}
+    assert run(tmp_path, shell_env=shell_env).returncode == 0
+
+
+@pytest.mark.parametrize("files", ["missing.env", ".env,missing.env", ".env, .env"])
+def test_a_missing_compose_env_file_is_an_error(tmp_path: Path, files: str) -> None:
+    (tmp_path / ".env").write_text(CLEAN)
+
+    result = run(tmp_path, shell_env={"COMPOSE_ENV_FILES": files})
+
+    assert result.returncode == 1
+    assert "is not a file" in result.stdout
+    assert "COMPOSE_ENV_FILES" in result.stdout
+
+
+@pytest.mark.parametrize("value", ["1", "t", "T", "true", "TRUE", "True"])
+def test_a_disabled_env_file_is_not_read(tmp_path: Path, value: str) -> None:
+    (tmp_path / ".env").write_text(f"{CLEAN}DEFAULT_BACKEND=fake\n")
+    shell_env = {"COMPOSE_DISABLE_ENV_FILE": value, "DEFAULT_BACKEND": "qubex_emulator"}
+
+    result = run(tmp_path, shell_env=shell_env)
+    assert result.returncode == 1
+    assert "[ERROR] [general] MONGO_VERSION is not set" in result.stdout
+    assert "in the shell environment" in result.stdout
+
+    (tmp_path / ".env").unlink()
+    shell_env["MONGO_VERSION"] = "8.0.4"
+    assert run(tmp_path, shell_env=shell_env).stdout == READY + "\n"
+
+
+def test_only_the_default_env_file_can_be_disabled(tmp_path: Path) -> None:
+    (tmp_path / "site.env").write_text(f"{CLEAN}DEFAULT_BACKEND=fake\n")
+    disabled = {"COMPOSE_DISABLE_ENV_FILE": "1"}
+
+    for result in (
+        run(tmp_path, "--env-file", "site.env", shell_env=disabled),
+        run(tmp_path, shell_env=disabled | {"COMPOSE_ENV_FILES": "site.env"}),
+    ):
+        assert re.search(r"=fake \((site\.env|COMPOSE_ENV_FILES entry 1) line 4\)", result.stdout)
+
+
+@pytest.mark.parametrize("value", ["", "0", "false"])
+def test_a_false_value_keeps_the_env_file(tmp_path: Path, value: str) -> None:
+    message = one(tmp_path, "UI_PORT=80\n", shell_env={"COMPOSE_DISABLE_ENV_FILE": value})
+
+    assert message.startswith("WARN v1.13 UI_PORT")
+
+
+@pytest.mark.parametrize("value", ["yes", "on"])
+def test_a_value_compose_rejects_is_an_error(tmp_path: Path, value: str) -> None:
+    message = one(tmp_path, shell_env={"COMPOSE_DISABLE_ENV_FILE": value})
+
+    assert message.startswith("ERROR general COMPOSE_DISABLE_ENV_FILE is not a boolean")
+
+
+@pytest.mark.parametrize("form", ["separate", "joined"])
+def test_env_file_selects_another_file(tmp_path: Path, form: str) -> None:
+    (tmp_path / ".env").write_text("DEFAULT_BACKEND=fake\n")
+    (tmp_path / "site env").write_text(CLEAN + "UI_PORT=80\n")
+    args = ["--env-file", "site env"] if form == "separate" else ["--env-file=site env"]
+
+    result = run(tmp_path, *args)
+
+    assert result.returncode == 0
+    assert "UI_PORT (site env line 4)" in result.stdout
+
+
+@pytest.mark.parametrize("flag", ["-h", "--help"])
+def test_help(tmp_path: Path, flag: str) -> None:
+    result = run(tmp_path, flag)
+
+    assert (result.returncode, result.stderr) == (0, "")
+    assert result.stdout.startswith("Usage: check-upgrade.sh")
+
+
+@pytest.mark.parametrize("args", [["--execute"], ["--env-file"], ["--env-file="], ["extra"]])
+def test_an_invalid_option_is_refused(tmp_path: Path, args: list[str]) -> None:
+    (tmp_path / ".env").write_text(CLEAN)
+
+    result = run(tmp_path, *args)
+
+    assert (result.returncode, result.stdout) == (1, "")
+    assert "Usage: check-upgrade.sh" in result.stderr
+
+
+def test_nothing_is_changed(tmp_path: Path) -> None:
+    for legacy, _, _ in LEGACY:
+        fill(tmp_path / legacy)
+    fill(tmp_path / "config/app", "backend.yaml")
+    (tmp_path / "compose.override.yaml").write_text(OVERRIDE)
+    (tmp_path / ".env").write_text("DEFAULT_BACKEND=fake\nUI_PORT=80\n")
+
+    def snapshot() -> dict[str, tuple[int, int, bytes]]:
+        return {
+            str(path): (
+                path.stat().st_mtime_ns,
+                path.stat().st_mode,
+                path.read_bytes() if path.is_file() else b"",
+            )
+            for path in [tmp_path, *tmp_path.rglob("*")]
+        }
+
+    before = snapshot()
+
+    assert run(tmp_path).returncode == 1
+    assert snapshot() == before
+
+
+def test_the_script_is_executable() -> None:
+    assert os.access(SCRIPT, os.X_OK)

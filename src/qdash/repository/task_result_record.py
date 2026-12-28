@@ -6,13 +6,50 @@ latest-in-window lookup, re-execution links, the metrics exclusion flag, and the
 a manual parameter edit stores.
 """
 
+from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from qdash.common.utils.datetime import now
 from qdash.dbmodel.odm import SortDirection
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 from qdash.repository.task_result_history import TaskResultHistoryRecord, TaskResultListRow
+
+
+@dataclass(frozen=True, slots=True)
+class TaskResultPosition:
+    """Where a result stands in the list order: its start time, then its task ID."""
+
+    start_at: datetime
+    task_id: str
+
+
+def _after(
+    query: dict[str, Any], position: TaskResultPosition, sort_order: Literal["desc", "asc"]
+) -> dict[str, Any]:
+    """``query`` narrowed to the results that follow ``position`` in ``sort_order``.
+
+    The bound on ``start_at`` alone repeats what the alternatives say, so that MongoDB seeks to
+    the position and reads one range of the list index from there. Without it, the branch for
+    results without a start time makes MongoDB read the index from its beginning.
+    """
+    start_at, task_id = position.start_at, position.task_id
+    if sort_order == "asc":
+        # Results without a start time come first, so none of them follows a position.
+        bound: dict[str, Any] = {"$gte": start_at}
+        following: list[dict[str, Any]] = [
+            {"start_at": {"$gt": start_at}},
+            {"start_at": start_at, "task_id": {"$lt": task_id}},
+        ]
+    else:
+        # Unlike ``$lte``, this keeps the results without a start time, which come last.
+        bound = {"$not": {"$gt": start_at}}
+        following = [
+            {"start_at": {"$lt": start_at}},
+            {"start_at": start_at, "task_id": {"$gt": task_id}},
+            {"start_at": None},
+        ]
+    return {"$and": [query, {"start_at": bound}, {"$or": following}]}
 
 
 class MongoTaskResultRecordRepository:
@@ -34,21 +71,41 @@ class MongoTaskResultRecordRepository:
             {"project_id": project_id, "task_id": task_id, "name": name, "status": status}
         ).run()
 
-    def list_rows(self, query: dict[str, Any], *, skip: int, limit: int) -> list[TaskResultListRow]:
-        """One page of matching results, newest start first, read as list rows.
+    def list_rows(
+        self,
+        query: dict[str, Any],
+        *,
+        skip: int,
+        limit: int,
+        sort_order: Literal["desc", "asc"] = "desc",
+        after: TaskResultPosition | None = None,
+    ) -> list[TaskResultListRow]:
+        """One page of matching results ordered by start time, read as list rows.
 
-        ``task_id`` breaks ``start_at`` ties so pages never overlap; the sort matches the
-        ``(project_id[, chip_id], start_at, task_id)`` indexes, so MongoDB walks one and
-        stops at the limit instead of sorting every match in memory.
+        ``task_id`` breaks ``start_at`` ties, ascending when newest come first and descending
+        when oldest do. Each order is then the exact reverse of the other, so MongoDB walks the
+        ``(project_id[, chip_id], start_at, task_id)`` index forward or backward and stops at
+        the limit without sorting.
+
+        ``after`` starts the page behind a result, at a cost that does not grow with the depth;
+        ``skip`` walks past every result it leaves out.
         """
-        return (
-            TaskResultHistoryDocument.find(query)
-            .sort([("start_at", SortDirection.DESCENDING), ("task_id", SortDirection.ASCENDING)])
-            .skip(skip)
-            .limit(limit)
-            .project(TaskResultListRow)
-            .run()
-        )
+        ascending = sort_order == "asc"
+        pipeline: list[dict[str, Any]] = [
+            {"$match": query if after is None else _after(query, after, sort_order)},
+            {
+                "$sort": {
+                    "start_at": SortDirection.ASCENDING if ascending else SortDirection.DESCENDING,
+                    "task_id": SortDirection.DESCENDING if ascending else SortDirection.ASCENDING,
+                }
+            },
+        ]
+        if skip > 0:
+            pipeline.append({"$skip": skip})
+        pipeline.append({"$limit": limit})
+        return TaskResultHistoryDocument.aggregate(
+            pipeline, projection_model=TaskResultListRow
+        ).run()
 
     def count_by_status(self, query: dict[str, Any]) -> dict[str | None, int]:
         """How many results match ``query``, keyed by their stored ``status``."""
@@ -59,6 +116,16 @@ class MongoTaskResultRecordRepository:
             ]
         ).run()
         return {row.get("_id"): int(row.get("count") or 0) for row in rows}
+
+    def get_figure_paths(self, *, project_id: str, task_id: str) -> list[str] | None:
+        """The figure paths a project's task result lists, or None when it does not exist."""
+        row = TaskResultHistoryDocument.get_collection().find_one(
+            {"project_id": project_id, "task_id": task_id}, {"_id": 0, "figure_path": 1}
+        )
+        if row is None:
+            return None
+        # Legacy rows may store null or lack the field.
+        return list(row.get("figure_path") or [])
 
     def list_re_executions(self, *, project_id: str, task_id: str) -> list[TaskResultHistoryRecord]:
         """The results re-executed from the task result ``task_id``."""

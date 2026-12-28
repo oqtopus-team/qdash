@@ -10561,13 +10561,59 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 100,
+              "maximum": 500,
               "minimum": 1,
               "description": "Maximum rows to return",
               "default": 50,
               "title": "Limit"
             },
             "description": "Maximum rows to return"
+          },
+          {
+            "name": "include_counts",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Include status counts and total count. When false, they are not computed: status_counts is empty and total is the number of returned items.",
+              "default": true,
+              "title": "Include Counts"
+            },
+            "description": "Include status counts and total count. When false, they are not computed: status_counts is empty and total is the number of returned items."
+          },
+          {
+            "name": "sort_order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "desc",
+                "asc"
+              ],
+              "type": "string",
+              "description": "Sort direction by start_at",
+              "default": "desc",
+              "title": "Sort Order"
+            },
+            "description": "Sort direction by start_at"
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Opaque pagination cursor from a previous response with the same filters and sort_order. The page starts after that response, and skip is ignored.",
+              "title": "Cursor"
+            },
+            "description": "Opaque pagination cursor from a previous response with the same filters and sort_order. The page starts after that response, and skip is ignored."
           },
           {
             "name": "X-Project-Id",
@@ -10593,6 +10639,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TaskResultListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The cursor is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
                 }
               }
             }
@@ -11456,6 +11512,144 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/task-results/{task_id}/figures/{figure_index}": {
+      "get": {
+        "tags": [
+          "task-result"
+        ],
+        "summary": "Get a figure of a task result",
+        "description": "Get one figure of a task result in the current project.\n\n``figure_index`` counts from 0 up to the ``figure_count`` of the task result list.",
+        "operationId": "getTaskResultFigure",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "figure_index",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Figure Index"
+            }
+          },
+          {
+            "name": "variant",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "thumbnail",
+                "preview",
+                "full"
+              ],
+              "type": "string",
+              "description": "Size to return: thumbnail fits 192x144 pixels, preview fits 840x630, and full is the stored file. An SVG is always returned as stored.",
+              "default": "thumbnail",
+              "title": "Variant"
+            },
+            "description": "Size to return: thumbnail fits 192x144 pixels, preview fits 840x630, and full is the stored file. An SVG is always returned as stored."
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-None-Match"
+            }
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The figure at the requested size",
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/svg+xml": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The figure still matches If-None-Match"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            },
+            "description": "Not Found"
           },
           "422": {
             "description": "Validation Error",
@@ -53505,6 +53699,12 @@
             "title": "Has Stack Trace",
             "default": false
           },
+          "figure_count": {
+            "type": "integer",
+            "title": "Figure Count",
+            "description": "Number of figures; each index below it names one under /task-results/{task_id}/figures/{figure_index}",
+            "default": 0
+          },
           "source_task_id": {
             "anyOf": [
               {
@@ -53595,7 +53795,8 @@
           },
           "total": {
             "type": "integer",
-            "title": "Total"
+            "title": "Total",
+            "description": "Number of matching results; the number of returned items when include_counts is false"
           },
           "skip": {
             "type": "integer",
@@ -53610,7 +53811,20 @@
               "type": "integer"
             },
             "type": "object",
-            "title": "Status Counts"
+            "title": "Status Counts",
+            "description": "Matching results by status; empty when include_counts is false"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor",
+            "description": "Cursor of the page that follows this one; absent when the page is not full or ends with a result that has no start time"
           }
         },
         "type": "object",

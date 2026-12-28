@@ -76,7 +76,6 @@ EXAMPLE_ONLY_ENVS = {
 """Variables of ``.env.example`` the ``.env`` template of ``init`` leaves out, and why."""
 
 TEMPLATE_ONLY_ENVS = {
-    "QDASH_HOME": "the home of a native instance; Compose blanks it",
     "PI_AGENT_RUNTIME_URL": "compose.yaml points the API at its agent-runtime service",
     "AGENT_RUNTIME_TOKEN_FILE": "compose.yaml shares the token in a volume",
 }
