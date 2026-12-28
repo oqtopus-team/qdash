@@ -67,8 +67,6 @@ builds into `deploy/compose.build.yaml`, and runs automatic MongoDB startup migr
 
    ```bash
    bash scripts/check-upgrade.sh
-   # or with mise:
-   mise run check-upgrade
    ```
 
    To apply safe, mechanical `.env` updates automatically—renaming deprecated variables such as
@@ -80,9 +78,6 @@ builds into `deploy/compose.build.yaml`, and runs automatic MongoDB startup migr
    ```bash
    bash scripts/check-upgrade.sh --fix --dry-run
    bash scripts/check-upgrade.sh --fix
-   # or with mise:
-   mise run check-upgrade -- --fix --dry-run
-   mise run check-upgrade -- --fix
    ```
 
    Items requiring operator judgment remain manual: Slack credentials and targets
@@ -124,9 +119,6 @@ builds into `deploy/compose.build.yaml`, and runs automatic MongoDB startup migr
    ```bash
    bash scripts/migrate-layout.sh --dry-run
    bash scripts/migrate-layout.sh --execute
-   # or with mise:
-   mise run migrate-layout
-   mise run migrate-layout -- --execute
    ```
 
    On Linux Docker hosts, `migrate-layout.sh` may report permission denied on container-owned

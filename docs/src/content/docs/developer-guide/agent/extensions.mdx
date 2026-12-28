@@ -80,8 +80,8 @@ From the repository root:
 
 ```bash
 bun install --frozen-lockfile
-mise run ci-pi-packages
-mise run ci-agent-runtime
+mise exec -- ./scripts/ci.sh ci-pi-packages
+mise exec -- ./scripts/ci.sh ci-agent-runtime
 ```
 
 The `pi-qdash` and `agent-runtime` test suites cover SDK adapter integration, script preparation,

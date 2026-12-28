@@ -34,7 +34,7 @@ README = "deploy/README.md"
 PUBLISHED_OVERLAYS = ("qm", "qibocal-emulator", "tergite-emulator")
 # The archive's one top-level directory. It has no version, so a newer bundle unpacks over it.
 BUNDLE_DIR = "qdash-deploy"
-SYNC_COMMAND = "mise run generate-deploy-bundle"
+SYNC_COMMAND = "./scripts/generate.sh generate-deploy-bundle"
 
 STANDALONE_HEADER = """\
 # QDash from prebuilt images. Copy .env.example to .env, edit it, and run `docker compose up -d`;

@@ -506,7 +506,7 @@ def test_the_compose_path_separator_splits_the_files(tmp_path: Path) -> None:
 def test_the_prebuilt_check_ignores_compose_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`mise run deploy-image` names its own file with -f, so Compose does not read COMPOSE_FILE."""
+    """The published images run with -f deploy/compose.yaml, so Compose ignores COMPOSE_FILE."""
     (tmp_path / ".env").write_text(f"COMPOSE_FILE=compose.yaml:{QM}:{QBLOX}\n")
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("COMPOSE_FILE", raising=False)

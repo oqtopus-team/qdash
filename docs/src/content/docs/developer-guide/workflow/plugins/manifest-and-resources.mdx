@@ -362,7 +362,7 @@ by its dotted path, or a `<module>:<attribute>` that is a `Path`, a `str`, or a 
 returning one; QDash resolves it on the first knowledge lookup. The path is one of:
 
 - a `task-knowledge.json` file, or a directory holding one, in the `schema_version: 1` format
-  that `mise run knowledge-pull` deploys;
+  that `scripts/knowledge-pull.sh` deploys;
 - a directory of `<category>/<TaskName>/task.md` or `<TaskName>/task.md` task directories, with
   `examples/*.md` and their images, laid out as in the
   [task-knowledge repository](https://github.com/qiqb-osaka/qdash-task-knowledge).

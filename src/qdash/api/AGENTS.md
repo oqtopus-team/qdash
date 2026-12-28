@@ -43,7 +43,7 @@ operation IDs, [API contracts](../../../docs/src/content/docs/developer-guide/ap
   and `qdash.plugins` task specs name (located by `lib/task_catalog/plugins.py` without
   importing them), and from `CALIB_TASKS_EXTRA_PATHS` directories. `lib/task_catalog/overlay.py`
   layers plugins and then extra directories over the base tasks with the workflow loader's rules.
-  Regenerate the plugin catalogs with `mise run generate-task-catalog`. Core ships no task catalog
+  Regenerate the plugin catalogs with `mise exec -- ./scripts/generate.sh generate-task-catalog`. Core ships no task catalog
   and no backend-specific chip templates: chip directories and seed parameter files go through
   the backend manifest's `ChipSetupSpec` and `SeedImportSpec`.
 - Store and return physical quantities in the canonical units in
@@ -55,4 +55,4 @@ After changing a route, schema, or operation ID, run `mise run generate` from th
 and review the regenerated OpenAPI document, UI client, TypeScript client, and SDKs. Never edit
 those generated files by hand.
 
-Run `mise run test-api` for API tests and follow the root pre-push procedure before pushing.
+Run `mise exec -- ./scripts/ci.sh test-api` for API tests and follow the root pre-push procedure before pushing.

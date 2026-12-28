@@ -55,8 +55,8 @@ without a previous test run. The planner combines the suites for mixed changes.
 | Change | Additional checks |
 | --- | --- |
 | Root README, AGENTS, CHANGELOG or CONTRIBUTING Markdown files | None |
-| Markdown and MDX pages in `docs/src/content/docs/` | Docs build, checks and links. Run `mise run check-docs-mermaid` for diagram changes. |
-| UI sources outside the generated client and schemas | `mise run ci-ui` |
+| Markdown and MDX pages in `docs/src/content/docs/` | Docs build, checks and links. Run `mise exec -- ./scripts/ci.sh check-docs-mermaid` for diagram changes. |
+| UI sources outside the generated client and schemas | `mise exec -- ./scripts/ci.sh ci-ui` |
 | Python runtime, API services, workflow engine or tests in those suites | Ruff, ty, the affected Python suites and matching infrastructure checks. Workflow also checks the plugin SDK API and compatibility. |
 | Other Core Python code outside the API, plugin registry and backend adapters | Ruff, ty, the plugin SDK API check and all suites under `tests/` |
 | Qubex or Qubex Emulator sources or tests | Both suites and the task catalog. The emulator imports Qubex and Qubex tests use the emulator. |
@@ -75,7 +75,7 @@ mise lock.
 `mise run check-full` (`./scripts/ci.sh check`) applies auto-fixes, runs independent checks in
 parallel, and then runs the leak scan.
 Output is grouped by task, so long-running tests stay quiet until they finish. Use
-`mise run check-lanes` for focused troubleshooting of parallel checks; it does not replace
+`mise exec -- ./scripts/ci.sh check-lanes` for focused troubleshooting of parallel checks; it does not replace
 `mise run check-full`.
 If a check fails because installed Bun packages differ from `bun.lock`, run the printed
 `bun install --frozen-lockfile` command and rerun (see
@@ -84,7 +84,7 @@ If a check fails because installed Bun packages differ from `bun.lock`, run the 
 While developing, run the app with `mise run dev` and check with `mise run check-core` or
 `mise run check-fast`; these run in parallel across worktrees (see the
 [Recommended Workflow](/developer-guide/setup/#recommended-workflow)). After a Core-only setup,
-run `mise run setup-plugins` before pushing. `mise run check-fast` checks only
+run `mise exec -- ./scripts/ci.sh setup-plugins` before pushing. `mise run check-fast` checks only
 changed files (staged, unstaged, and untracked) in seconds. Pass `-- --dry-run` to preview checks or `-- --base origin/main` to compare
 against another branch.
 
@@ -98,7 +98,7 @@ step.
 
 Python tests run across multiple pytest-xdist workers (`--dist loadgroup`), so tests must not
 depend on execution order or shared process state. Modules with a `scope="module"` fixture must
-declare `pytestmark = pytest.mark.xdist_group("<name>")`. Run `mise run ci-test` locally when you need
+declare `pytestmark = pytest.mark.xdist_group("<name>")`. Run `mise exec -- ./scripts/ci.sh ci-test` locally when you need
 coverage instrumentation.
 
 `mise run check-full` scales concurrency to the host's CPUs and RAM automatically. Override the budget with:
@@ -111,9 +111,9 @@ coverage instrumentation.
 | `QDASH_VITEST_WORKERS` | Integer `>= 1` | Vitest worker count |
 | `QDASH_AGENT_RUNTIME_WORKERS` | Integer `>= 1` | Concurrent `bun test` processes for agent-runtime |
 
-To force cached SDK generation or build checks to rerun, pass `-- --force` (for example
-`mise run check-python-sdk-generated -- --force`, or `./scripts/ci.sh --force check-python-sdk-generated`
-in the DevContainer).
+To force cached SDK generation or build checks to rerun, pass `--force` to `./scripts/ci.sh`
+(for example `mise exec -- ./scripts/ci.sh --force check-python-sdk-generated`, or
+`./scripts/ci.sh --force check-python-sdk-generated` in the DevContainer).
 
 1. Stage intended new files so the leak scan includes them.
 2. Fetch the PR target and run the pre-push check from the repository root with mise (run
@@ -145,16 +145,16 @@ and put its `codeql` directory on `PATH`. The bundle is distributed under the Gi
 and Conditions, so mise and the DevContainer do not install it. Then run:
 
 ```bash
-mise run code-quality-local
+mise exec -- python3 scripts/code_quality_local.py
 ```
 
 The command analyzes Git-tracked files (including local edits), writes SARIF to
 `.cache/codeql/results/`, and prints findings grouped by rule. It is an inspection command (exits 0
 even when findings exist) and is not part of `mise run check`.
 
-- `-- --languages python` or `-- --languages javascript` restricts analysis to one language.
-- `-- --extended` runs the `*-code-quality-extended` suites.
-- `-- --show-generated` includes findings in generated directories (`ui/src/client/`, SDK
+- `--languages python` or `--languages javascript` restricts analysis to one language.
+- `--extended` runs the `*-code-quality-extended` suites.
+- `--show-generated` includes findings in generated directories (`ui/src/client/`, SDK
   `_generated/`).
 
 ## Publish a Release

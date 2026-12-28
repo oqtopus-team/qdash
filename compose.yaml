@@ -3,7 +3,7 @@
 # source tasks (`mise run deploy-local`, `mise run deploy`) run both:
 #   docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build
 # deploy/compose.yaml, for hosts without a checkout, is generated from this file: after an edit,
-# run `mise run generate-deploy-bundle`.
+# run `./scripts/generate.sh generate-deploy-bundle`.
 name: ${ENV:-default}
 # Services that read .env and join custom_net (not caddy, the isolated runners, or tunnel).
 x-qdash-service: &qdash-service

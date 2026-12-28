@@ -58,7 +58,7 @@ filterwarnings = [
 
 # `uv run --project ../.. ty check src tests` from this directory type checks the plugin
 # against the QDash server, the qdash-qubex plugin, and the plugin SDK in this checkout
-# (`mise run ci-typecheck` runs it).
+# (`./scripts/ci.sh ci-typecheck` runs it).
 [tool.ty.environment]
 python-version = "3.11"
 extra-paths = [

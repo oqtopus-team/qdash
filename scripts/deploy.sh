@@ -1,6 +1,6 @@
 #!/bin/sh
 # Check the configuration, pull the task knowledge, then build and start the Docker Compose stack
-# of this checkout. `mise run deploy`, `deploy-local`, and `deploy-local-emulator` run it.
+# of this checkout. `mise run deploy` and `mise run deploy-local` run it.
 set -eu
 
 usage() {

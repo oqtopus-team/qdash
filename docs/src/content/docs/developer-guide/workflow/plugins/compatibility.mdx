@@ -229,9 +229,9 @@ plugin registry, the event bus, the backend adapters, or a model a plugin return
 
 | Command | Checks |
 | --- | --- |
-| `mise run check-plugin-sdk-api` | The stable names of `qdash.plugin_sdk` against `sdks/plugin-python/api_baseline.json`; fails on a removed name, a new required parameter or abstract method, a changed constant, or an incompatible contract version |
-| `mise run test-compatibility` | `tests/compatibility/`: the frozen plugins in `tests/compatibility/plugins/sdk_v1_0/` load, run, and report as they did on contract `1.0.0`, and the payloads in `tests/compatibility/contracts/` still validate |
-| `mise run test-plugin-sdk` | The SDK's own tests, including the conformance kit |
+| `mise exec -- ./scripts/ci.sh check-plugin-sdk-api` | The stable names of `qdash.plugin_sdk` against `sdks/plugin-python/api_baseline.json`; fails on a removed name, a new required parameter or abstract method, a changed constant, or an incompatible contract version |
+| `mise exec -- ./scripts/ci.sh test-compatibility` | `tests/compatibility/`: the frozen plugins in `tests/compatibility/plugins/sdk_v1_0/` load, run, and report as they did on contract `1.0.0`, and the payloads in `tests/compatibility/contracts/` still validate |
+| `mise exec -- ./scripts/ci.sh test-plugin-sdk` | The SDK's own tests, including the conformance kit |
 
 `mise run check-full` runs the API check and both test suites, and so does the backend CI workflow. The
 API check compares against the baseline committed in the same change, so a pull request that
@@ -262,7 +262,7 @@ release:
 
 <Steps>
 
-1. Make the change and run `mise run check-plugin-sdk-api` to confirm the checker lists exactly the
+1. Make the change and run `mise exec -- ./scripts/ci.sh check-plugin-sdk-api` to confirm the checker lists exactly the
    intended breaks.
 2. Run `mise run update-plugin-sdk-api-baseline` and review the baseline diff in the pull request.
 3. Update the compatibility fixtures and tests under `tests/compatibility/` that exercise the
@@ -281,7 +281,7 @@ keep it:
 1. Deprecate the old name in a minor release: keep it working, emit a `DeprecationWarning` that
    names the replacement, and mark it `deprecated` in `PUBLIC_API_STABILITY`.
 2. In the major release, remove it, raise `PLUGIN_SDK_API_VERSION` to the next major version,
-   and run `mise run check-plugin-sdk-api` to confirm the checker lists exactly the intended breaks.
+   and run `mise exec -- ./scripts/ci.sh check-plugin-sdk-api` to confirm the checker lists exactly the intended breaks.
 3. Run `mise run update-plugin-sdk-api-baseline` and review the baseline diff in the pull request.
    The pull request check against the base commit still lists the breaks, so merging one is an
    explicit maintainer decision.
@@ -347,5 +347,5 @@ Contract versions and stability maps live in `sdks/plugin-python/src/qdash/plugi
 against `sdks/plugin-python/api_baseline.json`), core adapters live in
 `src/qdash/workflow/backends/adapters.py`, and discovery and diagnostics live in
 `src/qdash/common/plugins/`. Frozen compatibility fixtures and scientific-semantics tests live
-under `tests/compatibility/`. Run `mise run check-plugin-sdk-api` and `mise run test-compatibility`
+under `tests/compatibility/`. Run `mise exec -- ./scripts/ci.sh check-plugin-sdk-api` and `mise exec -- ./scripts/ci.sh test-compatibility`
 after changes.

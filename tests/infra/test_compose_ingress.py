@@ -378,11 +378,8 @@ def _run_check(cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess[st
 
 def test_deploy_tasks_check_the_config_first() -> None:
     """Every deploy refuses retired settings before it builds or starts anything."""
-    assert MISE_TASKS["deploy-image"]["run"].startswith(
-        "python3 scripts/check_deploy_config.py --prebuilt && "
-    )
-    # The others run scripts/deploy.sh; tests/scripts/test_source_compose.py runs its checks.
-    for name in ("deploy", "deploy-local", "deploy-local-emulator"):
+    # They run scripts/deploy.sh; tests/scripts/test_source_compose.py runs its checks.
+    for name in ("deploy", "deploy-local"):
         assert MISE_TASKS[name]["run"].split()[0] == "./scripts/deploy.sh", name
 
 
@@ -695,8 +692,8 @@ def test_check_calib_tasks_path_accepts_a_directory_with_tasks(
 
 
 def test_the_emulator_deploy_replaces_only_default_backend(tmp_path: Path) -> None:
-    """deploy-local-emulator sets DEFAULT_BACKEND itself, but still refuses the task path."""
-    shell = MISE_TASKS["deploy-local-emulator"]["env"]
+    """DEFAULT_BACKEND in the shell wins over .env, but the task path is still refused."""
+    shell = {"DEFAULT_BACKEND": "qubex_emulator", "ENV": "dev-fake"}
     (tmp_path / ".env").write_text("DEFAULT_BACKEND=fake\n")
     assert _run_check(tmp_path, shell).returncode == 0
 
@@ -739,16 +736,8 @@ def test_check_plugins_config_refuses_a_lone_backend_yaml(
 
 
 def test_source_deploys_remove_orphaned_containers() -> None:
-    """Source deploys stop containers of renamed services, such as agent-exec.
-
-    deploy-image shares the checkout's .env and Compose project with deploy-local, so it
-    must not remove the other stack's containers.
-    """
-    # deploy, deploy-local, and deploy-local-emulator run this script.
+    """Source deploys stop containers of renamed services, such as agent-exec."""
     assert "up -d --build --remove-orphans" in (REPO_ROOT / "scripts/deploy.sh").read_text()
-    image_up = MISE_TASKS["deploy-image"]["run"]
-    assert " up -d" in image_up
-    assert "--remove-orphans" not in image_up
 
 
 def test_prefect_ui_moves_under_prefect_while_services_keep_its_api(tmp_path: Path) -> None:
@@ -1013,7 +1002,7 @@ def env_example_names(example: str) -> set[str]:
 
 
 # Settings only the prebuilt-image deployment exposes: the image registry. Host data paths,
-# QDASH_PORT, QDASH_CONFIG_OVERRIDE_DIR, and QDASH_VERSION (for `mise run deploy-image`) are in
+# QDASH_PORT, QDASH_CONFIG_OVERRIDE_DIR, and QDASH_VERSION (for deploy/compose.yaml) are in
 # both, so one .env serves both stacks.
 DEPLOY_ONLY_ENV = {"QDASH_IMAGE_REGISTRY"}
 # Settings only a repository checkout uses, for its development tasks.

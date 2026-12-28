@@ -28,7 +28,7 @@ Run from the repository root:
 
 ```bash
 bun install --frozen-lockfile
-mise run test-client-ts
+mise exec -- ./scripts/ci.sh test-client-ts
 mise run build-client-ts
 ```
 

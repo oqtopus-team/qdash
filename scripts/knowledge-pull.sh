@@ -1,6 +1,8 @@
 #!/bin/sh
-# Clone or update config/task-knowledge from KNOWLEDGE_REPO_URL (`mise run knowledge-pull`).
-# GITHUB_USER and GITHUB_TOKEN, when both are set, authenticate it.
+# Clone or update config/task-knowledge from KNOWLEDGE_REPO_URL. GITHUB_USER and GITHUB_TOKEN, when
+# both are set, authenticate it. deploy.sh runs it; to run it alone with the settings of .env:
+#   python3 scripts/run_with_compose_env.py KNOWLEDGE_REPO_URL GITHUB_USER GITHUB_TOKEN -- \
+#     sh scripts/knowledge-pull.sh
 set -e
 
 KNOWLEDGE_DIR="config/task-knowledge"

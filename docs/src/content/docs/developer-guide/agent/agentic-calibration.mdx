@@ -168,6 +168,6 @@ reads the calibration session shares live in
 `clients/python/src/qdash/client/services/agent_runner.py`.
 
 Run `uv run pytest tests/qdash/api/services/test_agent_session_service.py tests/qdash/api/services/test_agent_intervention_service.py tests/qdash/api/services/test_agent_intervention_forum.py tests/qdash/api/routers/test_agent_intervention.py`,
-`mise run ci-pi-packages`, and `mise run ci-agent-runtime` after changes.
+`mise exec -- ./scripts/ci.sh ci-pi-packages`, and `mise exec -- ./scripts/ci.sh ci-agent-runtime` after changes.
 [Agent Loop Validation](/developer-guide/agent/agent-validation/) exercises a real model against
 the Qubex emulator backend.

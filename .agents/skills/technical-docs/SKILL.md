@@ -80,7 +80,7 @@ A documentation claim is a claim about the code. Before a page is done:
 5. A new page gets a sidebar entry in `sidebar.items` in `docs/astro.config.ts`, in reading
    order, and a one-line link from the page a reader would arrive from.
 6. Run `bun run docs:build` and then `bun run docs:check` in `docs/` when links or the sidebar
-   changed, and `mise run check-docs-links` from the repository root; together they catch dead
+   changed, and `mise exec -- ./scripts/ci.sh check-docs-links` from the repository root; together they catch dead
    links in `.md` and `.mdx` pages.
 
 When a check fails, fix the page, not the code, unless the task is about the code.

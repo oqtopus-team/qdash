@@ -19,7 +19,7 @@ Workflow tests use fake backends, in-memory repositories, and mocks instead of l
 
 ```bash
 uv run pytest tests/qdash/workflow/engine/scheduler/test_cr_scheduler.py -v
-mise run test-workflow
+mise exec -- ./scripts/ci.sh test-workflow
 ```
 
 Run `mise run test` when shared models, repositories, or API behavior also change.

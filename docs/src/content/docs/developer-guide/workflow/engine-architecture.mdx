@@ -179,7 +179,7 @@ Declare `TaskDocumentation` with a required `description` and optional `when_to_
 `prerequisites`, and `evaluation_guidance` (used by post-run triage and execution diagnosis to
 guide figure evaluation). Use literal keyword values because the API parses task source without
 importing it; `prerequisites` documents expected state while `input_spec` enforces it. Run
-`mise run generate-task-catalog` with the workspace plugins installed after editing declarations so
+`mise exec -- ./scripts/generate.sh generate-task-catalog` with the workspace plugins installed after editing declarations so
 the bundled `task_catalog.json` files stay in sync.
 
 ## Add a backend
@@ -210,6 +210,6 @@ fault injection, and migration notes.
 The engine never imports the service layer or concrete backends, and `backends/` never imports
 `calibtasks/`; `tests/infra/test_architecture_boundaries.py` enforces these boundaries.
 
-Run `mise run test-workflow` (and matching API or repository tests for shared persistence changes).
+Run `mise exec -- ./scripts/ci.sh test-workflow` (and matching API or repository tests for shared persistence changes).
 Scheduling details are in the [1-qubit](/developer-guide/architecture/one-qubit-scheduler/) and
 [CR](/developer-guide/architecture/cr-scheduler/) scheduler guides.

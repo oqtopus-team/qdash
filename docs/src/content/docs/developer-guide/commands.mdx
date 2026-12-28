@@ -3,18 +3,20 @@ title: "Developer Commands"
 description: "The mise and script commands for running, testing, checking, and generating code during development."
 ---
 
-Run commands from the repository root. On the host, run tasks and commits with the pinned mise
-toolchain (`mise run <task>`, `mise exec -- git commit`). Inside the DevContainer, where `mise` is
-not installed, run `./scripts/ci.sh <task>` or `./scripts/generate.sh <task>` directly (list
-available tasks with `--list`).
+Run commands from the repository root. On the host, run common entrypoints with `mise run <task>`
+(`mise tasks` lists them), granular script tasks with `mise exec -- ./scripts/ci.sh <task>` or
+`mise exec -- ./scripts/generate.sh <task>`, and commits with `mise exec -- git commit`. Inside
+the DevContainer, where `mise` is not installed, run `./scripts/ci.sh <task>` or
+`./scripts/generate.sh <task>` directly (list every task with `--list`).
 
 <Aside type="tip" title="Before every push">
 Run `mise run check` on the host, or `./scripts/ci.sh check-affected` in the DevContainer, and
 require exit status 0.
 </Aside>
 
-Pass extra arguments to a `mise` task after `--` (for example `mise run build -- api`,
-`mise run compose -- logs -f api`, or `mise run test-sdk-ts -- --force`). Pass environment
+Pass extra arguments to a `mise` task after `--` (for example `mise run build -- api` or
+`mise run compose -- logs -f api`). For `./scripts/ci.sh`, pass options such as `--force` before
+the task name (for example `mise exec -- ./scripts/ci.sh --force test-sdk-ts`). Pass environment
 variables before the command (for example `LEAKS_BASE=origin/main mise run check`).
 
 ## Setup and Services
@@ -25,16 +27,16 @@ Run `./scripts/bootstrap.sh` once after cloning or creating a worktree (before `
 | Command | Purpose |
 | --- | --- |
 | `./scripts/bootstrap.sh` | First-time setup after cloning or creating a worktree (pass `--core` for Core only) |
-| `mise tasks` | List every task from `mise.toml` (core entrypoints) and `mise/tasks/*.toml` (grouped tasks) |
+| `mise tasks` | List the common host entrypoints from `mise.toml` and `mise/tasks/*.toml` |
 | `mise run setup` | Install the Core development environment (no plugins, no Docker) |
-| `mise run setup-plugins` | Install every workspace package and extra, including Qubex and Slack |
+| `mise exec -- ./scripts/ci.sh setup-plugins` | Install every workspace package and extra, including Qubex and Slack |
 | `mise run sync` | Sync pinned tools, workspace dependencies, and Git hooks after pulling (`-- --core` for Core only) |
 | `mise run dev` | Start QDash with the 16-qubit Qubex emulator, API reload, and Vite HMR |
 | `mise run dev-core` | Start QDash without the demo chip or emulator dependencies |
 | `mise run dev-ui` | Start the standalone Vite dev server of the UI |
 | `mise run lab` | Set up and run a persistent plugin development environment |
 | `mise run pi-local` | Run the pi CLI with `pi-qdash` and the Agent chat models of `.env` |
-| `mise run scaffold-plugin` | Generate a backend plugin package (`-- --name my-lab --output ../qdash-my-lab`) |
+| `mise exec -- uv run python scripts/scaffold_plugin.py` | Generate a backend plugin package (`--name my-lab --output ../qdash-my-lab`) |
 
 ## Docker Compose
 
@@ -45,22 +47,22 @@ checked-out commit in image labels.
 | Command | Purpose |
 | --- | --- |
 | `mise run compose` | Run `docker compose` on the source-build stack (wraps `./scripts/compose.sh`) |
-| `mise run build` | Build the Docker Compose images of this checkout (not the UI; use `mise run ci-ui-build` for the UI) |
+| `mise run build` | Build the Docker Compose images of this checkout (not the UI; use `mise exec -- ./scripts/ci.sh ci-ui-build` for the UI) |
 | `mise run deploy` | Check settings, pull knowledge, build, and start with the `tunnel` profile (`./scripts/deploy.sh --tunnel`) |
 | `mise run deploy-local` | Check settings, pull knowledge, build, and start without `tunnel` (`./scripts/deploy.sh`) |
-| `mise run deploy-local-emulator` | Like `deploy-local`, with the Qubex emulator backend |
-| `mise run deploy-image` | Check settings and start published images with this checkout's `.env` and data |
-| `mise run restart-api` | Rebuild and restart the API service and its dependencies |
-| `mise run restart-worker` | Rebuild and restart the workflow worker and its dependencies |
-| `mise run knowledge-pull` | Pull `task-knowledge.json` from `KNOWLEDGE_REPO_URL` |
-| `mise run check-upgrade` | Check `.env`, data directories, and config before an upgrade; read-only unless `-- --fix` |
-| `mise run migrate-layout` | Preview legacy directory moves; pass `-- --execute` to apply |
+| `DEFAULT_BACKEND=qubex_emulator ENV=dev-fake ./scripts/deploy.sh` | Like `deploy-local`, with the Qubex emulator backend |
+| `python3 scripts/check_deploy_config.py --prebuilt && docker compose --project-directory . -f deploy/compose.yaml up -d` | Check settings and start published images with this checkout's `.env` and data |
+| `mise run compose -- up -d --build --force-recreate api` | Rebuild and restart the API service and its dependencies |
+| `mise run compose -- up -d --build --force-recreate user-flow-worker` | Rebuild and restart the workflow worker and its dependencies |
+| `python3 scripts/run_with_compose_env.py KNOWLEDGE_REPO_URL GITHUB_USER GITHUB_TOKEN -- sh scripts/knowledge-pull.sh` | Pull `task-knowledge.json` from `KNOWLEDGE_REPO_URL` |
+| `bash scripts/check-upgrade.sh` | Check `.env`, data directories, and config before an upgrade; read-only unless `--fix` |
+| `bash scripts/migrate-layout.sh` | Preview legacy directory moves; pass `--execute` to apply |
 
 ## Checks and Tests
 
-On the host, run these with `mise run <task>`. In the DevContainer, run `./scripts/ci.sh <task>`
-(`mise run check` maps to `./scripts/ci.sh check-affected`, `mise run check-full` maps to
-`./scripts/ci.sh check`, and `mise run check-fast` maps to `python3 scripts/check_fast.py`).
+Common host entrypoints run through `mise run <task>` (in the DevContainer, `mise run check` maps
+to `./scripts/ci.sh check-affected`, `mise run check-full` maps to `./scripts/ci.sh check`, and
+`mise run check-fast` maps to `python3 scripts/check_fast.py`).
 
 ```bash
 mise run check-fast          # changed files during development
@@ -68,61 +70,68 @@ mise run check-core          # Docker-free Core checks (unlocked across worktree
 mise run check               # affected areas before push, falling back to check-full
 mise run check-full          # full pre-push suite, serialized across worktrees (alias: check-all)
 mise run lint                # auto-fix Python, UI, and TypeScript package lint/format
-mise run ci-lint             # check Python lint/format and generated files
-mise run ci-typecheck        # ty type check
-mise run lint-dockerfiles    # hadolint on every tracked Dockerfile (policy in .hadolint.yaml)
 mise run check-actions       # lint GitHub Actions workflows and verify actions.lock (mise only, GitHub API)
 mise run update-actions-lock # update .github/workflows/actions.lock after changing a uses: line (mise only, GitHub API)
 mise run test                # all Python tests
-mise run test-fast           # Python tests, stopping at the first failure
-mise run test-api            # API tests
-mise run test-workflow       # workflow engine and Qubex plugin tests
-mise run test-client         # Python client tests
-mise run test-sdk            # Python SDK tests
-mise run test-plugin-sdk     # Python plugin SDK tests
-mise run test-client-ts      # TypeScript client checks
-mise run test-sdk-ts         # TypeScript SDK generation check, typecheck, and tests
-mise run ci-pi-packages      # pi extension, MCP server, and release-script checks
-mise run ci-agent-runtime    # runtime tests and typecheck
 mise run test-ui             # UI tests
-mise run ci-ui               # UI tests, static checks, and audit
-mise run ci                  # Python lint, type checking, and tests with coverage
+```
+
+Run granular check and test suites through `./scripts/ci.sh` (with `mise exec --` on the host, or
+directly in the DevContainer):
+
+```bash
+mise exec -- ./scripts/ci.sh ci-lint             # check Python lint/format and generated files
+mise exec -- ./scripts/ci.sh ci-typecheck        # ty type check
+mise exec -- ./scripts/ci.sh lint-dockerfiles    # hadolint on every tracked Dockerfile (policy in .hadolint.yaml)
+mise exec -- ./scripts/ci.sh test-fast           # Python tests, stopping at the first failure
+mise exec -- ./scripts/ci.sh test-api            # API tests
+mise exec -- ./scripts/ci.sh test-workflow       # workflow engine and Qubex plugin tests
+mise exec -- ./scripts/ci.sh test-client         # Python client tests
+mise exec -- ./scripts/ci.sh test-sdk            # Python SDK tests
+mise exec -- ./scripts/ci.sh test-plugin-sdk     # Python plugin SDK tests
+mise exec -- ./scripts/ci.sh test-client-ts      # TypeScript client checks
+mise exec -- ./scripts/ci.sh test-sdk-ts         # TypeScript SDK generation check, typecheck, and tests
+mise exec -- ./scripts/ci.sh ci-pi-packages      # pi extension, MCP server, and release-script checks
+mise exec -- ./scripts/ci.sh ci-agent-runtime    # runtime tests and typecheck
+mise exec -- ./scripts/ci.sh ci-ui               # UI tests, static checks, and audit
+mise exec -- ./scripts/ci.sh ci                  # Python lint, type checking, and tests with coverage
 ```
 
 ## Build and Generation
 
-The 11 code generation tasks live in `./scripts/generate.sh` and are also exposed through
-`mise run <task>`. Use `./scripts/ci.sh <task>` in the DevContainer for the UI, client, and docs
-build or check tasks.
+The 11 code generation tasks live in `./scripts/generate.sh`, with `mise run generate` as the
+combined host entrypoint. Use `mise exec -- ./scripts/generate.sh <task>` or
+`mise exec -- ./scripts/ci.sh <task>` on the host (omit `mise exec --` in the DevContainer) for
+individual generators and build checks.
 
 ```bash
-mise run generate                        # catalogs, triage contract, OpenAPI, clients, and both SDKs
-mise run generate-plugin-catalog         # offline plugin catalog and its JSON Schema
-mise run generate-task-catalog           # API catalog of built-in calibration tasks
-mise run generate-triage-report-contract # pi-qdash triage report contract from the Python datamodel
-mise run generate-openapi                # OpenAPI document from the API
-mise run generate-python-schema          # Python client models from OpenAPI
-mise run generate-python-sdk             # Python SDK from OpenAPI (npx, Docker)
-mise run generate-typescript-sdk         # TypeScript SDK from OpenAPI (npx, Docker)
-mise run generate-ui-client              # UI client and schemas from OpenAPI
-mise run generate-client-ts              # TypeScript client from OpenAPI
-mise run generate-deploy-bundle          # standalone Compose files in deploy/
-mise run ci-ui-build                     # UI production build
-mise run build-client-ts                 # build local TypeScript client and SDK for pi packages and runtime
-mise run build-docs                      # documentation build
-mise run check-docs                      # documentation build, Nimbus checks, lint, and type check
-mise run check-docs-links                # documentation build, links, and anchors
-mise run check-docs-mermaid              # documentation build, every Mermaid diagram rendered in Chromium
+mise run generate                                                # catalogs, triage contract, OpenAPI, clients, and both SDKs
+mise exec -- ./scripts/generate.sh generate-plugin-catalog       # offline plugin catalog and its JSON Schema
+mise exec -- ./scripts/generate.sh generate-task-catalog         # API catalog of built-in calibration tasks
+mise exec -- ./scripts/generate.sh generate-triage-report-contract # pi-qdash triage report contract from the Python datamodel
+mise exec -- ./scripts/generate.sh generate-openapi              # OpenAPI document from the API
+mise exec -- ./scripts/generate.sh generate-python-schema        # Python client models from OpenAPI
+mise exec -- ./scripts/generate.sh generate-python-sdk           # Python SDK from OpenAPI (npx, Docker)
+mise exec -- ./scripts/generate.sh generate-typescript-sdk       # TypeScript SDK from OpenAPI (npx, Docker)
+mise exec -- ./scripts/generate.sh generate-ui-client            # UI client and schemas from OpenAPI
+mise exec -- ./scripts/generate.sh generate-client-ts            # TypeScript client from OpenAPI
+mise exec -- ./scripts/generate.sh generate-deploy-bundle        # standalone Compose files in deploy/
+mise exec -- ./scripts/ci.sh ci-ui-build                         # UI production build
+mise run build-client-ts                                         # build local TypeScript client and SDK for pi packages and runtime
+mise exec -- ./scripts/ci.sh build-docs                          # documentation build
+mise run check-docs                                              # documentation build, Nimbus checks, lint, and type check
+mise exec -- ./scripts/ci.sh check-docs-links                    # documentation build, links, and anchors
+mise exec -- ./scripts/ci.sh check-docs-mermaid                  # documentation build, every Mermaid diagram rendered in Chromium
 ```
 
 ## Secrets and Code Quality
 
 ```bash
-mise run check-betterleaks-version
-mise run scan-leaks-staged
-mise run scan-leaks-local
-mise run scan-leaks
-mise run scan-secrets
-mise run scan-secrets-all
-mise run code-quality-local              # optional local CodeQL scan (requires codeql CLI bundle)
+mise exec -- ./scripts/ci.sh check-betterleaks-version
+mise exec -- ./scripts/ci.sh scan-leaks-staged
+mise exec -- ./scripts/ci.sh scan-leaks-local
+mise exec -- ./scripts/ci.sh scan-leaks
+mise exec -- ./scripts/ci.sh scan-secrets
+mise exec -- ./scripts/ci.sh scan-secrets-all
+mise exec -- python3 scripts/code_quality_local.py               # optional local CodeQL scan (requires codeql CLI bundle)
 ```

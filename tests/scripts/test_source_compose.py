@@ -220,32 +220,17 @@ def test_the_script_runs_docker_compose_from_the_repository_root(
 
 def test_the_source_tasks_run_the_source_stack() -> None:
     """A bare `docker compose` would run compose.yaml alone and pull the published images."""
-    recreate = "./scripts/compose.sh up -d --build --force-recreate"
-    build = "./scripts/ci.sh check-locks && ./scripts/compose.sh build --no-cache"
     expected = {
         "compose": "./scripts/compose.sh",
         "build": "./scripts/compose.sh build",
-        "build-api": f"{build} api",
-        "build-workflow": f"{build} user-flow-worker",
-        "restart-api": f"{recreate} api",
-        "restart-worker": f"{recreate} user-flow-worker",
         "deploy": "./scripts/deploy.sh --tunnel",
         "deploy-local": "./scripts/deploy.sh",
-        "deploy-local-emulator": "./scripts/deploy.sh",
-        "deploy-local-emulator-down": "./scripts/compose.sh down",
     }
     assert {name: MISE_TASKS[name]["run"] for name in expected} == expected
 
 
-def test_only_deploy_image_calls_docker_compose_directly() -> None:
-    direct = {name for name, task in MISE_TASKS.items() if "docker compose" in task["run"]}
-    assert direct == {"deploy-image"}
-
-
-def test_the_emulator_tasks_share_one_compose_project() -> None:
-    up, down = (MISE_TASKS[f"deploy-local-emulator{suffix}"]["env"] for suffix in ("", "-down"))
-    assert up == {"DEFAULT_BACKEND": "qubex_emulator", "ENV": "dev-fake"}
-    assert down == {"ENV": up["ENV"]}
+def test_no_task_calls_docker_compose_directly() -> None:
+    assert [name for name, task in MISE_TASKS.items() if "docker compose" in task["run"]] == []
 
 
 PROFILES_COMPOSE = """\
@@ -337,10 +322,16 @@ def checkout(tmp_path: Path) -> Path:
 
 
 def _task(checkout: Path, name: str, shell: dict[str, str]) -> subprocess.CompletedProcess[str]:
-    """Run the command of a mise task as mise does, with the task's env over the shell's."""
-    task = MISE_TASKS[name]
-    return subprocess.run(  # noqa: S603 - a repository command with a stub docker
-        ["/bin/sh", "-c", task["run"]],
+    """Run the command of a mise task as mise does."""
+    return _command(checkout, MISE_TASKS[name]["run"], shell)
+
+
+def _command(
+    checkout: Path, command: str, shell: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
+    """Run a shell command of the repository from the root of the checkout."""
+    return subprocess.run(  # noqa: S603 - a repository command with stub tools
+        ["/bin/sh", "-c", command],
         capture_output=True,
         text=True,
         check=False,
@@ -349,7 +340,6 @@ def _task(checkout: Path, name: str, shell: dict[str, str]) -> subprocess.Comple
             "PATH": f"{checkout.parent / 'bin'}{os.pathsep}/usr/bin:/bin",
             "HOME": str(checkout.parent),
             **shell,
-            **task.get("env", {}),
         },
     )
 
@@ -392,9 +382,9 @@ def test_the_deploy_tasks_check_the_env_files_compose_reads(
     assert (UP in result.stdout) is ok
 
 
-def test_the_emulator_deploy_replaces_the_configured_backend(checkout: Path) -> None:
+def test_a_shell_backend_replaces_the_configured_one(checkout: Path) -> None:
     (checkout / ".env").write_text("DEFAULT_BACKEND=fake\n")
-    result = _task(checkout, "deploy-local-emulator", {"DEFAULT_BACKEND": "fake"})
+    result = _task(checkout, "deploy-local", {"DEFAULT_BACKEND": "qubex_emulator"})
     assert result.returncode == 0, result.stderr
     assert result.stdout.splitlines()[-2:] == [UP, "profiles= backend=qubex_emulator"]
 
@@ -494,7 +484,11 @@ def test_knowledge_pull_reads_only_its_settings_from_the_env_files(checkout: Pat
         "\ufeffKNOWLEDGE_REPO_URL=https://example.com/knowledge.git\nDEFAULT_BACKEND=qubex\n",
         encoding="utf-8",
     )
-    result = _task(checkout, "knowledge-pull", {})
+    command = (
+        "python3 scripts/run_with_compose_env.py KNOWLEDGE_REPO_URL GITHUB_USER GITHUB_TOKEN "
+        "-- sh scripts/knowledge-pull.sh"
+    )
+    result = _command(checkout, command, {})
     assert result.returncode == 0, result.stderr
     clone = "git clone --depth 1 https://example.com/knowledge.git config/task-knowledge"
     assert result.stdout.splitlines()[-2:] == [clone, "backend="]
@@ -525,7 +519,7 @@ def test_setup_plugins_creates_the_qubex_directory_compose_mounts(
         stub.chmod(0o755)
     (checkout / ".env").write_text(dotenv)
     (checkout / "other.env").write_text("QDASH_HOME=./other\n")
-    result = _task(checkout, "setup-plugins", shell)
+    result = _command(checkout, "./scripts/ci.sh setup-plugins", shell)
     assert result.returncode == 0, result.stderr
     assert (checkout / created).is_dir()
     assert (checkout / "data").exists() is created.startswith("data/")
@@ -538,7 +532,7 @@ def test_setup_plugins_goes_on_without_a_directory_it_cannot_create(checkout: Pa
         stub.chmod(0o755)
     (checkout / "blocked").write_text("a file")
     (checkout / ".env").write_text("QDASH_HOME=./blocked\n")
-    result = _task(checkout, "setup-plugins", {})
+    result = _command(checkout, "./scripts/ci.sh setup-plugins", {})
     assert result.returncode == 0, result.stderr
     assert "warning: create ./blocked/data/plugins/qubex by hand" in result.stderr
     assert "bun install --frozen-lockfile" in result.stdout
@@ -547,9 +541,7 @@ def test_setup_plugins_goes_on_without_a_directory_it_cannot_create(checkout: Pa
 MISSING_ENV_FILE = "COMPOSE_ENV_FILES names 'missing.env', which is not a file"
 
 
-@pytest.mark.parametrize(
-    "name", ["deploy", "deploy-local", "deploy-local-emulator", "deploy-image"]
-)
+@pytest.mark.parametrize("name", ["deploy", "deploy-local"])
 def test_a_missing_named_env_file_fails_before_git_or_docker(checkout: Path, name: str) -> None:
     """The knowledge pull resets a checkout, so nothing may run before the refusal."""
     called = checkout.parent / "called"
@@ -1040,7 +1032,7 @@ def test_misused_backend_overlays_never_reach_docker(
         assert (message in result.stderr) is (message == reason)
 
 
-@pytest.mark.parametrize("name", ["deploy", "deploy-local", "deploy-local-emulator"])
+@pytest.mark.parametrize("name", ["deploy", "deploy-local"])
 def test_the_deploy_tasks_refuse_two_backend_overlays(checkout: Path, name: str) -> None:
     (checkout / ".env").write_text(f"COMPOSE_FILE=compose.yaml:{QM}:{QBLOX}\n")
     result = _task(checkout, name, {})

@@ -122,16 +122,16 @@ just to meet a length target.
 
 ```bash
 mise run check-docs
-mise run check-docs-links
+mise exec -- ./scripts/ci.sh check-docs-links
 ```
 
 `mise run check-docs` builds the site, then runs `docs:check` (Nimbus's configuration, frontmatter,
 MDX, and link checks), `docs:lint` (Nimbus's `Authoring` findings for every `.mdx` page), and
-`docs:typecheck`. CI runs the same steps. `mise run check-docs-links` checks the links of every page
-in the built site. In the DevContainer, run `./scripts/ci.sh check-docs` and
-`./scripts/ci.sh check-docs-links`.
+`docs:typecheck`. CI runs the same steps. `mise exec -- ./scripts/ci.sh check-docs-links` checks
+the links of every page in the built site. In the DevContainer, run `./scripts/ci.sh check-docs`
+and `./scripts/ci.sh check-docs-links`.
 
-`mise run check-docs-mermaid` renders the Mermaid diagrams that remain in older docs versions.
+`mise exec -- ./scripts/ci.sh check-docs-mermaid` renders the Mermaid diagrams that remain in older docs versions.
 The mise toolchain and the DevContainer both include Lychee, the link checker.
 
 ## Sidebar

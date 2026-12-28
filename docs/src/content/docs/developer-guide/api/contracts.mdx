@@ -111,11 +111,11 @@ After changing a route, parameter, schema, status, or operation ID:
 
 ```bash
 mise run generate
-mise run test-api
-mise run test-client-ts
-mise run test-sdk
-mise run test-sdk-ts
-mise run check-sdk-codegen-quality
+mise exec -- ./scripts/ci.sh test-api
+mise exec -- ./scripts/ci.sh test-client-ts
+mise exec -- ./scripts/ci.sh test-sdk
+mise exec -- ./scripts/ci.sh test-sdk-ts
+mise exec -- ./scripts/ci.sh check-sdk-codegen-quality
 ```
 
 Run generation with `npx` and a running Docker engine for the two Fern SDK generators.

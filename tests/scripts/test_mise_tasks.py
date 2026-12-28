@@ -23,7 +23,6 @@ def test_every_task_has_a_description_and_a_command() -> None:
 def test_mise_toml_defines_the_main_entrypoints() -> None:
     assert set(CONFIG["tasks"]) == {
         "setup",
-        "setup-plugins",
         "sync",
         "dev",
         "dev-core",

@@ -69,5 +69,5 @@ Install from the repository root. Generation checks require Node.js (`npx`) and 
 
 ```bash
 bun install --frozen-lockfile
-mise run test-sdk-ts
+mise exec -- ./scripts/ci.sh test-sdk-ts
 ```

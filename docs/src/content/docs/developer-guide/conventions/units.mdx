@@ -124,10 +124,11 @@ For a Qubex parameter:
 2. Update the metric's `unit` and `scale` in `config/domain/metrics.yaml` so that `scale`
    converts the stored unit to the display unit.
 3. Regenerate the plugin task catalogs, such as `qdash_qubex/task_catalog.json`, with
-   `mise run generate-task-catalog`.
+   `mise exec -- ./scripts/generate.sh generate-task-catalog`.
 4. Run `plugins/qdash-qubex/tests/tasks/test_params.py`, which checks task units against
-   the registry and `metrics.yaml` scales against storage units, then `mise run test-workflow`,
-   `mise run test-api`, and `mise run test-ui`.
+   the registry and `metrics.yaml` scales against storage units, then
+   `mise exec -- ./scripts/ci.sh test-workflow`, `mise exec -- ./scripts/ci.sh test-api`, and
+   `mise run test-ui`.
 
 Existing records keep their stored unit; the conversions above read them without a data
 migration.

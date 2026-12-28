@@ -92,11 +92,11 @@ def test_script_is_executable_and_lists_every_task_function() -> None:
     assert sorted(LISTED) == sorted(name.replace("_", "-") for name in functions)
 
 
-def test_mise_exposes_every_task_under_the_same_name() -> None:
+def test_mise_exposes_only_the_full_generation() -> None:
     exposed = {
         name: task["run"] for name, task in MISE_TASKS.items() if "generate.sh" in task["run"]
     }
-    assert exposed == {name: f"./scripts/generate.sh {name}" for name in LISTED}
+    assert exposed == {"generate": "./scripts/generate.sh generate"}
 
 
 @pytest.mark.parametrize("flag", ["-h", "--help"])

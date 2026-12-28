@@ -1,38 +1,10 @@
-# The documentation site and its media.
+# The documentation site.
 
 [docs]
 description = "Start the docs dev server"
 dir = "docs"
 run = "bun install && bun run docs:dev --host"
 
-[build-docs]
-description = "Build the documentation site"
-run = "./scripts/ci.sh build-docs"
-
 [check-docs]
 description = "Build the docs, then check, lint, and type check them"
-depends = ["build-docs"]
-run = "./scripts/ci.sh --done build-docs check-docs"
-
-[check-docs-links]
-description = "Build the docs, then check links and anchors"
-depends = ["build-docs"]
-run = "./scripts/ci.sh --done build-docs check-docs-links"
-
-[check-docs-mermaid]
-description = "Build the docs, then render every Mermaid diagram in Chromium"
-depends = ["build-docs"]
-run = "./scripts/ci.sh --done build-docs check-docs-mermaid"
-
-[docs-gif]
-description = "Record a user-guide GIF from a scenario of docs/demos/scenarios (-- login); needs a running QDash"
-usage = 'arg "<scenario>" help="The scenario file name without .yaml"'
-run = 'uv run --with playwright python3 docs/demos/record.py --scenario "docs/demos/scenarios/${usage_scenario?}.yaml"'
-
-[docs-video]
-description = "Render the demo video, README GIF, and poster (ffmpeg)"
-run = "./scripts/ci.sh docs-video"
-
-[drawio-export]
-description = "Export docs/diagrams/*.drawio to PNG (draw.io CLI, xvfb-run)"
-run = "./scripts/ci.sh drawio-export"
+run = "./scripts/ci.sh check-docs"

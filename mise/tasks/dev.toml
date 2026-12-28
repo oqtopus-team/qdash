@@ -10,24 +10,6 @@ description = "Run the pi CLI with pi-qdash and the Agent chat models of .env"
 depends = ["build-client-ts"]
 run = "bun agent-runtime/src/local-cli.ts"
 
-[scaffold-plugin]
-description = "Generate a backend plugin package (-- --name my-lab --output ../qdash-my-lab)"
-run = "uv run python scripts/scaffold_plugin.py"
-
 [build-client-ts]
 description = "Build the local TypeScript client and SDK for the pi packages and the runtime"
 run = "./scripts/ci.sh build-client-ts"
-
-[build-mcp-binary]
-description = "Compile the standalone qdash-mcp (-- --version, --target, --outfile)"
-depends = ["build-client-ts"]
-run = "bun packages/qdash-mcp/scripts/build-binary.ts"
-
-[build-agent-runtime-binary]
-description = "Compile the standalone qdash-agent-runtime (-- --version, --target, --outfile)"
-depends = ["build-client-ts"]
-run = "bun agent-runtime/scripts/build-binary.ts"
-
-[upgrade-uv-lock]
-description = "Upgrade the packages in uv.lock and sync the environment"
-run = "./scripts/ci.sh upgrade-uv-lock"

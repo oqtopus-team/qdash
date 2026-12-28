@@ -1,8 +1,8 @@
 """Resolve the ``qdash-mcp`` binary for the local runtime.
 
 ``qdash server start`` serves the remote MCP endpoint, ``/mcp``, with the standalone
-``qdash-mcp`` executable that every QDash release attaches (``packages/qdash-mcp``, compiled by
-``mise run build-mcp-binary``), unless its Agent Runtime serves it
+``qdash-mcp`` executable that every QDash release attaches (compiled by
+``packages/qdash-mcp/scripts/build-binary.ts``), unless its Agent Runtime serves it
 (:mod:`qdash.runtime.local.mcp`). The binary is ``--mcp-path`` or ``QDASH_MCP_PATH``, else that
 of the release ``QDASH_MCP_VERSION`` or the installed ``qdash-app`` names, cached under
 ``$XDG_CACHE_HOME/qdash/mcp/``, as :mod:`qdash.runtime.binaries.release_binary` resolves it.
@@ -61,7 +61,7 @@ BINARY = ReleaseBinary(
     version_env=MCP_VERSION_ENV,
     path_option="--mcp-path",
     off_option="--no-mcp",
-    build_task="build-mcp-binary",
+    build_script="packages/qdash-mcp/scripts/build-binary.ts",
     without="/mcp",
 )
 

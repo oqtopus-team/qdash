@@ -104,5 +104,5 @@ Runtime streaming routes and presentation mapping live in `agent-runtime/src/ser
 in `src/qdash/api/services/agent/runtime_presentation.py` and `src/qdash/api/services/agent/chat/turn_runs.py`;
 browser reload recovery lives in `ui/src/lib/agentChat/agentTurnStore.ts`.
 
-Run `mise run ci-agent-runtime` and the affected API and UI chat tests. Cover disconnect, reattach,
+Run `mise exec -- ./scripts/ci.sh ci-agent-runtime` and the affected API and UI chat tests. Cover disconnect, reattach,
 late cancellation, reload, branch sharing, tool arguments, and final-response parity.

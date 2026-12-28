@@ -77,7 +77,7 @@ parsing the sources of `qdash_qubex/tasks/`, and writes the emulator's catalog i
 rename, or change a task, regenerate the catalogs from the repository root:
 
 ```bash
-mise run generate-task-catalog
+mise exec -- ./scripts/generate.sh generate-task-catalog
 ```
 
 To add a task category, create its package under `tasks/` and list its tasks in
@@ -93,7 +93,7 @@ mise exec -- uv run --no-sync ruff check plugins/qdash-qubex
 mise exec -- sh -c 'cd plugins/qdash-qubex && uv run --project ../.. ty check src tests'
 ```
 
-`mise run test`, `mise run ci-test`, and `mise run ci-typecheck` include these tests and the type
+`mise run test`, `mise exec -- ./scripts/ci.sh ci-test`, and `mise exec -- ./scripts/ci.sh ci-typecheck` include these tests and the type
 check.
 The tests replace Prefect with the same stub as the QDash tests, and the test modules import
 each other by file name, for example `from test_base import ConcreteQubexTask`.
