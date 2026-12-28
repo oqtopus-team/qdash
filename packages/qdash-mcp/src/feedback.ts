@@ -12,8 +12,8 @@ export {
   feedbackByEnv,
 } from "@oqtopus-team/pi-qdash/extensions/lib/forum/agent-feedback.ts";
 
+import { REPORTED_VERSION } from "./metadata.ts";
 import type { SessionContext } from "./telemetry.ts";
-import { QDASH_MCP_VERSION } from "./version.ts";
 
 /** Most feedback calls one MCP server instance sends to QDash. */
 export const MAX_FEEDBACK_CALLS = 3;
@@ -53,7 +53,7 @@ export function createFeedbackSession(
     source() {
       const client = clientVersion();
       const clientName = client?.version ? `${client.name}/${client.version}` : client?.name;
-      return { ...(clientName ? { clientName } : {}), mcpVersion: QDASH_MCP_VERSION };
+      return { ...(clientName ? { clientName } : {}), mcpVersion: REPORTED_VERSION };
     },
   };
 }

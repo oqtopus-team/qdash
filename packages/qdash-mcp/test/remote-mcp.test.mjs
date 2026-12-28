@@ -75,6 +75,8 @@ function fakeQDash(req, res) {
   const url = new URL(req.url, "http://qdash.test");
   const authorization = req.headers.authorization ?? null;
   const project = req.headers["x-project-id"] ?? null;
+  // Usage reports arrive whenever they are flushed (usage.test.mjs); they are no tool's request.
+  if (url.pathname === "/mcp-usage/events") return void res.writeHead(204).end();
   upstreamRequests.push({ method: req.method, path: url.pathname, authorization, project });
   const user = USERS[(authorization ?? "").replace(/^Bearer /, "")];
   const json = (status, body) => {

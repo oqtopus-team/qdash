@@ -11,7 +11,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./embedded-skills": "./src/embedded-skills.ts",
-    "./stdio": "./src/stdio.ts"
+    "./stdio": "./src/stdio.ts",
+    "./version": "./src/version.ts"
   },
   "engines": {
     "bun": ">=1.4.0"

@@ -14506,6 +14506,279 @@
         }
       }
     },
+    "/mcp-usage/events": {
+      "post": {
+        "tags": [
+          "mcp-usage"
+        ],
+        "summary": "Record MCP tool calls",
+        "description": "Add finished MCP tool calls to the active project's hourly usage counts.\n\nThe MCP server reports them. QDash keeps counts only, and not who made the calls.",
+        "operationId": "recordMcpUsageEvents",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpUsageEventsCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/mcp-usage/summary": {
+      "get": {
+        "tags": [
+          "mcp-usage"
+        ],
+        "summary": "Summarize MCP tool usage",
+        "description": "Rank the active project's MCP tools by errors, truncation, size, or calls.\n\nOnly project owners may read it. Calls are counted per hour and kept for 90 days.",
+        "operationId": "getMcpUsageSummary",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 90,
+              "minimum": 1,
+              "description": "Days before until that the window covers, unless since is given",
+              "default": 7,
+              "title": "Days"
+            },
+            "description": "Days before until that the window covers, unless since is given"
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Start of the window; without an offset, in UTC",
+              "title": "Since"
+            },
+            "description": "Start of the window; without an offset, in UTC"
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "End of the window, exclusive; now when omitted",
+              "title": "Until"
+            },
+            "description": "End of the window, exclusive; now when omitted"
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "all",
+                "mcp",
+                "code_mode"
+              ],
+              "type": "string",
+              "description": "Only calls of the client (mcp), or only those of scripts (code_mode)",
+              "default": "all",
+              "title": "Source"
+            },
+            "description": "Only calls of the client (mcp), or only those of scripts (code_mode)"
+          },
+          {
+            "name": "mcp_version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only calls of this server version",
+              "title": "Mcp Version"
+            },
+            "description": "Only calls of this server version"
+          },
+          {
+            "name": "tool",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^(?:qdash_[a-z][a-z0-9_]{0,57}|\\(refused\\))$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only calls of this tool",
+              "title": "Tool"
+            },
+            "description": "Only calls of this tool"
+          },
+          {
+            "name": "sort_by",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "errors",
+                "truncation",
+                "oversized",
+                "calls",
+                "max_response_bytes"
+              ],
+              "type": "string",
+              "description": "Count or size that ranks the items, largest first",
+              "default": "errors",
+              "title": "Sort By"
+            },
+            "description": "Count or size that ranks the items, largest first"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "Max items to return",
+              "default": 50,
+              "title": "Limit"
+            },
+            "description": "Max items to return"
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpUsageSummaryResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "since is not before until",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The user does not own the project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/tags": {
       "get": {
         "tags": [
@@ -24819,6 +25092,22 @@
             "type": "array",
             "title": "Related Tools",
             "description": "Names of the tools involved"
+          },
+          "mcp_versions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Mcp Versions",
+            "description": "Versions of the QDash MCP server that reported it"
+          },
+          "client_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Client Names",
+            "description": "Agent clients that reported it"
           },
           "linked_issue_url": {
             "anyOf": [
@@ -42015,6 +42304,480 @@
         ],
         "title": "MarkNotificationsReadResponse",
         "description": "Number of notifications that changed to read."
+      },
+      "McpUsageEvent": {
+        "properties": {
+          "tool": {
+            "type": "string",
+            "pattern": "^(?:qdash_[a-z][a-z0-9_]{0,57}|\\(refused\\))$",
+            "title": "Tool",
+            "description": "Name of the QDash tool, or (refused) for a name the server does not offer"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "mcp",
+              "code_mode"
+            ],
+            "title": "Source",
+            "description": "mcp for a call of the client, code_mode for one of a qdash_execute script"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "error"
+            ],
+            "title": "Outcome",
+            "description": "Whether the call succeeded"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "unknown_tool",
+                  "validation_error",
+                  "unauthorized",
+                  "forbidden",
+                  "not_found",
+                  "rate_limited",
+                  "timeout",
+                  "cancelled",
+                  "not_approved",
+                  "code_mode_limit",
+                  "script_error",
+                  "upstream_error",
+                  "internal_error"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code",
+            "description": "Category of the failure: required for error, None for ok"
+          },
+          "duration_ms": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Duration Ms",
+            "description": "How long the call took, in milliseconds"
+          },
+          "response_bytes": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Response Bytes",
+            "description": "UTF-8 size of the serialized result"
+          },
+          "truncated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Truncated",
+            "description": "Whether the result left data out; None when unknown"
+          },
+          "retry_count": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Retry Count",
+            "description": "Failed calls of the same tool in a row right before this one",
+            "default": 0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "tool",
+          "source",
+          "outcome",
+          "duration_ms",
+          "response_bytes"
+        ],
+        "title": "McpUsageEvent",
+        "description": "One finished tool call: never its arguments, result, script, user, or error text.\n\nA failed call returned no data, so truncated must be None for it."
+      },
+      "McpUsageEventsCreate": {
+        "properties": {
+          "mcp_version": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^(?:dev|unknown|v?(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?)$",
+            "title": "Mcp Version",
+            "description": "Version of the QDash MCP server: a release, dev, or unknown"
+          },
+          "client_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Name",
+            "description": "Product name of the MCP client, perhaps with its version, such as codex or claude-code/2.1. Any other text is not stored; None when unknown."
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/McpUsageEvent"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Events",
+            "description": "The calls, counted in the hour QDash receives them"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "mcp_version",
+          "events"
+        ],
+        "title": "McpUsageEventsCreate",
+        "description": "Tool calls one MCP server instance reports."
+      },
+      "McpUsageItem": {
+        "properties": {
+          "call_count": {
+            "type": "integer",
+            "title": "Call Count",
+            "description": "Calls"
+          },
+          "error_count": {
+            "type": "integer",
+            "title": "Error Count",
+            "description": "Failed calls, of call_count"
+          },
+          "error_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "unknown_tool",
+                "validation_error",
+                "unauthorized",
+                "forbidden",
+                "not_found",
+                "rate_limited",
+                "timeout",
+                "cancelled",
+                "not_approved",
+                "code_mode_limit",
+                "script_error",
+                "upstream_error",
+                "internal_error"
+              ]
+            },
+            "type": "object",
+            "title": "Error Counts",
+            "description": "Failed calls by category; a category without one is left out"
+          },
+          "truncated_count": {
+            "type": "integer",
+            "title": "Truncated Count",
+            "description": "Calls whose result left data out, of truncation_known_count"
+          },
+          "truncation_known_count": {
+            "type": "integer",
+            "title": "Truncation Known Count",
+            "description": "Calls known to have left data out or not; failed calls are not"
+          },
+          "oversized_count": {
+            "type": "integer",
+            "title": "Oversized Count",
+            "description": "Calls with a result of oversized_threshold_bytes or more, of call_count"
+          },
+          "retry_count": {
+            "type": "integer",
+            "title": "Retry Count",
+            "description": "Calls right after a failed call of the same tool in their session, of call_count. Calls to a server without sessions never count as retries."
+          },
+          "avg_duration_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Duration Ms",
+            "description": "Mean duration; None without calls"
+          },
+          "max_duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Duration Ms",
+            "description": "Longest call; None without calls"
+          },
+          "avg_response_bytes": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Response Bytes",
+            "description": "Mean size of the results; None without calls"
+          },
+          "max_response_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Response Bytes",
+            "description": "Largest result; None without calls"
+          },
+          "tool": {
+            "type": "string",
+            "title": "Tool",
+            "description": "Name of the tool, or (refused) for names the server does not offer"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "mcp",
+              "code_mode"
+            ],
+            "title": "Source",
+            "description": "mcp for calls of the client, code_mode for those of a qdash_execute script, which happen within that tool's own mcp call"
+          },
+          "mcp_version": {
+            "type": "string",
+            "title": "Mcp Version",
+            "description": "Version of the QDash MCP server"
+          },
+          "client_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Client Names",
+            "description": "Clients that made the calls, in alphabetical order, at most 20"
+          }
+        },
+        "type": "object",
+        "required": [
+          "call_count",
+          "error_count",
+          "error_counts",
+          "truncated_count",
+          "truncation_known_count",
+          "oversized_count",
+          "retry_count",
+          "avg_duration_ms",
+          "max_duration_ms",
+          "avg_response_bytes",
+          "max_response_bytes",
+          "tool",
+          "source",
+          "mcp_version",
+          "client_names"
+        ],
+        "title": "McpUsageItem",
+        "description": "Counts of one tool's calls from one source to one server version."
+      },
+      "McpUsageSummaryResponse": {
+        "properties": {
+          "window_start": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Window Start",
+            "description": "Start of the window, moved back to the full hour that calls count in"
+          },
+          "window_end": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Window End",
+            "description": "End of the window, moved on to the full hour or, before that, now"
+          },
+          "oversized_threshold_bytes": {
+            "type": "integer",
+            "title": "Oversized Threshold Bytes",
+            "description": "Size from which a result counts as oversized"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/McpUsageTotals",
+            "description": "Every call in the window that passes the filters"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/McpUsageItem"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "Calls by tool, source, and version, ranked"
+          },
+          "total_items": {
+            "type": "integer",
+            "title": "Total Items",
+            "description": "Items before limit was applied"
+          },
+          "has_more": {
+            "type": "boolean",
+            "title": "Has More",
+            "description": "Whether limit left items out"
+          }
+        },
+        "type": "object",
+        "required": [
+          "window_start",
+          "window_end",
+          "oversized_threshold_bytes",
+          "totals",
+          "items",
+          "total_items",
+          "has_more"
+        ],
+        "title": "McpUsageSummaryResponse",
+        "description": "What the MCP tool calls of a project looked like in a window."
+      },
+      "McpUsageTotals": {
+        "properties": {
+          "call_count": {
+            "type": "integer",
+            "title": "Call Count",
+            "description": "Calls"
+          },
+          "error_count": {
+            "type": "integer",
+            "title": "Error Count",
+            "description": "Failed calls, of call_count"
+          },
+          "error_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "unknown_tool",
+                "validation_error",
+                "unauthorized",
+                "forbidden",
+                "not_found",
+                "rate_limited",
+                "timeout",
+                "cancelled",
+                "not_approved",
+                "code_mode_limit",
+                "script_error",
+                "upstream_error",
+                "internal_error"
+              ]
+            },
+            "type": "object",
+            "title": "Error Counts",
+            "description": "Failed calls by category; a category without one is left out"
+          },
+          "truncated_count": {
+            "type": "integer",
+            "title": "Truncated Count",
+            "description": "Calls whose result left data out, of truncation_known_count"
+          },
+          "truncation_known_count": {
+            "type": "integer",
+            "title": "Truncation Known Count",
+            "description": "Calls known to have left data out or not; failed calls are not"
+          },
+          "oversized_count": {
+            "type": "integer",
+            "title": "Oversized Count",
+            "description": "Calls with a result of oversized_threshold_bytes or more, of call_count"
+          },
+          "retry_count": {
+            "type": "integer",
+            "title": "Retry Count",
+            "description": "Calls right after a failed call of the same tool in their session, of call_count. Calls to a server without sessions never count as retries."
+          },
+          "avg_duration_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Duration Ms",
+            "description": "Mean duration; None without calls"
+          },
+          "max_duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Duration Ms",
+            "description": "Longest call; None without calls"
+          },
+          "avg_response_bytes": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avg Response Bytes",
+            "description": "Mean size of the results; None without calls"
+          },
+          "max_response_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Response Bytes",
+            "description": "Largest result; None without calls"
+          }
+        },
+        "type": "object",
+        "required": [
+          "call_count",
+          "error_count",
+          "error_counts",
+          "truncated_count",
+          "truncation_known_count",
+          "oversized_count",
+          "retry_count",
+          "avg_duration_ms",
+          "max_duration_ms",
+          "avg_response_bytes",
+          "max_response_bytes"
+        ],
+        "title": "McpUsageTotals",
+        "description": "Counts of tool calls. call_count is the denominator of each count but truncated_count."
       },
       "MeasError": {
         "properties": {

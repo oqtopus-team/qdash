@@ -60,6 +60,7 @@ from qdash.api.dependencies.forum import (
     get_forum_service,
     get_notification_service,
 )
+from qdash.api.dependencies.mcp_usage import get_mcp_usage_service
 from qdash.api.dependencies.metrics import (
     get_dashboard_bundle_service,
     get_dashboard_service,
@@ -163,6 +164,7 @@ __all__ = [
     "get_forum_service",
     "get_knowledge_draft_store",
     "get_manual_update_service",
+    "get_mcp_usage_service",
     "get_membership_repository",
     "get_metric_script_repository",
     "get_metric_script_service",

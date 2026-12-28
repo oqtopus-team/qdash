@@ -20,6 +20,7 @@ import { ExecutionClient } from "./api/resources/execution/client/Client.js";
 import { FileClient } from "./api/resources/file/client/Client.js";
 import { FlowClient } from "./api/resources/flow/client/Client.js";
 import { ForumClient } from "./api/resources/forum/client/Client.js";
+import { McpUsageClient } from "./api/resources/mcpUsage/client/Client.js";
 import { MetricScriptClient } from "./api/resources/metricScript/client/Client.js";
 import { MetricsClient } from "./api/resources/metrics/client/Client.js";
 import { NotificationClient } from "./api/resources/notification/client/Client.js";
@@ -61,6 +62,7 @@ export class QDashApiClient {
     protected _taskResult: TaskResultClient | undefined;
     protected _evaluation: EvaluationClient | undefined;
     protected _forum: ForumClient | undefined;
+    protected _mcpUsage: McpUsageClient | undefined;
     protected _tag: TagClient | undefined;
     protected _deviceTopology: DeviceTopologyClient | undefined;
     protected _backend: BackendClient | undefined;
@@ -145,6 +147,10 @@ export class QDashApiClient {
 
     public get forum(): ForumClient {
         return (this._forum ??= new ForumClient(this._options));
+    }
+
+    public get mcpUsage(): McpUsageClient {
+        return (this._mcpUsage ??= new McpUsageClient(this._options));
     }
 
     public get tag(): TagClient {

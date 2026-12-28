@@ -43,6 +43,16 @@ class AgentFeedbackSummary(UniversalBaseModel):
     Names of the tools involved
     """
 
+    mcp_versions: typing.Optional[typing.List[str]] = pydantic.Field(default=None)
+    """
+    Versions of the QDash MCP server that reported it
+    """
+
+    client_names: typing.Optional[typing.List[str]] = pydantic.Field(default=None)
+    """
+    Agent clients that reported it
+    """
+
     linked_issue_url: typing.Optional[str] = pydantic.Field(default=None)
     """
     Issue that tracks it

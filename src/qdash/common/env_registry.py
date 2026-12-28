@@ -160,8 +160,8 @@ def _specs() -> tuple[EnvVarSpec, ...]:
           description="0 or false leaves out qdash_give_feedback and refuses agent feedback, "
           "whatever mode a user chose"),
         s("QDASH_MCP_TELEMETRY", "public", ("mcp", "agent-runtime"), default="1", kind="bool",
-          description="0 or false logs no JSON line per MCP tool call, and adds no recent tool "
-          "calls to agent feedback"),
+          description="0 or false logs no JSON line per MCP tool call, counts none in the "
+          "project's MCP usage, and adds no recent tool calls to agent feedback"),
         s("QDASH_WEB_URL", "public", ("mcp", "agent-runtime"), kind="url",
           description="QDash web UI address for links in MCP tool results"),
         s("API_CORS_ORIGINS", "api", ("api",), description="Allowed CORS origins"),

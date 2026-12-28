@@ -14,6 +14,7 @@ from qdash.dbmodel.hardware.coupling import CouplingDocument
 from qdash.dbmodel.hardware.qubit import QubitDocument
 from qdash.dbmodel.provenance.provenance import ParameterVersionDocument
 from qdash.dbmodel.workspace.forum import ForumPostDocument
+from qdash.dbmodel.workspace.mcp_usage import McpToolUsageBucketDocument
 
 if TYPE_CHECKING:
     from qdash.dbmodel.odm import Document
@@ -38,6 +39,7 @@ def _specs(model: type[Document]) -> dict[tuple[tuple[str, int], ...], dict[str,
         (TaskResultHistoryDocument, (("project_id", 1), ("start_at", -1))),
         (ExecutionHistoryDocument, (("project_id", 1), ("start_at", -1))),
         (ParameterVersionDocument, (("project_id", 1), ("valid_from", -1))),
+        (McpToolUsageBucketDocument, (("project_id", 1), ("bucket_start", 1))),
         (ParameterVersionDocument, (("project_id", 1), ("valid_until", 1), ("valid_from", -1))),
     ],
 )
@@ -73,6 +75,14 @@ def test_one_unresolved_thread_per_agent_feedback_problem() -> None:
     spec = _specs(ForumPostDocument)[key]
     assert spec["unique"] is True
     assert spec["partialFilterExpression"] == {"agent_feedback_key": {"$type": "string"}}
+
+
+def test_one_mcp_usage_bucket_per_key_kept_for_ninety_days() -> None:
+    specs = _specs(McpToolUsageBucketDocument)
+    fields = ("project_id", "bucket_start", "tool", "source", "mcp_version", "client_name")
+
+    assert specs[tuple((field, 1) for field in fields)]["unique"] is True
+    assert specs[(("bucket_start", 1),)]["expireAfterSeconds"] == 7_776_000
 
 
 def test_stale_metric_index_without_project_is_gone() -> None:

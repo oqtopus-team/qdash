@@ -25,6 +25,7 @@ from .execution.client import AsyncExecutionClient, ExecutionClient
 from .file.client import AsyncFileClient, FileClient
 from .flow.client import AsyncFlowClient, FlowClient
 from .forum.client import AsyncForumClient, ForumClient
+from .mcp_usage.client import AsyncMcpUsageClient, McpUsageClient
 from .metric_script.client import AsyncMetricScriptClient, MetricScriptClient
 from .metrics.client import AsyncMetricsClient, MetricsClient
 from .notification.client import AsyncNotificationClient, NotificationClient
@@ -135,6 +136,7 @@ class QDashApi:
         self.task_result = TaskResultClient(client_wrapper=self._client_wrapper)
         self.evaluation = EvaluationClient(client_wrapper=self._client_wrapper)
         self.forum = ForumClient(client_wrapper=self._client_wrapper)
+        self.mcp_usage = McpUsageClient(client_wrapper=self._client_wrapper)
         self.tag = TagClient(client_wrapper=self._client_wrapper)
         self.device_topology = DeviceTopologyClient(client_wrapper=self._client_wrapper)
         self.backend = BackendClient(client_wrapper=self._client_wrapper)
@@ -270,6 +272,7 @@ class AsyncQDashApi:
         self.task_result = AsyncTaskResultClient(client_wrapper=self._client_wrapper)
         self.evaluation = AsyncEvaluationClient(client_wrapper=self._client_wrapper)
         self.forum = AsyncForumClient(client_wrapper=self._client_wrapper)
+        self.mcp_usage = AsyncMcpUsageClient(client_wrapper=self._client_wrapper)
         self.tag = AsyncTagClient(client_wrapper=self._client_wrapper)
         self.device_topology = AsyncDeviceTopologyClient(client_wrapper=self._client_wrapper)
         self.backend = AsyncBackendClient(client_wrapper=self._client_wrapper)

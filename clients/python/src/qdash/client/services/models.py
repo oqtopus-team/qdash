@@ -783,6 +783,14 @@ class AgentFeedbackSummary(BaseModel):
     """
     Names of the tools involved
     """
+    mcp_versions: Annotated[list[str] | None, Field(title="Mcp Versions")] = None
+    """
+    Versions of the QDash MCP server that reported it
+    """
+    client_names: Annotated[list[str] | None, Field(title="Client Names")] = None
+    """
+    Agent clients that reported it
+    """
     linked_issue_url: Annotated[str | None, Field(title="Linked Issue Url")] = None
     """
     Issue that tracks it
@@ -5026,6 +5034,265 @@ class MarkNotificationsReadResponse(BaseModel):
     updated: Annotated[int, Field(title="Updated")]
 
 
+class Source2(StrEnum):
+    """
+    mcp for a call of the client, code_mode for one of a qdash_execute script
+    """
+
+    mcp = "mcp"
+    code_mode = "code_mode"
+
+
+class McpUsageEvent(BaseModel):
+    """
+    One finished tool call: never its arguments, result, script, user, or error text.
+
+    A failed call returned no data, so truncated must be None for it.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    tool: Annotated[
+        str,
+        Field(pattern="^(?:qdash_[a-z][a-z0-9_]{0,57}|\\(refused\\))$", title="Tool"),
+    ]
+    """
+    Name of the QDash tool, or (refused) for a name the server does not offer
+    """
+    source: Annotated[Source2, Field(title="Source")]
+    """
+    mcp for a call of the client, code_mode for one of a qdash_execute script
+    """
+    outcome: Annotated[Outcome, Field(title="Outcome")]
+    """
+    Whether the call succeeded
+    """
+    error_code: Annotated[ErrorCode | None, Field(title="Error Code")] = None
+    """
+    Category of the failure: required for error, None for ok
+    """
+    duration_ms: Annotated[int, Field(ge=0, le=2147483647, title="Duration Ms")]
+    """
+    How long the call took, in milliseconds
+    """
+    response_bytes: Annotated[int, Field(ge=0, le=2147483647, title="Response Bytes")]
+    """
+    UTF-8 size of the serialized result
+    """
+    truncated: Annotated[bool | None, Field(title="Truncated")] = None
+    """
+    Whether the result left data out; None when unknown
+    """
+    retry_count: Annotated[int, Field(ge=0, le=2147483647, title="Retry Count")] = 0
+    """
+    Failed calls of the same tool in a row right before this one
+    """
+
+
+class ClientName1(RootModel[str]):
+    root: Annotated[str, Field(max_length=128, title="Client Name")]
+    """
+    Product name of the MCP client, perhaps with its version, such as codex or claude-code/2.1. Any other text is not stored; None when unknown.
+    """
+
+
+class McpUsageEventsCreate(BaseModel):
+    """
+    Tool calls one MCP server instance reports.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    mcp_version: Annotated[
+        str,
+        Field(
+            max_length=64,
+            pattern="^(?:dev|unknown|v?(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?)$",
+            title="Mcp Version",
+        ),
+    ]
+    """
+    Version of the QDash MCP server: a release, dev, or unknown
+    """
+    client_name: Annotated[ClientName1 | None, Field(title="Client Name")] = None
+    """
+    Product name of the MCP client, perhaps with its version, such as codex or claude-code/2.1. Any other text is not stored; None when unknown.
+    """
+    events: Annotated[list[McpUsageEvent], Field(max_length=100, min_length=1, title="Events")]
+    """
+    The calls, counted in the hour QDash receives them
+    """
+
+
+class Source3(StrEnum):
+    """
+    mcp for calls of the client, code_mode for those of a qdash_execute script, which happen within that tool's own mcp call
+    """
+
+    mcp = "mcp"
+    code_mode = "code_mode"
+
+
+class McpUsageItem(BaseModel):
+    """
+    Counts of one tool's calls from one source to one server version.
+    """
+
+    call_count: Annotated[int, Field(title="Call Count")]
+    """
+    Calls
+    """
+    error_count: Annotated[int, Field(title="Error Count")]
+    """
+    Failed calls, of call_count
+    """
+    error_counts: Annotated[
+        dict[
+            Literal[
+                "unknown_tool",
+                "validation_error",
+                "unauthorized",
+                "forbidden",
+                "not_found",
+                "rate_limited",
+                "timeout",
+                "cancelled",
+                "not_approved",
+                "code_mode_limit",
+                "script_error",
+                "upstream_error",
+                "internal_error",
+            ],
+            int,
+        ],
+        Field(title="Error Counts"),
+    ]
+    """
+    Failed calls by category; a category without one is left out
+    """
+    truncated_count: Annotated[int, Field(title="Truncated Count")]
+    """
+    Calls whose result left data out, of truncation_known_count
+    """
+    truncation_known_count: Annotated[int, Field(title="Truncation Known Count")]
+    """
+    Calls known to have left data out or not; failed calls are not
+    """
+    oversized_count: Annotated[int, Field(title="Oversized Count")]
+    """
+    Calls with a result of oversized_threshold_bytes or more, of call_count
+    """
+    retry_count: Annotated[int, Field(title="Retry Count")]
+    """
+    Calls right after a failed call of the same tool in their session, of call_count. Calls to a server without sessions never count as retries.
+    """
+    avg_duration_ms: Annotated[float | None, Field(title="Avg Duration Ms")]
+    """
+    Mean duration; None without calls
+    """
+    max_duration_ms: Annotated[int | None, Field(title="Max Duration Ms")]
+    """
+    Longest call; None without calls
+    """
+    avg_response_bytes: Annotated[float | None, Field(title="Avg Response Bytes")]
+    """
+    Mean size of the results; None without calls
+    """
+    max_response_bytes: Annotated[int | None, Field(title="Max Response Bytes")]
+    """
+    Largest result; None without calls
+    """
+    tool: Annotated[str, Field(title="Tool")]
+    """
+    Name of the tool, or (refused) for names the server does not offer
+    """
+    source: Annotated[Source3, Field(title="Source")]
+    """
+    mcp for calls of the client, code_mode for those of a qdash_execute script, which happen within that tool's own mcp call
+    """
+    mcp_version: Annotated[str, Field(title="Mcp Version")]
+    """
+    Version of the QDash MCP server
+    """
+    client_names: Annotated[list[str], Field(title="Client Names")]
+    """
+    Clients that made the calls, in alphabetical order, at most 20
+    """
+
+
+class McpUsageTotals(BaseModel):
+    """
+    Counts of tool calls. call_count is the denominator of each count but truncated_count.
+    """
+
+    call_count: Annotated[int, Field(title="Call Count")]
+    """
+    Calls
+    """
+    error_count: Annotated[int, Field(title="Error Count")]
+    """
+    Failed calls, of call_count
+    """
+    error_counts: Annotated[
+        dict[
+            Literal[
+                "unknown_tool",
+                "validation_error",
+                "unauthorized",
+                "forbidden",
+                "not_found",
+                "rate_limited",
+                "timeout",
+                "cancelled",
+                "not_approved",
+                "code_mode_limit",
+                "script_error",
+                "upstream_error",
+                "internal_error",
+            ],
+            int,
+        ],
+        Field(title="Error Counts"),
+    ]
+    """
+    Failed calls by category; a category without one is left out
+    """
+    truncated_count: Annotated[int, Field(title="Truncated Count")]
+    """
+    Calls whose result left data out, of truncation_known_count
+    """
+    truncation_known_count: Annotated[int, Field(title="Truncation Known Count")]
+    """
+    Calls known to have left data out or not; failed calls are not
+    """
+    oversized_count: Annotated[int, Field(title="Oversized Count")]
+    """
+    Calls with a result of oversized_threshold_bytes or more, of call_count
+    """
+    retry_count: Annotated[int, Field(title="Retry Count")]
+    """
+    Calls right after a failed call of the same tool in their session, of call_count. Calls to a server without sessions never count as retries.
+    """
+    avg_duration_ms: Annotated[float | None, Field(title="Avg Duration Ms")]
+    """
+    Mean duration; None without calls
+    """
+    max_duration_ms: Annotated[int | None, Field(title="Max Duration Ms")]
+    """
+    Longest call; None without calls
+    """
+    avg_response_bytes: Annotated[float | None, Field(title="Avg Response Bytes")]
+    """
+    Mean size of the results; None without calls
+    """
+    max_response_bytes: Annotated[int | None, Field(title="Max Response Bytes")]
+    """
+    Largest result; None without calls
+    """
+
+
 class MeasError(BaseModel):
     """
     Measurement error of the qubit.
@@ -5069,12 +5336,12 @@ class MetricHeatmapResponse(BaseModel):
     unit: Annotated[str | None, Field(title="Unit")] = None
 
 
-class Source2Enum(StrEnum):
+class Source4Enum(StrEnum):
     database = "database"
 
 
-class Source2(RootModel[Source2Enum | None]):
-    root: Annotated[Source2Enum | None, Field(title="Source")] = None
+class Source4(RootModel[Source4Enum | None]):
+    root: Annotated[Source4Enum | None, Field(title="Source")] = None
 
 
 class InputParameters(BaseModel):
@@ -5087,7 +5354,7 @@ class InputParameters(BaseModel):
     )
     parameter_name: Annotated[str, Field(title="Parameter Name")] = ""
     qid_role: Annotated[str, Field(title="Qid Role")] = ""
-    source: Annotated[Source2 | None, Field(title="Source")] = None
+    source: Annotated[Source4 | None, Field(title="Source")] = None
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
@@ -5101,12 +5368,12 @@ class InputParameters(BaseModel):
     ui_group_collapsed: Annotated[bool, Field(title="Ui Group Collapsed")] = False
 
 
-class Source3Enum(StrEnum):
+class Source5Enum(StrEnum):
     database = "database"
 
 
-class Source3(RootModel[Source3Enum | None]):
-    root: Annotated[Source3Enum | None, Field(title="Source")] = None
+class Source5(RootModel[Source5Enum | None]):
+    root: Annotated[Source5Enum | None, Field(title="Source")] = None
 
 
 class DatabaseUpdate(BaseModel):
@@ -5130,7 +5397,7 @@ class OutputParameters(BaseModel):
     )
     parameter_name: Annotated[str, Field(title="Parameter Name")] = ""
     qid_role: Annotated[str, Field(title="Qid Role")] = ""
-    source: Annotated[Source3 | None, Field(title="Source")] = None
+    source: Annotated[Source5 | None, Field(title="Source")] = None
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
@@ -5231,7 +5498,7 @@ class MetricScriptCatalogResponse(BaseModel):
     coupling_metrics: Annotated[list[MetricCatalogEntry], Field(title="Coupling Metrics")]
 
 
-class Source4(RootModel[str]):
+class Source6(RootModel[str]):
     root: Annotated[str, Field(max_length=262144, title="Source")]
     """
     Python source (≤ 256 KiB)
@@ -5253,7 +5520,7 @@ class MetricScriptCreateRequest(BaseModel):
     name: Annotated[str, Field(max_length=120, min_length=1, title="Name")]
     description: Annotated[str, Field(max_length=2000, title="Description")] = ""
     visibility: Annotated[Visibility2, Field(title="Visibility")] = Visibility2.private
-    source: Annotated[Source4 | None, Field(title="Source")] = None
+    source: Annotated[Source6 | None, Field(title="Source")] = None
     """
     Python source (≤ 256 KiB)
     """
@@ -5316,7 +5583,7 @@ class Description3(RootModel[str]):
     root: Annotated[str, Field(max_length=2000, title="Description")]
 
 
-class Source5(RootModel[str]):
+class Source7(RootModel[str]):
     root: Annotated[str, Field(max_length=262144, title="Source")]
 
 
@@ -5335,7 +5602,7 @@ class MetricScriptUpdateRequest(BaseModel):
     name: Annotated[Name3 | None, Field(title="Name")] = None
     description: Annotated[Description3 | None, Field(title="Description")] = None
     visibility: Annotated[Visibility2 | None, Field(title="Visibility")] = None
-    source: Annotated[Source5 | None, Field(title="Source")] = None
+    source: Annotated[Source7 | None, Field(title="Source")] = None
     expected_revision: Annotated[ExpectedRevision | None, Field(title="Expected Revision")] = None
     """
     Reject with 409 unless the script is still at this revision
@@ -5492,12 +5759,12 @@ class MoveFlowResponse(BaseModel):
     """
 
 
-class Source6Enum(StrEnum):
+class Source8Enum(StrEnum):
     database = "database"
 
 
-class Source6(RootModel[Source6Enum | None]):
-    root: Annotated[Source6Enum | None, Field(title="Source")] = None
+class Source8(RootModel[Source8Enum | None]):
+    root: Annotated[Source8Enum | None, Field(title="Source")] = None
 
 
 class InputParameters1(BaseModel):
@@ -5510,7 +5777,7 @@ class InputParameters1(BaseModel):
     )
     parameter_name: Annotated[str, Field(title="Parameter Name")] = ""
     qid_role: Annotated[str, Field(title="Qid Role")] = ""
-    source: Annotated[Source6 | None, Field(title="Source")] = None
+    source: Annotated[Source8 | None, Field(title="Source")] = None
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
@@ -5524,12 +5791,12 @@ class InputParameters1(BaseModel):
     ui_group_collapsed: Annotated[bool, Field(title="Ui Group Collapsed")] = False
 
 
-class Source7Enum(StrEnum):
+class Source9Enum(StrEnum):
     database = "database"
 
 
-class Source7(RootModel[Source7Enum | None]):
-    root: Annotated[Source7Enum | None, Field(title="Source")] = None
+class Source9(RootModel[Source9Enum | None]):
+    root: Annotated[Source9Enum | None, Field(title="Source")] = None
 
 
 class OutputParameters1(BaseModel):
@@ -5542,7 +5809,7 @@ class OutputParameters1(BaseModel):
     )
     parameter_name: Annotated[str, Field(title="Parameter Name")] = ""
     qid_role: Annotated[str, Field(title="Qid Role")] = ""
-    source: Annotated[Source7 | None, Field(title="Source")] = None
+    source: Annotated[Source9 | None, Field(title="Source")] = None
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
@@ -5758,12 +6025,12 @@ class ParameterDiffResponse(BaseModel):
     delta_percent: Annotated[float | None, Field(title="Delta Percent")] = None
 
 
-class Source8Enum(StrEnum):
+class Source10Enum(StrEnum):
     database = "database"
 
 
-class Source8(RootModel[Source8Enum | None]):
-    root: Annotated[Source8Enum | None, Field(title="Source")] = None
+class Source10(RootModel[Source10Enum | None]):
+    root: Annotated[Source10Enum | None, Field(title="Source")] = None
 
 
 class ParameterModel(BaseModel):
@@ -5794,7 +6061,7 @@ class ParameterModel(BaseModel):
 
     parameter_name: Annotated[str, Field(title="Parameter Name")] = ""
     qid_role: Annotated[str, Field(title="Qid Role")] = ""
-    source: Annotated[Source8 | None, Field(title="Source")] = None
+    source: Annotated[Source10 | None, Field(title="Source")] = None
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[float | int | None, Field(title="Value")] = 0
     value_type: Annotated[str, Field(title="Value Type")] = "float"
@@ -6517,7 +6784,7 @@ class ProjectImportRequest(BaseModel):
     """
 
 
-class Outcome1(StrEnum):
+class Outcome2(StrEnum):
     applied = "applied"
     skipped = "skipped"
     none = "none"
@@ -6535,7 +6802,7 @@ class ProjectImportResultItem(BaseModel):
     qid: Annotated[str, Field(title="Qid")] = ""
     parameter_name: Annotated[str, Field(title="Parameter Name")] = ""
     action: Annotated[Action1, Field(title="Action")]
-    outcome: Annotated[Outcome1, Field(title="Outcome")]
+    outcome: Annotated[Outcome2, Field(title="Outcome")]
     reason: Annotated[str, Field(title="Reason")] = ""
     source_value: Annotated[Any | None, Field(title="Source Value")] = None
     destination_value: Annotated[Any | None, Field(title="Destination Value")] = None
@@ -7832,7 +8099,7 @@ class StopAgentSessionRequest(BaseModel):
     """
 
 
-class Outcome2(StrEnum):
+class Outcome3(StrEnum):
     """
     stopped: this request ended the session. already_stopped: an earlier request with this key stopped it. already_ended: it had already ended another way (completed, cancelled, or expired), and this request changed nothing
     """
@@ -7907,12 +8174,12 @@ class Tag(BaseModel):
     name: Annotated[str, Field(title="Name")]
 
 
-class Source9Enum(StrEnum):
+class Source11Enum(StrEnum):
     database = "database"
 
 
-class Source9(RootModel[Source9Enum | None]):
-    root: Annotated[Source9Enum | None, Field(title="Source")] = None
+class Source11(RootModel[Source11Enum | None]):
+    root: Annotated[Source11Enum | None, Field(title="Source")] = None
 
 
 class InputParameters2(BaseModel):
@@ -7925,7 +8192,7 @@ class InputParameters2(BaseModel):
     )
     parameter_name: Annotated[str, Field(title="Parameter Name")] = ""
     qid_role: Annotated[str, Field(title="Qid Role")] = ""
-    source: Annotated[Source9 | None, Field(title="Source")] = None
+    source: Annotated[Source11 | None, Field(title="Source")] = None
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
@@ -7939,12 +8206,12 @@ class InputParameters2(BaseModel):
     ui_group_collapsed: Annotated[bool, Field(title="Ui Group Collapsed")] = False
 
 
-class Source10Enum(StrEnum):
+class Source12Enum(StrEnum):
     database = "database"
 
 
-class Source10(RootModel[Source10Enum | None]):
-    root: Annotated[Source10Enum | None, Field(title="Source")] = None
+class Source12(RootModel[Source12Enum | None]):
+    root: Annotated[Source12Enum | None, Field(title="Source")] = None
 
 
 class OutputParameters2(BaseModel):
@@ -7957,7 +8224,7 @@ class OutputParameters2(BaseModel):
     )
     parameter_name: Annotated[str, Field(title="Parameter Name")] = ""
     qid_role: Annotated[str, Field(title="Qid Role")] = ""
-    source: Annotated[Source10 | None, Field(title="Source")] = None
+    source: Annotated[Source12 | None, Field(title="Source")] = None
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
@@ -8208,12 +8475,12 @@ class TaskResponse(BaseModel):
     output_parameters: Annotated[dict[str, InputParameterModel], Field(title="Output Parameters")]
 
 
-class Source11Enum(StrEnum):
+class Source13Enum(StrEnum):
     database = "database"
 
 
-class Source11(RootModel[Source11Enum | None]):
-    root: Annotated[Source11Enum | None, Field(title="Source")] = None
+class Source13(RootModel[Source13Enum | None]):
+    root: Annotated[Source13Enum | None, Field(title="Source")] = None
 
 
 class InputParameters3(BaseModel):
@@ -8226,7 +8493,7 @@ class InputParameters3(BaseModel):
     )
     parameter_name: Annotated[str, Field(title="Parameter Name")] = ""
     qid_role: Annotated[str, Field(title="Qid Role")] = ""
-    source: Annotated[Source11 | None, Field(title="Source")] = None
+    source: Annotated[Source13 | None, Field(title="Source")] = None
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
@@ -8240,12 +8507,12 @@ class InputParameters3(BaseModel):
     ui_group_collapsed: Annotated[bool, Field(title="Ui Group Collapsed")] = False
 
 
-class Source12Enum(StrEnum):
+class Source14Enum(StrEnum):
     database = "database"
 
 
-class Source12(RootModel[Source12Enum | None]):
-    root: Annotated[Source12Enum | None, Field(title="Source")] = None
+class Source14(RootModel[Source14Enum | None]):
+    root: Annotated[Source14Enum | None, Field(title="Source")] = None
 
 
 class OutputParameters3(BaseModel):
@@ -8258,7 +8525,7 @@ class OutputParameters3(BaseModel):
     )
     parameter_name: Annotated[str, Field(title="Parameter Name")] = ""
     qid_role: Annotated[str, Field(title="Qid Role")] = ""
-    source: Annotated[Source12 | None, Field(title="Source")] = None
+    source: Annotated[Source14 | None, Field(title="Source")] = None
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
@@ -8295,12 +8562,12 @@ class TaskResultExcludeResponse(BaseModel):
     excluded_at: Annotated[AwareDatetime | None, Field(title="Excluded At")]
 
 
-class Source13Enum(StrEnum):
+class Source15Enum(StrEnum):
     database = "database"
 
 
-class Source13(RootModel[Source13Enum | None]):
-    root: Annotated[Source13Enum | None, Field(title="Source")] = None
+class Source15(RootModel[Source15Enum | None]):
+    root: Annotated[Source15Enum | None, Field(title="Source")] = None
 
 
 class InputParameters4(BaseModel):
@@ -8313,7 +8580,7 @@ class InputParameters4(BaseModel):
     )
     parameter_name: Annotated[str, Field(title="Parameter Name")] = ""
     qid_role: Annotated[str, Field(title="Qid Role")] = ""
-    source: Annotated[Source13 | None, Field(title="Source")] = None
+    source: Annotated[Source15 | None, Field(title="Source")] = None
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
@@ -8327,12 +8594,12 @@ class InputParameters4(BaseModel):
     ui_group_collapsed: Annotated[bool, Field(title="Ui Group Collapsed")] = False
 
 
-class Source14Enum(StrEnum):
+class Source16Enum(StrEnum):
     database = "database"
 
 
-class Source14(RootModel[Source14Enum | None]):
-    root: Annotated[Source14Enum | None, Field(title="Source")] = None
+class Source16(RootModel[Source16Enum | None]):
+    root: Annotated[Source16Enum | None, Field(title="Source")] = None
 
 
 class OutputParameters4(BaseModel):
@@ -8345,7 +8612,7 @@ class OutputParameters4(BaseModel):
     )
     parameter_name: Annotated[str, Field(title="Parameter Name")] = ""
     qid_role: Annotated[str, Field(title="Qid Role")] = ""
-    source: Annotated[Source14 | None, Field(title="Source")] = None
+    source: Annotated[Source16 | None, Field(title="Source")] = None
     required: Annotated[bool, Field(title="Required")] = False
     value: Annotated[Any | None, Field(title="Value")] = None
     value_type: Annotated[str, Field(title="Value Type")] = ""
@@ -8768,7 +9035,7 @@ class User(BaseModel):
     """
 
 
-class Source15(StrEnum):
+class Source17(StrEnum):
     """
     automatic (derived from the username) or custom (chosen in the picker)
     """
@@ -8782,7 +9049,7 @@ class UserAvatarResponse(BaseModel):
     The avatar the current user shows.
     """
 
-    source: Annotated[Source15, Field(title="Source")]
+    source: Annotated[Source17, Field(title="Source")]
     """
     automatic (derived from the username) or custom (chosen in the picker)
     """
@@ -11901,6 +12168,41 @@ class ListTaskResponse(BaseModel):
     tasks: Annotated[list[TaskResponse], Field(title="Tasks")]
 
 
+class McpUsageSummaryResponse(BaseModel):
+    """
+    What the MCP tool calls of a project looked like in a window.
+    """
+
+    window_start: Annotated[AwareDatetime, Field(title="Window Start")]
+    """
+    Start of the window, moved back to the full hour that calls count in
+    """
+    window_end: Annotated[AwareDatetime, Field(title="Window End")]
+    """
+    End of the window, moved on to the full hour or, before that, now
+    """
+    oversized_threshold_bytes: Annotated[int, Field(title="Oversized Threshold Bytes")]
+    """
+    Size from which a result counts as oversized
+    """
+    totals: McpUsageTotals
+    """
+    Every call in the window that passes the filters
+    """
+    items: Annotated[list[McpUsageItem], Field(title="Items")]
+    """
+    Calls by tool, source, and version, ranked
+    """
+    total_items: Annotated[int, Field(title="Total Items")]
+    """
+    Items before limit was applied
+    """
+    has_more: Annotated[bool, Field(title="Has More")]
+    """
+    Whether limit left items out
+    """
+
+
 class MemberInvite(BaseModel):
     """
     Request schema for inviting a member.
@@ -12664,7 +12966,7 @@ class StopAgentSessionResponse(BaseModel):
     What a stop request did, read back from QDash's records.
     """
 
-    outcome: Annotated[Outcome2, Field(title="Outcome")]
+    outcome: Annotated[Outcome3, Field(title="Outcome")]
     """
     stopped: this request ended the session. already_stopped: an earlier request with this key stopped it. already_ended: it had already ended another way (completed, cancelled, or expired), and this request changed nothing
     """

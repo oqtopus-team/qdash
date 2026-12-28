@@ -13,9 +13,10 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
+import { isVersion } from "@oqtopus-team/qdash-mcp/version";
+
 const PACKAGE_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
 const TARGETS = ["bun-linux-x64", "bun-linux-arm64", "bun-darwin-x64", "bun-darwin-arm64"];
-const VERSION = /^[0-9A-Za-z][0-9A-Za-z.+-]*$/;
 
 function fail(message: string): never {
   console.error(`build-binary: ${message}`);
@@ -38,7 +39,7 @@ const { values } = parseArgs({
 if (!TARGETS.includes(values.target)) {
   fail(`unsupported target ${values.target}; choose one of ${TARGETS.join(", ")}`);
 }
-if (!VERSION.test(values.version)) fail(`invalid version ${JSON.stringify(values.version)}`);
+if (!isVersion(values.version)) fail(`invalid version ${JSON.stringify(values.version)}`);
 const forMacOS = values.target.startsWith("bun-darwin-");
 if (forMacOS && process.platform !== "darwin") {
   fail(`${values.target} must be built on macOS, which signs the executable`);

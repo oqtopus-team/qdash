@@ -27,6 +27,7 @@ import { QDashConnection } from "@oqtopus-team/pi-qdash/extensions/lib/connectio
 
 import type { ServerAssets } from "./assets.ts";
 import { scrubSecrets } from "./auth.ts";
+import { cancellableFetch } from "./connection.ts";
 import { environmentSecrets, secretTrackingFetch, StdioDiagnostics } from "./diagnostics.ts";
 import { codeModeByEnv, type CodeModeOptions } from "./code-mode.ts";
 import { feedbackByEnv } from "./feedback.ts";
@@ -34,6 +35,7 @@ import { createQDashMcpServer } from "./mcp-server.ts";
 import { loadSkillResources, type SkillResources } from "./resources.ts";
 import { telemetryByEnv } from "./telemetry.ts";
 import { remoteToolCatalog } from "./tools.ts";
+import { createUsageReporter, type UsageReporter } from "./usage.ts";
 import { readOnlyByEnv } from "./write-mode.ts";
 
 export { configSecrets };
@@ -63,7 +65,8 @@ qdash-mcp serve runs the Streamable HTTP server instead; see qdash-mcp serve --h
 QDASH_MCP_FEEDBACK=0 or false leaves out qdash_give_feedback, which reports problems with QDash
 itself as Forum threads and is the only write --read-only keeps.
 
-QDASH_MCP_TELEMETRY=0 or false logs no JSON line per tool call to standard error.
+QDASH_MCP_TELEMETRY=0 or false logs no JSON line per tool call to standard error, and reports no
+calls to QDash's usage counts.
 
 Without options, QDASH_BASE_URL in the environment selects the environment; otherwise the
 default config file and profile are used.
@@ -132,7 +135,8 @@ export function parseStdioArgs(argv: readonly string[]): StdioArgs {
 
 /** The QDash connection a stdio server uses, and the values that must never be printed. */
 export interface LocalQDash {
-  connect(): Promise<QDashConnection>;
+  /** `signal`, when given, cancels every request of the connection, its sign-in included. */
+  connect(signal?: AbortSignal): Promise<QDashConnection>;
   /**
    * The values output must never show: the selected profile's token, Cloudflare Access secret,
    * and password, the environment's credentials, and every bearer token the connection has
@@ -170,12 +174,15 @@ export async function resolveLocalQDash(
   }
   const secrets = new Set([...configSecrets(config, env), ...environmentSecrets(env)]);
   const base: typeof fetch = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
-  const sessionOptions = { env, fetch: secretTrackingFetch(base, secrets) };
+  const tracked = secretTrackingFetch(base, secrets);
   const webUrl = env.QDASH_WEB_URL?.trim();
   return {
     // A connection built from the resolved config: inside the tools' connection scope,
     // pi-qdash's own loader returns the scope's connection, so it cannot be called here.
-    connect: async () => new QDashConnection(new QDash(config, sessionOptions), secrets),
+    connect: async (signal) => {
+      const fetch = signal ? cancellableFetch(tracked, signal) : tracked;
+      return new QDashConnection(new QDash(config, { env, fetch }), secrets);
+    },
     secrets,
     source: connectionSource(params, env),
     ...(webUrl ? { webUrl } : {}),
@@ -202,6 +209,8 @@ export function createQDashStdioServer(
     enableFeedback?: boolean;
     /** Log a JSON line per tool call and add recent calls to feedback (default true). */
     enableTelemetry?: boolean;
+    /** Where tool calls are reported for QDash's usage counts (default: nowhere). */
+    usage?: Pick<UsageReporter, "record">;
     /** Code Mode's limits and sandbox loader; read only with `enableCodeMode`. */
     codeMode?: CodeModeOptions;
     /** How often a wait reports that it still waits (default 15 s). */
@@ -225,6 +234,7 @@ export function createQDashStdioServer(
     log: (message) => log(scrub(message)),
     logEvent: options.logEvent ?? log,
     enableTelemetry: options.enableTelemetry !== false,
+    ...(options.usage ? { usage: options.usage } : {}),
     ...(options.waitProgressMs ? { waitProgressMs: options.waitProgressMs } : {}),
     ...(options.approvalTimeoutMs ? { approvalTimeoutMs: options.approvalTimeoutMs } : {}),
   });
@@ -276,6 +286,8 @@ export async function runStdio(argv: readonly string[], io: StdioIo): Promise<nu
   diagnostics.watch(local.secrets);
   const enableWrites = !(args.readOnly || readOnlyByEnv(io.env));
   const enableCodeMode = !args.noCodeMode && codeModeByEnv(io.env);
+  const enableTelemetry = telemetryByEnv(io.env);
+  const usage = enableTelemetry ? createUsageReporter({ connect: local.connect }) : undefined;
   const server = createQDashStdioServer(local, {
     scrub: (text) => diagnostics.scrub(text),
     log: (message) => diagnostics.write(`${message}\n`),
@@ -283,7 +295,8 @@ export async function runStdio(argv: readonly string[], io: StdioIo): Promise<nu
     enableWrites,
     enableCodeMode,
     enableFeedback: feedbackByEnv(io.env),
-    enableTelemetry: telemetryByEnv(io.env),
+    enableTelemetry,
+    ...(usage ? { usage } : {}),
     ...io.assets,
   });
   const transport = new StdioServerTransport(io.stdin, io.stdout);
@@ -305,5 +318,6 @@ export async function runStdio(argv: readonly string[], io: StdioIo): Promise<nu
       : "Code Mode off (--no-code-mode or QDASH_MCP_CODE_MODE=0)",
   );
   await closed;
+  await usage?.close();
   return 0;
 }

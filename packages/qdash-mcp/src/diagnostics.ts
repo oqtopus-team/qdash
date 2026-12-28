@@ -60,12 +60,14 @@ export class StdioDiagnostics {
 
   /**
    * Write the JSON line of a tool call (telemetry.ts). Only the client's name, the one text in it
-   * that is not the server's own, is scrubbed: a short secret such as `0` would otherwise be
-   * replaced inside its numbers.
+   * that is not the server's own, may hold a secret, and is then left out: a short secret such as
+   * `0` would otherwise be replaced inside the numbers.
    */
   writeEvent(line: string): void {
     const event = JSON.parse(line, (key, value: unknown) =>
-      key === "client_name" && typeof value === "string" ? this.scrub(value) : value,
+      key === "client_name" && typeof value === "string" && this.scrub(value) !== value
+        ? undefined
+        : value,
     ) as unknown;
     this.#stderr.write(`${JSON.stringify(event)}\n`);
   }

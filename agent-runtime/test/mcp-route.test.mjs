@@ -22,6 +22,8 @@ test(
     // A fake QDash API that knows one user token.
     const upstreamCalls = [];
     const upstream = createServer((req, res) => {
+      // The server's usage reports arrive after a response; they are no tool's request.
+      if (req.url === "/mcp-usage/events") return void res.writeHead(204).end();
       upstreamCalls.push([req.url, req.headers.authorization ?? null, req.headers["x-project-id"] ?? null]);
       const ok = req.headers.authorization === "Bearer qdash-user-token";
       res.writeHead(ok ? 200 : 401, { "Content-Type": "application/json" });

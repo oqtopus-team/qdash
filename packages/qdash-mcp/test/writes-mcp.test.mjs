@@ -55,6 +55,8 @@ function planBody() {
 
 async function fakeQDash(req, res) {
   const url = new URL(req.url, "http://qdash.test");
+  // Usage reports arrive whenever they are flushed (usage.test.mjs); they are no tool's request.
+  if (url.pathname === "/mcp-usage/events") return void res.writeHead(204).end();
   const authorization = req.headers.authorization ?? null;
   let body = "";
   for await (const chunk of req) body += chunk;
@@ -358,7 +360,8 @@ test("a client without form elicitation cannot run a reviewed write; no argument
       arguments: { chipId: "C1", planId: PLAN },
     });
     assert.equal(run.isError, true);
-    assert.equal(requests.length, before);
+    // Only the user's default project was asked for: no plan read, no write.
+    assert.ok(requests.slice(before).every(({ path }) => path === "/auth/me"));
   } finally {
     await close();
   }
