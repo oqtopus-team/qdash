@@ -116,7 +116,7 @@ releases after v1.12 and the `develop` build; for v1.12, follow
    with `openssl rand -hex 24`):
 
    ```bash
-   mkdir -p data/mongo data/postgres data/calib data/plugins/qubex config.d
+   mkdir -p data/mongo/db data/postgres data/calib data/plugins/qubex config.d
    ```
 
 3. Pull and start the stack:
@@ -163,7 +163,7 @@ hardware deployments, or to build the `qubex_emulator` backend into the containe
 3. Create the host data directories and start the stack:
 
    ```bash
-   mkdir -p data/mongo data/postgres data/calib data/plugins/qubex config.d
+   mkdir -p data/mongo/db data/postgres data/calib data/plugins/qubex config.d
    docker compose config --quiet
    docker compose up -d --build
    ```

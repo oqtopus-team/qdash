@@ -219,12 +219,11 @@ def test_the_script_runs_docker_compose_from_the_repository_root(
 
 SOURCE_TASKS = (
     "restart-api",
+    "restart-worker",
     "build-api",
     "build-workflow",
-    "deploy-local",
     "deploy-local-emulator",
     "deploy-local-emulator-down",
-    "deploy",
 )
 
 
@@ -235,6 +234,8 @@ def test_the_source_tasks_run_the_source_stack() -> None:
         commands = [command for command in tasks[name]["cmds"] if isinstance(command, str)]
         assert not any("docker compose" in command for command in commands), name
         assert any("scripts/source_compose.py" in command for command in commands), name
+    assert tasks["deploy"]["cmds"] == ['"{{.ROOT_DIR}}/scripts/deploy.sh" --tunnel']
+    assert tasks["deploy-local"]["cmds"] == ['"{{.ROOT_DIR}}/scripts/deploy.sh"']
     assert (
         "docker compose --project-directory . -f deploy/compose.yaml up -d"
         in (tasks["deploy-image"]["cmds"])
@@ -249,8 +250,13 @@ def test_only_deploy_image_calls_docker_compose_directly() -> None:
 
 def test_the_mise_tasks_reach_the_source_stack_without_recursion() -> None:
     mise = tomllib.loads((ROOT / "mise.toml").read_text())["tasks"]
-    assert mise["build"]["run"] == "python3 scripts/source_compose.py build"
-    assert mise["deploy"]["run"] == "task deploy-local"
+    recreate = "./scripts/compose.sh up -d --build --force-recreate"
+    assert mise["compose"]["run"] == "./scripts/compose.sh"
+    assert mise["build"]["run"] == "./scripts/compose.sh build"
+    assert mise["restart-api"]["run"] == f"{recreate} api"
+    assert mise["restart-worker"]["run"] == f"{recreate} user-flow-worker"
+    assert mise["deploy"]["run"] == "./scripts/deploy.sh --tunnel"
+    assert mise["deploy-local"]["run"] == "./scripts/deploy.sh"
     # Nothing the Taskfile runs may start a mise task, which could call the Taskfile again.
     tasks = yaml.safe_load((ROOT / "Taskfile.yaml").read_text())["tasks"]
     for name, task in tasks.items():
@@ -336,6 +342,8 @@ def checkout(tmp_path: Path) -> Path:
     shutil.copy(ROOT / "Taskfile.yaml", project)
     for name in (
         "check_deploy_config.py",
+        "compose.sh",
+        "deploy.sh",
         "knowledge-pull.sh",
         "run_with_compose_env.py",
         "source_compose.py",
@@ -403,6 +411,93 @@ def test_the_deploy_tasks_check_the_env_files_compose_reads(
     assert ("DEFAULT_BACKEND=fake is no longer supported" in result.stderr) is not ok
     # COMPOSE_FILE of the unread .env does not choose the files either.
     assert (UP in result.stdout) is ok
+
+
+def _deploy(
+    checkout: Path, *arguments: str, shell: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run deploy.sh from another directory, with neither task nor mise on PATH."""
+    return subprocess.run(  # noqa: S603 - the script under test with a stub docker
+        [str(checkout / "scripts/deploy.sh"), *arguments],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=checkout.parent,
+        env={"PATH": f"{checkout.parent / 'bin'}{os.pathsep}/usr/bin:/bin", **(shell or {})},
+    )
+
+
+@pytest.mark.parametrize(
+    ("arguments", "extra", "profiles"),
+    [
+        ([], "", ""),
+        (["--tunnel"], "", "agent,tunnel"),
+        (["--force-recreate", "--tunnel", "api"], " --force-recreate api", "agent,tunnel"),
+        (["--tunnel", "--", "--no-deps", "api"], " --no-deps api", "agent,tunnel"),
+        (["--", "--help"], " --help", ""),
+    ],
+)
+def test_deploy_checks_pulls_and_starts_the_source_stack(
+    checkout: Path, arguments: list[str], extra: str, profiles: str
+) -> None:
+    (checkout / ".env").write_text("DEFAULT_BACKEND=qubex\nCOMPOSE_PROFILES=agent\n")
+    result = _deploy(checkout, *arguments)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == [
+        "KNOWLEDGE_REPO_URL not set, skipping pull",
+        UP + extra,
+        f"profiles={profiles} backend=",
+    ]
+
+
+@pytest.mark.parametrize("option", ["-h", "--help"])
+def test_deploy_help_starts_nothing(checkout: Path, option: str) -> None:
+    result = _deploy(checkout, "--tunnel", option)
+    assert result.returncode == 0
+    assert result.stdout.startswith("Usage: deploy.sh [--tunnel]")
+    assert "docker compose -f" not in result.stdout
+    assert os.access(ROOT / "scripts/deploy.sh", os.X_OK)
+
+
+@pytest.mark.parametrize(
+    ("problem", "message"),
+    [
+        ("backend-yaml", "rename it to config/app/plugins.yaml"),
+        ("env", "DEFAULT_BACKEND=fake is no longer supported"),
+        ("python", "deploy.sh: python3 on PATH is missing or older than 3.10"),
+    ],
+)
+def test_deploy_refuses_before_git_or_docker(checkout: Path, problem: str, message: str) -> None:
+    bin_dir = checkout.parent / "bin"
+    (bin_dir / "git").write_text("#!/bin/sh\necho git\n")
+    (bin_dir / "git").chmod(0o755)
+    env = "KNOWLEDGE_REPO_URL=https://example.com/knowledge.git\n"
+    if problem == "backend-yaml":
+        (checkout / "config/app").mkdir(parents=True)
+        (checkout / "config/app/backend.yaml").touch()
+    elif problem == "env":
+        env += "DEFAULT_BACKEND=fake\n"
+    else:
+        (bin_dir / "python3").unlink()
+        (bin_dir / "python3").write_text("#!/bin/sh\nexit 1\n")
+        (bin_dir / "python3").chmod(0o755)
+    (checkout / ".env").write_text(env)
+
+    result = _deploy(checkout)
+
+    assert result.returncode == 1
+    assert message in result.stderr
+    assert result.stdout == ""
+
+
+def test_deploy_stops_when_the_knowledge_pull_fails(checkout: Path) -> None:
+    git = checkout.parent / "bin/git"
+    git.write_text("#!/bin/sh\nexit 7\n")
+    git.chmod(0o755)
+    (checkout / ".env").write_text("KNOWLEDGE_REPO_URL=https://example.com/knowledge.git\n")
+    result = _deploy(checkout)
+    assert result.returncode != 0
+    assert "docker" not in result.stdout
 
 
 def test_knowledge_pull_reads_only_its_settings_from_the_env_files(checkout: Path) -> None:
@@ -657,6 +752,67 @@ def _run_script(
 
 
 SOURCE_OPTIONS = "-f compose.yaml -f deploy/compose.build.yaml"
+
+
+def test_the_shell_wrapper_forwards_its_arguments_from_any_directory(checkout: Path) -> None:
+    wrapper = checkout / "scripts/compose.sh"
+    assert os.access(ROOT / "scripts/compose.sh", os.X_OK)
+    (checkout.parent / "bin/docker").write_text('#!/bin/sh\npwd -P\nprintf "[%s]\\n" "$@"\nexit 3\n')
+
+    result = subprocess.run(  # noqa: S603 - the script under test with a stub docker
+        [str(wrapper), "exec", "api", "echo", "two words", ""],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=checkout.parent,
+        # A CDPATH match would make cd print the directory into the script path.
+        env={
+            "PATH": f"{checkout.parent / 'bin'}{os.pathsep}/usr/bin:/bin",
+            "CDPATH": str(checkout),
+        },
+    )
+
+    assert result.returncode == 3, result.stderr
+    assert result.stdout.splitlines() == [
+        str(checkout.resolve()),
+        *(f"[{part}]" for part in ["compose", *SOURCE_OPTIONS.split()]),
+        *(f"[{part}]" for part in ["exec", "api", "echo", "two words", ""]),
+    ]
+
+
+@pytest.mark.parametrize("version", ["3.9.6", None])
+def test_the_shell_wrapper_explains_an_unusable_python(
+    checkout: Path, tmp_path: Path, version: str | None
+) -> None:
+    bin_dir = tmp_path / "old-bin"
+    bin_dir.mkdir()
+    for name in ("sh", "dirname"):
+        tool = shutil.which(name)
+        assert tool is not None
+        (bin_dir / name).symlink_to(tool)
+    if version is not None:
+        # Runs the wrapper's own check with the version of an old interpreter.
+        info = tuple(int(part) for part in version.split("."))
+        (bin_dir / "python3").write_text(
+            f"#!{Path(sys.executable).resolve()}\nimport sys\n"
+            f"sys.version_info = {info}\n"
+            'if sys.argv[1] != "-c":\n    raise SyntaxError("invalid syntax")\n'
+            "exec(sys.argv[2])\n"
+        )
+        (bin_dir / "python3").chmod(0o755)
+
+    result = subprocess.run(  # noqa: S603 - the script under test with a stub python3
+        [str(checkout / "scripts/compose.sh"), "ps"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={"PATH": str(bin_dir)},
+    )
+
+    assert result.returncode == 1
+    assert "older than 3.10" in result.stderr
+    assert "mise run compose -- " in result.stderr
+    assert "SyntaxError" not in result.stderr
 
 
 @pytest.mark.parametrize("options", [("--env-file", "site.env"), ("--env-file=site.env",)])

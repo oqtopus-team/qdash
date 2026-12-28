@@ -4,8 +4,8 @@
 # Releases before the data/ layout kept data in ./calib_data, ./mongo_data/data/db,
 # ./postgres_data, and the Qubex tree in ./config/qubex-config (repository checkout) or
 # ./qubex-config (deploy/ bundle), with site overrides in ./config.local. Compose now defaults
-# to ./data/calib, ./data/mongo, ./data/postgres, ./data/plugins/qubex, and ./config.d. This
-# script moves the old directories there and rewrites the old default paths in .env.
+# to ./data/calib, ./data/mongo/db, ./data/postgres, ./data/plugins/qubex, and ./config.d.
+# This script moves the old directories there and rewrites the old default paths in .env.
 #
 # Every check runs before the first change: a refusal leaves every directory and .env as they
 # were. Self-contained: it needs only bash and POSIX tools (no python3, uv, or task), so it runs
@@ -20,7 +20,7 @@ Move the host directories of a QDash Docker deployment to the data/ layout:
 
   ./config.local          -> ./config.d
   ./calib_data            -> ./data/calib
-  ./mongo_data/data/db    -> ./data/mongo
+  ./mongo_data/data/db    -> ./data/mongo/db
   ./postgres_data         -> ./data/postgres
   ./qubex-config          -> ./data/plugins/qubex
   ./config/qubex-config   -> ./data/plugins/qubex
@@ -43,7 +43,8 @@ A directory moves only when it holds files and its new location is absent or emp
 ever overwritten or deleted. The script reads only .env, so it refuses when COMPOSE_ENV_FILES or
 COMPOSE_DISABLE_ENV_FILE makes Compose read other settings. It also refuses, before changing
 anything, when a legacy path is a symlink or a file, when the shell exports a legacy path, when
-.env uses syntax it cannot rewrite safely, or when a move would fail. Stop the stack (docker compose down) before --execute.
+.env uses syntax it cannot rewrite safely, when data/mongo holds files outside an empty
+data/mongo/db, or when a move would fail. Stop the stack (docker compose down) before --execute.
 EOF
 }
 
@@ -356,7 +357,7 @@ cat_target() {
   case "$1" in
   override) echo "config.d" ;;
   calib) echo "data/calib" ;;
-  mongo) echo "data/mongo" ;;
+  mongo) echo "data/mongo/db" ;;
   postgres) echo "data/postgres" ;;
   qubex) echo "data/plugins/qubex" ;;
   esac
@@ -388,6 +389,8 @@ is_legacy_of() {
 home_value=""
 home_source=""
 home_state="project"
+# QDASH_HOME as an absolute path, when home_state is elsewhere.
+home_path=""
 # The deepest existing directory at or above QDASH_HOME, with symlinks resolved. Empty when
 # QDASH_HOME is set but this user cannot resolve it, so home_steps may be incomplete.
 home_real="$abs_dir"
@@ -493,6 +496,7 @@ read_home() {
   *) path="$abs_dir/$path" ;;
   esac
   path="$(clean_path "$path")"
+  home_path="$path"
   home_steps="$(traversed "$path")"
   home_real="$(resolve_existing "$path")" || home_real=""
 }
@@ -501,6 +505,61 @@ read_home() {
 moves=""
 rewrite_categories=""
 add_move() { moves="${moves}$1${tab}$2${nl}"; }
+
+# out_of_reach PATH: whether PATH, which is not a directory this user sees, may exist after all: a
+# directory on the way to it, through links too, cannot be searched, or the links form a loop.
+out_of_reach() {
+  local path="$1" target hops=0
+  while [ ! -e "$path" ]; do
+    if [ -L "$path" ]; then
+      hops=$((hops + 1))
+      [ "$hops" -le 40 ] || return 0
+      target="$(readlink "$path")" || return 0
+      case "$target" in
+      /*) path="$target" ;;
+      *) path="$(dirname "$path")/$target" ;;
+      esac
+    else
+      path="$(dirname "$path")"
+    fi
+  done
+  [ -d "$path" ] && [ ! -x "$path" ]
+}
+
+# check_mongo_root [LEGACY]: refuse when data/mongo of the Compose home holds files beside an absent
+# or empty db, which Compose mounts: a database that an earlier default or a manual move left there,
+# or the marker of a native instance. LEGACY is a legacy database directory that holds files too.
+# One that cannot be read counts: it may be the database itself.
+check_mongo_root() {
+  local legacy="${1:-}" root="data/mongo" label first status=0
+  label="$(disp "$root")"
+  # A legacy directory given by its variable moves into the project, wherever the home is.
+  if [ "$home_state" = elsewhere ] && [ -z "$legacy" ]; then
+    root="${home_path%/}/data/mongo"
+    label="$root"
+  fi
+  # The trailing slash follows a link.
+  if [ -d "$root" ]; then
+    [ "$(state_of "$root/db/")" = 1 ] || return 0
+  else
+    out_of_reach "$root" || return 0
+  fi
+  # db is left out because it may be a link to an empty directory.
+  first="$(CDPATH="" cd "$root" 2>/dev/null &&
+    find . -mindepth 1 -path ./db -prune -o ! -type d ! -name .gitkeep -print -quit 2>/dev/null)" ||
+    status=$?
+  [ -n "$first" ] || [ "$status" -ne 0 ] || return 0
+  if [ -z "$first" ]; then
+    add_error "$label cannot be inspected by this user, so it may hold MongoDB files outside $label/db, which Compose now mounts. Make it and the directories above it readable and searchable, or run this script as a user who can read it. Otherwise set MONGO_DATA_PATH in .env to the database directory, then run again."
+  elif [ -e "$root/qdash-mongod.json" ]; then
+    add_error "$label belongs to a native qdash server start instance (it holds qdash-mongod.json), which Docker Compose cannot share. Set QDASH_HOME to another directory, then run again."
+  elif [ -n "$legacy" ]; then
+    add_error "$(disp "$legacy") holds files, but so does $label, outside $label/db; it may be another MongoDB database. Keep one: move the files of the other out of the way by hand, or set MONGO_DATA_PATH in .env to the directory to use, then run again."
+  else
+    add_error "$label holds files directly, but Compose now mounts $label/db, which is absent or empty (MONGO_DATA_PATH is not set). Stop the stack (docker compose down) and move those files into $label/db, or set MONGO_DATA_PATH=$label in .env to keep them in place, then run again."
+  fi
+  return 1
+}
 
 plan_category() {
   local category="$1" target var value raw source effective="" effective_var="" source_of=""
@@ -555,6 +614,14 @@ plan_category() {
     fi
   fi
 
+  if [ "$category" = mongo ] && [ -z "$effective" ]; then
+    if [ "$home_state" = unknown ]; then
+      add_note "QDASH_HOME in $(disp "$env_file") uses a variable, so its data/mongo was not checked for database files outside data/mongo/db."
+    elif [ "$home_state" = elsewhere ] || [ "$touched" = 0 ]; then
+      check_mongo_root || return 0
+    fi
+  fi
+
   if [ -z "$effective" ] && [ "$home_state" != project ]; then
     if [ "$category" = mongo ] && [ "$(state_of mongo_data)" != 1 ]; then
       touched=1
@@ -585,7 +652,7 @@ plan_category() {
     fi
   done
   if [ "$category" = mongo ] && [ -z "$sources" ] && [ "$(state_of mongo_data)" != 1 ]; then
-    add_error "$(disp mongo_data) holds files outside $(disp mongo_data/data/db); move them to $(disp data/mongo) by hand, or set MONGO_DATA_PATH in .env."
+    add_error "$(disp mongo_data) holds files outside $(disp mongo_data/data/db); move them to $(disp data/mongo/db) by hand, or set MONGO_DATA_PATH in .env."
     return 0
   fi
 
@@ -605,6 +672,9 @@ plan_category() {
   fi
   if ! bad="$(real_chain "$target")"; then
     add_error "$(disp "${bad#*:}"), on the way to the new location $(disp "$target"), $(chain_problem "$bad"). Make it a directory this user can write and search, then run again."
+    return 0
+  fi
+  if [ "$category" = mongo ] && ! check_mongo_root "$1"; then
     return 0
   fi
   if [ -z "$home_real" ]; then

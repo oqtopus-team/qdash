@@ -83,12 +83,37 @@ description = "Set up and run a persistent plugin development environment"
 run = "uv run --no-sync python -m qdash.cli.lab"
 
 # Optional shortcuts for the Docker Compose stack built from this checkout; `docker compose` with
-# the same files works without mise. Arguments go to `docker compose build`, such as
-# `mise run build -- api`. The Taskfile must not call these tasks back.
+# the same files works without mise. Arguments after -- go to the command, such as
+# `mise run build -- api` or `mise run compose -- logs -f api`. The Taskfile must not call these
+# tasks back.
+[tasks.compose]
+description = "Run docker compose on the source-build stack of this checkout, forwarding arguments"
+run = "./scripts/compose.sh"
+
 [tasks.build]
 description = "Build the Docker Compose images of this checkout"
-run = "python3 scripts/source_compose.py build"
+run = "./scripts/compose.sh build"
 
 [tasks.deploy]
+description = "Check the configuration, then build and start the Docker Compose stack with the tunnel profile"
+run = "./scripts/deploy.sh --tunnel"
+
+[tasks.deploy-local]
 description = "Check the configuration, then build and start the Docker Compose stack of this checkout"
-run = "task deploy-local"
+run = "./scripts/deploy.sh"
+
+[tasks.restart-api]
+description = "Rebuild and restart the API service, with the services it depends on"
+run = "./scripts/compose.sh up -d --build --force-recreate api"
+
+[tasks.restart-worker]
+description = "Rebuild and restart the workflow worker, with the services it depends on"
+run = "./scripts/compose.sh up -d --build --force-recreate user-flow-worker"
+
+[tasks.check-upgrade]
+description = "Check .env, data directories, and configuration for changes an upgrade needs (read-only)"
+run = "bash scripts/check-upgrade.sh"
+
+[tasks.migrate-layout]
+description = "Move legacy host data directories to the data/ layout; dry run unless -- --execute"
+run = "bash scripts/migrate-layout.sh"

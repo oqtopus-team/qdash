@@ -89,7 +89,7 @@ services:
       <<: *mongo-credentials
       QDASH_HOME: ""
     volumes:
-      - ${MONGO_DATA_PATH:-${QDASH_HOME:-.}/data/mongo}:/data/db
+      - ${MONGO_DATA_PATH:-${QDASH_HOME:-.}/data/mongo/db}:/data/db
     healthcheck:
       test:
         [

@@ -281,7 +281,7 @@ SITE_DATA = {
     "QDASH_CONFIG_OVERRIDE_DIR": ("/srv/lab/config.d", "/app/config.d"),
 }
 DEFAULT_DATA = {
-    "/data/db": "data/mongo",
+    "/data/db": "data/mongo/db",
     "/var/lib/postgresql/data": "data/postgres",
     "/app/calib_data": "data/calib",
     "/app/config/qubex-config": "data/plugins/qubex",

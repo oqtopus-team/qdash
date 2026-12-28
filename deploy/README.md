@@ -49,7 +49,7 @@ data directories so Docker does not create them owned by root:
 tar -xzf "qdash-deploy_${release}.tar.gz"
 cd qdash-deploy
 cp .env.example .env
-mkdir -p data/mongo data/postgres data/calib data/plugins/qubex config.d
+mkdir -p data/mongo/db data/postgres data/calib data/plugins/qubex config.d
 ```
 
 For the `develop` build, which has no bundle, [download single files](#download-single-files) instead.
@@ -74,15 +74,16 @@ docker compose up -d
 Open `CLIENT_URL`, or `http://localhost:<QDASH_PORT>` (by default <http://localhost:5714>), and sign in with
 `QDASH_ADMIN_USERNAME` and `QDASH_ADMIN_PASSWORD`.
 
-Data lives under `data/` in this directory by default: `data/mongo/`, `data/postgres/`, and
+Data lives under `data/` in this directory by default: `data/mongo/db/`, `data/postgres/`, and
 `data/calib/`. To keep `data/` and `config.d/` together under another directory, set
 `QDASH_HOME` in `.env` to its absolute path, such as `QDASH_HOME=/srv/qdash`, and create the
 directories above there instead. `MONGO_DATA_PATH`, `POSTGRES_DATA_PATH`, `CALIB_DATA_PATH`,
 `QUBEX_CONFIG_PATH`, and `QDASH_CONFIG_OVERRIDE_DIR` each win over it for one directory. A
 `QDASH_HOME` exported in the shell counts too and wins over `.env`. Setting it moves no data: stop the
 stack and move the existing directories first. Do not share the home of a `qdash server start`
-instance, which keeps its MongoDB files in another layout. Paths such as `./config.d` and
-`data/mongo` in this guide are under `QDASH_HOME` when it is set.
+instance: native instances manage their own `mongod` (`data/mongo/qdash-mongod.json`), generated
+credentials (`config/mongo-credentials.json`), and SQLite Prefect database there. Paths such as
+`./config.d` and `data/mongo/db` in this guide are under `QDASH_HOME` when it is set.
 
 An installation created before the `data/` layout keeps its data in `mongo_data/data/db/`,
 `postgres_data/`, `calib_data/`, and `qubex-config/`. Unless `.env` sets the variables to those
@@ -124,7 +125,7 @@ ref=develop
 base="https://raw.githubusercontent.com/oqtopus-team/qdash/${ref}/deploy"
 curl -fsSLO "${base}/compose.yaml"
 curl -fsSL -o .env "${base}/.env.example"
-mkdir -p data/mongo data/postgres data/calib data/plugins/qubex config.d
+mkdir -p data/mongo/db data/postgres data/calib data/plugins/qubex config.d
 ```
 
 These files do not pin a version. Set `QDASH_VERSION` in `.env` to `beta` for the images built from

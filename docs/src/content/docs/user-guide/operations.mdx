@@ -14,7 +14,7 @@ checkout also needs Git.
 | Git | Selects the source revision of a checkout | For a source checkout |
 | `docker compose` | Checks the configuration, builds or pulls images, and starts, updates, stops, and inspects the services | For every Docker deployment |
 | `qdash` in the `api` container | [QDash-specific checks](#run-qdash-commands-in-a-container), at the version of the image | Included in the image |
-| mise and Task | Shortcuts in a checkout, such as `mise run build`, `mise run deploy`, and `task deploy-local` | No |
+| `./scripts/compose.sh`, `./scripts/deploy.sh`, mise, and Task | Shortcuts in a checkout, such as `./scripts/compose.sh`, `./scripts/deploy.sh`, `mise run compose`, `mise run deploy-local`, `mise run deploy`, `mise run restart-api`, `mise run restart-worker`, and `task deploy-local` | No |
 | `qdash` on the host | Runs QDash [without Docker](/user-guide/setup/native/), from a released package or, with `mise run dev`, from a checkout | For native instances only |
 
 ## Select the Stack
@@ -42,7 +42,7 @@ invalid syntax, and the second command shows the project name and the host direc
 ```bash
 docker compose config --quiet
 docker compose config | grep -E '^name:|source: '
-ls -A config.d data/mongo data/postgres data/calib data/plugins/qubex
+ls -A config.d data/mongo/db data/postgres data/calib data/plugins/qubex
 ```
 
 For an existing installation, `MONGO_VERSION` must be the [release that wrote the data](/user-guide/mongodb-upgrade/#check-and-pin-the-running-release),
@@ -57,17 +57,22 @@ and the listed directories must hold your data (with `QDASH_HOME` set, run the `
 | Get images | `docker compose build` | `docker compose pull` |
 | Start or update | `docker compose up -d --build` | `docker compose up -d` |
 
-Without `COMPOSE_FILE`, name the source files in the command:
+Without `COMPOSE_FILE`, use `./scripts/compose.sh` (requires Python 3.10+) or
+`mise run compose -- ...` (uses the pinned Python) to run `docker compose` against the
+source-build stack without repeating `-f` options:
 
 ```bash
+./scripts/compose.sh up -d --build
+# equivalent without the wrapper (append -f compose.override.yaml when present):
 docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build
 ```
 
 The source commands are the same for real hardware and the Qubex emulator: `DEFAULT_BACKEND`
 in `.env` selects [`qubex`](/user-guide/setup/qubex-backend/) or
 [`qubex_emulator`](/user-guide/setup/qubex-emulator/) at build time and at run time. In a checkout,
-`task deploy-local` also checks for outdated settings and updates the configured knowledge
-repository, and `mise run deploy` runs it.
+`./scripts/deploy.sh` (`mise run deploy-local` or `task deploy-local`) also checks for outdated
+settings and updates the configured knowledge repository; add `--tunnel` (`mise run deploy` or
+`task deploy`) to include the `tunnel` profile.
 
 ## Check Service Health
 
@@ -103,7 +108,7 @@ services with `docker compose`, not with `qdash server`.
 
 ## Identify the Running Build
 
-Published images, and images that `mise run build` or a `task` command builds, record their source
+Published images, and images that `./scripts/compose.sh`, `./scripts/deploy.sh`, `mise run`, or a `task` command builds, record their source
 commit. Read it from the image of the running API:
 
 ```bash
@@ -129,8 +134,9 @@ Replace `api` with `caddy`, `user-flow-worker`, `prefect-server`, `agent-runtime
 ## Restart a Service
 
 Use `docker compose restart api` for a transient failure. After `.env` changes, recreate with
-`docker compose up -d api`. After source or dependency changes in a checkout, rebuild it with
-`docker compose up -d --build api` or `task restart-api`.
+`docker compose up -d api`. After source or dependency changes in a checkout, rebuild the service
+with `./scripts/compose.sh up -d --build api`, `mise run restart-api`, or `task restart-api` (for
+the workflow worker, use `mise run restart-worker` or `task restart-worker`).
 
 ## Auth Cache TTL
 

@@ -559,11 +559,70 @@ check_config_edits() {
   fi
 }
 
+# Compose and a native instance both keep MongoDB in data/mongo/db, so only the files that
+# qdash server start writes tell the homes apart.
+native_home=0
 check_native_home() {
-  if lookup QDASH_HOME && [ -n "$home_dir" ] && [ -d "$home_dir/data/mongo/db" ]; then
-    error v1.13 "QDASH_HOME ($where) names a directory with data/mongo/db, the MongoDB data of a native qdash server start instance." \
-      "Do not share that home with Docker Compose, which stores MongoDB in data/mongo itself: unset QDASH_HOME, or point it at a directory of its own."
+  local marker subject="The project directory is"
+  [ -n "$home_dir" ] || return 0
+  if lookup QDASH_HOME; then
+    subject="QDASH_HOME ($where) names"
   fi
+  for marker in data/mongo/qdash-mongod.json config/mongo-credentials.json; do
+    [ -e "$home_dir/$marker" ] || continue
+    native_home=1
+    error v1.13 "$subject the home of a native qdash server start instance: it holds $marker." \
+      "Do not share that home with Docker Compose: the native instance runs its own mongod on data/mongo/db with credentials it generated. Set QDASH_HOME to a directory of its own."
+    return 0
+  done
+}
+
+# out_of_reach PATH: whether PATH, which is not a directory this user sees, may exist after all: a
+# directory on the way to it, through links too, cannot be searched, or the links form a loop.
+out_of_reach() {
+  local path="$1" target hops=0
+  while [ ! -e "$path" ]; do
+    if [ -L "$path" ]; then
+      hops=$((hops + 1))
+      [ "$hops" -le 40 ] || return 0
+      target="$(readlink "$path")" || return 0
+      case "$target" in
+      /*) path="$target" ;;
+      *) path="$(dirname "$path")/$target" ;;
+      esac
+    else
+      path="$(dirname "$path")"
+    fi
+  done
+  [ -d "$path" ] && [ ! -x "$path" ]
+}
+
+# MongoDB files directly in data/mongo, where development builds before v1.13 kept them.
+check_mongo_root() {
+  local root="$home_dir/data/mongo" label="./data/mongo" first status=0
+  [ -n "$home_dir" ] && [ "$native_home" = 0 ] || return 0
+  ! lookup MONGO_DATA_PATH || return 0
+  if [ "$home_dir" != "$abs_dir" ]; then
+    label="\$QDASH_HOME/data/mongo"
+  fi
+  if [ -d "$root" ]; then
+    ! occupied "$root/db" || return 0
+  else
+    out_of_reach "$root" || return 0
+  fi
+  # As in occupied, a directory that cannot be read counts: it may be the database itself. db is
+  # left out because it may be a link to an empty directory.
+  first="$(CDPATH='' cd -- "$root" 2>/dev/null &&
+    find . -mindepth 1 -path ./db -prune -o ! -type d ! -name .gitkeep -print -quit 2>/dev/null)" ||
+    status=$?
+  if [ -z "$first" ]; then
+    [ "$status" -ne 0 ] || return 0
+    error v1.13 "$label cannot be inspected by this user, so it may hold MongoDB files outside $label/db, the new default (MONGO_DATA_PATH is not set)." \
+      "Make it and the directories above it readable and searchable, or run this check as a user who can read it. Otherwise set MONGO_DATA_PATH in $env_target to the database directory."
+    return 0
+  fi
+  error v1.13 "$label holds files directly, but the MongoDB default is now $label/db, which is absent or empty (MONGO_DATA_PATH is not set)." \
+    "Stop the stack and move those files into $label/db. To keep them in place instead, set MONGO_DATA_PATH in $env_target to the path of $label."
 }
 
 check_client_url() {
@@ -711,7 +770,9 @@ for name in SOCKET MEMORY_LIMIT CPU_LIMIT; do
 done
 removed v1.12 NEXT_ALLOWED_DEV_ORIGINS "Remove it: the UI no longer runs on Next.js."
 
-check_legacy_dir "MongoDB data" data/mongo MONGO_DATA_PATH mongo_data/data/db mongo_data
+check_native_home
+check_mongo_root
+check_legacy_dir "MongoDB data" data/mongo/db MONGO_DATA_PATH mongo_data/data/db mongo_data
 check_legacy_dir "PostgreSQL data" data/postgres POSTGRES_DATA_PATH postgres_data
 check_legacy_dir "calibration data" data/calib CALIB_DATA_PATH calib_data
 check_legacy_dir "configuration overrides" config.d \
@@ -720,7 +781,6 @@ check_legacy_dir "Qubex configuration tree" data/plugins/qubex \
   "QUBEX_CONFIG_PATH CONFIG_PATH" config/qubex-config qubex-config
 check_qubex_tree
 check_qubex_config_path
-check_native_home
 renamed v1.13 UI_PORT QDASH_PORT
 renamed v1.13 QDASH_CONFIG_OVERRIDE_PATH QDASH_CONFIG_OVERRIDE_DIR
 check_client_url

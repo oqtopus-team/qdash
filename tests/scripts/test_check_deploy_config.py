@@ -54,8 +54,8 @@ def _errors(project: Path, env: str = "", **shell: str) -> list[str]:
     [
         ("config.local", "config.d", "QDASH_CONFIG_OVERRIDE_DIR"),
         ("calib_data", "data/calib", "CALIB_DATA_PATH"),
-        ("mongo_data/data/db", "data/mongo", "MONGO_DATA_PATH"),
-        ("mongo_data", "data/mongo", "MONGO_DATA_PATH"),
+        ("mongo_data/data/db", "data/mongo/db", "MONGO_DATA_PATH"),
+        ("mongo_data", "data/mongo/db", "MONGO_DATA_PATH"),
         ("postgres_data", "data/postgres", "POSTGRES_DATA_PATH"),
         ("qubex-config", "data/plugins/qubex", "QUBEX_CONFIG_PATH"),
         ("config/qubex-config", "data/plugins/qubex", "QUBEX_CONFIG_PATH"),
@@ -86,7 +86,7 @@ def test_every_legacy_directory_is_listed(tmp_path: Path) -> None:
     for line in (
         "./config.local -> ./config.d",
         "./calib_data -> ./data/calib",
-        "./mongo_data/data/db -> ./data/mongo",
+        "./mongo_data/data/db -> ./data/mongo/db",
         "./postgres_data -> ./data/postgres",
         "./config/qubex-config -> ./data/plugins/qubex",
     ):
@@ -222,7 +222,7 @@ def test_an_empty_setting_does_not_count_as_explicit(tmp_path: Path) -> None:
     ("legacy", "target"),
     [
         ("calib_data", "data/calib"),
-        ("mongo_data/data/db", "data/mongo"),
+        ("mongo_data/data/db", "data/mongo/db"),
         ("config/qubex-config", "data/plugins/qubex"),
         ("config.local", "config.d"),
     ],
@@ -565,3 +565,119 @@ def test_links_to_the_overlays_are_recognized(tmp_path: Path) -> None:
     assert cdc.overlay_backend("site.yaml", tmp_path) is None
     assert cdc.is_build_overlay("source.yaml", tmp_path)
     assert not cdc.is_build_overlay("site.yaml", tmp_path)
+
+
+def _compose_home(tmp_path: Path, home: str) -> tuple[Path, Path, str]:
+    """The project, the directory Compose roots its defaults at, and the .env that selects it."""
+    project = tmp_path / "project"
+    project.mkdir()
+    if home == "project":
+        return project, project, ""
+    return project, tmp_path / "site", f"QDASH_HOME={tmp_path / 'site'}\n"
+
+
+homes = pytest.mark.parametrize("home", ["project", "elsewhere"])
+
+
+@homes
+@pytest.mark.parametrize("marker", ["data/mongo/qdash-mongod.json", "config/mongo-credentials.json"])
+def test_a_native_home_stops_the_deploy(tmp_path: Path, home: str, marker: str) -> None:
+    project, root, env = _compose_home(tmp_path, home)
+    _fill(root / "data/mongo/db", "WiredTiger")
+    _fill((root / marker).parent, Path(marker).name)
+
+    # MONGO_DATA_PATH does not make the rest of the home shareable.
+    for setting in ("", "MONGO_DATA_PATH=/srv/mongo\n"):
+        [message] = _errors(project, env + setting)
+        assert "native qdash server start instance" in message
+        assert marker in message
+
+
+@homes
+@pytest.mark.parametrize("database", ["absent", "empty", "placeholder", "empty-link"])
+def test_mongo_files_beside_an_empty_database_stop_the_deploy(
+    tmp_path: Path, home: str, database: str
+) -> None:
+    project, root, env = _compose_home(tmp_path, home)
+    _fill(root / "data/mongo", "WiredTiger")
+    if database == "empty-link":
+        (tmp_path / "disk").mkdir()
+        (root / "data/mongo/db").symlink_to(tmp_path / "disk")
+    elif database != "absent":
+        (root / "data/mongo/db").mkdir()
+    if database == "placeholder":
+        (root / "data/mongo/db/.gitkeep").touch()
+
+    [message] = _errors(project, env)
+
+    label = "." if home == "project" else str(root)
+    assert f"{label}/data/mongo holds files directly" in message
+    assert f"MONGO_DATA_PATH={label}/data/mongo in .env" in message
+    assert _errors(project, f"{env}MONGO_DATA_PATH={root}/data/mongo\n") == []
+    _fill(root / "data/mongo/db", "WiredTiger")
+    assert _errors(project, env) == []
+
+
+@homes
+@pytest.mark.parametrize("link", [False, True])
+def test_a_compose_home_without_other_mongo_files_passes(
+    tmp_path: Path, home: str, *, link: bool
+) -> None:
+    project, root, env = _compose_home(tmp_path, home)
+    (root / "data/mongo").mkdir(parents=True)
+    (root / "data/mongo/.gitkeep").touch()
+    if link:
+        (tmp_path / "disk").mkdir()
+        (root / "data/mongo/db").symlink_to(tmp_path / "disk")
+    assert _errors(project, env) == []
+
+    _fill(root / "data/mongo/db", "WiredTiger")
+    assert _errors(project, env) == []
+
+
+@homes
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="root reads every directory")
+@pytest.mark.parametrize("locked", ["data/mongo", "data"])
+@pytest.mark.parametrize("files", ["data/mongo", "data/mongo/db"])
+def test_an_unreadable_mongo_directory_may_be_the_database(
+    tmp_path: Path, home: str, locked: str, files: str
+) -> None:
+    project, root, env = _compose_home(tmp_path, home)
+    _fill(root / files, "WiredTiger")
+    (root / locked).chmod(0)
+    try:
+        [message] = _errors(project, env)
+        assert _errors(project, f"{env}MONGO_DATA_PATH=/srv/mongo\n") == []
+    finally:
+        (root / locked).chmod(0o755)
+    assert "data/mongo cannot be inspected (Permission denied)" in message
+
+
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="root reads every directory")
+def test_a_mongo_link_into_an_unsearchable_directory_is_refused(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    (project / "data").mkdir(parents=True)
+    _fill(tmp_path / "disk/mongo", "WiredTiger")
+    (project / "data/mongo").symlink_to(tmp_path / "disk/mongo")
+    (tmp_path / "disk").chmod(0)
+    try:
+        [message] = _errors(project)
+    finally:
+        (tmp_path / "disk").chmod(0o755)
+    assert "cannot be inspected" in message
+
+
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="root reads every directory")
+def test_a_database_link_that_cannot_be_followed_does_not_hide_other_files(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    (project / "data/mongo").mkdir(parents=True)
+    _fill(tmp_path / "disk/db", "WiredTiger")
+    (project / "data/mongo/db").symlink_to(tmp_path / "disk/db")
+    (tmp_path / "disk").chmod(0)
+    try:
+        assert _errors(project) == []
+        _fill(project / "data/mongo", "WiredTiger")
+        [message] = _errors(project)
+    finally:
+        (tmp_path / "disk").chmod(0o755)
+    assert "./data/mongo holds files directly" in message

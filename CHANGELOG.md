@@ -40,19 +40,27 @@ files to `./config.d` or set `QDASH_CONFIG_OVERRIDE_DIR` to the old directory.
 
 `compose.yaml` and `deploy/compose.yaml` now default to the same host layout as a
 `qdash server start` home: `CALIB_DATA_PATH` to `./data/calib` (was `./calib_data`),
-`MONGO_DATA_PATH` to `./data/mongo` (was `./mongo_data/data/db`), `POSTGRES_DATA_PATH` to
+`MONGO_DATA_PATH` to `./data/mongo/db` (was `./mongo_data/data/db`), `POSTGRES_DATA_PATH` to
 `./data/postgres` (was `./postgres_data`), and `QUBEX_CONFIG_PATH` to `./data/plugins/qubex` (was
 `./config/qubex-config` in a checkout and `./qubex-config` in `deploy/`). A variable set in `.env`
 or the shell keeps its directory, even the earlier default. `task deploy`, `task deploy-local`,
 and `task deploy-image` stop before starting anything while an earlier directory, or
 `./config.local`, holds files, its variable is unset, and the new directory is absent or empty.
-With the stack stopped, `bash scripts/migrate-layout.sh --dry-run` shows the moves and
-`--execute` (or `task migrate-layout -- --execute`) moves the directories and rewrites the old
-default paths in `.env`, saving it as `.env.bak`; it never overwrites a non-empty directory, and
-it changes nothing while the stack runs (or Docker cannot tell), a legacy path is a symlink or
-exported by the shell, or `.env` uses syntax it cannot rewrite safely. The deploy tasks also stop
-when `.env` sets one of these variables with a byte order mark, the `NAME: value` form, or a
-quoted value spanning lines. A prebuilt installation that kept overrides in `./config` moves them
+With the stack stopped, `bash scripts/migrate-layout.sh --dry-run` (or `mise run migrate-layout`)
+shows the moves and `--execute` (`task migrate-layout -- --execute` or
+`mise run migrate-layout -- --execute`) moves the directories and rewrites the old
+default paths in `.env`, backing it up when rewritten (as `.env.bak` or a timestamped copy); it
+never overwrites a non-empty directory, and it changes nothing while the stack runs (or Docker
+cannot tell), a legacy path is a symlink or exported by the shell, or `.env` uses syntax it cannot
+rewrite safely (a UTF-8 byte order mark, `NAME: value`, or multiline quoted values). The deploy
+validator (`scripts/check_deploy_config.py`) accepts a UTF-8 byte order mark and `NAME: value`
+assignments, and stops when a layout variable uses a quoted value spanning lines. Early `develop`
+or `beta` deployments that already placed MongoDB files directly in `./data/mongo/` with
+`MONGO_DATA_PATH` unset must stop the stack and move those files into `./data/mongo/db/`, or set
+`MONGO_DATA_PATH=./data/mongo` in `.env`; `scripts/check-upgrade.sh`,
+`scripts/check_deploy_config.py`, and `scripts/migrate-layout.sh` catch files sitting directly in
+`data/mongo/` (outside `db/`) while `MONGO_DATA_PATH` is unset and `data/mongo/db` is absent or
+empty. A prebuilt installation that kept overrides in `./config` moves them
 to `./config.d` by hand. The script needs only bash, so a prebuilt installation downloads it next
 to `compose.yaml`. The checkout no longer tracks `calib_data/.gitkeep` and
 `mongo_data/**/.gitkeep`.
@@ -61,8 +69,12 @@ To relocate `data/` and `config.d/` together to another host directory, set `QDA
 (or the shell) to an absolute path such as `QDASH_HOME=/srv/qdash`: all five bind mounts default to
 `${QDASH_HOME:-.}/data/...` and `${QDASH_HOME:-.}/config.d`, while any individual path variable
 still wins over `QDASH_HOME`. Every `.env`-reading container blanks `QDASH_HOME` inside the
-container. Do not point a Compose stack at the `QDASH_HOME` of a `qdash server start` instance,
-because the two store MongoDB files in different layouts (`data/mongo/` vs `data/mongo/db/`). The
+container. Do not point a Compose stack at the `QDASH_HOME` of a `qdash server start` instance:
+even though both store MongoDB files under `data/mongo/db/`, a native instance manages its own
+`mongod` (`data/mongo/qdash-mongod.json`), generated credentials (`config/mongo-credentials.json`),
+and SQLite Prefect database there, and both `scripts/check-upgrade.sh` and
+`scripts/check_deploy_config.py` refuse a native home (whether via `QDASH_HOME` or the project
+directory itself). The
 shell wins over `.env`, so when the shell exports `QDASH_HOME` for a local instance, setting it in
 `.env` has no effect on Compose. Before running Compose, unset it in the shell and set the
 deployment's home in `.env` if it needs one, or export the deployment's own home instead.
@@ -98,17 +110,24 @@ project is the server's only project, and `uv sync --package qdash-workflow` no 
 
 - In a checkout, `docker compose` alone no longer builds from source: `compose.yaml` runs the
   published images, with the Agent only under `--profile agent`, and `deploy/compose.build.yaml`
-  adds the source build. Use `task deploy-local`, or pass both files:
-  `docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build`, with
+  adds the source build. Use `./scripts/deploy.sh` (`mise run deploy-local` or `task deploy-local`;
+  pass `--tunnel`, `mise run deploy`, or `task deploy` to include the `tunnel` profile),
+  `./scripts/compose.sh up -d --build` (a wrapper around `scripts/source_compose.py`), or pass both
+  files: `docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build`, with
   `-f compose.override.yaml` last when you have one. If you set `COMPOSE_FILE`, add
-  `deploy/compose.build.yaml` to it. `mise run build` and `mise run deploy` are optional shortcuts.
-- Images built with the `task` and `mise run` commands carry their commit in the
-  `org.opencontainers.image.revision` label, as the published images do. `mise run build` only builds
-  the images. After a new commit, the next deployment, such as `mise run deploy` or
-  `task deploy-local`, recreates the QDash containers even when the build is cached.
+  `deploy/compose.build.yaml` to it. Optional `mise` shortcuts cover the same workflow without
+  requiring `go-task`: `mise run compose`, `mise run build`, `mise run deploy`,
+  `mise run deploy-local`, `mise run restart-api`, `mise run restart-worker`,
+  `mise run check-upgrade`, and `mise run migrate-layout`.
+- Images built with `./scripts/compose.sh`, `./scripts/deploy.sh`, `task`, and `mise run` commands
+  carry their commit in the `org.opencontainers.image.revision` label, as the published images do.
+  `mise run build` only builds the images. After a new commit, the next deployment, such as
+  `mise run deploy-local`, `mise run deploy`, or `task deploy-local`, recreates the QDash
+  containers even when the build is cached.
 - `deploy/compose.build.yaml` builds `api` and `user-flow-worker` from the root `Dockerfile` and
   mounts no importable `src/qdash`, SDK, or plugin source, so a source change needs a rebuild with
-  `task deploy-local` (`task restart-api` for the API). Use `mise run dev` for hot reload. The API runs
+  `task deploy-local` (`task restart-api` or `mise run restart-api` for the API;
+  `task restart-worker` or `mise run restart-worker` for the worker). Use `mise run dev` for hot reload. The API runs
   `qdash server start --external --no-ui --server gunicorn`, which applies the migrations and then
   runs gunicorn, and the worker `qdash worker start`; update a `compose.override.yaml` that sets
   `command: python start_worker.py` or `gunicorn main:app`. `API_WORKERS` and `API_PORT` keep
@@ -126,8 +145,17 @@ project is the server's only project, and `uv sync --package qdash-workflow` no 
 
 The `qubex` extra of `qdash-app` now installs only `qdash-qubex`; `qdash-qubex-emulator` moved to
 the new `emulator` extra. An installation that used `qdash-app[qubex]` for the `qubex_emulator`
-backend installs `qdash-app[qubex,emulator]`. An image built with custom `API_UV_EXTRAS` or
-`WORKFLOW_UV_EXTRAS` adds `--extra emulator` to keep that backend; the defaults include it.
+backend installs `qdash-app[qubex,emulator]`. In the root `Dockerfile`, `API_UV_EXTRAS` and
+`WORKFLOW_UV_EXTRAS` default to `--extra qubex --extra slack`; `--extra emulator` is added
+automatically only when `QDASH_DEFAULT_BACKEND=qubex_emulator` (passed from `DEFAULT_BACKEND` by
+`deploy/compose.build.yaml`) or when added explicitly to `API_UV_EXTRAS` or `WORKFLOW_UV_EXTRAS`.
+
+#### Legacy workflow entry points removed
+
+`qdash.workflow.service.CalibService` and the built-in task list constants `CHECK_1Q_TASKS`,
+`FULL_1Q_TASKS`, `FULL_1Q_TASKS_AFTER_CHECK`, and `FULL_2Q_TASKS` are removed. Saved flows that
+still import them fail to load; migrate those flows to `CalibrationSession` and explicit
+`TaskCall` lists before or after upgrading.
 
 #### Plugin SDK task lifecycle and capability updates
 
@@ -203,8 +231,9 @@ together:
 
 Database migrations of 1.13.0 (including `rename-calibration-run-collections-v1` and
 `rename-quel3-capture-delay-ns-v1`) are not reversed by checking out an earlier tag. To return to
-v1.12.x, restore the MongoDB backup taken before the update together with `.env.bak` and the
-earlier directory layout if you ran `scripts/migrate-layout.sh`.
+v1.12.x, restore the MongoDB backup taken before the update; if you ran
+`scripts/migrate-layout.sh`, move migrated directories back to their earlier paths and, when the
+script rewrote `.env`, restore the backup file it printed (`.env.bak` or a timestamped copy).
 
 ### Deployment and runtime highlights
 
