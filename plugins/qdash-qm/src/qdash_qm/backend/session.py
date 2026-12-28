@@ -57,8 +57,10 @@ class ClusterBusyError(ResourceBusyError):
         super().__init__(cluster_key, waited_s, holder=holder, what=what)
         held_by = "" if holder is None else f"; held by {holder}"
         self.args = (
-            f"Cluster {cluster_key} stayed busy for {waited_s:.1f} s while waiting for "
-            f"{what}{held_by}",
+            (
+                f"Cluster {cluster_key} stayed busy for {waited_s:.1f} s while waiting for "
+                f"{what}{held_by}"
+            ),
         )
         self.cluster_key = cluster_key
 

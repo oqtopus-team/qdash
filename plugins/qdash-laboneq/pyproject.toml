@@ -56,7 +56,8 @@ src = ["src", "../../sdks/plugin-python/src", "../../src"]
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
-addopts = "--tb=short"
+# No test is async; skipping pytest-asyncio avoids its unset loop scope warning where installed.
+addopts = "--tb=short -p no:asyncio"
 markers = [
     "real_backend: runs on laboneq and laboneq-applications from the worker extra; skipped without them",
     "hardware: needs a reachable LabOne Q Data Server and instruments; skipped unless QDASH_LABONEQ_HARDWARE_CONFIG is set",

@@ -258,8 +258,10 @@ class AgentInvestigationService:
             else:
                 entry = self._execution_task(execution, target)
                 sections += [
-                    f"- Task: {_field(target.task_name or (entry.name if entry else None))} "
-                    f"on `{_field(target.qid or (entry.qid if entry else None))}`",
+                    (
+                        f"- Task: {_field(target.task_name or (entry.name if entry else None))} "
+                        f"on `{_field(target.qid or (entry.qid if entry else None))}`"
+                    ),
                     f"- Task ID: `{_field(target.task_id)}`",
                     "- No task result is recorded for it; the execution's own record is below.",
                     "",

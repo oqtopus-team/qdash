@@ -253,7 +253,7 @@ def test_the_worker_default_allowlist_is_current() -> None:
     names: set[str] = set()
     for path in COMPOSE_FILES:
         compose = yaml.safe_load(path.read_text(encoding="utf-8"))
-        names |= compose["services"]["user-flow-worker"]["environment"].keys()
+        names.update(compose["services"]["user-flow-worker"]["environment"])
     assert sorted(WORKER_ENV_WITHOUT_NATIVE_DEFAULT.keys() - names) == []
 
 

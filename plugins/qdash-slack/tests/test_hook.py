@@ -446,8 +446,10 @@ def test_background_queue_drops_messages_beyond_its_bound(
 
     assert len(sent) == hook_module.MAX_PENDING_MESSAGES + 1
     assert [record.getMessage() for record in caplog.records] == [
-        f"Dropping the Slack message for task.failed: {hook_module.MAX_PENDING_MESSAGES} messages are "
-        "already waiting"
+        (
+            f"Dropping the Slack message for task.failed: {hook_module.MAX_PENDING_MESSAGES} messages are "
+            "already waiting"
+        )
     ]
     closed = hook.close(timeout=5)
     assert closed

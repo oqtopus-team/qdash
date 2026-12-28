@@ -157,8 +157,10 @@ def _reference_errors(
     if step.step is None:
         if latest_one_qubit is None:
             return [
-                f"{label} reads the latest earlier OneQubit or BringUp step, but none runs "
-                "before it; add one before the filter or set step"
+                (
+                    f"{label} reads the latest earlier OneQubit or BringUp step, but none runs "
+                    "before it; add one before the filter or set step"
+                )
             ]
         source_id = latest_one_qubit
         source = f"the latest earlier one-qubit step {source_id!r}"
@@ -176,16 +178,20 @@ def _reference_errors(
         call_ids = [call.resolved_call_id for call in step_calls(target)]
         if step.call_id not in call_ids:
             return [
-                f"{label} references call {step.call_id!r}, which {source} does not "
-                f"run ({', '.join(call_ids)})"
+                (
+                    f"{label} references call {step.call_id!r}, which {source} does not "
+                    f"run ({', '.join(call_ids)})"
+                )
             ]
         return []
     if isinstance(step, FilterByMetricStep) and step.metric not in entry.step_metrics:
         derived = ", ".join(entry.step_metrics) or "none"
         return [
-            f"{label} reads metric {step.metric!r} from {source}, a {target.type} whose "
-            f"step-level metrics are {derived}; set call_id to read an output parameter of "
-            f"one of its calls, {_metric_hint(step.metric)}"
+            (
+                f"{label} reads metric {step.metric!r} from {source}, a {target.type} whose "
+                f"step-level metrics are {derived}; set call_id to read an output parameter of "
+                f"one of its calls, {_metric_hint(step.metric)}"
+            )
         ]
     return []
 
@@ -242,10 +248,12 @@ def calibration_spec_warnings(spec: CalibrationSpec) -> list[tuple[str, str]]:
         found.append(
             (
                 "task_parameters",
-                "task_parameters is deprecated; it still applies, but set run, input and "
-                "update_calibration_parameters on each call of "
-                f"{', '.join(sorted(spec.task_parameters))} instead "
-                "(default_run_parameters for run values every task shares)",
+                (
+                    "task_parameters is deprecated; it still applies, but set run, input and "
+                    "update_calibration_parameters on each call of "
+                    f"{', '.join(sorted(spec.task_parameters))} instead "
+                    "(default_run_parameters for run values every task shares)"
+                ),
             )
         )
     found.extend(_ignored_mux_ids_warnings(spec))

@@ -173,10 +173,14 @@ class CheckRamsey(QMTask):
         ),
         prerequisites=(
             "A QuAM qubit for the qid with xy and resonator channels.",
-            "A calibrated x90 operation on the xy channel and a readout operation on the "
-            "resonator.",
-            "The qubit within the virtual detuning of the drive frequency: qubit_frequency "
-            "stored by CheckQubitSpectroscopy, or the QuAM xy frequency.",
+            (
+                "A calibrated x90 operation on the xy channel and a readout operation on the "
+                "resonator."
+            ),
+            (
+                "The qubit within the virtual detuning of the drive frequency: qubit_frequency "
+                "stored by CheckQubitSpectroscopy, or the QuAM xy frequency."
+            ),
         ),
     )
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(

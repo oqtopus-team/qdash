@@ -85,12 +85,16 @@ def test_intervention_and_session_status_blockers() -> None:
         "The session expired; a newly authorized session is needed to continue"
     ]
     assert _blockers(session_status=AgentSessionStatus.CANCELLED) == [
-        "The session is cancelled; it is not reactivated, so a newly "
-        "authorized session is needed to continue"
+        (
+            "The session is cancelled; it is not reactivated, so a newly "
+            "authorized session is needed to continue"
+        )
     ]
     assert _blockers(session_status=AgentSessionStatus.COMPLETED) == [
-        "The session is completed; it is not reactivated, so a newly "
-        "authorized session is needed to continue"
+        (
+            "The session is completed; it is not reactivated, so a newly "
+            "authorized session is needed to continue"
+        )
     ]
     assert _blockers(session_status=AgentSessionStatus.ACTIVE) == [
         "The session is not paused on this intervention"
@@ -138,8 +142,10 @@ def test_remaining_nodes_beyond_remaining_actions_blocks_resume() -> None:
     ]
     # With no actions left only the action budget is reported.
     assert _blockers(action_count=10, plan=_plan(node_executions=1)) == [
-        "The session used all 10 of its actions; "
-        "a newly authorized session is needed to measure again"
+        (
+            "The session used all 10 of its actions; "
+            "a newly authorized session is needed to measure again"
+        )
     ]
 
 

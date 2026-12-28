@@ -135,13 +135,17 @@ def test_dry_run_checks_rounds_against_the_chip() -> None:
     assert _problems(spec) == [
         (
             "steps[0].rounds",
-            "round 1 (0, 1): qubits 0 and 1 share MUX 0; qubits of one MUX must run in different "
-            "rounds",
+            (
+                "round 1 (0, 1): qubits 0 and 1 share MUX 0; qubits of one MUX must run in different "
+                "rounds"
+            ),
         ),
         (
             "steps[0].rounds",
-            "round 2 (8, 9): qubits 8 and 9 share MUX 2; qubits of one MUX must run in different "
-            "rounds",
+            (
+                "round 2 (8, 9): qubits 8 and 9 share MUX 2; qubits of one MUX must run in different "
+                "rounds"
+            ),
         ),
         (
             "steps[1].rounds",
@@ -160,8 +164,10 @@ def test_dry_run_checks_candidates_only_before_the_first_filter() -> None:
     assert _problems(spec) == [
         (
             "steps[0].rounds",
-            "current qubits 1, 9 are in no round; add them to a round or remove them from the "
-            "targets",
+            (
+                "current qubits 1, 9 are in no round; add them to a round or remove them from the "
+                "targets"
+            ),
         )
     ]
 

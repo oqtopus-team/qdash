@@ -303,7 +303,7 @@ async def _claim_new_turn(
     """Claim the chat for a new turn before it is sent; the turn's own message to record.
 
     Raises ``_TurnRefused`` when the turn must not be sent: its start could not be
-    saved, or the chat refused it. Any other claim outcome lets the turn be sent.
+    saved, or the chat refused it.
     """
     try:
         outcome, user_message = await _claim(
@@ -333,7 +333,8 @@ async def _claim_new_turn(
             )
         case "gone":
             raise _TurnRefused("Chat session not found")
-    return user_message
+        case "claimed" | "same_turn":
+            return user_message
 
 
 async def _stopped(run: TurnRun, key: RunKey) -> bool:

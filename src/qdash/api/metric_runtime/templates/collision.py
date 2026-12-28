@@ -184,10 +184,12 @@ def type2c(x, ctx, c, t):
             "estimates": dedupe(
                 [
                     *x.notes,
-                    "Static resonance screening only; fd = target GE. "
-                    "No Stark/dispersive corrections, effective two-photon coupling, "
-                    "pulse-duration dependence or leakage probability are modeled. "
-                    "The default 10 MHz window is illustrative, not a calibrated tolerance.",
+                    (
+                        "Static resonance screening only; fd = target GE. "
+                        "No Stark/dispersive corrections, effective two-photon coupling, "
+                        "pulse-duration dependence or leakage probability are modeled. "
+                        "The default 10 MHz window is illustrative, not a calibrated tolerance."
+                    ),
                 ]
             ),
         },
@@ -319,8 +321,10 @@ def evaluate(kind, target, ctx):
                         before = x.f(c) - x.f(s) - (x.a(s) if kind == "Type9" else 0)
                         checks.append(
                             (
-                                f"Spectator Q{s}: {before * 1000:g} → "
-                                f"{(before + shift) * 1000:g} MHz",
+                                (
+                                    f"Spectator Q{s}: {before * 1000:g} → "
+                                    f"{(before + shift) * 1000:g} MHz"
+                                ),
                                 max(0, -shift / before),
                             )
                         )

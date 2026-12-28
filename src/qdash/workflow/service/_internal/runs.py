@@ -122,7 +122,7 @@ def workflow_settings(
     note: dict[str, Any] | None,
     default_run_parameters: dict[str, Any] | None,
     task_defaults: Mapping[str, Mapping[str, Any]] | None = None,
-    saved_flow_name: str | None | EllipsisType = ...,
+    saved_flow_name: str | EllipsisType | None = ...,
 ) -> RuntimeSettings:
     """Settings of a workflow run.
 

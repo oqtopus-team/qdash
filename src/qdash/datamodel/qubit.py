@@ -19,7 +19,7 @@ class QubitModel(BaseModel):
 
     project_id: str | None = Field(None, description="Owning project identifier")
     user_id: str | None = Field(default=None, description="Creator user ID")
-    username: None | str = Field(None, description="Creator username snapshot")
+    username: str | None = Field(None, description="Creator username snapshot")
     qid: str = Field(..., description="The qubit ID")
     status: str = Field(default="pending", description="The status of the qubit")
     chip_id: str | None = Field(None, description="The chip ID")

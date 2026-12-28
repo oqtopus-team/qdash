@@ -148,7 +148,7 @@ def resolve_chip_calibration_groups(
         groups.execution_session[execution_id] = str(run["calibration_session_id"])
     for run_id, executions in found.items():
         executions.sort(
-            key=lambda e: (e.start_at or datetime.min.replace(tzinfo=None), e.execution_id)
+            key=lambda e: (e.start_at or datetime.min.replace(tzinfo=UTC), e.execution_id)
         )
         groups.run_executions[run_id] = executions
     return groups

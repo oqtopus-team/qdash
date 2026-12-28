@@ -470,8 +470,8 @@ class CheckControlAmplitude(QubexTask):
             results = self._run_multiplexed_batch(backend, labels)
         else:
             results = {}
-            for qid, inputs in self._batch_inputs.items():
-                with self._qubit_inputs(inputs):
+            for qid, qubit_inputs in self._batch_inputs.items():
+                with self._qubit_inputs(qubit_inputs):
                     results.update(self.run(backend, qid).raw_result)
         self.save_calibration(backend)
         return RunResult(raw_result=results)

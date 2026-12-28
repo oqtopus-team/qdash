@@ -44,8 +44,10 @@ class CheckResonatorSpectroscopy(LabOneQTask):
         ),
         when_to_use="Run it first on a new qubit, before any task that reads out the qubit.",
         prerequisites=(
-            "A TunableTransmonQubit for the qid in the serialized QPU, with drive, measure, "
-            "and acquire signals wired in the device setup descriptor.",
+            (
+                "A TunableTransmonQubit for the qid in the serialized QPU, with drive, measure, "
+                "and acquire signals wired in the device setup descriptor."
+            ),
             "A readout_resonator_frequency and readout_lo_frequency in its parameters.",
         ),
     )

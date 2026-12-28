@@ -122,8 +122,10 @@ class ReadoutClassification(QMTask):
         ),
         prerequisites=(
             "A QuAM qubit for the qid with xy and resonator channels.",
-            "A calibrated x180 operation on the xy channel and a readout operation on the "
-            "resonator.",
+            (
+                "A calibrated x180 operation on the xy channel and a readout operation on the "
+                "resonator."
+            ),
             "Optionally, qubit_frequency and readout_frequency stored by earlier tasks.",
         ),
     )

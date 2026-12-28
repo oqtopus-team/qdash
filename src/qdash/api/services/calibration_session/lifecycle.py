@@ -300,8 +300,8 @@ class CalibrationSessionLifecycle:
                 continue
             try:
                 prepared = self._prepare(doc)
-            except Exception:
-                checks[index] = _failed(doc)
+            except Exception as exc:
+                checks[index] = _failed(doc, exc)
                 continue
             if isinstance(prepared, LifecycleCheck):
                 checks[index] = prepared
@@ -330,8 +330,8 @@ class CalibrationSessionLifecycle:
                 continue
             try:
                 checks[index] = self._decide(candidate, flow_states)
-            except Exception:
-                checks[index] = _failed(doc)
+            except Exception as exc:
+                checks[index] = _failed(doc, exc)
         return [checks[index] for index in range(len(candidates))]
 
     # -- Internals -----------------------------------------------------------------------
@@ -378,8 +378,10 @@ class CalibrationSessionLifecycle:
             return LifecycleCheck(
                 calibration_session_id=session_id,
                 waiting_on=[
-                    f"it has more flow runs than one check reads ({_flow_run_budget()}), "
-                    "so it is not closed automatically"
+                    (
+                        f"it has more flow runs than one check reads ({_flow_run_budget()}), "
+                        "so it is not closed automatically"
+                    )
                 ],
             )
         return _Candidate(doc=doc, ended=ended, flow_runs=flow_runs)
@@ -487,8 +489,10 @@ def _not_checked(doc: CalibrationSessionRecord, reason: str) -> LifecycleCheck:
     return LifecycleCheck(calibration_session_id=doc.calibration_session_id, waiting_on=[reason])
 
 
-def _failed(doc: CalibrationSessionRecord) -> LifecycleCheck:
-    logger.exception("Checking automatic calibration session %s failed", doc.calibration_session_id)
+def _failed(doc: CalibrationSessionRecord, exc: Exception) -> LifecycleCheck:
+    logger.error(
+        "Checking automatic calibration session %s failed", doc.calibration_session_id, exc_info=exc
+    )
     # Failed checks must yield their place, just like checks that find running work.
     # If MongoDB itself is unavailable, retain the failure without aborting other candidates.
     try:

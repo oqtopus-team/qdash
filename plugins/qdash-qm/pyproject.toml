@@ -55,7 +55,8 @@ src = ["src", "../../sdks/plugin-python/src", "../../src"]
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
-addopts = "--tb=short"
+# No test is async; skipping pytest-asyncio avoids its unset loop scope warning where installed.
+addopts = "--tb=short -p no:asyncio"
 markers = [
     "real_backend: runs on the real backend library from the plugin's worker extra; skipped without it",
 ]

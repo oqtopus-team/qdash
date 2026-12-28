@@ -278,8 +278,10 @@ def migrate_prepare_run_scope(
     if not writers_quiesced:
         reasons = [
             *reasons,
-            "the operator has not acknowledged that every run writer is stopped "
-            "for the migration (--writers-quiesced)",
+            (
+                "the operator has not acknowledged that every run writer is stopped "
+                "for the migration (--writers-quiesced)"
+            ),
         ]
     if reasons:
         raise MigrationError("prepare-run-scope kept the earlier index: " + "; ".join(reasons))

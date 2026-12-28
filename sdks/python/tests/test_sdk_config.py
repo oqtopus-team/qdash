@@ -368,8 +368,10 @@ def test_invalid_toml_files(tmp_path: Path, text: str, match: str) -> None:
 
 def test_errors_do_not_carry_secrets(tmp_path: Path) -> None:
     cases = [
-        f"[default]\nbase_url = 'x'\napi_token = 1\ncf_access_client_secret = 2\n"
-        f"username = '{SECRET}'\nread_attempts = 0\n",
+        (
+            f"[default]\nbase_url = 'x'\napi_token = 1\ncf_access_client_secret = 2\n"
+            f"username = '{SECRET}'\nread_attempts = 0\n"
+        ),
         f"[default]\nbase_url = 'x'\napi_token = '{SECRET}'\nread_attempts = 0\n",
         f"[default]\nbase_url = 'x'\napi_token = '{SECRET}\n",
     ]

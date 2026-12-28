@@ -143,13 +143,12 @@ def _compose_resonances(
     arr_low: list[tuple[PeakGroup | Peak, int]] = [(peak, 1) for peak in low_power_peaks]
 
     arr = sorted(arr_high + arr_low, key=lambda item: (item[0].x, item[1]))
-    items: list[PeakGroup | Peak | None] = [item[0] for item in arr]
-    items.append(None)
+    items: list[PeakGroup | Peak] = [item[0] for item in arr]
 
     resonances: list[Resonance] = []
     skip = False
 
-    for p0, p1 in itertools.pairwise(items):
+    for p0, p1 in zip(items, [*items[1:], None], strict=False):
         if skip:
             skip = False
             continue
@@ -338,7 +337,7 @@ def _complement_peaks(
             continue
         candidates = [peak for peak in complementary_peaks[y_idx] if x_min <= peak.x <= x_max]
         if candidates:
-            target_peaks.append(sorted(candidates, key=attrgetter("x"))[0])
+            target_peaks.append(min(candidates, key=attrgetter("x")))
 
     return Resonance(
         high_power_peaks=resonance.high_power_peaks,

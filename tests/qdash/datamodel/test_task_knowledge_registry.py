@@ -269,8 +269,10 @@ def test_next_actions_load_and_are_checked_against_the_offered_statuses() -> Non
     assert knowledge.status_codes() == ("SUCCESS", "LOW_CONTRAST", "NO_SIGNAL")
     assert knowledge.next_actions["NO_SIGNAL"].task == "CheckChevron"
     assert knowledge.next_action_problems() == [
-        "next_actions.SUBOPTIMAL: CheckRabi evaluation never reports SUBOPTIMAL "
-        "(it offers SUCCESS, LOW_CONTRAST, NO_SIGNAL)"
+        (
+            "next_actions.SUBOPTIMAL: CheckRabi evaluation never reports SUBOPTIMAL "
+            "(it offers SUCCESS, LOW_CONTRAST, NO_SIGNAL)"
+        )
     ]
     # The frontmatter table never reaches the evaluation prompt.
     assert "next_actions" not in knowledge.to_prompt()
