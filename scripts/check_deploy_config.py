@@ -477,10 +477,16 @@ LEGACY_LAYOUT_MESSAGE = (
 MONGO_ROOT = "data/mongo"
 MONGO_DATABASE = "db"
 MISPLACED_MONGO_MESSAGE = (
-    "{root} holds files directly{state}, but Compose now mounts {root}/db, which is absent or "
+    "{root} holds files directly, but Compose now mounts {root}/db, which is absent or "
     "empty, so QDash would start with an empty database (MONGO_DATA_PATH is not set). Stop the "
     "stack (docker compose down) and move those files into {root}/db, or keep them in place with "
     "MONGO_DATA_PATH={root} in .env."
+)
+UNREADABLE_MONGO_MESSAGE = (
+    "{root} cannot be inspected ({error}), so this check cannot tell whether it holds MongoDB files "
+    "outside {root}/db, which Compose now mounts and would create empty (MONGO_DATA_PATH is not "
+    "set). Make it and the directories above it readable and searchable, run this as a user who "
+    "can read it, or set MONGO_DATA_PATH in .env to the database directory."
 )
 # Only `qdash server start` writes these. Its database is in data/mongo/db, as that of Compose is.
 NATIVE_MARKERS = ("data/mongo/qdash-mongod.json", "config/mongo-credentials.json")
@@ -544,14 +550,28 @@ def _occupied(path: Path) -> tuple[bool, str | None]:
 def _misplaced_mongo_files(root: Path) -> tuple[bool, str | None]:
     """Return whether ``root`` holds files beside an absent or empty ``db``, and any read error.
 
-    A ``root`` that cannot be searched or listed counts: it may be the database itself.
+    A ``root`` that cannot be reached, searched, or listed counts: it may be the database itself.
     """
-    if not os.path.isdir(root):  # noqa: PTH112 - Path.is_dir raises on some Python releases
+    try:
+        mode = root.stat().st_mode
+    except (FileNotFoundError, NotADirectoryError):
+        return False, None
+    except OSError as err:
+        # Such as a parent directory this user cannot search: root is not known to be absent.
+        return True, str(err.strerror or err)
+    if not stat.S_ISDIR(mode):
         return False, None
     if not os.access(root, os.X_OK):
         return True, os.strerror(errno.EACCES)
-    if _occupied(root / MONGO_DATABASE)[0]:
-        return False, None
+    database = root / MONGO_DATABASE
+    try:
+        database.stat()
+    except OSError:
+        # Absent, or a link that cannot be followed: only an empty root rules out other files.
+        pass
+    else:
+        if _occupied(database)[0]:
+            return False, None
     try:
         return has_content(root, frozenset({MONGO_DATABASE})), None
     except OSError as err:
@@ -568,8 +588,10 @@ def home_errors(home: Path, label: str, settings: Mapping[str, str]) -> list[str
     misplaced, unreadable = _misplaced_mongo_files(home / MONGO_ROOT)
     if not misplaced:
         return []
-    state = f" (cannot be read: {unreadable})" if unreadable is not None else ""
-    return [MISPLACED_MONGO_MESSAGE.format(root=f"{label}/{MONGO_ROOT}", state=state)]
+    root = f"{label}/{MONGO_ROOT}"
+    if unreadable is not None:
+        return [UNREADABLE_MONGO_MESSAGE.format(root=root, error=unreadable)]
+    return [MISPLACED_MONGO_MESSAGE.format(root=root)]
 
 
 HOME_VARIABLE = "QDASH_HOME"

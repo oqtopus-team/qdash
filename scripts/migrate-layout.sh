@@ -506,6 +506,26 @@ moves=""
 rewrite_categories=""
 add_move() { moves="${moves}$1${tab}$2${nl}"; }
 
+# out_of_reach PATH: whether PATH, which is not a directory this user sees, may exist after all: a
+# directory on the way to it, through links too, cannot be searched, or the links form a loop.
+out_of_reach() {
+  local path="$1" target hops=0
+  while [ ! -e "$path" ]; do
+    if [ -L "$path" ]; then
+      hops=$((hops + 1))
+      [ "$hops" -le 40 ] || return 0
+      target="$(readlink "$path")" || return 0
+      case "$target" in
+      /*) path="$target" ;;
+      *) path="$(dirname "$path")/$target" ;;
+      esac
+    else
+      path="$(dirname "$path")"
+    fi
+  done
+  [ -d "$path" ] && [ ! -x "$path" ]
+}
+
 # check_mongo_root [LEGACY]: refuse when data/mongo of the Compose home holds files beside an absent
 # or empty db, which Compose mounts: a database that an earlier default or a manual move left there,
 # or the marker of a native instance. LEGACY is a legacy database directory that holds files too.
@@ -519,13 +539,19 @@ check_mongo_root() {
     label="$root"
   fi
   # The trailing slash follows a link.
-  [ -d "$root" ] && [ "$(state_of "$root/db/")" = 1 ] || return 0
+  if [ -d "$root" ]; then
+    [ "$(state_of "$root/db/")" = 1 ] || return 0
+  else
+    out_of_reach "$root" || return 0
+  fi
   # db is left out because it may be a link to an empty directory.
   first="$(CDPATH="" cd "$root" 2>/dev/null &&
     find . -mindepth 1 -path ./db -prune -o ! -type d ! -name .gitkeep -print -quit 2>/dev/null)" ||
     status=$?
   [ -n "$first" ] || [ "$status" -ne 0 ] || return 0
-  if [ -e "$root/qdash-mongod.json" ]; then
+  if [ -z "$first" ]; then
+    add_error "$label cannot be inspected by this user, so it may hold MongoDB files outside $label/db, which Compose now mounts. Make it and the directories above it readable and searchable, or run this script as a user who can read it. Otherwise set MONGO_DATA_PATH in .env to the database directory, then run again."
+  elif [ -e "$root/qdash-mongod.json" ]; then
     add_error "$label belongs to a native qdash server start instance (it holds qdash-mongod.json), which Docker Compose cannot share. Set QDASH_HOME to another directory, then run again."
   elif [ -n "$legacy" ]; then
     add_error "$(disp "$legacy") holds files, but so does $label, outside $label/db; it may be another MongoDB database. Keep one: move the files of the other out of the way by hand, or set MONGO_DATA_PATH in .env to the directory to use, then run again."

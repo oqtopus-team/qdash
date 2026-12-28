@@ -577,20 +577,49 @@ check_native_home() {
   done
 }
 
+# out_of_reach PATH: whether PATH, which is not a directory this user sees, may exist after all: a
+# directory on the way to it, through links too, cannot be searched, or the links form a loop.
+out_of_reach() {
+  local path="$1" target hops=0
+  while [ ! -e "$path" ]; do
+    if [ -L "$path" ]; then
+      hops=$((hops + 1))
+      [ "$hops" -le 40 ] || return 0
+      target="$(readlink "$path")" || return 0
+      case "$target" in
+      /*) path="$target" ;;
+      *) path="$(dirname "$path")/$target" ;;
+      esac
+    else
+      path="$(dirname "$path")"
+    fi
+  done
+  [ -d "$path" ] && [ ! -x "$path" ]
+}
+
 # MongoDB files directly in data/mongo, where development builds before v1.13 kept them.
 check_mongo_root() {
   local root="$home_dir/data/mongo" label="./data/mongo" first status=0
   [ -n "$home_dir" ] && [ "$native_home" = 0 ] || return 0
   ! lookup MONGO_DATA_PATH || return 0
-  [ -d "$root" ] && ! occupied "$root/db" || return 0
+  if [ "$home_dir" != "$abs_dir" ]; then
+    label="\$QDASH_HOME/data/mongo"
+  fi
+  if [ -d "$root" ]; then
+    ! occupied "$root/db" || return 0
+  else
+    out_of_reach "$root" || return 0
+  fi
   # As in occupied, a directory that cannot be read counts: it may be the database itself. db is
   # left out because it may be a link to an empty directory.
   first="$(CDPATH='' cd -- "$root" 2>/dev/null &&
     find . -mindepth 1 -path ./db -prune -o ! -type d ! -name .gitkeep -print -quit 2>/dev/null)" ||
     status=$?
-  [ -n "$first" ] || [ "$status" -ne 0 ] || return 0
-  if [ "$home_dir" != "$abs_dir" ]; then
-    label="\$QDASH_HOME/data/mongo"
+  if [ -z "$first" ]; then
+    [ "$status" -ne 0 ] || return 0
+    error v1.13 "$label cannot be inspected by this user, so it may hold MongoDB files outside $label/db, the new default (MONGO_DATA_PATH is not set)." \
+      "Make it and the directories above it readable and searchable, or run this check as a user who can read it. Otherwise set MONGO_DATA_PATH in $env_target to the database directory."
+    return 0
   fi
   error v1.13 "$label holds files directly, but the MongoDB default is now $label/db, which is absent or empty (MONGO_DATA_PATH is not set)." \
     "Stop the stack and move those files into $label/db. To keep them in place instead, set MONGO_DATA_PATH in $env_target to the path of $label."

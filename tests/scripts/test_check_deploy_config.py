@@ -637,12 +637,47 @@ def test_a_compose_home_without_other_mongo_files_passes(
 
 @homes
 @pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="root reads every directory")
-def test_an_unreadable_mongo_directory_may_be_the_database(tmp_path: Path, home: str) -> None:
+@pytest.mark.parametrize("locked", ["data/mongo", "data"])
+@pytest.mark.parametrize("files", ["data/mongo", "data/mongo/db"])
+def test_an_unreadable_mongo_directory_may_be_the_database(
+    tmp_path: Path, home: str, locked: str, files: str
+) -> None:
     project, root, env = _compose_home(tmp_path, home)
-    _fill(root / "data/mongo", "WiredTiger")
-    (root / "data/mongo").chmod(0)
+    _fill(root / files, "WiredTiger")
+    (root / locked).chmod(0)
     try:
         [message] = _errors(project, env)
+        assert _errors(project, f"{env}MONGO_DATA_PATH=/srv/mongo\n") == []
     finally:
-        (root / "data/mongo").chmod(0o755)
-    assert "cannot be read" in message
+        (root / locked).chmod(0o755)
+    assert "data/mongo cannot be inspected (Permission denied)" in message
+
+
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="root reads every directory")
+def test_a_mongo_link_into_an_unsearchable_directory_is_refused(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    (project / "data").mkdir(parents=True)
+    _fill(tmp_path / "disk/mongo", "WiredTiger")
+    (project / "data/mongo").symlink_to(tmp_path / "disk/mongo")
+    (tmp_path / "disk").chmod(0)
+    try:
+        [message] = _errors(project)
+    finally:
+        (tmp_path / "disk").chmod(0o755)
+    assert "cannot be inspected" in message
+
+
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="root reads every directory")
+def test_a_database_link_that_cannot_be_followed_does_not_hide_other_files(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    (project / "data/mongo").mkdir(parents=True)
+    _fill(tmp_path / "disk/db", "WiredTiger")
+    (project / "data/mongo/db").symlink_to(tmp_path / "disk/db")
+    (tmp_path / "disk").chmod(0)
+    try:
+        assert _errors(project) == []
+        _fill(project / "data/mongo", "WiredTiger")
+        [message] = _errors(project)
+    finally:
+        (tmp_path / "disk").chmod(0o755)
+    assert "./data/mongo holds files directly" in message

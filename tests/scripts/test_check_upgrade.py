@@ -403,13 +403,37 @@ def test_mongo_files_beside_an_empty_database_are_an_error(
 
 
 @non_root
-def test_an_unreadable_mongo_directory_may_be_the_database(tmp_path: Path) -> None:
-    fill(tmp_path / "data/mongo", "WiredTiger")
-    (tmp_path / "data/mongo").chmod(0)
+@homes
+@pytest.mark.parametrize("locked", ["data/mongo", "data"])
+@pytest.mark.parametrize("files", ["data/mongo", "data/mongo/db"])
+def test_an_unreadable_mongo_directory_may_be_the_database(
+    tmp_path: Path, home: str, locked: str, files: str
+) -> None:
+    project, root, env, shell_env = compose_home(tmp_path, home)
+    fill(root / files, "WiredTiger")
+    (root / locked).chmod(0)
     try:
-        assert one(tmp_path).startswith("ERROR v1.13 ./data/mongo holds files directly")
+        message = one(project, env, shell_env=shell_env)
+        setting = "MONGO_DATA_PATH=/srv/mongo\n"
+        assert findings(project, env + setting, shell_env=shell_env) == []
     finally:
-        (tmp_path / "data/mongo").chmod(0o700)
+        (root / locked).chmod(0o700)
+    label = "./data/mongo" if home == "project" else "$QDASH_HOME/data/mongo"
+    assert message.startswith(f"ERROR v1.13 {label} cannot be inspected")
+
+
+@non_root
+@pytest.mark.parametrize("target", ["{tmp}/disk/mongo", "../../disk/mongo", "mongo"])
+def test_a_mongo_link_that_cannot_be_followed_is_an_error(tmp_path: Path, target: str) -> None:
+    project = tmp_path / "project"
+    (project / "data").mkdir(parents=True)
+    fill(tmp_path / "disk/mongo", "WiredTiger")
+    (project / "data/mongo").symlink_to(target.format(tmp=tmp_path))
+    (tmp_path / "disk").chmod(0)
+    try:
+        assert one(project).startswith("ERROR v1.13 ./data/mongo cannot be inspected")
+    finally:
+        (tmp_path / "disk").chmod(0o700)
 
 
 OUTDATED = {

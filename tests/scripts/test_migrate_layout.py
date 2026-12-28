@@ -332,13 +332,25 @@ def test_an_empty_linked_database_is_not_a_misplaced_file(tmp_path: Path, home: 
 
 
 @non_root
-def test_an_unreadable_mongo_directory_may_be_the_database(tmp_path: Path) -> None:
-    fill(tmp_path / "data/mongo", "WiredTiger")
-    (tmp_path / "data/mongo").chmod(0)
+@pytest.mark.parametrize("home", ["project", "elsewhere"])
+@pytest.mark.parametrize("locked", ["data/mongo", "data"])
+@pytest.mark.parametrize("files", ["data/mongo", "data/mongo/db"])
+def test_an_unreadable_mongo_directory_may_be_the_database(
+    tmp_path: Path, home: str, locked: str, files: str
+) -> None:
+    project = tmp_path / "project"
+    project.mkdir()
+    root = project if home == "project" else tmp_path / "site"
+    fill(root / files, "WiredTiger")
+    (project / ".env").write_text("" if home == "project" else f"QDASH_HOME={root}\n")
+    (root / locked).chmod(0)
     try:
-        assert_refused(run(tmp_path), "./data/mongo holds files directly")
+        result = run(project, "--execute", "--skip-running-check")
     finally:
-        (tmp_path / "data/mongo").chmod(0o700)
+        (root / locked).chmod(0o700)
+    assert_refused(result, "data/mongo cannot be inspected by this user")
+    assert "Nothing to migrate" not in result.stdout
+    assert "Migration complete" not in result.stdout
 
 
 @pytest.mark.parametrize("existing", ["data/mongo", "data/mongo/db"])
