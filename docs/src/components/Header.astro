@@ -56,8 +56,13 @@ const sections =
       ];
 const showSections = sections.length >= 2;
 const homeHref = withBase("/", import.meta.env.BASE_URL);
+// The demo of the web UI, one build shared by every docs version. It is a separate
+// app that the Pages deployment adds to the site, so its link loads a full page.
+const demoHref = withBase("/demo/", import.meta.env.BASE_URL);
 const resolveSectionHref = (href: string): string =>
   withBase(href, import.meta.env.BASE_URL);
+const demoClass =
+  "px-2 py-1 rounded-md text-[0.8125rem] leading-4 font-medium no-underline transition-colors shrink-0 whitespace-nowrap text-muted-foreground hover:text-foreground hover:bg-accent/60";
 ---
 
 <header class="sticky top-0 z-30 border-b border-border bg-card/80 backdrop-blur-lg">
@@ -87,6 +92,7 @@ const resolveSectionHref = (href: string): string =>
               {section.label}
             </a>
           ))}
+          <a href={demoHref} data-astro-reload data-astro-prefetch="false" class={demoClass}>Live Demo</a>
         </nav>
       )}
     </div>
@@ -142,6 +148,7 @@ const resolveSectionHref = (href: string): string =>
           {section.label}
         </a>
       ))}
+      <a href={demoHref} data-astro-reload data-astro-prefetch="false" class={demoClass}>Live Demo</a>
     </nav>
   )}
 </header>

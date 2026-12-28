@@ -4,7 +4,8 @@ A push to develop only builds the UI from the newest `demo-snapshot` artifact. d
 records the snapshot itself when no trusted, unexpired artifact exists, when the snapshot script
 changed since it was recorded, or when a manual run asks for a fresh one. The weekly run
 dispatches deploy-pages.yml with its own run ID instead of being a `workflow_run` trigger, so the
-deployment, which holds the Pages token, never consumes the payload of another run; it verifies
+deployment, which holds the Pages token, never consumes the payload of another run (it reads only
+the conclusion of the Release run that triggers it after a tag); it verifies
 the named run itself, after waiting for it to complete.
 """
 
@@ -118,14 +119,35 @@ def test_only_a_develop_run_republishes_pages_by_a_dispatch() -> None:
     assert "exit 1" not in step["run"]
 
     triggers = _triggers(DEPLOY)
-    assert "workflow_run" not in triggers
-    assert triggers["push"]["branches"] == ["develop"]
+    # A tag push would run the workflow file of the tagged commit, which may predate the demo.
+    assert triggers["push"] == {"branches": ["develop"]}
     refresh = triggers["workflow_dispatch"]["inputs"]["refresh_demo_snapshot"]
     assert refresh["type"] == "boolean"
     assert refresh["default"] is False
     run_id = triggers["workflow_dispatch"]["inputs"]["snapshot_run_id"]
     assert run_id["type"] == "string"
     assert run_id["default"] == ""
+
+
+def test_a_release_deploys_develop_with_the_workflow_of_the_default_branch() -> None:
+    release = _load(REPO_ROOT / ".github/workflows/release.yaml")
+    assert _triggers(DEPLOY)["workflow_run"] == {
+        "workflows": [release["name"]],
+        "types": ["completed"],
+    }
+    succeeded = (
+        "github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'"
+    )
+    jobs = _load(DEPLOY)["jobs"]
+    assert jobs["demo"]["if"] == f"${{{{ {succeeded} }}}}"
+    assert jobs["build"]["if"] == f"${{{{ !cancelled() && ({succeeded}) }}}}"
+    for job in ("demo", "build"):
+        checkout = _uses_step(DEPLOY, job, "actions/checkout@")["with"]
+        assert (
+            checkout["ref"]
+            == "${{ github.event_name == 'workflow_run' && 'develop' || github.ref }}"
+        )
+        assert checkout["fetch-depth"] == 0
 
 
 def test_only_the_demo_job_may_read_other_runs() -> None:

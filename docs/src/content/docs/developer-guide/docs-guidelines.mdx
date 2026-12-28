@@ -143,21 +143,33 @@ in `sidebar.items` in `docs/astro.config.ts`. When moving a page, add its old pa
 
 ## Versions
 
-The site serves `latest` (built from `develop`) at the root and recent minor releases as frozen
-snapshots under `/<version>/` (such as `/v1.12/`). Edit only `latest`; release snapshots are
-generated automatically from Git tags during deployment.
+The deployment generates the versions of the site from `develop` and the stable Git tags:
 
-To preview versioned snapshots locally, run `bun run docs:prepare-versions` in `docs/` (pass
-`-- --clean` to remove generated snapshots) with optional overrides:
+| Path | Content |
+| --- | --- |
+| `/` | `latest`: the highest patch tag of the newest minor release |
+| `/vX.Y/` of `latest` | Redirects to the same pages at `/` |
+| `/develop/` | Unreleased docs from the `develop` branch |
+| `/vX.Y/` of older releases | Snapshots of older minor releases, no longer maintained |
+| `/demo/` | The live demo, one build from `develop` that every version links to |
+
+Edit only `docs/src/content/docs/`. A change appears under `/develop/` after it is merged and at
+the root after the next release. To link to a page from outside the site before its release, use
+its `/develop/` URL.
+
+A local build serves the working tree at the root. To preview the versions, run
+`bun run docs:prepare-versions` in `docs/` (pass `-- --clean` to remove them) with optional
+overrides:
 
 | Variable | Effect |
 | --- | --- |
-| `DOCS_MAX_VERSIONS` | Number of recent minor releases to include (default `3`; `0` disables snapshots) |
-| `DOCS_VERSION_TAGS` | Explicit `<version>=<ref>` list, such as `v1.12=HEAD` to preview the current tree |
+| `DOCS_MAX_VERSIONS` | Number of minor releases to include, counting `latest` (default `3`; `0` serves only the working tree) |
+| `DOCS_VERSION_TAGS` | Explicit `<version>=<ref>` list, such as `v1.13=HEAD`; the newest version is `latest` |
 
-For example, run `DOCS_VERSION_TAGS="v1.12=HEAD" bun run docs:prepare-versions` in `docs/`, then
-run the [checks](#checks) (which cover every prepared version). Snapshots reuse the sidebar,
-components, and redirects from `latest`, so keep components used by released pages compatible.
+For example, run `DOCS_VERSION_TAGS="v1.13=HEAD,v1.12=v1.12.4" bun run docs:prepare-versions` in
+`docs/`, then run the [checks](#checks) (which cover every prepared version). Every version reuses
+the sidebar, components, and redirects from `develop`, so keep components used by released pages
+compatible.
 `docs/diagrams/` and the API reference are not versioned.
 
 ## Agent Skills

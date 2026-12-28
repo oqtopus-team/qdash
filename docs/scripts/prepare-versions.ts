@@ -1,27 +1,31 @@
-// Generate the frozen docs versions from Git release tags.
+// Generate the docs versions of the site from Git release tags.
 //
-// `latest` is src/content/docs/, built from the checked-out branch. Each older version is a
-// snapshot of src/content/docs/ at a release tag, served under /<version>/. This script picks the
-// tags, extracts each snapshot to src/content/docs-<version>/ with its internal links moved under
-// /<version>/, writes the route src/pages/<version>/[...slug].astro, and records the versions in
+// `latest`, served at the site root, is the newest stable release: its src/content/docs/ is
+// extracted to src/content/docs-latest/ with its links unchanged. The working tree's
+// src/content/docs/ becomes `develop`, copied to src/content/docs-develop/ and served under
+// /develop/. Each older release is extracted to src/content/docs-<version>/ and served under
+// /<version>/. The internal links of `develop` and the older releases move under their prefix, and
+// each of them gets the route src/pages/<version>/[...slug].astro. The versions are recorded in
 // .generated-versions.json, which src/lib/versions.ts reads. All of it is gitignored and is
-// removed before every run, so the result depends only on the tags.
+// removed before every run, so the result depends only on the tags and the working tree. With no
+// release selected, nothing is generated and the site serves the working tree at the root.
 //
 // Selection: the highest stable `vX.Y.Z` tag of each minor release, newest first, skipping tags
 // whose tree has no Nimbus docs (releases before the Nimbus migration), capped at
-// DOCS_MAX_VERSIONS (default 3).
+// DOCS_MAX_VERSIONS (default 3), which counts `latest` but not `develop`.
 //
 // Environment:
-//   DOCS_MAX_VERSIONS  How many versions to keep (default 3; 0 keeps none).
+//   DOCS_MAX_VERSIONS  How many releases to serve (default 3; 0 serves the working tree only).
 //   DOCS_VERSION_TAGS  Explicit `<version>=<ref>` list instead of the tags, for example
 //                      `v1.12=HEAD` or `v1.12=v1.12.0,v1.11=v1.11.0`. A bare `v1.12.3` stands
-//                      for `v1.12=v1.12.3`. An empty value selects no versions.
+//                      for `v1.12=v1.12.3`. The newest version is `latest`. An empty value
+//                      selects no releases.
 //
 // Usage (from docs/): bun run docs:prepare-versions [-- --clean]
 //   --clean  Only remove the generated versions.
 
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -32,12 +36,16 @@ export const MANIFEST_PATH = join(DOCS_ROOT, ".generated-versions.json");
 // Astro's content-layer store (the default `cacheDir`). It still lists the pages of removed
 // versions, and Astro doesn't reset it, because src/content.config.ts doesn't change.
 const ASTRO_CACHE = join(DOCS_ROOT, "node_modules", ".astro");
-/** The latest docs pages, relative to the repository root. */
+/** The docs pages, relative to the repository root. */
 const DOCS_SOURCE = "docs/src/content/docs";
 const DEFAULT_MAX_VERSIONS = 3;
 
 /** A docs version label: `v<major>.<minor>`. */
 export const VERSION_LABEL = /^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
+/** The label and URL segment of the unreleased docs. */
+export const DEVELOP = "develop";
+/** The content folder of the release served at the root is `docs-latest`. */
+const LATEST = "latest";
 const STABLE_TAG = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
 export interface SelectedVersion {
@@ -85,6 +93,17 @@ export function selectVersions(
   return selected;
 }
 
+/** Split the selected releases into the newest, served at the root, and the older ones. */
+export function splitReleases(selected: SelectedVersion[]): {
+  current: SelectedVersion | null;
+  older: SelectedVersion[];
+} {
+  const newestFirst = [...selected].sort((a, b) =>
+    compareSemver(parseStableTag(`${b.version}.0`)!, parseStableTag(`${a.version}.0`)!),
+  );
+  return { current: newestFirst[0] ?? null, older: newestFirst.slice(1) };
+}
+
 /** Parse DOCS_VERSION_TAGS: comma-separated `<version>=<ref>` entries or bare `vX.Y.Z` tags. */
 export function parseVersionOverride(value: string): SelectedVersion[] {
   const selected: SelectedVersion[] = [];
@@ -126,8 +145,14 @@ export function parseMaxVersions(value: string | undefined): number {
   return max;
 }
 
-// Top-level folders that are not versioned: the API reference and files under the base.
-const UNVERSIONED = new Set(["api", "qdash"]);
+// Top-level folders that are not versioned: the API reference, the live demo, and files under the
+// base.
+const UNVERSIONED = new Set(["api", "demo", "qdash"]);
+
+/** Whether a folder or URL segment names a generated version. */
+function isVersionSegment(segment: string): boolean {
+  return segment === DEVELOP || VERSION_LABEL.test(segment);
+}
 
 /** Move one site-relative docs URL under `/<version>/`, or return it unchanged. */
 export function versionUrl(url: string, version: string): string {
@@ -136,7 +161,7 @@ export function versionUrl(url: string, version: string): string {
   const path = pathEnd === -1 ? url : url.slice(0, pathEnd);
   const segments = path.split("/").filter(Boolean);
   const top = segments[0] ?? "";
-  if (UNVERSIONED.has(top) || VERSION_LABEL.test(top)) return url;
+  if (UNVERSIONED.has(top) || isVersionSegment(top)) return url;
   // A file such as an image or a download, not a page.
   if (/\.[a-z0-9]+$/i.test(segments.at(-1) ?? "")) return url;
   return `/${version}${url}`;
@@ -179,7 +204,7 @@ function outsideInlineCode(line: string, rewrite: (text: string) => string): str
 /**
  * Move every internal docs link of a Markdown or MDX page under `/<version>/`, so a snapshot
  * page links within its version. Fenced code, inline code, frontmatter, external URLs, the API
- * reference, files under `/qdash/`, files with an extension, and links that already carry a
+ * reference, the live demo, files under `/qdash/`, files with an extension, and links that already carry a
  * version stay as they are.
  */
 export function rewriteDocsLinks(source: string, version: string): string {
@@ -210,8 +235,24 @@ export function rewriteDocsLinks(source: string, version: string): string {
 
 /** The route that serves a version's collection under `/<version>/`. */
 export function versionRoute(version: string): string {
+  const develop = version === DEVELOP;
+  // `develop` is a copy of src/content/docs/, so its pages keep the edit link and Git date of
+  // their source. A release snapshot is not edited and its files are not in the repository.
+  const sourceImports = develop ? "\n  getEditUrl,\n  getLastUpdated," : "";
+  const sourceData = develop
+    ? `const source = {
+  ...entry,
+  filePath: entry.filePath?.replace("src/content/docs-${DEVELOP}/", "src/content/docs/"),
+};
+const editUrl = await getEditUrl(source);
+const lastUpdated = entry.data.lastUpdated ?? (await getLastUpdated(source));
+`
+    : "";
+  const sourceProps = develop
+    ? "lastUpdated={lastUpdated}\n  editUrl={editUrl}"
+    : "lastUpdated={entry.data.lastUpdated}";
   return `---
-// Generated by scripts/prepare-versions.ts; do not edit. Serves the frozen
+// Generated by scripts/prepare-versions.ts; do not edit. Serves the generated
 // docs-${version} collection under /${version}/.
 import DocsLayout from "../../layouts/DocsLayout.astro";
 import {
@@ -222,7 +263,7 @@ import {
   getBreadcrumbs,
   getRouteFlags,
   getTOC,
-  stripBase,
+  stripBase,${sourceImports}
 } from "@cloudflare/nimbus-docs";
 import { components } from "../../components";
 import { versionSidebar } from "../../lib/version-sidebar";
@@ -247,10 +288,8 @@ const breadcrumbs = await getBreadcrumbs(currentSlug, { collection: entry.collec
 const tocConfig = entry.data.tableOfContents;
 const toc = tocOn && tocConfig !== false ? getTOC(headings, tocConfig) : false;
 const socialImage = entry.data.socialImage ?? ogImageUrl;
----
+${sourceData}---
 
-{/* A snapshot is not edited and its files are not in the repository, so it has no edit link
-    or Git date. */}
 <DocsLayout
   title={entry.data.title}
   description={entry.data.description}
@@ -265,7 +304,7 @@ const socialImage = entry.data.socialImage ?? ogImageUrl;
   noindex={entry.data.noindex}
   markdownUrl={markdownUrl}
   socialImage={socialImage}
-  lastUpdated={entry.data.lastUpdated}
+  ${sourceProps}
   draft={entry.data.draft}
   audience={entry.data.audience}
   collection={entry.collection}
@@ -292,18 +331,19 @@ function hasDocsAt(ref: string, repoRoot: string): boolean {
 export function cleanGenerated(): string[] {
   const removed: string[] = [];
   for (const entry of readdirSync(CONTENT_DIR, { withFileTypes: true })) {
-    if (entry.isDirectory() && entry.name.startsWith("docs-") && VERSION_LABEL.test(entry.name.slice(5))) {
-      rmSync(join(CONTENT_DIR, entry.name), { recursive: true, force: true });
-      removed.push(entry.name.slice(5));
-    }
+    if (!entry.isDirectory() || !entry.name.startsWith("docs-")) continue;
+    const version = entry.name.slice("docs-".length);
+    if (version !== LATEST && !isVersionSegment(version)) continue;
+    rmSync(join(CONTENT_DIR, entry.name), { recursive: true, force: true });
+    removed.push(version);
   }
   for (const entry of readdirSync(PAGES_DIR, { withFileTypes: true })) {
-    if (entry.isDirectory() && VERSION_LABEL.test(entry.name)) {
+    if (entry.isDirectory() && isVersionSegment(entry.name)) {
       rmSync(join(PAGES_DIR, entry.name), { recursive: true, force: true });
     }
   }
   rmSync(MANIFEST_PATH, { force: true });
-  return [...new Set(removed)];
+  return removed;
 }
 
 function* markdownFiles(dir: string): Generator<string> {
@@ -314,8 +354,8 @@ function* markdownFiles(dir: string): Generator<string> {
   }
 }
 
-/** Extract the docs pages at `ref` into src/content/docs-<version>/ and add its route. */
-function extractVersion({ version, ref }: SelectedVersion, repoRoot: string): number {
+/** Extract the docs pages at `ref` into `target`. */
+function extractDocs(ref: string, target: string, repoRoot: string): void {
   const staging = mkdtempSync(join(tmpdir(), "qdash-docs-version-"));
   try {
     const archive = spawnSync("git", ["archive", "--format=tar", `${ref}^{commit}`, DOCS_SOURCE], {
@@ -328,19 +368,19 @@ function extractVersion({ version, ref }: SelectedVersion, repoRoot: string): nu
     const untar = spawnSync("tar", ["-x", "-f", "-", "-C", staging], { input: archive.stdout });
     if (untar.status !== 0) throw new Error(`tar failed for ${ref}: ${untar.stderr.toString().trim()}`);
 
-    const target = join(CONTENT_DIR, `docs-${version}`);
     renameSync(join(staging, DOCS_SOURCE), target);
-    let pages = 0;
-    for (const file of markdownFiles(target)) {
-      writeFileSync(file, rewriteDocsLinks(readFileSync(file, "utf8"), version));
-      pages += 1;
-    }
-    mkdirSync(join(PAGES_DIR, version), { recursive: true });
-    writeFileSync(join(PAGES_DIR, version, "[...slug].astro"), versionRoute(version));
-    return pages;
   } finally {
     rmSync(staging, { recursive: true, force: true });
   }
+}
+
+/** Move the links of a version's pages under `/<version>/` and add its route. */
+function mountVersion(version: string): void {
+  for (const file of markdownFiles(join(CONTENT_DIR, `docs-${version}`))) {
+    writeFileSync(file, rewriteDocsLinks(readFileSync(file, "utf8"), version));
+  }
+  mkdirSync(join(PAGES_DIR, version), { recursive: true });
+  writeFileSync(join(PAGES_DIR, version, "[...slug].astro"), versionRoute(version));
 }
 
 function readManifest(): string {
@@ -383,15 +423,36 @@ function main(argv: string[]): number {
     });
   }
 
-  const versions = selected.map((entry) => {
+  const { current, older } = splitReleases(selected);
+  if (!current) {
+    resetAstroCacheIfChanged(previous);
+    console.log("No release selected; the site serves the working tree at the root.");
+    return 0;
+  }
+
+  const record = (entry: SelectedVersion, folder: string) => {
     const commit = git(["rev-parse", `${entry.ref}^{commit}`], repoRoot).trim();
-    const pages = extractVersion(entry, repoRoot);
+    const pages = [...markdownFiles(join(CONTENT_DIR, folder))].length;
     console.log(`${entry.version}: ${pages} pages from ${entry.ref} (${commit.slice(0, 12)})`);
     return { ...entry, commit };
-  });
-  writeFileSync(MANIFEST_PATH, `${JSON.stringify({ versions }, null, 2)}\n`);
+  };
+
+  extractDocs(current.ref, join(CONTENT_DIR, `docs-${LATEST}`), repoRoot);
+  cpSync(join(CONTENT_DIR, "docs"), join(CONTENT_DIR, `docs-${DEVELOP}`), { recursive: true });
+  mountVersion(DEVELOP);
+  for (const { version, ref } of older) {
+    extractDocs(ref, join(CONTENT_DIR, `docs-${version}`), repoRoot);
+    mountVersion(version);
+  }
+
+  const manifest = {
+    current: record(current, `docs-${LATEST}`),
+    versions: [{ version: DEVELOP, ref: "HEAD" }, ...older].map((entry) =>
+      record(entry, `docs-${entry.version}`),
+    ),
+  };
+  writeFileSync(MANIFEST_PATH, `${JSON.stringify(manifest, null, 2)}\n`);
   resetAstroCacheIfChanged(previous);
-  if (versions.length === 0) console.log("No docs versions selected; the site serves latest only.");
   return 0;
 }
 

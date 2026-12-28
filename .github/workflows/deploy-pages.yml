@@ -6,8 +6,15 @@ on:
   # Runs on pushes targeting the `develop` branch for docs deployment
   push:
     branches: [develop]
-    # A release tag adds or updates its frozen docs version, generated from the tags.
-    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+  # A release tag changes the docs versions, which are generated from the tags. A tag push would run
+  # the workflow file of the tagged commit, which on a hotfix from main can be too old to publish the
+  # demo; workflow_run always runs the file of the default branch, develop. The jobs check out only
+  # develop and use nothing of the triggering run.
+  # arbitre ignore=dangerous-triggers
+  workflow_run:
+    workflows: ["Release"]
+    types: [completed]
 
   # Allows you to run this workflow manually from the Actions tab. demo-snapshot-weekly.yml also
   # dispatches it on develop after recording a snapshot, so Pages serves the new data.
@@ -37,6 +44,7 @@ jobs:
   # never blocks the docs: the build job then publishes them without it.
   demo:
     name: Static demo
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     continue-on-error: true
@@ -51,7 +59,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-          ref: ${{ github.ref_type == 'tag' && 'develop' || github.ref }}
+          ref: ${{ github.event_name == 'workflow_run' && 'develop' || github.ref }}
           # The package version comes from the tags; the history tells whether the snapshot
           # script changed since the weekly snapshot.
           fetch-depth: 0
@@ -179,7 +187,7 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.4.0"
-          # Tag pushes publish this site, so no job restores a cache that could be poisoned.
+          # This workflow publishes the site, so no job restores a cache that could be poisoned.
           no-cache: true
       - name: Install UI dependencies
         timeout-minutes: 10
@@ -202,8 +210,10 @@ jobs:
   # Build job
   build:
     needs: demo
-    # Also after a failed demo job.
-    if: ${{ !cancelled() }}
+    # Also after a failed demo job, but not after a failed release.
+    if: >-
+      ${{ !cancelled() &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -213,9 +223,10 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-          # `latest` is built from develop, also when a release tag starts the run.
-          ref: ${{ github.ref_type == 'tag' && 'develop' || github.ref }}
-          # Git history gives each page its last-updated date; the tags give the docs versions.
+          # The site, with the docs of `develop`, is built from develop, also after a release.
+          ref: ${{ github.event_name == 'workflow_run' && 'develop' || github.ref }}
+          # Git history gives each page its last-updated date; the tags, which a
+          # full fetch includes, give the docs versions.
           fetch-depth: 0
       # Astro and Nimbus require Node.js 22.23.4 or later.
       - name: Setup Node.js
@@ -226,7 +237,7 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.4.0"
-          # Tag pushes publish this site, so no job restores a cache that could be poisoned.
+          # This workflow publishes the site, so no job restores a cache that could be poisoned.
           no-cache: true
       - name: Setup Pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6

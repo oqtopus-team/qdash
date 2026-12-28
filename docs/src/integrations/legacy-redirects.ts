@@ -14,7 +14,7 @@
  * the API reference and older docs versions, get none. A page that already exists at that path
  * is left alone.
  */
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AstroIntegration } from "astro";
@@ -22,6 +22,13 @@ import type { AstroIntegration } from "astro";
 interface Options {
   /** Old site-relative path, without the base → new path or absolute URL. */
   redirects: Record<string, string>;
+  /**
+   * Page folder, without the base or slashes at the ends → new path. The build writes a redirect
+   * page only at `<folder>/index.html`, and Nimbus doesn't see it as a route of the site.
+   */
+  folders?: Record<string, string>;
+  /** Where a redirect target that Nimbus registered is served, such as under a docs version. */
+  resolve?: (path: string) => string;
   /** Top-level folders the VitePress site never served, such as the API reference. */
   exclude?: string[];
 }
@@ -55,7 +62,7 @@ function* builtPages(dir: string): Generator<string> {
   }
 }
 
-export function legacyRedirects({ redirects, exclude = [] }: Options): AstroIntegration {
+export function legacyRedirects({ redirects, folders = {}, resolve = (path) => path, exclude = [] }: Options): AstroIntegration {
   // Set from the resolved config, which includes a `--base` override.
   let prefix = "";
   const withBase = (path: string): string => (path.startsWith("/") ? `${prefix}${path}` : path);
@@ -69,7 +76,7 @@ export function legacyRedirects({ redirects, exclude = [] }: Options): AstroInte
         // before this hook runs, also without the base.
         const injected = Object.entries(config.redirects).flatMap(([from, to]) =>
           typeof to === "string" && to.startsWith("/") && !to.startsWith(`${prefix}/`)
-            ? [[from, withBase(to)]]
+            ? [[from, withBase(resolve(to))]]
             : [],
         );
         updateConfig({
@@ -103,6 +110,13 @@ export function legacyRedirects({ redirects, exclude = [] }: Options): AstroInte
           written += 1;
         }
         logger.info(`wrote ${written} .html redirect pages`);
+
+        for (const [folder, target] of Object.entries(folders)) {
+          const file = join(outDir, folder, "index.html");
+          if (existsSync(file)) continue;
+          mkdirSync(join(outDir, folder), { recursive: true });
+          writeFileSync(file, redirectPage(withBase(target)));
+        }
       },
     },
   };

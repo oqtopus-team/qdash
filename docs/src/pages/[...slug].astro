@@ -13,6 +13,7 @@ import {
   stripBase,
 } from "@cloudflare/nimbus-docs/runtime";
 import { components } from "../components";
+import { currentSidebar } from "../lib/version-sidebar";
 
 export const getStaticPaths = getDocsStaticPaths;
 
@@ -22,10 +23,18 @@ const { entry, Content, headings, markdownUrl, ogImageUrl } = page;
 
 const currentSlug = stripBase(Astro.url.pathname, import.meta.env.BASE_URL).replace(/\/$/, "") || "/";
 
+// `docs:prepare-versions` puts the newest release at the root. Its files are not
+// in the repository, so its pages have no edit link or Git date, and the sidebar,
+// which lists the pages of develop, leaves out the pages the release lacks.
+const isRelease = entry.filePath?.startsWith("src/content/docs-latest/") ?? false;
+
 const { sidebar: sidebarOn, tableOfContents: tocOn } = await getRouteFlags(entry);
 
 const sidebar = sidebarOn
-  ? await getSidebar(currentSlug, { collection: entry.collection })
+  ? await getSidebar(currentSlug, {
+      collection: entry.collection,
+      transform: isRelease ? await currentSidebar() : undefined,
+    })
   : false;
 const prevNext = await getPrevNext(currentSlug, {
   sidebarTree: sidebar === false ? [] : sidebar,
@@ -34,10 +43,10 @@ const prevNext = await getPrevNext(currentSlug, {
 // Pass `collection` so versioned pages (docs-<v>) get version-prefixed
 // breadcrumb hrefs — parity with the getSidebar call above.
 const breadcrumbs = await getBreadcrumbs(currentSlug, { collection: entry.collection });
-const editUrl = await getEditUrl(entry);
+const editUrl = isRelease ? undefined : await getEditUrl(entry);
 // Frontmatter wins; git is the fallback.
 const lastUpdated = entry.data.lastUpdated ??
-  await getLastUpdated(entry);
+  (isRelease ? undefined : await getLastUpdated(entry));
 // `tocOn` already implies `tableOfContents !== false`, but TS can't carry
 // that boolean narrowing to the value here — re-check it so `getTOC` only
 // ever sees its options object (or undefined), never `false`.

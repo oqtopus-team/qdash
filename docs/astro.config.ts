@@ -6,14 +6,18 @@ import nimbus, {
 import { tableScroll } from "@cloudflare/nimbus-docs/markdown";
 
 import { legacyRedirects } from "./src/integrations/legacy-redirects";
+import { latestAlternates } from "./src/integrations/latest-alternates";
 import { skillsBase } from "./src/integrations/skills-base";
 import { apiOverview } from "./src/lib/api-overview";
 import { markdownComponents } from "./src/lib/markdown-components";
 import { mermaidFences } from "./src/lib/mermaid-fences";
-import { docsVersions } from "./src/lib/versions";
+import { rootPath, rootRedirects, versionFolderRedirects } from "./src/lib/latest-snapshot";
+import { docsCurrentVersion, docsVersions, latestPages } from "./src/lib/versions";
 
 const SITE = "https://oqtopus-team.github.io";
 const DOCS_VERSIONS = docsVersions();
+// The pages of the release at the root, or null when the root serves src/content/docs/.
+const LATEST_PAGES = latestPages();
 const BASE = "/qdash";
 
 /**
@@ -130,13 +134,14 @@ const nimbusConfig = defineNimbusConfig({
   editPattern: "https://github.com/oqtopus-team/qdash/edit/develop/docs/{path}",
   socialImageAlt: "QDash documentation",
   head: [{ tag: "meta", attrs: { name: "theme-color", content: "#1f1fdd" } }],
-  // `latest` is src/content/docs/, built from develop. Each older version is a
-  // snapshot of a release tag that `docs:prepare-versions` generates in
-  // src/content/docs-<version>/, served under /<version>/
-  // (developer-guide/docs-guidelines, Versions).
+  // `docs:prepare-versions` puts the newest release at the root, src/content/docs/
+  // under /develop/, and older releases under /<version>/. Without it, the root
+  // serves src/content/docs/ (developer-guide/docs-guidelines, Versions).
   versions: {
-    current: "latest",
+    current: docsCurrentVersion(),
     others: DOCS_VERSIONS,
+    // Search covers only the root unless the reader is inside one of these.
+    deprecated: DOCS_VERSIONS,
   },
   // github.io/.well-known belongs to the organization, not this project site.
   // Agent Skills from skills/ still publish, under /qdash/.well-known/agent-skills/.
@@ -467,6 +472,9 @@ export default defineConfig({
         "nimbus/frontmatter-shape": "error",
         "nimbus/internal-link": "error",
       },
+      // Behind a release at the root, src/content/docs/ is served only as its copy
+      // src/content/docs-develop/, whose links lead to /develop/ and are checked there.
+      collections: LATEST_PAGES ? { docs: { rules: { "nimbus/internal-link": "off" } } } : {},
       markdown: {
         mdastPlugins: [mermaidFences],
         // Wrap wide tables so they scroll instead of overflowing the page
@@ -480,7 +488,14 @@ export default defineConfig({
     }),
     // Old page paths as redirect pages, with targets under the resolved base
     // (a `--base` override included).
-    legacyRedirects({ redirects: REDIRECTS, exclude: ["api", ...DOCS_VERSIONS] }),
+    legacyRedirects({
+      redirects: rootRedirects(REDIRECTS, LATEST_PAGES),
+      // The release at the root also answers under its own version, such as /v1.12/.
+      folders: versionFolderRedirects(docsCurrentVersion(), LATEST_PAGES),
+      resolve: (path) => rootPath(path, LATEST_PAGES),
+      exclude: ["api", ...DOCS_VERSIONS],
+    }),
+    latestAlternates(),
     // Agent Skills from skills/, served under the base (no origin root on GitHub Pages).
     skillsBase(),
   ],

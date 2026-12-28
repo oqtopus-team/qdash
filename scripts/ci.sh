@@ -770,9 +770,12 @@ check_built_links() {
   local links="$WORK_DIR/links" entry file
   mkdir "$links" "$links/source" "$links/site"
   # Pages link to site paths without the base (/user-guide/...) and embed assets with it
-  # (/qdash/images/...); resolve both against the built site.
-  for entry in docs/dist/*; do
-    ln -s "$ROOT/$entry" "$links/source/$(basename "$entry")"
+  # (/qdash/images/...); resolve both against the built site. With prepared docs versions, the
+  # pages of the working tree are served under /develop/.
+  for entry in docs/dist/develop/* docs/dist/*; do
+    if [ -e "$entry" ] && [ ! -e "$links/source/$(basename "$entry")" ]; then
+      ln -s "$ROOT/$entry" "$links/source/$(basename "$entry")"
+    fi
   done
   ln -s "$ROOT/docs/dist" "$links/source/qdash"
   # Matches isDocsMarkdown in .github/scripts/docs-link-inputs.mjs.

@@ -52,8 +52,14 @@ const excludeDeprecated: PagefindFilters | undefined =
  * left out. A page marked deprecated without a version (a later part of an API
  * home) falls back to that too, as does a version the build didn't index (an
  * API that puts its version in the query indexes only its default version).
+ * DocsLayout names the version in `data-nb-search-version`, because a page that
+ * isn't indexed, such as a version's custom landing page, has no filter marks.
  */
 function filtersForPage(): PagefindFilters | undefined {
+  const pageVersion = document
+    .querySelector("[data-nb-search-version]")
+    ?.getAttribute("data-nb-search-version");
+  if (pageVersion && indexedVersions.has(pageVersion)) return { version: pageVersion };
   const deprecated = document.querySelector('[data-pagefind-filter="status:deprecated"]');
   const version = document
     .querySelector('[data-pagefind-filter^="version:"]')

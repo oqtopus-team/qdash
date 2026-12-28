@@ -92,13 +92,17 @@ jobs:
         run: node .github/scripts/docs-link-inputs.mjs .lychee-inputs
 
       # Pages link to site paths without the base (/user-guide/...) and embed assets with it
-      # (/qdash/images/...), so the source root resolves both against the built site.
+      # (/qdash/images/...), so the source root resolves both against the built site. The checked
+      # pages are those of develop, which the site serves under /develop/.
       - name: Prepare link roots
         shell: bash
         run: |
           mkdir .lychee-source-root .lychee-site-root
-          for entry in docs/dist/*; do
-            ln -s "${GITHUB_WORKSPACE}/${entry}" ".lychee-source-root/$(basename "${entry}")"
+          for entry in docs/dist/develop/* docs/dist/*; do
+            target=".lychee-source-root/$(basename "${entry}")"
+            if [ -e "${entry}" ] && [ ! -e "${target}" ]; then
+              ln -s "${GITHUB_WORKSPACE}/${entry}" "${target}"
+            fi
           done
           ln -s "${GITHUB_WORKSPACE}/docs/dist" .lychee-source-root/qdash
           ln -s "${GITHUB_WORKSPACE}/docs/dist" .lychee-site-root/qdash
